@@ -17,6 +17,20 @@ import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
 
 const SOCKET_MODE = 0o600;
+
+/** How long `auth/status` may take, the process start and a first-run download included. */
+export const STATUS_TIMEOUT_MS = 15_000;
+
+let statusTimeoutMs: number | null = null;
+
+export function setAgentStatusTimeoutMs(next: number | null): void {
+  statusTimeoutMs = next;
+}
+
+export function statusTimeoutText(ms: number): string {
+  const amount = ms >= 1_000 ? `${String(Math.round(ms / 1_000))}s` : `${String(ms)}ms`;
+  return `the engine did not answer the status check in ${amount}`;
+}
 const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
 
@@ -117,14 +131,48 @@ export function listAgentModels(input: AgentCommand): Promise<readonly string[]>
 }
 
 export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
-  return enqueue(input.accountId, async () => {
-    const entry = await getEntry(input);
+  const ms = statusTimeoutMs ?? STATUS_TIMEOUT_MS;
+  const expired = new AbortController();
+  const timer = setTimeout(() => {
+    expired.abort();
+  }, ms);
+  const timedOut = (): AgentError => new AgentError(statusTimeoutText(ms), null, "timeout");
+  const isExpired = (): boolean => expired.signal.aborted;
+  const progress = { began: false };
+  const work = enqueue(input.accountId, async () => {
+    if (isExpired()) throw timedOut();
+    progress.began = true;
     try {
-      return await entry.peer.request(CLAUDE_ENGINE.signInMethod, {});
-    } finally {
-      await finish(entry, input.signal);
+      return await askSignIn(input, expired.signal);
+    } catch (error) {
+      if (isExpired()) throw timedOut();
+      throw error;
     }
   });
+  const queued = new Promise<never>((_resolve, reject) => {
+    expired.signal.addEventListener("abort", () => {
+      if (!progress.began) reject(timedOut());
+    }, { once: true });
+  });
+  work.catch(() => undefined);
+  queued.catch(() => undefined);
+  return Promise.race([work, queued]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+async function askSignIn(input: AgentCommand, expired: AbortSignal): Promise<unknown> {
+  const entry = await getEntry(input, expired);
+  const stop = (): void => {
+    void stopEntry(entry);
+  };
+  expired.addEventListener("abort", stop, { once: true });
+  try {
+    return await entry.peer.request(CLAUDE_ENGINE.signInMethod, {});
+  } finally {
+    expired.removeEventListener("abort", stop);
+    await finish(entry, expired.aborted ? expired : input.signal);
+  }
 }
 
 export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
@@ -166,7 +214,7 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
   });
 }
 
-async function getEntry(input: AgentCommand): Promise<Entry> {
+async function getEntry(input: AgentCommand, starting?: AbortSignal): Promise<Entry> {
   const key = commandKey(input.command, input.env);
   const current = entries.get(input.accountId);
   if (current !== undefined && current.commandKey === key && alive(current) && !current.stopped) {
@@ -175,7 +223,7 @@ async function getEntry(input: AgentCommand): Promise<Entry> {
     return current;
   }
   if (current !== undefined) await stopEntry(current);
-  return startEntry(input.accountId, input.command, input.env, input.idleMs);
+  return startEntry(input.accountId, input.command, input.env, input.idleMs, starting);
 }
 
 async function startEntry(
@@ -183,12 +231,13 @@ async function startEntry(
   command: readonly string[],
   env: Readonly<Record<string, string>>,
   idleMs: number,
+  starting?: AbortSignal,
 ): Promise<Entry> {
   const bin = command[0];
   if (bin === undefined) throw new AgentError("empty agent command", null, null);
   const launch = await agentLaunch(bin, childEnv(env));
   const dir = await mkdtemp(join(tmpdir(), "maru-agent-"));
-  const child = spawn(launch.path, command.slice(1), { env: launch.env, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(launch.path, command.slice(1), { env: launch.env, stdio: ["pipe", "pipe", "ignore"], detached: true });
   const stdin = child.stdin;
   const stdout = child.stdout;
   const holder: { entry: Entry | undefined } = { entry: undefined };
@@ -242,7 +291,12 @@ async function startEntry(
     clearAbortTimers(entry);
     peer.fail(new Error("the agent exited"));
   });
+  const abandon = (): void => {
+    void stopEntry(entry);
+  };
+  starting?.addEventListener("abort", abandon, { once: true });
   try {
+    if (starting?.aborted === true) throw new AgentError("the agent start was abandoned", null, null);
     await listen(entry);
     await chmod(socketPath(entry), SOCKET_MODE);
     const initialized = await peer.request("initialize", {
@@ -253,11 +307,14 @@ async function startEntry(
     if (field(initialized, "protocolVersion") !== 1) {
       throw new AgentError("the agent protocol is not version 1", null, null);
     }
+    if (entry.stopped) throw new AgentError("the agent start was abandoned", null, null);
     entries.set(accountId, entry);
     return entry;
   } catch (error) {
     await stopEntry(entry);
     throw toAgentError(error);
+  } finally {
+    starting?.removeEventListener("abort", abandon);
   }
 }
 
@@ -501,14 +558,28 @@ function killChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   return new Promise((resolve) => {
     const kill = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      if (child.exitCode === null && child.signalCode === null) signalGroup(child, "SIGKILL");
     }, KILL_AFTER_MS);
     child.once("exit", () => {
       clearTimeout(kill);
+      signalGroup(child, "SIGKILL");
       resolve();
     });
-    child.kill("SIGTERM");
+    signalGroup(child, "SIGTERM");
   });
+}
+
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid;
+  try {
+    if (pid !== undefined) {
+      process.kill(-pid, signal);
+      return;
+    }
+  } catch {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+  }
+  child.kill(signal);
 }
 
 function alive(entry: Entry): boolean {

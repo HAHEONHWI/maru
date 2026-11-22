@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { EventFrame } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
@@ -68,6 +69,7 @@ interface Booted {
   readonly primary: string;
   readonly record: PipePtyRecord;
   readonly logs: string[];
+  readonly frames: EventFrame[];
   readonly options: { readonly env: NodeJS.ProcessEnv; readonly home: string; readonly platform: "linux" };
 }
 
@@ -85,6 +87,7 @@ async function boot(mode: string, installed = true, place: "path" | "home" = "pa
   const { spawnPty, record } = pipePty();
   const { home, dataDir } = tempHome();
   const logs: string[] = [];
+  const frames: EventFrame[] = [];
   const daemon = await startDaemon({
     dataDir,
     home,
@@ -99,12 +102,24 @@ async function boot(mode: string, installed = true, place: "path" | "home" = "pa
       MARU_FAKE_DIR: fakeDir,
     },
     loadPty: () => Promise.resolve(spawnPty),
+    ready: (services) => {
+      services.hub.add({ device: "test-box", sentSeq: Number.MAX_SAFE_INTEGER, send: (frame) => frames.push(frame), close: () => undefined });
+    },
   });
   running.push(daemon);
   const { devices } = await callMethod(daemon.socketPath, "device.list", {});
   const primary = devices.find((device) => device.kind === "primary")?.id;
   if (primary === undefined) throw new Error("no primary device");
-  return { fakeDir, dataDir, daemon, primary, record, logs, options: { env: { MARU_HOME: dataDir }, home, platform: "linux" } };
+  return { fakeDir, dataDir, daemon, primary, record, logs, frames, options: { env: { MARU_HOME: dataDir }, home, platform: "linux" } };
+}
+
+function phases(booted: Booted, signIn?: string): readonly unknown[] {
+  return booted.frames.flatMap((frame) => {
+    if (frame.event !== "account.signIn" || (signIn !== undefined && frame.data.signIn !== signIn)) return [];
+    expect(frame.data).toMatchObject({ account: booted.primary, engine: "codex", signIn: expect.stringMatching(/^sgn-/) as unknown });
+    const { signIn: _id, account: _account, engine: _engine, ...rest } = frame.data;
+    return [rest];
+  });
 }
 
 async function codexSignedIn(booted: Booted): Promise<boolean | null | undefined> {
@@ -135,7 +150,8 @@ describe("Codex sign-in driven by Maru Server", () => {
   it("returns the page and the code, waits for the CLI, confirms with login status, and marks the agent signed in", async () => {
     const booted = await boot("approve");
     const started = await callMethod(booted.daemon.socketPath, "account.signIn", { id: booted.primary, engine: "codex" }, 30_000);
-    expect(started).toEqual({ url: DEVICE_URL, userCode: USER_CODE });
+    expect(started).toMatchObject({ url: DEVICE_URL, userCode: USER_CODE });
+    expect(started.signIn).toMatch(/^sgn-/);
     expect(booted.record.spawned[0]?.args).toEqual(["login", "--device-auth"]);
     const finished = await callMethod(booted.daemon.socketPath, "account.signIn.wait", { id: booted.primary, engine: "codex" }, 60_000);
     expect(finished).toEqual({ outcome: "ok" });
@@ -143,6 +159,12 @@ describe("Codex sign-in driven by Maru Server", () => {
     expect(await codexSignedIn(booted)).toBe(true);
     const again = await callMethod(booted.daemon.socketPath, "account.signIn.wait", { id: booted.primary, engine: "codex" });
     expect(again).toEqual({ outcome: "failed", error: "no Codex sign-in is open for this device; start again" });
+    expect(phases(booted, started.signIn)).toEqual([
+      { phase: "preparing" },
+      { phase: "waiting-for-browser", url: DEVICE_URL, userCode: USER_CODE },
+      { phase: "verifying" },
+      { phase: "done" },
+    ]);
   });
 
   it("does not report success when login status still reports signed out", async () => {
@@ -161,6 +183,7 @@ describe("Codex sign-in driven by Maru Server", () => {
     const finished = await callMethod(booted.daemon.socketPath, "account.signIn.wait", { id: booted.primary, engine: "codex" }, 60_000);
     expect(finished).toEqual({ outcome: "failed", error: "Error logging in with device code: device code expired" });
     expect(await codexSignedIn(booted)).not.toBe(true);
+    expect(phases(booted).at(-1)).toEqual({ phase: "failed", reason: "Error logging in with device code: device code expired" });
   });
 
   it("times out, kills the CLI, and leaves no pending sign-in", async () => {
@@ -213,6 +236,13 @@ describe("Codex sign-in driven by Maru Server", () => {
     rmSync(join(booted.fakeDir, "auth"));
     const bad = await callMethod(booted.daemon.socketPath, "account.signIn.key", { id: booted.primary, engine: "codex", apiKey: BAD_KEY }, 30_000);
     expect(bad).toEqual({ outcome: "failed", error: "Error: the API key [redacted] was rejected" });
+    expect(phases(booted)).toEqual([
+      { phase: "preparing" },
+      { phase: "verifying" },
+      { phase: "done" },
+      { phase: "preparing" },
+      { phase: "failed", reason: "Error: the API key [redacted] was rejected" },
+    ]);
 
     const cli = await run(["account", "signin", "primary", "--engine", "codex", "--api-key"], { ...booted.options, stdinText: `${GOOD_KEY}\n` });
     expect(cli).toMatchObject({ exitCode: 0, stdout: "signed in Codex on primary\n" });
@@ -229,6 +259,7 @@ describe("Codex sign-in driven by Maru Server", () => {
     database.close();
     expect(events.length).toBeGreaterThan(0);
     const places = [
+      JSON.stringify(booted.frames),
       argv,
       JSON.stringify(events),
       booted.logs.join(""),

@@ -7,7 +7,6 @@ import {
   closeSignIn,
   lastOutputLine,
   openSignIn,
-  pendingSignIn,
   releaseSignIn,
   requireEngineCommand,
   signInKey,
@@ -15,8 +14,11 @@ import {
   type EngineCommand,
   type LoginStarter,
   type SignInOutcome,
+  type SignInProgress,
   type SignInSession,
-  type StopReason,
+  SIGN_IN_SESSION_MS,
+  SILENT_PROGRESS,
+  STOPPED_TEXT,
 } from "./sign-in.js";
 
 export const CODEX_CODE_TIMEOUT_MS = 30_000;
@@ -31,18 +33,17 @@ const DEVICE_URL = /https:\/\/[^\s"'<>]+(?=\s)/;
 const USER_CODE = /(?<![A-Za-z0-9-])[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})+(?=\s)/;
 const REDACTED = "[redacted]";
 
-const STOPPED_TEXT: Readonly<Record<StopReason, string>> = {
-  timeout: "the sign-in timed out; start again",
-  cancel: "the sign-in was cancelled",
-  replaced: "a newer sign-in replaced this one",
-};
 
 export type CodexWaitOutcome = SignInOutcome | { readonly outcome: "pending" };
 
 export interface CodexHost {
   readonly runEnv: NodeJS.ProcessEnv;
   readonly loadPty: () => Promise<SpawnPty>;
+  readonly progress?: SignInProgress;
+  readonly signedIn?: () => Promise<void>;
 }
+
+const settling = new Map<string, Promise<SignInOutcome>>();
 
 function codexKey(deviceId: string): string {
   return signInKey("codex", deviceId);
@@ -114,10 +115,22 @@ function requireCodex(runEnv: NodeJS.ProcessEnv): Promise<EngineCommand> {
   return requireEngineCommand(ENGINES.codex, runEnv);
 }
 
-async function confirmSignedIn(runEnv: NodeJS.ProcessEnv): Promise<SignInOutcome> {
+async function confirmSignedIn(runEnv: NodeJS.ProcessEnv, progress: SignInProgress, signedIn?: () => Promise<void>): Promise<SignInOutcome> {
+  progress.emit("verifying");
   const state = await readSignIn(ENGINES.codex, engineRunner(runEnv));
-  if (state === "signed-in") return { outcome: "ok" };
-  return failed("Codex finished the sign-in but codex login status does not report a sign-in");
+  if (state !== "signed-in") {
+    const error = "Codex finished the sign-in but codex login status does not report a sign-in";
+    progress.emit("failed", { reason: error });
+    return failed(error);
+  }
+  await signedIn?.().catch(() => undefined);
+  progress.emit("done");
+  return { outcome: "ok" };
+}
+
+function failedWith(progress: SignInProgress, error: string): SignInOutcome {
+  progress.emit("failed", { reason: error });
+  return failed(error);
 }
 
 async function loadSpawnPty(host: CodexHost): Promise<SpawnPty> {
@@ -128,52 +141,111 @@ async function loadSpawnPty(host: CodexHost): Promise<SpawnPty> {
   }
 }
 
-export async function startCodexLogin(host: CodexHost, deviceId: string): Promise<{ readonly url: string; readonly userCode: string }> {
+export async function startCodexLogin(
+  host: CodexHost,
+  deviceId: string,
+): Promise<{ readonly url: string; readonly userCode: string; readonly signIn: string }> {
+  const progress = host.progress ?? SILENT_PROGRESS;
+  progress.emit("preparing");
+  try {
+    return await openDeviceLogin(host, deviceId, progress);
+  } catch (error) {
+    progress.emit("failed", { reason: error instanceof Error ? error.message : "Codex sign-in did not start" });
+    throw error;
+  }
+}
+
+async function openDeviceLogin(
+  host: CodexHost,
+  deviceId: string,
+  progress: SignInProgress,
+): Promise<{ readonly url: string; readonly userCode: string; readonly signIn: string }> {
   const codex = await requireCodex(host.runEnv);
   const spawnPty = await loadSpawnPty(host);
   let session: SignInSession;
   try {
-    session = openSignIn(codexKey(deviceId), ptyStarter(spawnPty, codex.path, ptyEnv(codex.env)));
+    session = openSignIn(codexKey(deviceId), ptyStarter(spawnPty, codex.path, ptyEnv(codex.env)), progress);
   } catch {
     throw new MethodError("unavailable", "Codex sign-in did not start");
   }
   await waitForSignIn(session, () => session.exited || deviceCodeIn(session.output) !== null, CODEX_CODE_TIMEOUT_MS);
   const found = deviceCodeIn(session.output);
-  if (found !== null && !session.exited && session.stopped === null) return found;
-  releaseSignIn(session);
+  if (found !== null && !session.exited && session.stopped === null) {
+    progress.emit("waiting-for-browser", found);
+    settling.set(session.key, settleDeviceLogin(host, session));
+    return { ...found, signIn: progress.id };
+  }
   const detail = lastOutputLine(session.output);
-  throw new MethodError("unavailable", detail.length > 0 ? `Codex sign-in did not start: ${detail}` : "Codex sign-in did not start");
+  const message = detail.length > 0 ? `Codex sign-in did not start: ${detail}` : "Codex sign-in did not start";
+  progress.emit("failed", { reason: message });
+  releaseSignIn(session);
+  throw new MethodError("unavailable", message);
 }
 
-export async function waitCodexLogin(runEnv: NodeJS.ProcessEnv, deviceId: string, waitMs = CODEX_WAIT_MS): Promise<CodexWaitOutcome> {
-  const session = pendingSignIn(codexKey(deviceId));
-  if (session === undefined) return failed("no Codex sign-in is open for this device; start again");
-  await waitForSignIn(session, () => session.exited || session.stopped !== null, waitMs);
+async function settleDeviceLogin(host: CodexHost, session: SignInSession): Promise<SignInOutcome> {
+  await waitForSignIn(session, () => session.exited || session.stopped !== null, SIGN_IN_SESSION_MS);
   if (session.stopped !== null) return failed(STOPPED_TEXT[session.stopped]);
-  if (!session.exited) return { outcome: "pending" };
+  if (!session.exited) {
+    releaseSignIn(session, "timeout");
+    return failed(STOPPED_TEXT.timeout);
+  }
   releaseSignIn(session);
   if (session.exitCode !== 0) {
     const detail = lastOutputLine(session.output);
-    return failed(detail.length > 0 ? detail : "the Codex sign-in failed");
+    return failedWith(session.progress, detail.length > 0 ? detail : "the Codex sign-in failed");
   }
-  return confirmSignedIn(runEnv);
+  return confirmSignedIn(host.runEnv, session.progress, host.signedIn);
 }
 
-export async function signInCodexWithKey(runEnv: NodeJS.ProcessEnv, deviceId: string, apiKey: string): Promise<SignInOutcome> {
-  const codex = await requireCodex(runEnv);
-  const session = openSignIn(codexKey(deviceId), keyStarter(codex, apiKey));
+export async function waitCodexLogin(deviceId: string, waitMs = CODEX_WAIT_MS): Promise<CodexWaitOutcome> {
+  const key = codexKey(deviceId);
+  const outcome = settling.get(key);
+  if (outcome === undefined) return failed("no Codex sign-in is open for this device; start again");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = new Promise<{ readonly outcome: "pending" }>((resolve) => {
+    timer = setTimeout(() => {
+      resolve({ outcome: "pending" });
+    }, waitMs);
+  });
+  const result = await Promise.race([outcome, pending]);
+  clearTimeout(timer);
+  if (result.outcome === "pending") return result;
+  if (settling.get(key) === outcome) settling.delete(key);
+  return result;
+}
+
+export async function signInCodexWithKey(
+  runEnv: NodeJS.ProcessEnv,
+  deviceId: string,
+  apiKey: string,
+  progress: SignInProgress = SILENT_PROGRESS,
+  signedIn?: () => Promise<void>,
+): Promise<SignInOutcome> {
+  progress.emit("preparing");
+  let codex: EngineCommand;
+  try {
+    codex = await requireCodex(runEnv);
+  } catch (error) {
+    progress.emit("failed", { reason: error instanceof Error ? error.message : "Codex is not installed on this device" });
+    throw error;
+  }
+  const session = openSignIn(codexKey(deviceId), keyStarter(codex, apiKey), progress);
   await waitForSignIn(session, () => session.exited || session.stopped !== null, CODEX_KEY_TIMEOUT_MS);
   const stopped = session.stopped;
   const exited = session.exited;
+  if (stopped === null && !exited) progress.emit("failed", { reason: "Codex did not answer in time" });
   releaseSignIn(session, "timeout");
   if (stopped !== null) return failed(STOPPED_TEXT[stopped]);
   if (!exited) return failed("Codex did not answer in time");
-  if (session.missing) throw new MethodError("unavailable", "Codex is not installed on this device");
+  if (session.missing) {
+    progress.emit("failed", { reason: "Codex is not installed on this device" });
+    throw new MethodError("unavailable", "Codex is not installed on this device");
+  }
   if (session.exitCode !== 0) {
     const detail = scrubbed(lastOutputLine(scrubbed(session.output, apiKey)), apiKey);
-    return failed(detail.length > 0 ? detail : "Codex did not accept the key");
+    return failedWith(progress, detail.length > 0 ? detail : "Codex did not accept the key");
   }
-  return confirmSignedIn(runEnv);
+  return confirmSignedIn(runEnv, progress, signedIn);
 }
 
 export function cancelCodexLogin(deviceId: string): void {

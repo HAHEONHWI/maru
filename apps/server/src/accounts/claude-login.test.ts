@@ -7,7 +7,10 @@ import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import type { EventFrame } from "@chaeyn/maru-protocol";
 import { closeAgentProcesses, setAgentRuntime } from "../providers/agent/index.js";
+import { setAgentStatusTimeoutMs } from "../providers/agent/pool.js";
+import type { Subscriber } from "../protocol/hub.js";
 import { cancelAllClaudeLogins, loginUrlIn, setClaudeLoginCommand } from "./claude-login.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("../providers/agent/fake-agent.ts", import.meta.url));
@@ -21,6 +24,7 @@ afterEach(async () => {
   cancelAllClaudeLogins();
   setClaudeLoginCommand(null);
   setAgentRuntime(null);
+  setAgentStatusTimeoutMs(null);
   await closeAgentProcesses();
   for (const daemon of running.splice(0)) await daemon.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -34,7 +38,19 @@ async function boot() {
   setAgentRuntime({ command: [process.execPath, FAKE_AGENT], env: { MARU_FAKE_DIR: fakeDir }, idleMs: 60_000 });
   setClaudeLoginCommand([process.execPath, FAKE_LOGIN], { MARU_FAKE_DIR: fakeDir });
   const { home, dataDir } = tempHome();
-  const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined });
+  const frames: EventFrame[] = [];
+  const logs: string[] = [];
+  const daemon = await startDaemon({
+    dataDir,
+    home,
+    port: 0,
+    env: {},
+    platform: "linux",
+    stderr: (line) => logs.push(line),
+    ready: (services) => {
+      services.hub.add(recorder(frames));
+    },
+  });
   running.push(daemon);
   const added = await callMethod(daemon.socketPath, "account.add", {
     kind: "subscription",
@@ -43,7 +59,35 @@ async function boot() {
     engine: "claude",
   });
   expect(added).toMatchObject({ status: "signed-out" });
-  return { fakeDir, daemon, options: { env: { MARU_HOME: dataDir }, home, platform: "linux" as const } };
+  return { fakeDir, daemon, frames, logs, options: { env: { MARU_HOME: dataDir }, home, platform: "linux" as const } };
+}
+
+function recorder(frames: EventFrame[]): Subscriber {
+  return {
+    device: "test-box",
+    sentSeq: Number.MAX_SAFE_INTEGER,
+    send: (frame) => {
+      frames.push(frame);
+    },
+    close: () => undefined,
+  };
+}
+
+function phases(frames: readonly EventFrame[], signIn: string): readonly unknown[] {
+  return frames.flatMap((frame) => {
+    if (frame.event !== "account.signIn" || frame.data.signIn !== signIn) return [];
+    const { signIn: _id, ...rest } = frame.data;
+    return [rest];
+  });
+}
+
+function gone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 async function status(daemon: RunningDaemon): Promise<string | undefined> {
@@ -60,13 +104,68 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
   it("returns the code-paste URL, takes the pasted code, and marks the account signed in", async () => {
     const { fakeDir, daemon } = await boot();
     const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
-    expect(started).toEqual({ url: URL_SHOWN });
+    expect(started.url).toBe(URL_SHOWN);
+    expect(started.signIn).toMatch(/^sgn-/);
     expect(readFileSync(join(fakeDir, "browser"), "utf8")).toBe("true");
 
     const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" }, 30_000);
     expect(finished).toEqual({ outcome: "ok" });
     expect(await status(daemon)).toBe("signed-in");
     expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toEqual({ outcome: "ok" });
+  });
+
+  it("ends account.test on an adapter that never answers, leaves no adapter, and still signs in with its phases", async () => {
+    const { fakeDir, daemon, frames, logs } = await boot();
+    setAgentStatusTimeoutMs(300);
+    writeFileSync(join(fakeDir, "auth"), "hang\n");
+    const before = Date.now();
+    const tested = await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000);
+    expect(tested).toEqual({ outcome: "failed", error: "the engine did not answer the status check in 300ms" });
+    expect(Date.now() - before).toBeLessThan(5_000);
+    expect(gone(Number(readFileSync(join(fakeDir, "pid"), "utf8")))).toBe(true);
+    expect(logs.join("")).toContain('"event":"account.test.status","account":"claude","reason":"the engine did not answer the status check in 300ms"');
+
+    writeFileSync(join(fakeDir, "auth"), "silent\n");
+    expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toMatchObject({ outcome: "failed" });
+    expect(gone(Number(readFileSync(join(fakeDir, "pid"), "utf8")))).toBe(true);
+
+    setAgentStatusTimeoutMs(3_000);
+    const settled = { done: false };
+    const pending = callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000).finally(() => {
+      settled.done = true;
+    });
+    const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    expect(settled.done).toBe(false);
+    expect(started.url).toBe(URL_SHOWN);
+    const signIn = started.signIn ?? "";
+    expect(phases(frames, signIn)).toEqual([
+      { account: "claude", engine: "claude", phase: "preparing" },
+      { account: "claude", engine: "claude", phase: "waiting-for-code", url: URL_SHOWN },
+    ]);
+    expect(await pending).toEqual({ outcome: "failed", error: "the engine did not answer the status check in 3s" });
+
+    writeFileSync(join(fakeDir, "auth"), "unauthenticated\n");
+    const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" }, 30_000);
+    expect(finished).toEqual({ outcome: "ok" });
+    expect(phases(frames, signIn).slice(2)).toEqual([
+      { account: "claude", engine: "claude", phase: "verifying" },
+      { account: "claude", engine: "claude", phase: "done" },
+    ]);
+    expect(JSON.stringify(frames)).not.toContain("good-code");
+  }, 30_000);
+
+  it("emits failed with the CLI's reason and never the pasted code", async () => {
+    const { daemon, frames } = await boot();
+    const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "wrong-code#s1" }, 30_000);
+    expect(phases(frames, started.signIn ?? "").slice(2)).toEqual([
+      { account: "claude", engine: "claude", phase: "verifying" },
+      { account: "claude", engine: "claude", phase: "failed", reason: "Couldn't log in: That code wasn't accepted. Sign in again to get a new code." },
+    ]);
+    const cancelled = await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    await callMethod(daemon.socketPath, "account.signIn.cancel", { id: "claude" });
+    expect(phases(frames, cancelled.signIn ?? "").at(-1)).toEqual({ account: "claude", engine: "claude", phase: "failed", reason: "the sign-in was cancelled" });
+    expect(JSON.stringify(frames)).not.toContain("wrong-code");
   });
 
   it("reports a rejected code in the CLI's words and keeps the account signed out", async () => {
@@ -114,7 +213,7 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
     const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined, runEnv });
     running.push(daemon);
     await callMethod(daemon.socketPath, "account.add", { kind: "subscription", id: "claude", label: "Claude", engine: "claude" });
-    expect(await callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).toEqual({ url: URL_SHOWN });
+    expect(await callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).toMatchObject({ url: URL_SHOWN });
   });
 
   it("re-reads the sign-in on a test after Claude Code signed in elsewhere", async () => {
