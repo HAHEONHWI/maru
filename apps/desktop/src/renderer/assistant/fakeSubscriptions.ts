@@ -1,7 +1,10 @@
 import {
   buildSubscriptionsSnapshot,
+  CLAUDE_SIGN_IN_COMMAND,
   type ConnectedServerSummary,
   type ServerAccountEntry,
+  type SubscriptionActionInput,
+  type SubscriptionActionResult,
   type SubscriptionsApi,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
@@ -66,6 +69,32 @@ function initialEntries(): ServerAccountEntry[] {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
+        kind: 'subscription',
+        id: 'claude-max',
+        label: 'Claude Max',
+        engine: 'claude',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'chatgpt',
+        id: 'chatgpt-work',
+        label: 'team@example.com',
+        status: 'plan-sharing-not-granted',
+        skipUntil: null,
+        error: null,
+        clientId: 'oaiapp_synthetic_work',
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
         kind: 'api-key',
         id: 'anthropic-backup',
         label: 'Anthropic backup',
@@ -82,8 +111,21 @@ function initialEntries(): ServerAccountEntry[] {
 export function createFakeSubscriptions(options: { empty?: boolean } = {}): SubscriptionsApi {
   let entries: ServerAccountEntry[] = options.empty ? [] : initialEntries()
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
+  const waiting = new Map<string, (result: SubscriptionActionResult) => void>()
+  const keyOf = (input: SubscriptionActionInput) => `${input.serverId}/${input.accountId}`
+  const signingIn = (): SubscriptionActionInput[] =>
+    [...waiting.keys()].map((key) => {
+      const [serverId = '', accountId = ''] = key.split('/')
+      return { serverId, accountId }
+    })
+  const waitForBrowser = (input: SubscriptionActionInput) =>
+    new Promise<SubscriptionActionResult>((resolve) => {
+      waiting.set(keyOf(input), resolve)
+      emit()
+    })
 
-  const current = (): SubscriptionsSnapshot => buildSubscriptionsSnapshot(FAKE_SERVERS, entries)
+  const current = (): SubscriptionsSnapshot =>
+    buildSubscriptionsSnapshot(FAKE_SERVERS, entries, signingIn())
   const emit = () => {
     const snap = current()
     for (const listener of listeners) listener(snap)
@@ -104,13 +146,33 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
       if (index < 0) return { ok: false, error: 'Account not found.' }
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
-      const account =
-        target.account.kind === 'api-key'
-          ? { ...target.account, status: 'ok' as const, error: null }
-          : { ...target.account, status: 'signed-in' as const, error: null, skipUntil: null }
+      if (target.account.kind === 'chatgpt') return waitForBrowser({ serverId, accountId })
+      if (target.account.kind === 'subscription') {
+        return serverId === 'local'
+          ? {
+              ok: true,
+              message:
+                'Finish signing in to Claude Code in the terminal, then select Sign in again.',
+              terminal: { location: 'local', command: CLAUDE_SIGN_IN_COMMAND },
+            }
+          : {
+              ok: false,
+              error: `Run this on ${target.deviceName}, then select Sign in again.`,
+              command: CLAUDE_SIGN_IN_COMMAND,
+            }
+      }
+      const account = { ...target.account, status: 'ok' as const, error: null }
       entries = entries.map((entry, idx) => (idx === index ? { ...entry, account } : entry))
       emit()
       return { ok: true, message: 'Signed in.' }
+    },
+    async cancel(input) {
+      const resolve = waiting.get(keyOf(input))
+      if (!resolve) return { ok: false, error: 'No sign-in is open for this account.' }
+      waiting.delete(keyOf(input))
+      resolve({ ok: false, error: 'Sign-in cancelled.' })
+      emit()
+      return { ok: true }
     },
     async signOut({ serverId, accountId }) {
       const index = entries.findIndex(
@@ -153,6 +215,8 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
       if (!server) return { ok: false, error: 'Server not found.' }
       const label = input.label.trim()
       if (!label) return { ok: false, error: 'Enter a label for this account.' }
+      if (input.kind === 'chatgpt')
+        return waitForBrowser({ serverId: server.serverId, accountId: input.id })
       if (input.kind === 'subscription') {
         entries = [
           ...entries,

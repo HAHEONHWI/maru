@@ -153,6 +153,28 @@ export const STATES = [
     scenario: "default",
     enter: ["subscriptions-settings"],
   },
+  {
+    id: "subscriptions-chatgpt-signing-in",
+    scenario: "default",
+    enter: ["subscriptions-settings", "chatgpt-signing-in"],
+    reveal: ".subscription-device-row[data-signing-in]",
+  },
+  {
+    id: "subscriptions-claude-command",
+    scenario: "default",
+    enter: ["subscriptions-settings", "claude-command"],
+    reveal: ".subscription-account-card .subscription-command",
+  },
+  {
+    id: "subscriptions-add-chatgpt",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-chatgpt"],
+  },
+  {
+    id: "composer-model-menu-server",
+    scenario: "server",
+    enter: ["server-model-menu"],
+  },
   { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
   {
     id: "routine-card",
@@ -766,8 +788,84 @@ export async function enterState(action, arg, mac) {
         ).length >= 2,
       "subscription account cards",
     );
+    const card = (label) =>
+      [...document.querySelectorAll(".subscription-account-card")].find(
+        (el) => el.querySelector(".settings-row-label")?.textContent === label,
+      );
+    const press = (root, name) => {
+      const button = [...root.querySelectorAll("button")].find(
+        (el) => el.textContent.trim() === name,
+      );
+      if (!button) throw new Error(`no ${name} button`);
+      button.click();
+      return button;
+    };
+    if (arg === "chatgpt-signing-in") {
+      const team = card("team@example.com");
+      press(team, "Sign in");
+      await wait(
+        () => team.querySelector(".subscription-device-row[data-signing-in]"),
+        "ChatGPT signing in",
+      );
+    }
+    if (arg === "claude-command") {
+      const max = card("Claude Max");
+      press(max, "Sign in");
+      await wait(() => max.querySelector(".subscription-command"), "Claude sign-in command");
+    }
+    if (arg === "add-chatgpt") {
+      press(document.querySelector(".subscriptions-settings-header"), "Add subscription");
+      const kind = await wait(
+        () => document.querySelector("button[aria-label^='Subscription kind']"),
+        "Subscription kind menu",
+      );
+      kind.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      const item = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitemradio']")].find(
+            (el) => el.textContent.trim() === "ChatGPT subscription",
+          ),
+        "ChatGPT subscription item",
+      );
+      item.click();
+      await wait(
+        () =>
+          [...document.querySelectorAll("button")].some(
+            (el) => el.textContent.trim() === "Sign in with ChatGPT",
+          ),
+        "Sign in with ChatGPT",
+      );
+    }
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    return true;
+  }
+  if (action === "server-model-menu") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    const trigger = await wait(
+      () =>
+        [...document.querySelectorAll("button[aria-label='Model: GPT-5']")].find(
+          (button) => button.getAttribute("aria-haspopup") === "menu" && button.offsetParent,
+        ),
+      "model menu",
+    );
+    trigger.focus();
+    trigger.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerType: "mouse",
+      }),
+    );
+    await wait(() => document.querySelector(".menu .menu-group-label"), "grouped model menu");
     return true;
   }
   if (action === "routine-card" || action === "routine-dialog") {
