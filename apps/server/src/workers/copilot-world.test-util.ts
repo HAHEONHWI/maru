@@ -161,6 +161,8 @@ export async function bootCopilotWorld(installed = true, mode = "hang", engine: 
     MARU_FAKE_DIR: fakeDir,
     ACP_FAKE_MARK: marks,
     ACP_FAKE_ENV: entry.signIn.tokenEnv ?? "",
+    ACP_FAKE_AUTH: entry.authMethod ?? "",
+    ACP_FAKE_SIGNED_IN: join(fakeDir, "signed-in"),
   };
   const { spawnPty, record } = pipePty();
   const logs: string[] = [];

@@ -25,6 +25,7 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     command: ["cursor-agent", "acp"],
     versionArgs: ["--version"],
     status: { args: ["status", "--format", "json"], signedInField: "isAuthenticated" },
+    authMethod: "cursor_login",
     signIn: { deviceArgs: ["login"], deviceUserCode: false, deviceEnv: { NO_OPEN_BROWSER: "1" }, tokenEnv: "CURSOR_API_KEY" },
   },
   copilot: {

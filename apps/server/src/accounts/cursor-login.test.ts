@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -179,6 +179,7 @@ describe("Cursor CLI sign-in driven by Maru Server", () => {
 
     const cli = await run(["account", "signin", "primary", "--engine", "cursor", "--api-key"], { ...world.cli, stdinText: `${TOKEN}\n` });
     expect(cli).toMatchObject({ exitCode: 0, stdout: "sealed the Cursor CLI token on primary\n" });
+    writeFileSync(join(world.fakeDir, "signed-in"), "");
 
     await callMethod(world.daemon.socketPath, "worker.start", {
       id: "wrk-cursor-key",

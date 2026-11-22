@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
@@ -56,10 +56,11 @@ function typed(world: TmuxWorld): string[] {
 }
 
 describe("Cursor CLI Workers over ACP", () => {
-  it("starts cursor-agent acp from maru worker start --engine cursor, steers, and stops", async () => {
+  it("starts cursor-agent acp from maru worker start --engine cursor, authenticates before the session, steers, and stops", async () => {
     const world = await bootCopilotWorld(true, "hang", "cursor");
+    writeFileSync(join(world.fakeDir, "signed-in"), "");
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary, refresh: true });
-    expect(agents.find((agent) => agent.name === "cursor")).toMatchObject({ version: "1.0.0-test", signedIn: false, connected: true });
+    expect(agents.find((agent) => agent.name === "cursor")).toMatchObject({ version: "1.0.0-test", signedIn: true, connected: true });
     const result = await run(
       ["worker", "start", "--bot", "bot-1", "--title", "Cursor worker", "--kind", "local-agent", "--prompt", "TOOL please", "--engine", "cursor", "--folder", world.work, "--id", "wrk-cursor"],
       world.cli,
@@ -69,6 +70,7 @@ describe("Cursor CLI Workers over ACP", () => {
     expect(started).toMatchObject({ engine: "cursor", device: world.primary, folder: world.work, tmux: null, capabilities: LIVE });
     expect(readFileSync(join(world.fakeDir, "argv"), "utf8").split("\n")).toContain("acp");
     expect(mark(world, "cwd")).toBe(world.work);
+    expect(mark(world, "methods")?.split("\n").slice(0, 3)).toEqual(["initialize", "authenticate", "session/new"]);
     expect((await settled(world, "wrk-cursor", (worker) => worker.status === "done", "the first turn to end")).capabilities).toEqual(LIVE);
 
     await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-cursor", key: "k-steer-1", text: "SLOW" });
@@ -81,8 +83,45 @@ describe("Cursor CLI Workers over ACP", () => {
     expect(mark(world, "cancel")).toBe("cancel");
   }, 60_000);
 
+  it("ends a Worker failed with the way to sign in when cursor-agent is signed out", async () => {
+    const world = await bootCopilotWorld(true, "hang", "cursor");
+    const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
+    const name = devices.find((device) => device.id === world.primary)?.name ?? "";
+    const started = await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-out",
+      title: "Signed out",
+      kind: "local-agent",
+      prompt: "hello",
+      bot: "bot-1",
+      engine: "cursor",
+      folder: world.work,
+    });
+    const failed = started.status === "failed" ? started : await settled(world, "wrk-out", (worker) => worker.status === "failed", "the worker to fail");
+    expect(failed).toMatchObject({ tmux: null, capabilities: ["rerun"] });
+    expect(failed.progress).toBe(`Cursor CLI is not signed in on the device ${name}; sign in with maru account signin ${name} --engine cursor`);
+    expect(failed.progress).not.toContain("-32000");
+    expect(mark(world, "methods")).toBe("initialize\nauthenticate\n");
+  }, 30_000);
+
+  it("sends no authenticate for an ACP engine without an auth method", async () => {
+    const world = await bootCopilotWorld(true, "hang", "grok");
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-grok",
+      title: "Grok",
+      kind: "local-agent",
+      prompt: "hello",
+      bot: "bot-1",
+      engine: "grok",
+      folder: world.work,
+    });
+    await settled(world, "wrk-grok", (worker) => worker.status === "done", "the turn to end");
+    expect(mark(world, "methods")?.split("\n")).not.toContain("authenticate");
+    expect(mark(world, "methods")?.split("\n").slice(0, 2)).toEqual(["initialize", "session/new"]);
+  }, 30_000);
+
   it("fails with the exit code in the Cursor CLI's name, and refuses a missing CLI and other devices", async () => {
     const world = await bootCopilotWorld(true, "hang", "cursor");
+    writeFileSync(join(world.fakeDir, "signed-in"), "");
     await callMethod(world.daemon.socketPath, "worker.start", {
       id: "wrk-die",
       title: "Dies",

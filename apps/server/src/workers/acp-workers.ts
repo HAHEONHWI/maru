@@ -9,7 +9,7 @@ import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { readBot } from "../bots/bots.js";
 import { text } from "../db/rows.js";
-import { acpEngine, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
+import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { ACP_ENGINE_NAMES, acpEngineEntry, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { rowChanges } from "../engines/rows.js";
@@ -76,7 +76,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
       env,
     });
   } catch (error) {
-    return settleFailed(host, worker.id, base, `${entry.label} did not start: ${problemOf(error)}`);
+    return settleFailed(host, worker.id, base, startProblem(entry, device.name, error));
   }
   const live: LiveAcp = { agent, entry, run: `acp-${randomUUID()}`, ids: [], stored: [], turns: 0, stopping: false, closing: false, failure: null };
   liveMap(host.db).set(worker.id, live);
@@ -285,6 +285,11 @@ function expandHome(folder: string, home: string): string {
   if (folder === "~") return home;
   if (folder.startsWith("~/")) return join(home, folder.slice(2));
   return folder;
+}
+
+function startProblem(entry: AcpEngineEntry, deviceName: string, error: unknown): string {
+  if (!isAcpSignInNeeded(error)) return `${entry.label} did not start: ${problemOf(error)}`;
+  return `${entry.label} is not signed in on the device ${deviceName}; sign in with maru account signin ${deviceName} --engine ${entry.name}`;
 }
 
 function exitText(entry: AcpEngineEntry, code: number | null): string {
