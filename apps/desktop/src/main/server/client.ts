@@ -356,6 +356,35 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
         })
       })
       if (!frame.ok) throw new MaruServerCallError(frame.error.code, frame.error.message)
+      if (method === 'bot.create') {
+        const bot = frame.result as Result<'bot.create'>
+        const created = params as Params<'bot.create'>
+        let changed = !bots.has(bot.id)
+        if (changed) bots.set(bot.id, bot)
+        const conversationId = created.conversation
+        if (
+          conversationId &&
+          !conversations.has(conversationId) &&
+          ![...conversations.values()].some((row) => row.bot === bot.id && row.kind === 'main')
+        ) {
+          conversations.set(conversationId, {
+            id: conversationId,
+            bot: bot.id,
+            kind: 'main',
+            title: null,
+            model: null,
+            effort: null,
+            permission: null,
+            lastSeq: 0,
+            readSeq: 0,
+            unread: 0,
+            lastAt: null,
+            preview: null,
+          })
+          changed = true
+        }
+        if (changed) options.onRoster(roster())
+      }
       if (method === 'team.delete' && conversations.delete((params as Params<'team.delete'>).id)) {
         options.onRoster(roster())
       }
