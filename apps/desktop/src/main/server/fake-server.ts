@@ -84,6 +84,12 @@ const FAKE_DEVICE_ENGINES: Readonly<
     url: 'https://auth.example.com/device?user_code=WXYZ-5678',
     userCode: 'WXYZ-5678',
   },
+  grok: {
+    label: 'Grok Build',
+    bin: 'grok',
+    url: 'https://accounts.x.ai/oauth2/device?user_code=ABCD-1234',
+    userCode: 'ABCD-1234',
+  },
 }
 
 function fakeDeviceEngineMeta(engine: string) {
@@ -338,11 +344,14 @@ export class FakeMaruServer {
   codexWaitQueue: Result<'account.signIn.wait'>[] = []
   codexKeyResult: Result<'account.signIn.key'> = { outcome: 'ok' }
   codexSignInEmitAgent = true
-  readonly engineSignIns = new Map<string, { url: string; userCode: string }>()
+  readonly engineSignIns = new Map<string, { url: string; userCode?: string; signIn?: string }>()
   readonly engineWaitQueues = new Map<string, Result<'account.signIn.wait'>[]>()
   readonly engineKeyResults = new Map<string, Result<'account.signIn.key'>>()
   readonly engineSignInErrors = new Map<string, { code: ErrorCode; message: string }>()
   readonly engineEmitAgent = new Map<string, boolean>()
+  antigravitySignInUrl = `https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-antigravity-client.apps.googleusercontent.com&code_challenge=${'a'.repeat(43)}&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.example.test%2Foauth%2Fcallback&response_type=code&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile')}&state=${'s'.repeat(260)}`
+  antigravitySignInCode = '4/0test-antigravity-auth-code-12345'
+  #signInSeq = 0
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
@@ -739,6 +748,11 @@ export class FakeMaruServer {
 
   setCodexAgent(deviceId: string, signedIn: boolean | null, version = '0.1.0'): Agent {
     return this.setAgent(deviceId, 'codex', signedIn, version)
+  }
+
+  emitSignIn(data: Extract<EventFrame, { event: 'account.signIn' }>['data']): void {
+    const frame: EventFrame = { event: 'account.signIn', seq: this.#seq, data }
+    for (const live of this.#live) live.socket.send(JSON.stringify(frame))
   }
 
   setDevice(device: Device): void {
@@ -1687,6 +1701,27 @@ export class FakeMaruServer {
           }
           const device = this.#devices.get(request.params.id)
           if (!device) return fail('not_found', `no device ${request.params.id}`)
+          if (engine === 'antigravity') {
+            if (device.kind !== 'primary') {
+              return fail(
+                'unavailable',
+                `Antigravity signs in through Maru Server on the primary only; run agy acp --login on ${device.name}`,
+              )
+            }
+            this.#signInSeq += 1
+            const signIn = `sgn-test-${String(this.#signInSeq)}`
+            const session = { url: this.antigravitySignInUrl, signIn }
+            this.engineSignIns.set(`${engine}:${device.id}`, session)
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'preparing' })
+            this.emitSignIn({
+              signIn,
+              account: device.id,
+              engine,
+              phase: 'waiting-for-code',
+              url: session.url,
+            })
+            return { ok: true, result: session }
+          }
           const meta = fakeDeviceEngineMeta(engine)
           if (device.kind !== 'primary') {
             return fail(
@@ -1694,12 +1729,27 @@ export class FakeMaruServer {
               `${meta.label} signs in through Maru Server on the primary only; run ${meta.bin} login on ${device.name}`,
             )
           }
+          this.#signInSeq += 1
+          const signIn = `sgn-test-${String(this.#signInSeq)}`
           const session =
             engine === 'codex'
               ? { url: this.codexVerificationUrl, userCode: this.codexUserCode }
-              : { url: meta.url, userCode: meta.userCode }
+              : engine === 'grok'
+                ? { url: meta.url, userCode: meta.userCode, signIn }
+                : { url: meta.url, userCode: meta.userCode }
           this.engineSignIns.set(`${engine}:${device.id}`, session)
           if (engine === 'codex') this.codexSignIns.set(device.id, session)
+          if (engine === 'grok') {
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'preparing' })
+            this.emitSignIn({
+              signIn,
+              account: device.id,
+              engine,
+              phase: 'waiting-for-browser',
+              url: session.url,
+              userCode: session.userCode,
+            })
+          }
           return { ok: true, result: session }
         }
         const existing = this.#accounts.get(request.params.id)
@@ -1716,6 +1766,47 @@ export class FakeMaruServer {
       }
       case 'account.signIn.code': {
         const engine = request.params.engine
+        if (engine === 'antigravity') {
+          const device = this.#devices.get(request.params.id)
+          if (!device) return fail('not_found', `no device ${request.params.id}`)
+          if (device.kind !== 'primary') {
+            return fail(
+              'unavailable',
+              `Antigravity signs in through Maru Server on the primary only; run agy acp --login on ${device.name}`,
+            )
+          }
+          const key = `${engine}:${device.id}`
+          const open = this.engineSignIns.get(key)
+          if (!open) {
+            return {
+              ok: true,
+              result: {
+                outcome: 'failed',
+                error: 'no Antigravity sign-in is open for this device; start again',
+              },
+            }
+          }
+          const raw = request.params.code.trim()
+          if (!/^[!-~]{8,2048}$/.test(raw)) {
+            return { ok: true, result: { outcome: 'failed', error: 'that is not a sign-in code' } }
+          }
+          const signIn = open.signIn ?? 'sgn-test-antigravity'
+          this.emitSignIn({ signIn, account: device.id, engine, phase: 'verifying' })
+          this.engineSignIns.delete(key)
+          let extracted: string | null = null
+          try {
+            extracted = new URL(raw).searchParams.get('code')
+          } catch {
+            extracted = null
+          }
+          if (raw === this.antigravitySignInCode || extracted === this.antigravitySignInCode) {
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'done' })
+            return { ok: true, result: { outcome: 'ok' } }
+          }
+          const error = 'login failed: the authorization code [redacted] was not accepted'
+          this.emitSignIn({ signIn, account: device.id, engine, phase: 'failed', reason: error })
+          return { ok: true, result: { outcome: 'failed', error } }
+        }
         if (engine !== undefined && engine !== 'claude') {
           const label = engine === 'auggie' ? 'Auggie' : fakeDeviceEngineMeta(engine).label
           return fail(
@@ -1751,6 +1842,9 @@ export class FakeMaruServer {
         if (engine === 'claude') {
           return fail('invalid_params', 'a Claude Code sign-in finishes with account.signIn.code')
         }
+        if (engine === 'antigravity') {
+          return fail('invalid_params', 'the Antigravity sign-in finishes with account.signIn.code')
+        }
         if (engine === 'auggie') {
           return fail(
             'unavailable',
@@ -1767,7 +1861,8 @@ export class FakeMaruServer {
           )
         }
         const key = `${engine}:${device.id}`
-        if (!this.engineSignIns.has(key)) {
+        const open = this.engineSignIns.get(key)
+        if (!open) {
           return {
             ok: true,
             result: {
@@ -1786,9 +1881,24 @@ export class FakeMaruServer {
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(device.id)
           if (shouldEmit) this.setAgent(device.id, engine, true)
+          if (engine === 'grok') {
+            const signIn = open.signIn ?? 'sgn-test-grok'
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'verifying' })
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'done' })
+          }
         } else if (next.outcome === 'failed') {
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(device.id)
+          if (engine === 'grok') {
+            const signIn = open.signIn ?? 'sgn-test-grok'
+            this.emitSignIn({
+              signIn,
+              account: device.id,
+              engine,
+              phase: 'failed',
+              reason: next.error,
+            })
+          }
         }
         return { ok: true, result: next }
       }
@@ -1797,7 +1907,13 @@ export class FakeMaruServer {
         if (engine === 'claude') {
           return fail(
             'invalid_params',
-            'only Codex, GitHub Copilot, Auggie and Kiro sign in with a key',
+            'only Codex, GitHub Copilot, Auggie, Kiro and Grok Build sign in with a key',
+          )
+        }
+        if (engine === 'antigravity') {
+          return fail(
+            'invalid_params',
+            'Antigravity takes no key in Maru Server; start its sign-in with account.signIn and paste the code with account.signIn.code',
           )
         }
         const device = this.#devices.get(request.params.id)
@@ -1851,8 +1967,19 @@ export class FakeMaruServer {
           )
         }
         if (engine !== undefined && engine !== 'claude') {
-          this.engineSignIns.delete(`${engine}:${request.params.id}`)
+          const key = `${engine}:${request.params.id}`
+          const open = this.engineSignIns.get(key)
+          this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(request.params.id)
+          if (open?.signIn && (engine === 'grok' || engine === 'antigravity')) {
+            this.emitSignIn({
+              signIn: open.signIn,
+              account: request.params.id,
+              engine,
+              phase: 'failed',
+              reason: 'the sign-in was cancelled',
+            })
+          }
         } else {
           this.claudeSignIns.delete(request.params.id)
         }

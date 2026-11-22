@@ -8,6 +8,7 @@ import {
   signInRowView,
   type SignInPhase,
   groupSubscriptions,
+  isSignInCodeFor,
   needsBackupAccount,
   statusPresentation,
   subscriptionAriaLabel,
@@ -393,5 +394,57 @@ describe('signInRowView', () => {
       expect(group.devices[0]?.canUseApiKey).toBe(true)
     }
     expect(needsBackupAccount(grouped)).toBe(false)
+  })
+
+  it('defines Grok Build and Antigravity with reportsStatus false and distinct sign-in variants', () => {
+    expect(SUBSCRIPTION_ENGINES.grok).toMatchObject({
+      label: 'Grok Build',
+      storage: 'agent',
+      signIn: 'device-code',
+      reportsStatus: false,
+      onDeviceCommand: 'grok login',
+    })
+    expect(SUBSCRIPTION_ENGINES.grok.apiKey).not.toBeNull()
+    expect(SUBSCRIPTION_ENGINES.antigravity).toMatchObject({
+      label: 'Antigravity',
+      storage: 'agent',
+      signIn: 'code-paste',
+      apiKey: null,
+      reportsStatus: false,
+      onDeviceCommand: 'agy acp --login',
+    })
+    expect(SUBSCRIPTION_ENGINES.antigravity.codePaste?.acceptsUrl).toBe(true)
+
+    const entries: ServerAccountEntry[] = (['grok', 'antigravity'] as const).map((engine) => ({
+      serverId: 'mac',
+      deviceName: 'This Mac',
+      account: {
+        kind: 'subscription',
+        id: 'primary',
+        label: SUBSCRIPTION_ENGINES[engine].label,
+        engine,
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    }))
+    const grouped = groupSubscriptions(entries)
+    expect(grouped.map((g) => [g.provider, g.tone, g.statusLabel])).toEqual([
+      ['grok', 'muted', "Sign-in status isn't reported by Grok Build"],
+      ['antigravity', 'muted', "Sign-in status isn't reported by Antigravity"],
+    ])
+    expect(grouped[0]?.devices[0]?.canUseApiKey).toBe(true)
+    expect(grouped[1]?.devices[0]?.canUseApiKey).toBe(false)
+    expect(grouped[0]?.devices[0]?.action).toBe('sign-in')
+    expect(grouped[1]?.devices[0]?.action).toBe('sign-in')
+
+    const longLandingUrl = `https://antigravity.example.test/oauth/callback?code=4/0synthetic-code&state=${'x'.repeat(1600)}`
+    expect(longLandingUrl.length).toBeGreaterThan(1024)
+    expect(longLandingUrl.length).toBeLessThanOrEqual(2048)
+    expect(isSignInCodeFor('antigravity', longLandingUrl)).toBe(true)
+    expect(isSignInCodeFor('antigravity', '4/0synthetic-code-1234')).toBe(true)
+    expect(isSignInCodeFor('antigravity', 'not a code with spaces')).toBe(false)
+    expect(isSignInCodeFor('claude', longLandingUrl)).toBe(false)
+    expect(isSignInCodeFor('claude', 'good-code#fake-state')).toBe(true)
   })
 })
