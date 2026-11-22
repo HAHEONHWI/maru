@@ -1,12 +1,33 @@
-import { anyObject, protocolError, type ProtocolError } from "./frames.js";
+import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { id, timestamp } from "./model.js";
-import { boolean, integer, isPlainObject, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
+import { boolean, integer, isPlainObject, nullable, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
 
 export const DEVICE_REQUESTS = {
   "device.ping": {
     params: object({}, { count: integer({ min: 0, max: 16 }) }),
     part: object({ index: integer({ min: 0, max: 15 }) }),
     result: object({ device: id, time: timestamp }),
+  },
+  "worker.start": {
+    params: object({
+      worker: id,
+      engine: string({ min: 1, max: 100 }),
+      folder: string({ min: 1, max: 4096 }),
+      prompt: nullable(string({ max: 8000 })),
+      env: stringRecord,
+    }),
+    part: object({}),
+    result: object({ tmux: string({ min: 1, max: 300 }) }),
+  },
+  "worker.steer": {
+    params: object({ tmux: string({ min: 1, max: 300 }), text: string({ min: 1, max: 8000 }) }),
+    part: object({}),
+    result: object({}),
+  },
+  "worker.stop": {
+    params: object({ tmux: string({ min: 1, max: 300 }) }),
+    part: object({}),
+    result: object({}),
   },
 };
 
