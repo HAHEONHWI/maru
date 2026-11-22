@@ -365,6 +365,21 @@ export const METHODS = {
       failed: object({ error: text }),
     }),
   },
+  "account.signIn": {
+    params: object({ id }),
+    result: object({ url }),
+  },
+  "account.signIn.code": {
+    params: object({ id, code: string({ min: 1, max: 1024 }) }),
+    result: tagged("outcome", {
+      ok: object({}),
+      failed: object({ error: text }),
+    }),
+  },
+  "account.signIn.cancel": {
+    params: object({ id }),
+    result: empty,
+  },
 
   "model.list": {
     params: object({}, { account: id }),

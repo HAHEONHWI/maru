@@ -180,10 +180,10 @@ export const STATES = [
     reveal: ".subscription-device-row[data-signing-in]",
   },
   {
-    id: "subscriptions-claude-command",
+    id: "subscriptions-claude-code",
     scenario: "default",
-    enter: ["subscriptions-settings", "claude-command"],
-    reveal: ".subscription-account-card .subscription-command",
+    enter: ["subscriptions-settings", "claude-code"],
+    reveal: ".subscription-signin-panel",
   },
   {
     id: "subscriptions-add-chatgpt",
@@ -830,10 +830,10 @@ export async function enterState(action, arg, mac) {
         "ChatGPT signing in",
       );
     }
-    if (arg === "claude-command") {
+    if (arg === "claude-code") {
       const max = card("Claude Max");
       press(max, "Sign in");
-      await wait(() => max.querySelector(".subscription-command"), "Claude sign-in command");
+      await wait(() => max.querySelector(".subscription-signin-panel"), "Claude sign-in code panel");
     }
     if (arg === "add-chatgpt") {
       press(document.querySelector(".subscriptions-settings-header"), "Add subscription");

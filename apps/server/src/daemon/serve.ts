@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
+import { cancelAllClaudeLogins } from "../accounts/claude-login.js";
 import { createMcpClient } from "../connectors/client.js";
 import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
@@ -168,6 +169,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     started.stopModels();
     await closeQuietly(() => started.stopWorkers());
     stopAdapters(started.db);
+    cancelAllClaudeLogins();
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
     await closeQuietly(() => started.sockets.close());
