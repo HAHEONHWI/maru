@@ -67,6 +67,8 @@ describe('Maru Server chat controls', () => {
           { id: 'high', label: 'high' },
         ],
         thinkingDefault: null,
+        group: 'Anthropic API key · Work key',
+        short: 'Claude Sonnet',
       },
     ])
     expect(view.defaults).toEqual({
@@ -81,6 +83,50 @@ describe('Maru Server chat controls', () => {
     expect(view.settings).toEqual({ model: null, thinkingLevel: null, permissionMode: null })
     expect(view.modelsError).toBeNull()
     expect(view.modelsNotice).toBeNull()
+  })
+
+  it('groups the models of each account kind: ChatGPT plan, Claude subscription, then API keys', async () => {
+    const h = await setup()
+    h.server.setAccount({
+      kind: 'chatgpt',
+      id: 'plan',
+      label: 'Personal',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+      clientId: 'oaiapp_test',
+    })
+    h.server.setAccount({
+      kind: 'subscription',
+      id: 'claude',
+      label: 'Claude Pro',
+      engine: 'claude',
+      status: 'needs-sign-in',
+      skipUntil: null,
+      error: null,
+    })
+    const model = (id: string, label: string) => ({ ...SONNET, id, label, efforts: [] })
+    h.server.setModelList({
+      state: 'fresh',
+      account: 'claude',
+      models: [model('claude-opus', 'Claude Opus')],
+      builtIn: false,
+      fetchedAt: null,
+    })
+    h.server.setModelList({
+      state: 'fresh',
+      account: 'plan',
+      models: [model('gpt-5', 'GPT-5'), model('gpt-5-mini', 'GPT-5 mini')],
+      builtIn: true,
+      fetchedAt: null,
+    })
+    const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(view.models.map((option) => [option.group, option.short, option.unavailable])).toEqual([
+      ['ChatGPT plan · Personal', 'GPT-5', null],
+      ['ChatGPT plan · Personal', 'GPT-5 mini', null],
+      ['Claude subscription · Claude Pro', 'Claude Opus', 'Claude Pro: needs sign-in'],
+      ['Anthropic API key · Work key', 'Claude Sonnet', null],
+    ])
   })
 
   it('says why the list is empty when every list failed, and Retry asks for a refresh', async () => {

@@ -137,6 +137,73 @@ const settingsSent = (server: FakeMaruServer) =>
   )
 
 describe('composer controls for a Maru Server bot', () => {
+  it('lists the models of each account kind under its own heading', async () => {
+    const server = await startServer()
+    server.setAccount({
+      kind: 'chatgpt',
+      id: 'plan',
+      label: 'Personal',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+      clientId: 'oaiapp_test',
+    })
+    server.setAccount({
+      kind: 'subscription',
+      id: 'claude',
+      label: 'Claude Pro',
+      engine: 'claude',
+      status: 'signed-out',
+      skipUntil: null,
+      error: null,
+    })
+    const model = (id: string, label: string) => ({ ...SONNET, id, label, efforts: [] })
+    server.setModelList({
+      state: 'fresh',
+      account: 'plan',
+      models: [model('gpt-5', 'GPT-5')],
+      builtIn: true,
+      fetchedAt: null,
+    })
+    server.setModelList({
+      state: 'fresh',
+      account: 'claude',
+      models: [model('claude-opus', 'Claude Opus')],
+      builtIn: false,
+      fetchedAt: null,
+    })
+    const view = openWindow(windowApi(await openDevice(server)))
+
+    const menu = await openMenu(view, /^Model: Default/)
+    const order = [...menu.querySelectorAll('.menu-group-label, .menu-item-title')].map(
+      (node) => node.textContent,
+    )
+    expect(order).toEqual([
+      'Default',
+      'ChatGPT plan · Personal',
+      'GPT-5',
+      'Claude subscription · Claude Pro',
+      'Claude Opus',
+      'Anthropic API key · Work key',
+      'Claude Sonnet',
+    ])
+    const opus = within(menu).getByRole('menuitemradio', {
+      name: 'Claude Opus, Claude subscription · Claude Pro',
+    })
+    expect(opus.getAttribute('aria-disabled')).toBe('true')
+    expect(opus.textContent).toContain('Claude Pro: signed out')
+    await act(async () => {
+      fireEvent.click(
+        within(menu).getByRole('menuitemradio', { name: 'GPT-5, ChatGPT plan · Personal' }),
+      )
+    })
+    await vi.waitFor(() =>
+      expect(settingsSent(server).at(-1)).toMatchObject({
+        model: { account: 'plan', model: 'gpt-5' },
+      }),
+    )
+  })
+
   it('switches the chat’s model and shows Switching while the server answers', async () => {
     const server = await startServer()
     const controls = await openDevice(server)
