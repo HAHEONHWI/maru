@@ -26,8 +26,11 @@ import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
+import { deviceAsks } from "../join/ask.js";
 import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
+import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput } from "./place.js";
+import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
 import {
@@ -52,7 +55,6 @@ export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
 };
 
 const LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun", "terminal"];
-const ENDED_CAPABILITIES: Worker["capabilities"] = ["rerun"];
 const JOINED_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
 const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
@@ -279,22 +281,11 @@ export async function readSourceRunFact(source: RunsSource, id: RunId): Promise<
 export async function checkWorker(host: WorkerHost, id: string, followUp = false): Promise<Worker | null> {
   const seen = readWorker(host.db, id);
   if (seen === null || seen.tmux === null) return seen;
+  if (joinedDeviceOf(host.db, seen) !== null) return seen;
   const view = await readRunFact(host, seen);
   const worker = readWorker(host.db, id);
   if (worker === null || view === null || worker.tmux !== seen.tmux) return worker;
-  const status = nextWorkerStatus({
-    status: worker.status,
-    stopRequested: worker.stopRequested,
-    run: view.run,
-    turnEnded: view.turnEnded,
-    followUp,
-  });
-  const settled = settleWorker(host, id, {
-    ...(status === null ? {} : { status }),
-    ...(view.run === "running" ? {} : { capabilities: ENDED_CAPABILITIES }),
-  });
-  if (settled.updatedAt !== worker.updatedAt) host.hub.flush();
-  return settled;
+  return applyRunFact(host, id, view, followUp);
 }
 
 export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.steer">): Promise<void> {
@@ -450,6 +441,19 @@ async function watchAll(host: WorkerHost): Promise<void> {
     await Promise.all(listWatchedWorkerIds(host.db).map((id) => watchOne(host, id)));
   } catch {
     return;
+  }
+  await pullJoinedWorkerEvents(host);
+}
+
+async function pullJoinedWorkerEvents(host: WorkerHost): Promise<void> {
+  const asks = deviceAsks(host.db);
+  for (const device of devicesWithRunningWorker(host.db)) {
+    if (!asks.online(device)) continue;
+    try {
+      await pullWorkerEvents(host, device);
+    } catch {
+      continue;
+    }
   }
 }
 
