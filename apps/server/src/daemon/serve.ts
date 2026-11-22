@@ -16,6 +16,7 @@ import {
 import { ensureShippedSkills } from "../skills/skills.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
+import { startCapacitySweep } from "../devices/capacity.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startDailyJob } from "../daily/daily.js";
@@ -288,6 +289,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     const stopDaily = startDailyJob(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
     watcher.start();
+    const stopCapacity = startCapacitySweep(services);
     return {
       paths,
       host,
@@ -303,6 +305,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         maintenance.stop();
         stopScheduler();
         stopDaily();
+        stopCapacity();
       },
       stopWorkers: () => watcher.stop(),
     };

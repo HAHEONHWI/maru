@@ -236,6 +236,17 @@ export const sampleSshDevice: Device = {
   revoked: false,
 };
 
+export const sampleJoinedDevice: Device = {
+  id: "dev-joined",
+  name: "test-box",
+  kind: "joined",
+  pairedAt: at,
+  lastSeenAt: at,
+  revoked: false,
+  state: "online",
+  capacity: { cores: 8, load: 0.42, totalMemory: 16_000_000_000, freeMemory: 9_000_000_000, workers: 1, reportedAt: at },
+};
+
 export const samplePin: Pin = { scope: "bot", target: "bot-test", device: "dev-1" };
 
 export const sampleRun: Run = {
@@ -732,7 +743,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
     result: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }, { bot: "bot-test" }],
   },
-  "device.list": { params: [{}], result: [{ devices: [sampleDevice, sampleSshDevice] }] },
+  "device.list": { params: [{}], result: [{ devices: [sampleDevice, sampleSshDevice, sampleJoinedDevice] }] },
   "device.add": {
     params: [
       { name: "test-box", kind: "client", key: "k-18" },
@@ -905,7 +916,7 @@ export const EVENT_SAMPLES: EventSamples = {
   account: [{ change: "upsert", account: sampleAccounts[0] as Account }, { change: "delete", id: "acct-key" }],
   model: sampleModelLists,
   settings: [sampleSettings],
-  device: [sampleDevice, sampleSshDevice],
+  device: [sampleDevice, sampleSshDevice, sampleJoinedDevice],
   run: [sampleRun],
   notice: [
     { kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" },
