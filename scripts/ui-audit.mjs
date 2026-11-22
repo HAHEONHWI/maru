@@ -103,12 +103,12 @@ export const STATES = [
   },
   {
     id: "setup-server-running",
-    scenario: "serverInstallRunning",
+    scenario: "install-running",
     enter: ["setup-server", "running"],
   },
   {
     id: "setup-server-failed",
-    scenario: "serverInstallFailed",
+    scenario: "install-failed",
     enter: ["setup-server", "failed"],
   },
   {
@@ -314,8 +314,8 @@ export const STATES = [
 
 const SCENARIOS = {
   default: { messages: 0 },
-  serverInstallRunning: { messages: 0, query: { fakeServerInstall: "running" } },
-  serverInstallFailed: { messages: 0, query: { fakeServerInstall: "fail" } },
+  "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
+  "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
