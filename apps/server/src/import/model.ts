@@ -47,6 +47,7 @@ export interface PlannedConversation {
   readonly botId: string;
   readonly kind: "team" | "worker";
   readonly title: string;
+  readonly members?: readonly string[];
 }
 
 export interface PlannedWorker {
@@ -178,6 +179,7 @@ export interface ImportCounts {
   readonly messages: ImportCount;
   readonly cards: ImportCount;
   readonly routines: ImportCount;
+  readonly teams: ImportCount;
   readonly files: ImportCount;
   readonly media: ImportCount;
   readonly connectors: ImportCount;
@@ -248,6 +250,7 @@ export function renderReport(plan: ImportPlan): string {
     countLine("messages", plan.counts.messages),
     countLine("cards", plan.counts.cards),
     countLine("routines", plan.counts.routines),
+    countLine("teams", plan.counts.teams),
     countLine("files", plan.counts.files),
     countLine("media", plan.counts.media),
     countLine("connectors", plan.counts.connectors),
