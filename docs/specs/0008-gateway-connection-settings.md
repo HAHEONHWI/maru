@@ -13,7 +13,7 @@ This spec records the Gateway connection screen the desktop app shipped. That sc
 
 ## Problem
 
-The app read the Gateway token from `OPENCLAW_GATEWAY_TOKEN` or from `~/.openclaw/openclaw.json`. On a client Mac that file holds the token of a different, local Gateway, so the home-server connection failed. The approvals module read only the environment and showed "token missing". Finder and Dock launches do not inherit shell variables, so the workaround needed `open --env` or `launchctl`.
+The app read the Gateway token from `OPENCLAW_GATEWAY_TOKEN` or from `~/.openclaw/openclaw.json`. On a client Mac that file holds the token of a different, local Gateway, so the connection to the remote Gateway failed. The approvals module read only the environment and showed "token missing". Finder and Dock launches do not inherit shell variables, so the workaround needed `open --env` or `launchctl`.
 
 A Gateway published as `wss://` behind Cloudflare Access also needs the Access service token headers on every WebSocket upgrade. Those credentials belong in the same connection settings, encrypted like the Gateway token.
 

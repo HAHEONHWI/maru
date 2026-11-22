@@ -1,227 +1,229 @@
-# Maru — 추가 구현 문서 (FUTURE, v0.1 초안)
+# Maru — later features (FUTURE, v0.1 draft)
 
-> 상태: **초안 (승인 전)** · 작성일 2026-11-15 · 소유자: chaeyn
-> 현재 마일스톤(M0~M7, `PRODUCT.md` §9)에 **포함되지 않은** 후속 기능을 모아둬요. 착수 전 PRODUCT.md에 마일스톤으로 올려요.
-> `가정:` 표시는 아직 검증·결정되지 않은 전제예요.
+> Status: **draft (not approved)** · written 2026-11-15 · Maintainer: @chaeyn
+> This document collects follow-up features that are **not part of** the current milestones (M0–M7, `PRODUCT.md` §9). Before work starts on one, it is added to PRODUCT.md as a milestone.
+> Items marked "assumption" are premises that are not yet verified or decided.
+>
+> Note: parts of this document describe the earlier OpenClaw Gateway integration. Maru Server replaced it ([ADR 0013](adr/0013-replace-openclaw-with-maru-server.md)); see [spec 0027](specs/0027-maru-server.md) for the current design.
 
-| # | 기능 | 대략 우선순위 | 선행 조건 |
+| # | Feature | Rough priority | Prerequisites |
 |---|---|---|---|
-| F1 | 공유 → Artifacts (함께 편집하는 문서, `share.<내 도메인>`) | 높음 — M5(Web) 이후 첫 후속 | M3 노트, M5 외부 접근 |
-| F2 | Computer Use (에이전트 전용 컴퓨터) | 중간 — Linux 먼저, Windows는 그 뒤 | M1 승인 흐름, 홈 서버 자원 확인 |
-| F4 | 로컬 에이전트 메모리 플러그인 (Aside / Codex / Claude Code 등) | 중간 — optional, Desktop 우선 | M1 메모리·승인, 스펙 0004 |
+| F1 | Sharing → Artifacts (documents edited together, `share.<your domain>`) | High — first follow-up after M5 (Web) | M3 notes, M5 external access |
+| F2 | Computer Use (a computer dedicated to the agent) | Medium — Linux first, Windows after that | M1 approval flow, a check of the resources on the always-on machine |
+| F4 | Local agent memory plugin (Codex, Claude Code, and other local agents) | Medium — optional, Desktop first | M1 memory and approvals, spec 0004 |
 
 ---
 
-## F1. 공개 공유 문서 → Artifacts
+## F1. Public shared documents → Artifacts
 
-> **(2026-11-19 메모)** 앞으로 "공유"는 **Artifacts** 기능, 즉 함께 편집하는 문서를 뜻해요. 아래 읽기 전용 공개는 그 일부로 다시 설계해요. 착수할 때 이 절을 Artifacts 기준으로 고쳐 써요.
+> **(Note, 2026-11-19)** From now on, "sharing" means the **Artifacts** feature: documents that people edit together. The read-only publishing described below will be redesigned as one part of it. When work starts, this section is rewritten around Artifacts.
 
-### 목표
+### Goal
 
-Maru의 노트나 AI가 만든 결과물(HTML/앱)을 **내 도메인 링크**로 읽기 전용 공개해요. Notion 공개 페이지, Claude artifacts와 같은 경험이에요.
+Publish a Maru note or an AI-made result (HTML or a small app) read-only at a **link on the user's own domain**. The experience is the same as a public Notion page or a Claude artifact.
 
-### 사용자 스토리
+### User stories
 
-- 나는 정리한 노트를 `share.<내 도메인>/<id>` 링크로 친구·선생님에게 보내고, 받은 사람은 로그인 없이 읽을 수 있어요.
-- 나는 비서가 만든 HTML 대시보드/작은 앱을 링크로 공유하고, 필요 없어지면 바로 링크를 끊을 수 있어요.
-- 나는 과제 자료를 비밀번호와 만료일을 걸어 공유할 수 있어요.
+- As a user, I want to send a note I have written to other people as a `share.<your domain>/<id>` link, and the people who receive it can read it without signing in.
+- As a user, I want to share an HTML dashboard or small app that the assistant made as a link, and cut the link as soon as it is no longer needed.
+- As a user, I want to share material with a password and an expiry date.
 
-### 범위
+### Scope
 
-- **게시 대상:** 노트 1개(필요 시 하위 문서 포함) / AI 생성 아티팩트(HTML, 정적 앱 번들)
-- **게시 방식:** 게시 시점 **스냅샷**을 기본으로 해요. "원본 변경 시 자동 반영"은 옵션 (가정).
-- **접근 제어:** 공개 / 링크 아는 사람만(추측 불가능한 id) / 비밀번호 / 만료 시각. 검색엔진 색인은 기본 차단(`noindex`).
-- **철회:** 즉시 비공개 전환·삭제, 공유 목록 화면에서 한눈에 관리.
-- **조회수:** 선택 기능. 개인정보 최소화를 위해 IP 등 원본 로그는 저장하지 않고 횟수만 (가정).
-- **아티팩트 샌드박스:** 사용자 HTML은 **별도 오리진**(예: `*.usercontent.<내 도메인>`, 가정)에서 `sandbox` iframe + 엄격한 CSP로 띄워요. Maru 본 서비스 쿠키·API·토큰에 접근할 수 없어야 해요. 외부 네트워크 호출 허용 여부는 아티팩트별 설정.
-- **승인:** 게시는 외부 공개 행동이므로 **사람 승인 후 실행 + 감사 기록**(PRODUCT §4-3). 비서가 게시를 제안할 수는 있지만 직접 공개하지는 않아요.
+- **What is published:** one note (with its child documents when needed) / an AI-generated artifact (HTML, a static app bundle)
+- **How it is published:** a **snapshot** taken at publish time is the default. "Follow changes to the original automatically" is an option (assumption).
+- **Access control:** public / anyone with the link (an id that cannot be guessed) / password / expiry time. Search engine indexing is blocked by default (`noindex`).
+- **Withdrawal:** switch to private or delete immediately, and manage everything at a glance on a list of shares.
+- **View count:** optional. To keep personal data to a minimum, raw logs such as IP addresses are not stored; only the count is (assumption).
+- **Artifact sandbox:** user HTML is served from a **separate origin** (for example `*.usercontent.<your domain>`, assumption) in a `sandbox` iframe with a strict CSP. It must not be able to reach the cookies, API, or tokens of the main Maru service. Whether outbound network calls are allowed is a per-artifact setting.
+- **Approval:** publishing is an action with outside effect, so it **runs only after a person approves it, and it is recorded in the audit log** (PRODUCT §4-3). The assistant can suggest publishing but does not publish by itself.
 
-### 의존성
+### Dependencies
 
-- M3 노트·지식(게시할 원본), M5 Web(렌더러 재사용)
-- PRODUCT §5.1 외부 접근 결정 — 공유 페이지는 **로그인 없는 공개 경로**가 필요해서, 비공개 Maru 접근 경로와 분리해야 해요.
-- 내 도메인의 DNS·TLS
+- M3 notes and knowledge (the originals to publish), M5 Web (the renderer is reused)
+- The external access decision in PRODUCT §5.1 — a shared page needs a **public path without sign-in**, so it must be separate from the private path used to reach Maru.
+- DNS and TLS for the user's domain
 
-### 미결정 질문
+### Open questions
 
-- 공유 페이지를 홈 서버에서 직접 서빙할지, 스냅샷을 정적 호스팅(R2/Pages 등)에 올릴지 — 홈 서버가 꺼져도 공유 링크가 살아 있어야 하는지
-- 노트 안 이미지·첨부·내부 링크(비공개 문서로의 링크) 처리 방식
-- 아티팩트에 외부 API 호출·저장소(localStorage 등)를 어디까지 허용할지
-- 비밀번호 공유의 무차별 대입 방지(속도 제한) 방식
+- Whether shared pages are served directly from the user's server or the snapshot is uploaded to static hosting (R2, Pages, and so on) — that is, whether a shared link must stay alive when the server is off
+- How images, attachments, and internal links (links to private documents) inside a note are handled
+- How far an artifact may call external APIs and use storage (localStorage and so on)
+- How to prevent brute-force attempts on password-protected shares (rate limiting)
 
-### 대략 우선순위
+### Rough priority
 
-**높음.** Web(M5) 직후 착수 후보. 범위가 명확하고 일상 사용 빈도가 높아요.
+**High.** A candidate to start right after Web (M5). The scope is clear and it would be used every day.
 
 ---
 
-## F2. Computer Use (에이전트 전용 컴퓨터)
+## F2. Computer Use (a computer dedicated to the agent)
 
-### 목표
+### Goal
 
-Grok Bot처럼 에이전트가 **자기 컴퓨터**(브라우저, 파일, 터미널)를 직접 조작해 웹 작업을 끝내요. 내 Mac·홈 서버 본체가 아니라 **격리된 전용 데스크톱**에서 해요. Linux 데스크톱/VM을 먼저 만들고, 나중에 Windows VM을 추가해요.
+The agent operates **its own computer** (browser, files, terminal) to finish web tasks, as hosted assistant products do. It does this on an **isolated, dedicated desktop**, not on the user's Mac or on the server host itself. A Linux desktop/VM comes first; a Windows VM is added later.
 
-### 사용자 스토리
+### User stories
 
-- 나는 "이 사이트에서 자료 내려받아 정리해줘"라고 맡기면, 비서가 전용 컴퓨터의 브라우저로 처리하고 결과를 Maru 노트로 가져와요.
-- CAPTCHA나 학교 SSO 로그인이 나오면 비서가 멈추고 알려줘요. 나는 Maru(Desktop/Web/iOS)에서 **원격 데스크톱으로 넘겨받아** 직접 풀고 다시 맡겨요.
-- 나는 비서가 지금 그 컴퓨터에서 뭘 하는지 실시간 화면으로 볼 수 있어요.
+- As a user, I want to hand over a task such as "download the material from this site and organize it", and the assistant does it in the browser of its dedicated computer and brings the result into a Maru note.
+- When a CAPTCHA or a single sign-on login appears, the assistant stops and tells the user. The user **takes over through a remote desktop** in Maru (Desktop/Web/iOS), solves it, and hands the task back.
+- As a user, I want to watch a live view of what the assistant is doing on that computer.
 
-### 접근 방식
+### Approach
 
-- **OpenClaw 기능 위에 올려요.** OpenClaw에는 이미 `computer`·`browser` 도구와 노드 데스크톱 제어가 있어요. Maru는 새 엔진을 만들지 않고, 전용 VM을 OpenClaw **노드**로 페어링해 이 도구들의 대상으로 써요. (PRODUCT §7 원칙)
-- **1단계 Linux:** 홈 서버에 **상시 유지되는 샌드박스 VM/컨테이너**(데스크톱 환경 + 브라우저 + 파일시스템 + 터미널, 가정: KVM 또는 컨테이너 + VNC/noVNC). 브라우저 프로필·파일이 작업 사이에 유지돼요.
-- **넘겨받기(takeover):** Maru 패널에 원격 데스크톱 뷰를 띄우고 "제어권 가져오기 / 돌려주기"를 제공해요. 넘겨받은 동안 에이전트 입력은 멈춰요.
-- **2단계 Windows Computer Use (나중 아이디어):** OS보다 **조작 채널**(화면·입력)이 중요해요. 비서 본체는 리눅스(호스트/컨테이너)에 두고, Windows가 필요할 때만 **KVM Windows VM**을 켜서 같은 computer-use 인터페이스(RDP/VNC/Spice 또는 게스트 안 브라우저 CDP)로 붙이면 돼요. 용도 예: 한글 웹·공인인증·Windows 전용 프로그램. **게임용 GPU 패스스루 VM과 에이전트용 Windows는 분리**하는 쪽을 권장해요(안티치트·세션 충돌). 필요 시 도구 라우팅으로 Linux 기본 / `needs_windows`만 Windows. 라이선스·RAM(8GB+)·업데이트 재부팅·전용 계정·스냅샷은 설계 시 확인. M1·Linux 1단계 범위 밖, 우선순위 낮음.
+- **Build on OpenClaw features.** OpenClaw already has `computer` and `browser` tools and node desktop control. Maru does not build a new engine. It pairs the dedicated VM as an OpenClaw **node** and uses it as the target of these tools. (PRODUCT §7 principle)
+- **Phase 1, Linux:** an **always-kept sandbox VM/container** on the always-on machine (desktop environment + browser + file system + terminal; assumption: KVM or a container + VNC/noVNC). The browser profile and files persist between tasks.
+- **Takeover:** the Maru panel shows a remote desktop view and offers "take control / give control back". While the user has control, agent input is paused.
+- **Phase 2, Windows Computer Use (a later idea):** the **control channel** (screen and input) matters more than the OS. The assistant itself stays on Linux (host or container). Only when Windows is needed, a **KVM Windows VM** is started and attached through the same computer-use interface (RDP/VNC/Spice, or CDP to a browser inside the guest). Example uses: websites and programs that only work on Windows. The recommendation is to **keep the agent's Windows VM separate from any other Windows VM on the host** (for example a GPU-passthrough VM), to avoid session conflicts. If needed, tool routing can use Linux by default and Windows only for work marked `needs_windows`. Licensing, RAM (8 GB+), update reboots, a dedicated account, and snapshots are checked at design time. This is outside the scope of M1 and Linux phase 1, and low priority.
 
-### 안전
+### Safety
 
-- **승인 게이트:** 제출·결제·메일 발송·계정 설정 변경·파일 외부 업로드 같은 행동은 실행 직전 사람 승인(패널 + Discord). 승인 대상 목록은 PRODUCT §4-3과 같은 기준.
-- **자격 증명 보관함:** 비밀번호·쿠키·OTP 시드는 **모델에 보이지 않는 보관함**에 두고, 도구가 핸들로 채워 넣어요. 화면 캡처·로그에 비밀값이 남지 않게 마스킹해요. (PRODUCT §4-4)
-- **격리:** VM은 홈 서버 본체·Maru DB·내 Mac에 접근할 수 없어요. 네트워크는 인터넷만 허용(내부망 차단, 가정). 파일 반출은 지정 폴더 → Maru로만.
-- **감사:** 세션 녹화(또는 단계별 스크린샷)와 행동 로그를 남겨요. 보관 기간은 미정.
-- **되돌리기:** VM 스냅샷으로 작업 전 상태 복원.
+- **Approval gate:** actions such as submitting, paying, sending mail, changing account settings, and uploading files to outside services need a person's approval right before they run (panel + Discord). The list of actions that need approval follows the same standard as PRODUCT §4-3.
+- **Credential vault:** passwords, cookies, and OTP seeds are kept in a **vault the model cannot see**, and a tool fills them in by handle. Secret values are masked so they do not remain in screen captures or logs. (PRODUCT §4-4)
+- **Isolation:** the VM cannot reach the server host, the Maru DB, or the user's Mac. The network allows the internet only (the internal network is blocked, assumption). Files leave the VM only from a designated folder into Maru.
+- **Audit:** a session recording (or step-by-step screenshots) and an action log are kept. The retention period is undecided.
+- **Undo:** a VM snapshot restores the state from before the task.
 
-### 홈 서버에 필요한 자원 (가정, 조사 필요)
+### Resources needed on the host (assumption, needs research)
 
-- Linux VM 1대: vCPU 2~4, RAM 4~8GB, 디스크 30~60GB
-- Windows VM 추가 시: vCPU 4, RAM 8GB+, 디스크 60GB+, 라이선스
-- 가상화 지원(KVM), 원격 화면 스트리밍 대역폭(외부에서 넘겨받을 때)
+- One Linux VM: 2–4 vCPU, 4–8 GB RAM, 30–60 GB disk
+- If a Windows VM is added: 4 vCPU, 8 GB+ RAM, 60 GB+ disk, a license
+- Virtualization support (KVM), and bandwidth for remote screen streaming (for takeover from outside)
 
-### 범위
+### Scope
 
-- 포함: 전용 Linux 데스크톱, 실시간 화면 보기, 넘겨받기, 승인 게이트, 자격 증명 보관함, 감사 기록
-- 제외(1단계): Windows Computer Use, 여러 VM 동시 실행, 내 Mac 화면 직접 조작(이미 OpenClaw 노드로 가능하지만 기본 비활성). Windows는 위 2단계 아이디어로만 남겨 두고, 착수 시 PRODUCT 마일스톤에 올려요.
+- Included: a dedicated Linux desktop, live screen view, takeover, approval gate, credential vault, audit log
+- Excluded (phase 1): Windows Computer Use, several VMs running at once, direct control of the user's Mac screen (already possible through an OpenClaw node, but off by default). Windows stays only as the phase 2 idea above and is added to the PRODUCT milestones when work starts.
 
-### 의존성
+### Dependencies
 
-- M1 승인 흐름(패널 + Discord), M2 원격 터미널/세션 인프라, PRODUCT §5.1 외부 접근(밖에서 넘겨받기)
-- 홈 서버 자원 여유 확인
-- OpenClaw `computer`/`browser`/노드 기능의 현재 지원 범위 확인 (문서·버전 고정)
+- M1 approval flow (panel + Discord), M2 remote terminal/session infrastructure, PRODUCT §5.1 external access (takeover from outside)
+- A check that the host has spare resources
+- A check of what OpenClaw's `computer`/`browser`/node features currently support (documentation, pinned version)
 
-### 미결정 질문
+### Open questions
 
-- VM 방식: KVM/QEMU 전체 VM vs 컨테이너 데스크톱 — 격리 수준과 자원 사이의 선택
-- 원격 화면 프로토콜(noVNC / RDP / WebRTC)과 iOS에서의 조작성
-- 자격 증명 보관함을 OpenClaw 기능으로 할지 별도(예: 비밀번호 관리자 연동)로 할지
-- 학교 SSO·2단계 인증을 에이전트 컴퓨터에서 쓰는 것이 학교 정책상 괜찮은지
-- 세션 녹화 보관 기간과 저장 위치
-- Windows 2단계: 게임 VM 겸용 vs 에이전트 전용 분리, RDP vs noVNC vs 브라우저-only CDP
+- VM style: a full KVM/QEMU VM vs a container desktop — a choice between isolation level and resources
+- Remote screen protocol (noVNC / RDP / WebRTC) and how usable it is from iOS
+- Whether the credential vault is an OpenClaw feature or something separate (for example a password manager integration)
+- Whether using an organization's SSO and two-factor authentication on the agent computer is allowed by that organization's policy
+- Retention period and storage location for session recordings
+- Windows phase 2: sharing an existing Windows VM vs a dedicated agent VM; RDP vs noVNC vs browser-only CDP
 
-### 대략 우선순위
+### Rough priority
 
-**중간.** Grok Bot 대체(M1)는 이 기능 없이 진행하고, M2 이후 Linux 1단계를 별도 마일스톤으로 검토해요. Windows는 낮음.
+**Medium.** M1 (replacing the previous assistant setup) goes ahead without this feature. After M2, Linux phase 1 is considered as a separate milestone. Windows is low.
 
-## F3. 홈 서버 Docker 상태 보기
+## F3. Docker status for the always-on server
 
-### 목표
+### Goal
 
-홈 서버에서 돌아가는 Docker 컨테이너 상태를 Maru 안에서 한눈에 보고, 문제가 생기면 비서가 먼저 알려줘요.
+See the state of the Docker containers running on the user's always-on server at a glance inside Maru, and have the assistant report problems first.
 
-### 사용자 스토리
+### User stories
 
-- 컨테이너 목록, 상태(실행·중지·재시작 반복), 가동 시간, CPU·메모리 사용량, 포트, 이미지 버전을 한 화면에서 봐요.
-- 컨테이너가 죽거나 재시작을 반복하거나 디스크가 부족하면 비서가 알림을 보내고 최근 로그를 요약해요.
-- "그 컨테이너 왜 죽었어?"라고 물으면 로그와 이벤트를 근거로 답해요.
+- See the container list, state (running, stopped, restart loop), uptime, CPU and memory use, ports, and image versions on one screen.
+- When a container dies, keeps restarting, or the disk is running out, the assistant sends an alert and summarizes the recent logs.
+- When asked "why did that container die?", it answers from the logs and events.
 
-### 범위
+### Scope
 
-- 1단계: 읽기 전용(목록·상태·리소스·로그 꼬리, 이상 알림).
-- 2단계: 재시작·중지·이미지 업데이트 같은 조작은 승인 게이트를 거쳐서만 해요.
+- Phase 1: read-only (list, state, resources, log tail, alerts on anomalies).
+- Phase 2: operations such as restart, stop, and image update happen only through the approval gate.
 
-### 의존성
+### Dependencies
 
-- 홈 서버의 Docker API를 읽기 전용으로 노출하는 방법(소켓 프록시 등)과 Maru 데이터 서비스, OpenClaw 자동화(정기 점검), 승인 흐름.
+- A way to expose the server's Docker API read-only (a socket proxy or similar), the Maru data service, OpenClaw automation (periodic checks), and the approval flow.
 
-### 미결정 질문
+### Open questions
 
-- Docker 소켓 접근 범위와 권한 분리 방식
-- 기존 모니터링 도구와 겹치는지 여부
+- The scope of Docker socket access and how privileges are separated
+- Whether this overlaps with existing monitoring tools
 
-### 대략 우선순위
+### Rough priority
 
-**중간.** M2 이후 검토해요.
+**Medium.** Considered after M2.
 
-## F4. 로컬 에이전트 메모리 플러그인 (optional)
+## F4. Local agent memory plugin (optional)
 
-### 목표
+### Goal
 
-맥에서 쓰는 코딩·브라우저 에이전트(Aside, Codex, Claude Code, 필요 시 Hermes 등)가 **세션·메모리로 남긴 기록**을 Maru가 **선택적으로** 읽고, 원하는 것만 OpenClaw 메모리(스펙 0004)로 승격해요. Maru 코어 저장소를 대체하지 않아요. **설치·활성화는 optional 플러그인**이에요.
+Maru **selectively** reads the **records that coding and browser agents on the Mac leave as sessions and memory** (Codex, Claude Code, a local browser agent, and comparable agent runtimes when needed), and promotes only the chosen items into OpenClaw memory (spec 0004). It does not replace Maru's core storage. **Installing and enabling it is an optional plugin.**
 
-### 사용자 스토리
+### User stories
 
-- 나는 Aside에만 있는 프로젝트 결정·홈 서버 맥락을 Maru 비서가 검색해 참고하길 원해요. 전부 자동 복사되는 건 싫어요.
-- 나는 Claude Code / Codex 세션에서 확정한 결정만 골라 Maru `MEMORY.md`나 일지에 넣고 싶어요.
-- 나는 소스별로 on/off 하고, 민감한 세션은 아예 스캔 대상에서 빼고 싶어요.
-- Aside·Codex가 없는 날(웹·iPhone만)에는 플러그인이 없어도 Maru가 그대로 동작하길 원해요.
+- As a user, I want the Maru assistant to search and use project decisions and context that exist only in a local agent's memory. I do not want everything copied automatically.
+- As a user, I want to pick only the decisions settled in a Claude Code / Codex session and put them into Maru's `MEMORY.md` or the daily log.
+- As a user, I want to turn each source on or off, and to exclude sensitive sessions from scanning entirely.
+- As a user, I want Maru to keep working unchanged without the plugin when no local agent tools are available (web or iPhone only).
 
-### 접근 방식
+### Approach
 
-- **형태:** Maru OpenClaw **optional 플러그인**(가칭 `local-agent-memory` 또는 소스별 소형 어댑터 + 공통 코어). Desktop에  bundling 가능, 기본 off 또는 “맥에 소스가 있을 때만” 활성 (가정).
-- **진실의 원본:** 각 도구의 로컬 파일/API. Maru는 미러 DB를 상시 동기화하지 않아요.
-- **기본 동작 = 조회:** 도구로 검색·읽기만 하고, 이번 대화 컨텍스트에만 올릴 수 있어요. OpenClaw `USER.md` / `MEMORY.md`에는 **자동 기록하지 않아요.**
-- **승격 = 선택 + 승인:** 패널에서 항목을 고르고 diff를 본 뒤, 스펙 0004와 같은 경로(`agents.files.set`)로만 써요. 감사 기록에 출처(소스·경로·시각)를 남겨요.
-- **양방향 실시간 싱크 없음.** Aside/Codex/Claude Code로 다시 밀어 넣지 않아요 (비목표).
-- **Grok 1회 임포트(0004)와 분리:** Grok은 서버 쪽 일회성 마이그레이션. 이 플러그인은 맥 로컬·지속 소스용이에요.
-- OpenClaw Control UI **Import Memory**(Codex / Claude Code / Hermes)가 쓰는 형식이 있으면 **어댑터로 재사용**을 먼저 검토하고, 없으면 소스별 리더를 플러그인 안에 둬요. 변환 결과·캐시는 레포 밖이에요.
+- **Form:** an **optional plugin** for Maru's OpenClaw (working name `local-agent-memory`, or a small adapter per source plus a shared core). It can be bundled with Desktop, and is off by default or active "only when a source exists on the Mac" (assumption).
+- **Source of truth:** each tool's local files or API. Maru does not keep a mirror DB in sync.
+- **Default behavior = lookup:** tools only search and read, and can place results only in the context of the current conversation. Nothing is **written automatically** to OpenClaw `USER.md` / `MEMORY.md`.
+- **Promotion = selection + approval:** the user picks items in the panel, reviews the diff, and the write goes only through the same path as spec 0004 (`agents.files.set`). The audit log records the origin (source, path, time).
+- **No two-way live sync.** Nothing is pushed back into the source tools (non-goal).
+- **Separate from the one-time Grok Bot export import (spec 0004):** that import is a one-time, server-side migration. This plugin is for persistent sources local to the Mac.
+- If the **Import Memory** feature of the OpenClaw Control UI (Codex / Claude Code / Hermes) uses a defined format, **reusing it as an adapter** is considered first. If not, a reader per source lives inside the plugin. Converted results and caches stay outside the repository.
 
-### 소스 어댑터 (초안)
+### Source adapters (draft)
 
-| 소스 | 읽는 것 (가정, 구현 시 경로 확정) | 기본으로 가져올 후보 | 기본 제외 |
+| Source | What is read (assumption; paths are fixed at implementation time) | Candidates brought in by default | Excluded by default |
 |---|---|---|---|
-| **Aside** | `~/.aside/…/memory` — L1(`USER.md`, `MEMORY.md`), `projects/`·`sites/` 등 시맨틱 Current, `episodic/YYYY-MM-DD` 요약 | 프로젝트 Current, 안정 프로필 후보 | History 전체 덤프, 비밀·토큰, raw 세션 전체 |
-| **Claude Code** | 사용자 설치본 로컬 기록(예: `~/.claude` 프로젝트·히스토리·메모리 관련 파일). 바이너리 벤더링 금지(PRODUCT §10) | 사용자가 고른 프로젝트의 결정·요약 | 전체 `history.jsonl` 무차별 수집, API 키 |
-| **Codex** | Codex 로컬 세션/메모리 디렉터리 | 선택 세션 요약·결정 | 미선택 세션 전문 |
-| **Hermes 등** | OpenClaw Import Memory가 지원하면 그 경로 | 동일 패턴 | 동일 |
+| **Local browser agent** | Its local memory folder — the top-level `USER.md` and `MEMORY.md`, the Current section of semantic notes under `projects/`, `sites/`, and similar, and `episodic/YYYY-MM-DD` summaries | Project Current sections, stable profile candidates | A full dump of History, secrets and tokens, whole raw sessions |
+| **Claude Code** | The local records of the user's own installation (for example project, history, and memory files under `~/.claude`). Vendoring the binary is not allowed (PRODUCT §10) | Decisions and summaries from projects the user picked | Indiscriminate collection of the whole `history.jsonl`, API keys |
+| **Codex** | Codex's local session/memory directory | Summaries and decisions from selected sessions | Full text of sessions that were not selected |
+| **Other agent runtimes (Hermes and others)** | That path, if OpenClaw Import Memory supports it | Same pattern | Same |
 
-공통 파이프라인: **발견(discover) → 필터(소스·기간·프로젝트) → 정규화(후보 카드) → (선택) 승격 매핑**.
+Shared pipeline: **discover → filter (source, period, project) → normalize (candidate cards) → (optional) promotion mapping**.
 
-승격 매핑:
+Promotion mapping:
 
-| 후보 종류 | OpenClaw / Maru 목적지 |
+| Candidate kind | OpenClaw / Maru destination |
 |---|---|
-| 공통 선호·호칭 | 공유 `USER.md` (사람 확인) |
-| 프로젝트·도메인 사실 | 에이전트 `MEMORY.md` 또는 (M3) 노트 |
-| 날짜별 작업 요약 | `memory/YYYY-MM-DD.md` 일지 |
-| 반복 절차 | 스킬 / `AGENTS.md` (메모리가 아닌 규칙) |
+| Shared preferences, how to address the user | Shared `USER.md` (confirmed by a person) |
+| Project and domain facts | The agent's `MEMORY.md` or (M3) a note |
+| Per-day work summary | The `memory/YYYY-MM-DD.md` daily log |
+| Repeated procedure | A skill / `AGENTS.md` (a rule, not memory) |
 
-각 항목에 `(출처: aside\|codex\|claude-code, 기준일)`를 붙여요.
+Each item is tagged `(source: browser-agent|codex|claude-code, as-of date)`.
 
-### 도구·UI (초안)
+### Tools and UI (draft)
 
-- `local_memory_sources` — 설치·경로·활성 소스 상태
-- `local_memory_search` — 소스·쿼리·기간 필터
-- `local_memory_get` — id/경로로 본문(또는 Current만)
-- `local_memory_promote_preview` — 승격 시 diff 초안 (쓰기 전)
-- 패널 「메모리」탭: 소스 토글, 검색, 승격 체크리스트, “이 소스 제외”
+- `local_memory_sources` — installation, paths, and which sources are active
+- `local_memory_search` — filter by source, query, and period
+- `local_memory_get` — the body (or only Current) by id/path
+- `local_memory_promote_preview` — a draft diff for a promotion (before writing)
+- Panel "Memory" tab: source toggles, search, promotion checklist, "exclude this source"
 
-### 안전
+### Safety
 
-- 플러그인 설정(경로, allowlist)은 레포 밖, 권한 0600.
-- 비밀·토큰·복구키·쿠키·OTP 패턴은 승격 후보에서 제거하고 grep 검사 후에만 적용 (0004와 동일).
-- 다른 사람 개인정보는 최소만. 학교·직장 세션은 소스/경로 allowlist로 분리 가능해야 해요.
-- iOS·Web 단독에서는 맥 로컬 파일에 직접 접근하지 않아요. 필요하면 Desktop 노드 경유(가정) 또는 조회 불가 UI.
-- Aside MCP 등 **기존 로컬 MCP가 있으면 재사용**하고, 없으면 파일 리더 어댑터만 추가해요.
+- Plugin settings (paths, allowlist) live outside the repository with permission 0600.
+- Patterns for secrets, tokens, recovery keys, cookies, and OTPs are removed from promotion candidates, and a promotion is applied only after a grep check (same as 0004).
+- Other people's personal data is kept to a minimum. Sessions from different contexts (for example work) must be separable with a source/path allowlist.
+- iOS and Web on their own do not access local files on the Mac directly. If needed, this goes through a Desktop node (assumption) or the UI shows that lookup is unavailable.
+- If a source already has a **local MCP server, it is reused**. If not, only a file-reader adapter is added.
 
-### 범위
+### Scope
 
-- 포함: optional 플러그인, 소스 on/off, 검색·읽기, 선택 승격+승인, 출처 감사, Desktop 우선
-- 제외: 코어 필수 의존, 양방향 싱크, 전체 히스토리 자동 적재, 소스 앱 재구현, 벤더링된 Claude Code 배포
+- Included: optional plugin, source on/off, search and read, selected promotion + approval, origin audit, Desktop first
+- Excluded: a required core dependency, two-way sync, automatic loading of full history, reimplementing the source apps, distributing a vendored Claude Code
 
-### 의존성
+### Dependencies
 
-- 스펙 0004 메모리·프로필, 0003 승인·감사, M1 패널 메모리 탭
-- PRODUCT §7 플러그인 원칙, Aside·Claude Code **연동(대체 아님)**
-- 각 소스의 실제 온디스크 포맷 조사 (가정 검증)
+- Spec 0004 memory and profile, 0003 approvals and audit, the M1 panel Memory tab
+- The PRODUCT §7 plugin principle; the source tools are **integrations, not things Maru replaces**
+- Research into each source's real on-disk format (to verify the assumptions)
 
-### 미결정 질문
+### Open questions
 
-- 플러그인 하나 + 어댑터 vs 소스별 플러그인
-- Claude Code / Codex 공식 export·Import Memory 형식 재사용 가능 범위
-- 홈 서버 Gateway만 쓸 때 Desktop 없이 조회할지 (기본: 안 함)
-- 승격 기본 타깃을 비서 공용 메모리로 할지 에이전트별로 할지
-- episodic/세션 전문을 벡터 검색에 넣을지, 승격된 요약만 넣을지
+- One plugin with adapters vs one plugin per source
+- How far the official Claude Code / Codex export and Import Memory formats can be reused
+- Whether lookup should work without Desktop when only the Gateway on the server is in use (default: no)
+- Whether the default promotion target is the assistant's shared memory or per-agent memory
+- Whether episodic notes and full session text go into vector search, or only promoted summaries
 
-### 대략 우선순위
+### Rough priority
 
-**중간.** M1은 Grok 임포트와 OpenClaw 메모리만으로 충분해요. Desktop(M2) 이후 플러그인 v0(조회) → v1(선택 승격) 순을 권장해요.
+**Medium.** For M1, the one-time Grok Bot export import and OpenClaw memory are enough. After Desktop (M2), the recommended order is plugin v0 (lookup) → v1 (selected promotion).

@@ -1,5 +1,7 @@
 # Self-hosted Linux runner for CI `check`
 
+> This is an operations note for the maintainer. Contributors do not need a runner: run `npm run check` locally.
+
 The `check` job in `.github/workflows/ci.yml` runs on a repo-registered
 self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
 ([self-hosted-mac-runner.md](self-hosted-mac-runner.md)).

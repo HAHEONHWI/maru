@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
-import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
+import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
@@ -85,6 +85,7 @@ export interface Services {
   readonly loadPty?: () => Promise<SpawnPty>;
   /** Defaults to the account's provider. Tests pass a fake. */
   readonly loadProvider?: ProviderSource;
+  readonly log?: AccountLog;
 }
 
 /**
@@ -208,8 +209,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return account;
   },
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
-  "account.test": ({ db, secrets, fetch, now }, _caller, params) =>
-    testAccount(db, secrets, fetch, params.id, now().toISOString()),
+  "account.test": ({ db, secrets, fetch, now, log }, _caller, params) =>
+    testAccount(db, secrets, fetch, params.id, now().toISOString(), log),
   "account.signIn": (services, _caller, params) => signIn(services, params),
   "account.signIn.code": (services, _caller, params) => signInCode(services, params),
   "account.signIn.wait": (services, _caller, params) => signInWait(services, params),

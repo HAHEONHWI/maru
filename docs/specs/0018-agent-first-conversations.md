@@ -9,7 +9,7 @@ Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in 
 
 ## Decisions
 
-Owner decisions recorded for #192 (2026-11-17). Patterns come from public design notes on persistent agent UIs (bot roster, presence, bot computer, routines in the transcript) and from workspace-vs-chat practice (brief / decisions / results as files). Maru stays generic and open source; product names in Sources are references only.
+Decisions recorded for #192 (2026-11-17). Patterns come from public design notes on persistent agent UIs (bot roster, presence, bot computer, routines in the transcript) and from workspace-vs-chat practice (brief / decisions / results as files). Maru stays generic and open source; product names in Sources are references only.
 
 | # | Topic | Decision |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 - Routine cards count as unread on the bot, like its replies ([0024](0024-notifications-and-unread.md)). There is no separate briefing count.
 - The user replies under a card with the normal composer. Cards have no "Ask about this" action.
 - Routine schedules are edited from the UI and from the bot (`maru routine …`, `routine.create` / `update` / `delete` / `run`). Upcoming routines controls in the rail stay ([0002](0002-routines-and-briefings.md) #71 / #89).
-- History. Phase 2 (#203) merged the cards into the main chat with Briefings as a filter. A later revision moved them to a separate Briefings tab because briefing output buried the conversation. The owner reversed that on 2026-11-19: the feed belongs in the bot's chat, and quiet runs are hidden so they no longer add noise.
+- History. Phase 2 (#203) merged the cards into the main chat with Briefings as a filter. A later revision moved them to a separate Briefings tab because briefing output buried the conversation. That was reversed on 2026-11-19: the feed belongs in the bot's chat, and quiet runs are hidden so they no longer add noise.
 
 ### System events
 

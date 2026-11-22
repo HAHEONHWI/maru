@@ -121,6 +121,15 @@ test('server install from a local source is idempotent and leaves one maru', { s
   assert.equal(run.stdout.trim(), 'maru-stub status')
 })
 
+test('--server --service hands the service file to maru service install', { skip }, (t) => {
+  const box = sandbox(t)
+  const res = install(box, ['--server', '--service'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /running: .*maru service install/)
+  assert.match(res.stdout, /^maru-stub service install$/m)
+  assert.doesNotMatch(res.stdout, /next: maru service install/)
+})
+
 test('server install from a release archive checks the tag and the pin', { skip }, (t) => {
   const box = sandbox(t)
   const base = publishArchive(box, 'v1.2.3', '1.2.3')

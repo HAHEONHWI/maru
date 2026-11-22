@@ -7,7 +7,7 @@
 
 ## Decisions
 
-Answered by the owner on 2026-11-16:
+Decided on 2026-11-16:
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -21,11 +21,11 @@ Answered by the owner on 2026-11-16:
 
 ## Goal
 
-Turn the Desktop window from a fixed sidebar, conversation, and rail into a workspace where the chat, terminals, runs, and web pages sit side by side in tiled panes, and any of them can move to its own window. It should be the app the owner opens every day for agent work.
+Turn the Desktop window from a fixed sidebar, conversation, and rail into a workspace where the chat, terminals, runs, and web pages sit side by side in tiled panes, and any of them can move to its own window. It should be the app a user opens every day for agent work.
 
 ## Visual target
 
-The owner accepted a mock for M2. It keeps the quiet near-black look of the current assistant app: a bot avatar grid and recent chats on the left, a center column split into panes, and a collapsible rail on the right. Implementing PRs match these shots. Token values in the mock are not adopted; DESIGN.md tokens stay.
+A mock was accepted for M2. It keeps the quiet near-black look of the current assistant app: a bot avatar grid and recent chats on the left, a center column split into panes, and a collapsible rail on the right. Implementing PRs match these shots. Token values in the mock are not adopted; DESIGN.md tokens stay.
 
 | Shot | Shows |
 | --- | --- |
@@ -289,7 +289,7 @@ Measure with `electron … --measure-memory` (default idle) and `--measure-memor
 
 ## Exit criterion
 
-M2 is done when the owner works 5 days using only Maru for terminals and agent runs, with no separate terminal app, by 2026-12-31 (#124). A short log in #124 records each day and any time they left Maru and why.
+M2 is done when Maru has been used for 5 days of real work as the only tool for terminals and agent runs, with no separate terminal app (#124).
 
 ## Test plan
 

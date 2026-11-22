@@ -1,107 +1,107 @@
-# 0004. 메모리와 프로필
+# 0004. Memory and profile
 
-- 상태: accepted (패널 M1); M2 확장은 [0020](0020-memory-and-artifacts.md)
-- 마일스톤: M1 (Grok Bot 대체); M2 Desktop 작업 공간은 스펙 0020
-- 이슈: #7, #70; M2 #212
-- 관련: [PRODUCT.md](../PRODUCT.md) §12.4, 스펙 [0001](0001-assistant-panel.md)·[0005](0005-background-runs.md)·[0008](0008-gateway-connection-settings.md)·[0018](0018-agent-first-conversations.md)·[0020](0020-memory-and-artifacts.md)·[0027](0027-maru-server.md)
-- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
+- Status: accepted (panel, M1); the M2 extension is [0020](0020-memory-and-artifacts.md)
+- Milestone: M1 (replacing the previous assistant setup); the M2 Desktop workspace is spec 0020
+- Issue: #7, #70; M2 #212
+- Related: [PRODUCT.md](../PRODUCT.md) §12.4, specs [0001](0001-assistant-panel.md)·[0005](0005-background-runs.md)·[0008](0008-gateway-connection-settings.md)·[0018](0018-agent-first-conversations.md)·[0020](0020-memory-and-artifacts.md)·[0027](0027-maru-server.md)
+- Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
-## 목표
+## Goal
 
-에이전트가 나를 기억하는 방식을 Maru Server의 메모리 파일로 옮기고, 패널에서 보고 고칠 수 있게 해요.
-기존 Grok Bot의 메모리, 사용자 정보, 스킬을 비공개로 가져오는 절차를 정해요.
+Move the way agents remember the user into Maru Server's memory files, and let the user view and edit them in the panel.
+Define the procedure for privately importing the memory, user facts, and skills of a Grok Bot export.
 
-## 사용자 스토리
+## User stories
 
-- 나는 모든 에이전트가 같은 사용자 프로필(호칭, 시간대, 말투, 글쓰기 규칙)을 쓰길 원해요.
-- 나는 에이전트마다 자기 도메인의 결정과 사실을 따로 기억하길 원해요.
-- 나는 백그라운드 실행 결과 같은 작업 기록이 날짜별 일지로 남길 원해요.
-- 나는 패널에서 메모리를 보고, 틀린 걸 고치거나 지우길 원해요.
-- 나는 Grok Bot에서 쌓은 메모리와 스킬을 잃지 않길 원해요. 단, 레포에는 절대 들어가지 않아야 해요.
+- As a user, I want every agent to use the same user profile (form of address, time zone, tone, writing rules).
+- As a user, I want each agent to remember the decisions and facts of its own domain separately.
+- As a user, I want work records, such as background run results, kept as a journal by date.
+- As a user, I want to view memory in the panel and fix or delete what is wrong.
+- As a user, I want to keep the memory and skills built up in a Grok Bot export. They must never enter the repository.
 
-## 범위
+## Scope
 
-| 포함 (M1) | 제외 (M1) | M2 ([0020](0020-memory-and-artifacts.md)) |
+| In (M1) | Out (M1) | M2 ([0020](0020-memory-and-artifacts.md)) |
 |---|---|---|
-| 공유 사용자 프로필 | Maru DB로 메모리 이전 (M3에서 재검토) | 봇별 `memory/`·`work/`·`artifacts/` 폴더 맵 |
-| 에이전트별 메모리 | 노트·지식 저장소 (M3) | Settings → Memory (타입별 탭·삭제·보내기·보존·History) |
-| 일지 (작업 기록) | | 턴당 로딩 예산·경고, 배경 정리, speaks-up |
-| 패널 보기·수정 | | |
-| Grok 내보내기 가져오기 절차 | | |
+| Shared user profile | Moving memory into the Maru DB (revisited in M3) | Per-bot folder map of `memory/`, `work/`, `artifacts/` |
+| Per-agent memory | Notes and knowledge store (M3) | Settings → Memory (a tab per type, delete, export, retention, History) |
+| Journal (work records) | | Per-turn loading budget and warning, background cleanup, speaks-up |
+| View and edit in the panel | | |
+| Grok export import procedure | | |
 
-## 설계
+## Design
 
-### 세 층
+### Three layers
 
-| 층 | 파일 | 범위 | 내용 |
+| Layer | File | Scope | Content |
 |---|---|---|---|
-| 사용자 프로필 | `profile.md` (이전 `USER.md`) | 모든 에이전트 공유 | 호칭, 시간대, 언어·말투, 글쓰기 금지 표현, 소속(일반화된 역할), 승인 선호. 지시문 형태로 쓰고 관찰 날짜와 active / superseded 표시를 달아요. |
-| 에이전트 메모리 | `bots/<id>/memory/facts.md` (이전 `MEMORY.md`) | 에이전트별 | 도메인의 결정, 사실, 진행 상태. 각 항목에 "(기준일)"을 붙여요. |
-| 일지 | `bots/<id>/memory/episodic/YYYY-MM-DD.md` | 에이전트별 | 백그라운드 실행 결과, 회의·작업 요약. 한 줄에 시각, 실행 이름, 종료 코드, 소요 시간, 결과 요약. |
+| User profile | `profile.md` (formerly `USER.md`) | Shared by all agents | Form of address, time zone, language and tone, banned writing expressions, affiliation (as a generalized role), approval preferences. Written as directives, each with the date it was observed and an active / superseded mark. |
+| Agent memory | `bots/<id>/memory/facts.md` (formerly `MEMORY.md`) | Per agent | Decisions, facts, and progress in the agent's domain. Each item carries an "(as of date)". |
+| Journal | `bots/<id>/memory/episodic/YYYY-MM-DD.md` | Per agent | Background run results, meeting and work summaries. One line holds the time, run name, exit code, duration, and a summary of the result. |
 
-- 공유 프로필은 데이터 폴더의 `profile.md` 하나를 두고 모든 봇이 참조해요. 복사본을 여러 개 두지 않아요 (스펙 0027 §3.1).
-- 선호가 바뀌면 기존 항목을 superseded로 바꾸고 새 항목을 써요. 모순되는 active 항목을 두지 않아요.
-- 메모리 기록은 비서실장이 직접 해요. 별도 메모리 에이전트는 없어요. (스펙 0001)
-- 일지는 자동으로 요약하지 않아요. dreaming은 없어졌고, 원하면 보통 루틴으로 만들어요 (스펙 0027 §1 항목 30).
+- The shared profile is one `profile.md` in the data folder, and every bot refers to it. There are no copies (spec 0027 §3.1).
+- When a preference changes, the old item is marked superseded and a new item is written. Two contradicting active items never exist.
+- The Chief of Staff writes memory itself. There is no separate memory agent. (spec 0001)
+- The journal is not summarized automatically. Dreaming was removed; a user who wants it creates an ordinary routine (spec 0027 §1 item 30).
 
-### 메모리에 넣지 않는 것
+### What does not go into memory
 
-- 비밀값, 토큰, 계정 비밀번호, 결제 정보.
-- 오래 남길 규칙. 규칙은 봇의 `instructions.md`나 스킬에 둬요.
-- 다른 사람의 개인 정보는 작업에 꼭 필요한 최소한만 넣어요.
+- Secrets, tokens, account passwords, payment information.
+- Rules meant to last. Rules go in the bot's `instructions.md` or in a skill.
+- Other people's personal information, beyond the minimum a task needs.
 
-### 패널
+### Panel
 
-- 오른쪽 레일(Activity / Library / Workers / Runs 옆)에 **Memory** 탭을 둬요. 고른 에이전트의 `profile.md`(프로필 지시문), `memory/facts.md`(내구성 노트), 최근 `memory/episodic/YYYY-MM-DD.md` 일지를 보여 줘요.
-- 읽기는 `bot.files.list` + `bot.files.read`, 쓰기는 `bot.files.write`, 삭제는 `bot.files.delete`예요. 봇 폴더 안만 다뤄요 (스펙 0027 §2.4, §3.1).
-- `profile.md`와 `memory/facts.md`는 Markdown editor-lite예요. Edit는 mono textarea, Preview는 기존 Markdown 렌더러예요. 저장 전에 확인 대화상자를 띄워요.
-- 충돌 감지: 불러올 때 받은 `hash`(없으면 `expectedMissing`)를 `bot.files.write`에 실어요. 서버 파일이 바뀌었으면 덮어쓰지 않고 다시 읽어 보여 줘요.
-- 기기가 기본 서버에 닿지 않으면 탭은 읽기 전용이고, 저장할 수 없는 이유("primary unreachable")를 보여 줘요. scope는 없어요 (스펙 0027 §1 항목 4, §2.9).
-- 일지 날짜 파일은 패널에서 읽기만 해요. 삭제도 같은 `bot.files.delete` 경로로 하고, 감사 기록에 남겨요. (스펙 0003; 삭제 UI는 후속)
-- **M2:** Settings → Memory가 타입별 전체 제어 화면이 돼요. 레일 탭은 빠른 편집으로 남아요. 폴더 맵·보존·배경 정리·speaks-up은 스펙 [0020](0020-memory-and-artifacts.md)예요. 파일은 스펙 0027 §3.1의 이름(`profile.md`, `memory/facts.md`, `memory/episodic/`)을 쓰고 Maru 타입(Profile / Facts / Episodic)으로 보여 줘요.
+- The right rail (beside Activity / Library / Workers / Runs) has a **Memory** tab. It shows the selected agent's `profile.md` (profile directives), `memory/facts.md` (durable notes), and the recent `memory/episodic/YYYY-MM-DD.md` journal files.
+- Reads use `bot.files.list` + `bot.files.read`, writes use `bot.files.write`, and deletes use `bot.files.delete`. They work inside the bot folder only (spec 0027 §2.4, §3.1).
+- `profile.md` and `memory/facts.md` open in a Markdown editor-lite. Edit is a mono textarea, and Preview is the existing Markdown renderer. A confirmation dialog appears before saving.
+- Conflict detection: the `hash` received on load (or `expectedMissing` when there is none) is sent with `bot.files.write`. If the file changed on the server, Maru does not overwrite it; it reads the file again and shows it.
+- When the device cannot reach the primary server, the tab is read-only and shows why saving is not possible ("primary unreachable"). There are no scopes (spec 0027 §1 item 4, §2.9).
+- Journal date files are read-only in the panel. Deletion goes through the same `bot.files.delete` path and is written to the audit log. (spec 0003; the delete UI is follow-up work)
+- **M2:** Settings → Memory becomes the full control screen, by type. The rail tab stays as a quick editor. The folder map, retention, background cleanup, and speaks-up are spec [0020](0020-memory-and-artifacts.md). Files use the names of spec 0027 §3.1 (`profile.md`, `memory/facts.md`, `memory/episodic/`) and are shown as Maru types (Profile / Facts / Episodic).
 
-### Grok 내보내기 가져오기
+### Importing a Grok export
 
-이 절차는 홈 서버에서 비공개로 실행해요. 내보내기 파일, 변환 결과, 체크리스트는 레포에 커밋하지 않아요.
+Run this procedure privately on the machine that hosts Maru Server. The export file, the converted output, and the checklist are never committed to the repository.
 
-1. 내보내기 JSON을 레포 밖 비공개 폴더에 둬요. 파일 권한은 0600이에요.
-2. 봇마다 `instructions`, `memories`, `user_facts`, `skills`, `routines`, `apps`를 뽑아요.
-3. `user_facts` 중 모든 봇에 공통인 항목을 모아 `USER.md` 후보를 만들어요. 중복과 모순은 사람이 골라요.
-4. 봇별 `memories`를 대응하는 에이전트의 `MEMORY.md`로 옮겨요. "[journal]" 항목은 날짜별 일지 파일로 보내요.
-5. `instructions`의 역할·규칙은 봇의 `instructions.md`로, 반복 절차는 스킬로 옮겨요. 기존 상태 보고(외부 알림 채널) 블록은 버려요.
-6. 봇 사이에 중복된 스킬은 공유 스킬 폴더에 하나만 두고, 에이전트별 스킬 허용 목록으로 나눠요.
-7. `routines`는 스펙 0002의 루틴으로 다시 만들어요(`maru routine add`). 그대로 복사하지 않아요.
-8. 내보내기 안의 비밀값 자리(가려진 토큰, 웹훅 키)는 새로 발급해 봉인 저장소에 넣어요.
-9. 비공개 동등성 체크리스트로 빠진 항목을 확인해요.
-10. 레포 쪽에서는 `git status`가 깨끗한지, 개인 데이터 grep에 걸리는 게 없는지 확인해요.
+1. Put the export JSON in a private folder outside the repository. The file mode is 0600.
+2. For each bot, extract `instructions`, `memories`, `user_facts`, `skills`, `routines`, and `apps`.
+3. Collect the `user_facts` items common to every bot into a `USER.md` candidate. A person resolves duplicates and contradictions.
+4. Move each bot's `memories` into the matching agent's `MEMORY.md`. "[journal]" items go to journal files by date.
+5. Move the roles and rules in `instructions` to the bot's `instructions.md`, and repeated procedures to skills. Drop the old status-report (external notification channel) block.
+6. Keep one copy of a skill duplicated across bots in the shared skills folder, and divide it with per-agent skill allowlists.
+7. Recreate `routines` as routines of spec 0002 (`maru routine add`). Do not copy them as they are.
+8. Issue new values for the secret placeholders in the export (masked tokens, webhook keys) and put them in the sealed store.
+9. Check for missing items with the private parity checklist.
+10. On the repository side, check that `git status` is clean and that a grep for personal data finds nothing.
 
-- Control UI의 **Import Memory**는 없어졌어요. Grok 내보내기는 아래 CLI 하나로만 해요.
-- 2~4단계와 루틴 제안, 비밀값 보고는 [`packages/memory-import`](../../packages/memory-import/README.md) CLI로 해요. 이 도구에는 데이터가 없고, 입력과 출력은 레포 밖 비공개 폴더에만 둬요. 가져오기는 원본을 읽기만 하고 고치지 않아요 (스펙 0027 §3.3).
+- **Import Memory** in the Control UI was removed. A Grok export is imported only with the one CLI below.
+- Steps 2 to 4, the routine proposals, and the secrets report are done with the [`packages/memory-import`](../../packages/memory-import/README.md) CLI. The tool contains no data, and its input and output stay in a private folder outside the repository. The import only reads the source and never changes it (spec 0027 §3.3).
 
-### 로컬 에이전트 메모리 플러그인 (후속, optional)
+### Local agent memory plugin (follow-up, optional)
 
-Aside · Codex · Claude Code 등 **맥에 남는 세션·메모리**는 M1 필수 범위가 아니에요. 코어 메모리 저장소를 합치지 않고, **optional 플러그인**으로 조회·선택 승격만 해요. 양방향 자동 동기화는 하지 않아요.
+**Sessions and memory that stay on the Mac**, from Aside, Codex, Claude Code, and similar tools, are not part of the required M1 scope. The core memory store is not merged with them. An **optional plugin** only looks them up and promotes selected items. There is no automatic two-way sync.
 
-- 기획 본문: [`FUTURE.md`](../FUTURE.md) **F4**
-- Grok 1회 임포트(위)와 경로·시점을 분리해요. Grok=서버 마이그레이션, F4=맥 로컬·지속 소스
-- 승격 시에도 이 스펙의 패널·`bot.files.write`·비밀값 grep·감사 규칙을 그대로 써요
+- Planning text: [`FUTURE.md`](../FUTURE.md) **F4**
+- Its path and timing are separate from the one-time Grok import above. Grok = a server migration; F4 = a local, ongoing source on the Mac
+- A promotion still uses this spec's panel, `bot.files.write`, secrets grep, and audit rules
 
-## 보안·승인
+## Security and approvals
 
-- 메모리 파일은 기본 서버의 데이터 폴더에만 있어요. 클라이언트는 화면에 보여 줄 때만 읽어요 (스펙 0027 §2.9).
-- 가져오기 결과물에 비밀값이 섞였는지 grep으로 확인한 뒤 적용해요.
+- Memory files exist only in the primary server's data folder. A client reads them only to show them on screen (spec 0027 §2.9).
+- Before an import result is applied, grep it for secrets that may have been mixed in.
 
-## 테스트 계획
+## Test plan
 
-- 공유 프로필의 호칭을 바꾸고 두 에이전트가 모두 새 호칭을 쓰는지 확인해요.
-- 한 에이전트에게 "기억해"라고 말하고 그 에이전트의 `MEMORY.md`에만 들어가는지 확인해요.
-- 패널에서 메모리 한 줄을 고치고 다음 세션에 반영되는지 확인해요.
-- 가져오기 후 비공개 체크리스트의 메모리·스킬 항목을 하나씩 대조해요.
+- Change the form of address in the shared profile and check that two agents both use the new one.
+- Tell one agent "remember this" and check that it goes only into that agent's `MEMORY.md`.
+- Edit one line of memory in the panel and check that the next session reflects it.
+- After an import, compare the memory and skill items of the private checklist one by one.
 
-## 열린 질문
+## Open questions
 
-1. 공유 프로필을 `profile.md` 하나로 둘지(스펙 0027 §3.1), 봇 폴더마다 링크를 둘지 확인해요.
-2. 에이전트 사이 메모리 검색(QMD 백엔드)을 M1에 켤지 정해요.
-3. 메모리 저장 위치를 M3에 Maru DB로 옮길지 정해요. (PRODUCT.md §12.4)
-4. 로컬 에이전트 메모리 플러그인(F4) 착수 시점과 어댑터 우선순위(Aside 먼저 등)를 정해요.
-5. M2 폴더 레이아웃·삭제 경로는 스펙 [0020](0020-memory-and-artifacts.md)와 스펙 0027 §3.1의 파일 배치에서 추적해요.
+1. Confirm whether the shared profile stays one `profile.md` (spec 0027 §3.1) or each bot folder gets a link to it.
+2. Decide whether to turn on memory search across agents (QMD backend) in M1.
+3. Decide whether to move memory storage into the Maru DB in M3. (PRODUCT.md §12.4)
+4. Decide when to start the local agent memory plugin (F4) and the order of adapters (for example, Aside first).
+5. The M2 folder layout and the delete path are tracked in spec [0020](0020-memory-and-artifacts.md) and in the file layout of spec 0027 §3.1.

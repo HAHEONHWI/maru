@@ -21,6 +21,7 @@ import {
   parseRequestFrame,
   PROTOCOL_VERSION,
   type Account,
+  type Agent,
   type Approval,
   type DraftPreview,
   type Attachment,
@@ -237,6 +238,7 @@ export class FakeMaruServer {
   readonly #conversations = new Map<string, Conversation>()
   readonly #accounts = new Map<string, Account>()
   readonly #devices = new Map<string, Device>()
+  #agents: Agent[] = []
   readonly #log: EventFrame[] = []
   readonly #live = new Set<Live>()
   readonly #challenged = new Map<WebSocket, Pending>()
@@ -253,6 +255,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  readonly #held = new Map<string, (() => void)[]>()
   beforeCall: ((request: RequestFrame) => void) | null = null
   onSend: ((turn: Turn) => void) | null = null
   readonly #messages = new Map<string, Message[]>()
@@ -299,6 +302,13 @@ export class FakeMaruServer {
   readonly testOutcomes = new Map<string, Result<'connection.test'>>()
   readonly claudeSignIns = new Map<string, string>()
   claudeSignInCode = 'good-code#fake-state'
+  signInUserCode: string | null = null
+  readonly codexSignIns = new Map<string, { url: string; userCode: string }>()
+  codexVerificationUrl = 'https://auth.openai.com/codex/device'
+  codexUserCode = 'ABCD-1234'
+  codexWaitQueue: Result<'account.signIn.wait'>[] = []
+  codexKeyResult: Result<'account.signIn.key'> = { outcome: 'ok' }
+  codexSignInEmitAgent = true
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
@@ -660,6 +670,33 @@ export class FakeMaruServer {
 
   devices(): Device[] {
     return [...this.#devices.values()]
+  }
+
+  agents(): Agent[] {
+    return [...this.#agents]
+  }
+
+  setAgents(agents: readonly Agent[]): void {
+    this.#agents = [...agents]
+    this.#store({ event: 'agent', seq: 0, data: { agents: [...this.#agents] } })
+  }
+
+  setCodexAgent(deviceId: string, signedIn: boolean | null, version = '0.1.0'): Agent {
+    const next: Agent = {
+      device: deviceId,
+      name: 'codex',
+      version,
+      signedIn,
+      connected: true,
+      checkedAt: AT,
+    }
+    const index = this.#agents.findIndex(
+      (agent) => agent.device === deviceId && agent.name === 'codex',
+    )
+    if (index >= 0) this.#agents[index] = next
+    else this.#agents.push(next)
+    this.#store({ event: 'agent', seq: 0, data: { agents: [...this.#agents] } })
+    return next
   }
 
   setDevice(device: Device): void {
@@ -1435,6 +1472,16 @@ export class FakeMaruServer {
     return { eventSeq: this.#seq, messages, turns, more: rows.length > messages.length }
   }
 
+  hold(method: string): void {
+    if (!this.#held.has(method)) this.#held.set(method, [])
+  }
+
+  release(method: string): void {
+    const held = this.#held.get(method) ?? []
+    this.#held.delete(method)
+    for (const answer of held) answer()
+  }
+
   #call(request: RequestFrame): object {
     const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
     this.beforeCall?.(request)
@@ -1586,6 +1633,19 @@ export class FakeMaruServer {
         this.removeAccount(request.params.id)
         return { ok: true, result: {} }
       case 'account.signIn': {
+        if (request.params.engine === 'codex') {
+          const device = this.#devices.get(request.params.id)
+          if (!device) return fail('not_found', `no device ${request.params.id}`)
+          if (device.kind !== 'primary') {
+            return fail(
+              'unavailable',
+              `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`,
+            )
+          }
+          const session = { url: this.codexVerificationUrl, userCode: this.codexUserCode }
+          this.codexSignIns.set(device.id, session)
+          return { ok: true, result: session }
+        }
         const existing = this.#accounts.get(request.params.id)
         if (!existing) return fail('not_found', `no account ${request.params.id}`)
         if (existing.kind !== 'subscription') {
@@ -1593,9 +1653,18 @@ export class FakeMaruServer {
         }
         const url = `https://claude.ai/oauth/authorize?code=true&client_id=fake&state=${existing.id}`
         this.claudeSignIns.set(existing.id, url)
-        return { ok: true, result: { url } }
+        return {
+          ok: true,
+          result: this.signInUserCode === null ? { url } : { url, userCode: this.signInUserCode },
+        }
       }
       case 'account.signIn.code': {
+        if (request.params.engine === 'codex') {
+          return fail(
+            'invalid_params',
+            'the Codex device sign-in takes no code; wait for it with account.signIn.wait',
+          )
+        }
         const existing = this.#accounts.get(request.params.id)
         if (!existing) return fail('not_found', `no account ${request.params.id}`)
         if (existing.kind !== 'subscription' || !this.claudeSignIns.delete(existing.id)) {
@@ -1619,8 +1688,57 @@ export class FakeMaruServer {
         this.setAccount({ ...existing, status: 'signed-in', error: null, skipUntil: null })
         return { ok: true, result: { outcome: 'ok' } }
       }
+      case 'account.signIn.wait': {
+        if (request.params.engine !== 'codex') {
+          return fail('invalid_params', 'a Claude Code sign-in finishes with account.signIn.code')
+        }
+        const device = this.#devices.get(request.params.id)
+        if (!device) return fail('not_found', `no device ${request.params.id}`)
+        if (device.kind !== 'primary') {
+          return fail(
+            'unavailable',
+            `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`,
+          )
+        }
+        if (!this.codexSignIns.has(device.id)) {
+          return {
+            ok: true,
+            result: {
+              outcome: 'failed',
+              error: 'no Codex sign-in is open for this device; start again',
+            },
+          }
+        }
+        const next = this.codexWaitQueue.shift() ?? { outcome: 'ok' as const }
+        if (next.outcome === 'ok') {
+          this.codexSignIns.delete(device.id)
+          if (this.codexSignInEmitAgent) this.setCodexAgent(device.id, true)
+        } else if (next.outcome === 'failed') {
+          this.codexSignIns.delete(device.id)
+        }
+        return { ok: true, result: next }
+      }
+      case 'account.signIn.key': {
+        if (request.params.engine !== 'codex') {
+          return fail('invalid_params', 'only Codex signs in with an API key')
+        }
+        const device = this.#devices.get(request.params.id)
+        if (!device) return fail('not_found', `no device ${request.params.id}`)
+        if (device.kind !== 'primary') {
+          return fail(
+            'unavailable',
+            `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`,
+          )
+        }
+        this.codexSignIns.delete(device.id)
+        if (this.codexKeyResult.outcome === 'ok' && this.codexSignInEmitAgent) {
+          this.setCodexAgent(device.id, true)
+        }
+        return { ok: true, result: this.codexKeyResult }
+      }
       case 'account.signIn.cancel':
-        this.claudeSignIns.delete(request.params.id)
+        if (request.params.engine === 'codex') this.codexSignIns.delete(request.params.id)
+        else this.claudeSignIns.delete(request.params.id)
         return { ok: true, result: {} }
       case 'account.test': {
         const existing = this.#accounts.get(request.params.id)
@@ -1999,6 +2117,14 @@ export class FakeMaruServer {
           result: worker.seen ? worker : this.updateWorker(id, { seen: true }),
         }
       }
+      case 'agent.list': {
+        const device = request.params.device
+        const agents =
+          device === undefined
+            ? [...this.#agents]
+            : this.#agents.filter((agent) => agent.device === device)
+        return { ok: true, result: { agents, eventSeq: this.#seq } }
+      }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
         return { ok: true, result: { devices: [...this.#devices.values()] } }
@@ -2360,6 +2486,11 @@ export class FakeMaruServer {
         }
       }
       this.#live.add(live)
+      return
+    }
+    const held = this.#held.get(request.method)
+    if (held) {
+      held.push(() => respond(this.#call(request)))
       return
     }
     const answer = this.#call(request)

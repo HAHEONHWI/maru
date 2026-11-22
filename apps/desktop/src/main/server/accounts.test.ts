@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign as signBytes } from 'node:crypto'
 import type { Account } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MaruServerStatus } from '../../shared/connection'
-import { createServerAccountsService, type ServerAccountSource } from './accounts'
+import { createServerAccountsService, signInPhaseOf, type ServerAccountSource } from './accounts'
 import { connectMaruServer, type MaruServerClient } from './client'
 import { FakeMaruServer } from './fake-server'
 
@@ -216,5 +216,19 @@ describe('createServerAccountsService', () => {
     } finally {
       service.stop()
     }
+  })
+})
+
+describe('signInPhaseOf', () => {
+  it('waits for a pasted code, or for the browser when the server sends a user code', () => {
+    expect(signInPhaseOf({ url: 'https://example.com/code' })).toEqual({
+      phase: 'waiting-for-code',
+      url: 'https://example.com/code',
+    })
+    expect(signInPhaseOf({ url: 'https://example.com/device', userCode: 'WXYZ-2345' })).toEqual({
+      phase: 'waiting-for-browser',
+      url: 'https://example.com/device',
+      code: 'WXYZ-2345',
+    })
   })
 })

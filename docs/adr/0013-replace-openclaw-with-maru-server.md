@@ -1,6 +1,6 @@
 # 0013. Replace OpenClaw with Maru Server
 
-- Status: accepted (owner decisions 2026-11-18; implementation follows spec 0027 in phases)
+- Status: accepted (decided 2026-11-18; implementation follows spec 0027 in phases)
 - Date: 2026-11-18
 - Issue: #323
 - Related: spec [0027](../specs/0027-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12
@@ -16,9 +16,9 @@ Maru was built on the OpenClaw Gateway as an unmodified upstream dependency (ADR
 3. **Maru uses a small part of a large system.** The app calls 46 Gateway methods and subscribes to 9 events. Channels, nodes, plugins, templates, scopes, the config RPC, and the login wizard are either unused or used only to work around something.
 4. **Every upgrade is a joint upgrade** of pinned client packages and the Gateway, with a compatibility table to maintain.
 
-The owner decided on 2026-11-18 to remove OpenClaw entirely and run Maru on its own server. The main reason is direct control of the flow. The owner also does not want a feature-for-feature port: the replacement is designed around what Maru needs.
+The decision on 2026-11-18 was to remove OpenClaw entirely and run Maru on its own server. The main reason is direct control of the flow. The goal is also not a feature-for-feature port: the replacement is designed around what Maru needs.
 
-The owner also set what the replacement must do: work with agent CLIs (Claude Code, Codex, and others) on several devices, serve subscription and API-key users of any provider equally, never leave a bot silent when a model fails, and let both Settings and the Maru bot change every setting.
+The replacement must: work with agent CLIs (Claude Code, Codex, and others) on several devices, serve subscription and API-key users of any provider equally, never leave a bot silent when a model fails, and let both Settings and the Maru bot change every setting.
 
 ## Decision
 

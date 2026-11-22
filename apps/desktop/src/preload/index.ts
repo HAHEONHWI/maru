@@ -183,6 +183,7 @@ const subscriptions: SubscriptionsApi = {
   add: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.add, input),
   cancel: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.cancel, input),
   submitCode: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.submitCode, input),
+  submitKey: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.submitKey, input),
   check: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.check, input),
 }
 

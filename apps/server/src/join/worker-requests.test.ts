@@ -90,6 +90,21 @@ afterEach(() => {
 });
 
 describe("worker requests on a joined device", () => {
+  it("names the engine and every path checked when the engine is not installed", async () => {
+    const world = box();
+    rmSync(join(world.home, "bin", "claude"));
+    const handlers = workerRequestHandlers({ db: store(world.dataDir), dataDir: world.dataDir, runEnv: world.runEnv });
+    const started = await handlers["worker.start"]?.(
+      { worker: "wrk-1", engine: "claude-code", folder: world.work, prompt: "say hello", env: {} },
+      { signal: new AbortController().signal, part: () => undefined },
+    );
+    expect(started?.tmux).toBeNull();
+    expect(started?.problem).toContain("is not installed on this device. Checked: ");
+    expect(started?.problem).toContain(join(world.home, "bin", "claude"));
+    expect(started?.problem).toContain(join(world.home, ".claude", "local", "claude"));
+    expect(windows(world.runEnv)).toEqual([]);
+  });
+
   it("starts a run, keeps env out of the data dir, steers it and stops it", async () => {
     const world = box();
     const handlers = workerRequestHandlers({ db: store(world.dataDir), dataDir: world.dataDir, runEnv: world.runEnv });

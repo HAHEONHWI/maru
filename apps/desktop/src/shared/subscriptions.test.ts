@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
   accountKindLabel,
   deviceActionOf,
+  formatElapsed,
+  signInRowView,
+  type SignInPhase,
   groupSubscriptions,
   needsBackupAccount,
   statusPresentation,
@@ -206,6 +209,28 @@ describe('deviceActionOf', () => {
     expect(deviceActionOf(apiKey('work', 'Work key', 'anthropic', 'ok'))).toBe('remove')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-in'))).toBe('sign-out')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-out'))).toBe('sign-in')
+    expect(
+      deviceActionOf({
+        kind: 'subscription',
+        id: 'primary',
+        label: 'Codex',
+        engine: 'codex',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      }),
+    ).toBe('sign-in')
+    expect(
+      deviceActionOf({
+        kind: 'subscription',
+        id: 'primary',
+        label: 'Codex',
+        engine: 'codex',
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      }),
+    ).toBeNull()
   })
 })
 
@@ -241,7 +266,18 @@ describe('subscription sign-in presentation', () => {
     const plan = entry('mac', chatgpt('plan', 'Plan', 'signed-in'))
     const pro = entry('mac', claude('pro', 'Pro', 'signed-in'))
     const key = entry('mac', apiKey('key', 'Key', 'openai', 'ok'))
+    const codexEntry = entry('mac', {
+      kind: 'subscription',
+      id: 'primary',
+      label: 'Codex',
+      engine: 'codex',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
     expect(needsBackupAccount(groupSubscriptions([plan]))).toBe(true)
+    expect(needsBackupAccount(groupSubscriptions([plan, codexEntry]))).toBe(true)
+    expect(needsBackupAccount(groupSubscriptions([codexEntry]))).toBe(false)
     expect(needsBackupAccount(groupSubscriptions([plan, pro]))).toBe(false)
     expect(needsBackupAccount(groupSubscriptions([plan, key]))).toBe(false)
     expect(needsBackupAccount(groupSubscriptions([key]))).toBe(false)
@@ -252,5 +288,44 @@ describe('subscription sign-in presentation', () => {
     expect(accountKindLabel(chatgpt('plan', 'Plan', 'signed-in'))).toBe('ChatGPT plan')
     expect(accountKindLabel(claude('pro', 'Pro', 'signed-in'))).toBe('Claude subscription')
     expect(accountKindLabel(apiKey('key', 'Key', 'openai', 'ok'))).toBe('OpenAI API key')
+  })
+})
+
+describe('signInRowView', () => {
+  it('maps each sign-in phase to the row text and panel', () => {
+    const phases: (SignInPhase | null)[] = [
+      null,
+      { phase: 'preparing' },
+      { phase: 'downloading' },
+      { phase: 'waiting-for-code', url: 'https://example.com/code' },
+      { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' },
+      { phase: 'verifying' },
+      { phase: 'done' },
+      { phase: 'failed', reason: 'Claude Code is not installed on this device' },
+    ]
+    expect(phases.map(signInRowView)).toEqual([
+      { text: 'Finish in your browser', panel: null, url: null, code: null },
+      { text: 'Preparing…', panel: null, url: null, code: null },
+      { text: 'Downloading…', panel: null, url: null, code: null },
+      { text: 'Waiting for code…', panel: 'code', url: 'https://example.com/code', code: null },
+      {
+        text: 'Waiting for the browser…',
+        panel: 'device-code',
+        url: 'https://example.com/device',
+        code: 'WXYZ-2345',
+      },
+      { text: 'Checking…', panel: null, url: null, code: null },
+      { text: 'Signed in', panel: null, url: null, code: null },
+      {
+        text: 'Claude Code is not installed on this device',
+        panel: null,
+        url: null,
+        code: null,
+      },
+    ])
+  })
+
+  it('formats elapsed whole seconds', () => {
+    expect([0, 999, 1000, 61_500, -5].map(formatElapsed)).toEqual(['0s', '0s', '1s', '61s', '0s'])
   })
 })

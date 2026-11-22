@@ -1,0 +1,111 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
+
+export interface EngineBinary {
+  readonly label: string;
+  readonly bin: string;
+  readonly installDirs?: readonly string[];
+}
+
+export type EngineLocation =
+  | { readonly found: true; readonly path: string; readonly checked: readonly string[] }
+  | { readonly found: false; readonly checked: readonly string[] };
+
+const COMMON_DIRS = ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin"] as const;
+const NPM_PREFIX_TIMEOUT_MS = 2_000;
+const FULL_LIST_HINT = " … (full list: maru doctor)";
+
+const npmPrefixes = new Map<string, Promise<string | undefined>>();
+
+export async function resolveEngine(engine: EngineBinary, env: NodeJS.ProcessEnv): Promise<EngineLocation> {
+  if (engine.bin.includes("/")) return locateExact(engine.bin);
+  const dirs = await searchDirs(engine, env);
+  const checked: string[] = [];
+  for (const dir of dirs) {
+    const candidate = join(dir, engine.bin);
+    if (checked.includes(candidate)) continue;
+    checked.push(candidate);
+    if (await isExecutableFile(candidate)) return { found: true, path: candidate, checked };
+  }
+  return { found: false, checked };
+}
+
+export function notInstalledText(engine: Pick<EngineBinary, "label">, checked: readonly string[], max = Number.POSITIVE_INFINITY): string {
+  const full = `${engine.label} is not installed on this device. Checked: ${checked.join(", ")}`;
+  if (full.length <= max) return full;
+  return `${full.slice(0, Math.max(0, max - FULL_LIST_HINT.length))}${FULL_LIST_HINT}`;
+}
+
+export function withBinDir(env: NodeJS.ProcessEnv, path: string): NodeJS.ProcessEnv {
+  if (!isAbsolute(path)) return env;
+  const dir = dirname(path);
+  const current = env["PATH"] ?? "";
+  const parts = current.split(delimiter).filter((part) => part.length > 0);
+  if (parts.includes(dir)) return env;
+  return { ...env, PATH: [dir, ...parts].join(delimiter) };
+}
+
+export function clearNpmPrefixCache(): void {
+  npmPrefixes.clear();
+}
+
+async function locateExact(path: string): Promise<EngineLocation> {
+  if (await isExecutableFile(path)) return { found: true, path, checked: [path] };
+  return { found: false, checked: [path] };
+}
+
+async function searchDirs(engine: EngineBinary, env: NodeJS.ProcessEnv): Promise<readonly string[]> {
+  const home = env["HOME"];
+  const pathDirs = (env["PATH"] ?? "").split(delimiter).filter((dir) => isAbsolute(dir));
+  const prefix = await npmPrefix(env);
+  const expanded = (dir: string): string | null => expandHome(dir, home);
+  return [
+    ...pathDirs,
+    ...COMMON_DIRS.map(expanded),
+    prefix === undefined ? null : join(prefix, "bin"),
+    ...(engine.installDirs ?? []).map(expanded),
+  ].filter((dir): dir is string => dir !== null);
+}
+
+function expandHome(dir: string, home: string | undefined): string | null {
+  if (!dir.startsWith("~/")) return isAbsolute(dir) ? dir : null;
+  if (home === undefined || !isAbsolute(home)) return null;
+  return join(home, dir.slice(2));
+}
+
+function npmPrefix(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const given = env["npm_config_prefix"] ?? env["NPM_CONFIG_PREFIX"];
+  if (given !== undefined && isAbsolute(given)) return Promise.resolve(given);
+  const key = `${env["PATH"] ?? ""}\0${env["HOME"] ?? ""}`;
+  const cached = npmPrefixes.get(key);
+  if (cached !== undefined) return cached;
+  const next = askNpmPrefix(env);
+  npmPrefixes.set(key, next);
+  return next;
+}
+
+function askNpmPrefix(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    try {
+      execFile("npm", ["config", "get", "prefix"], { env, timeout: NPM_PREFIX_TIMEOUT_MS, killSignal: "SIGKILL" }, (error, stdout) => {
+        const prefix = stdout.trim();
+        resolve(error === null && isAbsolute(prefix) ? prefix : undefined);
+      });
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
+async function isExecutableFile(path: string): Promise<boolean> {
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) return false;
+    await access(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,7 +1,7 @@
 # 0009. Sidebar and activity panel resize
 
 - Status: accepted (with first implementation)
-- Milestone: M1 (Grok Bot 대체)
+- Milestone: M1 (replacing the previous assistant setup)
 - Issue: #68
 - Related: [DESIGN.md](../../DESIGN.md), spec [0001](0001-assistant-panel.md)
 

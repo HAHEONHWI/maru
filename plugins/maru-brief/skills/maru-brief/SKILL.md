@@ -90,4 +90,4 @@ description: 아침·저녁 브리핑과 새 메일·flow 할 일 알림. Google
 ## 전달
 
 - 브리핑과 알림은 세션 키에 `:briefing`이 들어간 세션으로 보내요 (예: `agent:<에이전트>:briefing`). Maru의 Briefings 받은편지함에 모이고 macOS 알림이 떠요.
-- cron 정의 예시는 [스펙 0002](../../docs/specs/0002-routines-and-briefings.md)의 "maru-brief 스킬" 절에 있어요.
+- cron 정의 예시는 [스펙 0002](../../../../docs/specs/0002-routines-and-briefings.md)의 "maru-brief 스킬" 절에 있어요.

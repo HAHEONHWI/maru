@@ -657,6 +657,7 @@ export const METHOD_SAMPLES: MethodSamples = {
       },
       { id: "worker-4", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
       { id: "worker-5", title: "Fix", kind: "local-agent", prompt: "Fix the test", engine: "claude", device: "dev-1" },
+      { id: "worker-6", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "copilot", folder: "/srv/work" },
     ],
     result: [sampleWorker],
   },
@@ -727,10 +728,13 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
   },
   "account.signIn": {
-    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }],
+    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }],
     result: [
       { url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
       { url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
+      { url: "https://auth.example.com/login/device", userCode: "TEST-0002" },
+      { url: "https://claude.ai/oauth/authorize?code=true&client_id=test", signIn: "sgn-test-1" },
+      { url: "https://auth.example.com/login/device", userCode: "TEST-0002", signIn: "sgn-test-3" },
     ],
   },
   "account.signIn.code": {
@@ -738,14 +742,14 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ outcome: "ok" }, { outcome: "failed", error: "That code wasn't accepted." }],
   },
   "account.signIn.wait": {
-    params: [{ id: "dev-primary", engine: "codex" }],
+    params: [{ id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }],
     result: [{ outcome: "ok" }, { outcome: "pending" }, { outcome: "failed", error: "the sign-in timed out; start again" }],
   },
   "account.signIn.key": {
-    params: [{ id: "dev-primary", engine: "codex", apiKey: "test-api-key" }],
+    params: [{ id: "dev-primary", engine: "codex", apiKey: "test-api-key" }, { id: "dev-primary", engine: "copilot", apiKey: "test-token" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "Codex rejected the key" }],
   },
-  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }], result: [{}] },
+  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }], result: [{}] },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
   "skill.list": {
@@ -800,7 +804,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{}, { device: "dev-1" }, { refresh: true }],
     result: [{ agents: [sampleAgent, { ...sampleAgent, name: "codex", signedIn: null, connected: false }], eventSeq: 7 }],
   },
-  "agent.connect": { params: [{ device: "dev-1", name: "claude", key: "k-47" }], result: [sampleAgent] },
+  "agent.connect": { params: [{ device: "dev-1", name: "claude", key: "k-47" }, { device: "dev-1", name: "copilot", key: "k-47c" }], result: [sampleAgent] },
   "agent.disconnect": {
     params: [{ device: "dev-1", name: "claude", key: "k-48" }],
     result: [{ ...sampleAgent, connected: false }],
@@ -956,6 +960,15 @@ export const EVENT_SAMPLES: EventSamples = {
   conversation: [sampleConversation],
   message: sampleMessages,
   "message.delta": [{ conversation: "conv-main", turn: "turn-1", message: "msg-reply", text: " there" }],
+  "account.signIn": [
+    { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "preparing" },
+    { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "waiting-for-code", url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
+    { signIn: "sgn-test-2", account: "dev-primary", engine: "codex", phase: "waiting-for-browser", url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
+    { signIn: "sgn-test-2", account: "dev-primary", engine: "codex", phase: "verifying" },
+    { signIn: "sgn-test-2", account: "dev-primary", engine: "codex", phase: "done" },
+    { signIn: "sgn-test-3", account: "dev-primary", engine: "copilot", phase: "waiting-for-browser", url: "https://auth.example.com/login/device", userCode: "TEST-0002" },
+    { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "failed", reason: "the sign-in timed out; start again" },
+  ],
   turn: [sampleTurn, { ...sampleTurn, state: "done", status: null, partial: null, endedAt: at }],
   read: [{ conversation: "conv-main", readSeq: 12, unread: 0 }],
   reaction: [
