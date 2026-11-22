@@ -756,6 +756,10 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "device.rename": { params: [{ id: "dev-1", name: "Home", key: "k-30" }], result: [sampleDevice] },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "device.report": {
+    params: [{ cores: 8, load: 0.42, totalMemory: 16_000_000_000, freeMemory: 9_000_000_000, workers: 0 }],
+    result: [{}],
+  },
   "pin.list": { params: [{}], result: [{ pins: [samplePin] }] },
   "pin.set": {
     params: [{ scope: "bot", target: "bot-test", device: "dev-1", key: "k-45" }],

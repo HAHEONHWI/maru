@@ -34,6 +34,7 @@ import type { Keychain } from "../secrets/keychain.js";
 import { openSecretStore, secretsFile, type SecretStore } from "../secrets/store.js";
 import { handleHttp } from "./http.js";
 import { startJoinedDaemon } from "../join/daemon.js";
+import type { ReportTimer } from "../join/report.js";
 import { fileExists, joinFile } from "../join/files.js";
 import {
   armExitDeadline,
@@ -80,6 +81,7 @@ export interface ServeOptions {
   readonly code?: string;
   readonly retryMs?: number;
   readonly idleMs?: number;
+  readonly reportTimer?: ReportTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   /** Home directory used only to recognize the OpenClaw state directory. */
   readonly home?: string;

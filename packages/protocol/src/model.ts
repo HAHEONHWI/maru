@@ -357,14 +357,15 @@ const deviceFields = {
 
 export const DEVICE_STATES = ["online", "offline"] as const;
 
-export const deviceCapacity = object({
+export const deviceReport = object({
   cores: integer({ min: 1, max: 65_536 }),
   load: number({ min: 0, max: 1_000_000 }),
   totalMemory: count,
   freeMemory: count,
   workers: count,
-  reportedAt: timestamp,
 });
+
+export const deviceCapacity = object({ ...deviceReport.required, reportedAt: timestamp });
 export type DeviceCapacity = Infer<typeof deviceCapacity>;
 
 const deviceStatus = { state: oneOf(DEVICE_STATES), capacity: deviceCapacity };
