@@ -58,7 +58,7 @@ export function problemOf(device: PlaceDevice, input: Pick<PlaceInput, "memoryFl
   if (device.online === false) return `the device ${label} is offline`;
   if (device.engineProblem !== undefined && device.engineProblem !== null) return device.engineProblem;
   const floor = input.memoryFloor;
-  if (device.freeMemory !== null && floor !== undefined && floor !== null && device.freeMemory < floor) {
+  if (!device.primary && device.freeMemory !== null && floor !== undefined && floor !== null && device.freeMemory < floor) {
     return `the device ${label} has too little free memory`;
   }
   return null;

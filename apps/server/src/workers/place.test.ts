@@ -180,6 +180,11 @@ describe("placeWorker", () => {
         expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.primary },
       },
       {
+        name: "the primary is not dropped by the memory floor",
+        input: { devices: [{ ...big, freeMemory: 4 }, { ...primary, freeMemory: 2 }], memoryFloor: 8 },
+        expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.memory },
+      },
+      {
         name: "the workspace beats more free memory",
         input: { devices: [{ ...small, workspace: true }, big] },
         expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.workspaceHere },
