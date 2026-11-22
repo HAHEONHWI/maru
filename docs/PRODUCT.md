@@ -260,7 +260,7 @@ flowchart LR
 
 ## 7. Maru Server와 에이전트 런타임
 
-**(v0.5 변경: 절 전체 교체.)** 이전 내용은 "OpenClaw를 포크하지 않고 업스트림 의존성으로 소비"하는 방식이었어요. 2026-11-18 결정으로 OpenClaw를 걷어내고 자체 서버로 옮겨요 ([ADR 0013](adr/0013-replace-openclaw-with-maru-server.md)). 이전 방식의 기록은 [ADR 0002](adr/0002-foundational-decisions.md)와 [`openclaw-compat.md`](openclaw-compat.md)에 남아 있어요.
+**(v0.5 변경: 절 전체 교체.)** 이전 내용은 "OpenClaw를 포크하지 않고 업스트림 의존성으로 소비"하는 방식이었어요. 2026-11-18 결정으로 OpenClaw를 걷어내고 자체 서버로 옮겨요 ([ADR 0013](adr/0013-replace-openclaw-with-maru-server.md)). 이전 방식의 기록은 [ADR 0002](adr/0002-foundational-decisions.md)에 남아 있고, OpenClaw 판 고정을 적어 둔 호환성 문서는 Maru Server로 옮기면서 지웠어요.
 
 ### 구성
 
