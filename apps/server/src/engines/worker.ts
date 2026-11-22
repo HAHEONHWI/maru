@@ -7,12 +7,12 @@ export const WORKER_ENGINES = ["claude", "codex", "cursor"] as const;
 export type WorkerEngineName = (typeof WORKER_ENGINES)[number];
 
 export interface WorkerEngine {
-  readonly name: WorkerEngineName;
+  readonly name: string;
   readonly label: string;
   readonly bin: string;
   readonly versionArgs: readonly string[];
   readonly signInArgs: readonly string[] | null;
-  readonly transcript: "jsonl" | "none";
+  readonly transcript: "jsonl" | "live" | "none";
   readonly modes: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
 }
 
