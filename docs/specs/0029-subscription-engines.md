@@ -49,7 +49,7 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 | Qwen Plus/Pro · `qwen` 0.28.3 | native, `qwen --acp` | device code (source only) | yes per docs | not readable | unknown | [auth](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md), [tos](https://github.com/QwenLM/qwen-code/blob/main/docs/users/support/tos-privacy.md) |
 | Mistral · `vibe` 3.1.4 | native, `vibe-acp` | `MISTRAL_API_KEY`; account sign-in opens a browser | plan via key unclear | silent on harnesses | possible with caveat | [install](https://docs.mistral.ai/vibe/code/cli/install-setup), [ides](https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides), [terms](https://legal.mistral.ai/terms/row-consumer-terms), [pypi](https://pypi.org/project/mistral-vibe/) |
 | OpenCode Go · `opencode` 2.3.2 | native, `opencode acp` | pasted API key | yes | built for "other coding agents" too | possible with caveat | [acp](https://opencode.ai/docs/cli/acp/), [go](https://opencode.ai/docs/go/) |
-| SuperGrok / X Premium+ · `grok` (version unconf.) | native, `grok agent stdio` | `grok login --device-auth`; `XAI_API_KEY` | unconf. | not readable (HTTP 403) | unknown | [cli](https://docs.x.ai/build/cli/reference), [overview](https://docs.x.ai/build/overview), [news](https://x.ai/news/grok-build-cli) |
+| SuperGrok / X Premium+ · `grok` 1.0.89 | native, `grok agent stdio` | `grok login --device-auth`; `XAI_API_KEY` | unconf. | not readable (HTTP 403) | unknown | [cli](https://docs.x.ai/build/cli/reference), [overview](https://docs.x.ai/build/overview), [news](https://x.ai/news/grok-build-cli) |
 | Amp · `amp` (version unconf.) | third-party adapters only | `AMP_API_KEY` | unconf. | silent | unknown | [sdk](https://ampcode.com/manual/sdk), [terms](https://ampcode.com/terms), [amp-acp](https://zed.dev/acp/agent/amp-acp) |
 | Goose · `goose` 1.60.2 | native, `goose acp` | per provider | no subscription of its own | depends on provider | out of scope | [acp](https://goose-docs.ai/docs/gdk/acp/zed), [providers](https://goose-docs.ai/docs/guides/acp-providers) |
 
@@ -129,8 +129,8 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 
 ### xAI Grok Build
 
-- **ACP.** [CLI reference](https://docs.x.ai/build/cli/reference): `grok agent stdio` "Run as an ACP agent over stdin/stdout".
-- **Sign-in.** Same page: "`--device-auth` uses device-code authentication for headless or remote environments." [Overview](https://docs.x.ai/build/overview): `export XAI_API_KEY="xai-..."` for CI and scripts. The overview asks for "A SpaceXSI account to sign in with, or an API key."
+- **ACP.** [CLI reference](https://docs.x.ai/build/cli/reference): `grok agent stdio` "Run as an ACP agent over stdin/stdout". Version 1.0.89 (`grok --version` prints `grok 1.0.89 (<hash>) [stable]`) answers ACP `initialize` on `grok agent stdio` with protocol version 1 and the auth methods `cached_token` (the default, the token stored by `grok login`) and `grok.com`. The installer puts the binary in `~/.grok/bin`, links it from `~/.local/bin/grok`, and also installs the same program as `agent`, the name Cursor uses.
+- **Sign-in.** Same page: "`--device-auth` uses device-code authentication for headless or remote environments." [Overview](https://docs.x.ai/build/overview): `export XAI_API_KEY="xai-..."` for CI and scripts. The overview asks for "A SpaceXSI account to sign in with, or an API key." In 1.0.89, `grok login --device-auth` (alias `--device-code`) prints a link of the form `https://accounts.x.ai/oauth2/device?user_code=<code>`, prints the code again on its own line, and waits for the sign-in to finish in any browser. `grok login --oauth` forces a browser login on the same machine and does not work remotely. `grok logout` signs out. The CLI uses `XAI_API_KEY` only when no session token is stored. No command reports the sign-in state.
 - **Subscription.** The [launch post](https://x.ai/news/grok-build-cli) (2026-05-25) says "early beta for all SuperGrok and X Premium Plus subscribers". No page says the device sign-in carries the subscription (unconfirmed).
 - **Terms.** [xAI terms](https://x.ai/legal/terms-of-service) returned HTTP 403 to every fetch (unknown).
 
@@ -239,7 +239,7 @@ Unconfirmed from a first-party source:
 - Qwen: device flow (source only); Qwen terms.
 - Mistral: account sign-in over ssh; plan billing through the key.
 - OpenCode: a non-TUI way to store the Go key.
-- Grok: terms; subscription through device sign-in; version.
+- Grok: terms; subscription through device sign-in.
 - Amp: ACP, sign-in flow, plan use, version.
 - Every proposed `command` and `modes` entry until run against the installed CLI.
 
