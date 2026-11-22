@@ -48,6 +48,7 @@ import { registerClientPrefsIpc } from './server/prefs-ipc'
 import { createServerHandover, maruServerHandoverSource } from './server/handover'
 import { withServerBotAppearance } from './server/appearance'
 import { createServerSettingsService } from './server/settings'
+import { desktopChatGptSignIn, SIGN_IN_HOST_ID_FILE } from './server/chatgpt-signin'
 import { desktopConnectorSignIn } from './server/connector-signin'
 import { createServerConnectorsService } from './server/connectors'
 import { registerServerConnectorsIpc } from './server/connectors-ipc'
@@ -217,14 +218,7 @@ async function createMainWindow(): Promise<void> {
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
-  const workspaces = createWorkspacesStore(
-    {
-      settings: join(userData, 'workspaces.json'),
-      legacy: join(userData, 'runs-settings.json'),
-      recent: join(userData, 'workspaces-recent.json'),
-    },
-    process.env,
-  )
+  const workspaces = openWorkspaces()
   const disposeRuns = registerRuns(window, {
     settings: workspaces,
     log,
@@ -381,6 +375,17 @@ async function runDiag(): Promise<void> {
   app.exit(view.status.kind === 'connected' ? 0 : 1)
 }
 
+function openWorkspaces() {
+  return createWorkspacesStore(
+    {
+      settings: join(userData, 'workspaces.json'),
+      legacy: join(userData, 'runs-settings.json'),
+      recent: join(userData, 'workspaces-recent.json'),
+    },
+    process.env,
+  )
+}
+
 async function runApp(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
@@ -389,10 +394,20 @@ async function runApp(): Promise<void> {
   const maruServer = openMaruServer(loaded)
   powerMonitor.on('resume', () => maruServer.wake())
   app.on('will-quit', () => maruServer.stop())
+  const accountWorkspaces = openWorkspaces()
   const serverAccounts = createServerAccountsService({
     sources: [maruServerAccountSource(maruServer)],
     platform: process.platform,
     log: (message) => log.warn('maru-server', message),
+    chatgptSignIn: desktopChatGptSignIn({
+      hostIdPath: join(userData, SIGN_IN_HOST_ID_FILE),
+      open: async (url) => {
+        await shell.openExternal(url)
+        return true
+      },
+    }),
+    sshHosts: async () =>
+      (await accountWorkspaces.load()).settings.remotes.map((remote) => remote.host),
   })
   const stopSubscriptionsIpc = registerSubscriptionsIpc({
     ipc: ipcMain,
@@ -592,6 +607,7 @@ async function runApp(): Promise<void> {
     dockBadge,
     server: maruServer,
     serverMedia,
+    headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     warn: (message) => log.warn('maru-server', message),
   })
   const stopApprovals = startApprovals(

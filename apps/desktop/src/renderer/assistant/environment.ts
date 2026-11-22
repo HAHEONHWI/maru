@@ -109,7 +109,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: createFakeConnection(fakeConnectionState(query)),
     memory: createFakeMemory(),
-    workers: createFakeJobs(),
+    workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1' }),
     subscriptions: createFakeSubscriptions({ empty: query.get('fakeSubscriptions') === 'empty' }),
     serverSettings: null,
     serverConnectors: query.get('fakeServer') === '1' ? createFakeConnectors() : null,

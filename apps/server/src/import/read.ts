@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { id, isPlainObject, label, parse } from "@chaeyn/maru-protocol";
 import { errorCode } from "../daemon/errors.js";
@@ -31,8 +31,9 @@ import {
   type Skipped,
 } from "./model.js";
 import { routineSchedule } from "./schedule.js";
+import { AGENT_DATABASE, readAgentDatabase, readStateDatabase, STATE_DATABASE } from "./sqlite.js";
 import { readTranscript, sessionKind } from "./transcripts.js";
-import { plannedJob, sessionConversationId, sessionShape, teamTitle } from "./worker.js";
+import { agentOfSession, plannedJob, sessionConversationId, sessionShape, teamTitle } from "./worker.js";
 
 const INSTRUCTION_FILES = ["AGENTS.md", "SOUL.md", "IDENTITY.md"] as const;
 const CREDENTIAL_NAMES = new Set([
@@ -49,7 +50,13 @@ interface ReadyAgent {
   readonly id: string;
   readonly name: string;
   readonly workspace: string;
+  readonly agentDir: string;
   readonly refs: readonly string[];
+}
+
+interface ConfigAgent {
+  readonly label: string;
+  readonly value: unknown;
 }
 
 interface ListedPath {
@@ -61,7 +68,10 @@ interface ListedPath {
 interface SessionFile {
   readonly agentId: string;
   readonly key: string;
-  readonly file: string;
+  readonly updatedAt: string;
+  readonly group: boolean;
+  readonly title: string | null;
+  readonly members: readonly string[];
 }
 
 interface JobFile {
@@ -104,9 +114,9 @@ export function readOpenClawState(
 
   const ready: ReadyAgent[] = [];
   const seen = new Set<string>();
-  for (const [index, entry] of config.agents.entries()) {
+  for (const entry of config.agents) {
     botSource += 1;
-    const prepared = prepareAgent(root, entry, index, config.defaults);
+    const prepared = prepareAgent(root, entry, config.defaults);
     if (prepared.skip !== undefined) {
       skipped.push(prepared.skip);
       continue;
@@ -153,7 +163,7 @@ export function readOpenClawState(
       jobFiles,
     });
     fileSource += workspace.files;
-    const sessions = readSessions(root, agent.id, now, skipped, sessionFiles, mediaSites);
+    const sessions = readSessions(root, agent, now, skipped, sessionFiles, mediaSites);
     messages += sessions.messages;
     cards += sessions.cards;
     if (sessions.transcript !== null) transcripts.push(sessions.transcript);
@@ -168,8 +178,10 @@ export function readOpenClawState(
     skipped.push({ kind: "media", sourceId: candidate.sourceId, reason: "media not referenced" });
   }
   media += collectStateMedia(root, mediaPaths, credentialPaths, skipped, referenced);
-  const routines = readJobs(root, bots, defaultId, now);
-  const teams = planTeams(sessionFiles, bots);
+  const stateFile = join(root, "state", STATE_DATABASE);
+  const state = readStateDatabase(stateFile, posixRelative(root, stateFile), skipped);
+  const routines = readJobs(root, state.jobs, bots, defaultId, now);
+  const teams = planTeams(sessionFiles, state.heads, bots);
   const workers = planWorkers(root, sessionFiles, jobFiles, bots);
   const mcp = planOpenClawMcp(
     root,
@@ -193,6 +205,7 @@ export function readOpenClawState(
       messages: { source: messages, imported: written.messages },
       cards: { source: cards, imported: written.cards },
       routines: { source: routines.source, imported: routines.planned.length },
+      teams: { source: teams.source, imported: teams.conversations.length },
       files: { source: fileSource, imported: fileSource },
       media: { source: Math.max(media, mediaPlans.length), imported: mediaPlans.length },
       connectors: { source: mcp.source, imported: mcp.connectors.length },
@@ -324,11 +337,11 @@ function pushFile(input: WorkspaceInput, file: PlannedFile): void {
 
 function prepareAgent(
   stateDir: string,
-  value: unknown,
-  index: number,
+  entry: ConfigAgent,
   defaults: { readonly workspace: string | undefined; readonly model: readonly string[] },
 ): { readonly agent?: ReadyAgent; readonly skip?: Skipped } {
-  const fallback = `agents.list[${String(index)}]`;
+  const fallback = entry.label;
+  const value = entry.value;
   if (!isPlainObject(value)) return { skip: { kind: "agent", sourceId: fallback, reason: "not an agent" } };
   if (typeof value.id !== "string" || !parse(id, value.id).ok) {
     const sourceId = typeof value.id === "string" && value.id.length > 0 ? oneLine(value.id) : fallback;
@@ -346,9 +359,42 @@ function prepareAgent(
       id: value.id,
       name: readName(value, value.id),
       workspace: resolved.path ?? workspace,
+      agentDir: resolveAgentDir(stateDir, value.agentDir, value.id),
       refs,
     },
   };
+}
+
+function resolveAgentDir(stateDir: string, value: unknown, agentId: string): string {
+  const standard = join(stateDir, "agents", agentId, "agent");
+  if (typeof value !== "string" || value.length === 0 || value.includes("\0") || value.split(/[\\/]/).includes("..")) {
+    return standard;
+  }
+  const absolute = isAbsolute(value) ? resolve(value) : resolve(stateDir, value);
+  if (isInsideDirectory(stateDir, absolute) && existsSync(absolute)) return absolute;
+  return relocate(stateDir, value, agentId) ?? standard;
+}
+
+function relocate(stateDir: string, path: string, agentId: string): string | undefined {
+  const parts = path.split(/[\\/]+/).filter((part) => part.length > 0);
+  const candidates: string[][] = [];
+  for (const name of new Set([basename(stateDir), ".openclaw"])) {
+    const at = parts.lastIndexOf(name);
+    if (at >= 0) candidates.push(parts.slice(at + 1));
+  }
+  for (let at = parts.length - 2; at >= 0; at -= 1) {
+    if (parts[at] === "agents" && parts[at + 1] === agentId) {
+      candidates.push(parts.slice(at));
+      break;
+    }
+  }
+  for (const candidate of candidates) {
+    if (candidate.length === 0) continue;
+    const absolute = resolve(stateDir, ...candidate);
+    if (!isInsideDirectory(stateDir, absolute) || pathHasSymlink(stateDir, absolute)) continue;
+    if (existsSync(absolute)) return absolute;
+  }
+  return undefined;
 }
 
 function resolveWorkspace(
@@ -359,7 +405,9 @@ function resolveWorkspace(
   if (workspace.includes("\0") || workspace.split(/[\\/]/).includes("..")) {
     return { skip: { kind: "workspace", sourceId: agentId, reason: "outside the state directory" } };
   }
-  const absolute = isAbsolute(workspace) ? resolve(workspace) : resolve(stateDir, workspace);
+  const given = isAbsolute(workspace) ? resolve(workspace) : resolve(stateDir, workspace);
+  const absolute =
+    existsSync(given) && isInsideDirectory(stateDir, given) ? given : (relocate(stateDir, workspace, agentId) ?? given);
   if (!isInsideDirectory(stateDir, absolute)) {
     return { skip: { kind: "workspace", sourceId: agentId, reason: "outside the state directory" } };
   }
@@ -414,42 +462,39 @@ function chooseDefault(agents: readonly ReadyAgent[], requested: string | undefi
 
 function readSessions(
   stateDir: string,
-  agentId: string,
+  agent: ReadyAgent,
   now: string,
   skipped: Skipped[],
   sessionFiles: SessionFile[],
   mediaSites: MediaRefSite[],
 ): { readonly messages: number; readonly cards: number; readonly transcript: PlannedTranscript | null } {
-  const indexPath = join(stateDir, "agents", agentId, "sessions", "sessions.json");
-  const index = readSessionIndex(stateDir, indexPath, skipped);
-  if (index === undefined) return { messages: 0, cards: 0, transcript: null };
+  const agentId = agent.id;
+  const sources = [...readJsonlSessions(stateDir, agentId), ...readDatabaseSessions(stateDir, agent, skipped)];
   const messages: PlannedMessage[] = [];
   const turns: PlannedTurn[] = [];
   const reactions: PlannedReaction[] = [];
   let sourceMessages = 0;
   let sourceCards = 0;
-  for (const [key, value] of Object.entries(index)) {
-    if (!isPlainObject(value) || typeof value.sessionId !== "string") {
-      skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
+  for (const key of new Set(sources.map((source) => source.key))) {
+    const candidates = sources.filter((source) => source.key === key);
+    const source =
+      candidates.find((candidate) => candidate.lines?.some((line) => line.length > 0) === true) ??
+      candidates.find((candidate) => candidate.lines !== null);
+    if (source === undefined || source.lines === null) {
+      for (const candidate of candidates) skipped.push(...candidate.skipped);
       continue;
     }
-    const transcript = sessionFile(stateDir, agentId, value.sessionId);
-    if (transcript === undefined) {
-      skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
-      continue;
-    }
-    const lines = readSessionLines(transcript, key, skipped);
-    if (lines === null) continue;
-    sessionFiles.push({ agentId, key, file: transcript });
+    const lines = source.lines;
+    sessionFiles.push({ agentId, key, updatedAt: source.updatedAt, group: source.group, title: source.title, members: source.members });
     collectMediaSites(lines, agentId, key, mediaSites);
     const kind = sessionKind(key);
     if (kind === null) {
-      if (sessionShape(key).kind === "other") {
+      if (sessionShape(key).kind === "other" && !source.group) {
         skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session kind not imported" });
       }
       continue;
     }
-    const read = readTranscript(lines, { botId: agentId, key, kind, name: basename(transcript) }, now);
+    const read = readTranscript(lines, { botId: agentId, key, kind, name: source.name }, now);
     sourceMessages += read.sourceMessages;
     sourceCards += read.sourceCards;
     messages.push(...read.messages);
@@ -459,6 +504,67 @@ function readSessions(
   }
   const transcript = messages.length === 0 && turns.length === 0 ? null : { botId: agentId, messages, turns, reactions };
   return { messages: sourceMessages, cards: sourceCards, transcript };
+}
+
+interface SessionSource {
+  readonly key: string;
+  readonly name: string;
+  readonly lines: readonly string[] | null;
+  readonly skipped: readonly Skipped[];
+  readonly updatedAt: string;
+  readonly group: boolean;
+  readonly title: string | null;
+  readonly members: readonly string[];
+}
+
+function readJsonlSessions(stateDir: string, agentId: string): SessionSource[] {
+  const indexSkipped: Skipped[] = [];
+  const indexPath = join(stateDir, "agents", agentId, "sessions", "sessions.json");
+  const index = readSessionIndex(stateDir, indexPath, indexSkipped);
+  const sources: SessionSource[] = [];
+  if (index === undefined) {
+    if (indexSkipped.length > 0) sources.push(emptySource(`${agentId}\0index`, indexSkipped));
+    return sources;
+  }
+  for (const [key, value] of Object.entries(index)) {
+    const transcript = isPlainObject(value) && typeof value.sessionId === "string" ? sessionFile(stateDir, agentId, value.sessionId) : undefined;
+    if (transcript === undefined) {
+      sources.push(emptySource(key, [{ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" }]));
+      continue;
+    }
+    const lineSkipped: Skipped[] = [];
+    const lines = readSessionLines(transcript, key, lineSkipped);
+    sources.push({
+      key,
+      name: basename(transcript),
+      lines,
+      skipped: lineSkipped,
+      updatedAt: fileTime(transcript),
+      group: false,
+      title: null,
+      members: [],
+    });
+  }
+  return sources;
+}
+
+function readDatabaseSessions(stateDir: string, agent: ReadyAgent, skipped: Skipped[]): SessionSource[] {
+  const file = join(agent.agentDir, AGENT_DATABASE);
+  if (!isInsideDirectory(stateDir, file)) return [];
+  return readAgentDatabase(file, posixRelative(stateDir, file), agent.id, skipped).map((session) => ({
+    key: session.key,
+    name: AGENT_DATABASE,
+    lines: session.lines,
+    skipped: [],
+    updatedAt: session.updatedAt ?? new Date(0).toISOString(),
+    group: session.group,
+    title: session.title,
+    members: session.members,
+  }));
+}
+
+function emptySource(key: string, skipped: readonly Skipped[]): SessionSource {
+  return { key, name: "", lines: null, skipped, updatedAt: new Date(0).toISOString(), group: false, title: null, members: [] };
 }
 
 function readSessionIndex(stateDir: string, file: string, skipped: Skipped[]): Record<string, unknown> | undefined {
@@ -542,37 +648,20 @@ interface Routines {
 
 function readJobs(
   stateDir: string,
+  stored: readonly Record<string, unknown>[],
   bots: readonly PlannedBot[],
   defaultId: string | undefined,
   now: string,
 ): Routines {
-  const file = join(stateDir, "cron", "jobs.json");
   const skipped: Skipped[] = [];
-  let info;
-  try {
-    info = lstatSync(file);
-  } catch (error) {
-    if (errorCode(error) === "ENOENT") return { planned: [], source: 0, skipped };
-    throw error;
-  }
-  if (info.isSymbolicLink()) {
-    skipped.push({ kind: "symlink", sourceId: "cron/jobs.json", reason: "not followed" });
-    return { planned: [], source: 0, skipped };
-  }
-  if (!info.isFile()) return { planned: [], source: 0, skipped };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
-  } catch {
-    skipped.push({ kind: "routine", sourceId: "cron/jobs.json", reason: "not JSON" });
-    return { planned: [], source: 0, skipped };
-  }
-  if (!isPlainObject(parsed) || !Array.isArray(parsed.jobs)) return { planned: [], source: 0, skipped };
+  const listed = readJobFile(stateDir, skipped);
+  const ids = new Set(listed.map((job) => job.id));
+  const jobs = [...listed, ...stored.filter((job) => !ids.has(job.id))];
   const planned: PlannedRoutine[] = [];
   const seen = new Set<string>();
   let source = 0;
-  for (const job of parsed.jobs) {
-    if (!isPlainObject(job) || typeof job.id !== "string" || job.id.length === 0) continue;
+  for (const job of jobs) {
+    if (typeof job.id !== "string" || job.id.length === 0) continue;
     source += 1;
     const jobId = oneLine(job.id);
     if (isSystemJob(job)) {
@@ -591,7 +680,7 @@ function readJobs(
     }
     seen.add(id);
     const name = routineName(job, job.id);
-    const prompt = typeof job.prompt === "string" ? oneLine(job.prompt) : "";
+    const prompt = jobPrompt(job);
     const converted = routineSchedule(job.schedule);
     if (!converted.ok) {
       const expression = converted.expression ?? "";
@@ -625,6 +714,39 @@ function readJobs(
     });
   }
   return { planned, source, skipped };
+}
+
+function readJobFile(stateDir: string, skipped: Skipped[]): Record<string, unknown>[] {
+  const file = join(stateDir, "cron", "jobs.json");
+  let info;
+  try {
+    info = lstatSync(file);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return [];
+    throw error;
+  }
+  if (info.isSymbolicLink()) {
+    skipped.push({ kind: "symlink", sourceId: "cron/jobs.json", reason: "not followed" });
+    return [];
+  }
+  if (!info.isFile()) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch {
+    skipped.push({ kind: "routine", sourceId: "cron/jobs.json", reason: "not JSON" });
+    return [];
+  }
+  if (!isPlainObject(parsed) || !Array.isArray(parsed.jobs)) return [];
+  return parsed.jobs.filter((job): job is Record<string, unknown> => isPlainObject(job));
+}
+
+function jobPrompt(job: Record<string, unknown>): string {
+  const payload = isPlainObject(job.payload) ? job.payload : {};
+  for (const value of [job.prompt, payload.message, payload.text]) {
+    if (typeof value === "string" && value.trim().length > 0) return oneLine(value);
+  }
+  return "";
 }
 
 const SYSTEM_NAMES = new Set(["heartbeat"]);
@@ -673,33 +795,44 @@ function routineName(job: Record<string, unknown>, fallback: string): string {
 
 interface PlannedTeams {
   readonly conversations: readonly PlannedConversation[];
+  readonly source: number;
   readonly skipped: readonly Skipped[];
 }
 
-function planTeams(sessionFiles: readonly SessionFile[], bots: readonly PlannedBot[]): PlannedTeams {
+function planTeams(
+  sessionFiles: readonly SessionFile[],
+  heads: ReadonlyMap<string, readonly string[]>,
+  bots: readonly PlannedBot[],
+): PlannedTeams {
   const conversations: PlannedConversation[] = [];
   const skipped: Skipped[] = [];
   const seen = new Set<string>();
+  const known = new Set(bots.map((bot) => bot.id));
   for (const session of sessionFiles) {
     const shape = sessionShape(session.key);
-    if (shape.kind !== "team") continue;
-    const coordinator = session.key.split(":")[1];
-    if (coordinator === undefined || !bots.some((bot) => bot.id === coordinator)) {
-      skipped.push({ kind: "team", sourceId: oneLine(session.key), reason: "no imported bot leads the team" });
-      continue;
-    }
+    if (shape.kind !== "team" && !session.group) continue;
     const id = sessionConversationId(session.key);
     if (seen.has(id)) continue;
     seen.add(id);
+    const coordinator = agentOfSession(session.key);
+    if (coordinator === null || !known.has(coordinator)) {
+      skipped.push({ kind: "team", sourceId: oneLine(session.key), reason: "no imported bot leads the team" });
+      continue;
+    }
+    const members = [...new Set([...session.members, ...(heads.get(session.key) ?? [])])].filter(
+      (member) => member !== coordinator && known.has(member),
+    );
+    const slug = shape.kind === "team" ? shape.slug : session.key.split(":").slice(2).join(" ");
     conversations.push({
       sourceId: session.key,
       id,
       botId: coordinator,
       kind: "team",
-      title: teamTitle(shape.slug),
+      title: teamTitle(session.title ?? slug),
+      ...(members.length === 0 ? {} : { members }),
     });
   }
-  return { conversations, skipped };
+  return { conversations, source: seen.size, skipped };
 }
 
 interface PlannedWorkers {
@@ -751,8 +884,8 @@ function planWorkers(
       engine: null,
       progress: null,
       links: null,
-      startedAt: fileTime(session.file),
-      updatedAt: fileTime(session.file),
+      startedAt: session.updatedAt,
+      updatedAt: session.updatedAt,
       transcriptConversationId: conversationId,
     });
   }
@@ -1016,7 +1149,7 @@ function listTree(root: string): ListedPath[] {
 function readConfig(stateDir: string): {
   readonly defaultId: string | undefined;
   readonly defaults: { readonly workspace: string | undefined; readonly model: readonly string[] };
-  readonly agents: readonly unknown[];
+  readonly agents: readonly ConfigAgent[];
 } {
   const file = join(stateDir, "openclaw.json");
   let text: string;
@@ -1032,14 +1165,30 @@ function readConfig(stateDir: string): {
   } catch {
     throw new Error("openclaw.json is not JSON");
   }
-  if (!isPlainObject(parsed) || !isPlainObject(parsed.agents) || !Array.isArray(parsed.agents.list)) {
-    throw new Error("openclaw.json has no agents");
+  if (!isPlainObject(parsed) || !isPlainObject(parsed.agents)) throw new Error("openclaw.json has no agents");
+  const section = parsed.agents;
+  const agents: ConfigAgent[] = [];
+  if (Array.isArray(section.list)) {
+    for (const [index, value] of section.list.entries()) agents.push({ label: `agents.list[${String(index)}]`, value });
   }
-  const defaults = isPlainObject(parsed.agents.defaults) ? parsed.agents.defaults : {};
+  if (isPlainObject(section.entries)) {
+    for (const [key, value] of Object.entries(section.entries)) {
+      const label = `agents.entries.${oneLine(key)}`;
+      if (!isPlainObject(value)) {
+        agents.push({ label, value });
+        continue;
+      }
+      agents.push({ label, value: typeof value.id === "string" ? value : { ...value, id: key } });
+    }
+  }
+  if (!Array.isArray(section.list) && !isPlainObject(section.entries)) throw new Error("openclaw.json has no agents");
+  const defaults = isPlainObject(section.defaults) ? section.defaults : {};
   const workspace = typeof defaults.workspace === "string" && defaults.workspace.length > 0 ? defaults.workspace : undefined;
   const model = "model" in defaults ? (readModel(defaults.model) ?? []) : [];
-  const defaultId = typeof parsed.agents.defaultId === "string" ? parsed.agents.defaultId : undefined;
-  return { defaultId, defaults: { workspace, model }, agents: parsed.agents.list };
+  const marked = agents.find((agent) => isPlainObject(agent.value) && agent.value.default === true)?.value;
+  const markedId = isPlainObject(marked) && typeof marked.id === "string" ? marked.id : undefined;
+  const defaultId = typeof section.defaultId === "string" ? section.defaultId : markedId;
+  return { defaultId, defaults: { workspace, model }, agents };
 }
 
 function isCredentialPath(relativePath: string): boolean {
