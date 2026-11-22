@@ -5803,6 +5803,12 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   word-break: break-word;
 }
 
+.setup-server-log {
+  font-size: var(--text-xs);
+  white-space: pre;
+  word-break: normal;
+}
+
 .setup-tool-actions {
   display: flex;
   flex-wrap: wrap;

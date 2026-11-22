@@ -37,7 +37,7 @@ function setup() {
     remember: async () => undefined,
   }
   const prefs = createSetupPrefsStore(join(root, 'setup-check.json'))
-  const contents = { mainFrame: {} }
+  const contents = { mainFrame: {}, isDestroyed: () => false, send: vi.fn() }
   const dispose = registerSetupIpc({
     window: { webContents: contents } as never,
     deps: {
@@ -47,6 +47,10 @@ function setup() {
       prefs,
       userData: root,
       env: process.env,
+      installScript: null,
+      deviceName: 'Maru (desktop)',
+      pairedServer: () => null,
+      pair: async () => ({ ok: false, error: 'not in tests' }),
     },
   })
 
@@ -76,6 +80,24 @@ describe('setup ipc', () => {
 
       await t.invoke(SETUP_CHANNELS.dismiss)
       expect(t.prefs.load().dismissedAt).not.toBeNull()
+    } finally {
+      t.dispose()
+      rmSync(t.root, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a Maru Server install on a location that is not configured', async () => {
+    const t = setup()
+    try {
+      expect(await t.invoke(SETUP_CHANNELS.serverInstall, 'ssh:test-box')).toEqual({
+        kind: 'failed',
+        reason: 'That location is not configured.',
+      })
+      expect(await t.invoke(SETUP_CHANNELS.serverInstall, 42)).toEqual({
+        kind: 'failed',
+        reason: 'Unknown location.',
+      })
+      await t.invoke(SETUP_CHANNELS.serverCancel)
     } finally {
       t.dispose()
       rmSync(t.root, { recursive: true, force: true })
