@@ -1,0 +1,58 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { Agent } from "@chaeyn/maru-protocol";
+import { readPrimary } from "../devices/devices.js";
+import { ENGINES, WORKER_ENGINES, detectEngine, engineRunner, readSignIn } from "../engines/worker.js";
+import type { Runner, WorkerEngine } from "../engines/worker.js";
+import { applyAgentReport, type AgentReport } from "./agents.js";
+
+export interface DetectHost {
+  readonly db: DatabaseSync;
+  readonly hub: { flush(): void };
+  readonly now: () => Date;
+  readonly runEnv: NodeJS.ProcessEnv;
+}
+
+const SIGNED_IN: Readonly<Record<Awaited<ReturnType<typeof readSignIn>>, boolean | null>> = {
+  "signed-in": true,
+  "signed-out": false,
+  unknown: null,
+};
+
+const running = new WeakMap<DatabaseSync, Promise<Agent[]>>();
+const detected = new WeakSet<DatabaseSync>();
+
+export async function detectAgents(run: Runner): Promise<AgentReport[]> {
+  const found = await Promise.all(WORKER_ENGINES.map((name) => detectAgent(ENGINES[name], run)));
+  return found.filter((entry) => entry !== null);
+}
+
+export function refreshOwnAgents(host: DetectHost, run: Runner = engineRunner(host.runEnv)): Promise<Agent[]> {
+  const current = running.get(host.db);
+  if (current !== undefined) return current;
+  const next = detectOwn(host, run).finally(() => {
+    running.delete(host.db);
+  });
+  running.set(host.db, next);
+  return next;
+}
+
+export async function agentsReady(host: DetectHost): Promise<void> {
+  const current = running.get(host.db) ?? (detected.has(host.db) ? undefined : refreshOwnAgents(host));
+  await current?.catch(() => undefined);
+}
+
+async function detectOwn(host: DetectHost, run: Runner): Promise<Agent[]> {
+  const report = await detectAgents(run);
+  detected.add(host.db);
+  const own = readPrimary(host.db);
+  if (own === null) return [];
+  const agents = applyAgentReport(host.db, own, report, host.now().toISOString());
+  host.hub.flush();
+  return agents;
+}
+
+async function detectAgent(engine: WorkerEngine, run: Runner): Promise<AgentReport | null> {
+  const found = await detectEngine(engine, run);
+  if (!found.installed || found.version === null) return null;
+  return { name: engine.name, version: found.version, signedIn: SIGNED_IN[await readSignIn(engine, run)] };
+}

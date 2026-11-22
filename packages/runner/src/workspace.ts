@@ -354,9 +354,15 @@ export function newTerminalId(random = () => randomBytes(3).toString('hex')): Ru
   return parseRunId(`${TERMINAL_PREFIX}${Date.now().toString(36)}-${random()}`) as RunId
 }
 
-export function openTerminalScript(id: RunId, folder: string): string {
+export function openTerminalScript(id: RunId, folder: string, command?: string): string {
   const name = shellQuote(id)
   const session = shellQuote(TERMINAL_SESSION)
+  const typed =
+    command === undefined
+      ? ''
+      : `tmux send-keys -t =${session}:=${name} -l ${shellQuote(command)}
+tmux send-keys -t =${session}:=${name} Enter
+`
   return `${PATH_PRELUDE}cd ${shellPath(folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
 command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
 dir=$(pwd)
@@ -368,7 +374,7 @@ fi || { echo 'E tmux'; exit 0; }
 tmux set-option -w -t =${session}:=${name} automatic-rename off
 tmux set-option -w -t =${session}:=${name} allow-rename off
 tmux set-option -w -t =${session}:=${name} @maru-id ${name}
-printf 'D\\t%s\\t%s\\n' "$(command -v tmux)" "$(tmux -V 2>&1)"
+${typed}printf 'D\\t%s\\t%s\\n' "$(command -v tmux)" "$(tmux -V 2>&1)"
 printf 'O\\t%s\\n' "$dir"
 `
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Device, Pin } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
+import { describeCapacity, readLocalCapacity } from "../devices/capacity.js";
 import { callMethod } from "./client.js";
 
 export type DeviceArgs =
@@ -9,6 +10,7 @@ export type DeviceArgs =
   | { readonly action: "ls" }
   | { readonly action: "rename"; readonly id: string; readonly name: string }
   | { readonly action: "revoke"; readonly id: string }
+  | { readonly action: "report" }
   | { readonly action: "pin-ls" }
   | { readonly action: "pin-set"; readonly scope: Pin["scope"]; readonly target: string; readonly device: string }
   | { readonly action: "pin-clear"; readonly scope: Pin["scope"]; readonly target: string };
@@ -21,6 +23,7 @@ export const DEVICE_USAGE = `  device pair <name> [--joined]        print a one-
   device ls                            list paired devices
   device rename <id> <name>            rename a device
   device revoke <id>                   revoke a device and disconnect it
+  device report                        on a joined device: send its cores, load and memory now
   device pin ls                        list the standing pins
   device pin set (--bot <id> | --workspace <folder>) <device>
                                        run a bot's or a folder's work on one device
@@ -32,6 +35,10 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   const [action, ...rest] = argv;
   if (action === "ls") {
     if (rest.length > 0) throw new UsageError("device ls takes no arguments");
+    return { action };
+  }
+  if (action === "report") {
+    if (rest.length > 0) throw new UsageError("device report takes no arguments");
     return { action };
   }
   if (action === "revoke") {
@@ -63,7 +70,7 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
     return { action, name, kind: joined ? "joined" : "client" };
   }
   if (action === "pin") return parsePinArgs(rest);
-  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | pin");
+  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | report | pin");
 }
 
 function parsePinArgs(argv: readonly string[]): DeviceArgs {
@@ -140,6 +147,11 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
     case "revoke":
       await callMethod(socketPath, "device.revoke", { id: args.id, key: randomUUID() }, undefined, env);
       return `revoked ${args.id}\n`;
+    case "report": {
+      const report = readLocalCapacity(0);
+      await callMethod(socketPath, "device.report", report, undefined, env);
+      return `reported  ${describeCapacity(report)}\n`;
+    }
     case "pin-ls": {
       const { pins } = await callMethod(socketPath, "pin.list", {}, undefined, env);
       return formatPins(pins);
@@ -160,6 +172,12 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
   }
 }
 
+function capacityColumns(device: Device): string {
+  if (device.revoked) return "";
+  const state = device.state === undefined ? "" : `  ${device.state}`;
+  return device.capacity === undefined ? state : `${state}  ${describeCapacity(device.capacity)}`;
+}
+
 function formatPins(pins: readonly Pin[]): string {
   if (pins.length === 0) return "no pins\n";
   return pins.map(formatPin).join("");
@@ -173,7 +191,7 @@ function formatDevices(devices: readonly Device[]): string {
   if (devices.length === 0) return "no devices\n";
   return devices
     .map((device) => {
-      const state = device.revoked ? "revoked" : `last seen ${device.lastSeenAt ?? "never"}`;
+      const state = `${device.revoked ? "revoked" : `last seen ${device.lastSeenAt ?? "never"}`}${capacityColumns(device)}`;
       if (device.kind === "ssh") return `${device.id}  ssh  ${device.name}  ${device.sshAlias}  ${state}\n`;
       return `${device.id}  ${device.kind}  ${device.name}  ${state}\n`;
     })

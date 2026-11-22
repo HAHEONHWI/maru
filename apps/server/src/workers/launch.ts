@@ -19,8 +19,11 @@ import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { readBot } from "../bots/bots.js";
+import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../devices/capacity.js";
 import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
+import { agentProblem } from "../agents/agents.js";
+import { agentsReady } from "../agents/detect.js";
 import { openSource, requireRunnable } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { placeWorker, type PlaceDevice, type PlaceInput } from "./place.js";
@@ -65,6 +68,7 @@ const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
 export interface WorkerHost extends LoopHost {
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
+  readonly probeCapacity?: CapacityProbe;
 }
 
 export interface WorkerPlace {
@@ -111,11 +115,16 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   if (launching && fresh && params.device !== undefined && readDevice(host.db, params.device) === null) {
     throw new MethodError("not_found", `no device ${params.device}`);
   }
+  if (launching && fresh) await agentsReady(host);
   const worker = startWorker(host, caller, params);
   if (!launching || !fresh) return worker;
   const settings = readSettings(host.db);
   const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
-  const placement = placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device));
+  await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
+  const connected = placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device, worker.engine));
+  const placement = connected.placed
+    ? connected
+    : placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device));
   if (!placement.placed) {
     const waiting = settleWorker(host, worker.id, {
       status: "needs-input",
@@ -143,11 +152,12 @@ export function placeInputOf(
   folder: string,
   jobDevice: string | null,
   defaultDevice: string | null,
+  engine: string | null = null,
 ): PlaceInput {
   const pins = listPins(db);
   const freeMemory = readFreeMemory(db);
   return {
-    devices: listDevices(db).map((device) => placeDeviceOf(device, freeMemory.get(device.id) ?? null)),
+    devices: listDevices(db).map((device) => placeDeviceOf(device, freeMemory.get(device.id) ?? null, agentProblem(db, device, engine))),
     folder,
     jobDevice,
     workspacePins: pins.filter((pin) => pin.scope === "workspace").map((pin) => ({ folder: pin.target, device: pin.device })),
@@ -157,8 +167,8 @@ export function placeInputOf(
   };
 }
 
-function placeDeviceOf(device: Device, freeMemory: number | null): PlaceDevice {
-  return { id: device.id, primary: device.kind === "primary", problem: problemWith(device), freeMemory };
+function placeDeviceOf(device: Device, freeMemory: number | null, agent: string | null): PlaceDevice {
+  return { id: device.id, primary: device.kind === "primary", problem: problemWith(device) ?? agent, freeMemory };
 }
 
 function problemWith(device: Device): string | null {
@@ -184,13 +194,13 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
   const engine = runEngineOf(worker.engine);
   const device = requireRunnable(host.db, place.device);
+  await agentsReady(host);
+  const problem = agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
-  const outcome = await launch(
-    opened.source,
-    opened.place,
-    { engine, folder: place.folder, prompt: worker.prompt, notify: false },
-    host.now(),
-  );
+  const outcome =
+    problem !== null
+      ? ({ ok: false, reason: problem } as const)
+      : await launch(opened.source, opened.place, { engine, folder: place.folder, prompt: worker.prompt, notify: false }, host.now());
   const settled = settleWorker(host, id, {
     device: device.id,
     folder: place.folder,

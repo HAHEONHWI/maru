@@ -3,10 +3,13 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
+import type { Account } from '@chaeyn/maru-protocol'
+import type { ChatGptCredential } from '@chaeyn/maru-sign-in'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import {
   createServerAccountsService,
   maruServerAccountSource,
+  type ChatGptSignIn,
   type ServerAccountsService,
 } from '../../main/server/accounts'
 import { createServerControls, withServerChains } from '../../main/server/controls'
@@ -68,6 +71,7 @@ function subscriptionsApi(service: ServerAccountsService): SubscriptionsApi {
     signOut: (input) => service.signOut(input),
     test: (input) => service.test(input),
     add: (input) => service.add(input),
+    cancel: (input) => service.cancel(input),
   }
 }
 
@@ -254,5 +258,324 @@ describe('Settings → Account on Maru Server', () => {
       'Couldn’t save: bot.update failed',
     )
     expect(server.bots()[0]?.chain).toEqual([])
+  })
+})
+
+const CREDENTIAL: ChatGptCredential = {
+  clientId: 'oaiapp_testclient0001',
+  subject: 'subject-synthetic-0001',
+  accessToken: 'test-access-token-canary',
+  refreshToken: 'test-refresh-token-canary',
+  expiresAt: '2026-11-22T12:00:00.000Z',
+  scopes: ['openid', 'offline_access', 'chatgpt.tokens.use.direct'],
+  idToken: 'test-id-token-canary',
+  idTokenIat: 1_700_000_000,
+}
+
+function chatgpt(
+  id: string,
+  label: string,
+  status: Extract<Account, { kind: 'chatgpt' }>['status'],
+  error: string | null = null,
+): Account {
+  return { kind: 'chatgpt', id, label, status, skipUntil: null, error, clientId: 'oaiapp_issued' }
+}
+
+function claude(
+  id: string,
+  label: string,
+  status: Extract<Account, { kind: 'subscription' }>['status'],
+): Account {
+  return { kind: 'subscription', id, label, engine: 'claude', status, skipUntil: null, error: null }
+}
+
+function browserSignIn() {
+  const calls: { clientId?: string; signal: AbortSignal }[] = []
+  let finish: (credential: ChatGptCredential) => void = () => undefined
+  let fail: (error: Error) => void = () => undefined
+  const signIn: ChatGptSignIn = (input) => {
+    calls.push(input)
+    return new Promise<ChatGptCredential>((resolve, reject) => {
+      finish = resolve
+      fail = reject
+      input.signal.addEventListener('abort', () =>
+        reject(new Error('the sign-in callback was cancelled')),
+      )
+    })
+  }
+  return {
+    signIn,
+    calls,
+    finish: (credential = CREDENTIAL) => finish(credential),
+    fail: (error: Error) => fail(error),
+  }
+}
+
+async function settings(
+  server: FakeMaruServer,
+  options: {
+    chatgptSignIn?: ChatGptSignIn
+    sshHosts?: readonly string[]
+    url?: string
+    openTerminal?: (terminal: { location: string; command: string }) => Promise<{ ok: true }>
+  } = {},
+) {
+  const connection = await pair(server)
+  const source = maruServerAccountSource(connection)
+  const accounts = createServerAccountsService({
+    sources: [options.url ? { ...source, url: () => options.url ?? null } : source],
+    platform: 'darwin',
+    ...(options.chatgptSignIn ? { chatgptSignIn: options.chatgptSignIn } : {}),
+    sshHosts: async () => options.sshHosts ?? [],
+  })
+  cleanups.push(() => accounts.stop())
+  const openTerminal = vi.fn(options.openTerminal ?? (async () => ({ ok: true as const })))
+  const view = mount(
+    <SubscriptionsSettings openTerminal={openTerminal} />,
+    {},
+    subscriptionsApi(accounts),
+  )
+  return { view, accounts, openTerminal }
+}
+
+async function cardOf(view: ReturnType<typeof within>, label: string): Promise<HTMLElement> {
+  const title = await view.findByText(label, { selector: '.settings-row-label' })
+  const card = title.closest('.subscription-account-card')
+  if (!(card instanceof HTMLElement)) throw new Error(`no card for ${label}`)
+  return card
+}
+
+const addsSent = (server: FakeMaruServer) =>
+  server.requests.flatMap((request) =>
+    request.method === 'account.add' ? [request.params as Record<string, unknown>] : [],
+  )
+
+describe('subscription accounts in Settings → Account', () => {
+  it('shows every ChatGPT state the server reports', async () => {
+    const server = await startServer()
+    server.setAccount(chatgpt('shared', 'Shared plan', 'signed-in'))
+    server.setAccount(chatgpt('unshared', 'Unshared plan', 'plan-sharing-not-granted'))
+    server.setAccount(chatgpt('expired', 'Expired plan', 'needs-sign-in', 'refresh_token_expired'))
+    server.setAccount(chatgpt('limited', 'Limited plan', 'usage-limit-reached'))
+    server.setAccount(chatgpt('out', 'Signed-out plan', 'signed-out'))
+    server.setAccount(testApiAccount('backup', 'Backup key'))
+    const { view } = await settings(server)
+
+    const shared = await cardOf(view, 'Shared plan')
+    expect(within(shared).getByText('· Plan shared')).toBeTruthy()
+    expect(within(shared).getByRole('button', { name: 'Sign out' })).toBeTruthy()
+    const usage = within(shared).getByRole('link', { name: /^Usage on ChatGPT/ })
+    expect(usage.getAttribute('href')).toBe('https://chatgpt.com/#settings/Usage')
+    expect(usage.getAttribute('target')).toBe('_blank')
+
+    const unshared = await cardOf(view, 'Unshared plan')
+    expect(within(unshared).getAllByText('Plan sharing not granted').length).toBeGreaterThan(0)
+    expect(
+      within(unshared).getByText(
+        'Sign in again and allow Maru to use your plan, or add an API key.',
+      ),
+    ).toBeTruthy()
+    expect(within(unshared).getByRole('button', { name: 'Sign in' })).toBeTruthy()
+
+    const expired = await cardOf(view, 'Expired plan')
+    expect(within(expired).getAllByText('Needs sign-in').length).toBeGreaterThan(0)
+    expect(within(expired).getByText('· refresh_token_expired')).toBeTruthy()
+    expect(within(expired).getByRole('button', { name: 'Sign in' })).toBeTruthy()
+
+    const limited = await cardOf(view, 'Limited plan')
+    expect(within(limited).getAllByText('Usage limit reached').length).toBeGreaterThan(0)
+    expect(within(limited).getByRole('link', { name: /^Usage on ChatGPT/ })).toBeTruthy()
+    expect(within(limited).getByRole('button', { name: 'Sign out' })).toBeTruthy()
+
+    const out = await cardOf(view, 'Signed-out plan')
+    expect(within(out).getAllByText('Signed out').length).toBeGreaterThan(0)
+    expect(within(out).queryByRole('link', { name: /^Usage/ })).toBeNull()
+    expect(within(out).getByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(view.queryByRole('note')).toBeNull()
+  })
+
+  it('signs in to ChatGPT here: signing in, then signed in with the plan shared', async () => {
+    const server = await startServer()
+    server.setAccount(chatgpt('plan', 'Personal', 'signed-out'))
+    const browser = browserSignIn()
+    const { view } = await settings(server, { chatgptSignIn: browser.signIn })
+
+    const card = await cardOf(view, 'Personal')
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    expect((await within(card).findAllByText('Signing in…')).length).toBeGreaterThan(0)
+    expect(within(card).getByText('· Finish in your browser')).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Cancel' })).toBeTruthy()
+    expect(browser.calls.map((call) => call.clientId)).toEqual(['oaiapp_issued'])
+
+    await act(async () => browser.finish())
+    expect(
+      await within(card).findByText('Signed in. Your plan is shared with Maru Server.'),
+    ).toBeTruthy()
+    expect(await within(card).findByText('· Plan shared')).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Sign out' })).toBeTruthy()
+    expect(addsSent(server)).toEqual([
+      {
+        kind: 'chatgpt',
+        id: 'plan',
+        label: 'Personal',
+        clientId: CREDENTIAL.clientId,
+        accessToken: CREDENTIAL.accessToken,
+        refreshToken: CREDENTIAL.refreshToken,
+        expiresAt: CREDENTIAL.expiresAt,
+        scopes: [...CREDENTIAL.scopes],
+        idToken: CREDENTIAL.idToken,
+      },
+    ])
+    expect(document.body.textContent).not.toContain(CREDENTIAL.accessToken)
+
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign out' }))
+    })
+    expect(await within(card).findByText('Signed out.')).toBeTruthy()
+    expect(server.accounts()[0]?.status).toBe('signed-out')
+  })
+
+  it('cancels a ChatGPT sign-in and shows why a sign-in failed', async () => {
+    const server = await startServer()
+    server.setAccount(chatgpt('plan', 'Personal', 'signed-out'))
+    const browser = browserSignIn()
+    const { view } = await settings(server, { chatgptSignIn: browser.signIn })
+    const card = await cardOf(view, 'Personal')
+
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    const cancel = await within(card).findByRole('button', { name: 'Cancel' })
+    await act(async () => {
+      fireEvent.click(cancel)
+    })
+    expect(await within(card).findByText('Sign-in cancelled.')).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Sign in' })).toBeTruthy()
+
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    await within(card).findAllByText('Signing in…')
+    await act(async () =>
+      browser.fail(
+        Object.assign(new Error('the plan was not shared'), {
+          name: 'ChatGptSignInError',
+          code: 'scope',
+        }),
+      ),
+    )
+    expect(
+      await within(card).findByText(
+        'Plan sharing was not granted. Sign in again and allow Maru to use your plan, or add an API key.',
+      ),
+    ).toBeTruthy()
+    expect(addsSent(server)).toEqual([])
+  })
+
+  it('adds a ChatGPT subscription with Sign in with ChatGPT', async () => {
+    const server = await startServer()
+    const browser = browserSignIn()
+    const { view } = await settings(server, { chatgptSignIn: browser.signIn })
+
+    const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
+    if (!add) throw new Error('no Add subscription button')
+    fireEvent.click(add)
+    await pick(view, /^Subscription kind/, /^ChatGPT subscription/)
+    fireEvent.change(view.getByRole('textbox', { name: 'Subscription label' }), {
+      target: { value: 'Personal' },
+    })
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Sign in with ChatGPT' }))
+    })
+    expect(await view.findByText('Waiting for the browser…')).toBeTruthy()
+    expect(browser.calls.map((call) => call.clientId)).toEqual([undefined])
+
+    await act(async () => browser.finish())
+    const card = await cardOf(view, 'Personal')
+    expect(await within(card).findByText('· Plan shared')).toBeTruthy()
+    expect(addsSent(server)[0]).toMatchObject({
+      kind: 'chatgpt',
+      id: 'chatgpt-personal',
+      label: 'Personal',
+    })
+    expect(await view.findByRole('note')).toBeTruthy()
+  })
+
+  it('shows the Claude Code sign-in state and opens a terminal on this computer to sign in', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    server.setAccount(claude('max', 'Claude Max', 'signed-in'))
+    server.setAccount(claude('team', 'Claude Team', 'needs-sign-in'))
+    const { view, openTerminal } = await settings(server)
+
+    const max = await cardOf(view, 'Claude Max')
+    expect(within(max).getAllByText('Signed in').length).toBeGreaterThan(0)
+    expect(within(max).getByRole('button', { name: 'Sign out' })).toBeTruthy()
+    const team = await cardOf(view, 'Claude Team')
+    expect(within(team).getAllByText('Needs sign-in').length).toBeGreaterThan(0)
+
+    const pro = await cardOf(view, 'Claude Pro')
+    expect(within(pro).getAllByText('Signed out').length).toBeGreaterThan(0)
+    await act(async () => {
+      fireEvent.click(within(pro).getByRole('button', { name: 'Sign in' }))
+    })
+    expect(
+      await within(pro).findByText(
+        'Finish signing in to Claude Code in the terminal, then select Sign in again.',
+      ),
+    ).toBeTruthy()
+    expect(openTerminal).toHaveBeenCalledWith({ location: 'local', command: 'claude auth login' })
+    expect(within(pro).queryByLabelText('Command to run')).toBeNull()
+  })
+
+  it('opens the terminal on the ssh location of a remote primary', async () => {
+    const remote = await startServer()
+    remote.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const viaSsh = await settings(remote, {
+      url: 'wss://gpu.example.test',
+      sshHosts: ['test-box', 'me@gpu.example.test'],
+    })
+    const card = await cardOf(viaSsh.view, 'Claude Pro')
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    await vi.waitFor(() =>
+      expect(viaSsh.openTerminal).toHaveBeenCalledWith({
+        location: 'ssh:me@gpu.example.test',
+        command: 'claude auth login',
+      }),
+    )
+  })
+
+  it('shows the Claude Code sign-in command when the primary is not this computer or an ssh location', async () => {
+    const other = await startServer()
+    other.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const manual = await settings(other, { url: 'wss://gpu.example.test', sshHosts: ['test-box'] })
+    const card = await cardOf(manual.view, 'Claude Pro')
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    expect(
+      await within(card).findByText('Run this on gpu.example.test, then select Sign in again.'),
+    ).toBeTruthy()
+    expect(within(card).getByLabelText('Command to run').textContent).toBe('claude auth login')
+    expect(manual.openTerminal).not.toHaveBeenCalled()
+  })
+
+  it('advises a second account behind a subscription until one is added', async () => {
+    const server = await startServer()
+    server.setAccount(chatgpt('plan', 'Personal', 'signed-in'))
+    const { view } = await settings(server)
+
+    const note = await view.findByRole('note')
+    expect(note.textContent).toContain('Add a second account behind each subscription')
+    fireEvent.click(within(note).getByRole('button', { name: 'Add an API key' }))
+    expect(view.getByLabelText('Subscription API key')).toBeTruthy()
+
+    server.setAccount(testApiAccount('backup', 'Backup key'))
+    await cardOf(view, 'Backup key')
+    await vi.waitFor(() => expect(view.queryByRole('note')).toBeNull())
   })
 })

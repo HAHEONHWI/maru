@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { WorkerView } from '@chaeyn/maru-jobs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex, Message, Run, Subagent } from '../../shared/assistant'
 import type {
+  WorkerStartOptions,
+  WorkerView,
   WorkersApi,
   WorkersControlResult,
   WorkersDismissInput,
   WorkersListInput,
   WorkersSnapshot,
+  WorkersStartInput,
+  WorkersStartResult,
 } from '../../shared/jobs'
 import { AssistantApp } from './AssistantPanel'
 import { botComputerStore } from './botComputerModel'
@@ -19,8 +22,17 @@ import { refreshRuns } from '../runs/useRuns'
 import { setWorkerViewMode } from './workerViewMode'
 
 const terminalControl = vi.fn<(key: SessionKey, control: RunControl) => void>()
+const serverTerminalModes = vi.fn<(workerId: string, control: RunControl) => void>()
 
-// A real terminal needs the tmux bridge; the stand-in shows which run it attached and hears control requests.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+)
+
 vi.mock('../runs/SessionTerminal', () => ({
   SessionTerminal: ({ sessionKey, label }: { sessionKey: SessionKey; label: string }) => {
     useEffect(
@@ -31,11 +43,40 @@ vi.mock('../runs/SessionTerminal', () => ({
   },
 }))
 
+vi.mock('./ServerWorkerTerminal', () => ({
+  ServerWorkerTerminal: ({
+    workerId,
+    label,
+    controlRequest,
+    onControlChange,
+  }: {
+    workerId: string
+    label: string
+    controlRequest: RunControl
+    onControlChange(control: RunControl): void
+  }) => {
+    useEffect(() => {
+      serverTerminalModes(workerId, controlRequest)
+    }, [workerId, controlRequest])
+    return (
+      <section aria-label={label} data-server-worker={workerId} data-control={controlRequest}>
+        <button
+          type="button"
+          onClick={() => onControlChange(controlRequest === 'control' ? 'watching' : 'control')}
+        >
+          {controlRequest === 'control' ? 'Release control' : 'Take control now'}
+        </button>
+      </section>
+    )
+  },
+}))
+
 afterEach(() => {
   cleanup()
   botComputerStore.reset()
   setWorkerViewMode('conversation')
   terminalControl.mockClear()
+  serverTerminalModes.mockClear()
 })
 
 const now = Date.now()
@@ -181,8 +222,24 @@ function stubApi(shown: AssistantIndex = index) {
   } satisfies AssistantApi
 }
 
-/** Main's Workers IPC as the renderer sees it: one snapshot per bot, one watch per subscriber. */
-function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
+const defaultServerStartOptions: WorkerStartOptions = {
+  devices: [
+    { id: 'dev-primary', name: 'Home server', kind: 'primary' },
+    { id: 'dev-gpu', name: 'GPU box', kind: 'ssh' },
+  ],
+  engines: [
+    { id: 'claude', label: 'Claude Code', status: 'ready' },
+    { id: 'codex', label: 'Codex', status: 'signed-out', reason: 'Signed out on Maru Server' },
+    { id: 'cursor', label: 'Cursor CLI', status: 'unavailable', reason: 'Not installed' },
+  ],
+  defaultDevice: 'dev-primary',
+  defaultFolder: '~/work',
+}
+
+function fakeWorkers(
+  byAgent: Record<string, WorkerView[]>,
+  options: { startOptions?: WorkerStartOptions } = {},
+) {
   const snapshot = (input: WorkersListInput): WorkersSnapshot => {
     const workers = byAgent[input.agentId] ?? []
     return {
@@ -199,6 +256,12 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
     open: boolean
   }[] = []
   const ok = { ok: true as const }
+  const update = (agentId: string, workers: WorkerView[]) => {
+    byAgent[agentId] = workers
+    for (const watch of watches.filter((w) => w.open && w.input.agentId === agentId)) {
+      act(() => watch.callback(snapshot(watch.input)))
+    }
+  }
   const api = {
     list: vi.fn(async (input: WorkersListInput) => snapshot(input)),
     watch: vi.fn((input: WorkersListInput, callback: (snap: WorkersSnapshot) => void) => {
@@ -219,21 +282,52 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
     })),
     release: vi.fn(async () => ok),
     rerun: vi.fn(async () => ok),
+    startOptions: vi.fn(async () => options.startOptions ?? defaultServerStartOptions),
+    start: vi.fn(async (input: WorkersStartInput): Promise<WorkersStartResult> => {
+      const created = worker('started-1', {
+        agentId: input.agentId,
+        title: input.title?.trim() || input.prompt.slice(0, 80),
+        instruction: input.prompt,
+        engine: input.engine,
+        deviceId: input.device ?? 'dev-primary',
+        deviceName: input.device === 'dev-gpu' ? 'GPU box' : 'Home server',
+        placement: input.device ? 'pinned for this job' : 'the primary device',
+        where: {
+          kind: input.device === 'dev-gpu' ? 'node' : 'unknown',
+          label: input.device === 'dev-gpu' ? 'GPU box' : 'Home server',
+        },
+        attach: { kind: 'tmux', target: 'maru-runs:started-1' },
+        serverTerminal: true,
+        capabilities: ['steer', 'stop', 'rerun', 'takeControl', 'release'],
+        seen: true,
+        stopRequested: false,
+      })
+      update(input.agentId, [...(byAgent[input.agentId] ?? []), created])
+      return { ok: true, worker: created }
+    }),
+    terminalAttach: vi.fn(async () => ({
+      ok: true as const,
+      sessionId: 'term-1',
+      mode: 'watch' as const,
+    })),
+    terminalInput: vi.fn(),
+    terminalResize: vi.fn(),
+    terminalDetach: vi.fn(),
+    onTerminalData: vi.fn(() => () => undefined),
+    onTerminalStatus: vi.fn(() => () => undefined),
   } satisfies WorkersApi
-  const update = (agentId: string, workers: WorkerView[]) => {
-    byAgent[agentId] = workers
-    for (const watch of watches.filter((w) => w.open && w.input.agentId === agentId)) {
-      act(() => watch.callback(snapshot(watch.input)))
-    }
-  }
   return { api, watches, update, snapshot }
 }
 
 async function renderApp(
   chief: WorkerView[] = [fixWorker, researchWorker, heartbeat],
   shown: AssistantIndex = index,
+  extra: { writer?: WorkerView[]; startOptions?: WorkerStartOptions } = {},
 ) {
-  const workers = fakeWorkers({ chief, writer: [draftWorker] })
+  const workers = fakeWorkers(
+    { chief, writer: extra.writer ?? [draftWorker] },
+    { startOptions: extra.startOptions },
+  )
   const api = stubApi(shown)
   render(
     <AssistantApp
@@ -731,6 +825,256 @@ describe('Workers of a Maru Server bot', () => {
         workerId: 'fix',
       }),
     )
+  })
+
+  it('shows the device chip and placement reason on dock rows and in the Worker pane', async () => {
+    const placed = serverWorker('placed', {
+      title: 'Deploy service',
+      deviceId: 'dev-gpu',
+      deviceName: 'GPU box',
+      placement: 'pinned for this job',
+      where: { kind: 'node', label: 'GPU box' },
+    })
+    const blockedPin = serverWorker('blocked-pin', {
+      title: 'Backup check',
+      status: 'waiting',
+      deviceId: 'dev-laptop',
+      deviceName: 'Laptop',
+      placement: 'pinned to the workspace, but the device Laptop is revoked',
+      capabilities: [],
+    })
+    await renderApp([placed, blockedPin], serverIndex)
+    expect(within(dock()).getByText('GPU box')).toBeTruthy()
+    expect(within(dock()).getByText('pinned for this job')).toBeTruthy()
+    const blockedChip = within(dock()).getByText('Laptop').closest('.worker-device-chip')
+    expect(blockedChip?.getAttribute('data-blocked')).toBe('true')
+    expect(blockedChip?.textContent).toContain(
+      'pinned to the workspace, but the device Laptop is revoked',
+    )
+
+    const opened = await openWorker(/Deploy service/)
+    expect(within(opened).getByText('GPU box')).toBeTruthy()
+    expect(within(opened).getByText('pinned for this job')).toBeTruthy()
+  })
+
+  it('starts a Worker from the app naming the bot, device and engine, disabling unavailable or signed-out engines', async () => {
+    const { workers } = await renderApp([fresh], serverIndex)
+    fireEvent.click(within(dock()).getByRole('button', { name: '1 Worker finished' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: 'New Worker' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'New Worker' })
+    expect(within(dialog).getByText('Runs under Chief')).toBeTruthy()
+    expect(within(dialog).getByRole('radio', { name: /Automatic/ })).toBeTruthy()
+    expect(within(dialog).getByRole('radio', { name: /Home server/ })).toBeTruthy()
+    const gpuChoice = within(dialog).getByRole('radio', { name: /GPU box/ })
+    const claudeChoice = within(dialog).getByRole('radio', { name: /Claude Code/ })
+    const codexChoice = within(dialog).getByRole('radio', { name: /Codex/ })
+    const cursorChoice = within(dialog).getByRole('radio', { name: /Cursor CLI/ })
+
+    expect(claudeChoice).toHaveProperty('disabled', false)
+    expect(codexChoice).toHaveProperty('disabled', true)
+    expect(codexChoice.textContent).toContain('Signed out on Maru Server')
+    expect(cursorChoice).toHaveProperty('disabled', true)
+    expect(cursorChoice.textContent).toContain('Not installed')
+
+    const startButton = within(dialog).getByRole('button', { name: 'Start Worker' })
+    expect(startButton).toHaveProperty('disabled', true)
+
+    fireEvent.change(within(dialog).getByLabelText('Prompt'), {
+      target: { value: 'Run the integration tests' },
+    })
+    fireEvent.click(gpuChoice)
+    expect(startButton).toHaveProperty('disabled', false)
+    fireEvent.click(startButton)
+
+    await waitFor(() =>
+      expect(workers.api.start).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        prompt: 'Run the integration tests',
+        engine: 'claude',
+        device: 'dev-gpu',
+        folder: '~/work',
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New Worker' })).toBeNull())
+    expect(within(pane()).getByRole('heading', { name: 'Run the integration tests' })).toBeTruthy()
+    expect(within(pane()).getByText('GPU box')).toBeTruthy()
+    expect(within(pane()).getByText('pinned for this job')).toBeTruthy()
+  })
+
+  it('disables starting when every engine from the server is signed out or unavailable', async () => {
+    await renderApp([fresh], serverIndex, {
+      startOptions: {
+        devices: [{ id: 'dev-primary', name: 'Home server', kind: 'primary' }],
+        engines: [
+          { id: 'claude', label: 'Claude Code', status: 'signed-out', reason: 'Signed out' },
+          { id: 'codex', label: 'Codex', status: 'unavailable', reason: 'Not installed' },
+        ],
+        defaultDevice: 'dev-primary',
+        defaultFolder: null,
+      },
+    })
+    fireEvent.click(within(dock()).getByRole('button', { name: '1 Worker finished' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: 'New Worker' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'New Worker' })
+    expect(within(dialog).getByText('No Worker engine is ready on Maru Server.')).toBeTruthy()
+    fireEvent.change(within(dialog).getByLabelText('Prompt'), {
+      target: { value: 'Try starting anyway' },
+    })
+    expect(within(dialog).getByRole('button', { name: 'Start Worker' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+  })
+
+  it('takes control of and releases a server Worker terminal from the pane', async () => {
+    const liveServer = serverWorker('live-term', {
+      title: 'Build container',
+      deviceId: 'dev-gpu',
+      deviceName: 'GPU box',
+      placement: 'pinned for this job',
+      attach: { kind: 'tmux', target: 'maru-runs:live-term' },
+      serverTerminal: true,
+      capabilities: ['steer', 'stop', 'rerun', 'takeControl', 'release'],
+    })
+    await renderApp([liveServer], serverIndex)
+    const opened = await openWorker(/Build container/)
+
+    const terminalTab = within(opened).getByRole('radio', { name: 'Terminal' })
+    expect(terminalTab).toHaveProperty('disabled', false)
+    fireEvent.click(terminalTab)
+    const terminal = within(opened).getByRole('region', { name: 'Terminal for Build container' })
+    expect(terminal.dataset.serverWorker).toBe('live-term')
+    expect(terminal.dataset.control).toBe('watching')
+
+    fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
+      key: 'Enter',
+    })
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Take control' }))
+    await waitFor(() =>
+      expect(serverTerminalModes).toHaveBeenLastCalledWith('live-term', 'control'),
+    )
+
+    fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
+      key: 'Enter',
+    })
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Release' }))
+    await waitFor(() =>
+      expect(serverTerminalModes).toHaveBeenLastCalledWith('live-term', 'watching'),
+    )
+  })
+
+  it('shows each Worker status label and respects every capability flag', async () => {
+    const cases: readonly {
+      id: string
+      status: WorkerView['status']
+      stale?: boolean
+      expected: string
+    }[] = [
+      { id: 's-queued', status: 'queued', expected: 'Queued' },
+      { id: 's-running', status: 'running', expected: 'Running' },
+      { id: 's-waiting', status: 'waiting', expected: 'Waiting' },
+      { id: 's-blocked', status: 'blocked', expected: 'Blocked' },
+      { id: 's-done', status: 'done', expected: 'Done' },
+      { id: 's-failed', status: 'failed', expected: 'Failed' },
+      { id: 's-cancelled', status: 'cancelled', expected: 'Stopped' },
+      { id: 's-stale', status: 'stale', stale: true, expected: 'No recent update' },
+    ]
+    const list = cases.map((entry) =>
+      serverWorker(entry.id, {
+        title: `Status ${entry.id}`,
+        status: entry.status,
+        stale: entry.stale ?? false,
+        seen: false,
+        capabilities:
+          entry.id === 's-running'
+            ? ['steer', 'stop', 'rerun', 'takeControl', 'release', 'open']
+            : [],
+        links: entry.id === 's-running' ? { url: 'https://example.com/run/1' } : undefined,
+        ...(entry.id === 's-running'
+          ? {
+              attach: { kind: 'tmux' as const, target: 'maru-runs:s-running' },
+              serverTerminal: true,
+            }
+          : {}),
+      }),
+    )
+    await renderApp(list, serverIndex)
+    fireEvent.click(within(dock()).getByRole('button', { name: /4 Workers finished/ }))
+    for (const entry of cases) {
+      fireEvent.click(
+        within(pane()).getByRole('button', { name: new RegExp(`Status ${entry.id}`) }),
+      )
+      expect(within(pane()).getByText(`${entry.expected} · Claude Code`)).toBeTruthy()
+      if (entry.id === 's-running') {
+        expect(
+          within(pane()).getByRole('textbox', { name: 'Send follow-up to worker' }),
+        ).toBeTruthy()
+        expect(within(pane()).getByRole('button', { name: 'Stop' })).toBeTruthy()
+        fireEvent.keyDown(within(pane()).getByRole('button', { name: 'Worker actions' }), {
+          key: 'Enter',
+        })
+        await act(async () => undefined)
+        expect(screen.getByRole('menuitem', { name: 'Take control' })).toBeTruthy()
+        expect(screen.getByRole('menuitem', { name: 'Release' })).toBeTruthy()
+        expect(screen.getByRole('menuitem', { name: 'Re-run' })).toBeTruthy()
+        expect(screen.getByRole('menuitem', { name: 'Open link' })).toBeTruthy()
+        expect(screen.getByRole('menuitem', { name: 'Stop' })).toBeTruthy()
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      } else {
+        expect(
+          within(pane()).queryByRole('textbox', { name: 'Send follow-up to worker' }),
+        ).toBeNull()
+        expect(within(pane()).queryByRole('button', { name: /^Stop/ })).toBeNull()
+        fireEvent.keyDown(within(pane()).getByRole('button', { name: 'Worker actions' }), {
+          key: 'Enter',
+        })
+        await act(async () => undefined)
+        expect(screen.queryByRole('menuitem', { name: 'Take control' })).toBeNull()
+        expect(screen.queryByRole('menuitem', { name: 'Release' })).toBeNull()
+        expect(screen.queryByRole('menuitem', { name: 'Re-run' })).toBeNull()
+        expect(screen.queryByRole('menuitem', { name: 'Open link' })).toBeNull()
+        expect(screen.queryByRole('menuitem', { name: 'Stop' })).toBeNull()
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      }
+      fireEvent.click(within(pane()).getByRole('button', { name: 'Back to Workers' }))
+    }
+  })
+
+  it('keeps two server bots docks isolated to their own Workers', async () => {
+    const twoServerBots: AssistantIndex = {
+      ...index,
+      server: { kind: 'connected' },
+      agents: index.agents.map((row) => ({ ...row, backend: 'maru-server' as const })),
+    }
+    const chiefJob = serverWorker('chief-only', {
+      agentId: 'chief',
+      title: 'Chief server job',
+      deviceName: 'Home server',
+      placement: 'the primary device',
+    })
+    const writerJob = serverWorker('writer-only', {
+      agentId: 'writer',
+      title: 'Writer server job',
+      deviceName: 'GPU box',
+      placement: 'pinned for this job',
+    })
+    await renderApp([chiefJob], twoServerBots, { writer: [writerJob] })
+
+    expect(within(dock()).getByRole('button', { name: /Chief server job/ })).toBeTruthy()
+    expect(within(dock()).getByText('Home server')).toBeTruthy()
+    expect(within(dock()).queryByText('Writer server job')).toBeNull()
+    expect(outsideRoster('Writer server job')).toEqual([])
+
+    switchTo(/Writer/)
+    await screen.findByText('Outline the essay.')
+    expect(within(dock()).getByRole('button', { name: /Writer server job/ })).toBeTruthy()
+    expect(within(dock()).getByText('GPU box')).toBeTruthy()
+    expect(within(dock()).queryByText('Chief server job')).toBeNull()
+    expect(outsideRoster('Chief server job')).toEqual([])
   })
 })
 

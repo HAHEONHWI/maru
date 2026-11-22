@@ -18,6 +18,7 @@ import {
   pinnedBots,
   NOTICE_KINDS,
   pin,
+  agent,
   pluginRecord,
   queuedItem,
   routine,
@@ -92,6 +93,7 @@ export const EVENTS = {
   }),
   "conversation.queue": object({ conversation: id, items: array(queuedItem, { max: 1000 }) }),
   pin: object({ pins: array(pin, { max: 1000 }) }),
+  agent: object({ agents: array(agent, { max: 1000 }) }),
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 

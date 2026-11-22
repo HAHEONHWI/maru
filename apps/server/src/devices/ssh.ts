@@ -8,11 +8,28 @@ const DIRECTORY_MODE = 0o700;
 
 export type SshProbe = { readonly ok: true } | { readonly ok: false; readonly problem: string };
 
+export type SshScriptResult =
+  | { readonly ok: true; readonly stdout: string; readonly stderr: string }
+  | { readonly ok: false; readonly problem: string };
+
 export async function probeSshHost(host: string, dataDir: string, env: NodeJS.ProcessEnv): Promise<SshProbe> {
+  const script = discoveryScript({ root: "~/.maru/runs", defaultSession: "maru-runs" });
+  const result = await runSshScript(host, dataDir, env, script);
+  if (!result.ok) return result;
+  const first = result.stdout.split("\n", 1)[0] ?? "";
+  if (first === "maru-runs 1") return { ok: true };
+  return { ok: false, problem: `other: ${describeSshFailure(host, 0, result.stderr)}` };
+}
+
+export async function runSshScript(
+  host: string,
+  dataDir: string,
+  env: NodeJS.ProcessEnv,
+  script: string,
+): Promise<SshScriptResult> {
   const socketDir = join(dataDir, "ssh");
   await mkdir(socketDir, { recursive: true, mode: DIRECTORY_MODE });
   await chmod(socketDir, DIRECTORY_MODE);
-  const script = discoveryScript({ root: "~/.maru/runs", defaultSession: "maru-runs" });
   return new Promise((resolve) => {
     let settled = false;
     let stdout = "";
@@ -25,7 +42,7 @@ export async function probeSshHost(host: string, dataDir: string, env: NodeJS.Pr
       child.kill("SIGKILL");
       finish({ ok: false, problem: `timeout: ${describeSshFailure(host, null, stderr)}` });
     }, PROBE_TIMEOUT_MS);
-    function finish(result: SshProbe): void {
+    function finish(result: SshScriptResult): void {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -43,13 +60,8 @@ export async function probeSshHost(host: string, dataDir: string, env: NodeJS.Pr
     });
     child.on("close", (code) => {
       if (settled) return;
-      const first = stdout.split("\n", 1)[0] ?? "";
-      if (code === 0 && first === "maru-runs 1") {
-        finish({ ok: true });
-        return;
-      }
       if (code === 0) {
-        finish({ ok: false, problem: `other: ${describeSshFailure(host, 0, stderr)}` });
+        finish({ ok: true, stdout, stderr });
         return;
       }
       finish({ ok: false, problem: `${sshProblemOf(code, stderr)}: ${describeSshFailure(host, code, stderr)}` });

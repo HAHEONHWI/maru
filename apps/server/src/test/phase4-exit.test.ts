@@ -13,6 +13,7 @@ const EXPLAINED_BY: ReadonlyMap<string, readonly string[]> = new Map([
   ["messages", ["transcript"]],
   ["cards", ["transcript"]],
   ["routines", ["routine"]],
+  ["teams", ["team"]],
   ["media", ["media"]],
   ["connectors", ["mcp"]],
 ]);
@@ -47,7 +48,7 @@ describe("phase 4 exit: import rehearsal", () => {
     expect(result.exitCode).toBe(0);
     const rows = countRows(result.stdout);
     const skipped = skippedLines(result.stdout);
-    expect(rows.length).toBe(7);
+    expect(rows.length).toBe(8);
     for (const row of rows) {
       if (row.source === row.imported) continue;
       const prefixes = EXPLAINED_BY.get(row.name);

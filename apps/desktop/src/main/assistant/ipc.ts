@@ -28,12 +28,14 @@ export function startAssistant(
     dockBadge,
     server,
     serverMedia,
+    headers,
     warn,
   }: {
     notificationSettings: NotificationSettingsStore
     dockBadge: DockBadge
     server: Pick<MaruServerService, 'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView'>
     serverMedia: Pick<ServerMedia, 'upload'>
+    headers?: (url: string) => Record<string, string> | undefined
     warn: (message: string) => void
   },
 ): void {
@@ -106,6 +108,8 @@ export function startAssistant(
   const workers = createServerWorkers({
     call: (method, params) => server.call(method, params),
     connected: () => server.view().status.kind === 'connected',
+    serverUrl: () => server.view().url,
+    headers,
     log: warn,
   })
   const offEvents = server.onEvent((frame) => {
@@ -128,6 +132,7 @@ export function startAssistant(
     rebroadcast()
   })
   app.on('will-quit', () => {
+    workers.dispose()
     offRoster()
     offEvents()
     offView()

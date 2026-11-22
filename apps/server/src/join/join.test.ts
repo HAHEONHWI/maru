@@ -12,6 +12,7 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import type { DaemonStatus, JoinState } from "../daemon/status.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { newDeviceKey } from "./files.js";
+import type { ReportTimer } from "./report.js";
 
 const quiet = () => undefined;
 const running: RunningDaemon[] = [];
@@ -100,7 +101,7 @@ async function startJoined(
   dataDir: string,
   home: string,
   primary: string,
-  extra: { readonly code?: string; readonly events?: EventFrame[] } = {},
+  extra: { readonly code?: string; readonly events?: EventFrame[]; readonly reportTimer?: ReportTimer } = {},
 ): Promise<Joined> {
   const daemon = await startDaemon({
     dataDir,
@@ -110,6 +111,7 @@ async function startJoined(
     retryMs: 20,
     stderr: quiet,
     ...(extra.code === undefined ? {} : { code: extra.code }),
+    ...(extra.reportTimer === undefined ? {} : { reportTimer: extra.reportTimer }),
     ...(extra.events === undefined ? {} : { onJoinEvent: (frame: EventFrame) => extra.events?.push(frame) }),
   });
   running.push(daemon);
@@ -392,6 +394,57 @@ describe("maru serve --join", () => {
     await expect(startJoined(dataDir, home, "http://127.0.0.1:1")).rejects.toThrow(/join another primary/);
     await expect(startDaemon({ dataDir, home, port: 0, platform: "linux", env: {}, stderr: quiet })).rejects.toThrow(/run maru serve --join/);
     await expect(startJoined(dataDir, home, "http://127.0.0.1:1/path")).rejects.toThrow(/no path/);
+  });
+
+  it("reports its capacity to the primary, and device.list returns it", async () => {
+    const primary = await startPrimary();
+    const url = `http://127.0.0.1:${String(primary.port)}`;
+    const { home, dataDir } = tempHome();
+    const events: EventFrame[] = [];
+    const ticks: (() => void)[] = [];
+    const intervals: number[] = [];
+    const joined = await startJoined(dataDir, home, url, {
+      code: await joinCode(primary),
+      events,
+      reportTimer: (tick, intervalMs) => {
+        ticks.push(tick);
+        intervals.push(intervalMs);
+        return () => undefined;
+      },
+    });
+    const id = joined.status().join?.device;
+    const listed = async (socketPath: string) =>
+      (await callMethod(socketPath, "device.list", {})).devices.find((device) => device.id === id);
+
+    await until(async () => (await listed(primary.socketPath))?.state === "online", "the first report");
+    expect(intervals).toEqual([30_000]);
+    const first = await listed(primary.socketPath);
+    expect(first?.capacity).toMatchObject({ workers: 0 });
+    expect(first?.capacity?.cores).toBeGreaterThan(0);
+    expect(first?.capacity?.totalMemory).toBeGreaterThanOrEqual(first?.capacity?.freeMemory ?? 0);
+    await until(async () => (await listed(joined.socketPath))?.state === "online", "the state in the joined cache");
+
+    const online = () => events.filter((frame) => frame.event === "device" && frame.data.id === id && frame.data.state === "online");
+    await until(() => online().length === 1, "the device event for the change of state");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    for (const tick of ticks) tick();
+    await until(
+      async () => (await listed(primary.socketPath))?.capacity?.reportedAt !== first?.capacity?.reportedAt,
+      "the second report",
+    );
+    await createBot(primary, "after-report");
+    await until(() => botEvents(events, "after-report").length === 1, "an event after the second report");
+    expect(online()).toHaveLength(1);
+
+    const cli = await run(["device", "report"], { env: { MARU_HOME: dataDir }, home });
+    expect(cli.exitCode).toBe(0);
+    expect(cli.stdout).toMatch(/^reported {2}\d+ cores? {2}load \d+\.\d{2} {2}free \d+\.\d of \d+\.\d GB {2}0 workers\n$/);
+    const ls = await run(["device", "ls"], { env: { MARU_HOME: primary.dataDir }, home });
+    expect(ls.stdout).toMatch(/joined {2}test-box {2}last seen \S+ {2}online {2}\d+ cores?/);
+
+    await expect(
+      callMethod(primary.socketPath, "device.report", { cores: 1, load: 0, totalMemory: 1, freeMemory: 1, workers: 0 }),
+    ).rejects.toMatchObject({ code: "forbidden" });
   });
 });
 

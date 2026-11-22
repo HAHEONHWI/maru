@@ -4,6 +4,7 @@ import {
   integer,
   jsonValue,
   nullable,
+  number,
   object,
   oneOf,
   string,
@@ -354,13 +355,29 @@ const deviceFields = {
   revoked: boolean,
 };
 
+export const DEVICE_STATES = ["online", "offline"] as const;
+
+export const deviceReport = object({
+  cores: integer({ min: 1, max: 65_536 }),
+  load: number({ min: 0, max: 1_000_000 }),
+  totalMemory: count,
+  freeMemory: count,
+  workers: count,
+});
+
+export const deviceCapacity = object({ ...deviceReport.required, reportedAt: timestamp });
+export type DeviceCapacity = Infer<typeof deviceCapacity>;
+
+const deviceStatus = { state: oneOf(DEVICE_STATES), capacity: deviceCapacity };
+
 export const device = tagged("kind", {
-  primary: object(deviceFields),
-  joined: object(deviceFields),
-  client: object(deviceFields),
-  ssh: object({ ...deviceFields, sshAlias: sshHost }),
+  primary: object(deviceFields, deviceStatus),
+  joined: object(deviceFields, deviceStatus),
+  client: object(deviceFields, deviceStatus),
+  ssh: object({ ...deviceFields, sshAlias: sshHost }, deviceStatus),
 });
 export type Device = Infer<typeof device>;
+export type DeviceState = (typeof DEVICE_STATES)[number];
 
 export const pin = object({
   scope: oneOf(["workspace", "bot"]),
@@ -368,6 +385,16 @@ export const pin = object({
   device: id,
 });
 export type Pin = Infer<typeof pin>;
+
+export const agent = object({
+  device: id,
+  name: slug,
+  version: string({ min: 1, max: 80 }),
+  signedIn: nullable(boolean),
+  connected: boolean,
+  checkedAt: timestamp,
+});
+export type Agent = Infer<typeof agent>;
 
 export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;
 export const RUN_ENGINES = ["claude-code", "cursor"] as const;
