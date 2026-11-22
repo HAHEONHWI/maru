@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
@@ -154,6 +155,75 @@ describe("phase 2 exit: a pinned Worker with two clients", () => {
       expect(await workerSeen(client, "wrk-local", (worker) => worker.status === "cancelled")).toMatchObject({ transcript, capabilities: ["rerun"] });
     }
     await until(() => tmuxWindows(world.runEnv), (windows) => windows.length === 0, "the window to close");
+  });
+});
+
+describe("phase 2 exit: two bots with one Worker each", () => {
+  it("keeps each Worker to its own bot for listing, steering, and stopping", async () => {
+    const world = await bootPhase2World();
+    await createBot(world, "bot-1", "Ada");
+    await createBot(world, "bot-2", "Grace");
+    const client = await connectClient(world, "Box one");
+    const folderA = join(world.work, "bot-1");
+    const folderB = join(world.work, "bot-2");
+    for (const folder of [folderA, folderB]) mkdirSync(folder, { recursive: true });
+
+    const startedA = ok<"worker.start">(
+      await client.call("worker.start", {
+        id: "wrk-a",
+        title: "Worker A",
+        kind: "local-agent",
+        prompt: "Say hello",
+        bot: "bot-1",
+        engine: "codex",
+        folder: folderA,
+        device: world.primary,
+      }),
+    );
+    const startedB = ok<"worker.start">(
+      await client.call("worker.start", {
+        id: "wrk-b",
+        title: "Worker B",
+        kind: "local-agent",
+        prompt: "Say hello",
+        bot: "bot-2",
+        engine: "codex",
+        folder: folderB,
+        device: world.primary,
+      }),
+    );
+    const targetA = startedA.tmux;
+    const targetB = startedB.tmux;
+    if (targetA === null || targetB === null) throw new Error("no tmux target");
+    expect(startedA).toMatchObject({ bot: "bot-1", status: "running", device: world.primary });
+    expect(startedB).toMatchObject({ bot: "bot-2", status: "running", device: world.primary });
+    await until(() => [...tmuxWindows(world.runEnv)].sort(), (windows) => windows.length === 2, "both windows to open");
+
+    expect(ok<"worker.list">(await client.call("worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id)).toEqual(["wrk-a"]);
+    expect(ok<"worker.list">(await client.call("worker.list", { bot: "bot-2" })).workers.map((worker) => worker.id)).toEqual(["wrk-b"]);
+    expect(await findWorker(client, "bot-1", "wrk-a")).toMatchObject({ bot: "bot-1", tmux: targetA });
+    expect(await findWorker(client, "bot-2", "wrk-b")).toMatchObject({ bot: "bot-2", tmux: targetB });
+
+    await agentReady(join(world.dataDir, "runs"), targetA);
+    await agentReady(join(world.dataDir, "runs"), targetB);
+    expect(ok<"worker.steer">(await client.call("worker.steer", { id: "wrk-a", key: "k-steer-a", text: "for A only" }))).toEqual({});
+    await until(() => linesOf(join(folderA, "input.log")), (lines) => lines.includes("for A only"), "the steer to reach worker A");
+    expect(linesOf(join(folderB, "input.log"))).not.toContain("for A only");
+    expect(ok<"worker.steer">(await client.call("worker.steer", { id: "wrk-b", key: "k-steer-b", text: "for B only" }))).toEqual({});
+    await until(() => linesOf(join(folderB, "input.log")), (lines) => lines.includes("for B only"), "the steer to reach worker B");
+    expect(linesOf(join(folderA, "input.log"))).toEqual(["for A only"]);
+    expect(linesOf(join(folderB, "input.log"))).toEqual(["for B only"]);
+
+    expect(ok<"worker.stop">(await client.call("worker.stop", { id: "wrk-a", key: "k-stop-a" }))).toEqual({});
+    expect(await workerSeen(client, "wrk-a", (worker) => worker.status === "cancelled")).toMatchObject({ bot: "bot-1" });
+    await until(() => tmuxWindows(world.runEnv), (windows) => windows.length === 1 && windows[0] === targetB, "only worker B's window to remain");
+    expect(await findWorker(client, "bot-2", "wrk-b")).toMatchObject({ status: "running", tmux: targetB });
+    expect(ok<"worker.list">(await client.call("worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id)).toEqual(["wrk-a"]);
+    expect(ok<"worker.list">(await client.call("worker.list", { bot: "bot-2" })).workers.map((worker) => worker.id)).toEqual(["wrk-b"]);
+
+    expect(ok<"worker.stop">(await client.call("worker.stop", { id: "wrk-b", key: "k-stop-b" }))).toEqual({});
+    expect(await workerSeen(client, "wrk-b", (worker) => worker.status === "cancelled")).toMatchObject({ bot: "bot-2" });
+    await until(() => tmuxWindows(world.runEnv), (windows) => windows.length === 0, "the last window to close");
   });
 });
 
