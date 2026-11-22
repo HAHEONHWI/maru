@@ -37,9 +37,12 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      # No npm cache: this job only runs one Node script, and setup-node would
+      # otherwise download the ~1.2 GB npm cache (packageManager field).
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          package-manager-cache: false
       - id: version
         run: |
           set -euo pipefail
@@ -174,9 +177,11 @@ jobs:
           echo "Updater metadata:"
           ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
       - name: Upload mac artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
         with:
           name: maru-mac-arm64-nightly
+          retention-days: 3
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
@@ -256,7 +261,7 @@ jobs:
           echo "Updater metadata:"
           ls -la apps/desktop/release/latest-linux.yml apps/desktop/release/*.blockmap
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: maru-linux-x64-nightly
           path: |

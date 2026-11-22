@@ -24,7 +24,7 @@ import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
 import { createWorkspacesStore } from '@chaeyn/maru-runner'
 import { registerRuns } from './runs'
-import { createSetupPrefsStore, registerSetupIpc } from './setup'
+import { createSetupPrefsStore, installScriptPath, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
@@ -121,6 +121,7 @@ log.info(
 )
 
 let mainWindow: BrowserWindow | null = null
+let maruServerService: MaruServerService | null = null
 let layoutStore: WorkspaceLayoutStore | null = null
 let paneWindows: PaneWindowManager | null = null
 let boundsTimer: ReturnType<typeof setTimeout> | null = null
@@ -242,6 +243,13 @@ async function createMainWindow(): Promise<void> {
       workspaces,
       prefs: setupPrefs,
       userData,
+      installScript: installScriptPath(app.isPackaged, process.resourcesPath, app.getAppPath()),
+      deviceName: DEVICE_NAME,
+      pairedServer: () => maruServerService?.paired()?.url ?? null,
+      pair: async (input) =>
+        maruServerService
+          ? maruServerService.pair(input)
+          : { ok: false, error: 'The Maru Server connection is not ready yet.' },
     },
   })
   const stopCleanupScheduler = startCleanupScheduler({
@@ -392,9 +400,9 @@ async function runApp(): Promise<void> {
   )
   const loaded = await loadIdentity()
   const maruServer = openMaruServer(loaded)
+  maruServerService = maruServer
   powerMonitor.on('resume', () => maruServer.wake())
   app.on('will-quit', () => maruServer.stop())
-  const accountWorkspaces = openWorkspaces()
   const serverAccounts = createServerAccountsService({
     sources: [maruServerAccountSource(maruServer)],
     platform: process.platform,
@@ -406,8 +414,7 @@ async function runApp(): Promise<void> {
         return true
       },
     }),
-    sshHosts: async () =>
-      (await accountWorkspaces.load()).settings.remotes.map((remote) => remote.host),
+    openUrl: (url) => shell.openExternal(url),
   })
   const stopSubscriptionsIpc = registerSubscriptionsIpc({
     ipc: ipcMain,

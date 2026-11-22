@@ -297,6 +297,8 @@ export class FakeMaruServer {
   readonly #connectorKeys = new Map<string, object>()
   readonly connectionAdds: Params<'connection.add'>[] = []
   readonly testOutcomes = new Map<string, Result<'connection.test'>>()
+  readonly claudeSignIns = new Map<string, string>()
+  claudeSignInCode = 'good-code#fake-state'
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
@@ -1582,6 +1584,43 @@ export class FakeMaruServer {
       }
       case 'account.remove':
         this.removeAccount(request.params.id)
+        return { ok: true, result: {} }
+      case 'account.signIn': {
+        const existing = this.#accounts.get(request.params.id)
+        if (!existing) return fail('not_found', `no account ${request.params.id}`)
+        if (existing.kind !== 'subscription') {
+          return fail('invalid_params', 'only a Claude subscription signs in this way')
+        }
+        const url = `https://claude.ai/oauth/authorize?code=true&client_id=fake&state=${existing.id}`
+        this.claudeSignIns.set(existing.id, url)
+        return { ok: true, result: { url } }
+      }
+      case 'account.signIn.code': {
+        const existing = this.#accounts.get(request.params.id)
+        if (!existing) return fail('not_found', `no account ${request.params.id}`)
+        if (existing.kind !== 'subscription' || !this.claudeSignIns.delete(existing.id)) {
+          return {
+            ok: true,
+            result: {
+              outcome: 'failed',
+              error: 'no sign-in is open for this account; start again',
+            },
+          }
+        }
+        if (request.params.code !== this.claudeSignInCode) {
+          return {
+            ok: true,
+            result: {
+              outcome: 'failed',
+              error: "Couldn't log in: That code wasn't accepted.",
+            },
+          }
+        }
+        this.setAccount({ ...existing, status: 'signed-in', error: null, skipUntil: null })
+        return { ok: true, result: { outcome: 'ok' } }
+      }
+      case 'account.signIn.cancel':
+        this.claudeSignIns.delete(request.params.id)
         return { ok: true, result: {} }
       case 'account.test': {
         const existing = this.#accounts.get(request.params.id)

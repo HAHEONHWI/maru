@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
+import { closeSignIns } from "../accounts/sign-in.js";
 import { createMcpClient } from "../connectors/client.js";
 import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
@@ -170,6 +171,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     started.stopModels();
     await closeQuietly(() => started.stopWorkers());
     stopAdapters(started.db);
+    closeSignIns();
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
     await closeQuietly(() => started.sockets.close());
@@ -252,6 +254,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     tickets: createTicketStore(now),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
+    loadPty: options.loadPty ?? loadNodePty,
   };
   holder.services = services;
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));

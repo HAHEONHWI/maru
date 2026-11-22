@@ -726,6 +726,26 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "acct-key" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
   },
+  "account.signIn": {
+    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }],
+    result: [
+      { url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
+      { url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
+    ],
+  },
+  "account.signIn.code": {
+    params: [{ id: "acct-claude", code: "test-code#test-state" }, { id: "acct-claude", engine: "claude", code: "test-code#test-state" }],
+    result: [{ outcome: "ok" }, { outcome: "failed", error: "That code wasn't accepted." }],
+  },
+  "account.signIn.wait": {
+    params: [{ id: "dev-primary", engine: "codex" }],
+    result: [{ outcome: "ok" }, { outcome: "pending" }, { outcome: "failed", error: "the sign-in timed out; start again" }],
+  },
+  "account.signIn.key": {
+    params: [{ id: "dev-primary", engine: "codex", apiKey: "test-api-key" }],
+    result: [{ outcome: "ok" }, { outcome: "failed", error: "Codex rejected the key" }],
+  },
+  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }], result: [{}] },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
   "skill.list": {

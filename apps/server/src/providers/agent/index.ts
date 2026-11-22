@@ -22,7 +22,7 @@ import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { listAgentModels, readAgentSignIn, runAgentSession, type AgentSession } from "./pool.js";
 
 export { classifyAgent };
-export { closeAgentProcesses, permissionChoice } from "./pool.js";
+export { closeAgentProcess, closeAgentProcesses, permissionChoice } from "./pool.js";
 
 export type AgentProviderOptions = {
   readonly command?: readonly string[];

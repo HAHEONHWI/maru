@@ -365,6 +365,36 @@ export const METHODS = {
       failed: object({ error: text }),
     }),
   },
+  "account.signIn": {
+    params: object({ id }, { engine: oneOf(AGENT_ENGINES) }),
+    result: object({ url }, { userCode: string({ min: 1, max: 64 }) }),
+  },
+  "account.signIn.code": {
+    params: object({ id, code: string({ min: 1, max: 1024 }) }, { engine: oneOf(AGENT_ENGINES) }),
+    result: tagged("outcome", {
+      ok: object({}),
+      failed: object({ error: text }),
+    }),
+  },
+  "account.signIn.wait": {
+    params: object({ id, engine: oneOf(AGENT_ENGINES) }),
+    result: tagged("outcome", {
+      ok: object({}),
+      failed: object({ error: text }),
+      pending: object({}),
+    }),
+  },
+  "account.signIn.key": {
+    params: object({ id, engine: oneOf(AGENT_ENGINES), apiKey: string({ min: 1, max: 4096 }) }),
+    result: tagged("outcome", {
+      ok: object({}),
+      failed: object({ error: text }),
+    }),
+  },
+  "account.signIn.cancel": {
+    params: object({ id }, { engine: oneOf(AGENT_ENGINES) }),
+    result: empty,
+  },
 
   "model.list": {
     params: object({}, { account: id }),
