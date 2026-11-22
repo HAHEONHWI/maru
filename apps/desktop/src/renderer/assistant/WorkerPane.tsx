@@ -1,9 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useId, useMemo, useState } from 'react'
-import type { WorkerView } from '@chaeyn/maru-jobs'
-import type { WorkersControlResult } from '../../shared/jobs'
-import type { SessionKey } from '../../shared/runs'
+import type { WorkerView, WorkersControlResult } from '../../shared/jobs'
+import type { RunControl, SessionKey } from '../../shared/runs'
 import { requestRunControl } from '../runs/controlRequests'
 import { SessionTerminal } from '../runs/SessionTerminal'
 import { useRuns } from '../runs/useRuns'
@@ -12,10 +11,12 @@ import { Composer } from './Composer'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
-import { selectSessionTimeline } from './store'
+import { ServerWorkerTerminal } from './ServerWorkerTerminal'
+import { StartWorkerDialog } from './StartWorkerDialog'
+import { selectAgents, selectSessionTimeline } from './store'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
-import { WorkerDot, WorkerList } from './WorkerRows'
+import { WorkerDeviceChip, WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
 import { workerStopButton, type WorkerStopButton } from './workerStop'
 import { workerTimeline } from './workerTimeline'
@@ -61,13 +62,13 @@ function CloseButton() {
 
 type Notice = { tone: 'info' | 'error'; text: string }
 
-/** Every control lives in this one menu, so the pane keeps a single header row. */
 function WorkerMenu({
   worker,
   agentId,
   runKey,
   stopButton,
   onStop,
+  onServerControl,
   onNotice,
 }: {
   worker: WorkerView
@@ -75,6 +76,7 @@ function WorkerMenu({
   runKey: SessionKey | null
   stopButton: WorkerStopButton
   onStop(): void
+  onServerControl(control: RunControl): void
   onNotice(notice: Notice | null): void
 }) {
   const { workers: api } = useAssistant()
@@ -87,14 +89,14 @@ function WorkerMenu({
     const result = await action()
     if (!result.ok) onNotice({ tone: 'error', text: result.error })
   }
-  /**
-   * Shows the Worker's terminal in this pane and asks it for the keyboard.
-   * Without a Maru run for it (a host that is not a Workspaces location), the
-   * attach command is the way in.
-   */
   const takeControl = async () => {
     if (!api) return
     onNotice(null)
+    if (worker.serverTerminal) {
+      onServerControl('control')
+      setWorkerViewMode('terminal')
+      return
+    }
     const result = await api.takeControl(target)
     if (!result.ok) {
       onNotice({ tone: 'error', text: result.error })
@@ -110,9 +112,12 @@ function WorkerMenu({
       text: `Attach on ${result.where.label}: tmux attach -t ${result.attach.target}`,
     })
   }
-  /** Hands the keyboard back: the pane goes back to watching and the Worker hears release. */
   const release = async () => {
     if (!api) return
+    if (worker.serverTerminal) {
+      onServerControl('watching')
+      return
+    }
     if (runKey) requestRunControl(runKey, 'watching')
     await run(() => api.release(target))
   }
@@ -173,7 +178,6 @@ function WorkerMenu({
   )
 }
 
-/** What a Worker without its own session reported: its instruction, how long it ran, its output. */
 function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) {
   const links = [worker.links?.prUrl, worker.links?.url].filter((link): link is string =>
     Boolean(link),
@@ -215,7 +219,6 @@ function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) 
   )
 }
 
-/** A terminal Worker's recorded conversation, laid out as the bot's own turn. */
 function TurnTranscript({ worker }: { worker: WorkerView }) {
   const items = useMemo(() => workerTimeline(worker), [worker])
   return <Thread items={items} label={`${worker.title} conversation`} />
@@ -226,7 +229,6 @@ const VIEW_LABELS: Record<WorkerViewMode, string> = {
   terminal: 'Terminal',
 }
 
-/** Conversation or Terminal for a Worker that runs in tmux; Terminal needs a Maru run for it. */
 function ViewToggle({
   view,
   terminal,
@@ -264,9 +266,8 @@ function ViewToggle({
   )
 }
 
-/** Why Terminal is off: Maru reaches a Worker's tmux only through a Workspaces location. */
 function TerminalHint({ worker, id }: { worker: WorkerView; id: string }) {
-  if (!worker.attach) return null
+  if (!worker.attach || worker.serverTerminal) return null
   return (
     <div className="worker-pane-hint-group">
       <p className="worker-pane-hint" id={id}>
@@ -277,7 +278,6 @@ function TerminalHint({ worker, id }: { worker: WorkerView; id: string }) {
   )
 }
 
-/** A Gateway subagent Worker's own conversation, read like any chat and refreshed as it updates. */
 function SessionTranscript({
   worker,
   sessionKey,
@@ -304,7 +304,6 @@ function SessionTranscript({
   return <p className="worker-pane-empty">Loading…</p>
 }
 
-/** A terminal Worker looks up the Maru run that shows its tmux window. */
 function AttachedWorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string }) {
   const { listing } = useRuns()
   return (
@@ -313,7 +312,7 @@ function AttachedWorkerDetail({ worker, agentId }: { worker: WorkerView; agentId
 }
 
 function WorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string }) {
-  return worker.attach ? (
+  return worker.attach && !worker.serverTerminal ? (
     <AttachedWorkerDetail worker={worker} agentId={agentId} />
   ) : (
     <WorkerDetailView worker={worker} agentId={agentId} runKey={null} />
@@ -332,12 +331,14 @@ function WorkerDetailView({
   const { workers: api } = useAssistant()
   const now = useNow(isLiveWorker(worker), 1000)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [serverControl, setServerControl] = useState<RunControl>('watching')
   const preferred = useWorkerViewMode()
   const sessionKey = workerSessionKey(worker)
   const hintId = useId()
-  const terminal = runKey !== null
-  const view = worker.attach && terminal ? preferred : 'conversation'
-  // The run a stop was sent for; Stop turns back into Send when that run ends.
+  const hasServerTerminal = Boolean(worker.serverTerminal && api?.terminalAttach)
+  const terminal = runKey !== null || hasServerTerminal
+  const hasAttach = Boolean(worker.attach || hasServerTerminal)
+  const view = hasAttach && terminal ? preferred : 'conversation'
   const [stopRequestedFor, setStopRequestedFor] = useState<string | null>(null)
   const stopButton = workerStopButton(worker, { canControl: Boolean(api), stopRequestedFor })
   const stop = () => {
@@ -368,7 +369,7 @@ function WorkerDetailView({
         />
         <WorkerDot worker={worker} />
         <h2 className="worker-pane-name">{worker.title}</h2>
-        {worker.attach ? (
+        {hasAttach ? (
           <ViewToggle view={view} terminal={terminal} hintId={terminal ? undefined : hintId} />
         ) : null}
         <span className="worker-pane-state">
@@ -380,12 +381,28 @@ function WorkerDetailView({
           runKey={runKey}
           stopButton={stopButton}
           onStop={stop}
+          onServerControl={setServerControl}
           onNotice={setNotice}
         />
         <CloseButton />
       </header>
+      {worker.deviceName || worker.placement ? (
+        <div className="worker-pane-placement">
+          <WorkerDeviceChip worker={worker} />
+        </div>
+      ) : null}
       <div className="worker-pane-scroll" data-view={view}>
-        {view === 'terminal' && runKey ? (
+        {view === 'terminal' && hasServerTerminal ? (
+          <ServerWorkerTerminal
+            agentId={agentId}
+            workerId={worker.id}
+            label={`Terminal for ${worker.title}`}
+            screenLabel={`Terminal for Worker ${worker.title}`}
+            controlRequest={serverControl}
+            onControlChange={setServerControl}
+            onError={(error) => setNotice(error ? { tone: 'error', text: error } : null)}
+          />
+        ) : view === 'terminal' && runKey ? (
           <SessionTerminal
             sessionKey={runKey}
             kind="run"
@@ -436,7 +453,6 @@ const SECTION_TITLES: Record<keyof WorkerSections, string> = {
   finished: 'Finished',
 }
 
-/** Running Workers on top, then the last three days of finished ones; an empty section is hidden. */
 function WorkerSectionList({
   agentId,
   workers,
@@ -464,10 +480,6 @@ function WorkerSectionList({
   ))
 }
 
-/**
- * The bot's Workers in the conversation's second column: the list, or one
- * Worker's own conversation with a follow-up composer. One header row.
- */
 export function WorkerPane({
   agentId,
   workers,
@@ -477,6 +489,11 @@ export function WorkerPane({
   workers: readonly WorkerView[]
   workerId: string | null
 }) {
+  const { workers: api } = useAssistant()
+  const state = useAssistantState()
+  const [starting, setStarting] = useState(false)
+  const agentName =
+    selectAgents(state).find((candidate) => candidate.id === agentId)?.name ?? agentId
   const worker = workers.find((candidate) => candidate.id === workerId)
   return (
     <aside className="worker-pane" aria-label="Workers">
@@ -486,11 +503,28 @@ export function WorkerPane({
         <>
           <header className="worker-pane-bar">
             <h2 className="worker-pane-tab">Workers</h2>
+            {api?.start ? (
+              <IconButton
+                label="New Worker"
+                icon="plus"
+                iconSize={16}
+                size="sm"
+                onClick={() => setStarting(true)}
+              />
+            ) : null}
             <CloseButton />
           </header>
           <div className="worker-pane-scroll">
             <WorkerSectionList agentId={agentId} workers={workers} />
           </div>
+          {api?.start ? (
+            <StartWorkerDialog
+              agentId={agentId}
+              agentName={agentName}
+              open={starting}
+              onOpenChange={setStarting}
+            />
+          ) : null}
         </>
       )}
     </aside>

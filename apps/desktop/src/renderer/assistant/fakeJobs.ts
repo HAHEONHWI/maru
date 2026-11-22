@@ -1,67 +1,165 @@
-import type { WorkersApi, WorkersSnapshot } from '../../shared/jobs'
+import type {
+  WorkerStartOptions,
+  WorkerTerminalStatus,
+  WorkerView,
+  WorkersApi,
+  WorkersSnapshot,
+} from '../../shared/jobs'
 
-const sampleWorker = {
-  version: 1 as const,
+const sampleWorker: WorkerView = {
+  version: 1,
   id: '20261117-demo',
   title: 'Demo local agent',
-  kind: 'local-agent' as const,
-  where: { kind: 'gateway' as const, label: 'gateway host' },
-  status: 'running' as const,
+  kind: 'local-agent',
+  where: { kind: 'gateway', label: 'gateway host' },
+  status: 'running',
   startedAt: new Date(Date.now() - 120_000).toISOString(),
   updatedAt: new Date().toISOString(),
   progress: 'Installing deps',
   instruction: 'Install dependencies, then run the unit tests and report failures.',
   engine: 'claude',
   output: 'Installing deps…\nadded 412 packages in 9s',
-  attach: { kind: 'tmux' as const, target: 'maru-jobs:20261117-demo' },
+  attach: { kind: 'tmux', target: 'maru-jobs:20261117-demo' },
   parentSessionKey: 'agent:chief:main',
   agentId: 'chief',
   stoppable: true,
-  source: 'record' as const,
+  source: 'record',
   stale: false,
-  capabilities: ['steer', 'takeControl', 'release', 'stop'] as const,
-  control: { kind: 'file' as const, path: 'work/jobs/20261117-demo.control.json' },
+  capabilities: ['steer', 'takeControl', 'release', 'stop'],
+  control: { kind: 'file', path: 'work/jobs/20261117-demo.control.json' },
   links: { logPath: 'work/jobs/20261117-demo.log' },
 }
 
-const sample: WorkersSnapshot = {
-  agentId: 'chief',
-  sessionKey: 'agent:chief:main',
-  fetchedAt: Date.now(),
-  gaps: [],
-  workers: [sampleWorker],
+const serverWorkers: readonly WorkerView[] = [
+  {
+    version: 1,
+    id: 'srv-worker-1',
+    title: 'Migrate deploy scripts',
+    kind: 'local-agent',
+    where: { kind: 'node', label: 'GPU box' },
+    status: 'running',
+    startedAt: new Date(Date.now() - 95_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress: 'Editing deploy/release.sh',
+    instruction: 'Migrate the deploy scripts to use the new health check endpoint.',
+    engine: 'claude',
+    output: 'Checked 4 scripts\nUpdating deploy/release.sh…',
+    attach: { kind: 'tmux', target: 'maru-runs:srv-worker-1' },
+    serverTerminal: true,
+    deviceId: 'dev-gpu',
+    deviceName: 'GPU box',
+    placement: 'pinned for this job',
+    agentId: 'ops',
+    source: 'record',
+    stale: false,
+    capabilities: ['steer', 'stop', 'rerun', 'takeControl', 'release'],
+    seen: true,
+    stopRequested: false,
+  },
+  {
+    version: 1,
+    id: 'srv-worker-2',
+    title: 'Verify backup archive',
+    kind: 'local-agent',
+    where: { kind: 'unknown', label: 'Home server' },
+    status: 'waiting',
+    startedAt: new Date(Date.now() - 45_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress: 'pinned to the workspace, but the device Laptop is revoked',
+    instruction: 'Verify the nightly backup checksum on the pinned device.',
+    engine: 'codex',
+    deviceId: 'dev-laptop',
+    deviceName: 'Laptop',
+    placement: 'pinned to the workspace, but the device Laptop is revoked',
+    agentId: 'ops',
+    source: 'record',
+    stale: false,
+    capabilities: [],
+    seen: true,
+    stopRequested: false,
+  },
+  {
+    version: 1,
+    id: 'srv-worker-3',
+    title: 'Audit container logs',
+    kind: 'local-agent',
+    where: { kind: 'unknown', label: 'Home server' },
+    status: 'done',
+    startedAt: new Date(Date.now() - 600_000).toISOString(),
+    updatedAt: new Date(Date.now() - 300_000).toISOString(),
+    progress: 'No crash loops found in the last 24 hours.',
+    instruction: 'Check container logs for crash loops.',
+    engine: 'claude',
+    deviceId: 'dev-primary',
+    deviceName: 'Home server',
+    placement: 'the primary device',
+    agentId: 'ops',
+    source: 'record',
+    stale: false,
+    capabilities: ['rerun'],
+    seen: false,
+    stopRequested: false,
+  },
+]
+
+const defaultStartOptions: WorkerStartOptions = {
+  devices: [
+    { id: 'dev-primary', name: 'Home server', kind: 'primary' },
+    { id: 'dev-gpu', name: 'GPU box', kind: 'ssh' },
+  ],
+  engines: [
+    { id: 'claude', label: 'Claude Code', status: 'ready' },
+    { id: 'codex', label: 'Codex', status: 'signed-out', reason: 'Signed out on Maru Server' },
+    { id: 'cursor', label: 'Cursor CLI', status: 'unavailable', reason: 'Not installed' },
+  ],
+  defaultDevice: 'dev-primary',
+  defaultFolder: '~/work',
 }
 
-export function createFakeJobs(): WorkersApi {
-  let snapshot = sample
-  const listeners = new Set<(next: WorkersSnapshot) => void>()
+export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersApi {
+  let rows: WorkerView[] = options.serverBot ? [...serverWorkers] : [sampleWorker]
+  let seq = 0
+  const listeners = new Map<
+    (next: WorkersSnapshot) => void,
+    { agentId: string; sessionKey: string | null }
+  >()
+  const terminalDataListeners = new Map<string, Set<(data: string) => void>>()
+  const terminalStatusListeners = new Map<string, Set<(status: WorkerTerminalStatus) => void>>()
+
+  const snapshotFor = (agentId: string, sessionKey: string | null): WorkersSnapshot => ({
+    agentId,
+    sessionKey,
+    fetchedAt: Date.now(),
+    gaps: [],
+    workers: options.serverBot ? rows.filter((worker) => worker.agentId === agentId) : rows,
+  })
+
   const pushAll = () => {
-    for (const listener of listeners) listener(snapshot)
+    for (const [listener, target] of listeners) {
+      listener(snapshotFor(target.agentId, target.sessionKey))
+    }
   }
+
   return {
-    list: async (input) => ({
-      ...snapshot,
-      agentId: input.agentId,
-      sessionKey: input.sessionKey ?? null,
-    }),
+    list: async (input) => snapshotFor(input.agentId, input.sessionKey ?? null),
     watch: (input, callback) => {
-      const push = (next: WorkersSnapshot) =>
-        callback({ ...next, agentId: input.agentId, sessionKey: input.sessionKey ?? null })
-      listeners.add(push)
-      push(snapshot)
+      const target = { agentId: input.agentId, sessionKey: input.sessionKey ?? null }
+      listeners.set(callback, target)
+      callback(snapshotFor(target.agentId, target.sessionKey))
       return () => {
-        listeners.delete(push)
+        listeners.delete(callback)
       }
     },
     dismiss: async (input) => {
-      const workers = snapshot.workers.filter((worker) => worker.id !== input.workerId)
-      snapshot = { ...snapshot, workers, fetchedAt: Date.now() }
+      rows = options.serverBot
+        ? rows.map((worker) => (worker.id === input.workerId ? { ...worker, seen: true } : worker))
+        : rows.filter((worker) => worker.id !== input.workerId)
       pushAll()
       return { ok: true }
     },
     steer: async (input) => {
       if (!input.text.trim()) return { ok: false, error: 'Steer needs a message.' }
-      const workers = snapshot.workers.map((worker) =>
+      rows = rows.map((worker) =>
         worker.id === input.workerId
           ? {
               ...worker,
@@ -71,12 +169,11 @@ export function createFakeJobs(): WorkersApi {
             }
           : worker,
       )
-      snapshot = { ...snapshot, workers, fetchedAt: Date.now() }
       pushAll()
       return { ok: true }
     },
     stop: async (input) => {
-      const workers = snapshot.workers.map((worker) =>
+      rows = rows.map((worker) =>
         worker.id === input.workerId
           ? {
               ...worker,
@@ -86,12 +183,11 @@ export function createFakeJobs(): WorkersApi {
             }
           : worker,
       )
-      snapshot = { ...snapshot, workers, fetchedAt: Date.now() }
       pushAll()
       return { ok: true }
     },
     takeControl: async (input) => {
-      const worker = snapshot.workers.find((row) => row.id === input.workerId)
+      const worker = rows.find((row) => row.id === input.workerId)
       if (!worker) return { ok: false, error: 'Worker not found.' }
       if (!worker.capabilities.includes('takeControl') || !worker.attach) {
         return { ok: false, error: 'This worker has no terminal to take control of.' }
@@ -100,5 +196,76 @@ export function createFakeJobs(): WorkersApi {
     },
     release: async () => ({ ok: true }),
     rerun: async () => ({ ok: true }),
+    startOptions: async () => defaultStartOptions,
+    start: async (input) => {
+      seq += 1
+      const id = `fake-worker-${String(seq)}`
+      const picked = defaultStartOptions.devices.find((candidate) => candidate.id === input.device)
+      const chosen = picked ?? defaultStartOptions.devices[0]
+      const now = new Date().toISOString()
+      const created: WorkerView = {
+        version: 1,
+        id,
+        title: input.title?.trim() || input.prompt.trim().slice(0, 80),
+        kind: 'local-agent',
+        where: {
+          kind: chosen?.kind === 'ssh' ? 'node' : 'unknown',
+          label: chosen?.name ?? 'Maru Server',
+        },
+        status: 'running',
+        startedAt: now,
+        updatedAt: now,
+        instruction: input.prompt.trim(),
+        engine: input.engine,
+        attach: { kind: 'tmux', target: `maru-runs:${id}` },
+        serverTerminal: true,
+        ...(chosen ? { deviceId: chosen.id, deviceName: chosen.name } : {}),
+        placement: picked ? 'pinned for this job' : 'the primary device',
+        agentId: input.agentId,
+        source: 'record',
+        stale: false,
+        capabilities: ['steer', 'stop', 'rerun', 'takeControl', 'release'],
+        seen: true,
+        stopRequested: false,
+      }
+      rows = [created, ...rows]
+      pushAll()
+      return { ok: true, worker: created }
+    },
+    terminalAttach: async (input) => {
+      seq += 1
+      const sessionId = `fake-term-${String(seq)}`
+      queueMicrotask(() => {
+        for (const cb of terminalDataListeners.get(sessionId) ?? []) {
+          cb(`Connected (${input.mode}) to ${input.workerId}\r\n`)
+        }
+      })
+      return { ok: true, sessionId, mode: input.mode }
+    },
+    terminalInput: (sessionId, data) => {
+      for (const cb of terminalDataListeners.get(sessionId) ?? []) cb(data)
+    },
+    terminalResize: () => undefined,
+    terminalDetach: (sessionId) => {
+      for (const cb of terminalStatusListeners.get(sessionId) ?? []) cb('disconnected')
+      terminalDataListeners.delete(sessionId)
+      terminalStatusListeners.delete(sessionId)
+    },
+    onTerminalData: (sessionId, callback) => {
+      const set = terminalDataListeners.get(sessionId) ?? new Set()
+      set.add(callback)
+      terminalDataListeners.set(sessionId, set)
+      return () => {
+        set.delete(callback)
+      }
+    },
+    onTerminalStatus: (sessionId, callback) => {
+      const set = terminalStatusListeners.get(sessionId) ?? new Set()
+      set.add(callback)
+      terminalStatusListeners.set(sessionId, set)
+      return () => {
+        set.delete(callback)
+      }
+    },
   }
 }

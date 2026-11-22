@@ -5645,7 +5645,20 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   flex-direction: column;
   border-left: 1px solid var(--border);
   background: var(--surface);
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
+}
+@media (max-width: 820px) {
+  .conversation[data-worker-pane='open'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .conversation[data-worker-pane='open'] > .conversation-main {
+    display: none;
+  }
+  .conversation[data-worker-pane='open'] > .worker-pane {
+    border-left: 0;
+  }
 }
 .worker-pane-header {
   display: flex;
