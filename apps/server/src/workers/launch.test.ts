@@ -45,10 +45,11 @@ afterEach(async () => {
 
 describe("worker engines", () => {
   it("maps Worker engines to the runner's engines and refuses the rest", () => {
-    expect(WORKER_RUN_ENGINES).toEqual({ claude: "claude-code", "claude-code": "claude-code", codex: "codex", cursor: "cursor" });
+    expect(WORKER_RUN_ENGINES).toEqual({ claude: "claude-code", "claude-code": "claude-code", codex: "codex" });
     expect(runEngineOf("codex")).toBe("codex");
     expect(runEngineOf("claude")).toBe("claude-code");
-    expect(runEngineOf("cursor")).toBe("cursor");
+    expect(refused(() => runEngineOf("cursor"))).toEqual({ code: "invalid_params", message: "the engine cursor has no launcher yet" });
+    expect(hasLauncher("cursor")).toBe(true);
     expect(hasLauncher("claude-code")).toBe(true);
     expect(hasLauncher("codex")).toBe(true);
     expect(hasLauncher("nope")).toBe(false);

@@ -11,6 +11,11 @@ const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
 const DEFAULT_MODES = { guarded: [] } as const;
 
+export type AcpStatus = {
+  readonly args: readonly string[];
+  readonly signedInField: string;
+};
+
 export type AcpEngineConfig = {
   readonly name: string;
   readonly label: string;
@@ -19,7 +24,21 @@ export type AcpEngineConfig = {
   readonly installDirs?: readonly string[];
   readonly versionArgs?: readonly string[];
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
+  readonly status?: AcpStatus;
+  readonly authMethod?: string;
 };
+
+const SIGN_IN_NEEDED = "AcpSignInNeeded";
+
+export function isAcpSignInNeeded(error: unknown): boolean {
+  return error instanceof Error && error.name === SIGN_IN_NEEDED;
+}
+
+function signInNeeded(message: string): Error {
+  const error = new Error(message);
+  error.name = SIGN_IN_NEEDED;
+  return error;
+}
 
 export type AcpWorkerOptions = {
   readonly folder: string;
@@ -63,7 +82,8 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
     bin,
     installDirs: config.installDirs ?? [],
     versionArgs: config.versionArgs ?? ["--version"],
-    signInArgs: null,
+    signInArgs: config.status?.args ?? null,
+    ...(config.status === undefined ? {} : { signInField: config.status.signedInField }),
     transcript: "live",
     modes: config.modes ?? DEFAULT_MODES,
   };
@@ -124,7 +144,10 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
       clientInfo: { name: "maru", version: "0.0.0" },
     });
     if (field(initialized, "protocolVersion") !== 1) throw new Error("the agent protocol is not version 1");
-    const opened = await peer.request("session/new", { cwd: options.folder, mcpServers: [] });
+    if (config.authMethod !== undefined) await authenticate(peer, config.authMethod);
+    const opened = await peer.request("session/new", { cwd: options.folder, mcpServers: [] }).catch((error: unknown) => {
+      throw signInNeededOr(error);
+    });
     const sessionId = text(field(opened, "sessionId"));
     if (sessionId === undefined) throw new Error("session/new returned no session");
     state.sessionId = sessionId;
@@ -173,6 +196,19 @@ export function acpPermissionChoice(
   const match = options.find((option) => wanted.includes(option.kind));
   if (match === undefined) return { outcome: "cancelled" };
   return { outcome: "selected", optionId: match.optionId };
+}
+
+async function authenticate(peer: Peer, methodId: string): Promise<void> {
+  try {
+    await peer.request("authenticate", { methodId });
+  } catch (error) {
+    throw signInNeeded(error instanceof Error ? error.message : "authenticate failed");
+  }
+}
+
+function signInNeededOr(error: unknown): unknown {
+  if (error instanceof RpcError && /authenticat/i.test(error.message)) return signInNeeded(error.message);
+  return error;
 }
 
 function cancel(state: AcpState, peer: Peer): void {

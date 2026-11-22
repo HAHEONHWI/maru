@@ -19,6 +19,20 @@ describe("worker engines", () => {
     expect(WORKER_ENGINES).toEqual(["claude", "codex", "cursor", "copilot", "auggie", "kiro", "grok", "antigravity"]);
   });
 
+  it("describes the Cursor CLI as an ACP engine with no terminal, run as cursor-agent, with a JSON status command", () => {
+    expect(ENGINES.cursor).toMatchObject({
+      name: "cursor",
+      label: "Cursor CLI",
+      bin: "cursor-agent",
+      installDirs: [],
+      versionArgs: ["--version"],
+      signInArgs: ["status", "--format", "json"],
+      signInField: "isAuthenticated",
+      transcript: "live",
+    });
+    expect(engineCapabilities(ENGINES.cursor)).toEqual(["steer", "stop", "rerun", "transcript"]);
+  });
+
   it("describes GitHub Copilot as an ACP engine with no terminal", () => {
     expect(ENGINES.copilot).toMatchObject({ name: "copilot", label: "GitHub Copilot", bin: "copilot", versionArgs: ["--version"], signInArgs: null, transcript: "live" });
     expect(engineCapabilities(ENGINES.copilot)).toEqual(["steer", "stop", "rerun", "transcript"]);
@@ -48,7 +62,7 @@ describe("worker engines", () => {
     [
       ["claude", ["read-only", "guarded", "workspace", "full"], ENGINES.claude.modes],
       ["codex", ["read-only", "workspace", "full"], ENGINES.codex.modes],
-      ["cursor", ["guarded", "full"], ENGINES.cursor.modes],
+      ["cursor", ["guarded"], ENGINES.cursor.modes],
     ];
 
   for (const [name, modes, launch] of modeCases) {
@@ -68,7 +82,7 @@ describe("worker engines", () => {
   it("hides the controls an engine cannot honour", () => {
     expect(engineCapabilities(ENGINES.claude)).toEqual(["steer", "stop", "rerun", "terminal", "transcript"]);
     expect(engineCapabilities(ENGINES.codex)).toEqual(["steer", "stop", "rerun", "terminal", "transcript"]);
-    expect(engineCapabilities(ENGINES.cursor)).toEqual(["steer", "stop", "rerun", "terminal"]);
+    expect(engineCapabilities(ENGINES.cursor)).not.toContain("terminal");
     expect(engineCapabilities(ENGINES.copilot)).not.toContain("terminal");
   });
 
@@ -97,6 +111,13 @@ describe("worker engines", () => {
     expect(await readSignIn(ENGINES.claude, versionRunner("", 0))).toBe("signed-in");
     expect(await readSignIn(ENGINES.codex, versionRunner("", 1))).toBe("signed-out");
     expect(await readSignIn(ENGINES.cursor, versionRunner("", null))).toBe("unknown");
+  });
+
+  it("reads sign-in status from a JSON field when the engine names one", async () => {
+    expect(await readSignIn(ENGINES.cursor, versionRunner('{"isAuthenticated":false}', 0))).toBe("signed-out");
+    expect(await readSignIn(ENGINES.cursor, versionRunner('{"isAuthenticated":true}', 0))).toBe("signed-in");
+    expect(await readSignIn(ENGINES.cursor, versionRunner("", 0))).toBe("unknown");
+    expect(await readSignIn(ENGINES.copilot, versionRunner('{"isAuthenticated":true}', 0))).toBe("unknown");
   });
 
   it("reports unknown sign-in when the engine has no status command", async () => {

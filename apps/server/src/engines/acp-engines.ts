@@ -2,6 +2,8 @@ import type { AcpEngineConfig } from "./acp.js";
 
 export interface AcpSignIn {
   readonly deviceArgs: readonly string[] | null;
+  readonly deviceUserCode?: boolean;
+  readonly deviceEnv?: Readonly<Record<string, string>>;
   readonly pasteCodeArgs?: readonly string[];
   readonly tokenEnv: string | null;
   readonly tokenSource?: string;
@@ -12,11 +14,20 @@ export interface AcpEngineEntry extends AcpEngineConfig {
   readonly signIn: AcpSignIn;
 }
 
-export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro", "grok", "antigravity"] as const;
+export const ACP_ENGINE_NAMES = ["cursor", "copilot", "auggie", "kiro", "grok", "antigravity"] as const;
 
 export type AcpEngineName = (typeof ACP_ENGINE_NAMES)[number];
 
 export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
+  cursor: {
+    name: "cursor",
+    label: "Cursor CLI",
+    command: ["cursor-agent", "acp"],
+    versionArgs: ["--version"],
+    status: { args: ["status", "--format", "json"], signedInField: "isAuthenticated" },
+    authMethod: "cursor_login",
+    signIn: { deviceArgs: ["login"], deviceUserCode: false, deviceEnv: { NO_OPEN_BROWSER: "1" }, tokenEnv: "CURSOR_API_KEY" },
+  },
   copilot: {
     name: "copilot",
     label: "GitHub Copilot",

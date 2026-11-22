@@ -140,6 +140,27 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.antigravity, env)).toMatchObject({ found: true, path: local });
   });
 
+  it("finds Cursor only as cursor-agent and never takes an agent binary on PATH for it", async () => {
+    const { home, prefix, first, second } = await box();
+    const env = { HOME: home, PATH: `${first}:${second}`, npm_config_prefix: prefix };
+    await dummy(first, "agent");
+    await dummy(join(home, ".local", "bin"), "agent");
+    const checked = [
+      join(first, "cursor-agent"),
+      join(second, "cursor-agent"),
+      join(home, ".local", "bin", "cursor-agent"),
+      "/opt/homebrew/bin/cursor-agent",
+      "/usr/local/bin/cursor-agent",
+      join(home, ".npm-global", "bin", "cursor-agent"),
+      join(prefix, "bin", "cursor-agent"),
+    ];
+    expect(ENGINES.cursor.bin).toBe("cursor-agent");
+    expect(await resolveEngine(ENGINES.cursor, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.cursor, checked)).toBe(`Cursor CLI is not installed on this device. Checked: ${checked.join(", ")}`);
+    const real = await dummy(second, "cursor-agent");
+    expect(await resolveEngine(ENGINES.cursor, env)).toMatchObject({ found: true, path: real });
+  });
+
   it("skips a file that is not executable and a folder with the binary's name", async () => {
     const { home, prefix, first, second } = await box();
     await dummy(first, "codex", 0o644);
