@@ -5,6 +5,8 @@
 - Issue: #333
 - Related: spec 0009 (composer controls), spec 0019 (model accounts), PRODUCT.md §4 (approvals), OpenClaw agent model config (`model.primary`, `model.fallbacks`)
 
+> Note: this spec describes the earlier OpenClaw Gateway integration. Maru Server replaced it ([ADR 0013](../adr/0013-replace-openclaw-with-maru-server.md)); see [spec 0027](0027-maru-server.md) for the current design.
+
 ## Goal
 
 When a bot's model fails or disconnects, the user sees what failed and can retry, and can give each bot an ordered chain of fallback models so the Gateway tries the next one instead of giving up.

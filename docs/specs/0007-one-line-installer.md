@@ -1,6 +1,6 @@
 # 0007. One-line installer
 
-- Status: accepted (public R2 download; repo may stay private)
+- Status: accepted (public R2 download)
 - Milestone: P (public alpha) / infra
 - Issue: #47, #104, #126
 - Related: PRODUCT.md §12-8, §14; ADR 0003 (desktop packaging); ADR [0011](../adr/0011-desktop-auto-update.md); spec [0027](0027-maru-server.md) §2.1 and plan rows 4.10s, 1.17s (Maru Server)
@@ -41,7 +41,7 @@ hosts without Node.
 - A corrupted download fails closed when a checksum asset is present.
 - Re-running the installer overwrites the previous install safely.
 - Unsupported OS/arch fails with a clear message (no invented asset types).
-- A private GitHub repo does not block the desktop install (no GitHub API or token).
+- The desktop install does not depend on GitHub (no GitHub API or token).
 - I can install Maru Server with `--server`, preview it with `--dry-run`, and
   run `maru service install` in the same step with `--service`.
 - Without Node 24 or newer, or without npm, the server install refuses before

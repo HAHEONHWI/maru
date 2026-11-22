@@ -4,6 +4,8 @@
 - Issue: #323
 - Related: spec [0027](0027-maru-server.md) (the design; section numbers below point there), spec [0028](0028-connectors.md) (connectors, phase 1d), ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md)
 
+> Note: this is a historical working record of the Maru Server migration, kept for context. It is not maintained as current documentation.
+
 ## Goal
 
 An ordered task list for the five phases of spec 0027 §5. Each task is one agent run of a few hours and one pull request. Server work and desktop work are separate tasks, so the server can be built and tested while the desktop code is busy with something else, such as a release.
@@ -40,7 +42,7 @@ Tasks 0.1, 0.2, 0.6, and 0.7 have no dependency and can run at the same time.
 
 ## Phase 1. Chat for one bot on Maru's loop
 
-Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real work, reaching the owner's services through connectors (1d); a disabled first account mid-turn ends in a reply from the second model with a visible line; every account disabled ends in the error row, and Retry works after one is restored; a second device shows the same unread state; the §7 targets hold.
+Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real work, reaching real services through connectors (1d); a disabled first account mid-turn ends in a reply from the second model with a visible line; every account disabled ends in the error row, and Retry works after one is restored; a second device shows the same unread state; the §7 targets hold.
 
 Decided 2026-11-19: those three days start after 1.10d to 1.15d and C7 to C9d are in the app. `maru backup` and `maru restore` (4.4s) land before the three days.
 
@@ -79,10 +81,10 @@ Decided 2026-11-19: those three days start after 1.10d to 1.15d and C7 to C9d ar
 | 1.14d | Desktop: unread, notifications, reactions, and edit for server bots | Badges, the NEW divider, the Dock badge, and notifications for server bots read the server's values with no settle window; reactions and edit and resend call the server's methods | `D/main/server/`, `D/main/notifications/`, `D/main/dock-badge.ts` | Unit tests against a fake server with two clients: both show the same count and divider. macOS: a notification from an unfocused app opens the chat at the NEW divider, and the Dock badge matches | 1.7, 1.14s | macOS |
 | 1.15s | Account defaults, bot settings, settings parity | `settings.get / update` and `maru settings`; appearance on the bot row through `bot.update`; `maru bot ls / add / set / rm`; the confirmation field for Full access; `profile.read` / `profile.write` for the shared profile.md; the settings-parity test covers every method except `hello`, and every later task adds its command to the parity list in its own PR | `apps/server/src/settings/`, `src/bots/`, `src/cli/`, `packages/protocol` | The parity test passes and fails when a command is removed; a default set by one protocol client shows on a second; a bot that sets no mode uses the default; Full access without the confirmation field is refused | 1.5, 1.6 | |
 | 1.15d | Desktop: General settings and Edit agent on the server | Settings → General and Edit agent save to the server for server bots | `D/renderer/assistant/` (General settings, Edit agent), `D/main/server/` | Component tests against a fake server: a default saved in one window shows in a second; Edit agent saves through `bot.update` | 1.8, 1.15s | |
-| 1.17s | Install the `maru` command | Make `maru` available on `PATH` on the server host and on each client host. The task picks one way and writes the choice and the reason into spec 0027. The candidates are: a global npm install of the `@chaeyn/maru-server` bin (decision 10 says Maru Server is not an npm package, so this option needs that decision revisited); a Homebrew formula; or the CLI bundled in the desktop app with an "Install maru command" menu item that links it into a bin directory, which 4.10d then reuses. The chosen way also goes into the one-line installer of 4.10s. A temporary wrapper in `/opt/homebrew/bin/maru` that runs a local checkout's `apps/server/dist/cli/bin.js` is in use on one Mac now, and this task replaces it | `apps/server/package.json` bin, `scripts/`, docs | From a fresh login shell: `which maru` prints the installed path, and `maru status` reaches the daemon. Reinstalling or upgrading leaves one `maru` on `PATH` | 0.3, 1.15s | |
+| 1.17s | Install the `maru` command | Make `maru` available on `PATH` on the server host and on each client host. The task picks one way and writes the choice and the reason into spec 0027. The candidates are: a global npm install of the `@chaeyn/maru-server` bin (decision 10 says Maru Server is not an npm package, so this option needs that decision revisited); a Homebrew formula; or the CLI bundled in the desktop app with an "Install maru command" menu item that links it into a bin directory, which 4.10d then reuses. The chosen way also goes into the one-line installer of 4.10s. This task also replaces any temporary wrapper script that runs a local checkout's `apps/server/dist/cli/bin.js` | `apps/server/package.json` bin, `scripts/`, docs | From a fresh login shell: `which maru` prints the installed path, and `maru status` reaches the daemon. Reinstalling or upgrading leaves one `maru` on `PATH` | 0.3, 1.15s | |
 | 4.4s | `maru backup` and `maru restore` | Moved here from phase 4 (decided 2026-11-19). `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/`. `maru restore <file>` is a command and puts that copy back. Both land before the three days of use. The id stays 4.4s | `apps/server/src/backup/`, `src/cli/` | A backup taken while a turn writes opens and passes an integrity check; the three excluded paths are absent; the bot folders and plugin folders are present; `maru restore` of that file opens and `maru status` answers | 0.2 | |
 | 1.16s | Phase 1 exit checks on the server | A scripted run with a fake model for the §7 targets (CLI start, daemon ready, idle memory, time from send to the model request, bytes stored per short turn); the fallback drill and the two-device unread check as integration tests with two protocol clients; a checklist for the three days of use, with what to record | `apps/server/bench/`, `apps/server/test/` | The script prints each target with pass or fail and the numbers go into the spec; the drills pass | 1.9a, 1.9b, 1.10s to 1.15s, 1.12, C11s | |
-| 1.16d | Phase 1 exit checks in the app | A server-bot path in `npm run bench:desktop`, where a fake Maru Server drives the desktop main-process path (protocol events, then the store, then IPC) so a server bot is measured like a Gateway bot. The three days of use start after 1.10d to 1.15d and C7 to C9d are in the app, and after 4.4s. They do not start from `maru` in a terminal alone (decided 2026-11-19) | `scripts/bench-desktop.mjs` | `npm run bench:desktop` prints the server-bot numbers beside the Gateway-bot numbers. macOS: the three days of daily use by the owner, after that app integration | 1.16s, 1.7, 1.8, 1.10d to 1.15d, C11d, 4.4s | macOS |
+| 1.16d | Phase 1 exit checks in the app | A server-bot path in `npm run bench:desktop`, where a fake Maru Server drives the desktop main-process path (protocol events, then the store, then IPC) so a server bot is measured like a Gateway bot. The three days of use start after 1.10d to 1.15d and C7 to C9d are in the app, and after 4.4s. They do not start from `maru` in a terminal alone (decided 2026-11-19) | `scripts/bench-desktop.mjs` | `npm run bench:desktop` prints the server-bot numbers beside the Gateway-bot numbers. macOS: three days of real work in the app, after that app integration | 1.16s, 1.7, 1.8, 1.10d to 1.15d, C11d, 4.4s | macOS |
 
 ### 1d. Connectors and plugins
 
@@ -97,7 +99,7 @@ Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C14). Deci
 | C10 | Plugins and the shipped catalog | When C3 lands | C3 |
 | C4 | `connector_search` and `connector_call` | When C3 and 1.4 land | C3, 1.4 |
 | C5 | Effects, `decide`, and the automatic review | When C4 and 1.5 land | C4, 1.5 |
-| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare, flow) | When C6 and C10 land | C1, C6, C10 |
+| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare). flow is now the optional plugin `plugins/flow/`, not a built-in catalog entry | When C6 and C10 land | C1, C6, C10 |
 | C8s | Connect card on the server | When C5 lands | C5 |
 | C9s | Draft card on the server | When C5 lands | C5 |
 | C11s | Routing rule and the scripted path | When C8s, C9s, and 1.11s land | C8s, C9s, 1.11s |
@@ -106,7 +108,7 @@ Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C14). Deci
 | C9d | Desktop: draft card | When 1.8 and C9s land | C9s, 1.8 |
 | C11d | Trial check in the app (macOS) | After C7 to C9d are in the app, and before the three days of use. Those days (1.16d) also wait for 1.10d to 1.15d (decided 2026-11-19) | C11s, C7, C8d, C9d, C14 |
 
-C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` and `maru-mail-send` on connectors) in phase 3.
+C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` and `maru-mail-send` on connectors) in phase 3. Those two skills are no longer shipped built in; they are the optional plugins `plugins/maru-brief/` and `plugins/maru-mail-send/` (`maru plugin install --folder <path>`).
 
 ## Order and parallel work in phase 1
 
@@ -178,7 +180,7 @@ All four are server only, and their dependencies are on `main`. In priority orde
 
 In flight beside them: 1.4 (`src/tools/`, `src/permissions/`) and 1.6 (`src/loop/fallback.ts`) share `engine.ts` between themselves; C1 (`apps/server/proofs/connectors/`) touches no server source; C2 (`src/connectors/`, `src/cli/connector.ts`, `packages/protocol`). Migration 4 on `main` is already `connectors`.
 
-Unblocked now from later phases, if the owner agrees to start them before phase 1 ends (question 2): 2.11s (`chat-completions`, in `src/providers/`), 2.1s (`packages/runner`, a new package), and 3.1s (routine rows and methods, in `src/routines/`). Each has its own folder. 3.1s adds a migration. 4.4s is in phase 1 and is in the list above.
+Unblocked now from later phases, if the maintainer agrees to start them before phase 1 ends (question 2): 2.11s (`chat-completions`, in `src/providers/`), 2.1s (`packages/runner`, a new package), and 3.1s (routine rows and methods, in `src/routines/`). Each has its own folder. 3.1s adds a migration. 4.4s is in phase 1 and is in the list above.
 
 ### Next waves
 
@@ -208,7 +210,7 @@ Desktop tasks, in order once desktop work resumes: 1.7; then 1.8, 1.11d, 1.13d, 
 
 Exit (spec 0027 §5): a bot starts a Codex Worker on an ssh device the user pinned; a second client watches it, steers it, takes control in a terminal pane, and stops it; a team of three bots works; no file polling.
 
-**Worker ownership (owner requirement 2026-11-19, spec 0027 §2.3).** The owner bot of a Worker is the bot whose turn started it. The server reads it from the per-turn token of `maru worker start`, or from its own start path, and never from a default or a fixed bot. A Worker the user starts from the app names its bot in `worker.start`. A Worker is listed only under its owner bot, and its end starts a turn in the conversation that started it, never in another bot's chat. Tasks 2.4s, 2.5s, 2.8s, and 2.13d hold to this.
+**Worker ownership (maintainer requirement 2026-11-19, spec 0027 §2.3).** The owner bot of a Worker is the bot whose turn started it. The server reads it from the per-turn token of `maru worker start`, or from its own start path, and never from a default or a fixed bot. A Worker the user starts from the app names its bot in `worker.start`. A Worker is listed only under its owner bot, and its end starts a turn in the conversation that started it, never in another bot's chat. Tasks 2.4s, 2.5s, 2.8s, and 2.13d hold to this.
 
 | ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -241,7 +243,7 @@ Exit (spec 0027 §5): a week of morning briefings and 30-minute alerts from Maru
 | 3.1s | Routine rows, methods, and `maru routine` | The migration for `routines` and `routine_runs`; `routine.list / create / update / delete`; the structured schedules (`weekly`, `every`, `once`, with a timezone), where an edit keeps the kind; `maru routine ls / add / edit / rm`; an `event` row in the bot's main conversation for each change; the `routine` event | `apps/server/src/routines/`, `src/cli/`, `packages/protocol` | Validator tests for each schedule kind; a free-form cron expression is refused; the next run is right across timezone and daylight-saving cases with a fake clock; a change by one protocol client shows on a second | 1.3 (a bot's own call also needs 1.5) | |
 | 3.2s | Scheduler and runs | The one timer set to the next due time; `routine.run` and `maru routine run`; a run as a routine turn that writes one card; the missed-run rule at start (once when less than an hour late, otherwise `skipped`); a quiet run (`maru send --quiet`) that writes no row, sends no notice, adds no unread, and keeps only its `routine_runs` record; the error card when the chain is exhausted; an approval a run cannot get expires as deny; the `routine.run` event | `apps/server/src/routines/scheduler.ts` | With a fake clock and a fake provider: a due run fires once; a restart runs a late routine once and records a too-late one as `skipped`; a run during a user turn neither waits nor blocks it; the card takes the next `seq` and counts as unread in `main`; a reply under a card has the card in its request; a quiet run leaves only its record; a run whose models all fail writes an error card | 3.1s, 1.5, 1.6, 1.14s | |
 | 3.3s | The daily job | One internal daily job: memory cleanup (spec 0020), Worker retention, media garbage collection after the grace period, and the model list refresh | `apps/server/src/daily/` | With a fake clock: each part runs once a day with no client connected; referenced media and unfinished Workers are kept; a part that fails does not stop the others | 1.11s, 1.13s, 2.4s | |
-| C13 | `maru-brief` and `maru-mail-send` on connectors | Spec 0028 §11 | `skills/maru-brief/`, `skills/maru-mail-send/` | Spec 0028 §11 | C11s, C14, 3.2s | |
+| C13 | `maru-brief` and `maru-mail-send` on connectors | Spec 0028 §11 | `plugins/maru-brief/`, `plugins/maru-mail-send/` (optional plugins; formerly under `skills/`) | Spec 0028 §11 | C11s, C14, 3.2s | |
 | 3.4d | Desktop: routines and cards for server bots | Cards in the bot's chat as collapsible cards with their steps, and the error card; upcoming routines, enable, edit time, run now; create, edit, and delete in the UI; no Briefings tab for a server bot | `D/renderer/assistant/`, `D/main/server/` | Component tests for a card, an error card, and each schedule kind. macOS: a card written while the app was closed shows as unread at launch, and a reply under it is answered | 1.7, 1.14d, 3.1s, 3.2s | macOS |
 | 3.6s | Phase 3 exit checks on the server | A scripted week with a fake clock: morning briefings and 30-minute alerts, a restart with a missed run, a quiet run, a run whose models all fail | `apps/server/test/` | The run passes and is part of `npm run check` | 3.2s, 3.3s, C13 | |
 | 3.6d | Phase 3 exit checks in the app | The exit criteria above in daily use | — | macOS: a week of morning briefings and 30-minute alerts with the app closed | 3.4d, 3.6s | macOS |
@@ -269,7 +271,7 @@ Exit (spec 0027 §5): the import report has zero unexplained differences; three 
 | 4.9d | Delete the Gateway code | The phase 4 deletions of spec 0027 §5, from `packages/openclaw-bridge` to the `@openclaw/*` Dependabot group | The files that list names | `grep -ri openclaw` over `apps/`, `packages/`, `skills/`, and `scripts/` finds only the importer; `npm run check` passes | 4.7d, 4.8d | |
 | 4.10s | One-line installer and switch-over documents | A one-line installer script installs Maru Server. It extends the installer of spec 0007, and this task updates that spec. The README setup is rewritten for that install. The specs listed in ADR 0013 are updated. `docs/openclaw-compat.md` is removed. Not an npm package (decided 2026-11-19). The desktop app's install is 4.10d | `scripts/install.sh`, `README.md`, `docs/` | `npm run check` passes; no document tells a user to install the Gateway; the script installs Maru Server | 4.9d | |
 | 4.10d | Desktop: install Maru Server | The desktop app installs Maru Server and ships the one-line installer script from 4.10s (decided 2026-11-19) | `D/main/setup/` | Unit tests for the install action. macOS: the app installs Maru Server | 4.10s | macOS |
-| 4.11s | Phase 4 exit checks on the server | The import run by the owner on the real state directory, with the report read line by line | — | The report has zero unexplained differences | 4.1s to 4.3s, C12 | |
+| 4.11s | Phase 4 exit checks on the server | The import run by the maintainer on a real state directory, with the report read line by line | — | The report has zero unexplained differences | 4.1s to 4.3s, C12 | |
 | 4.11d | Phase 4 exit checks in the app | Daily use with the Gateway stopped | — | macOS: three days with the Gateway stopped | 4.9d, 4.11s | macOS |
 
 ## Phase 5. Devices and placement
@@ -290,20 +292,20 @@ Exit (spec 0027 §5): a bot starts a Worker with no device named and it runs on 
 | 5.10d | Desktop: cache and offline | The app's read-only copy of the settings and of recent conversation events; with the primary unreachable, a banner, read-only settings, and cached history | `D/main/server/`, `D/renderer/` | Unit tests against a fake server that drops: cached history is readable and a send is refused with the state. macOS: the same with the network cut | 5.2s | macOS |
 | 5.11d | Desktop: remove the replaced runs code | The phase 5 deletion of spec 0027 §5: the `D/main/runs/` code that `packages/runner` and the device list replace | `D/main/runs/` | `npm run check` and `npm run e2e:terminal` pass | 5.9d | |
 | 5.12s | Phase 5 exit checks on the server | A scripted run with three daemons and a dummy CLI: automatic placement with its reason, a pinned job that cannot run, a network cut and reconnect, the orchestrator's two approvals | `apps/server/test/` | The run passes and is part of `npm run check` | 5.1s to 5.8s | |
-| 5.12d | Phase 5 exit checks in the app | The exit criteria above on real devices | — | macOS: the four exit criteria on a home server and a laptop | 5.9d to 5.11d, 5.12s | macOS |
+| 5.12d | Phase 5 exit checks in the app | The exit criteria above on real devices | — | macOS: the four exit criteria on an always-on server and a laptop | 5.9d to 5.11d, 5.12s | macOS |
 
 ## Terminal UI (`maru` TUI)
 
-An interactive terminal client for Maru Server. It is another protocol client, like the desktop app, and adds no server method of its own. Its style follows Grok Build's TUI (owner rule 2026-11-19). The scope: chat with a server bot (streaming, steps, Stop), switching between bots and teams, the Worker list with steering, and approvals. Approved by the owner 2026-11-20. The track can start now. T1 is a design draft only, and the implementation rows are added to this table once T1 is merged.
+An interactive terminal client for Maru Server. It is another protocol client, like the desktop app, and adds no server method of its own. Its style follows Grok Build's TUI (maintainer rule 2026-11-19). The scope: chat with a server bot (streaming, steps, Stop), switching between bots and teams, the Worker list with steering, and approvals. Approved by the maintainer 2026-11-20. The track can start now. T1 is a design draft only, and the implementation rows are added to this table once T1 is merged.
 
 | ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Design spec for the `maru` TUI | A design draft written by a Claude Fable 5.2 Worker: screen layout for chat, the bot and team switcher, the Worker list, and approvals; key bindings; how streaming, steps, and Stop render; the library choice (Ink, OpenTUI, or another) with its dependencies, start time, and memory cost; how the TUI connects (Unix socket on the server host, paired WebSocket elsewhere); the split into implementation rows T2 onward | a new spec in `docs/specs/` | The owner approves the spec, and its implementation rows are added here | — | |
+| T1 | Design spec for the `maru` TUI | A design draft written by a Claude Fable 5.2 Worker: screen layout for chat, the bot and team switcher, the Worker list, and approvals; key bindings; how streaming, steps, and Stop render; the library choice (Ink, OpenTUI, or another) with its dependencies, start time, and memory cost; how the TUI connects (Unix socket on the server host, paired WebSocket elsewhere); the split into implementation rows T2 onward | a new spec in `docs/specs/` | The maintainer approves the spec, and its implementation rows are added here | — | |
 | T2+ | Implementation, split by T1 | Rows added after T1. Chat needs only phase 1 methods. The Worker list and steering need 2.4s and 2.5s. Approvals need C9s | `apps/server/src/tui/` or a package named by T1 | Set per row by T1 | T1 | |
 
 ## Decided
 
-Owner decisions of 2026-11-19. One row per question this plan used to leave open. The task rows above hold the same decisions. Question 2 is the only one still open.
+Maintainer decisions of 2026-11-19. One row per question this plan used to leave open. The task rows above hold the same decisions. Question 2 is the only one still open.
 
 | # | Decision | Date | Tasks |
 | --- | --- | --- | --- |

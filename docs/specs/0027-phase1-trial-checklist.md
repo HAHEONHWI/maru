@@ -1,5 +1,7 @@
 # Phase 1 trial checklist
 
+> Note: this is a historical working record of the Maru Server migration, kept for context. It is not maintained as current documentation.
+
 The three days of real work that close phase 1 of [spec 0027](0027-maru-server.md) (plan task 1.16d). Task 1.16s wrote this list. The days start only after the app integration and `maru backup` are in, as the [plan](0027-maru-server-plan.md) says.
 
 ## Before day 1
@@ -8,7 +10,7 @@ The three days of real work that close phase 1 of [spec 0027](0027-maru-server.m
 - [ ] `maru doctor` reports no problem.
 - [ ] `maru backup <file>` was run once and the file was restored into an empty data directory.
 - [ ] One new bot exists on Maru Server with two accounts in its model chain.
-- [ ] The bot reaches at least one of the owner's services through a connector.
+- [ ] The bot reaches at least one real service through a connector.
 - [ ] Two devices are paired with the daemon.
 
 ## Each day
