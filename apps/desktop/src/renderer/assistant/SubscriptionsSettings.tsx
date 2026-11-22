@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   formatElapsed,
   formatUsagePercent,
@@ -13,6 +13,7 @@ import {
   type SignInRowView,
   type SubscriptionsApi,
 } from '../../shared/subscriptions'
+import { writeClipboardText } from '../clipboard'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { ProviderRingAvatar } from './ProviderRingAvatar'
@@ -73,10 +74,26 @@ function slugAccountId(prefix: string, label: string): string {
   return cleaned ? `${prefix}-${cleaned}` : `${prefix}-${Date.now().toString(36)}`
 }
 
-const ACTION_LABEL: Record<SubscriptionDeviceState['action'], string> = {
+const ACTION_LABEL: Record<Exclude<SubscriptionDeviceState['action'], null>, string> = {
   'sign-in': 'Sign in',
   'sign-out': 'Sign out',
   remove: 'Remove',
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (window.maru?.clipboard) {
+      await writeClipboardText(text)
+      return true
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    return false
+  }
+  return false
 }
 
 function useNow(active: boolean): number {
@@ -111,8 +128,30 @@ function SignInPanel({
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState<'url' | 'code' | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== null) clearTimeout(copyTimer.current)
+    },
+    [],
+  )
+
   if (!view.panel || !view.url) return null
+  const verificationUrl = view.url
+
+  const copyField = async (kind: 'url' | 'code', value: string) => {
+    const ok = await copyText(value)
+    if (!ok) {
+      setFeedback({ tone: 'error', text: 'Could not copy to the clipboard.' })
+      return
+    }
+    if (copyTimer.current !== null) clearTimeout(copyTimer.current)
+    setCopied(kind)
+    copyTimer.current = setTimeout(() => setCopied(null), 1500)
+  }
 
   const run = async (action: () => Promise<SubscriptionActionResult>) => {
     setBusy(true)
@@ -137,9 +176,46 @@ function SignInPanel({
           <span className="subscription-device-hint">
             Open the sign-in page and enter this code. Maru finishes when the browser is done.
           </span>
-          <code className="subscription-user-code" aria-label={`Code for ${device.deviceName}`}>
-            {view.code}
-          </code>
+          <div className="subscription-device-field">
+            <span className="subscription-device-field-label">Verification URL</span>
+            <div className="subscription-device-field-value">
+              <code
+                className="subscription-device-url"
+                aria-label={`Verification URL for ${device.deviceName}`}
+              >
+                {verificationUrl}
+              </code>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`Copy verification URL for ${device.deviceName}`}
+                onClick={() => void copyField('url', verificationUrl)}
+              >
+                {copied === 'url' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
+          {view.code && (
+            <div className="subscription-device-field">
+              <span className="subscription-device-field-label">Code</span>
+              <div className="subscription-device-field-value">
+                <code
+                  className="subscription-user-code"
+                  aria-label={`Code for ${device.deviceName}`}
+                >
+                  {view.code}
+                </code>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Copy code for ${device.deviceName}`}
+                  onClick={() => void copyField('code', view.code ?? '')}
+                >
+                  {copied === 'code' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <span className="subscription-device-hint">
@@ -172,8 +248,8 @@ function SignInPanel({
         </form>
       )}
       <div className="inline-controls">
-        <a className="link-button" href={view.url} target="_blank" rel="noreferrer">
-          Open sign-in page
+        <a className="link-button" href={verificationUrl} target="_blank" rel="noreferrer">
+          {view.panel === 'device-code' ? 'Open browser' : 'Open sign-in page'}
         </a>
         <button
           type="button"
@@ -189,6 +265,100 @@ function SignInPanel({
   )
 }
 
+function ApiKeyPanel({
+  device,
+  onSubmitKey,
+  onClose,
+}: {
+  device: SubscriptionDeviceState
+  onSubmitKey(apiKey: string): Promise<SubscriptionActionResult>
+  onClose(): void
+}) {
+  const [apiKey, setApiKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  const submit = async (value: string) => {
+    setBusy(true)
+    setFeedback(null)
+    try {
+      const result = await onSubmitKey(value)
+      if (result.ok) {
+        onClose()
+        return
+      }
+      setFeedback({ tone: 'error', text: result.error })
+    } catch (caught) {
+      setFeedback({
+        tone: 'error',
+        text: caught instanceof Error ? caught.message : String(caught),
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="subscription-signin-panel" data-panel="api-key">
+      <span className="subscription-device-hint">
+        Paste an OpenAI API key for Codex on {device.deviceName}. Sent directly to the server and
+        never stored by Maru.
+      </span>
+      <form
+        className="subscription-code-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const value = apiKey.trim()
+          setApiKey('')
+          if (!value) return
+          void submit(value)
+        }}
+      >
+        <input
+          ref={inputRef}
+          className="text-input"
+          type="password"
+          aria-label={`API key for ${device.deviceName}`}
+          placeholder="Paste API key"
+          autoComplete="off"
+          spellCheck={false}
+          value={apiKey}
+          disabled={busy}
+          onChange={(event) => setApiKey(event.target.value)}
+        />
+        <button type="submit" className="text-button" disabled={busy || apiKey.trim() === ''}>
+          {busy ? 'Signing in…' : 'Submit key'}
+        </button>
+        <button type="button" className="text-button" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
+      </form>
+      {feedback && (
+        <div className="subscription-feedback">
+          <p className="status-line" data-tone={feedback.tone} role="status">
+            <span className="status-line-dot" aria-hidden="true" />
+            {feedback.text}
+            {feedback.tone === 'error' && (
+              <button
+                type="button"
+                className="link-button"
+                disabled={busy}
+                onClick={() => {
+                  setFeedback(null)
+                  inputRef.current?.focus()
+                }}
+              >
+                Retry
+              </button>
+            )}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function DeviceRow({
   device,
   busy,
@@ -197,6 +367,7 @@ function DeviceRow({
   onTest,
   onCancel,
   onSubmitCode,
+  onSubmitKey,
   onCheck,
 }: {
   device: SubscriptionDeviceState
@@ -206,8 +377,10 @@ function DeviceRow({
   onTest(): void
   onCancel(): void
   onSubmitCode(code: string): Promise<SubscriptionActionResult>
+  onSubmitKey(apiKey: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
 }) {
+  const [keyOpen, setKeyOpen] = useState(false)
   const view = device.signingIn ? signInRowView(device.signIn?.phase ?? null) : null
   const now = useNow(device.signIn?.startedAt != null)
   const showError =
@@ -217,6 +390,7 @@ function DeviceRow({
     device.error.trim().toLowerCase() !== device.statusLabel.toLowerCase()
   const plan = planText(device, view, now)
   const showUsage = device.usageUrl !== null && device.planShared === true && !device.signingIn
+  const showKeyPanel = keyOpen && !device.signingIn && device.canUseApiKey
 
   return (
     <div className="subscription-device-row" data-signing-in={device.signingIn || undefined}>
@@ -257,19 +431,38 @@ function DeviceRow({
                 Test
               </button>
             )}
-            <button
-              type="button"
-              className="text-button"
-              disabled={busy}
-              onClick={device.action === 'sign-in' ? onSignIn : onSignOut}
-            >
-              {ACTION_LABEL[device.action]}
-            </button>
+            {device.canUseApiKey && !showKeyPanel && (
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => setKeyOpen(true)}
+              >
+                Use an API key
+              </button>
+            )}
+            {device.action !== null && (
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => {
+                  setKeyOpen(false)
+                  if (device.action === 'sign-in') onSignIn()
+                  else onSignOut()
+                }}
+              >
+                {ACTION_LABEL[device.action]}
+              </button>
+            )}
           </>
         )}
       </div>
       {view?.panel && (
         <SignInPanel device={device} view={view} onSubmitCode={onSubmitCode} onCheck={onCheck} />
+      )}
+      {showKeyPanel && (
+        <ApiKeyPanel device={device} onSubmitKey={onSubmitKey} onClose={() => setKeyOpen(false)} />
       )}
       {!device.signingIn && device.notice && (
         <p
@@ -333,7 +526,7 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
           <div className="subscription-account-meta">
             <div className="settings-row-label">{group.label}</div>
             <div className="settings-row-description">
-              {group.providerLabel}
+              {group.provider === 'codex' ? 'Codex CLI' : group.providerLabel}
               {group.devices.length > 1 ? ` · ${String(group.devices.length)} devices` : ''}
             </div>
           </div>
@@ -345,8 +538,12 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
       </div>
       <div className="subscription-device-list" role="list" aria-label={`${group.label} devices`}>
         {group.devices.map((device) => {
-          const rowKey = `${device.serverId}:${device.accountId}`
-          const input = { serverId: device.serverId, accountId: device.accountId }
+          const rowKey = `${device.serverId}:${device.engine ?? 'account'}:${device.accountId}`
+          const input: SubscriptionActionInput = {
+            serverId: device.serverId,
+            accountId: device.accountId,
+            ...(device.engine === 'codex' ? { engine: 'codex' as const } : {}),
+          }
           return (
             <div key={rowKey} role="listitem">
               <DeviceRow
@@ -357,6 +554,7 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
                 onTest={() => void runAction(rowKey, () => api.test(input))}
                 onCancel={() => void api.cancel(input)}
                 onSubmitCode={(code) => api.submitCode({ ...input, code })}
+                onSubmitKey={(apiKey) => api.submitKey({ ...input, apiKey })}
                 onCheck={() => api.check(input)}
               />
             </div>
