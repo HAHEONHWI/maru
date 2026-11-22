@@ -174,4 +174,17 @@ describe('shell layout CSS contracts', () => {
     expect(button).not.toMatch(/position:\s*(?:absolute|fixed)/)
     expect(button).not.toMatch(/margin-top:\s*-/)
   })
+
+  it('keeps the tab list visible and prevents merged terminal actions from collapsing it to zero width', () => {
+    const strip = blockBody(workspaceCss, '.workspace-tab-strip')
+    expect(hasDecl(strip, 'min-width', '0')).toBe(true)
+    expect(hasDecl(strip, 'overflow', 'hidden')).toBe(true)
+
+    const list = blockBody(workspaceCss, '.workspace-tab-list')
+    expect(list).toMatch(/min-width:\s*min\(/)
+
+    const actions = blockBody(workspaceCss, '.workspace-tab-actions')
+    expect(actions).not.toContain('flex: 1 0 auto')
+    expect(hasDecl(actions, 'overflow', 'hidden')).toBe(true)
+  })
 })
