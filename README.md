@@ -5,7 +5,7 @@
 **Maru is the on-prem control plane for CLI-like agent bots across your machines.**  
 Coding-CLI UX. Your data stays home.
 
-It is an open-source (MIT) workspace built on [OpenClaw](https://github.com/openclaw/openclaw) as an **upstream dependency** (not a fork): desktop, web, and iOS clients talk to **your** gateway and workers.
+It is an open-source (MIT) workspace with its own server, **Maru Server**: desktop, web, and iOS clients talk to **your** server and workers.
 
 ## Wedge
 
@@ -26,7 +26,7 @@ Longer write-up: [docs/POSITIONING.md](docs/POSITIONING.md) · product plan: [do
 | --- | --- | --- | --- | --- | --- | --- |
 | In short | hosted assistant bot | open Grok-like chat app | strong open agent | open agent runtime | single-machine multi-agent coding | **on-prem bot control plane + workspace** |
 | Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open / product mix | open (MIT) |
-| Agents run on | hosted service | local models + cloud computer per bot | your machine | your server | one dev machine (typical) | **your nodes** via OpenClaw Gateway |
+| Agents run on | hosted service | local models + cloud computer per bot | your machine | your server | one dev machine (typical) | **your nodes** via Maru Server |
 | Bot / skill packages | in-app | connected apps | skills, tools | plugins, skills | harness-specific | **Maru Bots + standard skills** |
 | Multi-device job continuity | app-bound | chat-first | out of scope | runtime only | usually single host | **control plane goal** (MVP: app + home server) |
 | Terminal / editor / live runs | no | chat-first | out of scope | out of scope | terminal-centric | built in (live runs, Claude Code attach) |
@@ -46,7 +46,7 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 - [Future features](docs/FUTURE.md) — ideas outside the current milestones
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
-- [Skills](skills/) — OpenClaw agent skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts, [maru-mail-send](skills/maru-mail-send/SKILL.md) for approval-gated Gmail send
+- [Skills](skills/) — Maru skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts, [maru-mail-send](skills/maru-mail-send/SKILL.md) for approval-gated Gmail send
 
 ## Install
 
@@ -106,45 +106,42 @@ Apple Silicon only for the packaged app today.
 
    A fully unsigned package (no Developer ID) needs the same Gatekeeper bypass.
 
-3. **Connect to your Gateway.** Open **Settings → Connection** from the account menu, the command palette (Ctrl+K or ⌘K, "Gateway connection"), or the **Open Connection settings** button that the main window shows while no Gateway is connected.
-
-   - **Gateway URL:** the WebSocket address, such as `ws://127.0.0.1:18789` or `wss://gateway.example.com`.
-   - **Token:** the `gateway.auth.token` value from `~/.openclaw/openclaw.json` on the Gateway host. Never commit it.
-   - **Cloudflare Access (optional):** Client ID and Client Secret for a Gateway published behind Cloudflare Tunnel + Access. Maru sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` on `wss://` non-loopback upgrades only.
-   - Select **Test connection** to check the settings, then **Save**. Test distinguishes Access rejected, Gateway auth failed, unreachable, and ok. The assistant and approvals reconnect right away. You do not need to restart the app.
-
-   Maru keeps the token and Access pair encrypted with the OS keychain through Electron `safeStorage`, and the window never sees them. **Replace** and **Clear** change each field. Saved settings win over environment variables. With nothing saved, Maru uses the local OpenClaw token only for a loopback URL.
-
-   **Remote Gateway (recommended).** Publish the Gateway as `wss://` behind Cloudflare Tunnel + Access (PRODUCT.md §5.1). In Connection, set the `wss://` URL, the Gateway token, and the Access service token pair.
-
-   **Remote Gateway: approve Maru once.** A remote Gateway does not trust a new device until its owner approves it. The first time Maru connects, the main window and **Settings → Connection** show "Waiting for approval on your Gateway", a short device code, and the command to run on the Gateway host:
+3. **Install Maru Server.** Maru Server runs on the machine that is always on: a home server, or the same computer as the app.
 
    ```sh
-   openclaw devices list
-   openclaw devices approve <request id>
+   curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
    ```
 
-   Check that the request shows the "Maru (desktop)" device and the operator scopes `operator.read`, `operator.write`, `operator.approvals`, and `operator.admin`. Maru keeps retrying and connects within about 30 seconds of approval, with no restart. The Gateway then issues a device token, which Maru stores encrypted like the other secrets. Each Maru install has its own device. If you remove the device on the Gateway, Maru asks again. A loopback connection, including an SSH tunnel, is approved silently.
-
-   **Alternative: SSH tunnel.** The Gateway listens on loopback only. You can still forward it and use a loopback URL:
+   It needs Node 24 or newer and npm, and on Linux a C++ compiler; the script does not install them. It builds the server from source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. While the source repository is not readable without sign-in, the release download fails with a clear message; from a checkout, point the script at the checkout instead:
 
    ```sh
-   ssh -N -L 18789:127.0.0.1:18789 <home-server>
+   MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server
    ```
 
-   Use the server's token, not the one in your local `~/.openclaw/openclaw.json`.
-
-4. **Optional env fallback.** With nothing saved in Settings, you can still pass connection values into a GUI launch (saved settings win when present):
+   Then start the server as a user service and check it:
 
    ```sh
-   open -n -a Maru \
-     --env MARU_GATEWAY_URL=wss://gateway.example.com \
-     --env OPENCLAW_GATEWAY_TOKEN=<token> \
-     --env MARU_CF_ACCESS_CLIENT_ID=<access-client-id> \
-     --env MARU_CF_ACCESS_CLIENT_SECRET=<access-client-secret>
+   maru service install
+   maru status
    ```
 
-5. **If Maru does not connect.** The main window, **Settings → Connection**, and the approvals card name the cause (for example "Can’t find the Gateway host." or "Cloudflare Access rejected the request.") with the next step. **Settings → Connection → Diagnostics** has **Copy diagnostics** and **Open logs folder**. The log is `~/Library/Application Support/Maru/logs/main.log` (`~/.config/Maru/logs/main.log` on Linux) and never holds tokens or Access secrets.
+   `--service` on the installer runs `maru service install` for you. Details: [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
+
+4. **Pair the app.** On the server, print a one-time code:
+
+   ```sh
+   maru device pair <name>
+   ```
+
+   The code works once, for ten minutes. In the app, open **Settings → Connection** and enter the Server address and the Pairing code. The address is the URL the app can reach: `http://127.0.0.1:<port>` on the same machine, or a `wss://` address published with Cloudflare Tunnel + Access or Tailscale (spec 0027 §2.10). For Cloudflare Access the app sends a service token: the Client ID and Client Secret fields in Connection, or `MARU_CF_ACCESS_CLIENT_ID` and `MARU_CF_ACCESS_CLIENT_SECRET`.
+
+   The server stores only the device's public key. Revoke a device with its id:
+
+   ```sh
+   maru device revoke <id>
+   ```
+
+5. **If Maru does not connect.** The main window, **Settings → Connection**, and the approvals card name the cause (for example "Can’t reach Maru Server." or "Cloudflare Access rejected the request.") with the next step. **Settings → Connection → Diagnostics** has **Copy diagnostics** and **Open logs folder**. The log is `~/Library/Application Support/Maru/logs/main.log` (`~/.config/Maru/logs/main.log` on Linux) and never holds tokens or Access secrets.
 
    From a terminal, `--diag` prints the build, the resolved connection without secrets, secure storage and device identity status, and the result of one real connect attempt, then exits:
 
@@ -152,7 +149,9 @@ Apple Silicon only for the packaged app today.
    /Applications/Maru.app/Contents/MacOS/Maru --diag
    ```
 
-   It reads the same environment variables and saved settings as the app. Exit code 0 means the Gateway answered (connected or waiting for approval). Compare the `build` commit with the commit you expect: two builds with the same version can differ.
+   It reads the same environment variables and saved settings as the app. Exit code 0 means Maru Server answered. Compare the `build` commit with the commit you expect: two builds with the same version can differ.
+
+**Coming from OpenClaw.** `maru import openclaw` imports bots, conversations, routines and media, with a dry run and a report. See [docs/specs/0027-phase4-import-checklist.md](docs/specs/0027-phase4-import-checklist.md).
 
 ## Work on this Mac and your home server
 
@@ -180,9 +179,9 @@ Maru lists terminals and agent runs from two kinds of location side by side: **T
 
 Maru refreshes every 3 seconds while the Workers tab or a run pane is open. Each remote host costs one ssh command for runs and one for terminals over a shared connection (`ControlMaster`, socket under the app's user data folder). If a host fails, only that host's line says why, such as an unknown host key or a refused key. Maru reads tmux and the agent CLIs from your login shell's PATH, so Homebrew installs work even when Maru starts from the Dock.
 
-**Agents acting on this Mac.** Settings → Workspaces also shows whether this Mac is paired to the Gateway as an OpenClaw node, which is what lets agents run commands here. Maru reads this from the Gateway (it needs `operator.read`) and links to the [pairing docs](https://docs.openclaw.ai/nodes/pairing-and-status). Pairing itself happens in the OpenClaw app and on the Gateway.
+**Agents acting on this Mac.** Settings → Devices also shows whether this Mac is paired to Maru Server as a device, which is what lets agents run commands here. Pairing itself happens in the Maru app and is stored by Maru Server.
 
-**Run finished → bot session.** When a run ends on this computer or a remote host, Maru sends **one** Gateway `chat.send` to the owning bot’s session (`owner_session` in that run’s `meta.txt`, or the Default bot’s `agent:<id>:main` for hand-started runs). The message names the run id, location, outcome (succeeded / failed / stopped / interrupted), the `result.md` path, and an optional first-line summary. It does not include the prompt, `tty.log`, tokens, or other secrets. Desktop marks `.reported` after a successful send and reuses a stable `idempotencyKey`, so a restart does not deliver duplicates. Local runs use the runs-folder watch; remote hosts are scanned on a short interval because ssh has no filesystem events. Details: [spec 0005](docs/specs/0005-background-runs.md).
+**Run finished → bot session.** When a run ends on this computer or a remote host, Maru Server posts **one** message to the owning bot’s conversation (`owner_session` in that run’s `meta.txt`, or the Default bot’s `agent:<id>:main` for hand-started runs). The message names the run id, location, outcome (succeeded / failed / stopped / interrupted), the `result.md` path, and an optional first-line summary. It does not include the prompt, `tty.log`, tokens, or other secrets. Desktop marks `.reported` after a successful send and reuses a stable `idempotencyKey`, so a restart does not deliver duplicates. Local runs use the runs-folder watch; remote hosts are scanned on a short interval because ssh has no filesystem events. Details: [spec 0005](docs/specs/0005-background-runs.md).
 
 ## Contributing
 

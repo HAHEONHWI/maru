@@ -4,6 +4,7 @@
 - Milestone: M2 Desktop workspace
 - Issue: #211, #269 (new-messages count), #368 (scroll to bottom), #408 (scroll-to-bottom overlap), #418 (true bottom, typing and the count), #456 (scroll position on show)
 - Related: DESIGN.md (Thread / Scroll to bottom), `Thread.tsx`, `stickToBottom.ts`
+- Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
 ## Goal
 
@@ -25,7 +26,7 @@ While an assistant reply streams, the conversation follows the growing tail only
 - When whole messages arrive while paused, the same button shows "New message" or "N new messages" beside the arrow. It is not a second control. The count is part of the accessible name ("Scroll to bottom, N new messages"). Clicking still scrolls to the latest message and clears the count. Reaching the bottom or sending also clears it (#269, #368).
 - While any typing row is visible, the button omits that count and every "New message" / "N new messages" label. The ids stay in `unseen`. When the typing row is gone and the view is still away from the bottom, the count shows again. A typing row does not reveal the button while the view is already following the bottom (#418).
 - Whenever a chat is shown (first open, after messages finish mounting, or returning from another pane such as a terminal, settings, or another bot, even when `Thread` does not remount): if a NEW divider (`[data-divider="new"]`) is in the thread, scroll so that divider sits about a third of the way down the scroller and do not start in follow mode until the user returns to the bottom or jumps to the latest message; if there is no divider, scroll to the true bottom (`scrollHeight - clientHeight`) and follow (#456). A jump while the scroller is empty or hidden (`display: none`, concealed, or zero height) does not count and runs once the scroller is visible with mounted rows.
-- Scrolling near the top of a Gateway chat loads the previous page. The view stays on the same message, a loading row shows while the page is in flight, and a start marker shows when nothing older remains.
+- Scrolling near the top of a conversation loads the previous page through `conversation.read` with `before` (spec 0027 §2.4). The view stays on the same message, a loading row shows while the page is in flight, and a start marker shows when nothing older remains.
 
 ## Scope
 
@@ -35,7 +36,7 @@ While an assistant reply streams, the conversation follows the growing tail only
 | One scroll-to-bottom button, with the unseen-message count on it       | A separate Jump to latest control or a separate new-messages pill |
 | Resume follow after the user sends (new trailing user bubble)          | Rail / subagent thread scroll (separate surfaces)                 |
 | Pure helpers + Thread component tests                                  | Electron GUI walkthrough on every agent run                       |
-| Older Gateway pages prepended above the loaded rows                    | Server-bot `before` paging (spec 0027 §2.4 already specifies it)  |
+| Older pages prepended above the loaded rows                          | `conversation.read` `before` paging (spec 0027 §2.4 specifies it)  |
 
 ## Design
 
@@ -59,17 +60,17 @@ The button sits in `.scroll-to-bottom-bar`, a non-shrinking flex row inside `.th
 
 ### Older history
 
-A Gateway chat's first `chat.history` read is the newest page (`limit` 200, no `offset`). The response's `hasMore` and `nextOffset` are the older-page cursor. `cursor` on that method is a forward delta and is not sent when paging backward. The main process keeps the cursor. The renderer asks for the previous page; it does not choose offsets.
+A conversation's first `conversation.read` returns the newest page together with the `seq` it is current to (spec 0027 §2.4). An older page is read with `before`, a message `seq` of that conversation. The client keeps that cursor. The renderer asks for the previous page; it does not choose offsets.
 
-When the loaded rows are mounted and the user is within 96px of the top, the thread asks for that page. Rows are prepended. An id already on screen is kept as it is, so the row shared by the two pages is not drawn twice and a live copy wins over the page. Scroll position stays on the same message: growth above the viewport is added to `scrollTop` only when the browser did not already anchor and the tail row did not change. A small "Loading older messages" row shows while the request is in flight. When the Gateway reports no older page, the thread shows "Start of conversation" and stops. A newest-page read (open, refresh, reconnect backfill) still replaces or merges the tail as before and resets the cursor, so an older page that was already in flight is dropped.
+When the loaded rows are mounted and the user is within 96px of the top, the thread asks for that page. Rows are prepended. An id already on screen is kept as it is, so the row shared by the two pages is not drawn twice and a live copy wins over the page. Scroll position stays on the same message: growth above the viewport is added to `scrollTop` only when the browser did not already anchor and the tail row did not change. A small "Loading older messages" row shows while the request is in flight. When the server reports no older page, the thread shows "Start of conversation" and stops. A newest-page read (open, refresh, reconnect backfill) still replaces or merges the tail as before and resets the cursor, so an older page that was already in flight is dropped.
 
-Chunked mount (#338) finishes the rows already loaded before the next page is requested. Server bots page with `before`, already specified in spec 0027 §2.4. Until switch-over, Gateway chats use `offset` / `nextOffset`. Both cursors feed this same upward scroll.
+Chunked mount (#338) finishes the rows already loaded before the next page is requested. Paging backward uses `conversation.read` with `before` (spec 0027 §2.4).
 
 ## Test plan
 
 - Unit: near-bottom math, wheel/touch intent, reducer transitions (including `unseen` collection and every event that clears it), trailing user id for resume-on-send.
 - Component: streaming growth while paused does not change `scrollTop`; the button is hidden at the bottom, appears after scrolling up, and a click scrolls to the true bottom (smooth, instant under reduced motion) and hides it. A scroll event during the smooth jump still ends at `scrollHeight - clientHeight`, and the button stays unmounted. A typing row that grows the thread during that jump does the same. A new user bubble resumes. Count: two new bubbles while paused read on that same button, with `scrollTop` unchanged and no second control; draft growth and re-renders show no count; scrolling back to the bottom or sending clears it; following never shows the button. A visible typing row hides the count. After the typing row is gone, a remembered count shows again while the view is still away from the bottom. Following the bottom does not show the button when only a typing row appears.
-- Older pages: scrolling near the top requests the previous page once; prepending grows `scrollTop` by the added height; the loading row and the start marker show; a boundary id is kept once. A `nextOffset` that does not advance stops the cursor.
+- Older pages: scrolling near the top requests the previous page once; prepending grows `scrollTop` by the added height; the loading row and the start marker show; a boundary id is kept once. A `before` cursor that does not advance stops the paging.
 - Show position (#456): hiding and showing a thread again without remounting ends at the true bottom when no NEW divider is present (not `scrollTop` 0), and with the divider in view when one is present (not at the oldest message and not forced to the bottom); opening a thread whose messages arrive after the first paint still lands at the bottom once rows are mounted.
 
 ## Open questions

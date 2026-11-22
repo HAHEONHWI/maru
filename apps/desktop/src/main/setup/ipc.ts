@@ -1,4 +1,5 @@
 import type { BrowserWindow, Clipboard, IpcMain, IpcMainInvokeEvent } from 'electron'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   HOMEBREW_INSTALL_COMMAND,
@@ -17,9 +18,11 @@ import {
   sshLocation,
   type WorkspacesSettings,
 } from '../../shared/runs'
+import type { MaruServerPairInput, MaruServerPairResult } from '../../shared/connection'
 import {
   SETUP_CHANNELS,
   toSetupToolRowView,
+  type ServerInstallOutcome,
   type SetupInstallInput,
   type SetupInstallResult,
   type SetupLocationView,
@@ -38,6 +41,14 @@ import {
   type WorkspacesStore,
 } from '@chaeyn/maru-runner'
 import type { SetupPrefsStore } from './prefs'
+import {
+  installMaruServer,
+  localInstallRun,
+  parseServerProbe,
+  SERVER_PROBE_SCRIPT,
+  sshInstallRun,
+  type ServerInstallTarget,
+} from './server-install'
 
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000
 const COPY_MAX_CHARS = 16 * 1024
@@ -49,6 +60,10 @@ export interface SetupIpcDeps {
   readonly prefs: SetupPrefsStore
   readonly userData: string
   readonly env?: NodeJS.ProcessEnv
+  readonly installScript: string | null
+  readonly deviceName: string
+  readonly pairedServer: () => string | null
+  readonly pair: (input: MaruServerPairInput) => Promise<MaruServerPairResult>
 }
 
 function createSources(
@@ -80,11 +95,17 @@ async function probeSource(source: RunsSource): Promise<SetupLocationView> {
   const probe = result.ok
     ? parseSetupProbe(result.stdout)
     : parseSetupProbe(result.stdout, result.problem)
+  const server = probe.problem
+    ? { installed: false, version: null }
+    : await source
+        .exec(SERVER_PROBE_SCRIPT)
+        .then((found) => parseServerProbe(found.ok ? found.stdout : ''))
   return {
     location: source.location.id,
     label: source.location.label,
     probe,
     rows: setupRowsFor(probe).map(toSetupToolRowView),
+    server,
   }
 }
 
@@ -139,7 +160,76 @@ export function registerSetupIpc({
       locations,
       homebrewInstallCommand: HOMEBREW_INSTALL_COMMAND,
       openOnLaunch: needsAttention && prefs.dismissedAt === null,
+      pairedServer: deps.pairedServer(),
     }
+  })
+
+  let running: AbortController | null = null
+
+  function serverTarget(
+    settings: WorkspacesSettings,
+    source: RunsSource,
+  ): ServerInstallTarget | null {
+    if (source.location.id === LOCAL_LOCATION) {
+      return {
+        label: source.location.label,
+        local: true,
+        exec: createLocalExec(env, INSTALL_TIMEOUT_MS),
+        run: localInstallRun(env),
+      }
+    }
+    const remote = settings.remotes.find((entry) => sshLocation(entry.host) === source.location.id)
+    if (!remote) return null
+    const target = { ...ssh, host: remote.host }
+    return {
+      label: source.location.label,
+      local: false,
+      exec: createSshExec(target, INSTALL_TIMEOUT_MS),
+      run: sshInstallRun(target, env),
+    }
+  }
+
+  async function readScript(): Promise<string | null> {
+    if (!deps.installScript) return null
+    try {
+      return await readFile(deps.installScript, 'utf8')
+    } catch {
+      return null
+    }
+  }
+
+  handle(SETUP_CHANNELS.serverInstall, async (raw): Promise<ServerInstallOutcome> => {
+    const location = parseLocationId(raw)
+    if (!location) return { kind: 'failed', reason: 'Unknown location.' }
+    if (running) return { kind: 'failed', reason: 'Maru Server is already being installed.' }
+
+    const controller = new AbortController()
+    running = controller
+    try {
+      const { settings } = await deps.workspaces.load()
+      const source = createSources(settings, env, ssh).find(
+        (entry) => entry.location.id === location,
+      )
+      const target = source ? serverTarget(settings, source) : null
+      if (!target) return { kind: 'failed', reason: 'That location is not configured.' }
+      return await installMaruServer({
+        target,
+        script: readScript,
+        paired: deps.pairedServer,
+        pair: deps.pair,
+        deviceName: deps.deviceName,
+        signal: controller.signal,
+        onLine: (line) => {
+          if (!contents.isDestroyed()) contents.send(SETUP_CHANNELS.serverProgress, line)
+        },
+      })
+    } finally {
+      running = null
+    }
+  })
+
+  handle(SETUP_CHANNELS.serverCancel, () => {
+    running?.abort()
   })
 
   handle(SETUP_CHANNELS.install, async (raw): Promise<SetupInstallResult> => {
