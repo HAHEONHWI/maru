@@ -27,6 +27,11 @@ const KEY_ENGINES: readonly string[] = [
   ...ACP_ENGINE_NAMES.filter((name) => ACP_ENGINES[name].signIn.tokenEnv !== null).map((name) => ACP_ENGINES[name].label),
 ];
 
+function spokenList(items: readonly string[]): string {
+  if (items.length <= 2) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
+}
+
 function progressFor(services: SignInServices, account: string, engine: SignInEvent["engine"]): SignInProgress {
   return signInProgress(account, engine, (data) => {
     services.hub.pass({ event: "account.signIn", seq: newestSeq(services.db), data });
@@ -107,7 +112,7 @@ export async function signInWait(services: SignInServices, params: Params<"accou
 export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
   const tokenEnv = acpEngineEntry(params.engine)?.signIn.tokenEnv ?? null;
   if (params.engine !== "codex" && tokenEnv === null) {
-    throw new MethodError("invalid_params", `only ${KEY_ENGINES.join(" and ")} sign in with a key`);
+    throw new MethodError("invalid_params", `only ${spokenList(KEY_ENGINES)} sign in with a key`);
   }
   const engine = engineOf(params.engine);
   requirePrimaryDevice(services, params.id, engine);

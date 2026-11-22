@@ -30,6 +30,8 @@ export type AccountArgs =
 
 type DeviceEngine = Exclude<(typeof SIGN_IN_ENGINES)[number], "claude">;
 
+const DEVICE_ENGINES = SIGN_IN_ENGINES.filter((engine) => engine !== "claude");
+
 export const ACCOUNT_USAGE = `  account ls                           list accounts
   account add <id> --provider <name> --label <label> [--base-url <url>]
                                        read an API key and store it
@@ -50,6 +52,12 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        seal a GitHub token read from the terminal for Copilot Workers
   account signin <device> --engine copilot --cancel
                                        end an open GitHub Copilot sign-in
+  account signin <device> --engine kiro
+                                       sign in Kiro on the primary: show the page and the code, wait
+  account signin <device> --engine kiro --api-key
+                                       seal a Kiro API key read from the terminal for Kiro Workers
+  account signin <device> --engine kiro --cancel
+                                       end an open Kiro sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
@@ -221,11 +229,11 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot] [--cancel]");
+  if (id === undefined) throw new UsageError(`usage: maru account signin <id> [--label <label>] [--engine ${DEVICE_ENGINES.join("|")}] [--cancel]`);
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
-  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex or --engine copilot");
+  if (apiKey && device === null) throw new UsageError(`--api-key signs in a device engine only: add --engine ${DEVICE_ENGINES.join(", --engine ")}`);
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");

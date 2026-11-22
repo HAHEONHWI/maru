@@ -13,19 +13,51 @@ import type { Services } from "../protocol/dispatch.js";
 export const COPILOT_DEVICE_URL = "https://auth.example.com/login/device";
 export const COPILOT_USER_CODE = "ABCD-1234";
 
-function fakeCopilot(agent: string): string {
+export interface FakeEngine {
+  readonly bin: string;
+  readonly acpArgs: string;
+  readonly deviceArgs: string;
+  readonly tokenEnv: string;
+  readonly deviceOutput: readonly string[];
+}
+
+export const FAKE_COPILOT: FakeEngine = {
+  bin: "copilot",
+  acpArgs: "--acp",
+  deviceArgs: "login --device-code",
+  tokenEnv: "COPILOT_GITHUB_TOKEN",
+  deviceOutput: [
+    "\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam",
+    "ple.com/login/device and enter the code ABCD-",
+    "1234.\\r\\nWaiting for authorization...\\r\\n",
+  ],
+};
+
+export const KIRO_DEVICE_URL = "https://auth.example.com/device?user_code=WXYZ-5678";
+export const KIRO_USER_CODE = "WXYZ-5678";
+
+export const FAKE_KIRO: FakeEngine = {
+  bin: "kiro-cli",
+  acpArgs: "acp",
+  deviceArgs: "login --use-device-flow",
+  tokenEnv: "KIRO_API_KEY",
+  deviceOutput: [
+    "\\033[2mKiro\\033[0m\\r\\nOpen this URL: https://auth.example.com/dev",
+    "ice?user_code=WXYZ-5678\\r\\nCode: WXYZ-",
+    "5678\\r\\nWaiting for authorization...\\r\\n",
+  ],
+};
+
+function fakeCli(engine: FakeEngine, agent: string): string {
+  const device = engine.deviceOutput.map((chunk) => `printf '${chunk}'`).join("\n  sleep 0.1\n  ");
   return `#!/bin/sh
 dir="$MARU_FAKE_DIR"
 echo "$@" >> "$dir/argv"
 if [ "$1" = "--version" ]; then echo "1.0.0-test"; exit 0; fi
-if [ "$1" = "--acp" ]; then exec "${process.execPath}" "${agent}"; fi
-if [ "$1 $2" = "login --device-code" ]; then
+if [ "$*" = "${engine.acpArgs}" ]; then exec "${process.execPath}" "${agent}"; fi
+if [ "$*" = "${engine.deviceArgs}" ]; then
   mode=$(cat "$dir/mode")
-  printf '\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam'
-  sleep 0.1
-  printf 'ple.com/login/device and enter the code ABCD-'
-  sleep 0.1
-  printf '1234.\\r\\nWaiting for authorization...\\r\\n'
+  ${device}
   case "$mode" in
     approve) sleep 0.3; printf 'Signed in.\\r\\n'; exit 0 ;;
     deny) sleep 0.3; printf 'Error: the device code expired\\r\\n'; exit 1 ;;
@@ -56,7 +88,11 @@ export interface CopilotWorld {
 
 const worlds: CopilotWorld[] = [];
 
-export async function bootCopilotWorld(installed = true, mode = "hang"): Promise<CopilotWorld> {
+export function bootCopilotWorld(installed = true, mode = "hang"): Promise<CopilotWorld> {
+  return bootEngineWorld(FAKE_COPILOT, installed, mode);
+}
+
+export async function bootEngineWorld(engine: FakeEngine, installed = true, mode = "hang"): Promise<CopilotWorld> {
   const box = mkdtempSync(join(tmpdir(), "test-box-"));
   const fakeDir = join(box, "fake");
   const marks = join(box, "marks");
@@ -67,8 +103,8 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
   writeFileSync(agent, FAKE_ACP_AGENT);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
-    writeFileSync(join(bin, "copilot"), fakeCopilot(agent));
-    chmodSync(join(bin, "copilot"), 0o755);
+    writeFileSync(join(bin, engine.bin), fakeCli(engine, agent));
+    chmodSync(join(bin, engine.bin), 0o755);
   }
   const { home, dataDir } = tempHome();
   const runEnv: NodeJS.ProcessEnv = {
@@ -76,7 +112,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
     HOME: home,
     MARU_FAKE_DIR: fakeDir,
     ACP_FAKE_MARK: marks,
-    ACP_FAKE_ENV: "COPILOT_GITHUB_TOKEN",
+    ACP_FAKE_ENV: engine.tokenEnv,
   };
   const { spawnPty, record } = pipePty();
   const logs: string[] = [];

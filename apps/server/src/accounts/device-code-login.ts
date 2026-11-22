@@ -26,6 +26,7 @@ const PTY_COLUMNS = 200;
 const PTY_ROWS = 40;
 const DEVICE_URL = /https:\/\/[^\s"'<>]+?(?=[.,;:)]?\s)/;
 const USER_CODE = /(?<![A-Za-z0-9-])[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})+(?=[.,;:)]?\s)/;
+const URL_USER_CODE = /[?&]user_code=([A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+)(?![A-Za-z0-9-])/;
 
 export interface DeviceCodeRecipe {
   readonly engine: WorkerEngine;
@@ -53,7 +54,7 @@ export function deviceCodeIn(output: string): { readonly url: string; readonly u
   const text = cleanOutput(output);
   const url = DEVICE_URL.exec(text)?.[0];
   if (url === undefined) return null;
-  const userCode = USER_CODE.exec(text.replace(DEVICE_URL, " "))?.[0];
+  const userCode = USER_CODE.exec(text.replace(DEVICE_URL, " "))?.[0] ?? URL_USER_CODE.exec(url)?.[1];
   if (userCode === undefined) return null;
   return { url, userCode };
 }

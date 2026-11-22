@@ -78,6 +78,7 @@ export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
   codex: 2 * BYTES_PER_GIB,
   cursor: 2 * BYTES_PER_GIB,
   copilot: 2 * BYTES_PER_GIB,
+  kiro: 2 * BYTES_PER_GIB,
 };
 
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();

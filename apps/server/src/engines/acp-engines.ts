@@ -9,7 +9,7 @@ export interface AcpEngineEntry extends AcpEngineConfig {
   readonly signIn: AcpSignIn;
 }
 
-export const ACP_ENGINE_NAMES = ["copilot"] as const;
+export const ACP_ENGINE_NAMES = ["copilot", "kiro"] as const;
 
 export type AcpEngineName = (typeof ACP_ENGINE_NAMES)[number];
 
@@ -21,6 +21,14 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     installDirs: ["~/.local/share/gh/copilot"],
     versionArgs: ["--version"],
     signIn: { deviceArgs: ["login", "--device-code"], tokenEnv: "COPILOT_GITHUB_TOKEN" },
+  },
+  kiro: {
+    name: "kiro",
+    label: "Kiro",
+    command: ["kiro-cli", "acp"],
+    installDirs: ["/Applications/Kiro CLI.app/Contents/MacOS"],
+    versionArgs: ["--version"],
+    signIn: { deviceArgs: ["login", "--use-device-flow"], tokenEnv: "KIRO_API_KEY" },
   },
 };
 
