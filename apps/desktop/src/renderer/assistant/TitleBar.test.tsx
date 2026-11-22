@@ -19,7 +19,7 @@ vi.mock('./context', async () => {
     useAssistantState: () => ({
       view: currentView,
       rail: { open: true, tab: 'workers' },
-      index: { agents: [], sessions: [], connection: { kind: 'connected' } },
+      index: { agents: [], sessions: [], server: { kind: 'connected' } },
     }),
     useNow: () => 0,
     usePortalContainer: () => document.body,

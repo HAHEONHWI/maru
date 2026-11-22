@@ -2,6 +2,7 @@ import {
   mainSessionKey,
   type Agent,
   type AssistantIndex,
+  type Routine,
   type Session,
 } from '../../shared/assistant'
 import type { MaruServerStatus } from '../../shared/connection'
@@ -84,49 +85,32 @@ export function serverTeams({ bots, conversations }: ServerRoster): ServerTeam[]
   })
 }
 
-export function serverUnreadTotal(roster: ServerRoster, hidden: ReadonlySet<string>): number {
-  return serverSessions(roster)
-    .filter((session) => !hidden.has(session.agentId))
-    .reduce((sum, session) => sum + session.unreadCount, 0)
+export function serverUnreadTotal(roster: ServerRoster): number {
+  return serverSessions(roster).reduce((sum, session) => sum + session.unreadCount, 0)
 }
 
-export type MergedRoster = {
+export type ServerIndex = {
   index: AssistantIndex
-  /** Server bots left out because a Gateway bot has the same id. */
-  shadowed: string[]
   unread: number
 }
 
-/**
- * The roster lists Gateway bots, then server bots. A bot belongs to exactly one
- * backend: when ids collide the Gateway bot stays, so an existing bot keeps
- * working unchanged until it is moved in phase 4 of spec 0027.
- */
-export function mergeRoster(
-  index: AssistantIndex,
+export function serverIndex(
   roster: ServerRoster,
   server: MaruServerStatus = { kind: 'off' },
-): MergedRoster {
-  const flagged = server.kind === 'off' ? index : { ...index, serverPaired: true, server }
-  if (roster.bots.length === 0) return { index: flagged, shadowed: [], unread: 0 }
-  const gateway = new Set(index.agents.map((agent) => agent.id))
-  const shadowed: string[] = []
-  const agents: Agent[] = []
-  for (const agent of serverAgents(roster)) {
-    if (gateway.has(agent.id)) shadowed.push(agent.id)
-    else agents.push(agent)
-  }
-  const shown = new Set(agents.map((agent) => agent.id))
-  const sessions = serverSessions(roster).filter((session) => shown.has(session.agentId))
-  const teams = serverTeams(roster).filter((team) => team.memberIds.every((id) => shown.has(id)))
+  routines: readonly Routine[] = [],
+): ServerIndex {
+  const known = new Set(roster.bots.map((bot) => bot.id))
+  const teams = serverTeams(roster)
   return {
     index: {
-      ...flagged,
-      agents: [...index.agents, ...agents],
-      sessions: [...index.sessions, ...sessions],
+      agents: serverAgents(roster),
+      sessions: serverSessions(roster),
+      routines: routines.filter(
+        (routine) => routine.agentId !== null && known.has(routine.agentId),
+      ),
+      ...(server.kind === 'off' ? {} : { serverPaired: true, server }),
       ...(teams.length > 0 ? { serverTeams: teams } : {}),
     },
-    shadowed,
-    unread: serverUnreadTotal(roster, new Set(shadowed)),
+    unread: serverUnreadTotal(roster),
   }
 }

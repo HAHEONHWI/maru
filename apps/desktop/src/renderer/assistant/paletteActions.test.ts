@@ -31,6 +31,8 @@ describe('paletteActions registry', () => {
     expect(ids).toContain('open:new-terminal')
     expect(ids).toContain('open:url')
     expect(ids).toContain('settings:clear-browsing-history')
+    expect(ids).not.toContain('open:new-topic')
+    expect(listPaletteActions().some((action) => action.title === 'New topic')).toBe(false)
   })
 
   it('lists New tab with the platform shortcut and opens a picker pane', () => {

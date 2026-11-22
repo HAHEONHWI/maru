@@ -1,13 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { IpcMain } from 'electron'
-import { RUNS_CHANNEL, type HostTestResult, type WorkspaceCandidate } from '../../shared/runs'
-import {
-  testSshHost,
-  workspaceCandidates,
-  type SshConnection,
-  type SshRunner,
-  type WorkspacesStore,
-} from '@chaeyn/maru-runner'
+import { RUNS_CHANNEL, type HostTestResult } from '../../shared/runs'
+import { testSshHost, type SshConnection, type SshRunner } from '@chaeyn/maru-runner'
 
 const TEST_TIMEOUT_MS = 12_000
 
@@ -38,33 +32,12 @@ export function spawnSsh(env: NodeJS.ProcessEnv, timeoutMs = TEST_TIMEOUT_MS): S
 
 export interface CandidatesIpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle' | 'removeHandler'>
-  readonly settings: WorkspacesStore
-  /** The connected Gateway's URL, or null before one is set up. */
-  readonly gatewayUrl: () => string | null
-  /** The Gateway's `node.list`; rejects when not connected or not allowed. */
-  readonly listNodes: () => Promise<unknown>
-  readonly hostname: string
   readonly ssh: SshConnection
   readonly runSsh: SshRunner
   readonly ready?: Promise<unknown>
 }
 
-/** Recommended ssh locations and the connection test behind one-click add (spec 0025). */
 export function registerCandidatesIpc(deps: CandidatesIpcDeps): () => void {
-  deps.ipcMain.handle(RUNS_CHANNEL.candidates, async (): Promise<WorkspaceCandidate[]> => {
-    const [{ settings }, nodes] = await Promise.all([
-      deps.settings.load(),
-      // Without the node list the Gateway host is still worth suggesting.
-      deps.listNodes().catch(() => null),
-    ])
-    let gatewayUrl: string | null = null
-    try {
-      gatewayUrl = deps.gatewayUrl()
-    } catch {
-      gatewayUrl = null
-    }
-    return workspaceCandidates({ gatewayUrl, nodes, hostname: deps.hostname, settings })
-  })
   deps.ipcMain.handle(
     RUNS_CHANNEL.testHost,
     async (_event, raw: unknown): Promise<HostTestResult> => {
@@ -73,8 +46,5 @@ export function registerCandidatesIpc(deps: CandidatesIpcDeps): () => void {
       return testSshHost({ ...deps.ssh, host }, deps.runSsh)
     },
   )
-  return () => {
-    deps.ipcMain.removeHandler(RUNS_CHANNEL.candidates)
-    deps.ipcMain.removeHandler(RUNS_CHANNEL.testHost)
-  }
+  return () => deps.ipcMain.removeHandler(RUNS_CHANNEL.testHost)
 }

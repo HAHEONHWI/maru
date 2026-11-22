@@ -31,12 +31,10 @@ describe('imageActions', () => {
     ).toEqual({ kind: 'http', url: 'https://example.com/shot.jpg' })
   })
 
-  it('opens Gateway inbound media through main and has no target for other media refs', () => {
+  it('opens Maru Server media through main and has no target for other media refs', () => {
     const sent = { name: 'hidden.png', mimeType: 'image/png', size: 0 }
-    expect(imageOpenTarget({ ...sent, ref: 'media://inbound/hidden---1.png' })).toEqual({
-      kind: 'local',
-      path: 'media://inbound/hidden---1.png',
-    })
+    const ref = `media://${'c'.repeat(64)}`
+    expect(imageOpenTarget({ ...sent, ref })).toEqual({ kind: 'local', path: ref })
     expect(imageOpenTarget({ ...sent, ref: 'media://outbound/hidden---1.png' })).toBeNull()
   })
 

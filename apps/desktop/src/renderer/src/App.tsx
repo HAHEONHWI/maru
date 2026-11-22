@@ -22,7 +22,6 @@ function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
     connection: environment.connection,
     memory: environment.memory,
     workers: environment.workers,
-    modelAccounts: environment.modelAccounts,
     subscriptions: environment.subscriptions,
     serverSettings: environment.serverSettings,
     serverConnectors: environment.serverConnectors,
@@ -57,7 +56,6 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     connection,
     memory,
     workers,
-    modelAccounts,
     subscriptions,
     serverSettings,
     serverConnectors,
@@ -72,7 +70,6 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       connection={connection}
       memory={memory}
       workers={workers}
-      modelAccounts={modelAccounts}
       subscriptions={subscriptions}
       serverSettings={serverSettings}
       serverConnectors={serverConnectors}

@@ -12,14 +12,13 @@ function hasAppModifier(event: KeyFields, platform: string): boolean {
 }
 
 /**
- * Global chords handled by the assistant shell (palette, settings, bots,
- * new topic). Kept in sync with `AssistantPanel` window keydown handling and
+ * Global chords handled by the assistant shell (palette, settings, bots).
+ * Kept in sync with `AssistantPanel` window keydown handling and
  * File/app menu accelerators (`CmdOrCtrl+,` for settings).
  */
 export type GlobalAppShortcut =
   | { readonly type: 'palette' }
   | { readonly type: 'settings' }
-  | { readonly type: 'new-topic' }
   | { readonly type: 'bot'; readonly slot: number }
 
 export function matchGlobalAppShortcut(
@@ -35,12 +34,7 @@ export function matchGlobalAppShortcut(
     return slot >= 1 && slot <= AGENT_SHORTCUT_COUNT ? { type: 'bot', slot } : null
   }
 
-  if (event.shiftKey) {
-    if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') {
-      return { type: 'new-topic' }
-    }
-    return null
-  }
+  if (event.shiftKey) return null
 
   if (event.key === ',' || event.code === 'Comma') {
     return { type: 'settings' }

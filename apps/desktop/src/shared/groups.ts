@@ -79,31 +79,3 @@ export function normalizeGroupMembers(
   if (unique.length < MIN_GROUP_MEMBERS || unique.length > MAX_GROUP_MEMBERS) return null
   return unique
 }
-
-/**
- * Gateway `tools.agentToAgent` policy snapshot.
- * Cross-agent access defaults to enabled when the field is omitted.
- */
-export type AgentToAgentPolicy = {
-  enabled: boolean
-  /** Null means unset (allow-all when enabled). */
-  allow: string[] | null
-  /** True when Maru can offer an explicit enable via config.patch. */
-  canPatch: boolean
-}
-
-export type AgentToAgentPolicyResult =
-  { ok: true; policy: AgentToAgentPolicy } | { ok: false; error: string }
-
-export type CreateGroupSessionInput = {
-  sessionKey: string
-  agentId: string
-  label: string
-}
-
-export type CreateGroupSessionResult =
-  { ok: true; sessionKey: string } | { ok: false; error: string }
-
-export type DeleteGroupSessionResult = { ok: true } | { ok: false; error: string }
-
-export type EnableAgentToAgentResult = { ok: true } | { ok: false; error: string }

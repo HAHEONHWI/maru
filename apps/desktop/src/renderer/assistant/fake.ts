@@ -12,10 +12,9 @@ import type {
   Session,
   Subagent,
 } from '../../shared/assistant'
-import type { AccountCapabilities } from '../../shared/account-capabilities'
+import type { MaruServerStatus } from '../../shared/connection'
 import { groupSessionKey } from '../../shared/groups'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
-import { withGroupPreamble } from './groupPreamble'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -1179,35 +1178,6 @@ const MODELS: ModelOption[] = [
   thinkingDefault: 'medium',
 }))
 
-const FAKE_ACCOUNT_CAPABILITIES: AccountCapabilities = {
-  tools: {
-    ok: true,
-    items: [
-      {
-        id: 'fs',
-        label: 'Files',
-        tools: [
-          { id: 'read', label: 'Read', description: 'Read a file in the workspace.' },
-          { id: 'write', label: 'Write', description: 'Create or replace a file.' },
-        ],
-      },
-      {
-        id: 'web',
-        label: 'Web',
-        tools: [{ id: 'web_search', label: 'Web search', description: 'Search the web.' }],
-      },
-    ],
-  },
-  skills: {
-    ok: true,
-    items: [
-      { name: 'summarize', description: 'Summarize a long document.', state: 'ready' },
-      { name: 'weather', description: 'Look up a forecast.', state: 'unavailable' },
-      { name: 'notes', description: null, state: 'disabled' },
-    ],
-  },
-}
-
 /** `count` older messages for the long-thread benchmark and layout checks (`?fake=1&fakeLong=600`). */
 export function longThreadHistory(count: number): Message[] {
   const start = at(1, 21, 0) - count * MINUTE
@@ -1223,12 +1193,33 @@ export function longThreadHistory(count: number): Message[] {
   })
 }
 
+export function importedChatHistory(): Message[] {
+  return [
+    msg('user', 'Which venues are still open for the March offsite?', at(6, 10, 2)),
+    msg(
+      'assistant',
+      'Two venues still have the week of March 9 free: the lakeside lodge and the city loft. The lodge fits 24 people.',
+      at(6, 10, 3),
+    ),
+    msg('user', 'Book the lodge and send me the contract.', at(6, 10, 9)),
+    msg('assistant', 'Requested the contract. It should arrive by Friday.', at(6, 10, 10)),
+    msg('user', 'Summarize the quarterly survey results in three bullets.', at(3, 16, 40)),
+    msg(
+      'assistant',
+      '- Satisfaction rose to 4.3 of 5.\n- Onboarding is the top complaint.\n- Most people want fewer status meetings.',
+      at(3, 16, 41),
+    ),
+  ]
+}
+
 export type FakeAssistantOptions = {
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
+  importedHistory?: boolean
   /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
   serverBot?: boolean
+  server?: MaruServerStatus
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1260,6 +1251,12 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         false,
       ),
     )
+  }
+  if (options.importedHistory === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      ...importedChatHistory(),
+      ...(transcripts[LONG_THREAD_KEY] ?? []),
+    ]
   }
   if (longThread > 0) {
     transcripts[LONG_THREAD_KEY] = [
@@ -1466,11 +1463,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       ),
     )
     const arrivalOrder = [
-      msg(
-        'user',
-        withGroupPreamble(designGroup, agents, 'Please review the layout.'),
-        at(0, 9, 40),
-      ),
+      msg('user', 'Please review the layout.', at(0, 9, 40)),
       msg('assistant', 'Writing checked the structure.', at(0, 9, 45)),
       msg('tool', sendTitle, at(0, 9, 44), {
         tool: {
@@ -1536,26 +1529,10 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     for (const listener of listeners) listener(push)
   }
   const index = (): AssistantIndex => ({
-    connection: {
-      kind: 'connected',
-      serverVersion: 'fake',
-      scopes: ['operator.read', 'operator.write', 'operator.approvals', 'operator.admin'],
-      methods: [
-        'agents.create',
-        'agents.delete',
-        'chat.send',
-        'models.list',
-        'sessions.patch',
-        'sessions.create',
-        'sessions.delete',
-        'config.get',
-        'config.patch',
-      ],
-    },
     agents,
     sessions: [...sessions],
     routines,
-    ...(serverBot ? { server: { kind: 'connected' as const } } : {}),
+    server: options.server ?? { kind: 'connected' },
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]
@@ -1637,8 +1614,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files, replyToId, replaceId, queueMode, newSession }) {
-      if (newSession) overrides.set(sessionKey, newSession)
+    async send({ sessionKey, text, files, replyToId, replaceId, queueMode }) {
       if (queueMode === 'interrupt') await abortRun(sessionKey)
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
@@ -1812,50 +1788,6 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       emit({ type: 'index', index: index() })
       return { ok: true }
     },
-    async createGroupSession(input) {
-      if (!sessions.some((session) => session.key === input.sessionKey)) {
-        sessions.push({
-          key: input.sessionKey,
-          agentId: input.agentId,
-          title: input.label,
-          preview: '',
-          updatedAt: Date.now(),
-          unread: false,
-          unreadCount: 0,
-          readThrough: null,
-          running: false,
-          briefing: false,
-        })
-      }
-      if (!transcripts[input.sessionKey]) transcripts[input.sessionKey] = []
-      emit({ type: 'index', index: index() })
-      return { ok: true, sessionKey: input.sessionKey }
-    },
-    async deleteGroupSession(sessionKey) {
-      const indexOf = sessions.findIndex((session) => session.key === sessionKey)
-      if (indexOf >= 0) sessions.splice(indexOf, 1)
-      transcripts[sessionKey] = []
-      emit({ type: 'index', index: index() })
-      return { ok: true }
-    },
-    async setSessionLabel(sessionKey, label) {
-      const session = sessions.find((row) => row.key === sessionKey)
-      if (session) session.title = label
-      emit({ type: 'index', index: index() })
-      return { ok: true }
-    },
-    async agentToAgentPolicy() {
-      return {
-        ok: true,
-        policy: { enabled: true, allow: null, canPatch: true },
-      }
-    },
-    async enableAgentToAgent() {
-      return { ok: true }
-    },
-    async accountCapabilities() {
-      return FAKE_ACCOUNT_CAPABILITIES
-    },
     async modelChains() {
       return {
         ok: true as const,
@@ -1872,7 +1804,6 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       chains.set(input.agentId, { primary: input.primary, fallbacks: input.fallbacks })
       return { ok: true as const }
     },
-    async requestScopeUpgrade() {},
     async controls({ sessionKey }) {
       return controlsView(sessionKey)
     },

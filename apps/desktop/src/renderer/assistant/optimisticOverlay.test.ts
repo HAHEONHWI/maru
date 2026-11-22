@@ -23,7 +23,7 @@ const agent = (id: string): Agent => ({
 })
 
 const index = (agents: Agent[], routines: AssistantIndex['routines'] = []): AssistantIndex => ({
-  connection: { kind: 'connected', serverVersion: 'test', methods: [], scopes: [] },
+  server: { kind: 'connected' },
   agents,
   sessions: agents.map((row) => ({
     key: `agent:${row.id}:main`,

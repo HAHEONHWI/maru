@@ -11,7 +11,6 @@ import {
   PLACE_DEFAULTS,
   REMOTES_MAX,
   sshLocation,
-  type NodeStatus,
   type PlaceSettings,
   type RemoteSettings,
   type WorkspacesSettings as Settings,
@@ -20,9 +19,6 @@ import { ChoiceMenu } from '../assistant/ChatControls'
 import { Hint } from '../assistant/ui'
 import { locationControlKind } from './locationControl'
 import { refreshRuns } from './useRuns'
-import { WorkspaceRecommendations } from './WorkspaceRecommendations'
-
-const PAIRING_DOCS = 'https://docs.openclaw.ai/nodes/pairing-and-status'
 
 type Status =
   | { kind: 'loading' }
@@ -79,50 +75,6 @@ function Field({
       value={value}
       onChange={(event) => onChange(event.target.value)}
     />
-  )
-}
-
-function nodeLine(status: NodeStatus, machine: string): string {
-  switch (status.kind) {
-    case 'unavailable':
-      return status.reason
-    case 'not-paired':
-      return 'Not paired'
-    case 'paired':
-      if (status.pendingApproval) return 'Paired · waiting for approval on the Gateway'
-      return status.connected ? `Paired · agents can act on ${machine}` : 'Paired · offline'
-  }
-}
-
-function NodeStatusRow({ label }: { label: string }) {
-  const [status, setStatus] = useState<NodeStatus | null>(null)
-  useEffect(() => {
-    let live = true
-    window.maru.runs.nodeStatus().then(
-      (next) => live && setStatus(next),
-      () => live && setStatus({ kind: 'unavailable', reason: 'Could not read the node status.' }),
-    )
-    return () => {
-      live = false
-    }
-  }, [])
-  const machine = label.charAt(0).toLowerCase() + label.slice(1)
-  return (
-    <Row
-      label="OpenClaw node"
-      description={
-        <>
-          Pair {machine} on the Gateway so agents can run commands here.{' '}
-          <a className="runs-link" href={PAIRING_DOCS} target="_blank" rel="noreferrer">
-            How pairing works
-          </a>
-        </>
-      }
-    >
-      <span className="settings-value" role="status">
-        {status ? nodeLine(status, machine) : 'Checking…'}
-      </span>
-    </Row>
   )
 }
 
@@ -284,18 +236,6 @@ export function WorkspacesSettings() {
   }
 
   /** One-click add saves the form with the new host, so the list and the file agree. */
-  async function addRecommended(remote: RemoteSettings): Promise<string | null> {
-    if (!draft) return 'Settings are still loading.'
-    const parsed = parseWorkspacesSettings({ ...draft, remotes: [...draft.remotes, remote] })
-    if (typeof parsed === 'string') return parsed
-    const result = await window.maru.runs.saveSettings(parsed)
-    if (!result.ok) return result.reason
-    setDraft(result.view.settings)
-    setStatus({ kind: 'saved' })
-    refreshRuns()
-    return null
-  }
-
   return (
     <form
       onSubmit={(event) => {
@@ -303,7 +243,6 @@ export function WorkspacesSettings() {
         void save(draft)
       }}
     >
-      <WorkspaceRecommendations add={addRecommended} />
       <section className="settings-group">
         <h4 className="settings-group-title">{localLabel}</h4>
         <div className="settings-card">
@@ -329,7 +268,6 @@ export function WorkspacesSettings() {
               onChange={(root) => editLocal({ root })}
             />
           </Row>
-          <NodeStatusRow label={localLabel} />
         </div>
       </section>
       <section className="settings-group">

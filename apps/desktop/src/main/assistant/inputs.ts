@@ -1,0 +1,49 @@
+import type { OutgoingFile, ReactInput, SendInput } from '../../shared/assistant'
+
+type Raw = Record<string, unknown>
+
+const MAX_EMOJI_LENGTH = 32
+
+function isRecord(value: unknown): value is Raw {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+function isOutgoingFile(value: unknown): value is OutgoingFile {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    typeof value.mimeType === 'string' &&
+    value.data instanceof Uint8Array
+  )
+}
+
+export function parseSendInput(raw: unknown): SendInput | null {
+  if (!isRecord(raw)) return null
+  const sessionKey = str(raw.sessionKey)
+  const { text, files } = raw
+  if (!sessionKey || typeof text !== 'string' || !Array.isArray(files)) return null
+  if (!files.every(isOutgoingFile)) return null
+  const replyToId = str(raw.replyToId)
+  const replaceId = str(raw.replaceId)
+  return {
+    sessionKey,
+    text,
+    files,
+    ...(replyToId ? { replyToId } : {}),
+    ...(replaceId ? { replaceId } : {}),
+  }
+}
+
+export function parseReactInput(raw: unknown): ReactInput | null {
+  if (!isRecord(raw)) return null
+  const sessionKey = str(raw.sessionKey)
+  const messageId = str(raw.messageId)
+  const emoji = str(raw.emoji)
+  if (!sessionKey || !messageId || !emoji || emoji.length > MAX_EMOJI_LENGTH) return null
+  if (typeof raw.remove !== 'boolean') return null
+  return { sessionKey, messageId, emoji, remove: raw.remove }
+}

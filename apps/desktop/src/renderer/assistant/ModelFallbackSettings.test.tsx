@@ -44,7 +44,7 @@ const CHAINS: ModelChainsView = {
 }
 
 function setup(chains: () => Promise<ModelChainsView> = async () => CHAINS) {
-  const state = { index: { connection: { kind: 'connected' } } } as unknown as AssistantState
+  const state = { index: { server: { kind: 'connected' } } } as unknown as AssistantState
   const store = {
     getState: () => state,
     subscribe: () => () => undefined,

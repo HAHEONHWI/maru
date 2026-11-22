@@ -30,7 +30,7 @@ import {
 } from '../workspace/workspaceStore'
 import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
 import { focusPaneContent } from '../workspace/focusPaneContent'
-import { selectAgents, type AssistantStore } from './store'
+import type { AssistantStore } from './store'
 
 export type PaletteActionGroup = 'workspace' | 'open' | 'settings'
 
@@ -294,20 +294,6 @@ export function registerBuiltinPaletteActions(): void {
   })
 
   registerPaletteAction({
-    id: 'open:new-topic',
-    group: 'open',
-    title: 'New topic',
-    icon: 'compose',
-    keywords: ['compose', 'message', 'topic', 'new chat'],
-    shortcut: (platform) => (platform === 'darwin' ? '⌘⇧N' : 'Ctrl+Shift+N'),
-    run: (ctx) => {
-      const state = ctx.store.getState()
-      const view = state.view
-      const agentId = view?.kind === 'agent' ? view.agentId : (selectAgents(state)[0]?.id ?? null)
-      if (agentId) ctx.store.dispatch({ type: 'new-topic', agentId })
-    },
-  })
-  registerPaletteAction({
     id: 'open:new-terminal',
     group: 'open',
     title: 'New terminal',
@@ -354,7 +340,7 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:connection',
     group: 'settings',
-    title: 'Gateway connection',
+    title: 'Maru Server connection',
     icon: 'globe',
     run: (ctx) => ctx.openSettings('connection'),
   })

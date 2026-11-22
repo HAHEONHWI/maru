@@ -7,24 +7,6 @@ import {
   type MemorySaveInput,
   type MemoryType,
 } from '../../shared/memory'
-import type { AssistantService } from './service'
-
-type MemoryService = Pick<
-  AssistantService,
-  | 'loadMemory'
-  | 'saveMemory'
-  | 'listMemoryByType'
-  | 'readMemory'
-  | 'deleteMemoryItem'
-  | 'deleteMemoryType'
-  | 'migrateMemory'
-  | 'assessMemoryLoading'
->
-
-export type ServerMemoryRoute = {
-  owns(agentId: string): boolean
-  memory: MemoryApi
-}
 
 const MEMORY_TYPES = new Set<MemoryType>([
   'profile',
@@ -92,52 +74,42 @@ function parseActiveTask(raw: unknown): { briefName: string; decisionsName: stri
   return { briefName: value.briefName, decisionsName: value.decisionsName }
 }
 
-export function registerMemoryIpc(
-  ipc: Pick<IpcMain, 'handle'>,
-  service: MemoryService,
-  server?: ServerMemoryRoute,
-) {
-  const serverFor = (agentId: string): MemoryApi | null =>
-    server?.owns(agentId) ? server.memory : null
-
+export function registerMemoryIpc(ipc: Pick<IpcMain, 'handle'>, memory: MemoryApi) {
   ipc.handle(MEMORY_CHANNELS.load, (_event, agentId: unknown) => {
     if (!isAgentId(agentId)) return { error: 'Select an agent to view memory.' }
-    return serverFor(agentId)?.load(agentId) ?? service.loadMemory(agentId)
+    return memory.load(agentId)
   })
   ipc.handle(MEMORY_CHANNELS.save, (_event, raw: unknown) => {
     const input = parseMemorySave(raw)
     if (!input) return { ok: false, code: 'error', reason: 'Invalid memory save request' }
-    return serverFor(input.agentId)?.save(input) ?? service.saveMemory(input)
+    return memory.save(input)
   })
   ipc.handle(MEMORY_CHANNELS.listByType, (_event, agentId: unknown, type: unknown) => {
     if (!isAgentId(agentId)) return { error: 'Select an agent to view memory.' }
     if (!isMemoryType(type)) return { error: 'Unknown memory type.' }
-    return serverFor(agentId)?.listByType(agentId, type) ?? service.listMemoryByType(agentId, type)
+    return memory.listByType(agentId, type)
   })
   ipc.handle(MEMORY_CHANNELS.read, (_event, agentId: unknown, name: unknown) => {
     if (!isAgentId(agentId)) return { error: 'Select an agent to view memory.' }
     if (typeof name !== 'string' || name === '') return { error: 'Missing memory file name.' }
-    return serverFor(agentId)?.read(agentId, name) ?? service.readMemory(agentId, name)
+    return memory.read(agentId, name)
   })
   ipc.handle(MEMORY_CHANNELS.deleteItem, (_event, raw: unknown) => {
     const input = parseMemoryDeleteItem(raw)
     if (!input) return { ok: false, code: 'error', reason: 'Invalid memory delete request' }
-    return serverFor(input.agentId)?.deleteItem(input) ?? service.deleteMemoryItem(input)
+    return memory.deleteItem(input)
   })
   ipc.handle(MEMORY_CHANNELS.deleteType, (_event, raw: unknown) => {
     const input = parseMemoryDeleteType(raw)
     if (!input) return { ok: false, code: 'error', reason: 'Invalid memory delete-type request' }
-    return serverFor(input.agentId)?.deleteType(input) ?? service.deleteMemoryType(input)
+    return memory.deleteType(input)
   })
   ipc.handle(MEMORY_CHANNELS.migrate, (_event, agentId: unknown) => {
     if (!isAgentId(agentId)) return { error: 'Select an agent to migrate memory.' }
-    return serverFor(agentId)?.migrate(agentId) ?? service.migrateMemory(agentId)
+    return memory.migrate(agentId)
   })
   ipc.handle(MEMORY_CHANNELS.assessLoading, (_event, agentId: unknown, activeTask: unknown) => {
     if (!isAgentId(agentId)) return { error: 'Select an agent to assess memory loading.' }
-    const task = parseActiveTask(activeTask)
-    return (
-      serverFor(agentId)?.assessLoading(agentId, task) ?? service.assessMemoryLoading(agentId, task)
-    )
+    return memory.assessLoading(agentId, parseActiveTask(activeTask))
   })
 }

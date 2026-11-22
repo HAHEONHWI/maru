@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AccountCapabilities } from '../../shared/account-capabilities'
 import type { AssistantApi } from '../../shared/assistant'
 import { NO_OVERRIDES, type ControlsView } from '../../shared/session-settings'
 import { AssistantContext } from './context'
-import { createFakeModelAccounts } from './fakeModelAccounts'
 import { appearanceStore, chatDefaultsStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import type { SettingsSection } from './Sidebar'
@@ -37,39 +35,11 @@ const VIEW: ControlsView = {
   },
 }
 
-const CAPABILITIES: AccountCapabilities = {
-  tools: {
-    ok: true,
-    items: [
-      {
-        id: 'fs',
-        label: 'Files',
-        tools: [
-          { id: 'read', label: 'Read', description: 'Read a file.' },
-          { id: 'write', label: 'Write', description: 'Write a file.' },
-        ],
-      },
-    ],
-  },
-  skills: {
-    ok: true,
-    items: [
-      { name: 'summarize', description: 'Summarize a document.', state: 'ready' },
-      { name: 'weather', description: 'Look up a forecast.', state: 'unavailable' },
-    ],
-  },
-}
-
-function api(scopes: string[], capabilities: AccountCapabilities = CAPABILITIES): AssistantApi {
+function api(): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({
       index: {
-        connection: {
-          kind: 'connected' as const,
-          serverVersion: 'test',
-          scopes,
-          methods: ['models.list', 'sessions.patch'],
-        },
+        server: { kind: 'connected' as const },
         agents: [
           {
             id: 'chief',
@@ -98,32 +68,15 @@ function api(scopes: string[], capabilities: AccountCapabilities = CAPABILITIES)
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    accountCapabilities: vi.fn(async () => capabilities),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(async () => VIEW),
     patchSession: vi.fn(async () => ({ ok: true as const, view: VIEW })),
     subscribe: vi.fn(() => () => undefined),
   }
 }
 
-async function renderSettings(
-  scopes = ['operator.read', 'operator.write'],
-  section: SettingsSection = 'general',
-  capabilities?: AccountCapabilities,
-) {
-  const store = createAssistantStore(api(scopes, capabilities))
+async function renderSettings(section: SettingsSection = 'general') {
+  const store = createAssistantStore(api())
   store.start()
   render(
     <AssistantContext.Provider
@@ -135,7 +88,6 @@ async function renderSettings(
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: createFakeModelAccounts(),
         workspaceLayout: null,
       }}
     >
@@ -247,14 +199,10 @@ describe('SettingsModal', () => {
     expect(items[1]?.textContent).toContain('Cannot change files or run commands.')
   })
 
-  it('saves a default permission for new chats and blocks full access without the admin scope', async () => {
+  it('saves a default permission for new chats', async () => {
     await renderSettings()
 
     await openPermissions()
-    const full = screen.getByRole('menuitemradio', { name: /^Full access/ })
-    expect(full.getAttribute('aria-disabled')).toBe('true')
-    expect(full.textContent).toContain('needs the operator.admin scope')
-
     fireEvent.click(screen.getByRole('menuitemradio', { name: /^Ask first/ }))
     await act(async () => undefined)
     expect(chatDefaultsStore.get().permissionMode).toBe('guarded')
@@ -262,7 +210,7 @@ describe('SettingsModal', () => {
   })
 
   it('asks before making full access the default', async () => {
-    await renderSettings(['operator.admin'])
+    await renderSettings()
 
     await openPermissions()
     fireEvent.click(screen.getByRole('menuitemradio', { name: /^Full access/ }))
@@ -274,7 +222,7 @@ describe('SettingsModal', () => {
   })
 
   it('keeps the previous default when full access is canceled', async () => {
-    await renderSettings(['operator.admin'])
+    await renderSettings()
 
     await openPermissions()
     fireEvent.click(screen.getByRole('menuitemradio', { name: /^Ask first/ }))
@@ -289,42 +237,24 @@ describe('SettingsModal', () => {
   })
 
   it('lists Workspaces among the sections and explains it needs the desktop app', async () => {
-    await renderSettings(undefined, 'workspaces')
+    await renderSettings('workspaces')
 
     expect(screen.getByRole('tab', { name: 'Workspaces', selected: true })).toBeTruthy()
     expect(screen.getByText('Workspaces need the desktop app.')).toBeTruthy()
   })
 
   it('lists Setup check among the sections', async () => {
-    await renderSettings(undefined, 'setup')
+    await renderSettings('setup')
 
     expect(screen.getByRole('tab', { name: 'Setup check', selected: true })).toBeTruthy()
     expect(await screen.findByText('Setup check needs the desktop app.')).toBeTruthy()
   })
 
-  it('shows tools, skills, and model accounts as shared across all bots', async () => {
-    await renderSettings(undefined, 'account')
+  it('shows model accounts as shared across all bots', async () => {
+    await renderSettings('account')
 
     expect(screen.getByRole('tab', { name: 'Account', selected: true })).toBeTruthy()
     const panel = screen.getByRole('tabpanel')
     expect(within(panel).getByText(/Shared across all bots/)).toBeTruthy()
-    expect(within(panel).getByText('Files')).toBeTruthy()
-    expect(within(panel).getByText('Read, Write')).toBeTruthy()
-    expect(within(panel).getByText('summarize')).toBeTruthy()
-    expect(within(panel).getByText('Summarize a document.')).toBeTruthy()
-    expect(within(panel).getByText('Unavailable')).toBeTruthy()
-    expect(within(panel).getByText('Model accounts')).toBeTruthy()
-    expect(await within(panel).findByText('Used by Chief.')).toBeTruthy()
-  })
-
-  it('still lists skills when the tool catalog fails', async () => {
-    await renderSettings(undefined, 'account', {
-      tools: { ok: false, error: 'Gateway denied tools.catalog' },
-      skills: CAPABILITIES.skills,
-    })
-
-    const panel = screen.getByRole('tabpanel')
-    expect(within(panel).getByText('Gateway denied tools.catalog')).toBeTruthy()
-    expect(within(panel).getByText('summarize')).toBeTruthy()
   })
 })

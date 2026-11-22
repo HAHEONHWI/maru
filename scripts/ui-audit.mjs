@@ -77,6 +77,7 @@ const SETTINGS_TABS = [
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
+  { id: "chat-server-refused", scenario: "refused", enter: null },
   { id: "chat-bot3", scenario: "default", enter: ["bot", 3] },
   { id: "palette", scenario: "default", enter: ["palette"] },
   {
@@ -101,6 +102,19 @@ export const STATES = [
     enter: ["settings", tab],
   })),
   { id: "chat-long", scenario: "long", enter: null },
+  {
+    id: "chat-imported",
+    scenario: "imported",
+    enter: null,
+    reveal: ".thread-scroll .day-stamp",
+  },
+  { id: "chat-imported-latest", scenario: "imported", enter: null },
+  {
+    id: "composer-attach",
+    scenario: "default",
+    enter: null,
+    hover: ".composer-row button[aria-label='Attach files']",
+  },
   {
     id: "group-thread",
     scenario: "group",
@@ -173,6 +187,16 @@ export const STATES = [
     scenario: "server",
     enter: ["routine-dialog", "once"],
   },
+  {
+    id: "settings-connection-paired",
+    scenario: "server",
+    enter: ["settings", "Connection"],
+  },
+  {
+    id: "settings-connection-refused",
+    scenario: "refused",
+    enter: ["settings", "Connection"],
+  },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
   {
     id: "connectors-details",
@@ -236,6 +260,8 @@ const SCENARIOS = {
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
+  refused: { messages: 0, query: { fakeConnection: "refused" } },
+  imported: { messages: 0, query: { fakeImported: "1" } },
 };
 
 /** @param {string[]} argv */

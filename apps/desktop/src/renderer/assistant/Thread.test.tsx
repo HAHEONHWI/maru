@@ -17,7 +17,7 @@ function stubEnvironment(): AssistantEnvironment {
     index: {
       agents: [],
       sessions: [],
-      connection: { kind: 'connected' },
+      server: { kind: 'connected' },
       routines: [],
     },
   } as unknown as AssistantState

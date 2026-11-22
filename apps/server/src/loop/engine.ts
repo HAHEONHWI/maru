@@ -1011,6 +1011,7 @@ function writeEndRow(
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
+    const routineName = routineNameOf(db, routineId);
     const stored = insertMessage(db, {
       id: messageId,
       conversationId,
@@ -1018,7 +1019,7 @@ function writeEndRow(
       authorBotId: botId,
       turnId,
       text: options.answer?.text ?? "",
-      data: { routine: routineId },
+      data: { routine: routineId, ...(routineName === null ? {} : { routineName }) },
       createdAt: now,
       unread: true,
     });
@@ -1053,14 +1054,20 @@ function writeEndRow(
   }
   if (options.state === "error" && trigger === "routine") {
     const messageId = randomUUID();
+    const routineName = routineNameOf(db, routineId);
+    const cardText = clipText(options.message ?? "the turn failed");
     const stored = insertMessage(db, {
       id: messageId,
       conversationId,
       kind: "card",
       authorBotId: botId,
       turnId,
-      text: clipText(options.message ?? "the turn failed"),
-      data: { routine: routineId },
+      text: cardText,
+      data: {
+        routine: routineId,
+        ...(routineName === null ? {} : { routineName }),
+        error: { code: "run_failed", message: cardText },
+      },
       createdAt: now,
       unread: true,
     });
@@ -1316,6 +1323,12 @@ function requireConversation(db: DatabaseSync, id: string): { readonly botId: st
 function botOf(db: DatabaseSync, conversationId: string): string | null {
   const row = db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(conversationId);
   return row === undefined ? null : text(row, "bot_id");
+}
+
+function routineNameOf(db: DatabaseSync, routineId: string | null): string | null {
+  if (routineId === null) return null;
+  const row = db.prepare("SELECT name FROM routines WHERE id = ?").get(routineId);
+  return row === undefined ? null : text(row, "name");
 }
 
 function attemptsFor(options: EndOptions, row: Row): Attempt[] {

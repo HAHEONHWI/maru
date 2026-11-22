@@ -19,12 +19,7 @@ function assistantApi(agent: Partial<Agent> = {}): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({
       index: {
-        connection: {
-          kind: 'connected' as const,
-          serverVersion: 'test',
-          scopes: ['operator.admin'],
-          methods: [],
-        },
+        server: { kind: 'connected' as const },
         agents: [
           {
             id: 'chief',
@@ -55,18 +50,6 @@ function assistantApi(agent: Partial<Agent> = {}): AssistantApi {
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(async () => ({
       models: [],
       settings: NO_OVERRIDES,
@@ -110,7 +93,6 @@ async function renderMemorySettings(options: { agent?: Partial<Agent>; memory?: 
         connection: null,
         memory: options.memory ?? createFakeMemory(),
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >
@@ -163,7 +145,7 @@ describe('MemorySettings', () => {
     expect(screen.getByRole('radio', { name: '30 days' }).getAttribute('aria-checked')).toBe('true')
   })
 
-  it('shows a Maru Server bot the shared profile and no OpenClaw migration', async () => {
+  it('shows a Maru Server bot the shared profile and no legacy migration', async () => {
     await renderMemorySettings({ agent: { backend: 'maru-server' } })
     expect(await screen.findByText('Every Maru Server bot reads this one profile.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Run migration' })).toBeNull()

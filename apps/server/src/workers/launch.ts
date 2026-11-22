@@ -8,7 +8,7 @@ import {
   parseRunId,
   parseTmuxTarget,
   remotePath,
-  type RunEngine,
+  type LaunchEngine,
   type RunId,
   type RunState,
   type RunsSource,
@@ -25,6 +25,7 @@ import { openSource, requireRunnable } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { placeWorker, type PlaceDevice, type PlaceInput } from "./place.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
+import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
 import {
   FINISHED_WORKER_STATUSES,
   listWatchedWorkerIds,
@@ -39,9 +40,10 @@ import {
   stopWorker,
 } from "./workers.js";
 
-export const WORKER_RUN_ENGINES: Readonly<Record<string, RunEngine>> = {
+export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
   claude: "claude-code",
   "claude-code": "claude-code",
+  codex: "codex",
   cursor: "cursor",
 };
 
@@ -96,7 +98,7 @@ export function hasLauncher(engine: string | null | undefined): boolean {
   return engine !== null && engine !== undefined && Object.hasOwn(WORKER_RUN_ENGINES, engine);
 }
 
-export function runEngineOf(engine: string | null): RunEngine {
+export function runEngineOf(engine: string | null): LaunchEngine {
   if (engine === null) throw new MethodError("invalid_params", "a launched worker needs an engine");
   const found = Object.hasOwn(WORKER_RUN_ENGINES, engine) ? WORKER_RUN_ENGINES[engine] : undefined;
   if (found === undefined) throw new MethodError("invalid_params", `the engine ${engine} has no launcher yet`);
@@ -375,10 +377,21 @@ async function watchAll(host: WorkerHost): Promise<void> {
 async function watchOne(host: WorkerHost, id: string): Promise<void> {
   try {
     const worker = await checkWorker(host, id);
-    if (worker !== null && worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
+    if (worker === null) return;
+    if (worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
+    await followWorkerTranscript(host, worker, () => localRun(host, worker));
+    if (!worker.capabilities.includes("terminal")) forgetTranscript(host.db, id);
   } catch {
     return;
   }
+}
+
+async function localRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
+  if (worker.device === null || requireRunnable(host.db, worker.device).kind !== "primary") return null;
+  const run = openRun(host, worker);
+  if (run === null) return null;
+  const record = await run.source.find(run.id);
+  return record === null ? null : { id: run.id, startedAt: record.summary.startedAt };
 }
 
 function beginStop(host: WorkerHost, id: string): void {

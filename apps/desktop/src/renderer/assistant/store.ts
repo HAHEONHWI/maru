@@ -10,11 +10,10 @@ import {
   isSilentAssistantText,
   mainSessionKey,
   type Agent,
-  type GroupPost,
   type AssistantApi,
+  type ChatQueueMode,
   type AssistantIndex,
   type AssistantPush,
-  type ChatQueueMode,
   type CreateAgentInput,
   type CreateAgentResult,
   type DeleteAgentResult,
@@ -34,7 +33,6 @@ import {
   type Subagent,
 } from '../../shared/assistant'
 import { asSessionHistory, prependOlderMessages } from './olderHistory'
-import type { AccountCapabilities } from '../../shared/account-capabilities'
 import {
   hasLeadingMidTurnReplies,
   mergeGroupThread,
@@ -43,7 +41,6 @@ import {
 } from '../../shared/groupRouting'
 import { parseGroupSessionKey } from '../../shared/groups'
 import { agentAppearanceStore } from './agentAppearance'
-import { withGroupPreamble } from './groupPreamble'
 import { showToast } from './toasts'
 import {
   followServerTeams,
@@ -61,7 +58,6 @@ import type {
   ControlsTarget,
   ControlsView,
   PatchResult,
-  SessionSettings,
   SettingsPatch,
 } from '../../shared/session-settings'
 import { PERMISSION_COPY } from '../../shared/session-settings'
@@ -188,11 +184,6 @@ export type AssistantState = {
   reactions: Record<string, SessionReactions>
   compose: ComposeIntent | null
   /**
-   * Topic dividers from New chat (spec 0018): timestamps per session key.
-   * Local only; not a Gateway session.
-   */
-  topicDividers: Record<string, number[]>
-  /**
    * Maru-side system events (routine lifecycle, settings changes) merged into
    * each bot's main conversation. Not written to the Gateway transcript.
    */
@@ -206,12 +197,10 @@ export type AssistantState = {
 }
 
 export type LocalEvent =
-  | { type: 'snapshot'; index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
-  | { type: 'snapshot-failed'; error: string }
+  | { type: 'snapshot'; index: AssistantIndex; runs: Run[]; subagents?: Subagent[] }
   | { type: 'select-agent'; agentId: string }
   | { type: 'select-group'; groupId: string; coordinatorId: string; sessionKey: string }
   | { type: 'select-session'; sessionKey: string }
-  | { type: 'new-topic'; agentId: string }
   | { type: 'rail-open'; open: boolean }
   | { type: 'rail-tab'; tab: RailTab }
   /** Opens a subagent in the rail, or goes back to the list with null. */
@@ -258,7 +247,7 @@ const MAX_MEMBER_OLDER_PAGES = 3
 const LIVE_DUPLICATE_WINDOW_MS = 10_000
 
 export const initialState: AssistantState = {
-  index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
+  index: { agents: [], sessions: [], routines: [] },
   runs: {},
   streaming: {},
   subagents: {},
@@ -271,7 +260,6 @@ export const initialState: AssistantState = {
   rail: { open: true, tab: 'workers', child: null },
   reactions: {},
   compose: null,
-  topicDividers: {},
   localEvents: [],
   localEventSeq: 0,
   optimistic: emptyOptimistic,
@@ -652,13 +640,6 @@ function mapViewSession(
   return session === view.session ? view : { ...view, session }
 }
 
-function indexWithConnection(state: AssistantState, error: string): AssistantIndex {
-  return {
-    ...state.index,
-    connection: { kind: 'unavailable', problem: { code: 'app-error', detail: error } },
-  }
-}
-
 /** Effective index after optimistic overlays (spec 0023). */
 export function selectIndex(state: AssistantState): AssistantIndex {
   return projectIndex(state.index, state.optimistic ?? emptyOptimistic)
@@ -709,10 +690,8 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return withOptimisticView(state, event.optimistic)
     case 'snapshot': {
       const indexed = applyPush(state, { type: 'index', index: event.index })
-      return event.subagents.reduce(applySubagent, event.runs.reduce(applyRun, indexed))
+      return (event.subagents ?? []).reduce(applySubagent, event.runs.reduce(applyRun, indexed))
     }
-    case 'snapshot-failed':
-      return { ...state, index: indexWithConnection(state, event.error) }
     case 'run':
       return applyRun(state, event.run)
     case 'subagent':
@@ -773,20 +752,6 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return withView(state, agentView(state, event.agentId))
     case 'select-group':
       return withView(state, groupView(state, event.groupId, event.coordinatorId, event.sessionKey))
-    case 'new-topic': {
-      // When already in a group, keep the group view and only stamp a topic divider.
-      const next =
-        state.view?.kind === 'group' ? state : withView(state, agentView(state, event.agentId))
-      const key = openSessionKey(next)
-      if (!key) return next
-      const stamp = Date.now()
-      const prior = next.topicDividers[key] ?? []
-      if (prior.at(-1) === stamp) return next
-      return {
-        ...next,
-        topicDividers: { ...next.topicDividers, [key]: [...prior, stamp] },
-      }
-    }
     case 'local-events':
       return appendLocalEvents(
         { ...state, localEventSeq: state.localEventSeq + event.events.length },
@@ -1191,7 +1156,6 @@ function groupTimelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: subagentsForGroup(state, sessionKey, memberIds),
     now,
-    topicAt: state.topicDividers[sessionKey] ?? [],
     group: thread,
   })
 }
@@ -1214,7 +1178,6 @@ function timelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
-    topicAt: state.topicDividers[sessionKey] ?? [],
     group: null,
   })
 }
@@ -1299,19 +1262,11 @@ export type AssistantStore = {
   deleteRoutine(id: string): Promise<RoutineActionResult>
   createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
-  createGroupSession: AssistantApi['createGroupSession']
-  deleteGroupSession: AssistantApi['deleteGroupSession']
-  setSessionLabel: AssistantApi['setSessionLabel']
   createTeam(input: SaveTeamInput): Promise<TeamResult>
   updateTeam(input: SaveTeamInput): Promise<TeamResult>
   deleteTeam(id: string): Promise<TeamResult>
-  agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
-  enableAgentToAgent: AssistantApi['enableAgentToAgent']
-  accountCapabilities(): Promise<AccountCapabilities>
   modelChains(): Promise<ModelChainsView>
   saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
-  /** Retries a full-scope connect while running on approved scopes. */
-  requestScopeUpgrade(): Promise<void>
 }
 
 export type SendOptions = {
@@ -1323,8 +1278,6 @@ export type SendOptions = {
   attachments?: Message['attachments']
   /** Forwarded to Gateway `chat.send` (Send now uses `interrupt`). */
   queueMode?: ChatQueueMode
-  /** Overrides for a new chat. Applied only when this send starts the chat. */
-  newSession?: SessionSettings
 }
 
 function browserStorage(): Storage | null {
@@ -1591,8 +1544,7 @@ export function createAssistantStore(
     const groupId = openGroupId(state)
     if (groupId) {
       const reconnected =
-        previous.index.connection.kind !== 'connected' &&
-        state.index.connection.kind === 'connected'
+        previous.index.server?.kind !== 'connected' && state.index.server?.kind === 'connected'
       if (groupId !== openGroupId(previous) || event.type === 'snapshot' || reconnected) {
         refreshGroupMembers()
       } else {
@@ -1651,7 +1603,7 @@ export function createAssistantStore(
       })
       api.snapshot().then(
         ({ index, runs, subagents }) => dispatch({ type: 'snapshot', index, runs, subagents }),
-        (error: unknown) => dispatch({ type: 'snapshot-failed', error: errorText(error) }),
+        (error: unknown) => showToast(`Couldn’t load your bots: ${errorText(error)}`),
       )
       return () => {
         unsubscribe()
@@ -1687,38 +1639,11 @@ export function createAssistantStore(
       const sessionKey =
         target ?? view.session?.key ?? (view.kind === 'agent' ? mainSessionKey(view.agentId) : null)
       if (!sessionKey) return
-      const known = state.index.sessions.some((session) => session.key === sessionKey)
-      const startsChat = !target && !known && view.kind === 'agent'
       const { replyTo, replaceId } = options
       // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
       // look up gets the quote inline instead.
       const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
-      // Optimistic UI shows the user's words; the Gateway gets the group preamble.
-      // Main sends a post that names members to those bots instead (spec 0018).
-      let gatewayText = outgoing
-      let groupPost: GroupPost | undefined
-      if (view.kind === 'group' && !target) {
-        const group = getBotGroup(view.groupId)
-        if (group && !isServerTeam(group)) {
-          const displayName = (id: string, fallback: string) => {
-            const agent = state.index.agents.find((candidate) => candidate.id === id)
-            return agentAppearanceStore.resolve(id, agent?.name ?? fallback).displayName
-          }
-          gatewayText = withGroupPreamble(group, state.index.agents, outgoing, displayName)
-          groupPost = {
-            id: group.id,
-            name: group.name,
-            coordinatorId: group.coordinatorId,
-            memberIds: group.memberIds,
-            members: group.memberIds.map((id) => {
-              const name = state.index.agents.find((agent) => agent.id === id)?.name ?? id
-              return { id, name, displayName: displayName(id, name) }
-            }),
-            userText: outgoing,
-          }
-        }
-      }
       const message: Message = {
         id: `local-${++localIds}`,
         role: 'user',
@@ -1743,13 +1668,11 @@ export function createAssistantStore(
       try {
         const result = await api.send({
           sessionKey,
-          text: gatewayText,
+          text: outgoing,
           files: await Promise.all(files.map(toOutgoing)),
           ...(linked ? { replyToId: linked } : {}),
           ...(replaceId ? { replaceId } : {}),
           ...(options.queueMode ? { queueMode: options.queueMode } : {}),
-          ...(startsChat && options.newSession ? { newSession: options.newSession } : {}),
-          ...(groupPost ? { group: groupPost } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {
@@ -1997,19 +1920,9 @@ export function createAssistantStore(
       // Keep the removal until agents.list confirms (reconcileOverlay).
       return ok ? { ok: true as const } : { ok: false as const, error }
     },
-    createGroupSession: (input) => api.createGroupSession(input),
-    deleteGroupSession: (sessionKey) => api.deleteGroupSession(sessionKey),
-    setSessionLabel: (sessionKey, label) => api.setSessionLabel(sessionKey, label),
     createTeam: (input) => api.createTeam?.(input) ?? Promise.resolve(NO_TEAMS),
     updateTeam: (input) => api.updateTeam?.(input) ?? Promise.resolve(NO_TEAMS),
     deleteTeam: (id) => api.deleteTeam?.(id) ?? Promise.resolve(NO_TEAMS),
-    agentToAgentPolicy: () => api.agentToAgentPolicy(),
-    enableAgentToAgent: () => api.enableAgentToAgent(),
-    accountCapabilities: () => {
-      if (api.accountCapabilities) return api.accountCapabilities()
-      const missing = { ok: false, error: 'Shared tools and skills need the desktop app.' } as const
-      return Promise.resolve({ tools: missing, skills: missing })
-    },
     modelChains: () =>
       api.modelChains
         ? api.modelChains()
@@ -2018,7 +1931,6 @@ export function createAssistantStore(
       api.saveModelChain
         ? api.saveModelChain(input)
         : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
-    requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store
 }

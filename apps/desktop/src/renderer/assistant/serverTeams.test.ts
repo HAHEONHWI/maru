@@ -55,7 +55,7 @@ const team: ServerTeam = {
 }
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected' } as AssistantIndex['connection'],
+  server: { kind: 'connected' },
   agents: [
     bot('chief'),
     bot('lead', 'maru-server'),
@@ -84,22 +84,10 @@ function teamApi(histories: Record<string, Message[]>) {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
     createTeam: vi.fn(async () => ({ ok: true as const })),
     updateTeam: vi.fn(async () => ({ ok: true as const })),
     deleteTeam: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
       push = listener
       return () => undefined

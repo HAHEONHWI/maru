@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantApi, ConnectionState } from '../../shared/assistant'
+import type { AssistantApi } from '../../shared/assistant'
 import { NO_OVERRIDES, type ControlsView, type PatchResult } from '../../shared/session-settings'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { AssistantContext } from './context'
@@ -43,24 +43,10 @@ const VIEW: ControlsView = {
   },
 }
 
-const connected = (scopes: string[]): ConnectionState => ({
-  kind: 'connected',
-  serverVersion: 'test',
-  scopes,
-  methods: ['models.list', 'sessions.patch'],
-})
-
-function Harness({
-  sessionKey,
-  connection,
-}: {
-  sessionKey: string | null
-  connection: ConnectionState
-}) {
+function Harness({ sessionKey, connected }: { sessionKey: string | null; connected: boolean }) {
   const model = useChatControls('chief', sessionKey, {
-    backend: 'gateway',
-    connected: connection.kind === 'connected',
-    connection,
+    connected,
+    status: connected ? { kind: 'connected' } : { kind: 'off' },
   })
   return (
     <>
@@ -74,7 +60,7 @@ function Harness({
 
 function setup({
   sessionKey = 'agent:chief:desk' as string | null,
-  scopes = ['operator.read', 'operator.write'],
+  connected = true,
   controls = async (): Promise<ControlsView> => VIEW,
   patch = async (): Promise<PatchResult> => ({
     ok: true,
@@ -82,7 +68,7 @@ function setup({
   }),
 }: {
   sessionKey?: string | null
-  scopes?: string[]
+  connected?: boolean
   controls?: (target: unknown) => Promise<ControlsView>
   patch?: () => Promise<PatchResult>
 } = {}) {
@@ -101,12 +87,11 @@ function setup({
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >
       <UiProvider container={null}>
-        <Harness sessionKey={sessionKey} connection={connected(scopes)} />
+        <Harness sessionKey={sessionKey} connected={connected} />
       </UiProvider>
     </AssistantContext.Provider>,
   )
@@ -154,19 +139,8 @@ describe('chat controls', () => {
     expect(screen.getByRole('alert').textContent).toContain('cannot apply permissions while active')
   })
 
-  it('keeps full access unavailable without the admin scope and names the scope', async () => {
-    const api = setup()
-    await act(async () => undefined)
-
-    await open(/^Permissions:/)
-    const full = screen.getByRole('menuitemradio', { name: /^Full access/ })
-    expect(full.getAttribute('aria-disabled')).toBe('true')
-    expect(full.textContent).toContain('needs the operator.admin scope')
-    expect(api.patchSession).not.toHaveBeenCalled()
-  })
-
   it('asks for confirmation before turning on full access', async () => {
-    const api = setup({ scopes: ['operator.admin'] })
+    const api = setup()
     await act(async () => undefined)
 
     await open(/^Permissions:/)
@@ -179,15 +153,14 @@ describe('chat controls', () => {
     expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', { permissionMode: 'full' })
   })
 
-  it('disables every control with the reason when the device lacks write scope', async () => {
-    setup({ scopes: ['operator.read'] })
+  it('disables every control with the reason when Maru Server is not connected', async () => {
+    const api = setup({ connected: false })
     await act(async () => undefined)
 
     const model = screen.getByRole('button', { name: /^Model:/ })
     expect(model.getAttribute('aria-disabled')).toBe('true')
-    expect(model.getAttribute('aria-label')).toContain(
-      'Needs the operator.write scope. This device has operator.read.',
-    )
+    expect(model.getAttribute('aria-label')).toContain('Connect to Maru Server to change this.')
+    expect(api.controls).not.toHaveBeenCalled()
   })
 
   it('starts a new chat from the Settings defaults and keeps changes local until the first send', async () => {
@@ -198,7 +171,7 @@ describe('chat controls', () => {
     expect(JSON.parse(screen.getByTestId('settings').textContent ?? '')).toEqual({
       model: 'acme/b',
       thinkingLevel: 'low',
-      permissionMode: null,
+      permissionMode: 'full',
     })
     await open(/^Reasoning effort:/)
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Extra high' }))

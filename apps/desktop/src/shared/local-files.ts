@@ -66,63 +66,6 @@ export function parseLocalFilePath(raw: unknown): string | null {
   return null
 }
 
-const INBOUND_MEDIA = /^media:\/\/inbound\/([^?#]+)$/i
-const ASSISTANT_MEDIA_ROUTE = '/__openclaw__/assistant-media'
-const OUTGOING_MEDIA_ROUTE = '/api/chat/media/outgoing/'
-
-/** The Gateway route that serves a file an agent attached by path or `media://` ref. */
-export function assistantMediaPath(source: string, sessionKey?: string | null): string {
-  const query = new URLSearchParams({ source })
-  if (sessionKey) query.set('sessionKey', sessionKey)
-  return `${ASSISTANT_MEDIA_ROUTE}?${query.toString()}`
-}
-
-function inboundMediaPath(raw: string): string | null {
-  const encoded = INBOUND_MEDIA.exec(raw)?.[1]
-  if (!encoded) return null
-  let id: string
-  try {
-    id = decodeURIComponent(encoded)
-  } catch {
-    return null
-  }
-  if (id === '.' || id === '..' || /[/\\\0]/.test(id)) return null
-  return assistantMediaPath(raw)
-}
-
-function outgoingMediaPath(raw: string): string | null {
-  if (!raw.startsWith(OUTGOING_MEDIA_ROUTE) || /[?#\\\0]/.test(raw)) return null
-  const segments = raw.slice(OUTGOING_MEDIA_ROUTE.length).split('/')
-  const safe = segments.every((segment) => {
-    try {
-      const decoded = decodeURIComponent(segment)
-      return decoded !== '' && decoded !== '.' && decoded !== '..' && !/[/\\]/.test(decoded)
-    } catch {
-      return false
-    }
-  })
-  return safe ? raw : null
-}
-
-function assistantRoutePath(raw: string): string | null {
-  if (!raw.startsWith(`${ASSISTANT_MEDIA_ROUTE}?`)) return null
-  const query = new URLSearchParams(raw.slice(ASSISTANT_MEDIA_ROUTE.length + 1))
-  const source = query.get('source')
-  return source ? assistantMediaPath(source, query.get('sessionKey')) : null
-}
-
-/**
- * The Gateway-relative path that serves a media ref, or null when the value is not
- * Gateway media. Accepts `media://inbound/<id>` (files sent with `chat.send`),
- * assistant-media routes (files an agent attached by path), and outgoing
- * managed-image routes (images a message-tool send delivered).
- */
-export function parseGatewayMediaPath(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > PATH_MAX) return null
-  const value = raw.trim()
-  return inboundMediaPath(value) ?? outgoingMediaPath(value) ?? assistantRoutePath(value)
-}
-
 const SERVER_MEDIA = /^media:\/\/([0-9a-f]{64})$/
 
 export function serverMediaRef(id: string): string {
@@ -135,5 +78,5 @@ export function parseServerMediaRef(raw: unknown): string | null {
 }
 
 export function isRemoteMedia(raw: unknown): raw is string {
-  return parseGatewayMediaPath(raw) !== null || parseServerMediaRef(raw) !== null
+  return parseServerMediaRef(raw) !== null
 }

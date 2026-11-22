@@ -10,12 +10,7 @@ import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
 const index: AssistantIndex = {
-  connection: {
-    kind: 'connected',
-    serverVersion: 'test',
-    scopes: ['operator.read', 'operator.write', 'operator.admin'],
-    methods: ['agents.create', 'chat.send', 'models.list'],
-  },
+  server: { kind: 'connected' },
   agents: [
     {
       id: 'chief',
@@ -66,18 +61,6 @@ function stubApi(overrides: Partial<AssistantApi> = {}): AssistantApi {
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'none' })),
     createAgent: vi.fn(async () => ({ ok: true as const, agentId: 'analyst' })),
     deleteAgent: vi.fn(async () => ({ ok: true as const })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
     ...overrides,
   }
@@ -96,7 +79,6 @@ function renderDialog(api: AssistantApi, onClose = vi.fn()) {
         connection: null,
         memory: null,
         workspaceLayout: null,
-        modelAccounts: null,
         workers: null,
       }}
     >

@@ -206,7 +206,7 @@ function ChainEditor({
 /** Settings → Account: each bot's model and the fallbacks the Gateway tries when it fails. */
 export function ModelFallbackSettings() {
   const { store } = useAssistant()
-  const connection = useAssistantState().index.connection.kind
+  const connection = useAssistantState().index.server?.kind ?? 'off'
   const [view, setView] = useState<ModelChainsView | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)

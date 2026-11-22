@@ -3,11 +3,6 @@ import type { WorkerView } from '@chaeyn/maru-jobs'
 import type { Agent, Message, Run, RunStep } from '../../shared/assistant'
 import { liveJobCards } from './jobEvents'
 
-/**
- * Bot computer (spec 0018 §Bot computer): status → preview → takeover over
- * OpenClaw computer / browser / exec tools and the bot's live Workers.
- */
-
 export type ToolComputerKind = 'browser' | 'desktop' | 'terminal'
 
 export type BotComputer =

@@ -25,19 +25,19 @@ describe('readLocalImageBytes', () => {
     expect(result.ok && [...result.bytes]).toEqual([0x89, 0x50, 1, 2])
   })
 
-  it('reads a Gateway media ref from the media cache', async () => {
+  it('reads a Maru Server media ref from the media cache', async () => {
     const cached = await tempFile('cached.png', new Uint8Array([7, 7]))
-    const gatewayMedia = vi.fn(async () => ({ ok: true as const, path: cached }))
-    const ref = 'media://inbound/shot---ab12.png'
-    const result = await readLocalImageBytes(ref, gatewayMedia)
-    expect(gatewayMedia).toHaveBeenCalledWith(ref)
+    const serverMedia = vi.fn(async () => ({ ok: true as const, path: cached }))
+    const ref = `media://${'a'.repeat(64)}`
+    const result = await readLocalImageBytes(ref, serverMedia)
+    expect(serverMedia).toHaveBeenCalledWith(ref)
     expect(result.ok && [...result.bytes]).toEqual([7, 7])
   })
 
-  it('fails for refs without a Gateway, missing files, and relative paths', async () => {
-    await expect(readLocalImageBytes('media://inbound/x.png')).resolves.toEqual({
+  it('fails for refs without a Maru Server, missing files, and relative paths', async () => {
+    await expect(readLocalImageBytes(`media://${'a'.repeat(64)}`)).resolves.toEqual({
       ok: false,
-      error: 'Not connected to a Gateway.',
+      error: 'Not connected to a Maru Server.',
     })
     await expect(readLocalImageBytes('/no/such/file.png')).resolves.toMatchObject({ ok: false })
     await expect(readLocalImageBytes('cat.png')).resolves.toMatchObject({ ok: false })

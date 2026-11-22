@@ -36,12 +36,7 @@ const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({
 })
 
 const index: AssistantIndex = {
-  connection: {
-    kind: 'connected',
-    serverVersion: 'test',
-    scopes: ['operator.read', 'operator.write', 'operator.admin'],
-    methods: ['agents.delete', 'chat.send'],
-  },
+  server: { kind: 'connected' },
   agents: [
     agent('chief', { name: 'Chief', status: 'working', activity: 'Reading notes' }),
     agent('research', { name: 'Research', status: 'thinking' }),
@@ -104,18 +99,6 @@ function stubApi(current: AssistantIndex = index): AssistantApi {
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     deleteAgent: vi.fn(async () => ({ ok: true as const })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
 }
@@ -152,7 +135,6 @@ async function renderSidebar(
         memory: null,
         workers: null,
         workspaceLayout: null,
-        modelAccounts: null,
       }}
     >
       <UiProvider container={document.body}>
@@ -267,7 +249,30 @@ describe('Sidebar roster', () => {
     fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete bot' }))
     expect(await screen.findByRole('heading', { name: 'Delete Writing?' })).toBeTruthy()
-    expect(screen.getByText(/Gateway agent/)).toBeTruthy()
+    expect(screen.getByText(/from Maru Server/)).toBeTruthy()
+  })
+
+  it('allows Delete bot for a server bot with no Gateway connected', async () => {
+    savePinnedAgents([])
+    await renderSidebar()
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
+    const item = await screen.findByRole('menuitem', { name: 'Delete bot' })
+    expect(item.getAttribute('data-disabled')).toBeNull()
+    expect(item.getAttribute('title')).toBeNull()
+  })
+
+  it('disables Delete bot with the reason while Maru Server is not connected', async () => {
+    savePinnedAgents([])
+    await renderSidebar({
+      index: {
+        ...index,
+        server: { kind: 'reconnecting', retryInMs: 1000, reason: 'socket closed' },
+      },
+    })
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
+    const item = await screen.findByRole('menuitem', { name: 'Delete bot' })
+    expect(item.getAttribute('data-disabled')).not.toBeNull()
+    expect(item.getAttribute('title')).toBe('Connect to Maru Server to delete a bot.')
   })
 
   it('wide layout shows last-message previews and no pinned status line', async () => {

@@ -15,6 +15,8 @@ export function runName(id: RunId): string {
 
 export type RunEngine = 'claude-code' | 'cursor'
 
+export type LaunchEngine = RunEngine | 'codex'
+
 export type RunState = 'running' | 'succeeded' | 'failed' | 'stopped' | 'interrupted'
 
 export interface RunSummary {
@@ -316,8 +318,6 @@ export const RUNS_CHANNEL = {
   openTerminal: 'runs:open-terminal',
   closeTerminal: 'runs:close-terminal',
   launch: 'runs:launch',
-  nodeStatus: 'runs:node-status',
-  candidates: 'runs:candidates',
   testHost: 'runs:test-host',
   
   changed: 'runs:changed',
@@ -357,7 +357,7 @@ export type OpenTerminalResult =
 
 export interface LaunchInput {
   readonly location: LocationId
-  readonly engine: RunEngine
+  readonly engine: LaunchEngine
   readonly folder: string
   readonly prompt: string
   
@@ -376,35 +376,6 @@ export const PROMPT_MAX_CHARS = 32 * 1024
 
 
 
-
-
-export type NodeStatus =
-  | { readonly kind: 'unavailable'; readonly reason: string }
-  | { readonly kind: 'not-paired'; readonly hostname: string }
-  | {
-      readonly kind: 'paired'
-      readonly name: string
-      readonly connected: boolean
-      
-      readonly pendingApproval: boolean
-    }
-
-
-export type CandidateSource = 'gateway' | 'node'
-
-
-
-
-
-export interface WorkspaceCandidate {
-  readonly source: CandidateSource
-  
-  readonly label: string
-  
-  readonly detail: string
-  
-  readonly suggested: RemoteSettings
-}
 
 
 export type SshProblem =
@@ -464,10 +435,6 @@ export interface RunsApi {
   
   closeTerminal(key: SessionKey): Promise<StopResult>
   launch(input: LaunchInput): Promise<LaunchResult>
-  nodeStatus(): Promise<NodeStatus>
-  
-  candidates(): Promise<readonly WorkspaceCandidate[]>
-  
   testHost(host: string): Promise<HostTestResult>
   copy(text: string): Promise<void>
   readClipboard(): Promise<string>

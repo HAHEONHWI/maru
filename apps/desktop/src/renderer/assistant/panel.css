@@ -1275,8 +1275,21 @@ html:lang(ko)
   background: var(--text-weak);
 }
 
+.connection-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .connection-action {
   color: var(--text-weak);
+}
+
+.connection-link {
+  flex-shrink: 0;
+  max-width: 40%;
 }
 
 .thread-frame {
@@ -1396,24 +1409,6 @@ html:lang(ko)
   flex: 1;
   height: var(--hairline);
   background: var(--accent-line);
-}
-
-.topic-divider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-5) 0 var(--space-2);
-  color: var(--text-weak);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-semibold);
-}
-
-.topic-divider::before,
-.topic-divider::after {
-  content: '';
-  flex: 1;
-  height: var(--hairline);
-  background: var(--border);
 }
 
 .system-line {

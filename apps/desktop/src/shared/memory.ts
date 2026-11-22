@@ -29,9 +29,6 @@ export const MEMORY_PROFILE_NAME = 'USER.md'
 export const MEMORY_NOTES_NAME = 'MEMORY.md'
 export const MEMORY_JOURNAL_PREFIX = 'memory/'
 
-/** Gateway scope required by `agents.files.set` in @openclaw/gateway-protocol. */
-export const MEMORY_WRITE_SCOPE = 'operator.admin'
-
 /** Legacy rail kinds (spec 0004). Prefer MemoryType for Settings → Memory. */
 export type MemoryFileKind = 'profile' | 'notes' | 'journal'
 
@@ -184,25 +181,4 @@ export function memoryFileKind(name: string): MemoryFileKind | null {
   // Legacy rail journals are flat daily files only (spec 0004).
   if (/^memory\/\d{4}-\d{2}-\d{2}(?:-[^.]+)?\.md$/.test(name)) return 'journal'
   return null
-}
-
-export function writeAccess(scopes: readonly string[]): MemoryAccess {
-  if (scopes.includes(MEMORY_WRITE_SCOPE)) return { canWrite: true }
-  if (scopes.includes('operator.write') && !scopes.includes(MEMORY_WRITE_SCOPE)) {
-    return {
-      canWrite: false,
-      reason:
-        'Read-only: the Gateway granted operator.write, but saving agent files needs operator.admin.',
-    }
-  }
-  if (scopes.includes('operator.read')) {
-    return {
-      canWrite: false,
-      reason: 'Read-only: this connection has operator.read only. Saving needs operator.admin.',
-    }
-  }
-  return {
-    canWrite: false,
-    reason: 'Read-only: the Gateway did not grant a write scope for agent files.',
-  }
 }

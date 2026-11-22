@@ -50,7 +50,7 @@ vi.stubGlobal(
 
 const idleApi: AssistantApi = {
   snapshot: async () => ({
-    index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
+    index: { agents: [], sessions: [], routines: [] },
     runs: [],
     subagents: [],
   }),
@@ -66,16 +66,7 @@ const idleApi: AssistantApi = {
   updateRoutineSchedule: async () => ({ ok: false, error: 'offline' }),
   runRoutine: async () => ({ ok: false, error: 'offline' }),
   deleteAgent: async () => ({ ok: false as const, error: 'unavailable' }),
-  createGroupSession: async (input) => ({ ok: true as const, sessionKey: input.sessionKey }),
-  deleteGroupSession: async () => ({ ok: true as const }),
-  setSessionLabel: async () => ({ ok: true as const }),
-  agentToAgentPolicy: async () => ({
-    ok: true as const,
-    policy: { enabled: true, allow: null, canPatch: true },
-  }),
-  enableAgentToAgent: async () => ({ ok: true as const }),
   openRoutineSession: async () => ({ ok: false, error: 'offline' }),
-  requestScopeUpgrade: async () => undefined,
   subscribe: () => () => undefined,
 }
 
@@ -102,7 +93,6 @@ function InPanel({ children }: { children: ReactNode }) {
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >

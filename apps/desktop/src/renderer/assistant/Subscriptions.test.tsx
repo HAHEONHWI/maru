@@ -28,12 +28,7 @@ const SERVERS: readonly ConnectedServerSummary[] = [
 ]
 
 const baseIndex: AssistantIndex = {
-  connection: {
-    kind: 'connected',
-    serverVersion: 'test',
-    scopes: ['operator.read', 'operator.write'],
-    methods: ['chat.send'],
-  },
+  server: { kind: 'connected' },
   agents: [
     {
       id: 'chief',
@@ -79,18 +74,6 @@ function stubAssistantApi(): AssistantApi {
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'none' })),
     deleteAgent: vi.fn(async () => ({ ok: true as const })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
   }
 }
@@ -153,7 +136,6 @@ async function mountWithSubscriptions(api: SubscriptionsApi, ui: React.ReactElem
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         subscriptions: api,
         workspaceLayout: null,
       }}

@@ -114,7 +114,7 @@ function openWindow(children: React.ReactNode, serverSettings: ServerSettingsApi
       value={{
         store: createAssistantStore({
           snapshot: async () => ({
-            index: { connection: { kind: 'idle' }, agents: [], sessions: [], routines: [] },
+            index: { agents: [], sessions: [], routines: [] },
             runs: [],
             subagents: [],
           }),
@@ -126,7 +126,6 @@ function openWindow(children: React.ReactNode, serverSettings: ServerSettingsApi
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
         serverSettings,
       }}
@@ -290,7 +289,7 @@ describe('Settings navigation', () => {
         value={{
           store: createAssistantStore({
             snapshot: async () => ({
-              index: { connection: { kind: 'idle' }, agents: [], sessions: [], routines: [] },
+              index: { agents: [], sessions: [], routines: [] },
               runs: [],
               subagents: [],
             }),
@@ -302,7 +301,6 @@ describe('Settings navigation', () => {
           connection: null,
           memory: null,
           workers: null,
-          modelAccounts: null,
           workspaceLayout: null,
         }}
       >

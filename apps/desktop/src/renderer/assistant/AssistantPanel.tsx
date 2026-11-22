@@ -4,7 +4,6 @@ import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
-import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { ServerConnectorsApi } from '../../shared/server-connectors'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
@@ -33,7 +32,7 @@ import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindSettingsNav } from './settingsNav'
-import { createAssistantStore, selectAgents, type AssistantState } from './store'
+import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { UpdateNotice } from './UpdateNotice'
@@ -54,12 +53,6 @@ type Overlay =
   | { kind: 'new-bot' }
   | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
-
-function newTopicTarget(state: AssistantState): string | null {
-  const view = state.view
-  if (view?.kind === 'agent') return view.agentId
-  return selectAgents(state)[0]?.id ?? null
-}
 
 /** Layout viewport width. The UI audit resizes with a window `resize` event. */
 function useLayoutWidth(): number {
@@ -173,11 +166,6 @@ function Panel() {
       if (!shortcut) return
       event.preventDefault()
       switch (shortcut.type) {
-        case 'new-topic': {
-          const agentId = newTopicTarget(store.getState())
-          if (agentId) store.dispatch({ type: 'new-topic', agentId })
-          return
-        }
         case 'settings':
           openSettingsShortcut()
           return
@@ -321,7 +309,6 @@ type AppProps = {
   connection: ConnectionApi | null
   memory?: MemoryApi | null
   workers?: WorkersApi | null
-  modelAccounts?: ModelAccountsApi | null
   subscriptions?: SubscriptionsApi | null
   serverSettings?: ServerSettingsApi | null
   serverConnectors?: ServerConnectorsApi | null
@@ -336,7 +323,6 @@ export function AssistantApp({
   connection,
   memory = null,
   workers = null,
-  modelAccounts = null,
   subscriptions = null,
   serverSettings = null,
   serverConnectors = null,
@@ -350,7 +336,6 @@ export function AssistantApp({
     connection,
     memory,
     workers,
-    modelAccounts,
     subscriptions,
     serverSettings,
     serverConnectors,

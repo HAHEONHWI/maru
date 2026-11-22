@@ -72,7 +72,6 @@ const build = (
     runs?: Run[]
     draft?: Run | null
     subagents?: Subagent[]
-    topicAt?: readonly number[]
     group?: { coordinatorId: string; coordinatorSessionKey?: string } | null
   } = {},
 ) =>
@@ -83,7 +82,6 @@ const build = (
     draft: extra.draft ?? null,
     subagents: extra.subagents ?? [],
     now,
-    topicAt: extra.topicAt,
     group: extra.group ?? null,
   })
 
@@ -224,20 +222,6 @@ describe('buildTimeline', () => {
     const attributed = items.find((item) => item.kind === 'bubble' && item.key === 'from-research')
     expect(attributed?.kind === 'bubble' && attributed.message.text).toBe('Draft ready.')
   })
-
-  it('emits → handed to system events for outbound sessions_send tools', () => {
-    const send: Message = {
-      ...message('send-1', 'tool', at(15, 10, 1)),
-      tool: {
-        tool: 'sessions_send',
-        title: 'sessions_send',
-        input: '{"agentId":"research","message":"Please draft."}',
-        output: 'ok',
-      },
-    }
-    const items = build([message('u1', 'user', at(15, 10, 0)), send])
-    expect(items.map(describeItem)).toContain('system-event → handed to research')
-  })
 })
 
 describe('group timeline', () => {
@@ -321,7 +305,7 @@ describe('group timeline', () => {
     expect(grouped.some((item) => item.kind === 'work')).toBe(false)
   })
 
-  it('shows one typing row per working bot, coordinator first', () => {
+  it('shows the coordinator typing row with its work steps', () => {
     const live = run('live', at(15, 10, 6), {
       steps: [
         {
@@ -352,14 +336,12 @@ describe('group timeline', () => {
     })
     expect(
       items.map(describeItem).filter((line) => line === 'bubble u1' || line.startsWith('typing')),
-    ).toEqual(['bubble u1', 'typing chief', 'typing research'])
+    ).toEqual(['bubble u1', 'typing chief'])
     const chiefRow = items.find((item) => item.kind === 'typing' && item.agentId === 'chief')
-    const researchRow = items.find((item) => item.kind === 'typing' && item.agentId === 'research')
     expect(chiefRow?.kind === 'typing' && chiefRow.work?.steps.map((s) => s.id)).toEqual([
       's1',
       's2',
     ])
-    expect(researchRow?.kind === 'typing' && researchRow.work).toBeUndefined()
   })
 
   it('carries each working bot work steps and subagents onto its activity row', () => {
@@ -627,46 +609,6 @@ describe('group timeline', () => {
     expect(bubble.speakerAgentId == null && bubble.message.role === 'user').toBe(false)
     expect(bubble.speakerAgentId).toBe('maru-pm')
     expect(bubble.message.senderName).toBe('Maru PM')
-  })
-
-  it('classifies an OpenClaw outside-session note as a system event', () => {
-    const noteFor = (phrase: string, hint = '') =>
-      `[OpenClaw: 2 ${phrase} from 2026-11-03T12:00:00.000Z to 2026-11-03T12:01:00.000Z, using "claude-cli/claude-sonnet-4-6". Their contents are not included here.${hint}]`
-    const phrases = [
-      'messages occurred outside this Claude session',
-      'earlier messages in this chat',
-      'messages recorded in this chat since your last reply here (possibly already in this session)',
-      'messages recorded in this chat since your last reply here',
-    ]
-    for (const phrase of phrases) {
-      const note: Message = {
-        ...message('gap', 'user', at(15, 10, 0)),
-        text: noteFor(phrase),
-      }
-      const items = build([note], null, { group: { coordinatorId: 'chief' } })
-      expect(items.some((item) => item.kind === 'bubble')).toBe(false)
-      expect(items.some((item) => item.kind === 'system-event' && item.message.id === 'gap')).toBe(
-        true,
-      )
-    }
-    const hinted: Message = {
-      ...message('gap-hint', 'user', at(15, 10, 1)),
-      text: noteFor(
-        'messages occurred outside this Claude session',
-        ' Before answering a question that may depend on these messages, call mcp__openclaw__sessions_history({"sessionKey":"agent:chief:main","limit":100}) to read them; page older messages with offset if needed.',
-      ),
-    }
-    const hintedItems = build([hinted], null, { group: { coordinatorId: 'chief' } })
-    expect(hintedItems.some((item) => item.kind === 'system-event')).toBe(true)
-    const quoted: Message = {
-      ...message('quote', 'user', at(15, 10, 2)),
-      text: `Please read this:\n${noteFor('messages occurred outside this Claude session')}`,
-    }
-    const quotedItems = build([quoted], null, { group: { coordinatorId: 'chief' } })
-    expect(quotedItems.some((item) => item.kind === 'bubble' && item.message.id === 'quote')).toBe(
-      true,
-    )
-    expect(quotedItems.some((item) => item.kind === 'system-event')).toBe(false)
   })
 
   it('keeps senderIsOwner user text as an owner bubble and still strips the group preamble', () => {
@@ -979,7 +921,7 @@ describe('silent internal and user turns', () => {
   it('keeps Worked for under a message-tool style visible reply after an internal wake', () => {
     const wake: Message = {
       ...message('exec-u', 'user', at(15, 10, 0)),
-      text: '[OpenClaw exec completion]\nDone.',
+      text: 'Done.',
       provenance: { kind: 'internal_system', sourceTool: 'exec' },
       display: false,
     }
@@ -1036,29 +978,31 @@ describe('firstUnreadId', () => {
   })
 })
 
-describe('applyTopicDividers', () => {
-  it('omits trailing empty topic dividers when no message follows', () => {
-    const items = build([message('u1', 'user', at(15, 10, 0))], null, {
-      topicAt: [at(15, 10, 5), at(15, 10, 10)],
-    })
-    expect(items.some((item) => item.kind === 'topic-divider')).toBe(false)
-  })
-
-  it('collapses consecutive empty topic stamps into one divider once a message follows', () => {
-    const items = build(
-      [message('u1', 'user', at(15, 10, 0)), message('u2', 'user', at(15, 10, 20))],
-      null,
-      {
-        topicAt: [at(15, 10, 5), at(15, 10, 10), at(15, 10, 15), at(15, 10, 25)],
-      },
-    )
-    const dividers = items.filter((item) => item.kind === 'topic-divider')
-    expect(dividers).toHaveLength(1)
+describe('imported older chats', () => {
+  it('lays out older imported rows in time order above today with only day stamps between them', () => {
+    const items = build([
+      message('old-q', 'user', at(12, 9, 0)),
+      message('old-a', 'assistant', at(12, 9, 1)),
+      message('yesterday-q', 'user', at(14, 18, 0)),
+      message('today-q', 'user', at(15, 10, 0)),
+      message('today-a', 'assistant', at(15, 10, 1)),
+    ])
     expect(items.map((item) => item.kind)).toEqual([
       'day-stamp',
       'bubble',
-      'topic-divider',
       'bubble',
+      'day-stamp',
+      'bubble',
+      'day-stamp',
+      'bubble',
+      'bubble',
+    ])
+    expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : []))).toEqual([
+      'old-q',
+      'old-a',
+      'yesterday-q',
+      'today-q',
+      'today-a',
     ])
   })
 })

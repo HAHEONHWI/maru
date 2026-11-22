@@ -3,7 +3,6 @@ import { colorSlot, formatDuration } from './format'
 import type { IconName } from './icons'
 import type { Work } from './timeline'
 
-/** Icons for OpenClaw tool names. Other tools get the generic tool icon. */
 const TOOL_ICONS: Record<string, IconName> = {
   exec: 'terminal',
   bash: 'terminal',
