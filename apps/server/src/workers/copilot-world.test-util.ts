@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { EventFrame } from "@chaeyn/maru-protocol";
 import { pipePty, type PipePtyRecord } from "../accounts/pipe-pty.test-util.js";
 import { closeSignIns, setSignInSessionMs } from "../accounts/sign-in.js";
 import { callMethod } from "../cli/client.js";
@@ -46,6 +47,7 @@ export interface CopilotWorld {
   readonly runEnv: NodeJS.ProcessEnv;
   readonly record: PipePtyRecord;
   readonly logs: string[];
+  readonly frames: EventFrame[];
   readonly cli: { readonly env: NodeJS.ProcessEnv; readonly home: string; readonly platform: "linux" };
   primary: string;
   daemon: RunningDaemon;
@@ -78,9 +80,10 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
   };
   const { spawnPty, record } = pipePty();
   const logs: string[] = [];
+  const frames: EventFrame[] = [];
   const world = Object.assign(
-    { box, fakeDir, marks, work, home, dataDir, runEnv, record, logs, primary: "", cli: { env: { MARU_HOME: dataDir }, home, platform: "linux" as const } },
-    await serve(home, dataDir, runEnv, logs, spawnPty),
+    { box, fakeDir, marks, work, home, dataDir, runEnv, record, logs, frames, primary: "", cli: { env: { MARU_HOME: dataDir }, home, platform: "linux" as const } },
+    await serve(home, dataDir, runEnv, logs, frames, spawnPty),
   );
   worlds.push(world);
   const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
@@ -94,7 +97,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
 export async function restartCopilotWorld(world: CopilotWorld): Promise<void> {
   await world.daemon.close();
   const { spawnPty } = pipePty();
-  Object.assign(world, await serve(world.home, world.dataDir, world.runEnv, world.logs, spawnPty));
+  Object.assign(world, await serve(world.home, world.dataDir, world.runEnv, world.logs, world.frames, spawnPty));
 }
 
 export async function closeCopilotWorlds(): Promise<void> {
@@ -122,6 +125,7 @@ async function serve(
   dataDir: string,
   runEnv: NodeJS.ProcessEnv,
   logs: string[],
+  frames: EventFrame[],
   spawnPty: ReturnType<typeof pipePty>["spawnPty"],
 ): Promise<{ daemon: RunningDaemon; services: Services }> {
   const held: { services?: Services } = {};
@@ -137,6 +141,7 @@ async function serve(
     loadPty: () => Promise.resolve(spawnPty),
     ready: (services) => {
       held.services = services;
+      services.hub.add({ device: "test-box", sentSeq: Number.MAX_SAFE_INTEGER, send: (frame) => frames.push(frame), close: () => undefined });
     },
   });
   if (held.services === undefined) throw new Error("the daemon did not hand over its services");

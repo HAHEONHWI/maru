@@ -9,8 +9,9 @@ import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { readBot } from "../bots/bots.js";
 import { text } from "../db/rows.js";
-import { startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
+import { acpEngine, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { ACP_ENGINE_NAMES, acpEngineEntry, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
 import type { Caller } from "../protocol/dispatch.js";
@@ -62,7 +63,9 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
     tmux: null,
     ...(place.reason === undefined ? {} : { placement: place.reason }),
   };
-  const problem = agentProblem(host.db, device, worker.engine) ?? folderProblem(host, place.folder);
+  const env = await workerEnv(host, entry);
+  const missing = device.kind === "primary" ? await missingEngine(entry, env) : null;
+  const problem = missing ?? agentProblem(host.db, device, worker.engine) ?? folderProblem(host, place.folder);
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
   let agent: AcpWorker;
   try {
@@ -70,7 +73,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
       folder: expandHome(place.folder, homeOf(host)),
       prompt: worker.prompt,
       mode: modeOf(host.db, worker.bot),
-      env: await workerEnv(host, entry),
+      env,
     });
   } catch (error) {
     return settleFailed(host, worker.id, base, `${entry.label} did not start: ${problemOf(error)}`);
@@ -250,6 +253,12 @@ function storeLive(host: WorkerHost, id: string, live: LiveAcp, rows: readonly T
 
 function settledCount(rows: readonly TranscriptRow[]): number {
   return rows.at(-1)?.kind === "assistant" ? rows.length - 1 : rows.length;
+}
+
+async function missingEngine(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const engine = acpEngine(entry);
+  const located = await resolveEngine(engine, env);
+  return located.found ? null : notInstalledText(engine, located.checked, PROGRESS_MAX);
 }
 
 async function workerEnv(host: WorkerHost, entry: AcpEngineEntry): Promise<NodeJS.ProcessEnv> {

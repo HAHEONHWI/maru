@@ -18,6 +18,7 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     name: "copilot",
     label: "GitHub Copilot",
     command: ["copilot", "--acp"],
+    installDirs: ["~/.local/share/gh/copilot"],
     versionArgs: ["--version"],
     signIn: { deviceArgs: ["login", "--device-code"], tokenEnv: "COPILOT_GITHUB_TOKEN" },
   },
