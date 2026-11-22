@@ -1,40 +1,18 @@
 import { createHash } from 'node:crypto'
 
-/** @typedef {{
- *   account: string,
- *   to: string[],
- *   cc: string[],
- *   bcc: string[],
- *   subject: string,
- *   body: string,
- *   attachments: string[],
- * }} MailDraft */
-
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/**
- * Split a recipient field into trimmed addresses.
- * Accepts a string (comma/semicolon separated), an array, or undefined.
- * @param {unknown} value
- * @returns {string[]}
- */
 export function splitAddresses(value) {
   if (value == null || value === '') return []
   const parts = Array.isArray(value) ? value : String(value).split(/[,;]/)
   return parts.map((part) => String(part).trim()).filter(Boolean)
 }
 
-/**
- * Normalize and validate a draft. Throws on missing or invalid fields.
- * Output key order is fixed so fingerprints stay stable.
- * @param {unknown} input
- * @returns {MailDraft}
- */
 export function normalizeDraft(input) {
   if (input == null || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('draft must be a JSON object')
   }
-  const raw = /** @type {Record<string, unknown>} */ (input)
+  const raw = input
   const account = String(raw.account ?? '').trim()
   if (!account) throw new Error('draft.account is required')
   if (!EMAIL.test(account)) throw new Error(`draft.account is not an email: ${account}`)
@@ -66,12 +44,6 @@ export function normalizeDraft(input) {
   return { account, to, cc, bcc, subject, body, attachments }
 }
 
-/**
- * Stable fingerprint of the exact draft that must be approved.
- * Any edit changes the hash, so a new approval is required.
- * @param {MailDraft} draft
- * @returns {string}
- */
 export function fingerprint(draft) {
   const canonical = JSON.stringify({
     account: draft.account,
@@ -85,12 +57,6 @@ export function fingerprint(draft) {
   return createHash('sha256').update(canonical).digest('hex')
 }
 
-/**
- * Human-readable draft for chat and for the approvals UI (via --draft-json).
- * @param {MailDraft} draft
- * @param {string} [hash]
- * @returns {string}
- */
 export function formatPreview(draft, hash = fingerprint(draft)) {
   const lines = [
     `From: ${draft.account}`,
@@ -108,11 +74,6 @@ export function formatPreview(draft, hash = fingerprint(draft)) {
   return lines.join('\n')
 }
 
-/**
- * Parse draft JSON from a string.
- * @param {string} text
- * @returns {MailDraft}
- */
 export function parseDraftJson(text) {
   let parsed
   try {

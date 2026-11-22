@@ -1,7 +1,3 @@
-/**
- * One ACP process per account. A turn opens a fresh session on that process.
- * The process stops after it has been idle, and on abort.
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
@@ -39,7 +35,6 @@ export type AgentTurn = {
   readonly stopReason: string;
   readonly text: string;
   readonly usage: AgentUsage | null;
-  /** The CLI kept calling tools after the step limit. The turn is not a user stop. */
   readonly limited: boolean;
 };
 
@@ -84,7 +79,6 @@ type Entry = {
 const entries = new Map<string, Entry>();
 const gates = new Map<string, Promise<void>>();
 
-/** One prompt at a time on an account's process. The tool handler is not shared. */
 export function enqueue<T>(accountId: string, body: () => Promise<T>): Promise<T> {
   const previous = gates.get(accountId) ?? Promise.resolve();
   const run = previous.then(body, body);

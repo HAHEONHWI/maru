@@ -2,7 +2,6 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { DaemonError } from "./errors.js";
 
-/** Default listen port. The Gateway keeps 18789; this daemon does not share it. */
 export const DEFAULT_PORT = 8787;
 
 /** The address `maru serve` binds when `--host` is omitted. */
@@ -14,12 +13,10 @@ export const SOCKET_FILENAME = "server.sock";
 export const LOG_DIRNAME = "logs";
 export const LOG_FILENAME = "daemon.log";
 
-/** Owner read/write. File permissions are the local authentication. */
 export const SOCKET_MODE = 0o600;
 export const FILE_MODE = 0o600;
 export const DIRECTORY_MODE = 0o700;
 
-/** `sun_path` is 108 bytes including the trailing NUL. */
 const MAX_SOCKET_PATH_BYTES = 104;
 
 export interface DataPaths {
@@ -53,10 +50,6 @@ export function dataPaths(dataDir: string): DataPaths {
   };
 }
 
-/**
- * Refuse the OpenClaw state directory. Maru must not write there.
- * `home` is the home directory used to locate it, not a path to log.
- */
 export function assertDataDirAllowed(dataDir: string, home: string = homedir()): void {
   const resolved = resolve(dataDir);
   const openclaw = resolve(home, ".openclaw");

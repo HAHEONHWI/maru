@@ -1,5 +1,3 @@
-/** Local display overrides for agents. Gateway config stays untouched. */
-
 export const AVATAR_IDS = [
   'ball',
   'cloud',
@@ -32,7 +30,6 @@ export const AVATAR_LABELS: Record<AvatarId, string> = {
   splat: 'Splat',
 }
 
-/** Avatar ids saved before the v2 set, mapped to the closest new shape. */
 const LEGACY_AVATAR_IDS: Readonly<Record<string, AvatarId>> = {
   plain: 'ball',
   spects: 'square',
@@ -68,7 +65,6 @@ const AVATAR_BODIES = [
   '#EF4444',
 ] as const
 
-/** Eyes are the body colour mixed with 55% black; blue keeps the artwork's navy. */
 export function avatarEyeColor(body: string): string {
   if (body === BLUE.body) return BLUE.eye
   const channel = (offset: number) =>
@@ -85,7 +81,6 @@ export const AVATAR_COLORS: readonly AvatarColor[] = AVATAR_BODIES.map((body) =>
 
 export const AVATAR_COLOR_COUNT = AVATAR_COLORS.length
 
-/** Colours for a 1-based slot. */
 export function avatarColor(slot: number): AvatarColor {
   return AVATAR_COLORS[slot - 1] ?? BLUE
 }
@@ -119,7 +114,6 @@ export type AgentAppearanceApi = {
 
 const AVATAR_SET = new Set<string>(AVATAR_IDS)
 
-/** Stable 1-based slot from an id string. */
 export function appearanceSlot(id: string, count: number): number {
   let hash = 0
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
@@ -130,7 +124,6 @@ export function isAvatarId(value: unknown): value is AvatarId {
   return typeof value === 'string' && AVATAR_SET.has(value)
 }
 
-/** Accepts current ids and ids saved before the v2 avatar set. */
 export function parseAvatarId(value: unknown): AvatarId | undefined {
   if (isAvatarId(value)) return value
   return typeof value === 'string' ? LEGACY_AVATAR_IDS[value] : undefined

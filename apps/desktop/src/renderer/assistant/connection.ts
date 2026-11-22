@@ -32,8 +32,14 @@ export function maruServerSummary(status: MaruServerStatus): Summary {
 
 export type BotConnection = { connected: boolean; status: MaruServerStatus }
 
-export function botConnection(index: AssistantIndex): BotConnection {
-  const status = index.server ?? { kind: 'off' }
+export function botConnection(
+  index: AssistantIndex,
+  serverView?: MaruServerView | null,
+): BotConnection {
+  const status =
+    serverView && (serverView.url !== null || index.server === undefined)
+      ? serverView.status
+      : (index.server ?? { kind: 'off' })
   return { connected: status.kind === 'connected', status }
 }
 
@@ -56,18 +62,23 @@ export function serverOfflineSummary(status: MaruServerStatus): Summary | null {
   }
 }
 
-export function useMaruServerView(api: MaruServerApi): MaruServerView | null {
-  const [view, setView] = useState<MaruServerView | null>(null)
+export function useMaruServerView(api: MaruServerApi | null | undefined): MaruServerView | null {
+  const [state, setState] = useState<{ api: MaruServerApi; view: MaruServerView } | null>(null)
   useEffect(() => {
+    if (!api) return
     let live = true
-    const off = api.onChange((next) => setView(next))
-    void api.get().then((next) => {
-      if (live) setView(next)
+    let pushed = false
+    const off = api.onChange((view) => {
+      pushed = true
+      setState({ api, view })
+    })
+    void api.get().then((view) => {
+      if (live && !pushed) setState({ api, view })
     })
     return () => {
       live = false
       off()
     }
   }, [api])
-  return view
+  return api && state?.api === api ? state.view : null
 }

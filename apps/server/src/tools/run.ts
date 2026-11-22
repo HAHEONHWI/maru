@@ -860,7 +860,6 @@ function runShell(
       const pid = child.pid;
       const children = descendantPids(pid);
       for (const childPid of children) signalPid(childPid);
-      // The shell reaps a killed child. Killing the group in the same turn leaves that child unreaped.
       if (children.length === 0) {
         killGroup(pid);
         return;

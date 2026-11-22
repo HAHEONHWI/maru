@@ -160,10 +160,6 @@ export function chromeCompatProfile(
   }
 }
 
-/**
- * Main-world script: align navigator.userAgentData / webdriver / window.chrome
- * with the request headers from {@link chromeClientHintHeaders}.
- */
 export function chromeCompatMainWorldScript(
   chromeVersion: string,
   platform: NodeJS.Platform = process.platform,
@@ -259,7 +255,6 @@ export function chromeCompatMainWorldScript(
 })();`
 }
 
-/** Sandboxed preload source that injects {@link chromeCompatMainWorldScript}. */
 export function chromeCompatPreloadSource(
   chromeVersion: string,
   platform: NodeJS.Platform = process.platform,
@@ -276,12 +271,10 @@ try {
 `
 }
 
-/** True when the header name is User-Agent or any Sec-CH-UA* client hint. */
 export function isClientHintHeaderName(name: string): boolean {
   return /^(user-agent|sec-ch-ua\b)/i.test(name)
 }
 
-/** Drop any existing UA / client-hint headers (any casing). */
 export function withoutClientHintHeaders(headers: Record<string, string>): Record<string, string> {
   const next: Record<string, string> = {}
   for (const [key, value] of Object.entries(headers)) {

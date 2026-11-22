@@ -1,7 +1,3 @@
-/**
- * Dependency-free job record helpers (mirrors @chaeyn/maru-jobs schema).
- */
-
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -40,16 +36,11 @@ export function looksLikeSecret(text) {
   return false
 }
 
-/**
- * @param {unknown} raw
- * @returns {{ ok: true, record: object } | { ok: false, errors: string[] }}
- */
 export function parseJobRecord(raw) {
   const errors = []
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { ok: false, errors: ['job record must be a JSON object'] }
   }
-  /** @type {Record<string, unknown>} */
   const value = raw
   if (value.version !== JOB_RECORD_VERSION) errors.push(`version must be ${JOB_RECORD_VERSION}`)
   const id = typeof value.id === 'string' ? value.id.trim() : ''
@@ -57,14 +48,14 @@ export function parseJobRecord(raw) {
   const title = typeof value.title === 'string' ? value.title.trim() : ''
   if (!title || title.length > 200) errors.push('title is invalid')
   if (looksLikeSecret(title)) errors.push('title must not contain secrets')
-  if (!JOB_KINDS.includes(/** @type {string} */ (value.kind))) errors.push('kind is invalid')
-  if (!JOB_STATUSES.includes(/** @type {string} */ (value.status))) errors.push('status is invalid')
+  if (!JOB_KINDS.includes(value.kind)) errors.push('kind is invalid')
+  if (!JOB_STATUSES.includes(value.status)) errors.push('status is invalid')
   const where = value.where
   if (typeof where !== 'object' || where === null || Array.isArray(where)) {
     errors.push('where is invalid')
   } else {
-    const kind = /** @type {Record<string, unknown>} */ (where).kind
-    const label = /** @type {Record<string, unknown>} */ (where).label
+    const kind = where.kind
+    const label = where.label
     if (kind !== 'gateway' && kind !== 'node' && kind !== 'cloud' && kind !== 'unknown') {
       errors.push('where.kind is invalid')
     }
@@ -86,7 +77,7 @@ export function parseJobRecord(raw) {
       errors.push('links is invalid')
     } else {
       for (const key of ['url', 'prUrl']) {
-        const url = /** @type {Record<string, unknown>} */ (value.links)[key]
+        const url = value.links[key]
         if (url === undefined) continue
         if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) errors.push(`links.${key} must be http(s)`)
       }
@@ -121,7 +112,7 @@ export function writeJob(jobsDir, record) {
   const parsed = parseJobRecord(record)
   if (!parsed.ok) throw new Error(parsed.errors.join('; '))
   mkdirSync(jobsDir, { recursive: true, mode: 0o700 })
-  const target = jobPath(jobsDir, /** @type {{ id: string }} */ (parsed.record).id)
+  const target = jobPath(jobsDir, parsed.record.id)
   const temp = `${target}.${process.pid}.tmp`
   writeFileSync(temp, serializeJobRecord(parsed.record), { encoding: 'utf8', mode: 0o600 })
   renameSync(temp, target)

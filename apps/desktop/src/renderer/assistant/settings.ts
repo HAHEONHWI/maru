@@ -8,7 +8,6 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 
 export type Appearance = { theme: ThemePreference; accent: string; material: WindowMaterial }
 
-/** Accent swatches, in that order. Sky is the default when the user has not picked one. */
 export const ACCENTS = [
   { name: 'Sky', value: '#38bdf8' },
   { name: 'White', value: '#f4f4f5' },
@@ -30,7 +29,6 @@ const DEFAULT_APPEARANCE: Appearance = {
 }
 
 const STORAGE_KEY = 'maru.appearance'
-/** Keys of removed settings. Deleted the first time settings load. */
 const RETIRED_KEYS = ['maru.show-test-sessions']
 const HEX = /^#[0-9a-f]{6}$/i
 const DARK_QUERY = '(prefers-color-scheme: dark)'
@@ -76,13 +74,11 @@ export function resolveTheme(theme: ThemePreference): 'dark' | 'light' {
   return theme === 'system' ? (prefersDark() ? 'dark' : 'light') : theme
 }
 
-/** Page and sidebar colors per theme. Keep in step with tokens.css and DESIGN.md. */
 export const THEME_SURFACES = {
   dark: { bg: '#171717', sidebar: '#24272b' },
   light: { bg: '#ffffff', sidebar: '#f0f1f3' },
 } as const
 
-/** The sidebar is one solid neutral per theme; the accent does not tint it. */
 export function sidebarSurfaceColor(theme: 'dark' | 'light'): string {
   return THEME_SURFACES[theme].sidebar
 }
@@ -199,7 +195,6 @@ function loadChatDefaults(): SessionSettings {
 let chatDefaults: SessionSettings | null = null
 const chatDefaultsListeners = new Set<() => void>()
 
-/** What a new chat starts with. Null fields follow the agent's own default on the Gateway. */
 export const chatDefaultsStore = {
   get(): SessionSettings {
     chatDefaults ??= loadChatDefaults()

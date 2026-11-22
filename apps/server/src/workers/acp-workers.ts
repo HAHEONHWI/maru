@@ -1,0 +1,302 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { Params, PermissionMode, Worker } from "@chaeyn/maru-protocol";
+import { readEngineToken } from "../accounts/engine-token.js";
+import { agentProblem } from "../agents/agents.js";
+import { agentsReady } from "../agents/detect.js";
+import { readBot } from "../bots/bots.js";
+import { text } from "../db/rows.js";
+import { acpEngine, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
+import { ACP_ENGINE_NAMES, acpEngineEntry, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { notInstalledText, resolveEngine } from "../engines/resolve.js";
+import { rowChanges } from "../engines/rows.js";
+import type { TranscriptRow } from "../engines/transcript.js";
+import type { Caller } from "../protocol/dispatch.js";
+import { MethodError } from "../protocol/errors.js";
+import { requireWorkerDevice } from "./joined.js";
+import { readSettings } from "../settings/settings.js";
+import { redactStoredText } from "../tools/redact.js";
+import type { WorkerHost, WorkerPlace } from "./launch.js";
+import { nextWorkerStatus, type RunFact } from "./status.js";
+import { storeTranscriptRows } from "./transcript.js";
+import { ownedWorker, readWorker, remember, requireCapability, settleWorker, stopWorker, type WorkerPatch } from "./workers.js";
+
+export const ACP_LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
+
+const ENDED_CAPABILITIES: Worker["capabilities"] = ["rerun"];
+const PROGRESS_MAX = 2000;
+const PROCESS_GONE = "the worker's agent process is gone";
+const LOST_PROGRESS = "Maru Server restarted, so the worker's agent process ended";
+
+interface LiveAcp {
+  readonly agent: AcpWorker;
+  readonly entry: AcpEngineEntry;
+  readonly run: string;
+  ids: readonly string[];
+  stored: readonly TranscriptRow[];
+  turns: number;
+  stopping: boolean;
+  closing: boolean;
+  failure: string | null;
+}
+
+const lives = new WeakMap<DatabaseSync, Map<string, LiveAcp>>();
+const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+
+export function isAcpWorker(worker: Pick<Worker, "engine">): boolean {
+  return acpEngineEntry(worker.engine) !== null;
+}
+
+export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: WorkerPlace): Promise<Worker> {
+  const entry = acpEngineEntry(worker.engine);
+  if (entry === null) throw new MethodError("invalid_params", `the engine ${worker.engine ?? ""} is not an ACP engine`);
+  const device = requireWorkerDevice(host.db, place.device);
+  await agentsReady(host);
+  await endLive(host.db, worker.id);
+  const base: WorkerPatch = {
+    device: device.id,
+    folder: place.folder,
+    stopRequested: false,
+    tmux: null,
+    ...(place.reason === undefined ? {} : { placement: place.reason }),
+  };
+  const env = await workerEnv(host, entry);
+  const missing = device.kind === "primary" ? await missingEngine(entry, env) : null;
+  const problem = missing ?? agentProblem(host.db, device, worker.engine) ?? folderProblem(host, place.folder);
+  if (problem !== null) return settleFailed(host, worker.id, base, problem);
+  let agent: AcpWorker;
+  try {
+    agent = await startAcpWorker(entry, {
+      folder: expandHome(place.folder, homeOf(host)),
+      prompt: worker.prompt,
+      mode: modeOf(host.db, worker.bot),
+      env,
+    });
+  } catch (error) {
+    return settleFailed(host, worker.id, base, `${entry.label} did not start: ${problemOf(error)}`);
+  }
+  const live: LiveAcp = { agent, entry, run: `acp-${randomUUID()}`, ids: [], stored: [], turns: 0, stopping: false, closing: false, failure: null };
+  liveMap(host.db).set(worker.id, live);
+  const settled = settleWorker(host, worker.id, { ...base, status: "running", progress: null, capabilities: ACP_LIVE_CAPABILITIES });
+  host.hub.flush();
+  agent.onRows((rows) => {
+    storeLive(host, worker.id, live, rows, false);
+  });
+  storeLive(host, worker.id, live, agent.rows, false);
+  track(host, worker.id, live, agent.first);
+  void agent.exited.then((code) => {
+    onExit(host, worker.id, live, code);
+  });
+  return settled;
+}
+
+export function steerAcpWorker(host: WorkerHost, caller: Caller, params: Params<"worker.steer">): void {
+  const worker = ownedWorker(host.db, caller, params.id);
+  if (steerKeys.get(host.db)?.get(params.key) === params.id) return;
+  requireCapability(worker, "steer");
+  const live = liveMap(host.db).get(worker.id);
+  if (live === undefined || live.stopping) throw new MethodError("unavailable", PROCESS_GONE);
+  remember(steerKeys, host.db, params.key, params.id);
+  track(host, worker.id, live, live.agent.steer(params.text));
+  const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run: "running", turnEnded: false, followUp: true });
+  if (status === null) return;
+  settleWorker(host, worker.id, { status });
+  host.hub.flush();
+}
+
+export function stopAcpWorker(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void {
+  stopWorker(host, caller, params, false);
+  const worker = readWorker(host.db, params.id);
+  if (worker === null || !worker.stopRequested) return;
+  const live = liveMap(host.db).get(worker.id);
+  if (live === undefined) {
+    settleExit(host, worker, "stopped", null);
+    return;
+  }
+  if (live.stopping) return;
+  live.stopping = true;
+  void live.agent.stop().catch(() => undefined);
+}
+
+export function settleLostAcpWorkers(host: WorkerHost): void {
+  try {
+    const live = liveMap(host.db);
+    for (const id of acpWorkerIds(host.db)) {
+      if (live.has(id)) continue;
+      const worker = readWorker(host.db, id);
+      if (worker === null) continue;
+      settleExit(host, worker, "interrupted", LOST_PROGRESS);
+    }
+  } catch {
+    return;
+  }
+}
+
+export async function closeAcpWorkers(db: DatabaseSync): Promise<void> {
+  const live = lives.get(db);
+  if (live === undefined) return;
+  await Promise.all([...live.keys()].map((id) => endLive(db, id)));
+}
+
+function acpWorkerIds(db: DatabaseSync): string[] {
+  const names = ACP_ENGINE_NAMES.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT id FROM workers
+       WHERE tmux_target IS NULL AND device_id IS NOT NULL AND engine IN (${names})
+         AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')
+       ORDER BY started_at, id`,
+    )
+    .all(...ACP_ENGINE_NAMES);
+  return rows.map((row) => text(row, "id"));
+}
+
+async function endLive(db: DatabaseSync, id: string): Promise<void> {
+  const live = liveMap(db).get(id);
+  if (live === undefined) return;
+  liveMap(db).delete(id);
+  live.closing = true;
+  await live.agent.stop().catch(() => undefined);
+}
+
+function track(host: WorkerHost, id: string, live: LiveAcp, turn: Promise<AcpTurn>): void {
+  live.turns += 1;
+  turn.then(
+    () => {
+      turnEnded(host, id, live);
+    },
+    (error: unknown) => {
+      turnFailed(live, error);
+    },
+  );
+}
+
+function turnEnded(host: WorkerHost, id: string, live: LiveAcp): void {
+  live.turns -= 1;
+  if (live.closing) return;
+  storeLive(host, id, live, live.agent.rows, false);
+  if (live.turns > 0 || live.stopping) return;
+  try {
+    const worker = readWorker(host.db, id);
+    if (worker === null) return;
+    const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run: "running", turnEnded: true, followUp: false });
+    if (status === null) return;
+    settleWorker(host, id, { status });
+    host.hub.flush();
+  } catch {
+    return;
+  }
+}
+
+function turnFailed(live: LiveAcp, error: unknown): void {
+  live.turns -= 1;
+  if (live.closing || live.stopping) return;
+  live.failure ??= problemOf(error);
+  void live.agent.stop().catch(() => undefined);
+}
+
+function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null): void {
+  if (live.closing) return;
+  if (liveMap(host.db).get(id) === live) liveMap(host.db).delete(id);
+  storeLive(host, id, live, live.agent.rows, true);
+  try {
+    const worker = readWorker(host.db, id);
+    if (worker === null) return;
+    if (live.stopping) {
+      settleExit(host, worker, "stopped", null);
+      return;
+    }
+    if (live.failure === null && code === 0) {
+      settleExit(host, worker, "succeeded", null);
+      return;
+    }
+    settleExit(host, worker, "failed", code === null && live.failure !== null ? live.failure : exitText(live.entry, code));
+  } catch {
+    return;
+  }
+}
+
+function settleExit(host: WorkerHost, worker: Worker, run: RunFact, progress: string | null): void {
+  const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run, turnEnded: false, followUp: false });
+  settleWorker(host, worker.id, {
+    ...(status === null ? {} : { status }),
+    ...(progress === null ? {} : { progress: redactStoredText(progress).slice(0, PROGRESS_MAX) }),
+    capabilities: ENDED_CAPABILITIES,
+  });
+  host.hub.flush();
+}
+
+function settleFailed(host: WorkerHost, id: string, base: WorkerPatch, problem: string): Worker {
+  const settled = settleWorker(host, id, {
+    ...base,
+    status: "failed",
+    progress: redactStoredText(problem).slice(0, PROGRESS_MAX),
+    capabilities: ENDED_CAPABILITIES,
+  });
+  host.hub.flush();
+  return settled;
+}
+
+function storeLive(host: WorkerHost, id: string, live: LiveAcp, rows: readonly TranscriptRow[], all: boolean): void {
+  if (live.closing) return;
+  const settled = rows.slice(0, all || live.turns === 0 ? rows.length : settledCount(rows));
+  try {
+    live.ids = storeTranscriptRows(host, id, live.run, live.ids, rowChanges(live.stored, settled, live.ids.length));
+    live.stored = settled;
+  } catch {
+    return;
+  }
+}
+
+function settledCount(rows: readonly TranscriptRow[]): number {
+  return rows.at(-1)?.kind === "assistant" ? rows.length - 1 : rows.length;
+}
+
+async function missingEngine(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const engine = acpEngine(entry);
+  const located = await resolveEngine(engine, env);
+  return located.found ? null : notInstalledText(engine, located.checked, PROGRESS_MAX);
+}
+
+async function workerEnv(host: WorkerHost, entry: AcpEngineEntry): Promise<NodeJS.ProcessEnv> {
+  const name = entry.signIn.tokenEnv;
+  if (name === null) return host.runEnv;
+  const token = await readEngineToken(host.secrets, entry.name);
+  return token === null ? host.runEnv : { ...host.runEnv, [name]: token };
+}
+
+function modeOf(db: DatabaseSync, botId: string): PermissionMode {
+  return readBot(db, botId)?.permission ?? readSettings(db).permission;
+}
+
+function folderProblem(host: WorkerHost, folder: string): string | null {
+  return existsSync(expandHome(folder, homeOf(host))) ? null : `the folder ${folder} does not exist`;
+}
+
+function homeOf(host: WorkerHost): string {
+  const home = host.runEnv["HOME"];
+  return home === undefined || home === "" ? homedir() : home;
+}
+
+function expandHome(folder: string, home: string): string {
+  if (folder === "~") return home;
+  if (folder.startsWith("~/")) return join(home, folder.slice(2));
+  return folder;
+}
+
+function exitText(entry: AcpEngineEntry, code: number | null): string {
+  return code === null ? `${entry.label} ended on a signal` : `${entry.label} exited with code ${String(code)}`;
+}
+
+function problemOf(error: unknown): string {
+  return error instanceof Error ? error.message : "the agent did not answer";
+}
+
+function liveMap(db: DatabaseSync): Map<string, LiveAcp> {
+  const known = lives.get(db) ?? new Map<string, LiveAcp>();
+  lives.set(db, known);
+  return known;
+}

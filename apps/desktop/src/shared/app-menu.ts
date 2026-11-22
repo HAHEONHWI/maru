@@ -1,8 +1,3 @@
-/**
- * Application menu actions for workspace tabs (issue #191).
- * Main registers accelerators so a focused webview cannot swallow them.
- */
-
 export const APP_MENU_CHANNELS = {
   action: 'app-menu:action',
 } as const

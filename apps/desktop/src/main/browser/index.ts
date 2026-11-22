@@ -10,10 +10,6 @@ export type RegisterBrowserDeps = {
   chromeVersion?: string
 }
 
-/**
- * Configure the browser partition and IPC. Call once after `app.whenReady`,
- * before creating windows that may host a `<webview>`.
- */
 export function registerBrowser(deps: RegisterBrowserDeps): () => void {
   const partition = configureBrowserPartition({
     session,

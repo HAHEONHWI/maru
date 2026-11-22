@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Remove App Store Connect key and electron-builder signing material from disk.
-# Restore the pre-job user keychain search list when a snapshot exists.
-# Safe to run when signing was skipped. Intended for if: always().
 set -u
 
 if [ -z "${RUNNER_TEMP:-}" ]; then
@@ -16,7 +13,6 @@ rm -f "${RUNNER_TEMP}/AuthKey.p8"
 
 EB_TMP="${APP_BUILDER_TMP_DIR:-${RUNNER_TEMP}/electron-builder}"
 if [ -d "${EB_TMP}" ]; then
-  # Delete any leftover temp keychains electron-builder may have created.
   while IFS= read -r -d '' kc; do
     security delete-keychain "${kc}" >/dev/null 2>&1 || true
     rm -f "${kc}"
@@ -24,7 +20,6 @@ if [ -d "${EB_TMP}" ]; then
   rm -rf "${EB_TMP}"
 fi
 
-# Belt-and-suspenders: wipe common secret suffixes still under RUNNER_TEMP.
 while IFS= read -r -d '' f; do
   rm -f "${f}"
 done < <(find "${RUNNER_TEMP}" -maxdepth 2 \( -name '*.p8' -o -name '*.p12' -o -name '*.keychain' -o -name '*.keychain-db' \) -print0 2>/dev/null || true)
@@ -38,7 +33,6 @@ if [ -f "${SNAPSHOT}" ]; then
     path="$(printf '%s' "${line}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
     path="${path#\"}"
     path="${path%\"}"
-    # Only restore real absolute keychain files (never a mangled or temp path).
     case "${path}" in
       /*) [ -f "${path}" ] && RESTORE_ARGS+=("${path}") ;;
     esac

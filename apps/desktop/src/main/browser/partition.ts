@@ -24,7 +24,6 @@ export type BrowserPartitionDeps = {
   platform?: NodeJS.Platform
   arch?: NodeJS.Architecture
   chromeVersion: string
-  /** Absolute path for the generated Chrome-compat preload. Defaults under userData. */
   chromeCompatPreloadPath?: string
   sendToHost: (host: WebContents, channel: string, payload: unknown) => void
 }
@@ -36,12 +35,6 @@ export type BrowserPartitionController = {
   dispose: () => void
 }
 
-/**
- * Configure `persist:maru-browser` before any guest loads: Chrome UA + matching
- * Sec-CH-UA headers, a trusted Chrome-compat preload (userAgentData / webdriver /
- * window.chrome), permissions, downloads, will-attach-webview hardening, crash +
- * shortcut relay.
- */
 export function configureBrowserPartition(deps: BrowserPartitionDeps): BrowserPartitionController {
   const platform = deps.platform ?? process.platform
   const arch = deps.arch ?? process.arch
@@ -143,8 +136,6 @@ export function hardenWillAttach(
   chromeCompatPreloadPath?: string,
 ): void {
   params['partition'] = BROWSER_PARTITION
-  // Strip any renderer-supplied preload, then install Maru's trusted Chrome-compat
-  // script when configured. Node stays off; contextIsolation stays on.
   delete (webPreferences as { preloadURL?: string }).preloadURL
   if (chromeCompatPreloadPath) {
     webPreferences.preload = chromeCompatPreloadPath
@@ -205,7 +196,6 @@ export function wireGuest(
   })
 }
 
-/** Save under Downloads using the suggested file name. */
 export function uniqueDownloadPath(dir: string, fileName: string): string {
   const safe = fileName.replace(/[/\\]/g, '_') || 'download'
   return join(dir, safe)

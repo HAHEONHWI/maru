@@ -1,5 +1,3 @@
-/** Electron `<webview>` tag typings for the renderer JSX. */
-
 import type { DetailedHTMLProps, HTMLAttributes } from 'react'
 
 type WebviewProps = DetailedHTMLProps<

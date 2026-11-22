@@ -8,7 +8,6 @@ import { HttpUrlLinkProvider, terminalUrlsAt } from './httpLinkProvider'
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('ghostty-web/ghostty-vt.wasm'))
 
-/** A real Terminal whose buffer is the WASM engine's, without a canvas. */
 async function engineTerminal(cols: number, rows: number, output: string): Promise<Terminal> {
   const { instance } = await WebAssembly.instantiate(wasm, { env: { log: () => undefined } })
   const ghostty = new Ghostty(instance)

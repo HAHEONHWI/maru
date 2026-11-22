@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Upload desktop release artifacts to Cloudflare R2 (public releases host).
-# Secrets via env only: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
-# R2_BUCKET names the bucket (default: maru-releases).
-# Usage: publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta]
-#   latest (default): desktop/<tag>/ + desktop/latest/  (tagged releases)
-#   nightly:          desktop/<tag>/ + desktop/nightly/ (+ desktop/dev/ compat)
-#   beta:             desktop/<tag>/ + desktop/beta/
-# Nightly/beta never write desktop/latest/.
 set -euo pipefail
 
 TAG="${1:-}"
@@ -42,8 +34,6 @@ RELEASE_DIR="apps/desktop/release"
 STABLE_DIR="${RELEASE_DIR}/stable"
 VERSION_PREFIX="desktop/${TAG}"
 FEED_PREFIX="desktop/${CHANNEL}"
-# Keep desktop/dev in sync when publishing Nightly so older Development clients
-# still see updates until they upgrade to a Nightly-aware build.
 COMPAT_FEED_PREFIX=""
 if [ "${CHANNEL}" = "nightly" ]; then
   COMPAT_FEED_PREFIX="desktop/dev"

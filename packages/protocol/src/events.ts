@@ -1,5 +1,5 @@
 import {
-  AGENT_ENGINES,
+  SIGN_IN_ENGINES,
   SIGN_IN_PHASES,
   account,
   approval,
@@ -61,7 +61,7 @@ export const EVENTS = {
     delete: object({ id }),
   }),
   "account.signIn": object(
-    { signIn: id, account: id, engine: oneOf(AGENT_ENGINES), phase: oneOf(SIGN_IN_PHASES) },
+    { signIn: id, account: id, engine: oneOf(SIGN_IN_ENGINES), phase: oneOf(SIGN_IN_PHASES) },
     { url, userCode: string({ min: 1, max: 64 }), reason: text },
   ),
   model: modelList,

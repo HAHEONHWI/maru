@@ -1,4 +1,3 @@
-/** Segments fit the settings column only for a few short names; more or longer ones use a menu. */
 const SEGMENTS_MAX = 3
 const SEGMENT_LABEL_MAX = 14
 

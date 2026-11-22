@@ -1,14 +1,10 @@
 import { parseGroupMentions, type GroupMemberName } from '../../shared/groupRouting'
 
-/** Matches `NAME_CHAR` in `shared/groupRouting.ts`: letters, digits, `_`, `-`. */
 const NAME_CHAR = /[\p{L}\p{N}_-]/u
 
 export type MentionTrigger = {
-  /** Index of `@` in the composer value. */
   start: number
-  /** Caret offset (exclusive end of the active `@query` span). */
   end: number
-  /** Text typed after `@` up to the caret. */
   query: string
 }
 
@@ -25,10 +21,6 @@ function endsAt(text: string, end: number): boolean {
   return next === undefined || !NAME_CHAR.test(next)
 }
 
-/**
- * Finds an active `@query` mention trigger right before the caret, matching the
- * word-boundary and quoted-line rules of `shared/groupRouting.ts`.
- */
 export function findMentionTrigger(
   text: string,
   selectionStart: number,
@@ -38,7 +30,6 @@ export function findMentionTrigger(
   if (selectionStart <= 0 || selectionStart > text.length) return null
 
   const lineStart = text.lastIndexOf('\n', selectionStart - 1) + 1
-  // Quoted lines (`> …`) never address bots in `routeGroupPost`.
   if (text[lineStart] === '>') return null
 
   for (let at = selectionStart - 1; at >= lineStart; at -= 1) {
@@ -63,10 +54,6 @@ function matchRank(member: GroupMemberName, needle: string): number {
   return -1
 }
 
-/**
- * Filters group members by display name, Gateway name, or agent id
- * (case-insensitive, prefix matches before substring matches).
- */
 export function filterMentionMembers(
   members: readonly GroupMemberName[],
   query: string,
@@ -82,11 +69,6 @@ export function filterMentionMembers(
   return ranked.map((entry) => entry.member)
 }
 
-/**
- * Formats the exact `@…` token inserted by the picker so `parseGroupMentions`
- * always routes it to `member.id`. Uses `@Display Name` when unambiguous and
- * falls back to `@id` on collisions or empty/multiline names.
- */
 export function formatMentionToken(
   member: GroupMemberName,
   members: readonly GroupMemberName[],
@@ -156,11 +138,6 @@ function matchSpellingAt(
   return null
 }
 
-/**
- * Splits message text into plain-text and group-member `@mention` segments
- * using the exact addressing rules of `parseGroupMentions` / `routeGroupPost`
- * (longest name wins, case-insensitive, word boundaries, quoted `>` lines stay plain).
- */
 export function tokenizeGroupMentions(
   text: string,
   members: readonly GroupMemberName[],

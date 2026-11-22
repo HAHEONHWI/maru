@@ -1,10 +1,7 @@
-/** Browser pane: history, downloads, and main↔renderer IPC (spec 0013). */
-
 export const BROWSER_PARTITION = 'persist:maru-browser'
 
 export const BROWSER_HISTORY_MAX = 500
 
-/** Address field and suggestion query cap (spec 0013 / Workspace reference). */
 export const BROWSER_INPUT_MAX = 2048
 
 export const BROWSER_ZOOM_MIN = 0.5
@@ -31,7 +28,6 @@ export type BrowserDownloadEvent = {
   readonly state: BrowserDownloadState
 }
 
-/** App shortcuts main relays out of a focused guest (spec 0013). */
 export type BrowserAppShortcut =
   | 'palette'
   | 'settings'
@@ -125,7 +121,6 @@ export function isHttpUrl(value: string): boolean {
 
 const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
 
-/** Schemes the system may open in another app: http(s) and mailto, never file: or javascript:. */
 export function isExternalUrl(value: string): boolean {
   try {
     return EXTERNAL_PROTOCOLS.has(new URL(value).protocol)

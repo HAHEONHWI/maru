@@ -2,7 +2,6 @@ import type { IpcMain, IpcRenderer } from 'electron'
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 
-/** One renderer and one main process joined the way Electron joins them, payloads cloned. */
 export function ipcPair() {
   const handlers = new Map<string, Handler>()
   const rendererListeners = new Map<string, Set<Handler>>()

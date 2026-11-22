@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/assistant'
-import type { MaruServerStatus } from '../../shared/connection'
+import type { ConnectionApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
 import { Conversation } from './Conversation'
 import { AssistantContext } from './context'
 import { resetBotGroupsCache } from './groups'
@@ -71,8 +71,13 @@ function stubApi(index: AssistantIndex): AssistantApi {
   }
 }
 
-function renderConversation(store: ReturnType<typeof createAssistantStore>) {
+function renderConversation(
+  store: ReturnType<typeof createAssistantStore>,
+  connection: ConnectionApi | null = null,
+) {
   const onOpenConnection = vi.fn()
+  const onNewBot = vi.fn()
+  const onOpenAccount = vi.fn()
   render(
     <AssistantContext.Provider
       value={{
@@ -80,18 +85,22 @@ function renderConversation(store: ReturnType<typeof createAssistantStore>) {
         platform: 'linux',
         versions: null,
         hasApprovals: false,
-        connection: null,
+        connection,
         memory: null,
         workers: null,
         workspaceLayout: null,
       }}
     >
       <UiProvider container={null}>
-        <Conversation onOpenConnection={onOpenConnection} />
+        <Conversation
+          onOpenConnection={onOpenConnection}
+          onNewBot={onNewBot}
+          onOpenAccount={onOpenAccount}
+        />
       </UiProvider>
     </AssistantContext.Provider>,
   )
-  return onOpenConnection
+  return { onOpenConnection, onNewBot, onOpenAccount }
 }
 
 async function openChat(agentId: string, index: AssistantIndex) {
@@ -106,10 +115,15 @@ async function openChat(agentId: string, index: AssistantIndex) {
   return { api, send: screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }) }
 }
 
-async function openEmpty(server: MaruServerStatus) {
-  const store = createAssistantStore(stubApi(makeIndex(server, [])))
+async function openEmpty(server: MaruServerStatus, agents: Agent[] = []) {
+  const store = createAssistantStore(stubApi(makeIndex(server, agents)))
   store.start()
   await vi.waitFor(() => expect(store.getState().index.server).toEqual(server))
+  if (agents.length > 0) {
+    const emptyState = { ...store.getState(), view: null }
+    const wrappedStore = { ...store, getState: () => emptyState }
+    return renderConversation(wrappedStore)
+  }
   return renderConversation(store)
 }
 
@@ -179,32 +193,172 @@ describe('Conversation connection gate', () => {
   })
 })
 
-describe('Conversation with no bot', () => {
-  it('asks to pair Maru Server when it is off', async () => {
-    const onOpenConnection = await openEmpty({ kind: 'off' })
+describe('Conversation empty state', () => {
+  it('shows offline status and all setup actions with primary create when no bots exist', async () => {
+    const handlers = await openEmpty({ kind: 'off' })
+    expect(screen.getByRole('status').textContent).toContain('Maru Server offline')
     expect(
       screen.getByRole('heading', { name: 'Maru Server is not paired on this device.' }),
     ).toBeTruthy()
     expect(document.querySelector('.connection-banner')).toBeNull()
     expect(document.body.textContent).not.toContain('Gateway')
+
+    const createButton = screen.getByRole('button', { name: 'Create your first bot' })
+    expect(createButton.getAttribute('data-variant')).toBe('primary')
+
     fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
-    expect(onOpenConnection).toHaveBeenCalled()
+    fireEvent.click(createButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect account' }))
+
+    expect(handlers.onOpenConnection).toHaveBeenCalledTimes(1)
+    expect(handlers.onNewBot).toHaveBeenCalledTimes(1)
+    expect(handlers.onOpenAccount).toHaveBeenCalledTimes(1)
   })
 
   it('shows why Maru Server refused this device', async () => {
     await openEmpty({ kind: 'refused', code: 'revoked', reason: 'This device was removed.' })
     expect(screen.getByRole('heading', { name: 'Maru Server refused this device.' })).toBeTruthy()
     expect(document.body.textContent).toContain('This device was removed.')
+    expect(screen.getByRole('button', { name: 'Open Connection settings' })).toBeTruthy()
   })
 
-  it('says the server has no bots once connected', async () => {
-    await openEmpty({ kind: 'connected' })
-    expect(document.body.textContent).toContain('No bots on Maru Server yet.')
+  it('shows connected status without connection shortcut and primary create when no bots exist', async () => {
+    const handlers = await openEmpty({ kind: 'connected' })
+    expect(screen.getByRole('status').textContent).toContain('Maru Server connected')
+    expect(screen.queryByRole('button', { name: 'Open Connection settings' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'No bots on Maru Server yet' })).toBeTruthy()
     expect(document.body.textContent).not.toContain('Gateway')
+
+    const createButton = screen.getByRole('button', { name: 'Create your first bot' })
+    expect(createButton.getAttribute('data-variant')).toBe('primary')
+
+    fireEvent.click(createButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect account' }))
+    expect(handlers.onNewBot).toHaveBeenCalledTimes(1)
+    expect(handlers.onOpenAccount).toHaveBeenCalledTimes(1)
   })
 
-  it('says it is connecting while Maru Server connects', async () => {
-    await openEmpty({ kind: 'connecting' })
-    expect(document.body.textContent).toContain('Connecting to Maru Server…')
+  it('shows connecting status and connection settings shortcut while Maru Server connects', async () => {
+    const handlers = await openEmpty({ kind: 'connecting' })
+    expect(screen.getByRole('status').textContent).toContain('Maru Server connecting…')
+    expect(screen.getByRole('heading', { name: 'Connecting to Maru Server…' })).toBeTruthy()
+    expect(document.querySelector('.connection-banner')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
+    expect(handlers.onOpenConnection).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps create a bot secondary and shows status and account shortcut when bots exist and connected', async () => {
+    const handlers = await openEmpty({ kind: 'connected' }, [bot('chief', 'Chief')])
+    expect(screen.getByRole('status').textContent).toContain('Maru Server connected')
+    expect(screen.queryByRole('button', { name: 'Open Connection settings' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Select a bot or Team' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Group')
+
+    const createButton = screen.getByRole('button', { name: 'Create a bot' })
+    expect(createButton.getAttribute('data-variant')).toBeNull()
+
+    fireEvent.click(createButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect account' }))
+    expect(handlers.onNewBot).toHaveBeenCalledTimes(1)
+    expect(handlers.onOpenAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps create a bot secondary and shows connection shortcut when bots exist and offline', async () => {
+    const handlers = await openEmpty(
+      { kind: 'reconnecting', retryInMs: 2000, reason: 'socket closed' },
+      [bot('chief', 'Chief')],
+    )
+    expect(screen.getByRole('status').textContent).toContain('Maru Server offline')
+    expect(
+      screen.getByRole('heading', { name: 'Maru Server is offline. Reconnecting…' }),
+    ).toBeTruthy()
+    expect(document.body.textContent).toContain('socket closed')
+
+    const createButton = screen.getByRole('button', { name: 'Create a bot' })
+    expect(createButton.getAttribute('data-variant')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
+    fireEvent.click(createButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect account' }))
+
+    expect(handlers.onOpenConnection).toHaveBeenCalledTimes(1)
+    expect(handlers.onNewBot).toHaveBeenCalledTimes(1)
+    expect(handlers.onOpenAccount).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Conversation after creating a bot', () => {
+  function connectionStub(initial: MaruServerView) {
+    let current = initial
+    const listeners = new Set<(view: MaruServerView) => void>()
+    const api: ConnectionApi = {
+      maruServer: {
+        get: async () => current,
+        pair: async () => ({ ok: true, view: current }),
+        remove: async () => {
+          current = { url: null, status: { kind: 'off' } }
+          for (const listener of listeners) listener(current)
+          return current
+        },
+        onChange: (listener) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      },
+    }
+    const set = (next: MaruServerView) => {
+      current = next
+      for (const listener of listeners) listener(current)
+    }
+    return { api, set }
+  }
+
+  it('enables Send right after creating a bot even before index refreshes and disables when disconnected', async () => {
+    const conn = connectionStub({
+      url: 'ws://127.0.0.1:8787',
+      status: { kind: 'connected' },
+    })
+    const staleIndex: AssistantIndex = {
+      agents: [],
+      sessions: [],
+      routines: [],
+      serverPaired: true,
+      server: { kind: 'connecting' },
+    }
+    const api: AssistantApi = {
+      ...stubApi(staleIndex),
+      createAgent: vi.fn(async (input) => ({ ok: true as const, agentId: input.id ?? 'scout' })),
+    }
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().index.serverPaired).toBe(true))
+
+    renderConversation(store, conn.api)
+    const created = await store.createAgent({ name: 'Scout' })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    store.dispatch({ type: 'select-agent', agentId: created.agentId })
+
+    const input = await screen.findByRole('textbox')
+    fireEvent.change(input, { target: { value: 'Hello new bot' } })
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+    await waitFor(() => expect(send.disabled).toBe(false))
+
+    fireEvent.click(send)
+    await waitFor(() => expect(api.send).toHaveBeenCalled())
+    expect(vi.mocked(api.send).mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: `agent:${created.agentId}:main`,
+      text: 'Hello new bot',
+    })
+
+    conn.set({
+      url: 'ws://127.0.0.1:8787',
+      status: { kind: 'reconnecting', retryInMs: 2000, reason: 'socket closed' },
+    })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Offline text' } })
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true),
+    )
+    expect(banner()).toContain('Maru Server is offline. Reconnecting…')
   })
 })

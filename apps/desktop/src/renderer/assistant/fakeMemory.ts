@@ -190,7 +190,6 @@ function toList(agentId: string, type: MemoryType, files: MemoryFile[]): MemoryT
   }
 }
 
-/** Synthetic Gateway memory for browser preview / ?fake=1. */
 export function createFakeMemory(): MemoryApi {
   const store = new Map<string, MutableSnapshot>()
 

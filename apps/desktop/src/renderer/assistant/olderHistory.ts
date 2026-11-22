@@ -1,6 +1,5 @@
 import type { Message, SessionHistory } from '../../shared/assistant'
 
-/** Distance from the top of the thread that asks for the previous page. */
 export const NEAR_TOP_PX = 96
 
 export type OlderStatus = 'hidden' | 'more' | 'loading' | 'start'
@@ -9,10 +8,6 @@ export function isNearTop(scrollTop: number, thresholdPx = NEAR_TOP_PX): boolean
   return scrollTop <= thresholdPx
 }
 
-/**
- * A bare `Message[]` is a caller that does not report paging (tests, fake mode).
- * A `SessionHistory` always says whether an older page exists.
- */
 export function asSessionHistory(value: Message[] | SessionHistory | null | undefined): {
   messages: Message[]
   hasMore?: boolean
@@ -28,10 +23,6 @@ export function asSessionHistory(value: Message[] | SessionHistory | null | unde
   }
 }
 
-/**
- * Prepends an older page. An id already on screen is kept as it is, so the row
- * shared by the two pages is not drawn twice and a live copy wins over the page.
- */
 export function prependOlderMessages(
   existing: readonly Message[],
   older: readonly Message[],

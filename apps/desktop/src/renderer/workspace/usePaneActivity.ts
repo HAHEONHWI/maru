@@ -1,13 +1,8 @@
 import { useEffect, useState } from 'react'
 import { resolvePaneActivityForRuntime, type PaneActivity } from '../../shared/pane-activity'
 
-/**
- * Tracks whether a pane should run at full rate, throttled, or suspended.
- * Maximize concealment is passed in; geometry uses IntersectionObserver.
- */
 export function usePaneActivity(options: {
   readonly focused: boolean
-  /** When another pane is maximized, this pane is not visible. */
   readonly concealed: boolean
   readonly element: HTMLElement | null
 }): PaneActivity {

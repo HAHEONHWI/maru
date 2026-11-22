@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export interface SetupPrefs {
-  /** When set, first-launch Setup check stays closed until required tools change. */
   readonly dismissedAt: number | null
 }
 

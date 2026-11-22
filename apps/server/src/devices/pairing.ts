@@ -2,7 +2,6 @@ import { randomInt } from "node:crypto";
 
 export const PAIRING_CODE_TTL_MS = 10 * 60_000;
 
-/** No 0, 1, I, L, or O: a code is read off one screen and typed on another. */
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LENGTH = 10;
 
@@ -16,10 +15,6 @@ export interface PendingPairing {
   readonly expiresAt: number;
 }
 
-/**
- * One-time pairing codes. They live in the daemon's memory only: a code is
- * worth ten minutes, so a restart that forgets it costs one new code.
- */
 export class PairingCodes {
   readonly #byCode = new Map<string, PendingPairing>();
   readonly #now: () => number;
@@ -28,7 +23,6 @@ export class PairingCodes {
     this.#now = now;
   }
 
-  /** The same `key` within the ten minutes returns the same code. */
   issue(name: string, kind: PairingKind, key: string): PendingPairing {
     this.#dropExpired();
     for (const pending of this.#byCode.values()) {
@@ -46,7 +40,6 @@ export class PairingCodes {
     return this.#byCode.get(normalizeCode(code)) ?? null;
   }
 
-  /** The pending pairing for `code`, consumed. Null when unknown, used, or expired. */
   redeem(code: string): PendingPairing | null {
     this.#dropExpired();
     const normalized = normalizeCode(code);
@@ -70,7 +63,6 @@ function newCode(): string {
   return code;
 }
 
-/** `abcde-fghij` and `ABCDEFGHIJ` are the same code. */
 export function normalizeCode(code: string): string {
   return code.replace(/[\s-]/g, "").toUpperCase();
 }

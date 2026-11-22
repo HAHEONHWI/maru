@@ -28,7 +28,6 @@ export type WorkerControlFile = {
   readonly processed: readonly WorkerControlRequest[];
 };
 
-/** Defaults when a record omits `capabilities`. */
 export function defaultWorkerCapabilities(
   kind: WorkerKind,
   options: { readonly stoppable?: boolean; readonly links?: WorkerLinks } = {},
@@ -68,12 +67,6 @@ export function defaultWorkerCapabilities(
   return [...caps];
 }
 
-/**
- * A control shows only when Desktop has a path to the worker for it: steer and
- * stop need a control channel (or, for stop, a native Gateway process), take
- * control and release need a terminal to attach to. Unreachable controls are
- * hidden, never shown broken.
- */
 function canReach(record: WorkerRecord, cap: WorkerCapability): boolean {
   const channel = record.control ?? defaultControlChannel(record);
   switch (cap) {
@@ -125,11 +118,6 @@ export function defaultControlChannel(record: WorkerRecord): WorkerControlChanne
   }
 }
 
-/**
- * The workspace file that carries control requests for this channel. Local
- * launchers and provider adapters both drain `work/jobs/<id>.control.json`;
- * a session channel has no file.
- */
 export function controlInboxPath(
   workerId: string,
   channel: WorkerControlChannel,

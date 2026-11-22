@@ -15,7 +15,7 @@ import {
 } from "../engines/index.js";
 import { notInstalledText } from "../engines/resolve.js";
 import type { Runner, WorkerEngine } from "../engines/index.js";
-import { WORKER_RUN_ENGINES } from "../workers/launch.js";
+import { WORKER_LAUNCHERS } from "../workers/launch.js";
 import { readConfig } from "../daemon/config.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
@@ -28,7 +28,6 @@ export interface DoctorCheck {
   readonly detail: string;
 }
 
-/** Local file checks plus two calls to the running daemon. Doctor does not open the database. */
 export async function runDoctor(dataDir: string, env: NodeJS.ProcessEnv = process.env): Promise<DoctorCheck[]> {
   const paths = dataPaths(dataDir);
   const directory = await checkDirectory(paths.root);
@@ -37,7 +36,7 @@ export async function runDoctor(dataDir: string, env: NodeJS.ProcessEnv = proces
   const daemon = await checkDaemon(paths.socketPath);
   const health = await checkHealth(daemon.status);
   const claude = await checkClaude(env);
-  const engines = await checkEngines(Object.keys(WORKER_RUN_ENGINES), engineRunner(env));
+  const engines = await checkEngines(WORKER_LAUNCHERS, engineRunner(env));
   return [directory, config, socket, daemon.check, health, claude, ...engines];
 }
 

@@ -4,14 +4,8 @@ import { runAdapter } from '../adapters/common.mjs'
 import { createCursorClient, mapRunStatus, watchCursorCloud } from '../adapters/cursor-cloud.mjs'
 import { mapGhRunStatus, parseGhPr, parseGhRun, summarizeChecks, watchGithub } from '../adapters/github.mjs'
 
-/**
- * A fake daemon: it answers `worker.inbox` from a queue and records every call.
- *
- * @param {Array<Array<Record<string, unknown>>>} inboxes
- */
 function fakeDaemon(inboxes) {
   const queue = [...inboxes]
-  /** @type {Array<[string, any]>} */
   const calls = []
   const call = async (method, params) => {
     calls.push([method, params])
@@ -23,7 +17,6 @@ function fakeDaemon(inboxes) {
 }
 
 function clientOf(runs) {
-  /** @type {Array<[string, string, unknown]>} */
   const calls = []
   const queue = [...runs]
   return {
@@ -83,13 +76,12 @@ test('cursor cloud adapter mirrors the run and applies steer and stop from the i
 })
 
 test('cursor cloud client sends the key as a bearer token and hides it from errors', async () => {
-  /** @type {Record<string, string>} */
   let headers = {}
   const client = createCursorClient({
     apiKey: 'test-key-not-real',
     baseUrl: 'https://api.example.com',
     fetchImpl: async (_url, init) => {
-      headers = /** @type {Record<string, string>} */ (init?.headers)
+      headers = init?.headers
       return new Response('{"error":"nope"}', { status: 404 })
     },
   })
@@ -119,7 +111,6 @@ test('github adapter mirrors a run, re-runs it, and finishes', async () => {
     { status: 'completed', conclusion: 'failure' },
     { status: 'completed', conclusion: 'success' },
   ]
-  /** @type {string[][]} */
   const ghCalls = []
   await watchGithub({
     flags: { id: 'ci-1', repo: 'example/repo', 'run-id': '99' },
@@ -154,7 +145,6 @@ test('github adapter mirrors a run, re-runs it, and finishes', async () => {
 
 test('github adapter re-runs the failed runs on a PR head branch', async () => {
   const daemon = fakeDaemon([[{ kind: 'rerun' }]])
-  /** @type {string[][]} */
   const ghCalls = []
   const prViews = [
     { state: 'OPEN', headRefName: 'feat/x', url: 'https://github.com/example/repo/pull/7' },

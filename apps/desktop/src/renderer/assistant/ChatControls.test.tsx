@@ -187,7 +187,6 @@ describe('chat controls', () => {
       models: [],
       modelsError: 'Gateway denied models.list: missing scope operator.read',
     }
-    // Like the Gateway: once a refresh rebuilt the catalog, later reads see it too.
     let rebuilt = false
     const api = setup({
       controls: async (target) => {

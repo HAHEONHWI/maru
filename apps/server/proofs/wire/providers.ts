@@ -12,10 +12,6 @@ export type Provider = {
   readonly docs: string;
 };
 
-/**
- * Default models are a cheap tool-capable model per provider as of writing;
- * override with MARU_WIRE_MODEL_<ID> when one is retired.
- */
 export const PROVIDERS: readonly Provider[] = [
   {
     id: "anthropic",
@@ -82,7 +78,6 @@ export const SYSTEM = "You are a test assistant. Use the get_weather tool when a
 export const PROMPT = "Say 'checking' and then call get_weather for Testville.";
 export const TOOL_RESULT = '{"city":"Testville","sky":"clear","celsius":21}';
 
-/** The second request of the proof turn carries the first reply's text and tool call plus its result. */
 export type FollowUp = { readonly text: string; readonly call: ToolCall; readonly output?: readonly unknown[] };
 
 export function requestBody(wire: Wire, model: string, followUp?: FollowUp): Record<string, unknown> {

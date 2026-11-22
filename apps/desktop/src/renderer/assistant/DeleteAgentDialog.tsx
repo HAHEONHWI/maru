@@ -15,7 +15,6 @@ export function DeleteAgentDialog({ agent, onClose }: Props) {
   const name = appearance.displayName
 
   const confirm = () => {
-    // Close immediately; the store applies the roster update and rolls back on failure.
     onClose()
     void store.deleteAgent(agent.id)
   }

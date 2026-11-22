@@ -7,7 +7,6 @@ import {
 import { isSchedulerUserTurn } from './briefingFeed'
 import { readSystemEvent } from './sysEvents'
 
-/** Quick reactions offered on every message. */
 export const REACTIONS = [
   { emoji: '👍', name: 'Thumbs up' },
   { emoji: '👎', name: 'Thumbs down' },
@@ -23,7 +22,6 @@ export function reactionName(emoji: string): string {
 
 const EXCERPT_LENGTH = 140
 
-/** One line of plain text for a reply chip or a quote, cut at a word near `max`. */
 export function excerpt(text: string, max = EXCERPT_LENGTH): string {
   const line = markdownToPlain(text).replace(/\s+/g, ' ').trim()
   if (line.length <= max) return line
@@ -34,7 +32,6 @@ export function excerpt(text: string, max = EXCERPT_LENGTH): string {
 
 const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/
 
-/** The replied-to message as one plain line, uncut: the composer reply bar truncates by width. */
 export function replyQuote(text: string): string {
   return markdownToPlain(text)
     .split('\n')
@@ -44,10 +41,6 @@ export function replyQuote(text: string): string {
     .trim()
 }
 
-/**
- * Turns Markdown into readable plain text: code keeps its content, links keep their text,
- * and emphasis, headings, quotes, and table rules lose their markers.
- */
 export function markdownToPlain(markdown: string): string {
   const lines: string[] = []
   let fence: string | null = null
@@ -90,7 +83,6 @@ function plainLine(line: string): string {
     .replace(/~~(.+?)~~/g, '$1')
 }
 
-/** A Markdown block quote of `text`, for replies the Gateway cannot link by id. */
 export function quoteMarkdown(reply: ReplyRef): string {
   const head = reply.sender ? `${reply.sender} wrote:\n` : ''
   const quoted = `${head}${reply.text}`
@@ -104,10 +96,6 @@ export function replyRef(message: Message, sender: string): ReplyRef {
   return { id: message.id, text: message.text, sender }
 }
 
-/**
- * Which messages take Edit and Regenerate: the user's last message, and the agent's reply
- * after it. Both need Gateway ids, because the Gateway rewinds to the user message.
- */
 export type MessageTargets = { editable: string | null; regenerable: string | null }
 
 function isOwnerPrompt(message: Message): boolean {
@@ -125,22 +113,16 @@ export function messageTargets(messages: Message[], running: boolean): MessageTa
   return { editable: user.id, regenerable: reply?.id ?? null }
 }
 
-/** The user message an assistant reply answers, used by Regenerate. */
 export function promptFor(messages: Message[], replyId: string): Message | null {
   const index = messages.findIndex((message) => message.id === replyId)
   return messages.slice(0, Math.max(index, 0)).findLast(isOwnerPrompt) ?? null
 }
 
-/**
- * The prompt that opened the newest turn, which a failed turn's Retry sends again.
- * Null when that row is not the owner's to resend.
- */
 export function lastPrompt(messages: Message[]): Message | null {
   const opener = messages.findLast((message) => message.role === 'user')
   return opener && isOwnerPrompt(opener) ? opener : null
 }
 
-/** Removes `messageId` and everything after it, as `sessions.rewind` does on the Gateway. */
 export function truncateAt(messages: Message[], messageId: string): Message[] {
   const index = messages.findIndex((message) => message.id === messageId)
   return index < 0 ? messages : messages.slice(0, index)

@@ -41,11 +41,6 @@ function noticeLine(message: Message): string {
 
 export type Resume = { readonly kind: "replay"; readonly after: number } | { readonly kind: "reset" };
 
-/**
- * Where a client that applied `lastSeq` continues. `null` means it applied
- * nothing and wants only what happens next. A `seq` the log no longer holds
- * the next event for, or one from a different database, gets a `reset`.
- */
 export function planResume(db: DatabaseSync, lastSeq: number | null): Resume {
   const newest = newestSeq(db);
   if (lastSeq === null) return { kind: "replay", after: newest };
@@ -57,11 +52,6 @@ export function planResume(db: DatabaseSync, lastSeq: number | null): Resume {
   return { kind: "replay", after: lastSeq };
 }
 
-/**
- * The frame for one stored event, built from the row as it is now: `events`
- * keeps the type and the row id, not a copy of the payload (spec §2.11).
- * Null when this build has nothing to send for it.
- */
 export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsContext | null = null): EventFrame | null {
   const ref = event.ref;
   if (ref === null) return null;

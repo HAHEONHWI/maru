@@ -27,7 +27,6 @@ function loadBrowserName(): Promise<string> {
   return inflight
 }
 
-/** Label for "Open in Aside", e.g. "Open in Chrome". */
 export function useAsideLabel(): string {
   const [label, setLabel] = useState(() =>
     cachedBrowserName ? `Open in ${cachedBrowserName}` : 'Open in browser',
@@ -44,7 +43,6 @@ export function useAsideLabel(): string {
   return label
 }
 
-/** Test helper: clear the cached default-browser name. */
 export function resetAsideLabelCache(): void {
   cachedBrowserName = null
   inflight = null

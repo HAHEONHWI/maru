@@ -1,8 +1,3 @@
-/**
- * Shared host-tool catalog for the one-line installer and Settings → Setup check.
- * Spec 0022 / issue #244. Keep install.sh package commands in sync (see required-tools.test.ts).
- */
-
 export type ToolId = 'tmux' | 'libfuse2' | 'claude-code' | 'cursor'
 
 export type ToolLevel = 'required' | 'optional'
@@ -20,7 +15,6 @@ export interface ToolInstallRecipes {
   readonly dnf?: string
   readonly pacman?: string
   readonly zypper?: string
-  /** Used when no package manager recipe applies (optional CLIs). */
   readonly other?: string
 }
 
@@ -34,7 +28,6 @@ export interface RequiredTool {
   readonly install: ToolInstallRecipes
 }
 
-/** Official Homebrew bootstrap; printed only, never run by Maru. */
 export const HOMEBREW_INSTALL_COMMAND =
   '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
 
@@ -120,7 +113,6 @@ export function parsePackageManager(raw: string): PackageManager {
   return 'none'
 }
 
-/** Pick the install command for a tool on this host, or null when none applies. */
 export function installCommandFor(
   tool: RequiredTool,
   os: HostOs,
@@ -140,12 +132,6 @@ export interface ToolPresence {
   readonly present: boolean
 }
 
-/**
- * Probe script for Setup check. Prints:
- *   os <darwin|linux|…>
- *   pkg <brew|apt|dnf|pacman|zypper|none>
- *   tool <id> present|missing
- */
 export function setupProbeScript(): string {
   const bins = REQUIRED_TOOLS.filter((tool) => tool.detect.kind === 'bin').map((tool) => {
     const name = tool.detect.kind === 'bin' ? tool.detect.name : ''
@@ -223,7 +209,6 @@ export interface SetupToolRow {
   readonly tool: RequiredTool
   readonly present: boolean
   readonly command: string | null
-  /** When brew is missing on macOS for a brew-only package tool. */
   readonly needsHomebrew: boolean
 }
 

@@ -12,7 +12,6 @@ import { dispatch, type Services } from "./dispatch.js";
 import { newestSeq, planResume } from "./events.js";
 import type { Subscriber } from "./hub.js";
 
-/** WebSocket close code after a refused `hello`. */
 export const CLOSE_REFUSED = 4401;
 
 export interface Transport {
@@ -25,15 +24,10 @@ type State =
   | { readonly kind: "live"; readonly subscriber: Subscriber; readonly connection: DeviceConnection }
   | { readonly kind: "closed" };
 
-/**
- * One client connection: a `challenge`, then `hello`, then method calls.
- * Until `hello` succeeds the connection receives no events and may call nothing else.
- */
 export class Session {
   readonly #services: Services;
   readonly #transport: Transport;
   #state: State;
-  /** Method calls on one connection run one at a time, in arrival order. */
   #tail: Promise<void> = Promise.resolve();
 
   constructor(services: Services, transport: Transport) {
@@ -48,10 +42,6 @@ export class Session {
     });
   }
 
-  /**
-   * Answer `request` after earlier calls on this connection. Returns before
-   * the response is sent: the handler may wait on the sealed store or a provider.
-   */
   receive(request: RequestFrame): void {
     this.#tail = this.#tail.then(() => this.#handle(request)).then(
       () => undefined,
@@ -89,7 +79,6 @@ export class Session {
     deviceAsks(this.#services.db).receive(state.connection, value);
   }
 
-  /** The socket is gone. */
   closed(): void {
     if (this.#state.kind === "live") {
       this.#services.hub.remove(this.#state.subscriber);

@@ -22,7 +22,6 @@ import {
   type MenuStatus,
 } from './useChatControls'
 
-/** Short menus show every item, so a disabled item's reason is never scrolled away. */
 const SCROLL_AFTER = 7
 
 type Item = {
@@ -164,7 +163,6 @@ export function FullAccessDialog({
   onConfirm,
 }: {
   open: boolean
-  /** Who gets full access, such as an agent's name or "new chats". */
   subject: string
   host?: string
   onCancel(): void
@@ -218,10 +216,6 @@ function gateFor(loaded: Loaded, saving = 'Saving…') {
   }
 }
 
-/**
- * The permission picker. The composer and Settings → New chats both use it, so
- * full access always asks for confirmation before `onChange` sees it.
- */
 export function PermissionMenu({
   name,
   value,
@@ -239,7 +233,6 @@ export function PermissionMenu({
   agentDefault: PermissionMode | null
   availability: Availability
   fullAccess: Availability
-  /** Who gets full access in the confirmation, such as an agent's name or "new chats". */
   subject: string
   host?: string
   align: 'start' | 'end'
@@ -282,7 +275,6 @@ export function PermissionMenu({
   )
 }
 
-/** Left of the composer's bottom row. Full access asks for confirmation first. */
 export function PermissionControl({
   model,
   agentName,
@@ -306,7 +298,6 @@ export function PermissionControl({
   )
 }
 
-/** Right of the composer's bottom row: the model, then its reasoning effort. */
 export function ModelControls({
   model,
   menuOpen,
@@ -325,7 +316,6 @@ export function ModelControls({
   const levels = view ? thinkingLevelsFor(view, effectiveModel) : []
   const effort = settings.thinkingLevel ?? defaults?.thinkingLevel ?? null
   const status = modelListStatus(loaded, () => reload(true))
-  // A list that failed to load still opens, so the error and Retry are one click away.
   const modelAvailability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
   return (

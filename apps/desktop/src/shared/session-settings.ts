@@ -26,16 +26,13 @@ export const PERMISSION_COPY: Record<PermissionMode, { label: string; descriptio
   },
 }
 
-/** The menu and radio value for "no override". */
 export const DEFAULT_CHOICE = ''
 
 export type Choice = { id: string; label: string }
 
 export type ModelOption = {
-  /** `provider/id`, the value `sessions.patch` takes. */
   ref: string
   name: string
-  /** Null when the model can be selected; otherwise why it cannot. */
   unavailable: string | null
   thinkingLevels: Choice[]
   thinkingDefault: string | null
@@ -43,7 +40,6 @@ export type ModelOption = {
   short?: string
 }
 
-/** A chat's own overrides. Null follows the agent's default. */
 export type SessionSettings = {
   model: string | null
   thinkingLevel: string | null
@@ -56,7 +52,6 @@ export const NO_OVERRIDES: SessionSettings = {
   permissionMode: null,
 }
 
-/** What a chat uses when it has no override. */
 export type AgentDefaults = {
   model: string | null
   thinkingLevel: string | null
@@ -68,20 +63,16 @@ export type ControlsView = {
   models: ModelOption[]
   settings: SessionSettings
   defaults: AgentDefaults
-  /** Why `models.list` gave no list (the picker shows it with Retry); null or absent when it loaded. */
   modelsError?: string | null
-  /** A list that loaded but may be incomplete, such as providers still loading or a failed refresh. */
   modelsNotice?: string | null
 }
 
-/** `refresh` asks the Gateway to rebuild its model catalog instead of answering from cache. */
 export type ControlsTarget = { agentId: string; sessionKey: string | null; refresh?: boolean }
 
 export type SettingsPatch = Partial<SessionSettings>
 
 export type PatchResult = { ok: true; view: ControlsView } | { ok: false; error: string }
 
-/** Levels shown when the Gateway does not list the model's own levels. */
 export const FALLBACK_THINKING_LEVELS: Choice[] = ['off', 'low', 'medium', 'high', 'max'].map(
   (id) => ({ id, label: id }),
 )
@@ -113,7 +104,6 @@ export type MenuChoice = {
   disabledReason?: string | null
 }
 
-/** The permission menu's items, shared by the composer and Settings → New chats. */
 export function permissionItems(
   agentDefault: PermissionMode | null,
   fullAccess: Availability,
@@ -148,7 +138,6 @@ export function controlAccess(connected: boolean): ControlAccess {
   return { model: state, thinking: state, permission: state, fullAccess: state }
 }
 
-/** Drops defaults this connection or model list cannot apply to a new chat. */
 export function applicableOverrides(
   wanted: SessionSettings,
   view: ControlsView,

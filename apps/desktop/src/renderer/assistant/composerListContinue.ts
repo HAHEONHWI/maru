@@ -1,11 +1,6 @@
-/** Shift+Enter list continue / exit for the chat composer (GitHub / Slack / Notion style). */
-
 export type ComposerListEdit = {
-  /** Inclusive start of the range to replace in the textarea value. */
   start: number
-  /** Exclusive end of the range to replace. */
   end: number
-  /** Replacement text (empty when exiting a list). */
   text: string
 }
 
@@ -25,7 +20,6 @@ function parseMarker(line: string): ParsedMarker | null {
     const bullet = task[2] ?? '-'
     return {
       markerLength: task[0].length,
-      // Task continue always starts an unchecked item, matching GitHub / Notion.
       nextMarker: `${indent}${bullet} [ ] `,
     }
   }
@@ -55,10 +49,6 @@ function parseMarker(line: string): ParsedMarker | null {
   return null
 }
 
-/**
- * Decide the textarea edit for Shift+Enter on a list line.
- * Returns `null` when the line is not a list item (caller leaves the default newline).
- */
 export function continueComposerList(
   value: string,
   selectionStart: number,
@@ -75,12 +65,10 @@ export function continueComposerList(
   const parsed = parseMarker(line)
   if (!parsed) return null
 
-  // Only act once the caret is at or after the marker (typing inside "1." is plain text).
   if (cursor < lineStart + parsed.markerLength) return null
 
   const afterMarker = line.slice(parsed.markerLength)
   if (afterMarker.trim() === '') {
-    // Empty item: strip the marker (and trailing whitespace) and leave a blank line.
     return { start: lineStart, end: lineEnd, text: '' }
   }
 

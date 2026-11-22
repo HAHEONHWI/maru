@@ -11,7 +11,6 @@ export type NotificationsIpcDeps = {
   getWindow: () => BrowserWindow | null
 }
 
-/** The main window or a popped-out pane window (ADR 0010), never a browser guest. */
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
   const main = getWindow()
   if (main !== null && !main.isDestroyed() && sender === main.webContents) return true
@@ -34,7 +33,6 @@ export function registerNotificationsIpc({
     if (typeof parsed === 'string') throw new Error(parsed)
     const saved = await store.save(parsed)
     const main = getWindow()
-    // Pane windows show the bot menu too, so every window hears about a mute.
     broadcastToWindows(
       NOTIFICATIONS_CHANNELS.changed,
       [saved],

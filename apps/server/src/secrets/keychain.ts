@@ -4,37 +4,15 @@ import { redact, runCommand, type CommandRunner } from "./command.js";
 import { KEY_BYTES } from "./format.js";
 import { CREDENTIAL_NAME, KEYCHAIN_ACCOUNT } from "./names.js";
 
-/**
- * Test-only. When this is `1` in a test process, resolving the real `security`
- * Keychain throws instead of running it. Ignored outside a test process.
- */
 export const KEYCHAIN_GUARD_ENV = "MARU_KEYCHAIN_GUARD";
 
-/**
- * Test-only. With {@link KEYCHAIN_GUARD_ENV} set to `1` in a test process, a
- * value of `linux` selects the non-macOS sealing path when the caller did not
- * pass a platform. Ignored outside a test process.
- */
 export const TEST_PLATFORM_ENV = "MARU_TEST_PLATFORM";
 
-/**
- * Test-only. Vitest sets this to a file. Each real `security` Keychain
- * resolution appends one line so the suite can fail if any test resolved it.
- */
 export const KEYCHAIN_RESOLUTION_ENV = "MARU_KEYCHAIN_RESOLUTION_FILE";
 
-/**
- * Test-only. The guard test sets this to `1` around the one resolution it
- * expects. Any other resolution is a leak.
- */
 export const KEYCHAIN_EXPECT_ENV = "MARU_KEYCHAIN_GUARD_EXPECT";
 
-/**
- * The macOS login Keychain. `get` returns null when the item is absent.
- * Any other failure throws {@link DaemonError} with code `keychain`.
- * The password on the `security` command line is the sealing key. `security`
- * has no stdin for that field, and the command is not logged.
- */
+/** `security` has no stdin for the password field, so the sealing key goes on its command line. */
 export interface Keychain {
   get(): Promise<Buffer | null>;
   set(key: Buffer): Promise<void>;
@@ -42,23 +20,16 @@ export interface Keychain {
 
 const NOT_FOUND = 44;
 
-/** How many times this process resolved the real `security` Keychain. */
 let realResolutions = 0;
 
-/** Times {@link securityKeychain} was asked to run the real `security` command. */
 export function securityKeychainResolutions(): number {
   return realResolutions;
 }
 
-/**
- * Put the resolution count back. A guard test calls this after it deliberately
- * resolves the real Keychain and expects the throw.
- */
 export function restoreSecurityKeychainResolutionsForTests(count: number): void {
   realResolutions = count;
 }
 
-/** True when this environment is a test process that armed the Keychain guard. */
 export function keychainGuardActive(env: NodeJS.ProcessEnv | undefined): boolean {
   if (env === undefined) return false;
   if (env[KEYCHAIN_GUARD_ENV] !== "1") return false;

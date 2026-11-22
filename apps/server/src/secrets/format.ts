@@ -1,23 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { DaemonError } from "../daemon/errors.js";
 
-/**
- * `secrets.enc` layout, all multi-byte integers big-endian:
- *
- * ```text
- * magic      4   "MRSE"
- * version    1   1
- * kdf        1   1 raw key, 2 PBKDF2-HMAC-SHA256
- * iterations 4   0 when kdf is raw
- * salt       16
- * nonce      12
- * tag        16
- * ciphertext rest
- * ```
- *
- * The bytes before the nonce are the AEAD additional data, so a swapped
- * header does not decrypt. The salt is not a secret. A raw key ignores it.
- */
 export const KEY_BYTES = 32;
 export const SALT_BYTES = 16;
 export const PBKDF2_ITERATIONS = 600_000;

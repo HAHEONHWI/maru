@@ -121,7 +121,6 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
   )
 }
 
-/** Natural widths at or below this threshold collapse the hover row to a single "…" menu button. */
 const COMPACT_ACTION_WIDTH = 210
 
 type ThumbProps = {
@@ -132,9 +131,7 @@ type ThumbProps = {
   onRemove?: () => void
   onOpen(): void
   setResolved: Dispatch<SetStateAction<Record<number, string>>>
-  /** Hover toolbar and context menu for message images. */
   actions?: boolean
-  /** Layout mode for message images above the bubble. */
   layout?: 'single' | 'grid'
 }
 
@@ -219,7 +216,6 @@ function ImageThumb({
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
-  // Actions use the original source; message previews cap at 1440px and small thumbs at 144px.
   const image: PreviewImage = {
     src: preview?.src || displaySrc || '',
     name: attachment.name,
@@ -371,10 +367,6 @@ type ListProps = {
   size?: 'sm' | 'md'
   removable?: boolean
   onRemove?(index: number): void
-  /**
-   * `above-bubble` places a thumbnail grid above the text bubble and enables
-   * hover / context-menu image actions. `inline` keeps chips and thumbs with the text.
-   */
   placement?: 'inline' | 'above-bubble'
 }
 
@@ -411,7 +403,6 @@ export function AttachmentList({
     ]
   })
 
-  // Keep gallery order stable even before local thumbs resolve.
   const gallery = images.length > 0 ? images : previewImagesOf(attachments)
 
   const openAt = (attachmentIndex: number) => {

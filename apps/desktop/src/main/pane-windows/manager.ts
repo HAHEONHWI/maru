@@ -15,13 +15,11 @@ type LogFn = (message: string) => void
 
 export type PaneWindowManager = {
   open(input: PaneWindowOpenInput): void
-  /** Restore every saved popped-out window after the main window is up. */
   restoreAll(entries: readonly PoppedOutWindowV1[]): void
   dock(id: string, target?: PaneDockTarget): void
   closePane(id: string): void
   closeAll(): void
   isPaneWindow(sender: WebContents): boolean
-  /** Live bounds for a pop-out, if open. */
   liveBounds(id: string): { bounds: WindowBounds; displayId: number | null } | null
 }
 
@@ -29,7 +27,6 @@ type OpenWindow = {
   readonly id: string
   readonly pane: PaneNode
   readonly window: BrowserWindow
-  /** When true, the close handler must not request a dock. */
   suppressDock: boolean
 }
 
@@ -154,7 +151,6 @@ export function createPaneWindowManager(deps: {
     window.on('move', () => scheduleBoundsSave(entry))
     window.on('close', (event) => {
       if (entry.suppressDock) return
-      // Close button / ⌘W docks back so nothing is lost (spec 0013).
       event.preventDefault()
       entry.suppressDock = true
       captureBounds(entry)

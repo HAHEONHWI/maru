@@ -1,14 +1,5 @@
 import type { BrowserAppShortcut } from '../../shared/browser'
 
-/**
- * Pane keyboard chords from spec 0013 (Focus and keyboard).
- *
- * macOS uses ⌘. Linux/Windows use Ctrl+Shift for letter/Enter chords so
- * Ctrl+D / Ctrl+W still reach the shell. Arrow chords use Ctrl+Alt
- * (focus) and Ctrl+Alt+Shift (move) so focus and move stay distinct when
- * the app modifier already includes Shift.
- */
-
 export type PaneKeyAction =
   | { readonly type: 'split'; readonly direction: 'row' | 'column' }
   | { readonly type: 'new-tab' }
@@ -42,7 +33,6 @@ function arrowDirection(key: string): 'left' | 'right' | 'up' | 'down' | null {
   }
 }
 
-/** True when focus sits inside a modal dialog or the command palette. */
 export function isShortcutBlockedTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
   return Boolean(
@@ -111,7 +101,6 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
     return null
   }
 
-  // Linux / Windows
   if (arrow) {
     if (!event.ctrlKey || !event.altKey || event.metaKey) return null
     return event.shiftKey ? { type: 'move', direction: arrow } : { type: 'focus', direction: arrow }
@@ -126,7 +115,6 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
   if (!event.ctrlKey || !event.shiftKey || event.metaKey) return null
 
   if (event.code === 'KeyD') {
-    // Extra Alt distinguishes split-down from split-right (Shift is already in the base).
     return event.altKey
       ? { type: 'split', direction: 'column' }
       : { type: 'split', direction: 'row' }
@@ -143,7 +131,6 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
   return null
 }
 
-/** Human-readable shortcut strings for tooltips and DESIGN.md. */
 export function paneShortcutLabels(platform: string): {
   newTab: string
   splitRight: string
@@ -190,7 +177,6 @@ export function paneShortcutLabels(platform: string): {
   }
 }
 
-/** Space-separated list for `aria-keyshortcuts` on the workspace. */
 export function paneAriaKeyshortcuts(platform: string): string {
   const labels = paneShortcutLabels(platform)
   if (isMac(platform)) {
@@ -199,7 +185,6 @@ export function paneAriaKeyshortcuts(platform: string): string {
   return `${labels.newTab} ${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.popOut} ${labels.close} Control+1 Control+Tab Control+Shift+Tab Control+PageDown Control+PageUp F6`
 }
 
-/** Map a guest-relayed shortcut to a pane action. */
 export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): PaneKeyAction | null {
   switch (shortcut) {
     case 'new-tab':

@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Dry-run (default) or apply agent-run leftover cleanup.
- * Same safety rules as Settings → Cleanup (ADR 0009).
- *
- * Usage:
- *   npm run cleanup -- [--apply] [--runs-root PATH] [--repo PATH] [--max-age-days N]
- */
 import { execFile } from 'node:child_process'
 import { access, lstat, readdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -68,9 +61,7 @@ async function directoryBytes(root) {
           const stats = await lstat(path)
           total += stats.size
         }
-      } catch {
-        /* skip */
-      }
+      } catch {}
     }
   }
   return total
@@ -89,7 +80,6 @@ async function git(args, cwd) {
   }
 }
 
-/** ADR 0009 worktree gates. */
 async function refuseWorktree(path) {
   const status = await git(['status', '--porcelain'], path)
   if (!status.ok) return 'protected'
@@ -265,9 +255,7 @@ async function main(argv) {
       await rm(item.path, { recursive: true, force: true })
       removed += 1
       bytes += item.bytes
-    } catch {
-      /* skip */
-    }
+    } catch {}
   }
   process.stdout.write(`Removed ${removed} item(s), ${formatBytes(bytes)}.\n`)
   return 0

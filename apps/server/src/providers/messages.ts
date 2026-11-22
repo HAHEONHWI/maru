@@ -2,7 +2,6 @@ import { classifyMessages } from "./classify.js";
 import { listModels, providerCall, streamWire } from "./http.js";
 import { ProviderError, isHttpAccount, type Provider } from "./types.js";
 
-/** Anthropic's `messages` wire. */
 export const messagesProvider: Provider = {
   wire: "messages",
   models: async (account, options) => ({

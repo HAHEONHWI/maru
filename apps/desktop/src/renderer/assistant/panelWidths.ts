@@ -19,7 +19,6 @@ export const RIGHT_RAIL_WIDTH: PanelWidthConfig = {
   max: 560,
 }
 
-/** Pixels per arrow-key press on a panel separator. */
 export const WIDTH_STEP = 10
 
 export function clampWidth(value: number, min: number, max: number): number {

@@ -7,10 +7,6 @@ export type ResolvedLocalFile = {
   size: number
 }
 
-/**
- * Resolves a renderer-supplied path to an existing regular file.
- * Symlinks are followed; the final path must stay absolute.
- */
 export function resolveLocalFile(raw: unknown): ResolvedLocalFile | string {
   const parsed = parseLocalFilePath(raw)
   if (!parsed) return 'Path must be an absolute local file path.'
@@ -38,10 +34,6 @@ export function resolveLocalFile(raw: unknown): ResolvedLocalFile | string {
   return { path: real, size: stats.size }
 }
 
-/**
- * Resolves a path for reveal-in-folder. The target may be missing; parent
- * reveal still helps when the user deleted the file after attaching it.
- */
 export function resolveLocalPath(raw: unknown): string | { error: string } {
   const parsed = parseLocalFilePath(raw)
   if (!parsed) return { error: 'Path must be an absolute local file path.' }

@@ -7,7 +7,6 @@ type LinkDetectorLike = {
   invalidateCache(): void
 }
 
-/** Runtime fields ghostty keeps private on Terminal; read only through this view. */
 type TerminalHost = {
   linkDetector?: LinkDetectorLike
   element?: HTMLElement
@@ -24,10 +23,8 @@ function asHost(term: Terminal): TerminalHost {
   return term as unknown as TerminalHost
 }
 
-/** Rows a URL may wrap over before we stop joining; bounds the scan on huge outputs. */
 const MAX_WRAPPED_ROWS = 64
 
-/** One cell per UTF-16 unit, so a text index maps straight back to a column. */
 function rowText(term: Terminal, y: number): string | undefined {
   const line = term.buffer.active.getLine(y)
   if (!line) return undefined
@@ -40,9 +37,9 @@ function rowText(term: Terminal, y: number): string | undefined {
 }
 
 /**
- * Whether row `y` continues row `y - 1`. The engine reports soft wraps only for
- * on-screen rows (ghostty-web 0.4.0 says `isWrapped: false` for scrollback), so
- * there a full previous row stands in for the wrap flag.
+ * The engine reports soft wraps only for on-screen rows (ghostty-web 0.4.0 says
+ * `isWrapped: false` for scrollback), so there a full previous row stands in for
+ * the wrap flag.
  */
 function continuesPrevious(term: Terminal, y: number): boolean {
   if (y <= 0) return false
@@ -60,10 +57,6 @@ export type TerminalUrl = {
   readonly range: IBufferRange
 }
 
-/**
- * http(s) URLs that touch row `y`, detected over the whole soft-wrapped line so a
- * URL split across rows comes back whole, with a range spanning those rows.
- */
 export function terminalUrlsAt(term: Terminal, y: number): TerminalUrl[] {
   const own = rowText(term, y)
   if (own === undefined) return []
@@ -82,7 +75,6 @@ export function terminalUrlsAt(term: Terminal, y: number): TerminalUrl[] {
     .filter(({ range }) => range.start.y <= y && range.end.y >= y)
 }
 
-/** ⌘ on macOS, Ctrl elsewhere: the modifier that turns terminal text into links. */
 export function linkModifierHeld(
   event: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>,
   mac: boolean,
@@ -96,10 +88,6 @@ function activateExternal(url: string, mac: boolean): ILink['activate'] {
   }
 }
 
-/**
- * Links exist only while the modifier is held, so hover underlines and the
- * pointer cursor appear with ⌘ and a plain click stays a text selection.
- */
 export class HttpUrlLinkProvider implements ILinkProvider {
   constructor(
     private readonly terminal: Terminal,
@@ -159,11 +147,8 @@ export type TerminalLinkMenuRequest = {
 }
 
 /**
- * Replace ghostty's stock link providers, which open links with window.open,
- * with ours: wrapped http(s) URLs opened in the default browser on ⌘-click
- * (Ctrl-click off macOS). ghostty-web 0.4.0 does not expose OSC 8 targets, so
- * there is no OSC 8 provider. Also wires the link context menu. Returns a
- * dispose function.
+ * ghostty's stock link providers open links with window.open. ghostty-web 0.4.0
+ * does not expose OSC 8 targets, so there is no OSC 8 provider.
  */
 export function installTerminalHttpLinks(
   term: Terminal,

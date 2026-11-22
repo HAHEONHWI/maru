@@ -427,6 +427,21 @@ describe('Maru Server chat: bots', () => {
     expect(page.messages.map((row) => row.id)).toEqual(['q'])
   })
 
+  it('can open and send to a newly created bot immediately after bot.create resolves', async () => {
+    const h = await setup()
+    const created = await h.chat.createBot({ id: 'instant-bot', name: 'Instant' })
+    expect(created).toEqual({ ok: true, agentId: 'instant-bot' })
+    expect(h.client.roster().bots.some((bot) => bot.id === 'instant-bot')).toBe(true)
+    const page = await h.chat.openSession('agent:instant-bot:main')
+    expect(page.messages).toEqual([])
+    const sent = await h.chat.send({
+      sessionKey: 'agent:instant-bot:main',
+      text: 'Hi right away',
+      files: [],
+    })
+    expect(sent.ok).toBe(true)
+  })
+
   it('treats not_found from bot.delete as already gone, so nothing rolls back', async () => {
     const h = await setup()
     await h.chat.createBot({ id: 'new-bot', name: 'Analyst' })

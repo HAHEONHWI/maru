@@ -1,15 +1,8 @@
-/** System notification preferences (spec 0024). Main stores them in `notifications.json`. */
-
 export type NotificationSettings = {
-  /** Notify about finished replies, Workers, and requests for input. */
   readonly enabled: boolean
-  /** Play the system sound with each notification. */
   readonly sound: boolean
-  /** Show the first line of a reply. Off shows a generic line such as "New message". */
   readonly preview: boolean
-  /** Bots that never notify. Their unread badges still count. */
   readonly mutedAgents: readonly string[]
-  /** Group chats that never notify. The bot's other chats still do. */
   readonly mutedGroups: readonly string[]
 }
 
@@ -35,7 +28,6 @@ export interface NotificationsApi {
 
 const SWITCHES = ['enabled', 'sound', 'preview'] as const
 
-/** Missing fields take their defaults so older files keep working. */
 export function parseNotificationSettings(raw: unknown): NotificationSettings | string {
   if (typeof raw !== 'object' || raw === null) return 'Notification settings are missing.'
   const value = raw as Record<string, unknown>

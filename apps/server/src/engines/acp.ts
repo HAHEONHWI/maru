@@ -39,7 +39,7 @@ export type AcpWorker = {
   readonly sessionId: string;
   readonly rows: readonly TranscriptRow[];
   readonly first: Promise<AcpTurn>;
-  readonly exited: Promise<void>;
+  readonly exited: Promise<number | null>;
   steer(prompt: string): Promise<AcpTurn>;
   stop(): Promise<void>;
   onRows(listener: AcpRowsListener): () => void;
@@ -96,17 +96,17 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     },
     request: (method, params) => answerPermission(state, method, params),
   });
-  let resolveExited: () => void = () => undefined;
-  const exited = new Promise<void>((resolve) => {
+  let resolveExited: (code: number | null) => void = () => undefined;
+  const exited = new Promise<number | null>((resolve) => {
     resolveExited = resolve;
   });
   child.on("error", (error) => {
     peer.fail(error);
-    resolveExited();
+    resolveExited(null);
   });
-  child.on("exit", () => {
+  child.on("exit", (code) => {
     peer.fail(new Error("the acp agent exited"));
-    resolveExited();
+    resolveExited(code);
   });
   let chain: Promise<unknown> = Promise.resolve();
   const sequence = (prompt: string): Promise<AcpTurn> => {

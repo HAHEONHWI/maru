@@ -7,15 +7,10 @@ type Props = {
   value: number
   min: number
   max: number
-  /** +1 grows with pointer X (sidebar); -1 grows as pointer X decreases (right rail). */
   direction: 1 | -1
   onChange(width: number): void
   onReset(): void
   onDragChange?(dragging: boolean): void
-  /**
-   * When set, dragging or arrowing below `min` calls this instead of clamping
-   * (sidebar snaps to the avatar rail).
-   */
   onCollapse?(): void
 }
 
@@ -88,8 +83,6 @@ export function PanelResizeHandle({
     onDragChange?.(false)
   }
 
-  // Focusable separator is the WAI-ARIA window splitter pattern; jsx-a11y treats
-  // role="separator" as non-interactive and rejects the required listeners/tabIndex.
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- ARIA splitter
     <div

@@ -5,11 +5,6 @@ export type StripBox = {
   bottom: number
 }
 
-/**
- * How far to scroll a strip so `item` sits fully inside it. `pad` is extra
- * room added only when the item is actually clipped. Zero when it is already
- * inside, even if it sits closer than `pad` to an edge.
- */
 export function scrollDeltaToReveal(
   strip: StripBox,
   item: StripBox,
@@ -24,7 +19,6 @@ export function scrollDeltaToReveal(
   return { x, y }
 }
 
-/** Keep the selected settings tab inside the strip after a section change or a resize. */
 export function revealSelectedTab(strip: HTMLElement): void {
   const selected = strip.querySelector<HTMLElement>('[aria-selected="true"]')
   if (!selected) return

@@ -1,32 +1,4 @@
 #!/usr/bin/env node
-/**
- * Opens terminals in the production build: `npm run e2e:terminal`.
- *
- * Launches the built app (minified renderer, node-pty loaded with the first
- * terminal) or a packaged app (`--app`), not fake mode, with a throwaway HOME,
- * user-data folder, and tmux socket, and drives it over the DevTools protocol:
- *
- * 1. Cmd/Ctrl+T, New terminal: the pane goes live and a typed command runs.
- * 2. Quit, end the shell, relaunch: the pane says the terminal ended; its
- *    New terminal button opens a live one.
- *
- * Both steps run while each runs listing takes `--list-delay` seconds (a tmux
- * shim stalls `list-*`), like a Mac with a slow login shell or an SSH host.
- * A pane must not call a terminal it just opened "ended" because the listing
- * on screen was read before the terminal existed.
- *
- * Needs tmux 3.2 or newer and a node-pty that loads (Linux: built from
- * source; the Linux CI runner cannot build it, so this is not in `npm run
- * check`). Nothing here touches the user's tmux server, settings, or Gateway.
- *
- * Options:
- *   --skip-build        use the existing apps/desktop/out as is
- *   --app <path>        a packaged app's executable instead of apps/desktop/out
- *                       (release/linux-unpacked/Maru, Maru.app/Contents/MacOS/Maru)
- *   --list-delay <s>    seconds each listing stalls (default 6)
- *
- * Linux without a display re-runs itself under xvfb-run.
- */
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -77,10 +49,6 @@ export function tmuxSupported(versionLine) {
   return major > 3 || (major === 3 && minor >= 2);
 }
 
-/**
- * A `tmux` that stalls `list-*` while `flag` exists and records each finished
- * listing in `log`, in front of the real one.
- */
 export function tmuxShim({ realTmux, flag, log, delaySeconds }) {
   const quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
   return `#!/bin/sh
@@ -197,7 +165,6 @@ async function launch(world, app) {
   const cdp = await connect(target.webSocketDebuggerUrl);
   const errors = [];
   await cdp.send("Runtime.enable");
-  // connect() only resolves replies; listen for thrown exceptions separately.
   const events = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve) =>
     events.addEventListener("open", resolve, { once: true }),
@@ -225,7 +192,6 @@ async function launch(world, app) {
   return { cdp, errors, close };
 }
 
-/** Runs in the page: the terminal panes' visible state. */
 function terminalPanes() {
   return [...document.querySelectorAll("[data-pane-id]")]
     .filter((pane) => !pane.querySelector("[data-pane-id]"))
@@ -253,7 +219,6 @@ async function waitForListings(world, count, timeoutMs) {
     if (Date.now() > deadline) throw new Error("the runs listing never came");
     await sleep(50);
   }
-  // The answer still has to cross IPC and render.
   await sleep(300);
 }
 
@@ -330,7 +295,6 @@ function clickButton(label, selector) {
 
 const live = (pane) => pane.canvas && /\bLive\b/.test(pane.text);
 
-/** Runs in the page: the centre of the live terminal's canvas. */
 function terminalCentre() {
   const canvas = document.querySelector("[data-pane-id] canvas");
   if (!canvas) return null;
@@ -338,7 +302,6 @@ function terminalCentre() {
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
 }
 
-/** Clicks into the terminal (opening one does not take focus), types, and waits for the output. */
 async function typeAndSee(world, cdp, marker) {
   const centre = await cdp.evaluate(terminalCentre);
   if (!centre) throw new Error("no terminal canvas to type into");
@@ -396,7 +359,6 @@ async function run(options) {
       );
     }
   };
-  // The new pane must go live well before a stalled listing could come back.
   const soon = Math.max(1000, options.listDelay * 1000 - 1000);
   try {
     let app = await launch(world, options.app);
@@ -439,7 +401,6 @@ async function run(options) {
     if (app.errors.length)
       console.log(`  page errors: ${app.errors.join("\n")}`);
 
-    // Quit, and the shell is gone: tmux died with the computer, or it was a plain shell.
     world.tmux("kill-server");
     const before = world.listings();
     app = await launch(world, options.app);

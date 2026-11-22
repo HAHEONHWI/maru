@@ -36,9 +36,6 @@ function terminalOptions(appearance: TerminalAppearance, activity: PaneActivity)
     fontSize: appearance.fontSize,
     fontFamily: appearance.fontFamily,
     theme: appearance.theme,
-    // Live history lives in tmux; this buffer only covers the open view and
-    // short read-only log tails streamed from disk. Hidden panes keep a short
-    // cap so many open panes stay lean (#123).
     scrollback: TERMINAL_SCROLLBACK_LINES[activity],
     cursorBlink: activity === 'foreground' && !appearance.reducedMotion,
     smoothScrollDuration: appearance.reducedMotion || activity !== 'foreground' ? 0 : 100,
@@ -53,7 +50,6 @@ function visibleLines(term: Terminal): string[] {
   )
 }
 
-/** Every line in the active buffer, oldest scrollback first. */
 function bufferLines(term: Terminal): string[] {
   const buffer = term.buffer.active
   return Array.from(
@@ -95,7 +91,6 @@ export interface GhosttyTerminal {
   readonly background: string
   readonly find: TerminalFind
   readonly linkMenu: TerminalLinkMenu | null
-  /** Sends input as if typed, then returns focus to the terminal. */
   send(data: string): void
   reconnect(): void
 }
@@ -137,8 +132,6 @@ export function useGhosttyTerminal(
       // One WASM instance per terminal: with a shared instance, freeing a
       // terminal that held wide or emoji cells made the next resize of any
       // other terminal stall for over ten seconds (ghostty-web 0.4.0).
-      // Loaded with the first terminal: ghostty-web carries its WASM inline (about 630 kB), which
-      // the chat does not need to start.
       const { FitAddon, Ghostty, Terminal } = await import('ghostty-web')
       const ghostty = await Ghostty.load()
       if (disposed) return
@@ -200,8 +193,6 @@ export function useGhosttyTerminal(
       if (result.kind === 'log') {
         term.options.disableStdin = true
         term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
-        // Find still works on the written buffer; keep Ctrl/Cmd+F out of stdin.
-        // App chords (⌘T, …) must bubble to window handlers.
         term.attachCustomKeyEventHandler((event) => {
           if (keyAction(event, mac) === 'find') {
             setFindOpen(true)
@@ -388,8 +379,7 @@ export function useGhosttyTerminal(
 /**
  * FitAddon.observeResize drops a resize that lands in the 50 ms after a fit,
  * which left the grid taller than its box once the toolbar wrapped. Fitting
- * again after that window catches the final layout. Suspended panes skip fits
- * so hidden terminals do not keep layout work alive (#123).
+ * again after that window catches the final layout.
  */
 function observeFit(
   element: HTMLElement,

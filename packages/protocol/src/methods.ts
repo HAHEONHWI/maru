@@ -59,6 +59,7 @@ import {
   seq,
   settingValues,
   settings,
+  SIGN_IN_ENGINES,
   slug,
   text,
   timestamp,
@@ -71,7 +72,6 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 const empty = object({});
 const watermark = { eventSeq: seq };
 
-/** `connection.update` `default` and `conversation.send` `interrupt` accept `true` and nothing else. */
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
     if (value === true) return true;
@@ -366,18 +366,18 @@ export const METHODS = {
     }),
   },
   "account.signIn": {
-    params: object({ id }, { engine: oneOf(AGENT_ENGINES) }),
+    params: object({ id }, { engine: oneOf(SIGN_IN_ENGINES) }),
     result: object({ url }, { userCode: string({ min: 1, max: 64 }), signIn: id }),
   },
   "account.signIn.code": {
-    params: object({ id, code: string({ min: 1, max: 1024 }) }, { engine: oneOf(AGENT_ENGINES) }),
+    params: object({ id, code: string({ min: 1, max: 1024 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),
     }),
   },
   "account.signIn.wait": {
-    params: object({ id, engine: oneOf(AGENT_ENGINES) }),
+    params: object({ id, engine: oneOf(SIGN_IN_ENGINES) }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),
@@ -385,14 +385,14 @@ export const METHODS = {
     }),
   },
   "account.signIn.key": {
-    params: object({ id, engine: oneOf(AGENT_ENGINES), apiKey: string({ min: 1, max: 4096 }) }),
+    params: object({ id, engine: oneOf(SIGN_IN_ENGINES), apiKey: string({ min: 1, max: 4096 }) }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),
     }),
   },
   "account.signIn.cancel": {
-    params: object({ id }, { engine: oneOf(AGENT_ENGINES) }),
+    params: object({ id }, { engine: oneOf(SIGN_IN_ENGINES) }),
     result: empty,
   },
 

@@ -160,7 +160,6 @@ test('beta continues its own base until stable ships it', async () => {
     (await computeChannelVersion({ channel: 'beta', packageVersion: '0.6.0', fetchImpl: before.impl })).version,
     '0.7.0-beta.2',
   )
-  // Stable 0.7.0 shipped but release-please has not bumped the package yet.
   const after = feedFetch({ latest: '0.7.0', beta: '0.7.0-beta.2' })
   assert.equal(
     (await computeChannelVersion({ channel: 'beta', packageVersion: '0.6.0', fetchImpl: after.impl })).version,

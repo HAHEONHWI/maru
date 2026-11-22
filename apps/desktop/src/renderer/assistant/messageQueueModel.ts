@@ -1,9 +1,6 @@
-/** Per-session follow-up queue shown above the composer while a run works. */
-
 export type QueuedMessage = {
   id: string
   text: string
-  /** In-memory only; not written to localStorage. */
   files: File[]
 }
 
@@ -104,7 +101,6 @@ export function removeItem(queue: SessionQueue, id: string): SessionQueue {
   return queue.filter((item) => item.id !== id)
 }
 
-/** Moves the item at `from` to `to`. Out-of-range indexes leave the queue unchanged. */
 export function reorder(queue: SessionQueue, from: number, to: number): SessionQueue {
   if (from === to) return queue
   if (from < 0 || from >= queue.length || to < 0 || to >= queue.length) return queue
@@ -141,10 +137,6 @@ export function takeById(
 
 type Listener = () => void
 
-/**
- * Reactive queues keyed by session. Text is mirrored to localStorage; File
- * attachments stay in memory for the lifetime of this page only.
- */
 export function createMessageQueueStore(options?: {
   load?: (sessionKey: string) => SessionQueue
   persist?: (sessionKey: string, queue: SessionQueue) => void

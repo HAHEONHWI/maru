@@ -59,6 +59,52 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: onPath });
   });
 
+  it("finds GitHub Copilot in its own install folder last", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const missing = await resolveEngine(ENGINES.copilot, env);
+    expect(missing.checked.at(-1)).toBe(join(home, ".local", "share", "gh", "copilot", "copilot"));
+    expect(missing.found).toBe(false);
+    const own = await dummy(join(home, ".local", "share", "gh", "copilot"), "copilot");
+    expect(await resolveEngine(ENGINES.copilot, env)).toMatchObject({ found: true, path: own });
+  });
+
+  it("looks for Auggie in PATH, the common folders and the npm prefix, and names every one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const missing = await resolveEngine(ENGINES.auggie, env);
+    const checked = [
+      join(first, "auggie"),
+      join(home, ".local", "bin", "auggie"),
+      "/opt/homebrew/bin/auggie",
+      "/usr/local/bin/auggie",
+      join(home, ".npm-global", "bin", "auggie"),
+      join(prefix, "bin", "auggie"),
+    ];
+    expect(missing).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.auggie, missing.checked)).toBe(`Auggie is not installed on this device. Checked: ${checked.join(", ")}`);
+    const npm = await dummy(join(prefix, "bin"), "auggie");
+    expect(await resolveEngine(ENGINES.auggie, env)).toMatchObject({ found: true, path: npm });
+  });
+
+  it("checks every folder for Kiro and names each one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const checked = [
+      join(first, "kiro-cli"),
+      join(home, ".local", "bin", "kiro-cli"),
+      "/opt/homebrew/bin/kiro-cli",
+      "/usr/local/bin/kiro-cli",
+      join(home, ".npm-global", "bin", "kiro-cli"),
+      join(prefix, "bin", "kiro-cli"),
+      "/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli",
+    ];
+    expect(await resolveEngine(ENGINES.kiro, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.kiro, checked)).toBe(`Kiro is not installed on this device. Checked: ${checked.join(", ")}`);
+    const local = await dummy(join(home, ".local", "bin"), "kiro-cli");
+    expect(await resolveEngine(ENGINES.kiro, env)).toMatchObject({ found: true, path: local });
+  });
+
   it("skips a file that is not executable and a folder with the binary's name", async () => {
     const { home, prefix, first, second } = await box();
     await dummy(first, "codex", 0o644);

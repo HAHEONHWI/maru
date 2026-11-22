@@ -7,10 +7,6 @@ import { useImageCopy } from './useImageCopy'
 
 export type MenuAnchor = { x: number; y: number }
 
-/**
- * Right-click / More menu for an image (message thumbnail or lightbox): Copy image,
- * Save image as…, Open in default app, Reveal file. Opens at `anchor` (client coords).
- */
 export function ImageActionMenu({
   image,
   open,

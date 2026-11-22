@@ -196,7 +196,6 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
   )
 }
 
-/** Memoised so a row renders again only when its own item or its tab stop changes. */
 const Item = memo(function Item({
   item,
   active,
@@ -259,7 +258,6 @@ const Item = memo(function Item({
   }
 })
 
-/** Changes whenever the bottom of the thread grows, so the view can follow it. */
 function tailSignature(items: ThreadItem[]): string {
   const last = items.at(-1)
   const incoming = items.findLast((item) => incomingId(item) !== null)
@@ -285,7 +283,6 @@ function focusableId(item: ThreadItem): string | null {
   return null
 }
 
-/** Messages the new-messages pill counts: every focusable item except the user's own bubbles. */
 function incomingId(item: ThreadItem): string | null {
   if (item.kind === 'bubble' && item.message.role === 'user') return null
   return focusableId(item)
@@ -395,7 +392,6 @@ function scrollToDivider(
   })
 }
 
-/** Size of the first chunk of older rows; later chunks are sized from how long this one took. */
 const FIRST_CHUNK_ROWS = 16
 
 function messageElements(root: HTMLElement): HTMLElement[] {
@@ -470,19 +466,16 @@ function scrollAfterCommit(
   scrollToBottom(element, programmatic, behavior)
 }
 
-/** Move DOM focus onto a message. Streaming / stick-to-bottom must never call this. */
 function focusMessage(
   element: HTMLElement,
   options: { preventScroll?: boolean; keyboard: boolean },
 ): void {
   element.focus({
     preventScroll: options.preventScroll ?? false,
-    // Mouse / script jumps stay ring-free; arrow-key moves keep a visible ring.
     focusVisible: options.keyboard,
   })
 }
 
-/** Mount one Thread per session (keyed by session) once its transcript is ready. */
 export function Thread({
   items: latestItems,
   label,
@@ -496,14 +489,8 @@ export function Thread({
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
-  /** Group chats: member bots whose `@mentions` render as highlighted chips. */
   mentionMembers?: readonly GroupMemberName[]
-  /** Called with whether the view follows the bottom, on mount and whenever that changes. */
   onFollowingChange?(following: boolean): void
-  /**
-   * Older Gateway pages. `hidden` until a read reports whether more exist.
-   * `more` asks `onLoadOlder` near the top; `loading` and `start` are markers.
-   */
   older?: OlderStatus
   onLoadOlder?(): void
   visible?: boolean
@@ -659,13 +646,11 @@ export function Thread({
     }
   }, [actions, mentionMembers, ids, mountAll, applyStick])
 
-  /** Up and Down move between messages, Home and End jump to the first and last. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement
     if (!target.dataset.messageId || event.altKey || event.ctrlKey || event.metaKey) return
     let all = messageElements(event.currentTarget)
     let at = all.indexOf(target)
-    // Moving above the first mounted row needs the older rows now.
     if (event.key === 'Home' || (event.key === 'ArrowUp' && at === 0)) {
       mountAll()
       all = messageElements(event.currentTarget)
@@ -853,11 +838,9 @@ export function Thread({
     onFollowingChange?.(stick.following)
   }, [onFollowingChange, stick.following])
 
-  // Older rows mount in chunks between frames, each sized to stay within a short time budget.
   const chunkRows = useRef(FIRST_CHUNK_ROWS)
   useEffect(() => {
     if (fromKey === null) {
-      // Read by `npm run bench:desktop` (scripts/bench-desktop.mjs).
       performance.mark('maru:thread-complete')
       return
     }
@@ -979,7 +962,6 @@ export function Thread({
     <ThreadContext.Provider value={services}>
       <div className="thread-frame">
         <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
-          {/* Arrow keys move focus between the messages inside the log. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
           <div
             ref={contentRef}

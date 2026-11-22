@@ -6,7 +6,7 @@ import { ENGINES, detectClaudeCli, engineRunner } from "../engines/index.js";
 import type { Runner } from "../engines/index.js";
 import { checkEngines, doctorExitCode, engineCheck, engineDetail, formatDoctor, readEngineFacts } from "./doctor.js";
 
-const LAUNCHERS = ["claude", "codex", "cursor"] as const;
+const LAUNCHERS = ["claude", "codex", "cursor", "copilot", "auggie", "kiro"] as const;
 
 function fakeRunner(answers: Readonly<Record<string, { readonly code: number | null; readonly stdout: string }>>): {
   readonly run: Runner;
@@ -49,6 +49,8 @@ describe("engine checks in maru doctor", () => {
       "claude auth status": { code: 0, stdout: "" },
       "cursor-agent --version": { code: 0, stdout: "2099.01.01-test\n" },
       "cursor-agent status": { code: 1, stdout: "" },
+      "copilot --version": { code: 0, stdout: "1.0.0-test\n" },
+      "kiro-cli --version": { code: 0, stdout: "kiro-cli 3.5.0-test\n" },
     });
     const checks = await checkEngines(LAUNCHERS, run);
     expect(formatDoctor(checks)).toBe(
@@ -56,6 +58,9 @@ describe("engine checks in maru doctor", () => {
         "ok engine-claude: Claude Code 9.9.9 (Claude Code), signed in; modes read-only, guarded, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
         "ok engine-codex: Codex is not installed; modes read-only, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
         "ok engine-cursor: Cursor CLI 2099.01.01-test, signed out; modes guarded, full; capabilities steer, stop, rerun, terminal",
+        "ok engine-copilot: GitHub Copilot 1.0.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
+        "ok engine-auggie: Auggie is not installed; modes guarded; capabilities steer, stop, rerun, transcript",
+        "ok engine-kiro: Kiro kiro-cli 3.5.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
         "",
       ].join("\n"),
     );
@@ -65,8 +70,8 @@ describe("engine checks in maru doctor", () => {
 
   it("fails doctor when an engine breaks the contract", async () => {
     const { run } = fakeRunner({});
-    const checks = await checkEngines(["claude", "cursor"], run);
-    expect(checks.map((check) => check.ok)).toEqual([true, false, true]);
+    const checks = await checkEngines(["claude", "cursor", "copilot"], run);
+    expect(checks.map((check) => check.ok)).toEqual([true, false, true, true, false, false]);
     expect(checks[1]).toEqual({ name: "engine-codex", ok: false, detail: "contract broken: no launcher" });
     expect(doctorExitCode(checks)).toBe(1);
   });

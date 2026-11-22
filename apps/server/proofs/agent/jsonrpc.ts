@@ -1,8 +1,3 @@
-/**
- * Newline-delimited JSON-RPC 2.0 over a pair of streams. ACP and MCP over stdio
- * both use this framing, so the ACP client, the stub MCP server, and the fake
- * agent in the tests share it.
- */
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
