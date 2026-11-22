@@ -106,45 +106,42 @@ Apple Silicon only for the packaged app today.
 
    A fully unsigned package (no Developer ID) needs the same Gatekeeper bypass.
 
-3. **Connect to your Gateway.** Open **Settings → Connection** from the account menu, the command palette (Ctrl+K or ⌘K, "Gateway connection"), or the **Open Connection settings** button that the main window shows while no Gateway is connected.
-
-   - **Gateway URL:** the WebSocket address, such as `ws://127.0.0.1:18789` or `wss://gateway.example.com`.
-   - **Token:** the `gateway.auth.token` value from `~/.openclaw/openclaw.json` on the Gateway host. Never commit it.
-   - **Cloudflare Access (optional):** Client ID and Client Secret for a Gateway published behind Cloudflare Tunnel + Access. Maru sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` on `wss://` non-loopback upgrades only.
-   - Select **Test connection** to check the settings, then **Save**. Test distinguishes Access rejected, Gateway auth failed, unreachable, and ok. The assistant and approvals reconnect right away. You do not need to restart the app.
-
-   Maru keeps the token and Access pair encrypted with the OS keychain through Electron `safeStorage`, and the window never sees them. **Replace** and **Clear** change each field. Saved settings win over environment variables. With nothing saved, Maru uses the local OpenClaw token only for a loopback URL.
-
-   **Remote Gateway (recommended).** Publish the Gateway as `wss://` behind Cloudflare Tunnel + Access (PRODUCT.md §5.1). In Connection, set the `wss://` URL, the Gateway token, and the Access service token pair.
-
-   **Remote Gateway: approve Maru once.** A remote Gateway does not trust a new device until its owner approves it. The first time Maru connects, the main window and **Settings → Connection** show "Waiting for approval on your Gateway", a short device code, and the command to run on the Gateway host:
+3. **Install Maru Server.** Maru Server runs on the machine that is always on: a home server, or the same computer as the app.
 
    ```sh
-   openclaw devices list
-   openclaw devices approve <request id>
+   curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
    ```
 
-   Check that the request shows the "Maru (desktop)" device and the operator scopes `operator.read`, `operator.write`, `operator.approvals`, and `operator.admin`. Maru keeps retrying and connects within about 30 seconds of approval, with no restart. The Gateway then issues a device token, which Maru stores encrypted like the other secrets. Each Maru install has its own device. If you remove the device on the Gateway, Maru asks again. A loopback connection, including an SSH tunnel, is approved silently.
-
-   **Alternative: SSH tunnel.** The Gateway listens on loopback only. You can still forward it and use a loopback URL:
+   It needs Node 24 or newer and npm, and on Linux a C++ compiler; the script does not install them. It builds the server from source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. While the source repository is not readable without sign-in, the release download fails with a clear message; from a checkout, point the script at the checkout instead:
 
    ```sh
-   ssh -N -L 18789:127.0.0.1:18789 <home-server>
+   MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server
    ```
 
-   Use the server's token, not the one in your local `~/.openclaw/openclaw.json`.
-
-4. **Optional env fallback.** With nothing saved in Settings, you can still pass connection values into a GUI launch (saved settings win when present):
+   Then start the server as a user service and check it:
 
    ```sh
-   open -n -a Maru \
-     --env MARU_GATEWAY_URL=wss://gateway.example.com \
-     --env OPENCLAW_GATEWAY_TOKEN=<token> \
-     --env MARU_CF_ACCESS_CLIENT_ID=<access-client-id> \
-     --env MARU_CF_ACCESS_CLIENT_SECRET=<access-client-secret>
+   maru service install
+   maru status
    ```
 
-5. **If Maru does not connect.** The main window, **Settings → Connection**, and the approvals card name the cause (for example "Can’t find the Gateway host." or "Cloudflare Access rejected the request.") with the next step. **Settings → Connection → Diagnostics** has **Copy diagnostics** and **Open logs folder**. The log is `~/Library/Application Support/Maru/logs/main.log` (`~/.config/Maru/logs/main.log` on Linux) and never holds tokens or Access secrets.
+   `--service` on the installer runs `maru service install` for you. Details: [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
+
+4. **Pair the app.** On the server, print a one-time code:
+
+   ```sh
+   maru device pair <name>
+   ```
+
+   The code works once, for ten minutes. In the app, open **Settings → Connection** and enter the Server address and the Pairing code. The address is the URL the app can reach: `http://127.0.0.1:<port>` on the same machine, or a `wss://` address published with Cloudflare Tunnel + Access or Tailscale (spec 0027 §2.10). For Cloudflare Access the app sends a service token: the Client ID and Client Secret fields in Connection, or `MARU_CF_ACCESS_CLIENT_ID` and `MARU_CF_ACCESS_CLIENT_SECRET`.
+
+   The server stores only the device's public key. Revoke a device with its id:
+
+   ```sh
+   maru device revoke <id>
+   ```
+
+5. **If Maru does not connect.** The main window, **Settings → Connection**, and the approvals card name the cause (for example "Can’t reach Maru Server." or "Cloudflare Access rejected the request.") with the next step. **Settings → Connection → Diagnostics** has **Copy diagnostics** and **Open logs folder**. The log is `~/Library/Application Support/Maru/logs/main.log` (`~/.config/Maru/logs/main.log` on Linux) and never holds tokens or Access secrets.
 
    From a terminal, `--diag` prints the build, the resolved connection without secrets, secure storage and device identity status, and the result of one real connect attempt, then exits:
 
@@ -152,7 +149,9 @@ Apple Silicon only for the packaged app today.
    /Applications/Maru.app/Contents/MacOS/Maru --diag
    ```
 
-   It reads the same environment variables and saved settings as the app. Exit code 0 means the Gateway answered (connected or waiting for approval). Compare the `build` commit with the commit you expect: two builds with the same version can differ.
+   It reads the same environment variables and saved settings as the app. Exit code 0 means Maru Server answered. Compare the `build` commit with the commit you expect: two builds with the same version can differ.
+
+**Coming from OpenClaw.** `maru import openclaw` imports bots, conversations, routines and media, with a dry run and a report. See [docs/specs/0027-phase4-import-checklist.md](docs/specs/0027-phase4-import-checklist.md).
 
 ## Work on this Mac and your home server
 
