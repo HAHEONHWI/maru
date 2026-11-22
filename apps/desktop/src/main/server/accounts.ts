@@ -124,6 +124,7 @@ type TrackedServer = {
   source: ServerAccountSource
   accounts: Map<string, Account>
   agents: Agent[]
+  agentVersion: number
   addedEngines: Map<DeviceSignInEngine, string>
   primaryId: string | null
   primaryName: string | null
@@ -330,10 +331,17 @@ export function createServerAccountsService(
         }
       })
       .catch(() => undefined)
+    const agentVersion = state.agentVersion
     void state.source
       .call('agent.list', {})
       .then((result) => {
-        if (state.syncSeq !== seq || !state.source.isConnected()) return
+        if (
+          state.syncSeq !== seq ||
+          state.agentVersion !== agentVersion ||
+          !state.source.isConnected()
+        ) {
+          return
+        }
         state.agents = [...result.agents]
         emit()
       })
@@ -383,6 +391,7 @@ export function createServerAccountsService(
       return
     }
     if (frame.event === 'agent') {
+      state.agentVersion += 1
       state.agents = [...frame.data.agents]
       let emitted = false
       if (state.primaryId !== null) {
@@ -416,6 +425,7 @@ export function createServerAccountsService(
       state.primaryName = null
       state.accounts.clear()
       state.agents = []
+      state.agentVersion += 1
       state.addedEngines.clear()
       emit()
       return
@@ -437,6 +447,7 @@ export function createServerAccountsService(
       source,
       accounts: new Map(),
       agents: [],
+      agentVersion: 0,
       addedEngines: new Map(),
       primaryId: null,
       primaryName: null,
@@ -958,10 +969,11 @@ export function createServerAccountsService(
               return { ok: false, error: 'Primary device not found on that server.' }
             }
             const deviceId = state.primaryId
+            const agentVersion = state.agentVersion
             const refreshed = await state.source
               .call('agent.list', { device: deviceId, refresh: true })
               .catch(() => null)
-            if (refreshed) {
+            if (refreshed && state.agentVersion === agentVersion) {
               state.agents = [
                 ...state.agents.filter((agent) => agent.device !== deviceId),
                 ...refreshed.agents,
