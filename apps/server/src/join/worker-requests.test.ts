@@ -1,0 +1,139 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { runEnvOf } from "../daemon/run-env.js";
+import { MethodError } from "../protocol/errors.js";
+import { until } from "../workers/tmux-world.test-util.js";
+import { workerRequestHandlers } from "./worker-requests.js";
+
+const AGENT_SCRIPT = `#!/bin/sh
+dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
+printf '%s' "\${MARU_TEST_VALUE-unset}" > seen_env.txt
+printf 'ready\\n'
+while IFS= read -r line; do
+  printf '%s\\n' "$line" >> "$dir/input.log"
+done
+`;
+
+const SECRET = "test-value-2f8c";
+
+const boxes: string[] = [];
+
+function box(): { readonly home: string; readonly dataDir: string; readonly work: string; readonly runEnv: NodeJS.ProcessEnv } {
+  const home = mkdtempSync(join(tmpdir(), "maru-home-"));
+  boxes.push(home);
+  const work = join(home, "work");
+  const bin = join(home, "bin");
+  const tmuxDir = join(home, "tmux");
+  for (const dir of [work, bin, tmuxDir]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(bin, "claude"), AGENT_SCRIPT);
+  chmodSync(join(bin, "claude"), 0o755);
+  const runEnv = runEnvOf({
+    ...process.env,
+    HOME: home,
+    PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+    TMUX_TMPDIR: tmuxDir,
+  });
+  return { home, dataDir: join(home, "maru"), work, runEnv };
+}
+
+function windows(env: NodeJS.ProcessEnv): string[] {
+  try {
+    const stdout = execFileSync("tmux", ["-u", "list-windows", "-a", "-F", "#{session_name}:#{window_name}"], {
+      env,
+      encoding: "utf8",
+      timeout: 5_000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return stdout.split("\n").filter((line) => line !== "");
+  } catch {
+    return [];
+  }
+}
+
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...filesUnder(path));
+    else if (entry.isFile()) found.push(path);
+  }
+  return found;
+}
+
+afterEach(() => {
+  for (const home of boxes.splice(0)) {
+    try {
+      execFileSync("tmux", ["-u", "kill-server"], {
+        env: runEnvOf({ ...process.env, HOME: home, TMUX_TMPDIR: join(home, "tmux") }),
+        timeout: 5_000,
+        stdio: "ignore",
+      });
+    } catch {
+      continue;
+    }
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+describe("worker requests on a joined device", () => {
+  it("starts a run, keeps env out of the data dir, steers it and stops it", async () => {
+    const world = box();
+    const handlers = workerRequestHandlers({ dataDir: world.dataDir, runEnv: world.runEnv });
+
+    const started = await handlers["worker.start"]?.(
+      { worker: "wrk-1", engine: "claude-code", folder: world.work, prompt: "say hello", env: { MARU_TEST_VALUE: SECRET } },
+      { signal: new AbortController().signal, part: () => undefined },
+    );
+    const tmux = started?.tmux ?? "";
+    expect(tmux.startsWith("maru-runs:")).toBe(true);
+    await until(() => windows(world.runEnv), (list) => list.includes(tmux), "the run window");
+
+    const runDir = join(world.dataDir, "runs", tmux.split(":")[1] ?? "");
+    const seenFile = join(world.work, "seen_env.txt");
+    await until(
+      () => (existsSync(seenFile) ? readFileSync(seenFile, "utf8") : ""),
+      (seen) => seen !== "",
+      "the agent to record its environment",
+    );
+    expect(readFileSync(seenFile, "utf8")).toBe(SECRET);
+    for (const path of filesUnder(world.dataDir)) {
+      expect(readFileSync(path, "utf8")).not.toContain(SECRET);
+    }
+
+    await handlers["worker.steer"]?.(
+      { tmux, text: "keep going" },
+      { signal: new AbortController().signal, part: () => undefined },
+    );
+    await until(
+      () => (existsSync(join(runDir, "input.log")) ? readFileSync(join(runDir, "input.log"), "utf8") : ""),
+      (log) => log.includes("keep going"),
+      "the agent to record the steer text",
+    );
+
+    expect(
+      await handlers["worker.stop"]?.({ tmux }, { signal: new AbortController().signal, part: () => undefined }),
+    ).toEqual({});
+    await until(() => windows(world.runEnv), (list) => !list.includes(tmux), "the run window to close");
+    expect(statSync(runDir).isDirectory()).toBe(true);
+  });
+
+  it("refuses a tmux target that names no run and a launch that cannot start", async () => {
+    const world = box();
+    const handlers = workerRequestHandlers({ dataDir: world.dataDir, runEnv: world.runEnv });
+    const context = { signal: new AbortController().signal, part: () => undefined };
+
+    await expect(handlers["worker.steer"]?.({ tmux: "not a target", text: "hello" }, context)).rejects.toBeInstanceOf(
+      MethodError,
+    );
+    await expect(
+      handlers["worker.start"]?.(
+        { worker: "wrk-2", engine: "claude-code", folder: join(world.work, "missing"), prompt: null, env: {} },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "unavailable" });
+  });
+});

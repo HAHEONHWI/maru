@@ -184,6 +184,14 @@ function isListed(device: Device): device is Runnable {
   return !device.revoked && (device.kind === "primary" || device.kind === "ssh");
 }
 
+export function openLocalSource(dataDir: string, env: NodeJS.ProcessEnv): Opened {
+  const place = { session: RUN_SESSION, root: join(dataDir, "runs") };
+  return {
+    place,
+    source: createLocalSource(place, { tmux: createTmux(env), exec: createLocalExec(env) }),
+  };
+}
+
 export function openSource(device: Runnable, dataDir: string, env: NodeJS.ProcessEnv): Opened {
   if (device.kind === "ssh") {
     const place = { session: RUN_SESSION, root: SSH_RUNS_ROOT, host: device.sshAlias };
@@ -193,11 +201,7 @@ export function openSource(device: Runnable, dataDir: string, env: NodeJS.Proces
       source: createSshSource(place, { socketDir }, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
     };
   }
-  const place = { session: RUN_SESSION, root: join(dataDir, "runs") };
-  return {
-    place,
-    source: createLocalSource(place, { tmux: createTmux(env), exec: createLocalExec(env) }),
-  };
+  return openLocalSource(dataDir, env);
 }
 
 export async function findRecord(source: RunsSource, id: RunId): Promise<RunRecord | null> {

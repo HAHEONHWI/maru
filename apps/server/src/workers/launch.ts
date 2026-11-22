@@ -53,7 +53,7 @@ const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
 const STOP_POLL_MS = 100;
-const TERMINAL_GONE = "the worker's terminal is gone";
+export const TERMINAL_GONE = "the worker's terminal is gone";
 const HOME_FOLDER = "~";
 const LAUNCH_KINDS: ReadonlySet<Worker["kind"]> = new Set(["terminal", "local-agent"]);
 
@@ -88,7 +88,7 @@ export interface WorkerWatcher {
   stop(): Promise<void>;
 }
 
-interface OpenRun {
+export interface OpenRun {
   readonly source: RunsSource;
   readonly target: TmuxTarget;
   readonly id: RunId;
@@ -263,10 +263,15 @@ export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: P
   requireCapability(worker, "steer");
   const run = openRun(host, worker);
   if (run === null) throw new MethodError("unavailable", TERMINAL_GONE);
-  await markFollowUp(run);
-  if (!(await typeInto(run, params.text))) throw new MethodError("unavailable", TERMINAL_GONE);
-  remember(steerKeys, host.db, params.key, params.id);
+  await steerRun(run.source, run.target, run.id, params.text);
+  remember(steerKeys, host.db, params.key, worker.id);
   await checkWorker(host, worker.id, true);
+}
+
+export async function steerRun(source: RunsSource, target: TmuxTarget, id: RunId, text: string): Promise<void> {
+  const run: OpenRun = { source, target, id };
+  await markFollowUp(run);
+  if (!(await typeInto(run, text))) throw new MethodError("unavailable", TERMINAL_GONE);
 }
 
 export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void {
@@ -420,19 +425,23 @@ async function endRun(host: WorkerHost, id: string): Promise<void> {
 async function closeRun(host: WorkerHost, worker: Worker): Promise<string | null> {
   const run = openRun(host, worker);
   if (run === null) return null;
-  const record = await run.source.find(run.id);
-  if (record === null || !record.summary.live) return null;
-  await run.source.markStopped(record);
-  await run.source.tmux(["send-keys", "-t", windowArg(run.target), "C-c"]);
-  if (await windowClosed(run, STOP_GRACE_MS)) return null;
-  await run.source.tmux(["kill-window", "-t", windowArg(run.target)]);
-  return (await isWindowAlive(run.source.tmux, run.target)) ? "Maru could not close the worker's terminal." : null;
+  return stopRun(run.source, run.target, run.id);
 }
 
-async function windowClosed(run: OpenRun, graceMs: number): Promise<boolean> {
+export async function stopRun(source: RunsSource, target: TmuxTarget, id: RunId): Promise<string | null> {
+  const record = await source.find(id);
+  if (record === null || !record.summary.live) return null;
+  await source.markStopped(record);
+  await source.tmux(["send-keys", "-t", windowArg(target), "C-c"]);
+  if (await windowClosed(source, target, STOP_GRACE_MS)) return null;
+  await source.tmux(["kill-window", "-t", windowArg(target)]);
+  return (await isWindowAlive(source.tmux, target)) ? "Maru could not close the worker's terminal." : null;
+}
+
+async function windowClosed(source: RunsSource, target: TmuxTarget, graceMs: number): Promise<boolean> {
   const deadline = Date.now() + graceMs;
   for (;;) {
-    if (!(await isWindowAlive(run.source.tmux, run.target))) return true;
+    if (!(await isWindowAlive(source.tmux, target))) return true;
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, STOP_POLL_MS));
   }

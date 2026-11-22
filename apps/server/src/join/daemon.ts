@@ -20,6 +20,7 @@ import {
   writeStderr,
 } from "../daemon/listen.js";
 import { createLogger } from "../daemon/log.js";
+import { runEnvOf } from "../daemon/run-env.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -46,6 +47,7 @@ import { createDeviceRequests, pingHandler, type DeviceRequestHandlers } from ".
 import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
 import { joinedSecretStore } from "./secrets.js";
+import { workerRequestHandlers } from "./worker-requests.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -90,7 +92,11 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     logger.write("error", "join-save", { message });
   });
   let cache: SettingsCache | null = null;
-  const requests = createDeviceRequests({ "device.ping": pingHandler(record.device), ...options.deviceRequests });
+  const requests = createDeviceRequests({
+    "device.ping": pingHandler(record.device),
+    ...workerRequestHandlers({ dataDir: paths.root, runEnv: runEnvOf(process.env) }),
+    ...options.deviceRequests,
+  });
   const link = new PrimaryLink({
     socketUrl: primary.socketUrl,
     device: record.device,
