@@ -32,7 +32,6 @@ export interface DecideBot {
   readonly orchestrator: boolean;
 }
 
-/** Conversation, then bot, then account, then guarded. */
 export function resolveMode(input: {
   readonly conversation: ResolvedMode | null;
   readonly bot: ResolvedMode | null;
@@ -152,10 +151,6 @@ function decideIrreversible(mode: ResolvedMode, review: DecideRequest["review"])
   }
 }
 
-/**
- * `npm test` matches `npm test --watch`, not `npm testing` or `npm publish`.
- * A pipe, redirect, or other segment break is a different command, so it does not match.
- */
 function matchesAllowlist(command: string | null, allowlist: readonly string[]): boolean {
   if (command === null) return false;
   if (commandSegments(command).length !== 1) return false;

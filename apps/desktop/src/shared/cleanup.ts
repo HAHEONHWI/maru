@@ -21,17 +21,10 @@ export interface CleanupPlan {
 }
 
 export interface CleanupSettings {
-  /** Finished run dirs / caches older than this become candidates. */
   readonly maxAgeDays: number
-  /** Auto-clean only runs when reclaimable bytes reach this (0 = any size). */
   readonly autoMinBytes: number
   readonly autoEnabled: boolean
-  /** Hours between auto scans when enabled. */
   readonly autoIntervalHours: number
-  /**
-   * Repo roots whose `.claude/worktrees/*` folders are scanned.
-   * Absolute paths or `~/…`. Empty means run dirs and tmux only.
-   */
   readonly worktreeRoots: readonly string[]
 }
 
@@ -58,7 +51,6 @@ export interface CleanupApi {
   settings(): Promise<CleanupSettings>
   saveSettings(settings: CleanupSettings): Promise<CleanupSettings>
   scan(): Promise<CleanupPlan>
-  /** Deletes only items that are not refused. Requires confirmToken === plan.scannedAt. */
   apply(confirmToken: number, ids: readonly string[]): Promise<CleanupApplyResult>
 }
 

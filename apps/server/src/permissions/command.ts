@@ -6,10 +6,6 @@ import { commandSegments } from "./segments.js";
 const PUBLISH_BIN = new Set(["npm", "pnpm", "yarn", "bun"]);
 const DELETE_BIN = new Set(["rm", "rmdir", "unlink"]);
 
-/**
- * Classify one shell command. `send` is a message to other people.
- * `alwaysAsk` is publish, or a delete outside the bot folder.
- */
 export function classifyCommand(
   command: string,
   botFolder: string,
@@ -22,7 +18,6 @@ export function classifyCommand(
   return { effect: "command", alwaysAsk };
 }
 
-/** True when any token resolves to `file`, including through a symlink when the file exists. */
 export function commandReferencesFile(command: string, cwd: string, file: string): boolean {
   const target = resolve(file);
   const realTarget = existingRealPath(target);

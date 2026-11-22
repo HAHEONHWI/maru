@@ -2,16 +2,10 @@ import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { errorCode } from "../daemon/errors.js";
 
-/** `dataDir/bots/<botId>`, with `dataDir` resolved. */
 export function botFolder(dataDir: string, botId: string): string {
   return join(resolve(dataDir), "bots", botId);
 }
 
-/**
- * True when `candidate` is inside any root. `..` is resolved.
- * A path that does not exist yet uses the real path of the nearest existing
- * ancestor, so a symlink cannot escape the root. A missing root contains nothing.
- */
 export function contained(candidate: string, roots: readonly string[]): boolean {
   const physical = physicalPath(resolve(candidate));
   for (const root of roots) {

@@ -1,11 +1,3 @@
-/**
- * Lets the palette and the New pane picker open New run without importing the
- * dialog. The workspace mounts the one subscriber, so opening it never needs
- * the right rail.
- *
- * Requests may arrive before that subscriber mounts; they stay pending until it does.
- */
-
 export type RunLaunchRequest = { readonly intoPaneId?: string }
 
 type Listener = (request: RunLaunchRequest) => void
@@ -34,7 +26,6 @@ export function requestNewRun(request: RunLaunchRequest = {}): void {
   for (const listener of listeners) listener(request)
 }
 
-/** Test helper. */
 export function resetLaunchRequests(): void {
   listeners.clear()
   pending.length = 0

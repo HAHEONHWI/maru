@@ -20,7 +20,6 @@ export type ResolvedEnvironment = {
   api: AssistantApi
   platform: string
   versions: MaruBridge['versions'] | null
-  /** Approvals talk to the main process directly, so they need the preload bridge. */
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory: MemoryApi | null
@@ -51,11 +50,6 @@ function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
   }
 }
 
-/**
- * Uses the preload bridge when it exists. Falls back to synthetic data when the
- * bridge is missing (plain browser) or the URL asks for it with ?fake=1.
- * `&fakeLong=600` adds a 600-message chat for the benchmark (scripts/bench-desktop.mjs).
- */
 export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const bridge = (window as { maru?: MaruBridge }).maru
   const query = new URLSearchParams(window.location.search)

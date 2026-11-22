@@ -3,11 +3,6 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import { AgentAvatar } from './Avatar'
 import { mentionOptionId } from './groupMentions'
 
-/**
- * Group `@mention` autocomplete listbox anchored above the composer.
- * Focus stays in the composer textarea, which tracks the active item via
- * `aria-activedescendant`.
- */
 export function MentionPicker({
   id,
   members,
@@ -47,8 +42,6 @@ export function MentionPicker({
         const showId =
           member.id.toLocaleLowerCase() !== member.displayName.trim().toLocaleLowerCase()
         return (
-          // Keyboard input stays in the composer textarea, which tracks this option via
-          // aria-activedescendant; pointer events only pick or highlight without stealing focus.
           // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
           <div
             key={member.id}

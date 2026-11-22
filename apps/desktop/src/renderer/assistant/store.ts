@@ -111,35 +111,26 @@ import {
 } from './optimisticOverlay'
 import { clearPinnedAgent, isPinned, pinAgent } from './pinnedAgents'
 
-/** Where the NEW divider goes, frozen when an unread session is opened. */
 export type UnreadMark =
   | { kind: 'none' }
   | { kind: 'pending'; lastReadAt: number | null; readSeq?: number }
   | { kind: 'at'; messageId: string }
 
-/** A draft session has a minted key but does not exist on the Gateway until its first send succeeds. */
 export type OpenSession =
   { kind: 'existing'; key: string; unread: UnreadMark } | { kind: 'draft'; key: string }
 
-/**
- * A null agent session is a new empty chat. The bot's main conversation also shows its
- * routine result cards (spec 0018). Groups open a dedicated Gateway session owned by the
- * coordinator (phase 3).
- */
 export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
   | { kind: 'group'; groupId: string; coordinatorId: string; session: OpenSession }
 
 export type RailTab = 'workers' | 'jobs' | 'memory' | 'activity' | 'runs'
 
-/** Spec 0021 replaces Activity/Runs/Jobs with Workers; keep old ids as aliases when restoring state. */
 export function normalizeRailTab(tab: string): RailTab {
   if (tab === 'activity' || tab === 'runs' || tab === 'jobs' || tab === 'workers') return 'workers'
   if (tab === 'memory') return 'memory'
   return 'workers'
 }
 
-/** The right rail. `child` is the subagent session open full-height in the rail. */
 export type Rail = { open: boolean; tab: RailTab; child: string | null }
 
 export type Transcript =
@@ -147,7 +138,6 @@ export type Transcript =
   | { status: 'ready'; messages: Message[] }
   | { status: 'failed'; error: string }
 
-/** What the composer of a session is doing besides writing a new message. */
 export type ComposeIntent =
   | { kind: 'reply'; sessionKey: string; reply: ReplyRef }
   | { kind: 'edit'; sessionKey: string; message: Message }
@@ -155,42 +145,19 @@ export type ComposeIntent =
 export type AssistantState = {
   index: AssistantIndex
   runs: Record<string, Run>
-  /** sessionKey to the runId whose draft the conversation shows. */
   streaming: Record<string, string>
-  /** Child sessions by their session key. */
   subagents: Record<string, Subagent>
   transcripts: Record<string, Transcript>
-  /**
-   * Chats with a `chat.history` read in flight, and the live rows that arrived
-   * since the first of those reads started. The history response may predate
-   * them, so they are merged on top of it instead of being overwritten.
-   */
   historyReads: Record<string, { pending: number; live: Message[] }>
-  /**
-   * Whether a Gateway chat has an older page. Absent until a read reports
-   * `hasMore`. `epoch` advances on each newest-page read so a page that was
-   * already in flight is dropped instead of prepended onto the new tail.
-   */
   historyPaging: Record<string, { older: 'more' | 'start' | 'loading'; epoch: number }>
-  /**
-   * Member main sessions currently loading older pages (at most 3) to locate
-   * the group marker for leading mid-turn assistant replies.
-   */
   memberMarkerSearch: Record<string, boolean>
   outbox: Record<string, TimelineEntry[]>
   view: View | null
   rail: Rail
-  /** Reactions per session. */
   reactions: Record<string, SessionReactions>
   compose: ComposeIntent | null
-  /**
-   * Maru-side system events (routine lifecycle, settings changes) merged into
-   * each bot's main conversation. Not written to the Gateway transcript.
-   */
   localEvents: LocalSystemEvent[]
-  /** Bumps when appending local events so ids stay unique in-session. */
   localEventSeq: number
-  /** In-flight Gateway mutation overlays (spec 0023). */
   optimistic: OptimisticOverlay
   rosterOrder: string[]
   chatActivity: Record<string, number>
@@ -203,7 +170,6 @@ export type LocalEvent =
   | { type: 'select-session'; sessionKey: string }
   | { type: 'rail-open'; open: boolean }
   | { type: 'rail-tab'; tab: RailTab }
-  /** Opens a subagent in the rail, or goes back to the list with null. */
   | { type: 'select-subagent'; sessionKey: string | null }
   | { type: 'transcript'; sessionKey: string; transcript: Transcript; hasMore?: boolean }
   | { type: 'history-requested'; sessionKey: string }
@@ -213,7 +179,6 @@ export type LocalEvent =
       sessionKey: string
       transcript: Transcript
       hasMore?: boolean
-      /** Preserves live messages strictly newer than the fetched tail on member refreshes. */
       keepNewerLive?: boolean
     }
   | { type: 'member-marker-search'; sessionKey: string; active: boolean }
@@ -230,13 +195,9 @@ export type LocalEvent =
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
   | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
   | { type: 'reactions-set'; sessionKey: string; messageId: string; views: ReactionView[] }
-  /** Starts a reply or an edit in the composer, or ends it with null. */
   | { type: 'compose'; intent: ComposeIntent | null }
-  /** Drops a message and everything after it, mirroring `sessions.rewind`. */
   | { type: 'truncate'; sessionKey: string; messageId: string }
-  /** Appends Maru-side system events into the conversation merge. */
   | { type: 'local-events'; events: LocalSystemEvent[] }
-  /** Replaces the optimistic overlay (spec 0023). */
   | { type: 'optimistic'; optimistic: OptimisticOverlay }
 
 export type StoreEvent = AssistantPush | LocalEvent
@@ -276,7 +237,6 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([candidate]) => candidate !== key))
 }
 
-/** Upserts by id; a delivered reply also replaces its live copy, which had a fallback id. */
 function upsertMessages(existing: Message[], incoming: Message[]): Message[] {
   const byId = new Map(existing.map((message) => [message.id, message]))
   for (const message of incoming) {
@@ -303,7 +263,6 @@ function withLiveRows(state: AssistantState, sessionKey: string, rows: Message[]
   }
 }
 
-/** Records a newest-page answer. `hasMore` omitted leaves paging unknown (no marker, no load). */
 function withOlderPage(
   state: AssistantState,
   sessionKey: string,
@@ -320,7 +279,6 @@ function withOlderPage(
   }
 }
 
-/** Clears a finished older-page read without advancing the tail epoch. */
 function settleOlderPage(
   state: AssistantState,
   sessionKey: string,
@@ -357,12 +315,6 @@ function dropMatchedOutbox(
   return remaining.length ? { ...outbox, [sessionKey]: remaining } : omit(outbox, sessionKey)
 }
 
-/**
- * Drops optimistic user messages once a stored or direct copy appears, stripping
- * `[Maru group: …]` and `[Maru group direct: …]` preambles before comparing.
- * When `crossSession` is true, a direct group post landing on a member's `main`
- * session also clears the matching optimistic entry from that group's outbox.
- */
 function reconcileOutbox(
   outbox: AssistantState['outbox'],
   sessionKey: string,
@@ -412,7 +364,6 @@ function reconcileOutbox(
   return next
 }
 
-/** Keeps live messages strictly newer than a fetched tail when a refresh raced ahead of persistence. */
 function mergeNewerLiveMessages(
   previous: readonly Message[],
   fetched: readonly Message[],
@@ -578,7 +529,6 @@ function noteChatActivity(
 }
 
 function withRoutineDiffs(state: AssistantState, nextIndex: AssistantIndex): AssistantState {
-  // Skip the first cron.list snapshot so reconnect does not spam "Routine created".
   if (state.index.routines.length === 0) {
     return { ...state, index: nextIndex }
   }
@@ -603,7 +553,6 @@ function withLoading(
     : { ...transcripts, [sessionKey]: { status: 'loading' } }
 }
 
-/** The rail only shows a child while its parent is the open session. */
 function withView(state: AssistantState, view: View | null): AssistantState {
   let { transcripts, rail } = state
   const entering = view?.session
@@ -619,7 +568,6 @@ function withView(state: AssistantState, view: View | null): AssistantState {
 }
 
 function selectSubagent(state: AssistantState, sessionKey: string | null): AssistantState {
-  // Subagents live under Activity in M2; the conversation still opens full-height in the rail.
   const rail: Rail = { open: true, tab: 'workers', child: sessionKey }
   const parent = sessionKey ? state.subagents[sessionKey]?.parentSessionKey : undefined
   const viewed =
@@ -640,7 +588,6 @@ function mapViewSession(
   return session === view.session ? view : { ...view, session }
 }
 
-/** Effective index after optimistic overlays (spec 0023). */
 export function selectIndex(state: AssistantState): AssistantIndex {
   return projectIndex(state.index, state.optimistic ?? emptyOptimistic)
 }
@@ -652,7 +599,6 @@ function viewAgentId(view: View | null): string | null {
   return null
 }
 
-/** Drop the open conversation when its bot is optimistically gone. */
 function withOptimisticView(state: AssistantState, optimistic: OptimisticOverlay): AssistantState {
   const next = { ...state, optimistic }
   const projected = projectIndex(state.index, optimistic)
@@ -953,7 +899,6 @@ export function openSessionKey(state: AssistantState): string | null {
   return state.view?.session?.key ?? null
 }
 
-/** The bot whose main conversation is open: its routine cards are on screen. */
 function openMainAgent(state: AssistantState): string | null {
   const view = state.view
   return view?.kind === 'agent' && view.session?.key === mainSessionKey(view.agentId)
@@ -961,7 +906,6 @@ function openMainAgent(state: AssistantState): string | null {
     : null
 }
 
-/** Unread replies a badge counts for a session: none for what the open chat already shows. */
 function unreadShown(state: AssistantState, sessions: readonly Session[]): number {
   const open = openSessionKey(state)
   const mainAgent = openMainAgent(state)
@@ -1038,7 +982,6 @@ function selectSessionRuns(state: AssistantState, sessionKey: string): Run[] {
   return Object.values(state.runs).filter((run) => run.sessionKey === sessionKey)
 }
 
-/** Subagents a session started, oldest first. */
 export function selectSubagents(state: AssistantState, parentKey: string | null): Subagent[] {
   if (!parentKey) return []
   return Object.values(state.subagents)
@@ -1046,7 +989,6 @@ export function selectSubagents(state: AssistantState, parentKey: string | null)
     .sort((a, b) => a.startedAt - b.startedAt)
 }
 
-/** Subagents under the given agent's sessions, running ones first, then newest. */
 export function selectRecentSubagents(state: AssistantState, agentId: string | null): Subagent[] {
   return Object.values(state.subagents)
     .filter((subagent) => agentId === null || agentIdFromKey(subagent.parentSessionKey) === agentId)
@@ -1203,7 +1145,6 @@ export function selectSessionTimeline(
   return timelineFor(state, sessionKey, null, now)
 }
 
-/** A bot conversation with its local system events and, on its main chat, its routine cards. */
 export function selectTimeline(state: AssistantState, now: number): ConversationItem[] {
   const view = state.view
   const session = view?.session
@@ -1233,25 +1174,16 @@ export type AssistantStore = {
   subscribe(listener: () => void): () => void
   dispatch(event: LocalEvent): void
   start(): () => void
-  /** Sends to `sessionKey`, or to the open conversation when it is omitted. */
   send(text: string, files: File[], sessionKey?: string, options?: SendOptions): Promise<void>
-  /** Asks again for the reply `messageId`: rewinds to its question and sends it again. */
   regenerate(messageId: string): Promise<void>
-  /** Resends the open chat's newest prompt after its turn failed, replacing the failed turn. */
   retryLastTurn(): Promise<void>
-  /** Runs a failed Maru Server turn of the open chat again with `conversation.retry`. */
   retryTurn(turnId: string): Promise<void>
-  /** Adds the user's `emoji` reaction to a message in the open conversation, or removes it. */
   react(messageId: string, emoji: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
-  /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
-  /** Reads a child session's transcript (a Worker's own conversation) without opening it. */
   loadTranscript(sessionKey: string): void
-  /** Prepends the previous page of a Gateway chat that reported `hasMore`. */
   loadOlder(sessionKey: string): void
-  /** Reports whether the open chat's thread is at the bottom, where new replies count as read. */
   reading(sessionKey: string, atBottom: boolean): void
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
@@ -1270,13 +1202,9 @@ export type AssistantStore = {
 }
 
 export type SendOptions = {
-  /** The message this one replies to. */
   replyTo?: ReplyRef
-  /** A user message this one replaces (Edit and Regenerate). */
   replaceId?: string
-  /** Attachments to show on the optimistic message when the Gateway re-sends the old ones. */
   attachments?: Message['attachments']
-  /** Forwarded to Gateway `chat.send` (Send now uses `interrupt`). */
   queueMode?: ChatQueueMode
 }
 
@@ -1302,7 +1230,6 @@ async function toOutgoing(file: File): Promise<OutgoingFile> {
   }
 }
 
-/** Which session the main process should stream, or null to stop streaming. */
 function subscribedKey(state: AssistantState): string | null {
   const session = state.view?.session
   return session?.kind === 'existing' ? session.key : null
@@ -1640,8 +1567,6 @@ export function createAssistantStore(
         target ?? view.session?.key ?? (view.kind === 'agent' ? mainSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const { replyTo, replaceId } = options
-      // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
-      // look up gets the quote inline instead.
       const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
       const message: Message = {
@@ -1679,7 +1604,6 @@ export function createAssistantStore(
         delivery = { state: 'failed', error: errorText(error) }
       }
       dispatch({ type: 'outbox-settled', sessionKey, messageId: message.id, delivery })
-      // A failed rewind left the Gateway's chat as it was, so show it again.
       if (replaceId && delivery.state === 'failed') load(sessionKey)
     },
     async regenerate(messageId) {
@@ -1700,7 +1624,6 @@ export function createAssistantStore(
       if (!sessionKey || transcript?.status !== 'ready') return
       const prompt = lastPrompt(transcript.messages)
       if (!prompt) return
-      // Rewinding to the prompt drops the failed turn, so the retry does not repeat the question.
       await store.send(prompt.text, [], sessionKey, {
         ...(isGatewayMessageId(prompt.id) ? { replaceId: prompt.id } : {}),
         attachments: prompt.attachments,
@@ -1750,7 +1673,6 @@ export function createAssistantStore(
         } catch (error) {
           reason = `${refuser} didn’t take it: ${errorText(error)}`
         }
-        // The reaction still stands on the Gateway, so show it again.
         if (remove) {
           dispatch({ type: 'reactions-set', sessionKey, messageId, views: current })
           return
@@ -1786,7 +1708,6 @@ export function createAssistantStore(
           return result
         },
       })
-      // Keep the flip until the next routines index matches (reconcileOverlay).
       return ok ? { ok: true as const } : { ok: false as const, error }
     },
     async updateRoutineSchedule(id, schedule) {
@@ -1801,9 +1722,7 @@ export function createAssistantStore(
         apply() {
           return null
         },
-        rollback() {
-          // Run-now has no local roster patch; toast covers failure.
-        },
+        rollback() {},
         commit: async () => {
           const result = await api.runRoutine(id)
           if (!result.ok) error = result.error
@@ -1917,7 +1836,6 @@ export function createAssistantStore(
           return result
         },
       })
-      // Keep the removal until agents.list confirms (reconcileOverlay).
       return ok ? { ok: true as const } : { ok: false as const, error }
     },
     createTeam: (input) => api.createTeam?.(input) ?? Promise.resolve(NO_TEAMS),

@@ -7,7 +7,6 @@ import { AssistantApp } from './AssistantPanel'
 const MAIN = 'agent:chief:main'
 const now = Date.now()
 
-/** Real-shaped Gateway image content block attachment (after parseMessage). */
 const userShot: Message['attachments'][number] = {
   name: 'shot.png',
   mimeType: 'image/png',

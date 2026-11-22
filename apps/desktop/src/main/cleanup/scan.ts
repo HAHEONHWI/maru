@@ -177,7 +177,6 @@ async function scanRunDirs(
       detail: `run ${entry.name} (${state})`,
       refuse,
     })
-    // Finished runs that still hold a tmux window (shell left open).
     if (state !== 'running' && live) {
       items.push({
         id: itemId('tmux-window', entry.name),

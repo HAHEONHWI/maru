@@ -1,7 +1,3 @@
-/**
- * Keeps one `<webview>` guest per browser pane id (ADR 0010 / spec 0013).
- * React remounts (swap, maximize) only detach and reattach; close destroys.
- */
 import { BROWSER_PARTITION } from '../../shared/browser'
 
 export type BrowserGuestElement = HTMLElement & {
@@ -40,7 +36,6 @@ function createGuestElement(): BrowserGuestElement {
   return element
 }
 
-/** Get or create the guest for a pane. Does not attach it to the DOM. */
 export function acquireGuest(paneId: string): BrowserGuestElement {
   const existing = guests.get(paneId)
   if (existing) return existing.element
@@ -49,7 +44,6 @@ export function acquireGuest(paneId: string): BrowserGuestElement {
   return element
 }
 
-/** Move the guest into `container` (no-op if already there). */
 export function attachGuest(paneId: string, container: HTMLElement): BrowserGuestElement {
   const guest = acquireGuest(paneId)
   const record = guests.get(paneId)
@@ -63,7 +57,6 @@ export function attachGuest(paneId: string, container: HTMLElement): BrowserGues
   return guest
 }
 
-/** Detach from the DOM but keep the guest alive for a later attach. */
 export function detachGuest(paneId: string): void {
   const record = guests.get(paneId)
   if (!record) return
@@ -73,7 +66,6 @@ export function detachGuest(paneId: string): void {
   guests.set(paneId, { element: record.element, container: null })
 }
 
-/** Destroy the guest when the pane closes. */
 export function destroyGuest(paneId: string): void {
   const record = guests.get(paneId)
   if (!record) return
@@ -83,10 +75,6 @@ export function destroyGuest(paneId: string): void {
   guests.delete(paneId)
 }
 
-/**
- * After a content swap between two pane ids, exchange guest records so the
- * page follows the browser content to its new slot id.
- */
 export function transferGuests(aId: string, bId: string): void {
   if (aId === bId) return
   const a = guests.get(aId)
@@ -114,7 +102,6 @@ export function hasGuest(paneId: string): boolean {
   return guests.has(paneId)
 }
 
-/** Test helper. */
 export function resetGuestRegistry(): void {
   for (const id of [...guests.keys()]) destroyGuest(id)
 }

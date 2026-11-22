@@ -81,7 +81,6 @@ import {
   registerUpdaterIpc,
 } from './updater'
 
-// Before ready, so menus, notifications, the Keychain, and the data folder all say "Maru".
 app.setName(APP_NAME)
 const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
@@ -196,9 +195,7 @@ async function createMainWindow(): Promise<void> {
 
   window.once('ready-to-show', () => {
     window.show()
-    // Startup timing for `npm run bench:desktop` and for reports from the packaged app.
     log.info('app', `window shown ${Math.round(process.uptime() * 1000)} ms after launch`)
-    // Popped-out windows restore with the main window (spec 0013).
     paneWindowManager().restoreAll(loaded.document.poppedOut)
   })
   window.on('resize', () => scheduleBoundsSave(window))
@@ -209,7 +206,6 @@ async function createMainWindow(): Promise<void> {
       boundsTimer = null
     }
     captureMainWindowBounds(window)
-    // Closing the main window closes its popped-out windows with it.
     paneWindowManager().closeAll()
   })
 

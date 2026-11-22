@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Local / Cursor Cloud reproduction of CI checks (fail fast).
- *
- * Order matches .github/workflows/ci.yml lint job tools, then the npm steps
- * CI runs (notices → case-collisions → lint → typecheck → changed tests →
- * build). shellcheck / actionlint skip with a clear message when missing;
- * markdownlint runs via the markdownlint-cli2 devDependency.
- *
- * Skills run inside test:changed (scripts/ci-test.mjs), same as CI.
- */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -87,8 +77,6 @@ step("markdownlint", process.execPath, [
 
 step("notices:check", "npm", ["run", "notices:check"]);
 step("check:case-collisions", "npm", ["run", "check:case-collisions"]);
-// Workspace packages that others import by name must be built before
-// type-aware lint and typecheck can resolve them.
 step("build:deps", "npm", ["run", "build", "-w", "@chaeyn/maru-protocol", "-w", "@chaeyn/maru-runner", "-w", "@chaeyn/maru-sign-in"]);
 step("lint", "npm", ["run", "lint"]);
 step("typecheck", "npm", ["run", "typecheck"]);

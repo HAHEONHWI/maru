@@ -21,7 +21,6 @@ export type BotComputer =
 
 export type BotComputerLevel = 'preview' | 'takeover'
 
-/** What the second column shows: the computer in use, the bot's Workers, or one Worker. */
 export type BotComputerFocus =
   | { readonly kind: 'computer' }
   | { readonly kind: 'workers' }
@@ -39,7 +38,6 @@ export function focusedWorkerId(view: BotComputerView | null): string | null {
   return view?.focus.kind === 'worker' ? view.focus.workerId : null
 }
 
-/** What the second column renders: the Workers pane (the list, or one Worker) or a tool frame. */
 export type BotComputerSlot =
   { readonly kind: 'workers'; readonly workerId: string | null } | { readonly kind: 'computer' }
 
@@ -122,7 +120,6 @@ function latestComputerStep(
   return null
 }
 
-/** Status level: true while a computer tool runs, the bot says it is browsing, or a Worker is live. */
 export function isComputerActive(
   agent: Agent,
   runs: readonly Run[],
@@ -138,11 +135,6 @@ export function isComputerActive(
   )
 }
 
-/**
- * What the preview shows. Order: the Worker the user picked, a running
- * computer tool step, a live Worker, the bot's stated activity, then the
- * last computer step (not live).
- */
 export function resolveBotComputer(input: {
   readonly agent: Agent
   readonly runs: readonly Run[]
@@ -201,7 +193,6 @@ function toolComputer(
 type StoreState = {
   readonly view: BotComputerView | null
   readonly workers: Readonly<Record<string, readonly WorkerView[]>>
-  /** Per bot, the finished Workers (`workerEndKey`) the owner has seen in the chat's Worker dock. */
   readonly seenWorkerEnds: Readonly<Record<string, ReadonlySet<string>>>
 }
 
@@ -221,7 +212,6 @@ export const botComputerStore = {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  /** The conversation owns the single Workers watch; it shares the list here for the status icon. */
   reportWorkers(agentId: string, workers: readonly WorkerView[]): void {
     if (state.workers[agentId] === workers) return
     set({ ...state, workers: { ...state.workers, [agentId]: workers } })
@@ -246,7 +236,6 @@ export const botComputerStore = {
   close(): void {
     if (state.view) set({ ...state, view: null })
   },
-  /** The conversation moved off this bot: close its pane and drop its Workers. */
   leave(agentId: string): void {
     if (state.view?.agentId !== agentId && !(agentId in state.workers)) return
     set({

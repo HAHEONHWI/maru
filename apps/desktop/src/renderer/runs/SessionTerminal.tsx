@@ -48,7 +48,6 @@ function subscribeCoarsePointer(onChange: () => void): () => void {
   return () => query?.removeEventListener('change', onChange)
 }
 
-/** Touch screens get the quick key bar; a desktop with a keyboard does not (#246). */
 function useCoarsePointer(): boolean {
   return useSyncExternalStore(
     subscribeCoarsePointer,
@@ -66,7 +65,6 @@ function QuickKeys({ onKey }: { onKey: (data: string) => void }) {
           type="button"
           className="runs-button runs-key"
           aria-label={`Send ${key.name}`}
-          // Keep focus in the terminal while the pointer presses the key.
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => onKey(key.data)}
         >
@@ -77,7 +75,6 @@ function QuickKeys({ onKey }: { onKey: (data: string) => void }) {
   )
 }
 
-/** A danger button behind a confirm dialog, such as Stop for a run or Close for a terminal. */
 export function ConfirmAction({
   label,
   busyLabel,
@@ -153,11 +150,6 @@ export function ConfirmAction({
   )
 }
 
-/**
- * One terminal-backed session: a run or a shell. The attach result decides
- * the control, so a run opens watching and a shell opens in control.
- */
-/** What a pane header needs to drive the terminal: one header row, no toolbar inside (#246). */
 export type SessionPaneApi = {
   readonly findOpen: boolean
   openFind(): void
@@ -182,9 +174,7 @@ export function SessionTerminal({
   kind: SessionKind
   label: string
   screenLabel: string
-  /** Throttle or suspend rendering when the pane is background/hidden (#123). */
   activity?: PaneActivity
-  /** Lets a pane header drive Find, screen reader mode, and Reconnect without owning terminal state. */
   onPaneApi?: (api: SessionPaneApi | null) => void
 }) {
   const [control, setControl] = useState<RunControl>('watching')
@@ -195,7 +185,6 @@ export function SessionTerminal({
       attach: async (cols: number, rows: number) => {
         const result = await bridge.attach(cols, rows)
         setControl(result.kind === 'live' ? result.control : 'watching')
-        // Take control from a Worker opens this pane and asks for the keyboard at once.
         const wanted = takePendingRunControl(sessionKey)
         if (result.kind === 'live' && wanted && wanted !== result.control) {
           void window.maru.runs

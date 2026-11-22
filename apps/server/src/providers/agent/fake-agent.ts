@@ -1,8 +1,3 @@
-/**
- * A scripted ACP agent for tests. Spawned as a process. Markers in the prompt:
- * MARU_FAKE_WAIT, MARU_FAKE_FAIL, MARU_FAKE_SHELL <command>, MARU_FAKE_READ <path>,
- * MARU_FAKE_PERMISSION, MARU_FAKE_LIMIT. MARU_FAKE_DIR receives pid, ready, and cancel files.
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";

@@ -68,7 +68,6 @@ function StepRowView({ step }: { step: RunStep }) {
   )
 }
 
-/** Every streaming delta pushes the whole run, so unchanged steps skip rendering. */
 const StepRow = memo(
   StepRowView,
   ({ step: a }, { step: b }) =>
@@ -79,11 +78,6 @@ const StepRow = memo(
     a.output === b.output,
 )
 
-/**
- * The "Working for 21s" trace for one run: while running (and not manually expanded),
- * shows a single live line for the current step in progress. Finished steps stay folded
- * behind the header until expanded. The ticking label stays out of the conversation's live region.
- */
 export function WorkBody({ work, now }: { work: Work; now: number }) {
   const steps = visibleSteps(work)
   return (

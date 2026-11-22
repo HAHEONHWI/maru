@@ -18,13 +18,11 @@ type Props = {
   title: string
   secondary?: ReactNode
   focused: boolean
-  /** Extra actions before the shared pop-out / maximize / close group (e.g. Find, Library). */
   leadingActions?: ReactNode
   maximized: boolean
   maximizeShortcut?: string
   closeShortcut?: string
   popOutShortcut?: string
-  /** When set, the window is a pop-out: show Dock back, hide Maximize. */
   poppedOut?: boolean
   moveActions?: readonly PaneMoveAction[]
   inTabs?: boolean
@@ -37,7 +35,6 @@ type Props = {
   onClose(): void
 }
 
-/** One-line pane chrome: kind icon, title, secondary label; hover/focus-only icon controls. */
 export function PaneHeader({
   kind,
   title,

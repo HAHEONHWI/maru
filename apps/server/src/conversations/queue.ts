@@ -5,7 +5,6 @@ import { int, text, textOrNull } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import { readProtocolMessage, readProtocolTurn } from "./messages.js";
 
-/** Run order of waiting turns. A moved turn carries the sort key of the slot it took. */
 export const QUEUE_ORDER = "COALESCE(turns.queue_order, turns.rowid) ASC, turns.rowid ASC";
 
 const QUEUE_SQL = `
@@ -76,7 +75,6 @@ export function editQueued(db: DatabaseSync, params: Params<"conversation.queue.
   );
 }
 
-/** End a waiting turn as `stopped` and hide its message by marking the row replaced by itself. */
 export function removeQueued(db: DatabaseSync, params: Params<"conversation.queue.remove">, now: string): Record<string, never> {
   return applyOnce(db, `remove:${params.key}`, () =>
     withTransaction(db, () => {
@@ -110,10 +108,6 @@ export function moveQueued(db: DatabaseSync, params: Params<"conversation.queue.
   );
 }
 
-/**
- * The user message of a turn that is still waiting, or a refusal. Call inside
- * the transaction that writes, so a turn that started in between is `conflict`.
- */
 export function requireQueued(db: DatabaseSync, conversationId: string, turnId: string): string {
   const turn = readProtocolTurn(db, turnId);
   if (turn === null || turn.conversation !== conversationId || turn.trigger !== "user") {
@@ -142,7 +136,6 @@ export function wasRead(db: DatabaseSync, conversationId: string, messageSeq: nu
   return through !== undefined && through >= messageSeq;
 }
 
-/** The first result of a key is the answer to every repeat while the process remembers it. */
 export function applyOnce<T>(db: DatabaseSync, key: string, apply: () => T): T {
   const keys = queueKeys.get(db) ?? new Map<string, unknown>();
   if (!queueKeys.has(db)) queueKeys.set(db, keys);

@@ -7,11 +7,6 @@ export type AppLike = {
   isPackaged: boolean
 }
 
-/**
- * Best-effort Developer ID check. Fail closed: any verify error means unsigned
- * for update purposes (local `dist:mac` without CSC, CI forks, etc.).
- * Prefer the `.app` bundle when `execPath` is `Maru.app/Contents/MacOS/Maru`.
- */
 export function isMacAppCodeSigned(targetPath: string, exec = execFileSync): boolean {
   try {
     exec('codesign', ['--verify', '--deep', '--strict', targetPath], { stdio: 'ignore' })
@@ -21,7 +16,6 @@ export function isMacAppCodeSigned(targetPath: string, exec = execFileSync): boo
   }
 }
 
-/** `…/Maru.app/Contents/MacOS/Maru` → `…/Maru.app`. */
 export function macAppBundleFromExecPath(execPath: string): string {
   return resolve(execPath, '..', '..', '..')
 }

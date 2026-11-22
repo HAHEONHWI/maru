@@ -21,14 +21,10 @@ import {
 } from './record.mjs'
 import { reconcileWorkers } from './reconcile.mjs'
 
-/**
- * @param {string[]} argv
- */
 export function parseArgs(argv) {
   const args = [...argv]
   const command = args.shift()
   if (!command || command === '--help' || command === '-h') return { command: 'help' }
-  /** @type {Record<string, string | boolean>} */
   const flags = {}
   while (args.length) {
     const flag = args.shift()
@@ -46,24 +42,17 @@ export function parseArgs(argv) {
   return { command, flags }
 }
 
-/**
- * @param {Record<string, string | boolean>} flags
- */
 function jobsDirFrom(flags) {
   const override = typeof flags['jobs-dir'] === 'string' ? flags['jobs-dir'] : undefined
   return resolveJobsDir(override)
 }
 
-/**
- * @param {Record<string, string | boolean>} flags
- */
 export function buildStartRecord(flags, now = nowIso()) {
   const id = String(flags.id ?? '')
   const title = String(flags.title ?? '')
   const kind = String(flags.kind ?? '')
   if (!id || !title || !kind) throw new Error('start needs --id, --title, and --kind')
   if (!JOB_KINDS.includes(kind)) throw new Error(`kind must be one of ${JOB_KINDS.join(', ')}`)
-  /** @type {Record<string, unknown>} */
   const record = {
     version: 1,
     id,
@@ -82,14 +71,12 @@ export function buildStartRecord(flags, now = nowIso()) {
   if (typeof flags.agent === 'string') record.agentId = flags.agent
   if (flags.stoppable === true) record.stoppable = true
   if (typeof flags['native-ref'] === 'string') record.nativeRef = flags['native-ref']
-  /** @type {Record<string, string>} */
   const links = {}
   if (typeof flags.url === 'string') links.url = flags.url
   if (typeof flags['pr-url'] === 'string') links.prUrl = flags['pr-url']
   if (typeof flags['log-path'] === 'string') links.logPath = flags['log-path']
   if (Object.keys(links).length) record.links = links
 
-  // Workers presentation: declare controls for Desktop (spec 0021).
   if (kind === 'local-agent' || kind === 'terminal') {
     record.capabilities = ['steer', 'takeControl', 'release', 'stop']
     if (links.url || links.prUrl) record.capabilities.push('open')
@@ -114,12 +101,7 @@ export function buildStartRecord(flags, now = nowIso()) {
   return record
 }
 
-/**
- * @param {object} current
- * @param {Record<string, string | boolean>} flags
- */
 export function applyUpdate(current, flags, now = nowIso()) {
-  /** @type {Record<string, unknown>} */
   const next = { ...current, updatedAt: now }
   if (typeof flags.status === 'string') {
     if (!JOB_STATUSES.includes(flags.status)) throw new Error('invalid status')
@@ -145,9 +127,6 @@ export function applyUpdate(current, flags, now = nowIso()) {
   return next
 }
 
-/**
- * @param {{ command: string, flags?: Record<string, string | boolean> }} input
- */
 export function runCommand(input) {
   if (input.command === 'help') {
     return {

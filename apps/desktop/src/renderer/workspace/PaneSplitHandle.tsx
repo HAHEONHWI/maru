@@ -3,7 +3,6 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react
 type Props = {
   orientation: 'horizontal' | 'vertical'
   label: string
-  /** Index of the child before this gutter. */
   index: number
   sizes: readonly number[]
   onResize(sizes: readonly number[]): void
@@ -12,10 +11,6 @@ type Props = {
   onDragChange?(dragging: boolean): void
 }
 
-/**
- * Separator between panes. Reuses the panel-resize-handle look with both orientations.
- * Arrow keys move by 2% of the parent; double-click splits evenly (spec 0013).
- */
 export function PaneSplitHandle({
   orientation,
   label,

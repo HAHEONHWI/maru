@@ -8,32 +8,20 @@ import { MethodError } from "../protocol/errors.js";
 import { DaemonError } from "./errors.js";
 import type { DaemonStatus } from "./status.js";
 
-/** A pairing request or a CLI call is a small JSON object. */
 const MAX_BODY_BYTES = 1_000_000;
 
-/** A passphrase is one short JSON object. A larger body is refused before it is parsed. */
 const MAX_UNLOCK_BYTES = 4096;
 
 const unlockBody = object({
   passphrase: string({ min: 8, max: 256 }),
 });
 
-/** Which listener a handler serves. Each route belongs to one of them. */
 export type Listener = "tcp" | "unix";
 
-/** A passphrase the Unix socket accepted. The loopback port has no unlock route. */
 export type UnlockOutcome =
   | { readonly ok: true }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
-/**
- * The loopback port serves `GET /healthz`, `POST /pair`, `PUT /media`, and
- * `GET /media/<id>`. The Unix socket serves `GET /healthz`, `GET /status`,
- * `POST /rpc`, and `POST /unlock`. `POST /rpc` answers one protocol request
- * frame for the `maru` CLI. File permissions are its authentication.
- * `POST /unlock` is the fallback passphrase and is never accepted on the
- * loopback port. Media routes are never accepted on the Unix socket.
- */
 export function handleHttp(
   snapshot: () => DaemonStatus,
   services: Services,
@@ -224,7 +212,6 @@ function unlockStatus(code: string): number {
   return 400;
 }
 
-/** The parsed body, or undefined after answering a bad one. */
 export async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;

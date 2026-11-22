@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Copy the newest versioned macOS DMG to the stable install name and write
- * a SHA-256 checksum in `shasum -a 256` form (`<hash>  <file>`).
- */
 import { createHash } from 'node:crypto'
 import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

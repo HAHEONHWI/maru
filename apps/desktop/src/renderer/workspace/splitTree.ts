@@ -1,12 +1,3 @@
-/**
- * Pure split-tree operations for the M2 workspace (ADR 0010, spec 0013).
- * No layout library: row/column splits with fractional sizes, pane leaves.
- *
- * Layout persistence lives in main (`workspace-layout.json`); see shared/workspace-layout.
- * Neighbor helpers support keyboard focus/move (#115 / #138).
- * Browser / new pane kinds mount in the workspace (#119). Pop-out windows: #144.
- */
-
 import {
   createDefaultTree,
   createDefaultWorkspaceLayout,
@@ -51,7 +42,6 @@ const SIZE_EPSILON = 1e-9
 
 let nextId = 0
 
-/** Test helper: reset the id counter. */
 export function resetPaneIds(start = 0): void {
   nextId = start
 }
@@ -69,12 +59,10 @@ export function createPane(
   return { type: 'pane', id, kind, ref }
 }
 
-/** Default layout: one empty chat pane (fresh install looks like M1). */
 export function createDefaultLayout(): PaneNode {
   return createPane('chat', null, newPaneId('chat'))
 }
 
-/** Every pane leaf, depth-first. */
 export function listPanes(node: LayoutNode): PaneNode[] {
   if (isPane(node)) return [node]
   if (isTabs(node)) return [...node.tabs]
@@ -124,7 +112,6 @@ export function findNode(node: LayoutNode, id: string): LayoutNode | null {
   return null
 }
 
-/** Pane that already shows this content ref (and optional kind). */
 export function findPaneByRef(node: LayoutNode, ref: string, kind?: PaneKind): PaneNode | null {
   for (const pane of listPanes(node)) {
     if (pane.ref === ref && (kind === undefined || pane.kind === kind)) return pane
@@ -184,7 +171,6 @@ function replaceNode(root: LayoutNode, id: string, next: LayoutNode | null): Lay
     }
     changed = true
     if (replaced === null) continue
-    // Collapse a split that would be left with a single child.
     if (isSplit(replaced) && replaced.children.length === 1 && replaced.children[0]) {
       children.push(replaced.children[0])
       sizes.push(size)
@@ -200,11 +186,6 @@ function replaceNode(root: LayoutNode, id: string, next: LayoutNode | null): Lay
   return { ...root, children, sizes: normalizeSizes(sizes) }
 }
 
-/**
- * Split `paneId` by inserting `incoming` on `side` along `direction`.
- * A lone pane splits in half. Joining a same-direction split gives the new pane
- * an even 1/n share and scales the others, so two panes become thirds.
- */
 export function splitPane(
   root: LayoutNode,
   paneId: string,
@@ -243,7 +224,6 @@ export function splitPane(
   return apply(root)
 }
 
-/** Remove a pane. Never leaves an empty tree: falls back to a fresh chat pane. */
 export function closePane(root: LayoutNode, paneId: string): LayoutNode {
   if (isPane(root) && root.id === paneId) return createDefaultLayout()
   const next = replaceNode(root, paneId, null)
@@ -341,7 +321,6 @@ export function wrapInTabGroup(root: LayoutNode, paneId: string, groupId?: strin
   return replaceNode(root, paneId, createTabGroup([pane], pane.id, groupId)) ?? root
 }
 
-/** Update a pane's kind/ref in place. */
 export function updatePane(
   root: LayoutNode,
   paneId: string,
@@ -363,10 +342,6 @@ export function updatePane(
   return apply(root)
 }
 
-/**
- * Set child size fractions on a split. Values are clamped and renormalized so
- * they stay positive and sum to 1.
- */
 export function resizeSplit(
   root: LayoutNode,
   splitId: string,
@@ -382,7 +357,6 @@ export function resizeSplit(
   return apply(root)
 }
 
-/** Double-click: equal sizes across the split's children. */
 export function evenSplit(root: LayoutNode, splitId: string): LayoutNode {
   const node = findNode(root, splitId)
   if (!node || !isSplit(node)) return root
@@ -394,10 +368,6 @@ export function evenSplit(root: LayoutNode, splitId: string): LayoutNode {
   )
 }
 
-/**
- * Nudge the boundary after `index` by `delta` (positive grows the left/top child).
- * Used by arrow keys (spec: 2% of the parent).
- */
 export function nudgeSplit(
   root: LayoutNode,
   splitId: string,
@@ -418,7 +388,6 @@ export function nudgeSplit(
   return resizeSplit(root, splitId, sizes)
 }
 
-/** Swap two panes by id (keyboard move: content swaps, slot ids stay). */
 export function swapPanes(root: LayoutNode, aId: string, bId: string): LayoutNode {
   const a = findPane(root, aId)
   const b = findPane(root, bId)
@@ -446,7 +415,6 @@ type PaneBox = {
   readonly h: number
 }
 
-/** Fractional [0,1] boxes for every leaf, used to find spatial neighbors. */
 export function listPaneBoxes(
   node: LayoutNode,
   box: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: 1, h: 1 },
@@ -478,11 +446,6 @@ export function listPaneBoxes(
 
 const EDGE = 1e-6
 
-/**
- * Nearest pane in `direction` from `paneId`.
- * Candidates must sit entirely on that side and overlap on the other axis.
- * Closest gap wins; ties break toward the closest center on the cross axis.
- */
 export function findNeighborPane(
   root: LayoutNode,
   paneId: string,

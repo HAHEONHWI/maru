@@ -35,10 +35,6 @@ const MATCH_RANK: Record<HistoryMatch, number> = {
 
 const GOOGLE_SEARCH = 'https://www.google.com/search?q='
 
-/**
- * Rank address-bar suggestions: strong history, TLD guesses, search, weaker history.
- * Cap 8. Empty query → recent history. Ideas from lkh0310kr/workspace (reimplemented).
- */
 export function rankSuggestions(
   rawQuery: string,
   history: readonly BrowserHistoryEntry[],
@@ -181,7 +177,6 @@ function sortMatches(items: { entry: BrowserHistoryEntry; match: HistoryMatch }[
   })
 }
 
-/** Single token without a scheme or path — eligible for .com/.net/.org/.io guesses. */
 function canGuessTlds(query: string): boolean {
   if (/\s/.test(query)) return false
   if (query.includes('/') || query.includes('?') || query.includes('#')) return false

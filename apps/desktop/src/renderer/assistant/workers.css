@@ -1,5 +1,3 @@
-/* Workers: the chat's Worker dock and the Workers pane (spec 0021, DESIGN.md "Worker row") */
-
 .worker-dock {
   display: flex;
   flex-direction: column;

@@ -68,7 +68,6 @@ function mentionComponents(members: readonly GroupMemberName[]): Components {
   }
 }
 
-/** Renders Gateway text as Markdown. Raw HTML stays escaped (ADR 0004). */
 export const Markdown = memo(function Markdown({
   text,
   mentionMembers,

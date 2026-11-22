@@ -1,15 +1,9 @@
-/** Index overlays for in-flight optimistic Gateway mutations (spec 0023). */
-
 import type { Agent, AssistantIndex, Routine } from '../../shared/assistant'
 
 export type OptimisticOverlay = {
-  /** Agents removed from the roster until the Gateway confirms or we roll back. */
   removedAgentIds: string[]
-  /** Create-bot placeholders (`pending:…`) shown dimmed until the real id arrives. */
   placeholders: Agent[]
-  /** Routine enabled flips awaiting `cron.update`. */
   routineEnabled: Record<string, boolean>
-  /** Keys for dimming: `agent:id`, `placeholder:id`, `routine:id`, `session:key`. */
   pendingKeys: string[]
 }
 
@@ -118,10 +112,6 @@ export function setRoutineOptimistic(
   }
 }
 
-/**
- * Drop overlays the server already reflects (dedupe), keep ones still in flight.
- * Call after every Gateway `index` push.
- */
 export function reconcileOverlay(
   overlay: OptimisticOverlay,
   index: AssistantIndex,
@@ -167,7 +157,6 @@ export function reconcileOverlay(
   }
 }
 
-/** Project Gateway index through in-flight overlays for UI reads. */
 export function projectIndex(index: AssistantIndex, overlay: OptimisticOverlay): AssistantIndex {
   const removed = new Set(overlay.removedAgentIds)
   const agents = [

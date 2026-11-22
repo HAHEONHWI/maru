@@ -13,7 +13,6 @@ icon: build/icon.png
 files:
   - out/**/*
 
-# Fails the build when node-pty's native files are missing and makes spawn-helper executable.
 afterPack: scripts/after-pack.cjs
 
 extraResources:
@@ -28,9 +27,6 @@ extraResources:
   - from: src/renderer/assistant/fonts/NOTICE
     to: fonts/NOTICE
 
-# Writes app-update.yml into the package and emits latest-*.yml + blockmaps.
-# Public feed is Cloudflare R2. CI uploads with aws s3;
-# do not put credentials here. --publish never on dist scripts.
 publish:
   provider: generic
   url: https://releases.maru.chaeyn.com/desktop/latest
@@ -53,9 +49,6 @@ mac:
   # keeps the SHA-1 (CSC_NAME / buildSignOptions hash) so a Developer ID that also
   # exists in the login keychain is not ambiguous. See docs/self-hosted-mac-runner.md.
   sign: scripts/sign-mac-with-hash.cjs
-  # electron-builder 26: boolean; credentials via APPLE_API_KEY (+ _ID/_ISSUER).
-  # APPLE_TEAM_ID is not used with App Store Connect API key auth — do not set it.
-  # CI overrides notarize=false when signing secrets are absent.
   notarize: true
 
 linux:

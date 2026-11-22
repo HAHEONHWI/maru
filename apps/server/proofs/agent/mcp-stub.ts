@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * A stdio MCP server that stands in for Maru's tools. `lookup` answers with a
- * value the model cannot guess, and `wait` holds a turn open for the cancel
- * check. Every call is appended to the file named by MARU_STUB_LOG, so a check
- * reads what the CLI really called instead of what the model says it did.
- */
 import { appendFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { field, Peer, RpcError, text, type Json } from "./jsonrpc.ts";

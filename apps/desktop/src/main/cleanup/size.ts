@@ -1,7 +1,6 @@
 import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-/** Best-effort recursive byte size. Symlinks count as themselves, not targets. */
 export async function directoryBytes(root: string): Promise<number> {
   let total = 0
   const stack = [root]

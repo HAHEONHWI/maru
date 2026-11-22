@@ -1,9 +1,5 @@
 import type { RunsListing, SessionKey, SessionRef } from '../../shared/runs'
 
-/**
- * Whether a restored terminal/run pane should attach, wait on a location, or
- * show an ended / unavailable state (spec 0013 Layout restore, #117).
- */
 export type RestoreSessionStatus =
   | { readonly kind: 'waiting' }
   | { readonly kind: 'ready' }
@@ -19,7 +15,6 @@ export function restoreSessionStatus(
   listing: RunsListing | null,
   sessionKey: SessionKey,
   sessionRef: SessionRef,
-  /** This window just opened the session and `listing` was read before that. */
   opening = false,
 ): RestoreSessionStatus {
   if (!listing || opening) return { kind: 'waiting' }

@@ -21,22 +21,16 @@ export type Delivery =
 export type TimelineEntry = {
   message: Message
   delivery: Delivery
-  /** Group thread (`mergeGroupThread`): bot that spoke, or `null` for the user's own post. */
   speakerAgentId?: string | null
-  /** Group thread (`mergeGroupThread`): coordinator group session vs addressed member main. */
   source?: 'group' | 'direct'
-  /** Group thread (`mergeGroupThread`): session the message lives in. */
   sessionKey?: string
-  /** Group thread (`mergeGroupThread`): ties a direct post to the replies it asked for. */
   postId?: string
 }
 
-/** What the agent did for one turn: its tool steps and the subagents it started. */
 export type Work = {
   state: RunState
   startedAt: number
   endedAt: number | null
-  /** A Worker's recorded steps carry no times, so the header names no duration. */
   untimed?: true
   steps: RunStep[]
   subagents: Subagent[]
@@ -50,7 +44,6 @@ export type TimelineItem =
       key: string
       message: Message
       delivery: Delivery
-      /** When set (group chats), the bubble shows this bot's avatar and name. */
       speakerAgentId?: string
     }
   | { kind: 'system-line'; key: string; message: Message }
@@ -61,15 +54,9 @@ export type TimelineItem =
       key: string
       message: Message
       event: SystemEvent
-      /**
-       * When an internal wake produced tools but no visible reply, the work
-       * trace folds into this row ("… · handled silently") instead of a bare
-       * "Worked for" block.
-       */
       work?: Work
       handledSilently?: boolean
     }
-  /** User-started turn that ended with NO_REPLY / empty assistant text. */
   | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
@@ -81,10 +68,6 @@ export type TimelineItem =
       progress?: string | null
       writing?: boolean
     }
-  /**
-   * A turn the model failed to answer: the provider's error and the model that gave it.
-   * `retry` is set on the newest turn only, where resending cannot cut later messages.
-   */
   | { kind: 'run-error'; key: string; at: number; failure: RunFailure; retry: boolean }
   | BriefingFeedItem
 
@@ -92,7 +75,6 @@ const STAMP_GAP_MS = 30 * 60 * 1000
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** Run times come from the main process clock, message times from the Gateway's. */
 const CLOCK_SKEW_MS = 5_000
 
 const timeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -140,10 +122,6 @@ function needsStamp(previous: Message | undefined, message: Message): boolean {
   return startOfDay(previous.timestamp) !== startOfDay(message.timestamp)
 }
 
-/**
- * Picks the message the NEW divider sits above. With no read mark, the unread
- * part is the agent's reply block after the user's last message.
- */
 export function firstUnreadId(messages: Message[], lastReadAt: number | null): string | null {
   let index: number
   if (lastReadAt === null) {
@@ -157,10 +135,6 @@ export function firstUnreadId(messages: Message[], lastReadAt: number | null): s
   return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
-/**
- * A work item before layout. `at` is the index of the entry it sits in front of;
- * `entries.length` puts it at the end.
- */
 type Unit = { key: string; at: number; claims: Set<string>; work: Work; fromRun: boolean }
 
 const SPAWN_TITLE = 'Sub-agent '
@@ -173,11 +147,6 @@ function isReply(entry: TimelineEntry | undefined): boolean {
   return !!entry && entry.message.role !== 'user' && entry.message.role !== 'tool'
 }
 
-/**
- * Rows the chat thread should not show as bubbles: tools, silent acks.
- * Host-generated `display: false` user rows become system events instead of
- * disappearing, so callers check `readSystemEvent` before hiding.
- */
 function isHiddenBubble(entry: TimelineEntry): boolean {
   const { message } = entry
   if (message.role === 'tool') return true
@@ -193,10 +162,6 @@ function isHiddenBubble(entry: TimelineEntry): boolean {
   return false
 }
 
-/**
- * A turn is a user message and everything after it up to the next one. Turn -1 holds
- * whatever comes before the first user message.
- */
 class Turns {
   private readonly starts: number[]
 
@@ -204,19 +169,16 @@ class Turns {
     this.starts = entries.flatMap((entry, index) => (entry.message.role === 'user' ? [index] : []))
   }
 
-  /** The turn under way at `time`. */
   at(time: number): number {
     return this.starts.findLastIndex(
       (index) => (this.entries[index]?.message.timestamp ?? 0) - CLOCK_SKEW_MS <= time,
     )
   }
 
-  /** The turn a unit sitting in front of entry `at` shows in. */
   holding(at: number): number {
     return this.starts.findLastIndex((start) => start < at)
   }
 
-  /** The turn's first entry index and the index where it ends. */
   range(turn: number): { from: number; to: number } {
     return {
       from: turn < 0 ? 0 : (this.starts[turn] ?? 0),
@@ -238,12 +200,6 @@ function toolStep(message: Message): RunStep {
   }
 }
 
-/**
- * A run sits where its first tool message is. Without one, it sits in front of the reply
- * it produced: for a live run the first reply since it started (the saved reply can land
- * before the run's final push), for a finished run the reply it ended with. With no such
- * reply it closes its turn.
- */
 function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
   const claims = new Set(run.steps.map((step) => step.id))
   let at = entries.findIndex((entry) => isTool(entry) && claims.has(entry.message.id))
@@ -262,7 +218,6 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
   return { key: `work-${runId}`, at, claims, work, fromRun: true }
 }
 
-/** Saved tool messages that no known run covers, one unit per unbroken stretch. */
 function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
   const units: Unit[] = []
   let stretch: Message[] = []
@@ -296,11 +251,6 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
   return units
 }
 
-/**
- * Matches a subagent to the spawn step whose result names its session, else to a spawn step
- * with its label in the same turn (labels repeat across turns), else to the latest work in its
- * turn that began before it.
- */
 function homeFor(subagent: Subagent, units: Unit[], turns: Turns): Unit | undefined {
   const title = `${SPAWN_TITLE}${subagent.label}`
   const turn = turns.at(subagent.startedAt)
@@ -347,7 +297,6 @@ function placeSubagents(subagents: Subagent[], units: Unit[], turns: Turns): Uni
   return [...units, ...strays.values()]
 }
 
-/** History work stays live while a subagent it started is still running. */
 function settle(unit: Unit): Unit {
   if (unit.fromRun) return unit
   const { work } = unit
@@ -366,7 +315,6 @@ function settle(unit: Unit): Unit {
   }
 }
 
-/** A run that ended without steps or subagents leaves nothing worth a row. */
 function isEmpty({ work }: Unit): boolean {
   return work.state !== 'running' && !work.steps.length && !work.subagents.length
 }
@@ -377,7 +325,6 @@ function isVisibleAssistant(entry: TimelineEntry | undefined): boolean {
   return true
 }
 
-/** One range per user turn: opener index → exclusive end (next user or end). */
 function turnRanges(entries: TimelineEntry[]): { from: number; to: number }[] {
   const starts = entries.flatMap((entry, index) => (entry.message.role === 'user' ? [index] : []))
   return starts.map((from, index) => ({
@@ -407,17 +354,10 @@ function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): 
   return false
 }
 
-/**
- * Lays out a transcript with one work item per run. Live steps and saved tool messages share
- * the tool call id, so a run claims its saved tool messages and nothing shows twice. Saved
- * tool messages from runs the panel never saw group by unbroken stretch.
- */
 export function buildTimeline(input: {
   entries: TimelineEntry[]
   firstUnreadId: string | null
-  /** The session's runs, in any state. */
   runs: Run[]
-  /** The run whose draft is still streaming. */
   draft: Run | null
   subagents: Subagent[]
   now: number
@@ -441,12 +381,10 @@ export function buildTimeline(input: {
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
 
   const newestOpener = entries.findLast((entry) => entry.message.role === 'user')
-  // Only the user's own newest prompt can be sent again; host wakes and routines cannot.
   const lastTurnStart =
     newestOpener && !readSystemEvent(newestOpener.message)
       ? entries.findLastIndex((entry) => entry.message.role === 'user')
       : entries.length
-  /** Runs that failed live, placed where their work would sit, unless the transcript says so. */
   const failedRuns = new Map<number, Run[]>()
   for (const run of input.runs) {
     if (run.state !== 'error' || !run.error) continue
@@ -462,10 +400,8 @@ export function buildTimeline(input: {
     failedRuns.set(at, [...(failedRuns.get(at) ?? []), run])
   }
 
-  /** Work folded into an internal system-event row (no bare "Worked for"). */
   const collapsedWork = new Map<string, Work>()
   const collapsedUnitKeys = new Set<string>()
-  /** User turns that need a "No reply" note after their work. */
   const noReplyAfter = new Map<number, Message>()
 
   for (const { from, to } of turnRanges(entries)) {
@@ -480,7 +416,6 @@ export function buildTimeline(input: {
         collapsedWork.set(opener.message.id, merged)
         for (const unit of turnUnits) collapsedUnitKeys.add(unit.key)
       } else {
-        // Still mark silent handling when the wake produced only NO_REPLY.
         if (turnEndedSilently(entries, from, to)) {
           collapsedWork.set(opener.message.id, {
             state: 'done',

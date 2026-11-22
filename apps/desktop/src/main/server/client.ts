@@ -16,7 +16,6 @@ import { WebSocket, type RawData } from 'ws'
 import type { MaruServerRefusal, MaruServerStatus } from '../../shared/connection'
 import { backoffDelay } from '../connection/backoff'
 
-/** What the roster needs from a Maru Server: its bots and their conversations. */
 export type ServerRoster = {
   readonly bots: readonly Bot[]
   readonly conversations: readonly Conversation[]
@@ -24,10 +23,8 @@ export type ServerRoster = {
 
 export const EMPTY_ROSTER: ServerRoster = { bots: [], conversations: [] }
 
-/** The server closes a revoked device's open connections with this code (spec 0027 §2.4). */
 export const CLOSE_REVOKED = 4403
 
-/** Two missed 25-second server pings and some slack: the socket is dead, as after a sleep. */
 export const SILENCE_MS = 60_000
 
 export class MaruServerCallError extends Error {
@@ -40,16 +37,13 @@ export class MaruServerCallError extends Error {
 
 export type MaruServerClientOptions = {
   url: string
-  /** The id the server gave this device at pairing. */
   device: string
   sign: (text: string) => string
-  /** Cloudflare Access headers for the upgrade, read at each connect. */
   headers: () => Record<string, string> | undefined
   onStatus: (status: MaruServerStatus) => void
   onRoster: (roster: ServerRoster) => void
   onEvent?: (frame: EventFrame) => void
   log?: (message: string) => void
-  /** Wait before reconnect attempt `attempt` (0-based). */
   delay?: (attempt: number) => number
   silenceMs?: number
 }
@@ -62,7 +56,6 @@ export type MaruServerClient = {
     params: Params<M>,
     answered?: (result: Result<M>) => void,
   ): Promise<Result<M>>
-  /** Drop the socket and connect again now, as after the computer wakes. */
   wake(): void
   stop(): void
 }
@@ -75,7 +68,6 @@ type Phase =
   | { kind: 'refused'; code: MaruServerRefusal; reason: string }
   | { kind: 'stopped' }
 
-/** Answered synchronously in frame order, so a response and the events after it apply in order. */
 type Pending = {
   method: MethodName
   answer: (frame: ResponseFrame) => void
@@ -97,11 +89,6 @@ function textOf(data: RawData): string {
   return Buffer.from(data).toString('utf8')
 }
 
-/**
- * One connection to a Maru Server: `challenge`, a signed `hello`, then events.
- * It reconnects with backoff and resumes from the last applied `seq`, so a
- * dropped socket loses no events and the client keeps no de-duplication logic.
- */
 export function connectMaruServer(options: MaruServerClientOptions): MaruServerClient {
   const delay = options.delay ?? ((attempt: number) => backoffDelay(attempt, Math.random))
   const silenceMs = options.silenceMs ?? SILENCE_MS
@@ -148,7 +135,6 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       ? phase.socket
       : null
 
-  /** Call after leaving the socket's phase, so a pending hello or bot.list sees a stale socket. */
   const failPending = (message: string) => {
     for (const [id, call] of pending) {
       pending.delete(id)
@@ -185,7 +171,6 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     enter({ kind: 'waiting', retryInMs, reason, timer })
   }
 
-  /** Give up on this socket and try again after the backoff. */
   function drop(socket: WebSocket, reason: string) {
     if (currentSocket() !== socket) return
     options.log?.(`connection dropped: ${reason}`)

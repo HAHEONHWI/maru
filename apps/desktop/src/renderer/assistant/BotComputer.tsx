@@ -32,7 +32,6 @@ function title(computer: BotComputer): string {
   return computer.source === 'worker' ? computer.worker.title : computer.what
 }
 
-/** The latest frame: a screenshot the bot posted, else the tool's text output. */
 function Screen({ computer }: { computer: BotComputer }) {
   if (computer.source === 'worker') {
     return <pre className="bot-computer-output">{computer.worker.progress ?? 'No output yet.'}</pre>
@@ -60,7 +59,6 @@ function Screen({ computer }: { computer: BotComputer }) {
   )
 }
 
-/** Status level: a quiet icon on the title chip while the bot's computer is in use. */
 export function BotComputerStatus({ agent }: { agent: Agent }) {
   const state = useAssistantState()
   const { view, workers } = useBotComputerStore()
@@ -79,7 +77,6 @@ export function BotComputerStatus({ agent }: { agent: Agent }) {
   )
 }
 
-/** Small roster mark next to the avatar status dot. */
 export function BotComputerMark({ agent }: { agent: Agent }) {
   const state = useAssistantState()
   const { workers } = useBotComputerStore()
@@ -91,7 +88,6 @@ export function BotComputerMark({ agent }: { agent: Agent }) {
   )
 }
 
-/** Preview level: the pinned second column beside the chat for a tool frame. Workers use `WorkerPane`. */
 export function BotComputerPreview({
   computer,
   agentId,
@@ -148,12 +144,6 @@ function useWorkerControl(agentId: string, worker: WorkerView | null) {
   return { controllable: can('takeControl'), canSteer: can('steer'), request, error, setError }
 }
 
-/**
- * Takeover level: full-screen view of the same frame. Take control uses the
- * Worker's own take-control / release (and steer) path; a browser frame hands
- * over to a maximized browser pane. Neither adds an action path that skips
- * the existing approval gates. Esc returns to the preview.
- */
 export function BotComputerTakeover({
   computer,
   agentId,

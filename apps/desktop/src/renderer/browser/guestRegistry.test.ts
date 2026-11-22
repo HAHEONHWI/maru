@@ -13,7 +13,6 @@ import {
 
 beforeEach(() => {
   resetGuestRegistry()
-  // jsdom has no <webview>; stub createElement for the guest registry.
   const original = document.createElement.bind(document)
   vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
     if (tag === 'webview') {

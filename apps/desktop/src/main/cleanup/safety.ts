@@ -22,10 +22,6 @@ export const defaultGit: GitRunner = async (args, cwd) => {
   }
 }
 
-/**
- * ADR 0009: refuse worktrees with local edits, no upstream, or unpushed commits.
- * Returns null when the worktree is safe to remove.
- */
 export async function refuseWorktree(
   path: string,
   git: GitRunner = defaultGit,
@@ -44,7 +40,6 @@ export async function refuseWorktree(
   return null
 }
 
-/** A run that is still working must never be deleted (ADR 0009). */
 export function refuseRun(state: string): CleanupRefuseReason | null {
   return state === 'running' ? 'running-run' : null
 }

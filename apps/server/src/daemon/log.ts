@@ -9,10 +9,6 @@ export interface Logger {
   close(): Promise<void>;
 }
 
-/**
- * Append-only JSON lines. Request bodies are not logged: a later method may
- * carry a key. `sink` receives the same line, for the foreground process.
- */
 export async function createLogger(filePath: string, sink: (line: string) => void): Promise<Logger> {
   const stream = createWriteStream(filePath, { flags: "a", mode: FILE_MODE });
   stream.on("error", (error: Error) => {

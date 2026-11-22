@@ -1,5 +1,3 @@
-/** Agent workspace memory files (spec 0004 + 0020). */
-
 import type { MemoryType, TurnLoadingAssessment, GatewayMemoryGap } from './memory-layout'
 
 export {
@@ -29,19 +27,16 @@ export const MEMORY_PROFILE_NAME = 'USER.md'
 export const MEMORY_NOTES_NAME = 'MEMORY.md'
 export const MEMORY_JOURNAL_PREFIX = 'memory/'
 
-/** Legacy rail kinds (spec 0004). Prefer MemoryType for Settings → Memory. */
 export type MemoryFileKind = 'profile' | 'notes' | 'journal'
 
 export type MemoryFile = {
   readonly name: string
   readonly kind: MemoryFileKind
   readonly content: string
-  /** SHA-256 hex from the Gateway, or null when the file is missing. */
   readonly hash: string | null
   readonly missing: boolean
   readonly updatedAtMs: number | null
   readonly size?: number | null
-  /** Spec 0020 type when classified. */
   readonly memoryType?: MemoryType | null
 }
 
@@ -55,9 +50,7 @@ export type MemorySnapshot = {
   readonly profile: MemoryFile
   readonly notes: MemoryFile
   readonly journals: readonly MemoryFile[]
-  /** Spec 0020: budget assessment for profile + facts (no active task). */
   readonly loading?: TurnLoadingAssessment
-  /** Gaps discovered while listing (allowlist, no delete, …). */
   readonly gaps?: readonly GatewayMemoryGap[]
 }
 
@@ -65,7 +58,6 @@ export type MemorySaveInput = {
   readonly agentId: string
   readonly name: string
   readonly content: string
-  /** Hash from the loaded snapshot; null when the file was missing. */
   readonly expectedHash: string | null
 }
 
@@ -88,7 +80,6 @@ export type MemoryTypeList = {
   readonly agentId: string
   readonly type: MemoryType
   readonly items: readonly MemoryItemSummary[]
-  /** When the Gateway cannot list this type's tree. */
   readonly gap: GatewayMemoryGap | null
   readonly totalBytes: number
 }
@@ -96,12 +87,7 @@ export type MemoryTypeList = {
 export type MemoryDeleteInput = {
   readonly agentId: string
   readonly name: string
-  /** Hash from the loaded item; null when missing. */
   readonly expectedHash: string | null
-  /**
-   * "Delete" today overwrites allowlisted files with empty content.
-   * True unlink needs Gateway `agents.files.delete` (spec 0020 gap).
-   */
   readonly mode?: 'clear'
 }
 
@@ -147,17 +133,11 @@ export type MemoryMigrateResult = {
 export interface MemoryApi {
   load(agentId: string): Promise<MemorySnapshot | { error: string }>
   save(input: MemorySaveInput): Promise<MemorySaveResult>
-  /** List items for one Maru type (allowlisted paths + gaps). */
   listByType(agentId: string, type: MemoryType): Promise<MemoryTypeList | { error: string }>
-  /** Read one workspace-relative file via agents.files.get. */
   read(agentId: string, name: string): Promise<MemoryFile | { error: string }>
-  /** Clear (overwrite empty) one allowlisted file — not a true unlink. */
   deleteItem(input: MemoryDeleteInput): Promise<MemoryDeleteResult>
-  /** Clear every listed item of a type that agents.files can reach. */
   deleteType(input: MemoryDeleteTypeInput): Promise<MemoryDeleteTypeResult>
-  /** Non-destructive copy from legacy paths to target layout when writable. */
   migrate(agentId: string): Promise<MemoryMigrateResult | { error: string }>
-  /** Budget for profile + facts (+ optional active task files). */
   assessLoading(
     agentId: string,
     activeTask?: { briefName: string; decisionsName: string } | null,
@@ -178,7 +158,6 @@ export const MEMORY_CHANNELS = {
 export function memoryFileKind(name: string): MemoryFileKind | null {
   if (name === MEMORY_PROFILE_NAME) return 'profile'
   if (name === MEMORY_NOTES_NAME) return 'notes'
-  // Legacy rail journals are flat daily files only (spec 0004).
   if (/^memory\/\d{4}-\d{2}-\d{2}(?:-[^.]+)?\.md$/.test(name)) return 'journal'
   return null
 }

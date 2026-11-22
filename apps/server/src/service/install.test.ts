@@ -14,11 +14,6 @@ const EXEC = "/usr/bin/node";
 const SCRIPT = "/opt/maru/cli.js";
 const CANARY = "sk-test-canary-7f3a9c2e1b84d0aa91";
 
-/**
- * systemd-creds and systemctl are fakes. A temp CREDENTIALS_DIRECTORY stands
- * in for the directory systemd fills from LoadCredentialEncrypted. This host
- * must not install a unit, and the test must not compile the package.
- */
 interface Call {
   readonly command: string;
   readonly args: readonly string[];

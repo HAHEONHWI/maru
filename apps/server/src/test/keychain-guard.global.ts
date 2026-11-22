@@ -2,12 +2,10 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { errorCode } from "../daemon/errors.js";
 import { keychainResolutionFile } from "./keychain-resolution-file.js";
 
-/** Truncate the log before workers start, so a crashed run cannot fail the next one. */
 export function setup(): void {
   for (const path of resolutionFiles()) writeFileSync(path, "ready\n");
 }
 
-/** Fail the suite when any test resolved the real `security` Keychain. */
 export function teardown(): void {
   const leaks: string[] = [];
   for (const path of resolutionFiles()) {

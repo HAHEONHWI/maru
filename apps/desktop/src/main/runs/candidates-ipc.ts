@@ -5,7 +5,6 @@ import { testSshHost, type SshConnection, type SshRunner } from '@chaeyn/maru-ru
 
 const TEST_TIMEOUT_MS = 12_000
 
-/** Spawns `ssh` with the given arguments and collects its output. */
 export function spawnSsh(env: NodeJS.ProcessEnv, timeoutMs = TEST_TIMEOUT_MS): SshRunner {
   return (args) =>
     new Promise((resolve) => {

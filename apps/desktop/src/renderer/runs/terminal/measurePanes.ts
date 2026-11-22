@@ -10,10 +10,6 @@ import { TerminalWriteGate } from './writeGate'
 const HOST_ID = 'maru-measure-panes-host'
 const BROWSER_IDS = ['measure-browser-1', 'measure-browser-2'] as const
 
-/**
- * Synthetic many-pane load for `--measure-memory-panes`: six ghostty instances
- * and two browser guests, with writes gated by lean on/off.
- */
 export async function runMeasurePanesFixture(lean: boolean): Promise<void> {
   ;(window as unknown as Record<string, boolean>)[DISABLE_PANE_LEAN_FLAG] = !lean
 
@@ -90,6 +86,5 @@ export async function runMeasurePanesFixture(lean: boolean): Promise<void> {
     terminalWrites,
   }
 
-  // Leave fixtures mounted so the memory sample includes them; the process exits soon.
   void cleanups
 }

@@ -83,14 +83,9 @@ export interface Services {
   readonly tickets: TicketStore;
   readonly mediaLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;
-  /** Defaults to the account's provider. Tests pass a fake. */
   readonly loadProvider?: ProviderSource;
 }
 
-/**
- * Who is calling. `local` is the owner on the Unix socket with no turn token.
- * `device` passed `hello`. `bot` presented the turn's token.
- */
 export type Caller =
   | { readonly kind: "local" }
   | { readonly kind: "device"; readonly id: string }
@@ -336,11 +331,6 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     removePlugin(db, secrets, dataDir, params.id, now().toISOString(), actorOf(caller), mcp),
 };
 
-/**
- * Answer one method call. The caller sends the response, then calls
- * `hub.flush()` so every connection gets the events the call stored.
- * `hello` is the connection's own step and is refused here.
- */
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
   try {
     if (request.method === "hello") throw new MethodError("conflict", "hello is sent once, first");

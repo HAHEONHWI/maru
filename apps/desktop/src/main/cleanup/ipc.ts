@@ -99,7 +99,6 @@ export function registerCleanupIpc({
   }
 }
 
-/** Starts optional auto-clean on an interval. Never deletes refused items. */
 export function startCleanupScheduler(deps: {
   readonly cleanupSettings: CleanupSettingsStore
   readonly workspaces: WorkspacesStore

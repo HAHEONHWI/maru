@@ -83,7 +83,6 @@ export type ServerFrame =
   | { readonly kind: "event"; readonly frame: EventFrame }
   | { readonly kind: "response"; readonly method: MethodName; readonly frame: ResponseFrame };
 
-/** What the server needs to answer a frame it cannot accept. */
 export type RequestFailure = {
   readonly ok: false;
   readonly code: "bad_frame" | "unknown_method" | "invalid_params";
@@ -118,7 +117,6 @@ export function parseEventData<E extends EventName>(event: E, value: unknown): P
   return parse(schema, value) as Parsed<EventData<E>>;
 }
 
-/** Server side: one client frame, checked against the method table. */
 export function parseRequestFrame(value: unknown): { readonly ok: true; readonly value: RequestFrame } | RequestFailure {
   const envelope = parse(requestEnvelope, value);
   if (!envelope.ok) {

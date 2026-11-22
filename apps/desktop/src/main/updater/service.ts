@@ -15,7 +15,6 @@ import {
 } from '../../shared/updater'
 import type { UpdaterSettingsStore } from './settings'
 
-/** Narrow surface over electron-updater so tests do not load Electron. */
 export type AutoUpdaterLike = {
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
@@ -196,7 +195,6 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       for (const listener of listeners) listener(snapshot())
       const channelChanged = previousChannel !== settingsCache.channel
       if (allowed && (channelChanged || (settingsCache.autoCheck && status.kind === 'idle'))) {
-        // Channel switch should re-check the new feed (no forced downgrade).
         if (channelChanged && status.kind !== 'disabled' && status.kind !== 'ready') {
           checking = false
           status = { kind: 'idle' }
@@ -260,7 +258,6 @@ function friendlyError(message: string): string {
 }
 
 export function loadElectronAutoUpdater(): AutoUpdaterLike {
-  // electron-updater is CommonJS; keep require so the packaged main process resolves it.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const mod = require('electron-updater') as { autoUpdater: AutoUpdaterLike }
   return mod.autoUpdater

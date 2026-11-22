@@ -1,16 +1,10 @@
-/**
- * Claude Code as the only engine of the `agent` wire (spec 0027 §2.2).
- * Codex is a Worker engine, not a model on this wire.
- */
 import { spawn } from "node:child_process";
 
 export const CLAUDE_ADAPTER_PACKAGE = "@agentclientprotocol/claude-agent-acp";
 export const CLAUDE_ADAPTER_VERSION = "0.108.1";
 
-/** One CLI process per account stops after this long with no turn. */
 export const CLAUDE_IDLE_MS = 10 * 60 * 1000;
 
-/** Passed to `session/new` so the CLI's own tools stay off. */
 export const CLAUDE_SESSION_OPTIONS = {
   tools: [] as readonly string[],
   allowedTools: ["mcp__maru"],
@@ -38,10 +32,6 @@ export function claudeSessionFields(): { readonly _meta: { readonly claudeCode: 
   return { _meta: { claudeCode: { options: CLAUDE_SESSION_OPTIONS } } };
 }
 
-/**
- * `auth/status` as Claude Code's adapter reports it. The email is dropped
- * here. Callers must not log or store the raw payload.
- */
 export function readClaudeSignIn(result: unknown): ClaudeSignIn {
   const state = readText(result, "state") ?? "missing";
   const account = readList(result, "accounts")[0];
@@ -56,7 +46,6 @@ export type ClaudeCli = {
   readonly version: string | null;
 };
 
-/** `claude --version`, or not installed. A slow binary is treated as absent. */
 export function detectClaudeCli(): Promise<ClaudeCli> {
   return new Promise((resolve) => {
     let settled = false;

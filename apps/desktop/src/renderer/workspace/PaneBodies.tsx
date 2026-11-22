@@ -145,7 +145,6 @@ export function CloseTerminalDialog({
   name: string
   onOpenChange: (open: boolean) => void
   onConfirm: () => Promise<void>
-  /** Closes only the pane, leaving the shell, when Maru could not end it. */
   onCloseAnyway: () => void
 }) {
   const [busy, setBusy] = useState(false)
@@ -340,7 +339,6 @@ function ChatPaneBody({
   )
 }
 
-/** The pane's overflow menu: settings that do not earn a header button. */
 function SessionPaneMenu({
   api,
   onChangePlace,
@@ -421,13 +419,9 @@ function SessionPaneBody({
   const remote = useRemoteShell(sessionKey, isTerm)
   const cwd = remoteCwd(terminal?.cwd, remote)
   const title = name
-  // The listing drops a terminal once its shell exits; Restart shell still
-  // reopens in the folder it last showed.
   const [lastCwd, setLastCwd] = useState('~')
   if (terminal?.cwd && terminal.cwd !== lastCwd) setLastCwd(terminal.cwd)
   const disconnected = Boolean(paneApi && !paneApi.interactive && paneApi.canReconnect)
-  // The shell is gone when a local view drops (nothing but the shell ending
-  // closes it) or the listing no longer has the terminal (#304).
   const shellEnded =
     isTerm &&
     disconnected &&
@@ -456,8 +450,6 @@ function SessionPaneBody({
   }
 
   function closeEndedShell() {
-    // Nothing is running, so there is nothing to confirm. Ending the session is
-    // best effort: a dead PTY or window never keeps the pane open (#304).
     void window.maru.runs
       .closeTerminal(sessionKey)
       .catch(() => undefined)
@@ -490,7 +482,6 @@ function SessionPaneBody({
       setConfirmClose(true)
       return
     }
-    // Run panes only detach; the background run keeps going.
     closePane()
   }
 
@@ -668,7 +659,6 @@ function ReconnectingSessionPane({
   )
 }
 
-/** Pane slot kept after restore when the terminal/run is gone (spec 0013, #117). */
 function UnavailableSessionPane({
   pane,
   focused,
@@ -745,10 +735,6 @@ function UnavailableSessionPane({
   )
 }
 
-/**
- * After layout restore (or any remount), reattach live sessions through the
- * normal attach path; ended shells and unreachable locations get pane states.
- */
 function RestoredSessionPane({
   pane,
   focused,
@@ -766,8 +752,6 @@ function RestoredSessionPane({
 }) {
   const { listing, opening } = useRuns()
   const [folder, setFolder] = useState('~')
-  // A session this window just opened is missing from a listing read before it existed (a poll
-  // still out, or a slow location): attach, do not call it ended.
   const status = restoreSessionStatus(listing, sessionKey, sessionRef, opening.has(sessionKey))
   const cwd =
     sessionRef.kind === 'term'
@@ -804,8 +788,6 @@ function RestoredSessionPane({
     )
   }
 
-  // waiting: attach right away so local panes do not wait on a slow listing.
-  // ready: SessionTerminal reattaches (runs watching) and audits like open.
   return (
     <SessionPaneBody
       pane={pane}
@@ -818,7 +800,6 @@ function RestoredSessionPane({
   )
 }
 
-/** One pane's chrome + content. Kept mounted by key={pane.id} in the workspace host. */
 export function PaneBody({
   pane,
   focused,
@@ -830,7 +811,6 @@ export function PaneBody({
   pane: PaneNode
   focused: boolean
   maximized: boolean
-  /** True when another pane is maximized over this one (#123). */
   concealed?: boolean
   pointerPassthrough?: boolean
   onOpenConnection(): void

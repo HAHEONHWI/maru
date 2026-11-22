@@ -159,8 +159,6 @@ function cliEnv(home: string): NodeJS.ProcessEnv {
     MARU_HOME: home,
     TMPDIR: process.env.TMPDIR ?? "/tmp",
     LANG: process.env.LANG ?? "C.UTF-8",
-    // The spawned `maru serve` cannot take a fake keychain. These test-only
-    // variables keep it on the non-macOS sealing path.
     VITEST: "true",
     [KEYCHAIN_GUARD_ENV]: "1",
     [TEST_PLATFORM_ENV]: "linux",

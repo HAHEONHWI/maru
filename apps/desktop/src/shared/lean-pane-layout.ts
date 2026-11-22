@@ -7,10 +7,6 @@ import {
   type WorkspaceLayoutDocument,
 } from './workspace-layout'
 
-/**
- * Builds the #123 reference layout used by `--measure-memory-panes`:
- * 1 chat + 6 terminal/run panes + 2 browser panes, with one terminal popped out.
- */
 export function createLeanPaneReferenceLayout(): WorkspaceLayoutDocument {
   const chat: PaneNode = { type: 'pane', id: 'chat-1', kind: 'chat', ref: null }
   const terms: PaneNode[] = Array.from(

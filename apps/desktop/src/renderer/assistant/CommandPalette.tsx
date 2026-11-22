@@ -210,8 +210,6 @@ function buildRootSections(
   const settingsActions = idle ? [] : allActions.filter((action) => action.group === 'settings')
 
   const urlItems: PaletteItem[] = []
-  // Root list only offers URL rows for address-like queries (scheme, host, or dotted name).
-  // Bare words stay chat/bot filters; Open URL in pane… handles search fallbacks.
   if (!actionsOnly && query && !idle && /:\/\/|\.|localhost|127\.0\.0\.1|\[::1\]/i.test(trimmed)) {
     const normalized = normalizeAddress(trimmed)
     if (normalized.kind !== 'refuse') {
@@ -565,8 +563,6 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
                   {section.items.map((item) => {
                     const disabled = item.kind === 'action' && item.disabled
                     return (
-                      // Keys go to the combobox input, which points at the active option with
-                      // aria-activedescendant; options take pointer input only.
                       // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
                       <div
                         key={item.id}

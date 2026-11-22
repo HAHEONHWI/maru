@@ -1,26 +1,4 @@
 #!/usr/bin/env node
-/**
- * Repeatable desktop performance benchmark: `npm run bench:desktop`.
- *
- * Launches the built Electron app in fake mode (synthetic data, no Gateway)
- * with a throwaway HOME and user-data folder, drives it over the Chrome
- * DevTools Protocol, and prints startup, long-thread, streaming, scroll,
- * idle, and memory numbers. Nothing here reads or writes real settings.
- *
- * The same flows then run against a fake Maru Server in this process, through
- * the real main-process path (protocol client, store, IPC), side by side.
- *
- * Options:
- *   --runs <n>       startup launches to take the median of (default 5)
- *   --messages <n>   size of the long thread (default 600)
- *   --json <file>    also write the raw numbers as JSON
- *   --skip-build     use the existing apps/desktop/out as is
- *   --startup-only   skip the long-thread part
- *   --server-only    measure only the Maru Server bot
- *   --gateway-only   measure only the fake Gateway bot
- *
- * Linux without a display re-runs itself under xvfb-run.
- */
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -120,7 +98,6 @@ export function percentile(values, fraction) {
   ];
 }
 
-/** Sizes of what the renderer must download before it can paint. */
 export function bundleSizes(dir = rendererDir) {
   const html = readFileSync(path.join(dir, "index.html"), "utf8");
   const assets = path.join(dir, "assets");
@@ -142,7 +119,6 @@ const round = (value, digits = 1) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : value;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A minimal Chrome DevTools Protocol client on Node's built-in WebSocket. */
 export async function connect(url) {
   const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
@@ -171,7 +147,6 @@ export async function connect(url) {
       pending.set(id, { resolve, reject });
       socket.send(JSON.stringify({ id, method, params }));
     });
-  /** Runs `fn(...args)` in the page and returns its (awaited) JSON value. */
   const evaluate = async (fn, ...args) => {
     const result = await send("Runtime.evaluate", {
       expression: `(${fn})(...${JSON.stringify(args)})`,
@@ -194,10 +169,7 @@ export async function connect(url) {
   return { send, evaluate, metrics, close: () => socket.close() };
 }
 
-/**
- * @param {{ messages?: number, query?: Record<string, string>, fake?: boolean, home?: string | null }} options
- *   `query` adds URL parameters on top of `?fake=1` (ui-audit uses it).
- */
+/** @param {{ messages?: number, query?: Record<string, string>, fake?: boolean, home?: string | null }} options */
 export async function launch({
   messages = 0,
   query = {},
@@ -206,7 +178,6 @@ export async function launch({
 }) {
   const home = profile ?? mkdtempSync(path.join(tmpdir(), "maru-bench-"));
   const userData = path.join(home, "user-data");
-  // A fresh profile would open the Setup check dialog over the chat.
   mkdirSync(userData, { recursive: true });
   rmSync(path.join(userData, "logs"), { recursive: true, force: true });
   writeFileSync(
@@ -226,7 +197,6 @@ export async function launch({
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     MARU_USER_DATA_DIR: userData,
-    // Nothing listens on the discard port, so the main process stays offline.
     MARU_GATEWAY_URL: "ws://127.0.0.1:9",
     ELECTRON_RENDERER_URL: page.href,
     ELECTRON_ENABLE_LOGGING: "1",
@@ -291,7 +261,6 @@ export async function launch({
   }
 }
 
-/** Resolves once the first thread and the composer are on screen. */
 export function pageReady() {
   return new Promise((resolve, reject) => {
     const deadline = performance.now() + 30_000;
@@ -335,9 +304,7 @@ function windowShownMs(userData) {
       );
       if (match) return Number(match[1]);
     }
-  } catch {
-    // The log is best effort.
-  }
+  } catch {}
   return null;
 }
 
@@ -358,11 +325,6 @@ async function measureStartup(profile) {
   }
 }
 
-/**
- * Presses the "open bot N" shortcut. With `expectThread` it waits for that bot's thread to mount
- * and paint (`ready`) and for its older rows to finish mounting (`complete`); without it (a bot
- * whose chat may be empty) it waits two frames.
- */
 export function switchBot(slot, mac, expectThread) {
   return new Promise((resolve, reject) => {
     const count = (name) => performance.getEntriesByName(name).length;
@@ -407,7 +369,6 @@ export function switchBot(slot, mac, expectThread) {
   });
 }
 
-/** Records frame gaps until `window.__benchStop()` is called. */
 function startFrames() {
   const gaps = [];
   let last = performance.now();
@@ -456,7 +417,6 @@ export function waitForStreamEnd() {
   });
 }
 
-/** Scrolls the thread from the bottom to the top and back, one step per frame. */
 function scrollThread(steps) {
   return new Promise((resolve) => {
     const element = document.querySelector(".thread-scroll");

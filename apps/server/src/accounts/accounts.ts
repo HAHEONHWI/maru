@@ -61,7 +61,6 @@ export function listAccounts(db: DatabaseSync): { accounts: Account[] } {
   return { accounts };
 }
 
-/** The protocol account, or null. Never includes the API key. */
 export function readAccount(db: DatabaseSync, id: string): Account | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`).get(id);
   return row === undefined ? null : toAccount(row);
@@ -104,10 +103,6 @@ export async function providerAccountFor(
   };
 }
 
-/**
- * Store an API key and the account row. The client chooses the id, so a
- * resend returns the account already stored and does not replace its key.
- */
 export async function addAccount(
   db: DatabaseSync,
   secrets: SecretStore,
@@ -167,7 +162,6 @@ export async function removeAccount(
   return {};
 }
 
-/** Ask the provider for its model list. The key is not part of the result. */
 export async function testAccount(
   db: DatabaseSync,
   secrets: SecretStore,
@@ -318,7 +312,6 @@ export function clearExpiredUsageLimit(db: DatabaseSync, id: string, now: string
   });
 }
 
-/** `stale` with no model rows means the list has not been fetched. Task 1.2 owns later states. */
 function recordFailure(db: DatabaseSync, id: string, kind: string, failure: FailureClass, message: string, now: string): void {
   const decision = failureFlag(kind, failure);
   if (decision.kind === "status") {

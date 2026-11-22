@@ -125,11 +125,6 @@ function nativeKey(record: WorkerRecord): string | null {
   return record.nativeRef ?? null;
 }
 
-/**
- * Merge skill-written worker records with native Gateway sources.
- * A written record that carries `nativeRef` (or matching id) suppresses the native duplicate.
- * The bot's own exec / process sessions are never Workers; they belong to its turn (spec 0021).
- */
 export function mergeWorkerSources(input: {
   readonly records: readonly WorkerRecord[];
   readonly subagents?: readonly NativeSubagentWorker[];
@@ -147,7 +142,6 @@ export function mergeWorkerSources(input: {
     const key = nativeKey(record);
     if (key) claimed.add(key);
     claimed.add(record.id);
-    // Also claim legacy process:/subagent: ids for records that use session: nativeRef.
     if (record.kind === "subagent" && record.control?.kind === "session") {
       claimed.add(`subagent:${record.control.sessionKey}`);
     }

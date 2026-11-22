@@ -94,19 +94,12 @@ export interface RunOptions {
   readonly home?: string;
   readonly signal?: AbortSignal;
   readonly stderr?: (line: string) => void;
-  /** One passphrase line for `maru unlock` in tests. A terminal prompts instead. */
   readonly stdinText?: string;
   readonly platform?: NodeJS.Platform;
-  /** Replaces the macOS Keychain when `maru serve` opens the sealed store. Tests pass a fake. */
   readonly keychain?: Keychain;
   readonly uid?: number;
-  /** `maru service install` runs this instead of systemd or launchctl. */
   readonly runCommand?: CommandRunner;
   readonly program?: { readonly execPath: string; readonly scriptPath: string };
-  /**
-   * `maru serve` exits the process if shutdown has not finished within the
-   * deadline, or if a handle is still keeping the loop alive. The binary sets this.
-   */
   readonly exitProcess?: boolean;
   readonly open?: (authorizeUrl: string) => boolean | Promise<boolean>;
   readonly readPaste?: () => string | Promise<string>;

@@ -31,7 +31,6 @@ export function registerPaneWindowsIpc({
 }: PaneWindowsIpcDeps): () => void {
   ipc.handle(PANE_WINDOW_CHANNELS.open, async (event, raw: unknown) => {
     if (!fromAppWindow(getMainWindow, manager, event.sender)) return
-    // Only the main window may pop a pane out.
     const main = getMainWindow()
     if (!main || main.isDestroyed() || event.sender !== main.webContents) return
     const input = parsePaneWindowOpen(raw)

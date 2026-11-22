@@ -17,10 +17,7 @@ concurrency:
 jobs:
   build-mac:
     name: mac arm64
-    # Always the self-hosted Mac: no paid GitHub macOS fallback for stable builds.
-    # If the Mac is asleep the job waits in the queue.
     runs-on: [self-hosted, macOS, ARM64, maru-mac]
-    # One mac desktop build at a time (protects the persistent self-hosted Mac).
     concurrency:
       group: maru-mac-runner
       cancel-in-progress: false

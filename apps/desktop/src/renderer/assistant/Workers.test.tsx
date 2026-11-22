@@ -346,11 +346,9 @@ async function renderApp(
 
 const pane = () => screen.getByRole('complementary', { name: 'Workers' })
 
-/** Text outside the roster, whose subtitles name each bot's own Workers. */
 const outsideRoster = (text: string) =>
   screen.queryAllByText(text).filter((element) => !element.closest('.sidebar'))
 
-/** The chat's one Worker list, pinned above the composer. */
 const dock = () => screen.getByRole('region', { name: 'Workers in this chat' })
 
 function switchTo(name: RegExp) {
@@ -1113,7 +1111,6 @@ describe('A terminal Worker in the Workers pane', () => {
     Reflect.deleteProperty(window, 'maru')
   })
 
-  /** Call after the app starts: only the runs bridge is needed, and the app reads the rest at start. */
   async function withRuns(runs: readonly LocatedRun[]) {
     Object.assign(window, {
       maru: {
