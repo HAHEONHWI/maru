@@ -69,6 +69,24 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.copilot, env)).toMatchObject({ found: true, path: own });
   });
 
+  it("looks for Auggie in PATH, the common folders and the npm prefix, and names every one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const missing = await resolveEngine(ENGINES.auggie, env);
+    const checked = [
+      join(first, "auggie"),
+      join(home, ".local", "bin", "auggie"),
+      "/opt/homebrew/bin/auggie",
+      "/usr/local/bin/auggie",
+      join(home, ".npm-global", "bin", "auggie"),
+      join(prefix, "bin", "auggie"),
+    ];
+    expect(missing).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.auggie, missing.checked)).toBe(`Auggie is not installed on this device. Checked: ${checked.join(", ")}`);
+    const npm = await dummy(join(prefix, "bin"), "auggie");
+    expect(await resolveEngine(ENGINES.auggie, env)).toMatchObject({ found: true, path: npm });
+  });
+
   it("checks every folder for Kiro and names each one when it is missing", async () => {
     const { home, prefix, first } = await box();
     const env = { HOME: home, PATH: first, npm_config_prefix: prefix };

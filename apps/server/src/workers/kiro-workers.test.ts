@@ -5,7 +5,7 @@ import type { Worker } from "@chaeyn/maru-protocol";
 import { agentProblem } from "../agents/agents.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
-import { FAKE_KIRO, bootEngineWorld, closeCopilotWorlds, until, type CopilotWorld } from "./copilot-world.test-util.js";
+import { bootCopilotWorld, closeCopilotWorlds, until, type CopilotWorld } from "./copilot-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun"];
 
@@ -31,7 +31,7 @@ function mark(world: CopilotWorld, name: string): string | null {
 
 describe("Kiro Workers over ACP", () => {
   it("starts kiro-cli acp from maru worker start --engine kiro, steers, and stops", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO);
+    const world = await bootCopilotWorld(true, "hang", "kiro");
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary, refresh: true });
     expect(agents.find((agent) => agent.name === "kiro")).toMatchObject({ version: "1.0.0-test", signedIn: null, connected: true });
     const result = await run(
@@ -56,7 +56,7 @@ describe("Kiro Workers over ACP", () => {
   }, 60_000);
 
   it("fails with the exit code in Kiro's name, and refuses a missing CLI and other devices", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO);
+    const world = await bootCopilotWorld(true, "hang", "kiro");
     await callMethod(world.daemon.socketPath, "worker.start", {
       id: "wrk-die",
       title: "Dies",
@@ -76,7 +76,7 @@ describe("Kiro Workers over ACP", () => {
       "Kiro runs Workers on the primary only, not on the device test-box",
     );
 
-    const missing = await bootEngineWorld(FAKE_KIRO, false);
+    const missing = await bootCopilotWorld(false, "hang", "kiro");
     const absent = await callMethod(missing.daemon.socketPath, "worker.start", {
       id: "wrk-absent",
       title: "Absent",

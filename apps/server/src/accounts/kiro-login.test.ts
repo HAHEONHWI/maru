@@ -6,10 +6,9 @@ import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import {
-  FAKE_KIRO,
   KIRO_DEVICE_URL,
   KIRO_USER_CODE,
-  bootEngineWorld,
+  bootCopilotWorld,
   closeCopilotWorlds,
   until,
   type CopilotWorld,
@@ -56,7 +55,7 @@ describe("Kiro sign-in driven by Maru Server", () => {
   });
 
   it("runs kiro-cli login --use-device-flow and sends the phases in order", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO, true, "approve");
+    const world = await bootCopilotWorld(true, "approve", "kiro");
     const started = await callMethod(world.daemon.socketPath, "account.signIn", { id: world.primary, engine: "kiro" }, 30_000);
     expect(started).toEqual({ url: KIRO_DEVICE_URL, userCode: KIRO_USER_CODE, signIn: expect.stringMatching(/^sgn-/) as unknown });
     expect(world.record.spawned[0]).toMatchObject({ file: join(world.box, "bin", "kiro-cli"), args: ["login", "--use-device-flow"] });
@@ -71,12 +70,12 @@ describe("Kiro sign-in driven by Maru Server", () => {
   });
 
   it("reports a failed CLI in its own words and cancels an open sign-in", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO, true, "deny");
+    const world = await bootCopilotWorld(true, "deny", "kiro");
     await callMethod(world.daemon.socketPath, "account.signIn", { id: world.primary, engine: "kiro" }, 30_000);
     const finished = await callMethod(world.daemon.socketPath, "account.signIn.wait", { id: world.primary, engine: "kiro" }, 60_000);
     expect(finished).toEqual({ outcome: "failed", error: "Error: the device code expired" });
 
-    const open = await bootEngineWorld(FAKE_KIRO);
+    const open = await bootCopilotWorld(true, "hang", "kiro");
     await callMethod(open.daemon.socketPath, "account.signIn", { id: open.primary, engine: "kiro" }, 30_000);
     expect(await callMethod(open.daemon.socketPath, "account.signIn.cancel", { id: open.primary, engine: "kiro" })).toEqual({});
     expect(await open.record.exits[0]).toBe(143);
@@ -84,11 +83,11 @@ describe("Kiro sign-in driven by Maru Server", () => {
   });
 
   it("refuses a code, and names every path it checked when kiro-cli is missing", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO);
+    const world = await bootCopilotWorld(true, "hang", "kiro");
     await expect(
       callMethod(world.daemon.socketPath, "account.signIn.code", { id: world.primary, engine: "kiro", code: "WXYZ-5678" }),
     ).rejects.toThrow(/Kiro device sign-in takes no code/);
-    const missing = await bootEngineWorld(FAKE_KIRO, false);
+    const missing = await bootCopilotWorld(false, "hang", "kiro");
     const bin = join(missing.box, "bin");
     const error = await callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "kiro" }).catch((caught: unknown) => caught);
     const message = error instanceof Error ? error.message : "";
@@ -109,7 +108,7 @@ describe("Kiro sign-in driven by Maru Server", () => {
   });
 
   it("signs in from maru account signin --engine kiro", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO, true, "approve");
+    const world = await bootCopilotWorld(true, "approve", "kiro");
     const prompts: string[] = [];
     const result = await run(["account", "signin", "primary", "--engine", "kiro"], {
       ...world.cli,
@@ -121,7 +120,7 @@ describe("Kiro sign-in driven by Maru Server", () => {
   });
 
   it("seals the API key as engine:kiro, hands it to the Kiro Worker as KIRO_API_KEY, and nowhere else", async () => {
-    const world = await bootEngineWorld(FAKE_KIRO);
+    const world = await bootCopilotWorld(true, "hang", "kiro");
     expect(await run(["unlock"], { ...world.cli, stdinText: PASSPHRASE })).toMatchObject({ exitCode: 0 });
     const sealed = await callMethod(world.daemon.socketPath, "account.signIn.key", { id: world.primary, engine: "kiro", apiKey: TOKEN });
     expect(sealed).toEqual({ outcome: "ok" });

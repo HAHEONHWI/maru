@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account, SignInPhase } from "@chaeyn/maru-protocol";
 import { HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
+import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
@@ -30,8 +31,6 @@ export type AccountArgs =
 
 type DeviceEngine = Exclude<(typeof SIGN_IN_ENGINES)[number], "claude">;
 
-const DEVICE_ENGINES = SIGN_IN_ENGINES.filter((engine) => engine !== "claude");
-
 export const ACCOUNT_USAGE = `  account ls                           list accounts
   account add <id> --provider <name> --label <label> [--base-url <url>]
                                        read an API key and store it
@@ -52,6 +51,8 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        seal a GitHub token read from the terminal for Copilot Workers
   account signin <device> --engine copilot --cancel
                                        end an open GitHub Copilot sign-in
+  account signin <device> --engine auggie --api-key
+                                       seal the session JSON from auggie token print for Auggie Workers
   account signin <device> --engine kiro
                                        sign in Kiro on the primary: show the page and the code, wait
   account signin <device> --engine kiro --api-key
@@ -195,6 +196,14 @@ export async function readApiKey(options: RunOptions): Promise<string> {
   return text;
 }
 
+async function readEngineKey(options: RunOptions, engine: DeviceEngine): Promise<string> {
+  if (acpEngineEntry(engine)?.signIn.tokenFormat !== "json") return readApiKey(options);
+  const text = options.stdinText ?? (process.stdin.isTTY ? await promptPassphrase("Session JSON: ") : await readStdin());
+  const trimmed = text.trim();
+  if (trimmed.length < 1 || trimmed.length > 4096) throw new UsageError("the session JSON is 1 to 4096 characters");
+  return trimmed;
+}
+
 function parseSignin(argv: readonly string[]): AccountArgs {
   let id: string | undefined;
   let label: string | undefined;
@@ -229,11 +238,11 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError(`usage: maru account signin <id> [--label <label>] [--engine ${DEVICE_ENGINES.join("|")}] [--cancel]`);
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro] [--cancel]");
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
-  if (apiKey && device === null) throw new UsageError(`--api-key signs in a device engine only: add --engine ${DEVICE_ENGINES.join(", --engine ")}`);
+  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie or --engine kiro");
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");
@@ -331,7 +340,7 @@ async function signInEngine(
   const engine = args.engine;
   const label = ENGINES[engine].label;
   if (args.apiKey) {
-    const apiKey = await readApiKey(options);
+    const apiKey = await readEngineKey(options, engine);
     writePhase(options, "preparing");
     const result = await callMethod(socketPath, "account.signIn.key", { id, engine, apiKey }, SIGN_IN_TIMEOUT_MS, options.env);
     writePhase(options, result.outcome === "failed" ? "failed" : "done");

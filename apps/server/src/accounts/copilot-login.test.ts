@@ -210,6 +210,6 @@ describe("GitHub Copilot sign-in driven by Maru Server", () => {
     const world = await bootCopilotWorld();
     await expect(
       callMethod(world.daemon.socketPath, "account.signIn.key", { id: world.primary, engine: "claude", apiKey: TOKEN }),
-    ).rejects.toThrow("only Codex, GitHub Copilot and Kiro sign in with a key");
+    ).rejects.toThrow("only Codex, GitHub Copilot, Auggie and Kiro sign in with a key");
   });
 });
