@@ -96,6 +96,26 @@ export const STATES = [
     scenario: "default",
     enter: ["click", "button[aria-label='New team']"],
   },
+  {
+    id: "setup-server-confirm",
+    scenario: "default",
+    enter: ["setup-server", "confirm"],
+  },
+  {
+    id: "setup-server-running",
+    scenario: "install-running",
+    enter: ["setup-server", "running"],
+  },
+  {
+    id: "setup-server-failed",
+    scenario: "install-failed",
+    enter: ["setup-server", "failed"],
+  },
+  {
+    id: "setup-server-paired",
+    scenario: "default",
+    enter: ["setup-server", "paired"],
+  },
   ...SETTINGS_TABS.map((tab) => ({
     id: `settings-${tab.toLowerCase().replace(/\s+/g, "-")}`,
     scenario: "default",
@@ -294,6 +314,8 @@ export const STATES = [
 
 const SCENARIOS = {
   default: { messages: 0 },
+  "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
+  "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
@@ -1078,6 +1100,41 @@ export async function enterState(action, arg, mac) {
       await press("button[aria-label='Remove Team wiki']", "Remove Team wiki");
       await settleDialog();
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "setup-server") {
+    await enterState("settings", "Setup check", mac);
+    const install = await wait(
+      () =>
+        [...document.querySelectorAll(".setup-tool-actions button")].find(
+          (el) => el.textContent.trim() === "Install Maru Server",
+        ),
+      "Install Maru Server button",
+      15000,
+    );
+    install.click();
+    const dialog = await wait(
+      () => document.querySelector("[role='dialog'].runs-dialog"),
+      "Maru Server install dialog",
+    );
+    if (arg === "confirm") return true;
+    [...dialog.querySelectorAll("button")]
+      .find((el) => el.textContent.trim() === "Install")
+      .click();
+    const ready = {
+      running: () =>
+        document.querySelector(".setup-server-log") &&
+        [...document.querySelectorAll(".setup-tool-actions button")].some(
+          (el) => el.textContent.trim() === "Cancel",
+        ),
+      failed: () => document.querySelector(".setup-tool-row .runs-error[role='alert']"),
+      paired: () =>
+        [...document.querySelectorAll(".setup-tool-row [role='status']")].some((el) =>
+          el.textContent.startsWith("Installed and paired"),
+        ),
+    }[arg];
+    await wait(ready, `Maru Server install ${arg}`);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

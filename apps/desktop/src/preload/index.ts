@@ -252,6 +252,15 @@ const setup: SetupApi = {
   install: (input: SetupInstallInput) => ipcRenderer.invoke(SETUP_CHANNELS.install, input),
   dismiss: () => ipcRenderer.invoke(SETUP_CHANNELS.dismiss),
   copy: (text) => ipcRenderer.invoke(SETUP_CHANNELS.copy, text),
+  installServer: (location) => ipcRenderer.invoke(SETUP_CHANNELS.serverInstall, location),
+  cancelServerInstall: () => ipcRenderer.invoke(SETUP_CHANNELS.serverCancel),
+  onServerInstallProgress: (listener) => {
+    const forward = (_event: IpcRendererEvent, line: string) => listener(line)
+    ipcRenderer.on(SETUP_CHANNELS.serverProgress, forward)
+    return () => {
+      ipcRenderer.removeListener(SETUP_CHANNELS.serverProgress, forward)
+    }
+  },
 }
 
 const workspaceLayout: WorkspaceLayoutApi = {

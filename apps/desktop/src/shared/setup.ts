@@ -6,13 +6,22 @@ export const SETUP_CHANNELS = {
   install: 'setup:install',
   dismiss: 'setup:dismiss',
   copy: 'setup:copy',
+  serverInstall: 'setup:server-install',
+  serverCancel: 'setup:server-cancel',
+  serverProgress: 'setup:server-progress',
 } as const
+
+export interface SetupServerView {
+  readonly installed: boolean
+  readonly version: string | null
+}
 
 export interface SetupLocationView {
   readonly location: LocationId
   readonly label: string
   readonly probe: SetupProbeResult
   readonly rows: readonly SetupToolRowView[]
+  readonly server: SetupServerView
 }
 
 export interface SetupToolRowView {
@@ -30,6 +39,7 @@ export interface SetupSnapshot {
   readonly homebrewInstallCommand: string
   /** True when local required tools are missing and the user has not dismissed. */
   readonly openOnLaunch: boolean
+  readonly pairedServer: string | null
 }
 
 export type SetupInstallResult =
@@ -40,7 +50,20 @@ export interface SetupInstallInput {
   readonly command: string
 }
 
-export interface SetupApi {
+export type ServerInstallOutcome =
+  | { readonly kind: 'paired'; readonly url: string; readonly installed: boolean }
+  | { readonly kind: 'already-paired'; readonly url: string; readonly installed: boolean }
+  | { readonly kind: 'installed-remote'; readonly label: string; readonly installed: boolean }
+  | { readonly kind: 'failed'; readonly reason: string }
+  | { readonly kind: 'cancelled' }
+
+export interface SetupServerApi {
+  installServer(location: LocationId): Promise<ServerInstallOutcome>
+  cancelServerInstall(): Promise<void>
+  onServerInstallProgress(listener: (line: string) => void): () => void
+}
+
+export interface SetupApi extends SetupServerApi {
   snapshot(): Promise<SetupSnapshot>
   install(input: SetupInstallInput): Promise<SetupInstallResult>
   dismiss(): Promise<void>

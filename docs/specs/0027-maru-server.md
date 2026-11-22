@@ -195,6 +195,23 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | `maru prefs get / pin / unpin / pins / groups / appearance` | Client prefs shared by every device: the pinned bots in order, the bot groups, and per-bot icon, colour, and display name overrides |
 | `maru import openclaw [--from <dir>] [--dry-run]`, `maru backup <file>`, `maru restore <file>` | Import, backup, and restore. Backup and restore run on the host and are not socket methods. Restore refuses while the server is running. |
 
+#### Installing the `maru` command (task 1.17s, proposal)
+
+Not decided yet. The owner picks one way; this subsection records the facts and a recommendation until then.
+
+The task is done when, from a fresh login shell, `which maru` prints the installed path and `maru status` reaches the daemon. A reinstall or an upgrade leaves one `maru` on `PATH`. The same holds on the server host and on a client host.
+
+Today `apps/server` is a private workspace whose `bin` entry maps `maru` to `./dist/cli/bin.js`, and it needs Node 24 or newer. No release workflow publishes a server asset. `scripts/install.sh --server` builds the server from source into a per-user directory, writes a launcher under that directory, and links one `maru` into a per-user bin directory, `~/.local/bin` by default. It refuses to replace a `maru` it did not install. That build needs Node, npm, and on Linux a C++20 compiler, `make` and `python3` for `node-pty`, and it needs access to the source. On Linux the desktop install of the same script writes its launcher as `maru` into the same default bin directory, and that launcher starts the desktop app, not the CLI. `maru service install` writes the user service, and the unit it writes runs `serve`.
+
+- **A. The one-line installer links `maru`, extended to client hosts.** This is what 4.10s built. For a client host it needs a prebuilt server archive published by the release workflow, so that a host needs only Node and no compiler and no source access. It stays within decision 10, which says Maru Server is not an npm package. It needs the Linux name of the desktop launcher changed, for example to `maru-desktop`, or the desktop launcher to dispatch CLI words to the CLI, so that one `maru` exists. It costs a release asset and a launcher name.
+- **B. The desktop app bundles the CLI and offers an "Install maru command" menu item.** The item links the bundled CLI into a bin directory, and 4.10d reuses it. A client host needs nothing else, and the CLI version always matches the app. A server host without the app still needs A. It costs desktop work.
+- **C. A global npm install of `@chaeyn/maru-server`.** The simplest upgrade path, because `npm i -g` upgrades in place. It needs decision 10 revisited, the package and its three workspace dependencies published, and `node-pty` compiled on install. It costs a published package set and a compiler on every host.
+- **D. A Homebrew formula.** Natural on macOS, but it needs a tap repository and a release archive, and it does not cover Linux servers without Homebrew. It costs a second channel to keep in step.
+
+Recommendation: A on the server host and B on client hosts. Both link the same name `maru` into the same per-user bin directory, and both refuse to replace a `maru` they did not install. C and D are not taken. The owner decides three things: (1) whether the release workflow publishes a prebuilt server archive, (2) what the Linux desktop launcher is called, and (3) whether a client host without the desktop app is a case to support.
+
+Until the owner decides, the installer's source build is the only supported way, and the temporary wrapper named in the plan row stays.
+
 ### 2.2 How bots run
 
 **Maru's loop.** A turn is a loop inside the daemon: build the context, call a model, stream the reply, run the tool calls it asks for, repeat until it stops asking or reaches the step limit. The loop is the only bot runtime. It is not tied to one vendor, so a user whose main subscription is ChatGPT is served the same way as one on Claude. §7 explains why Maru builds this instead of driving one vendor's CLI.

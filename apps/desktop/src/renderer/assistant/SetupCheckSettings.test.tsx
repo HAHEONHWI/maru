@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_LOCATION } from '../../shared/runs'
-import type { SetupSnapshot } from '../../shared/setup'
+import type { ServerInstallOutcome, SetupSnapshot } from '../../shared/setup'
 import { SetupCheckSettings } from './SetupCheckSettings'
 import { UiProvider } from './ui'
 
@@ -15,6 +15,7 @@ const SNAPSHOT: SetupSnapshot = {
   homebrewInstallCommand:
     '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"',
   openOnLaunch: true,
+  pairedServer: null,
   locations: [
     {
       location: LOCAL_LOCATION,
@@ -50,16 +51,36 @@ const SNAPSHOT: SetupSnapshot = {
           needsHomebrew: false,
         },
       ],
+      server: { installed: false, version: null },
     },
   ],
 }
 
-function renderSetup(snapshot: SetupSnapshot = SNAPSHOT) {
+function renderSetup(
+  snapshot: SetupSnapshot = SNAPSHOT,
+  installServer: (location: string) => Promise<ServerInstallOutcome> = async () => ({
+    kind: 'paired',
+    url: 'ws://127.0.0.1:8787',
+    installed: true,
+  }),
+) {
+  const progress = new Set<(line: string) => void>()
   const setup = {
     snapshot: vi.fn(async () => snapshot),
     install: vi.fn(async () => ({ ok: true as const, stdout: '' })),
     dismiss: vi.fn(async () => undefined),
     copy: vi.fn(async () => undefined),
+    installServer: vi.fn(async (location: string) => {
+      for (const listener of progress) listener('maru install: target=server')
+      return installServer(location)
+    }),
+    cancelServerInstall: vi.fn(async () => undefined),
+    onServerInstallProgress: vi.fn((listener: (line: string) => void) => {
+      progress.add(listener)
+      return () => {
+        progress.delete(listener)
+      }
+    }),
   }
   ;(window as unknown as { maru: { setup: typeof setup } }).maru = { setup }
   render(
@@ -91,6 +112,96 @@ describe('SetupCheckSettings', () => {
       location: LOCAL_LOCATION,
       command: 'brew install tmux',
     })
+  })
+
+  it('installs Maru Server after confirming, shows the installer output, and reports pairing', async () => {
+    const setup = renderSetup()
+    const installButton = await screen.findByRole('button', { name: 'Install Maru Server' })
+    await act(async () => {
+      fireEvent.click(installButton)
+    })
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('sh install.sh --server --service')).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Install' }))
+    })
+    expect(setup.installServer).toHaveBeenCalledWith(LOCAL_LOCATION)
+    expect(await screen.findByText(/Installed and paired/)).toBeTruthy()
+    expect(screen.getByLabelText('Installer output').textContent).toContain(
+      'maru install: target=server',
+    )
+    expect(screen.queryByRole('button', { name: 'Install Maru Server' })).toBeNull()
+  })
+
+  it('shows the installer error and keeps Install available', async () => {
+    renderSetup(SNAPSHOT, async () => ({
+      kind: 'failed',
+      reason: 'Maru Server needs Node 24 or newer; node is 20.1.0. Upgrade Node and re-run.',
+    }))
+    const installButton = await screen.findByRole('button', { name: 'Install Maru Server' })
+    await act(async () => {
+      fireEvent.click(installButton)
+    })
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Install',
+    })
+    await act(async () => {
+      fireEvent.click(confirm)
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('needs Node 24 or newer')
+    expect(screen.getByRole('button', { name: 'Install Maru Server' })).toBeTruthy()
+  })
+
+  it('offers pairing instead of an install when Maru Server is already installed', async () => {
+    const installed: SetupSnapshot = {
+      ...SNAPSHOT,
+      locations: SNAPSHOT.locations.map((location) => ({
+        ...location,
+        server: { installed: true, version: 'release v0.9.0' },
+      })),
+    }
+    const setup = renderSetup(installed, async () => ({
+      kind: 'paired',
+      url: 'ws://127.0.0.1:8787',
+      installed: false,
+    }))
+    expect(await screen.findByText('Installed')).toBeTruthy()
+    expect(screen.getByText('release v0.9.0')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Install Maru Server' })).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Pair this computer' }))
+    })
+    expect(setup.installServer).toHaveBeenCalledWith(LOCAL_LOCATION)
+    expect(await screen.findByText('Paired with Maru Server on this computer.')).toBeTruthy()
+  })
+
+  it('cancels a running install', async () => {
+    let finish: (outcome: ServerInstallOutcome) => void = () => undefined
+    const setup = renderSetup(
+      SNAPSHOT,
+      () => new Promise<ServerInstallOutcome>((resolve) => (finish = resolve)),
+    )
+    setup.cancelServerInstall.mockImplementation(async () => {
+      finish({ kind: 'cancelled' })
+      return undefined
+    })
+    const installButton = await screen.findByRole('button', { name: 'Install Maru Server' })
+    await act(async () => {
+      fireEvent.click(installButton)
+    })
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Install',
+    })
+    await act(async () => {
+      fireEvent.click(confirm)
+    })
+    expect(screen.getByText(/This can take a few minutes/)).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    })
+    expect(setup.cancelServerInstall).toHaveBeenCalled()
+    expect(await screen.findByText(/Install cancelled/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Install Maru Server' })).toBeTruthy()
   })
 
   it('explains when the desktop bridge is missing', async () => {
