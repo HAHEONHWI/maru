@@ -262,14 +262,18 @@ export async function readRunFact(host: WorkerHost, worker: Worker): Promise<Run
   try {
     const run = openRun(host, worker);
     if (run === null) return null;
-    const record = await run.source.find(run.id);
-    if (record === null) return runFactOf(null, { exitCode: null, reopened: false });
-    const probed = await run.source.exec("sh -s", probeScript(record.dir));
-    if (!probed.ok) return null;
-    return runFactOf(record.summary, parseRunProbe(probed.stdout));
+    return await readSourceRunFact(run.source, run.id);
   } catch {
     return null;
   }
+}
+
+export async function readSourceRunFact(source: RunsSource, id: RunId): Promise<RunView | null> {
+  const record = await source.find(id);
+  if (record === null) return runFactOf(null, { exitCode: null, reopened: false });
+  const probed = await source.exec("sh -s", probeScript(record.dir));
+  if (!probed.ok) return null;
+  return runFactOf(record.summary, parseRunProbe(probed.stdout));
 }
 
 export async function checkWorker(host: WorkerHost, id: string, followUp = false): Promise<Worker | null> {

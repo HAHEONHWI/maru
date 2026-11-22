@@ -49,6 +49,13 @@ import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
 import { startCapacityReports, type ReportTimer } from "./report.js";
 import { joinedSecretStore } from "./secrets.js";
+import {
+  countDeviceWorkers,
+  startWorkerWatch,
+  workerEventHandlers,
+  type WorkerWatch,
+  type WorkerWatchTimer,
+} from "./worker-events.js";
 import { workerRequestHandlers } from "./worker-requests.js";
 import { reportOwnAgents } from "./agents.js";
 
@@ -67,6 +74,7 @@ export interface JoinOptions {
   readonly retryMs?: number;
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
+  readonly watchTimer?: WorkerWatchTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly deviceRequests?: DeviceRequestHandlers;
   readonly exitProcess?: boolean;
@@ -99,7 +107,8 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   let cache: SettingsCache | null = null;
   const requests = createDeviceRequests({
     "device.ping": pingHandler(record.device),
-    ...workerRequestHandlers({ dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...workerEventHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...options.deviceRequests,
   });
   const link = new PrimaryLink({
@@ -127,7 +136,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });
   const reporter = startCapacityReports({
-    read: () => readLocalCapacity(0),
+    read: () => readLocalCapacity(countDeviceWorkers(db)),
     send: async (report) => {
       const frame = await link.call("device.report", report);
       if (!frame.ok) throw new Error(frame.error.message);
@@ -158,7 +167,9 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   const unix = createServer(handleJoinedHttp(status, "unix", gate));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
+  let watch: WorkerWatch | null = null;
   const shutdown = async (): Promise<void> => {
+    watch?.stop();
     reporter.stop();
     await closeQuietly(() => link.stop());
     await closeQuietly(() => saver.flush());
@@ -170,6 +181,15 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   };
   try {
     migrate(db);
+    watch = startWorkerWatch({
+      db,
+      dataDir: paths.root,
+      runEnv: runEnvOf(options.runEnv ?? process.env),
+      fail: (message) => {
+        logger.write("error", "join-workers", { message });
+      },
+      ...(options.watchTimer === undefined ? {} : { timer: options.watchTimer }),
+    });
     cache = new SettingsCache(db, link, (level, event, fields) => {
       if (fields === undefined) logger.write(level, event);
       else logger.write(level, event, fields);

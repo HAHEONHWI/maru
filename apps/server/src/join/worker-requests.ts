@@ -1,11 +1,14 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { DeviceParams, DeviceResult } from "@chaeyn/maru-protocol";
 import { isEnvName, launch, type RunId, type RunsSource, type TmuxTarget } from "@chaeyn/maru-runner";
 import { MethodError } from "../protocol/errors.js";
 import { openLocalSource } from "../runs/runs.js";
 import { parseWorkerTarget, runEngineOf, steerRun, stopRun } from "../workers/launch.js";
 import type { DeviceRequestHandlers } from "./requests.js";
+import { watchWorker } from "./worker-events.js";
 
 export interface WorkerRequestDeps {
+  readonly db: DatabaseSync;
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
   readonly now?: () => Date;
@@ -44,7 +47,9 @@ async function startWorker(
     now,
   );
   if (!outcome.ok) return { tmux: null, problem: outcome.reason.slice(0, PROBLEM_MAX) };
-  return { tmux: `${opened.place.session}:${outcome.id}`, problem: null };
+  const tmux = `${opened.place.session}:${outcome.id}`;
+  watchWorker(deps.db, params.worker, tmux);
+  return { tmux, problem: null };
 }
 
 async function steerWorker(

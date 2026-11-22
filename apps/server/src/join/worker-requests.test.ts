@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import type { DatabaseSync } from "node:sqlite";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { migrate, openDatabase } from "../db/database.js";
 import { runEnvOf } from "../daemon/run-env.js";
 import { MethodError } from "../protocol/errors.js";
 import { until } from "../workers/tmux-world.test-util.js";
@@ -37,6 +39,13 @@ function box(): { readonly home: string; readonly dataDir: string; readonly work
     TMUX_TMPDIR: tmuxDir,
   });
   return { home, dataDir: join(home, "maru"), work, runEnv };
+}
+
+function store(dataDir: string): DatabaseSync {
+  mkdirSync(dataDir, { recursive: true });
+  const db = openDatabase(join(dataDir, "maru.db"));
+  migrate(db);
+  return db;
 }
 
 function windows(env: NodeJS.ProcessEnv): string[] {
@@ -83,7 +92,7 @@ afterEach(() => {
 describe("worker requests on a joined device", () => {
   it("starts a run, keeps env out of the data dir, steers it and stops it", async () => {
     const world = box();
-    const handlers = workerRequestHandlers({ dataDir: world.dataDir, runEnv: world.runEnv });
+    const handlers = workerRequestHandlers({ db: store(world.dataDir), dataDir: world.dataDir, runEnv: world.runEnv });
 
     const started = await handlers["worker.start"]?.(
       { worker: "wrk-1", engine: "claude-code", folder: world.work, prompt: "say hello", env: { MARU_TEST_VALUE: SECRET } },
@@ -125,7 +134,7 @@ describe("worker requests on a joined device", () => {
 
   it("refuses a tmux target that names no run and a bad env name, and answers a launch that cannot start with its problem", async () => {
     const world = box();
-    const handlers = workerRequestHandlers({ dataDir: world.dataDir, runEnv: world.runEnv });
+    const handlers = workerRequestHandlers({ db: store(world.dataDir), dataDir: world.dataDir, runEnv: world.runEnv });
     const context = { signal: new AbortController().signal, part: () => undefined };
 
     await expect(handlers["worker.steer"]?.({ tmux: "not a target", text: "hello" }, context)).rejects.toBeInstanceOf(
