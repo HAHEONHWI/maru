@@ -1,0 +1,146 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Message, Worker } from "@chaeyn/maru-protocol";
+import { agentProblem } from "../agents/agents.js";
+import { callMethod } from "../cli/client.js";
+import { run } from "../cli/run.js";
+import { bootCopilotWorld, closeCopilotWorlds, restartCopilotWorld, until, type CopilotWorld } from "./copilot-world.test-util.js";
+
+const LIVE = ["steer", "stop", "rerun"];
+
+afterEach(async () => {
+  await closeCopilotWorlds();
+});
+
+async function start(world: CopilotWorld, id: string, prompt: string): Promise<Worker> {
+  return callMethod(world.daemon.socketPath, "worker.start", {
+    id,
+    title: "Copilot worker",
+    kind: "local-agent",
+    prompt,
+    bot: "bot-1",
+    engine: "copilot",
+    folder: world.work,
+  });
+}
+
+async function read(world: CopilotWorld, id: string): Promise<Worker> {
+  const { workers } = await callMethod(world.daemon.socketPath, "worker.list", { bot: "bot-1" });
+  const worker = workers.find((item) => item.id === id);
+  if (worker === undefined) throw new Error(`no worker ${id}`);
+  return worker;
+}
+
+function settled(world: CopilotWorld, id: string, done: (worker: Worker) => boolean, what: string): Promise<Worker> {
+  return until(() => read(world, id), done, what);
+}
+
+async function transcript(world: CopilotWorld, id: string): Promise<readonly Message[]> {
+  const worker = await read(world, id);
+  if (worker.transcript === null) return [];
+  return (await callMethod(world.daemon.socketPath, "conversation.read", { conversation: worker.transcript })).messages;
+}
+
+function mark(world: CopilotWorld, name: string): string | null {
+  const path = join(world.marks, name);
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+}
+
+describe("GitHub Copilot Workers over ACP", () => {
+  it("starts through the protocol, stores transcript rows, steers, stops, and reruns", async () => {
+    const world = await bootCopilotWorld();
+    const started = await start(world, "wrk-acp", "TOOL please");
+    expect(started).toMatchObject({
+      id: "wrk-acp",
+      status: "running",
+      engine: "copilot",
+      device: world.primary,
+      folder: world.work,
+      tmux: null,
+      capabilities: LIVE,
+    });
+    expect(mark(world, "cwd")).toBe(world.work);
+
+    const done = await settled(world, "wrk-acp", (worker) => worker.status === "done", "the first turn to end");
+    expect(done.capabilities).toEqual(LIVE);
+    const rows = await until(() => transcript(world, "wrk-acp"), (messages) => messages.length === 4, "the transcript rows");
+    expect(rows.map((message) => message.kind)).toEqual(["user", "assistant", "step", "assistant"]);
+    expect(rows[0]).toMatchObject({ kind: "user", text: "TOOL please" });
+    expect(rows[1]).toMatchObject({ kind: "assistant", text: "working " });
+    expect(rows[2]).toMatchObject({ kind: "step", tool: "Read", status: "done" });
+    expect(rows[3]).toMatchObject({ kind: "assistant", text: "done" });
+    expect(done.transcript).not.toBe(done.conversation);
+
+    await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-acp", key: "k-steer-1", text: "SLOW" });
+    expect((await read(world, "wrk-acp")).status).toBe("running");
+    await until(() => mark(world, "prompts"), (value) => value === "2", "the steer to reach the agent");
+    await until(() => transcript(world, "wrk-acp"), (messages) => messages.some((message) => message.kind === "user" && message.text === "SLOW"), "the steer row");
+    await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-acp", key: "k-steer-1", text: "SLOW" });
+    expect(mark(world, "prompts")).toBe("2");
+
+    await callMethod(world.daemon.socketPath, "worker.stop", { id: "wrk-acp", key: "k-stop-1" });
+    const cancelled = await settled(world, "wrk-acp", (worker) => worker.status === "cancelled", "the stop");
+    expect(cancelled.capabilities).toEqual(["rerun"]);
+    expect(mark(world, "cancel")).toBe("cancel");
+    const { requests } = await callMethod(world.daemon.socketPath, "worker.inbox", { id: "wrk-acp" });
+    expect(requests).toEqual([]);
+    await expect(callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-acp", key: "k-steer-2", text: "again" })).rejects.toThrow();
+
+    const rerun = await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-acp", key: "k-rerun-1" });
+    expect(rerun).toMatchObject({ status: "running", stopRequested: false, capabilities: LIVE, tmux: null });
+    const again = await settled(world, "wrk-acp", (worker) => worker.status === "done", "the rerun to end");
+    expect(again.capabilities).toEqual(LIVE);
+  }, 60_000);
+
+  it("fails a Worker whose agent process dies", async () => {
+    const world = await bootCopilotWorld();
+    await start(world, "wrk-die", "DIE now");
+    const failed = await settled(world, "wrk-die", (worker) => worker.status === "failed", "the worker to fail");
+    expect(failed).toMatchObject({ capabilities: ["rerun"], progress: "GitHub Copilot exited with code 3" });
+  }, 30_000);
+
+  it("settles a running Worker as an interrupted run after a daemon restart", async () => {
+    const world = await bootCopilotWorld();
+    await start(world, "wrk-lost", "SLOW");
+    await until(() => mark(world, "prompts"), (value) => value === "1", "the prompt to reach the agent");
+    await restartCopilotWorld(world);
+    const lost = await settled(world, "wrk-lost", (worker) => worker.capabilities.length === 1, "the lost run to settle");
+    expect(lost).toMatchObject({ status: "done", capabilities: ["rerun"], progress: "Maru Server restarted, so the worker's agent process ended" });
+  }, 30_000);
+
+  it("refuses an agent that is not installed or not connected, and any device but the primary", async () => {
+    const missing = await bootCopilotWorld(false);
+    const absent = await start(missing, "wrk-absent", "hello");
+    expect(absent.status).not.toBe("running");
+    expect(absent.progress ?? "").toContain("the agent copilot is not installed");
+
+    const world = await bootCopilotWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    await callMethod(world.daemon.socketPath, "agent.disconnect", { device: world.primary, name: "copilot", key: "k-off" });
+    const off = await start(world, "wrk-off", "hello");
+    expect(off.status).not.toBe("running");
+    expect(off.progress ?? "").toContain("the agent copilot is not connected");
+
+    const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
+    const primary = devices.find((device) => device.id === world.primary);
+    if (primary === undefined) throw new Error("no primary");
+    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "copilot")).toBe(
+      "GitHub Copilot runs Workers on the primary only, not on the device test-box",
+    );
+  }, 30_000);
+
+  it("lists the agent and starts a Worker from maru worker start --engine copilot", async () => {
+    const world = await bootCopilotWorld();
+    const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary, refresh: true });
+    expect(agents.find((agent) => agent.name === "copilot")).toMatchObject({ version: "1.0.0-test", signedIn: null, connected: true });
+    const listed = await run(["agent", "ls"], world.cli);
+    expect(listed.stdout).toContain("copilot");
+    const result = await run(
+      ["worker", "start", "--bot", "bot-1", "--title", "From the CLI", "--kind", "local-agent", "--prompt", "hello", "--engine", "copilot", "--folder", world.work, "--id", "wrk-cli"],
+      world.cli,
+    );
+    expect(result.exitCode).toBe(0);
+    await settled(world, "wrk-cli", (worker) => worker.status === "done", "the CLI worker to finish its turn");
+  }, 30_000);
+});

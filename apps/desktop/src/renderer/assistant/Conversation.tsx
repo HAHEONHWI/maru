@@ -17,7 +17,12 @@ import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { useChatControls } from './useChatControls'
-import { botConnection, serverOfflineSummary, type BotConnection } from './connection'
+import {
+  botConnection,
+  serverOfflineSummary,
+  useMaruServerView,
+  type BotConnection,
+} from './connection'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { loadBotGroups, subscribeBotGroups } from './groups'
 import { isServerTeam } from '../../shared/teams'
@@ -218,7 +223,6 @@ type ChatComposerProps = Omit<
   onSend(text: string, files: File[]): void
 }
 
-/** The conversation's composer with this chat's model, effort, and permission controls. */
 function ChatComposer({
   agent,
   sessionKey,
@@ -318,8 +322,9 @@ export function Conversation({
   onOpenAccount?(): void
   visible?: boolean
 }) {
-  const { store, workers: workersApi } = useAssistant()
+  const { store, workers: workersApi, connection } = useAssistant()
   const state = useAssistantState()
+  const serverView = useMaruServerView(connection?.maruServer)
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
   const [dragging, setDragging] = useState(false)
@@ -350,7 +355,7 @@ export function Conversation({
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
-  const link = botConnection(state.index)
+  const link = botConnection(state.index, serverView)
   const connected = link.connected
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null

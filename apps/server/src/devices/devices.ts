@@ -111,7 +111,6 @@ export async function addSshDevice(
   return device;
 }
 
-/** Store the device a pairing code was issued for, with its public key. Returns the new device id. */
 export function pairDevice(db: DatabaseSync, pending: PendingPairing, publicKey: string, now: string): string {
   return withTransaction(db, () => {
     const taken = db
@@ -128,7 +127,6 @@ export function pairDevice(db: DatabaseSync, pending: PendingPairing, publicKey:
   });
 }
 
-/** Revoke a device. Revoking it again changes nothing. */
 export function revokeDevice(db: DatabaseSync, id: string, actor: string, now: string): void {
   withTransaction(db, () => {
     const row = db.prepare("SELECT kind, revoked_at FROM devices WHERE id = ?").get(id);
@@ -143,7 +141,6 @@ export function revokeDevice(db: DatabaseSync, id: string, actor: string, now: s
 
 export type HelloCheck = { readonly ok: true } | { readonly ok: false; readonly code: "unauthorized" | "revoked" };
 
-/** Check a device's signature over `helloSignedText(nonce)` against its stored key. */
 export function checkHello(db: DatabaseSync, deviceId: string, nonce: string, signature: string, now: string): HelloCheck {
   const row = db.prepare("SELECT public_key, revoked_at FROM devices WHERE id = ?").get(deviceId);
   if (row === undefined) return { ok: false, code: "unauthorized" };
@@ -158,7 +155,6 @@ export function checkHello(db: DatabaseSync, deviceId: string, nonce: string, si
   return { ok: true };
 }
 
-/** A raw 32-byte Ed25519 public key in base64url, as the desktop identity (ADR 0006) exports it. */
 export function parsePublicKey(publicKey: string): KeyObject {
   if (Buffer.from(publicKey, "base64url").length !== ED25519_PUBLIC_KEY_BYTES) {
     throw new MethodError("invalid_params", "publicKey must be a raw 32-byte Ed25519 key in base64url");

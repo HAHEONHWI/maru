@@ -14,7 +14,9 @@ import { commitModelList } from "../models/store.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
 import { agentProvider, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
-import { cancelClaudeLogin, finishClaudeLogin, startClaudeLogin } from "./claude-login.js";
+import { AgentError } from "../providers/agent/error.js";
+import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, startClaudeLogin } from "./claude-login.js";
+import { SILENT_PROGRESS, type SignInProgress } from "./sign-in.js";
 import {
   Cancelled,
   DEFAULT_BASE_URL,
@@ -61,7 +63,6 @@ export function listAccounts(db: DatabaseSync): { accounts: Account[] } {
   return { accounts };
 }
 
-/** The protocol account, or null. Never includes the API key. */
 export function readAccount(db: DatabaseSync, id: string): Account | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`).get(id);
   return row === undefined ? null : toAccount(row);
@@ -104,10 +105,6 @@ export async function providerAccountFor(
   };
 }
 
-/**
- * Store an API key and the account row. The client chooses the id, so a
- * resend returns the account already stored and does not replace its key.
- */
 export async function addAccount(
   db: DatabaseSync,
   secrets: SecretStore,
@@ -167,22 +164,23 @@ export async function removeAccount(
   return {};
 }
 
-/** Ask the provider for its model list. The key is not part of the result. */
 export async function testAccount(
   db: DatabaseSync,
   secrets: SecretStore,
   fetchImpl: FetchLike,
   id: string,
   now: string,
+  log?: AccountLog,
 ): Promise<Result<"account.test">> {
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
   if (row.kind === "agent") {
     if (row.status !== "signed-in") await closeAgentProcess(id);
-    const signedIn = await subscriptionSignedIn(id);
-    if (!signedIn) {
+    const checked = await subscriptionCheck(id);
+    if (!checked.signedIn) {
       recordStatus(db, id, "signed-out", null, now);
-      return { outcome: "failed", error: "signed out" };
+      if (checked.reason !== undefined) log?.("error", "account.test.status", { account: id, reason: checked.reason });
+      return { outcome: "failed", error: checked.reason ?? "signed out" };
     }
     recordStatus(db, id, "signed-in", null, now);
   }
@@ -212,9 +210,14 @@ function requireAgentRow(db: DatabaseSync, id: string): StoredAccount {
   return row;
 }
 
-export async function signInAccount(db: DatabaseSync, id: string): Promise<Result<"account.signIn">> {
+export async function signInAccount(
+  db: DatabaseSync,
+  id: string,
+  runEnv?: NodeJS.ProcessEnv,
+  progress?: SignInProgress,
+): Promise<Result<"account.signIn">> {
   requireAgentRow(db, id);
-  return startClaudeLogin(id);
+  return startClaudeLogin(id, runEnv, progress);
 }
 
 export async function signInAccountCode(
@@ -224,14 +227,19 @@ export async function signInAccountCode(
   now: () => string,
 ): Promise<Result<"account.signIn.code">> {
   requireAgentRow(db, id);
+  const progress = claudeSignInProgress(id) ?? SILENT_PROGRESS;
   const finished = await finishClaudeLogin(id, code);
   if (finished.outcome === "failed") return finished;
   await closeAgentProcess(id);
-  if (!(await subscriptionSignedIn(id))) {
+  const checked = await subscriptionCheck(id);
+  if (!checked.signedIn) {
     recordStatus(db, id, "signed-out", null, now());
-    return { outcome: "failed", error: "Claude Code finished the sign-in but still reports signed out" };
+    const error = checked.reason ?? "Claude Code finished the sign-in but still reports signed out";
+    progress.emit("failed", { reason: error });
+    return { outcome: "failed", error };
   }
   recordStatus(db, id, "signed-in", null, now());
+  progress.emit("done");
   return { outcome: "ok" };
 }
 
@@ -318,7 +326,6 @@ export function clearExpiredUsageLimit(db: DatabaseSync, id: string, now: string
   });
 }
 
-/** `stale` with no model rows means the list has not been fetched. Task 1.2 owns later states. */
 function recordFailure(db: DatabaseSync, id: string, kind: string, failure: FailureClass, message: string, now: string): void {
   const decision = failureFlag(kind, failure);
   if (decision.kind === "status") {
@@ -372,13 +379,13 @@ async function discardKey(secrets: SecretStore, id: string): Promise<void> {
   }
 }
 
-function lockedError(secrets: SecretStore): MethodError {
+export function lockedError(secrets: SecretStore): MethodError {
   const reason = secrets.reason();
   const mismatch = reason.includes("does not open") || reason.includes("will not overwrite");
   return new MethodError(mismatch ? "unavailable" : "no_key_source", clip(reason.length > 0 ? reason : "no sealing key"));
 }
 
-function rethrowSeal(error: unknown): never {
+export function rethrowSeal(error: unknown): never {
   if (error instanceof MethodError) throw error;
   if (error instanceof DaemonError) {
     if (error.code === "no-key") throw new MethodError("no_key_source", clip(error.message), { cause: error });
@@ -543,7 +550,7 @@ async function addSubscription(
       ) VALUES (?, 'claude', 'agent', ?, NULL, 'signed-out', NULL, 'stale', NULL, NULL)`,
     ).run(params.id, params.label);
   });
-  const signedIn = await subscriptionSignedIn(params.id);
+  const { signedIn } = await subscriptionCheck(params.id);
   const status = signedIn ? "signed-in" : "signed-out";
   withTransaction(db, () => {
     if (status !== "signed-out") db.prepare("UPDATE accounts SET status = ? WHERE id = ?").run(status, params.id);
@@ -554,12 +561,15 @@ async function addSubscription(
   return account;
 }
 
-async function subscriptionSignedIn(accountId: string): Promise<boolean> {
+export type AccountLog = (level: "info" | "error", event: string, fields: Readonly<Record<string, string>>) => void;
+
+async function subscriptionCheck(accountId: string): Promise<{ readonly signedIn: boolean; readonly reason?: string }> {
   try {
-    if (signInReader !== null) return await signInReader(accountId);
-    return await subscriptionSignIn(accountId);
-  } catch {
-    return false;
+    const signedIn = signInReader !== null ? await signInReader(accountId) : await subscriptionSignIn(accountId);
+    return { signedIn };
+  } catch (error) {
+    if (error instanceof AgentError && error.stopReason === "timeout") return { signedIn: false, reason: error.message };
+    return { signedIn: false };
   }
 }
 

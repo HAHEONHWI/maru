@@ -1,10 +1,8 @@
 name: release-please
 
 on:
-  # Pushes to main only create the tag + GitHub Release when a release PR was merged.
   push:
     branches: [main]
-  # The release PR is opened or refreshed on demand: Actions -> release-please -> Run workflow.
   workflow_dispatch:
 
 permissions:

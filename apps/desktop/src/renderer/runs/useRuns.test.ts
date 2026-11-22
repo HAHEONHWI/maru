@@ -29,7 +29,6 @@ function listing(...ids: string[]): RunsListing {
   }
 }
 
-/** Each `list()` call waits until the test answers it. */
 let calls: { resolve: (value: RunsListing) => void }[] = []
 
 async function answer(index: number, value: RunsListing): Promise<void> {
@@ -66,7 +65,6 @@ describe('useRuns', () => {
     const { result } = renderHook(() => useRuns())
     expect(calls).toHaveLength(1)
     act(() => refreshRuns())
-    // The first poll may have read the list before the change.
     expect(calls).toHaveLength(1)
     await answer(0, listing())
     expect(calls).toHaveLength(2)
@@ -79,18 +77,15 @@ describe('useRuns', () => {
     await answer(0, listing())
     expect(calls).toHaveLength(1)
 
-    // A poll goes out, then the terminal opens while it is out.
     act(() => refreshRuns())
     expect(calls).toHaveLength(2)
     act(() => sessionOpened(keyOf('fresh')))
     expect(result.current.opening.has(keyOf('fresh'))).toBe(true)
 
-    // That poll was read before the terminal existed: still opening, and one more poll goes out.
     await answer(1, listing())
     expect(result.current.opening.has(keyOf('fresh'))).toBe(true)
     expect(calls).toHaveLength(3)
 
-    // A listing read after the open is the truth, even if the shell already ended.
     await answer(2, listing())
     expect(result.current.opening.size).toBe(0)
   })

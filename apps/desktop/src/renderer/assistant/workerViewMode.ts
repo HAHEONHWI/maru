@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
 
-/** How the Worker pane shows a terminal Worker: its conversation, or its live terminal. */
 export type WorkerViewMode = 'conversation' | 'terminal'
 
 const KEY = 'maru.worker.view.v1'
@@ -33,7 +32,6 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-/** The person's last choice, remembered across Workers and restarts. */
 export function useWorkerViewMode(): WorkerViewMode {
   return useSyncExternalStore(subscribe, () => mode)
 }

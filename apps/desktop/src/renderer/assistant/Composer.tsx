@@ -29,42 +29,27 @@ import { IconButton } from './ui'
 
 export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
 
-/** A reply or an edit the composer is working on; `id` changes when a new one starts. */
 export type ComposerIntent =
   | { kind: 'reply'; id: string; sender: string; quote: string }
   | { kind: 'edit'; id: string; text: string }
 
 type Props = {
   ref?: Ref<ComposerHandle>
-  /** Also the input's accessible name. */
   placeholder: string
-  /** Narrow composers (the rail) leave out the voice button. */
   compact?: boolean
   running: boolean
-  /** A stop was sent and the run has not ended yet: Stop shows as disabled "Stopping…". */
   stopping?: boolean
-  /** Send's name while running; the chat queues messages, a Worker takes them right away. */
   runningSendLabel?: string
-  /** Blocks sending (for example while the Gateway is offline); typing and attaching still work. */
   disabled: boolean
-  /** Bottom-row controls after Attach, such as the permission menu. */
   leading?: ReactNode
-  /** Bottom-row controls before Voice and Send, such as the model and effort menus. */
   trailing?: ReactNode
-  /** A problem from the controls, shown with attachment errors above the box. */
   notice?: string | null
   onSend(text: string, files: File[]): void
   onAbort(): void
   intent?: ComposerIntent | null
   onCancelIntent?(): void
-  /** Up arrow in an empty composer edits the user's last message, when there is one. */
   onEditLast?(): void
-  /**
-   * The conversation this composer writes to. Unsent text is kept per key in
-   * the draft store, so a remount, pane close, or bot switch never loses it.
-   */
   draftKey?: string | null
-  /** Group chats: member bots offered by the `@mention` picker. Empty/omitted in 1:1 chats. */
   mentionMembers?: readonly GroupMemberName[]
 }
 
@@ -105,7 +90,6 @@ export function Composer({
     setSeenMentionKey(null)
     setActiveMention(0)
   }
-  // Editing a sent message borrows the input; the draft underneath stays stored.
   const editing = intent?.kind === 'edit'
   const setText = (next: string) => {
     setLocalText(next)
@@ -215,12 +199,10 @@ export function Composer({
     syncHighlight()
   }
 
-  // A restored draft (mount or a new conversation) sizes the input to its text.
   useEffect(() => {
     resize()
-  }, [draftKey]) // eslint-disable-line react-hooks/exhaustive-deps -- resize reads the ref only
+  }, [draftKey])
 
-  // A new reply or edit (not every render) loads its text and moves focus to the input.
   const intentKey = intent ? `${intent.kind}:${intent.id}` : null
   const [seenIntent, setSeenIntent] = useState(intentKey)
   if (intentKey !== seenIntent) {
@@ -419,7 +401,6 @@ export function Composer({
             aria-haspopup={hasMentionPicker ? 'listbox' : undefined}
             aria-controls={mentionOpen ? mentionListId : undefined}
             aria-activedescendant={mentionOpen ? activeMentionId : undefined}
-            // The composer is where a chat starts, so it takes focus when the chat opens.
             // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
             onChange={(event) => {

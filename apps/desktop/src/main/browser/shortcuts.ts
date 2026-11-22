@@ -10,11 +10,6 @@ export type ShortcutInput = {
   readonly meta: boolean
 }
 
-/**
- * Map a guest before-input-event to an app shortcut Maru should handle.
- * macOS uses ⌘. Linux/Windows use Ctrl for palette/bots and Ctrl+Shift for
- * letter pane keys; Ctrl+Alt(+Shift) for focus/move arrows (spec 0013 / #115).
- */
 export function matchBrowserAppShortcut(
   input: ShortcutInput,
   platform: NodeJS.Platform = process.platform,
@@ -45,7 +40,6 @@ export function matchBrowserAppShortcut(
     return simpleMac(key, code)
   }
 
-  // Linux / Windows
   if (!input.control || input.meta) return null
 
   if (isFocusMove(input) && input.alt) {

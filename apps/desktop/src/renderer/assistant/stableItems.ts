@@ -1,12 +1,3 @@
-/**
- * Keeps thread rows referentially stable between renders.
- *
- * The timeline is rebuilt from the store on every change, so each streamed token hands the thread
- * a full list of new row objects even though only the last row differs. Reusing the previous object
- * for a row that did not change lets memoised rows skip their render.
- */
-
-/** How far into a row to compare by value: row → work → steps → the step objects themselves. */
 const DEPTH = 3
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -15,7 +6,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-/** Value equality down to `depth` levels; deeper values must be the same reference. */
 export function sameValue(a: unknown, b: unknown, depth = DEPTH): boolean {
   if (Object.is(a, b)) return true
   if (depth <= 0) return false
@@ -37,10 +27,6 @@ export function sameValue(a: unknown, b: unknown, depth = DEPTH): boolean {
   return false
 }
 
-/**
- * Returns `next` with every row that equals the row of the same key in `previous` replaced by
- * that previous object. Returns `previous` itself when nothing changed at all.
- */
 export function reuseItems<T extends { key: string }>(previous: readonly T[], next: T[]): T[] {
   if (previous.length === 0) return next
   const byKey = new Map<string, T>()
@@ -55,7 +41,6 @@ export function reuseItems<T extends { key: string }>(previous: readonly T[], ne
   return changed ? out : (previous as T[])
 }
 
-/** Returns `previous` when both lists hold the same values in the same order. */
 export function reuseList<T>(previous: readonly T[], next: T[]): T[] {
   return sameValue(previous, next, 1) ? (previous as T[]) : next
 }

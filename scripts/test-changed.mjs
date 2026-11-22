@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Run Vitest in CI "changed" mode against a git merge base.
- *
- * Defaults: merge-base of HEAD and origin/main (fetch if needed).
- * Override with MARU_TEST_CHANGED=<sha-or-ref>, or MARU_TEST_BASE=<ref>
- * (default origin/main) when MARU_TEST_CHANGED is unset.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

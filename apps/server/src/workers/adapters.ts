@@ -12,7 +12,6 @@ import { readWorker, updateWorker } from "./workers.js";
 
 const ENDED = new Set(["done", "failed", "cancelled", "stale"]);
 
-/** A local caller on the socket. The daemon owns every row it writes. */
 const LOCAL = { kind: "local" } as const;
 
 interface Spec {
@@ -46,7 +45,6 @@ function children(db: DatabaseSync): Map<string, ChildProcess> {
   return created;
 }
 
-/** One reconcile at a time per database, so two calls cannot spawn two children. */
 function serialized(db: DatabaseSync, run: () => Promise<void>): Promise<void> {
   const previous = queueByDb.get(db) ?? Promise.resolve();
   const next = previous.then(run, run);

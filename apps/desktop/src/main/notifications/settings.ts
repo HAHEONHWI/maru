@@ -7,7 +7,6 @@ import {
 } from '../../shared/notifications'
 
 export interface NotificationSettingsStore {
-  /** The last loaded or saved settings, or the defaults before the first load. */
   current(): NotificationSettings
   load(): Promise<NotificationSettings>
   save(settings: NotificationSettings): Promise<NotificationSettings>

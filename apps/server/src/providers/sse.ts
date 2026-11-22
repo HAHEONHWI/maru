@@ -1,11 +1,5 @@
-/** One server-sent event: the `event:` name, if any, and the joined `data:` lines. */
 export type SseFrame = { readonly event: string | undefined; readonly data: string };
 
-/**
- * Incremental parser for `text/event-stream` (WHATWG HTML §9.2). Comment lines
- * (`: keep-alive`) and `id:` / `retry:` fields are dropped; a frame with no
- * `data:` line is not emitted.
- */
 export class SseParser {
   #buffer = "";
   #event: string | undefined;

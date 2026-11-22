@@ -54,7 +54,6 @@ type Overlay =
   | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
 
-/** Layout viewport width. The UI audit resizes with a window `resize` event. */
 function useLayoutWidth(): number {
   const [width, setWidth] = useState(() => document.documentElement.clientWidth)
   useEffect(() => {
@@ -86,7 +85,6 @@ function Panel() {
     railOpen: state.rail.open,
     userCollapsed: collapsed,
   }
-  // Fold only the presentation. The remembered collapsed flag stays put.
   const sidebarCollapsed = collapsed || sidebarFoldsForOpenRail(fit)
   const toggleSidebar = () => {
     if (sidebarToggleAction(fit) === 'expand-and-close-rail') {
@@ -139,7 +137,6 @@ function Panel() {
     const onMeasure = () => {
       store.dispatch({ type: 'rail-open', open: true })
       store.dispatch({ type: 'rail-tab', tab: 'runs' })
-      // Force the heavy terminal WASM path so active samples include it.
       void import('../runs/terminal/useGhosttyTerminal')
       void import('./Markdown')
       void import('./SettingsModal')
@@ -178,7 +175,6 @@ function Panel() {
     }
 
     window.addEventListener('keydown', onKeyDown)
-    // Relayed from a focused browser guest (spec 0013).
     const stopBrowser = window.maru?.browser?.onAppShortcut((shortcut) => {
       if (shortcut === 'palette') {
         togglePalette()

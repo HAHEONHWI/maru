@@ -1158,7 +1158,6 @@ export function Sidebar({
           onClose={() => setManagingGroup(null)}
           onChanged={() => undefined}
           onDeleted={() => {
-            // Read the live view: Retry from the failure toast runs this after the dialog closed.
             const current = store.getState().view
             if (current?.kind === 'group' && current.groupId === managingGroup.group.id) {
               const fallback = agents.find((agent) => agent.isDefault) ?? agents[0]

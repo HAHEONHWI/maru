@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Prepare a disposable signing workspace under RUNNER_TEMP for mac desktop CI.
-# - Snapshots the user keychain search list for later restore
-# - Points electron-builder at RUNNER_TEMP (temp keychain + cert material)
-# - Writes the App Store Connect .p8 under RUNNER_TEMP when signing
-# - Computes the CSC_LINK leaf cert SHA-1 and exports CSC_NAME so codesign
-#   signs by hash (avoids ambiguous Developer ID name vs login keychain)
-#
-# Expects env:
-#   RUNNER_TEMP, GITHUB_ENV, GITHUB_OUTPUT
-#   SIGNING=true|false
-#   APPLE_API_KEY_P8 (when SIGNING=true)
-#   CSC_LINK, CSC_KEY_PASSWORD (when SIGNING=true; for CSC_NAME hash)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,13 +46,10 @@ echo "APPLE_API_KEY_PATH=${KEY_PATH}" >> "${GITHUB_ENV}"
 echo "api_key_path=${KEY_PATH}" >> "${GITHUB_OUTPUT}"
 echo "Wrote App Store Connect API key under RUNNER_TEMP"
 
-# Materialize CSC_LINK to a temp .p12, compute SHA-1, export CSC_NAME.
-# Do not put the hash into GITHUB_OUTPUT beyond a dry-run log line (no secrets).
 P12_PATH="${RUNNER_TEMP}/csc-link.p12"
 rm -f "${P12_PATH}"
 
 write_csc_p12() {
-  # File path (absolute, ~/…, or relative) — prefer an existing file.
   if [ -f "${CSC_LINK}" ]; then
     cp "${CSC_LINK}" "${P12_PATH}"
     return 0
@@ -74,8 +59,6 @@ write_csc_p12() {
     cp "${expanded}" "${P12_PATH}"
     return 0
   fi
-  # GitHub Actions secret: base64-encoded PKCS#12 (electron-builder CSC_LINK).
-  # openssl base64 -A is portable across macOS and Linux runners.
   if printf '%s' "${CSC_LINK}" | openssl base64 -d -A -out "${P12_PATH}" 2>/dev/null \
     && [ -s "${P12_PATH}" ]; then
     return 0

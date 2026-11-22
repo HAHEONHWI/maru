@@ -1,5 +1,3 @@
-/** Local Preferences for Settings → Memory (spec 0020). Not Gateway state. */
-
 export type EpisodicRetention = 'never' | '30' | '90'
 
 export type MemoryCleanupThresholds = {
@@ -24,7 +22,6 @@ export type MemoryHistoryEntry = {
   readonly type: string
   readonly action: 'save' | 'clear' | 'migrate' | 'undo'
   readonly source: 'user' | 'system'
-  /** Prior content for undo; omitted when unavailable. */
   readonly previousContent?: string
   readonly previousHash?: string | null
 }

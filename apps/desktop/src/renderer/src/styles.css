@@ -14,12 +14,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Korean system fonts read loose at Latin defaults; tighten slightly when lang is ko. */
 html:lang(ko) body {
   letter-spacing: calc(var(--tracking-body) + var(--tracking-hangul-extra));
 }
 
-/* Terminal and code keep neutral tracking. */
 :where(code, kbd, pre, samp),
 .xterm {
   letter-spacing: 0;

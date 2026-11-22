@@ -77,9 +77,8 @@ const modelListStates = sqlTextList(MODEL_LIST_STATES);
 const approvalStatuses = sqlTextList(APPROVAL_STATUSES);
 
 /**
- * Migration 1. `events.seq` is AUTOINCREMENT so the 30-day trim can delete
+ * `events.seq` is AUTOINCREMENT so the 30-day trim can delete
  * rows without reusing a seq a client has already applied.
- * `accounts` has no secret column; API keys stay in secrets.enc.
  */
 const PHASE_0_PHASE_1_SQL = `
 CREATE TABLE devices (
@@ -270,16 +269,10 @@ CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
 END;
 `;
 
-/** The protocol account's last test error. Migration 1 already shipped without this column. */
 const ACCOUNT_ERROR_SQL = `
 ALTER TABLE accounts ADD COLUMN error TEXT;
 `;
 
-/**
- * A running turn's wait flag, the status line, the text streamed so far, and
- * the prompt a routine turn reads from the row. `message.delta` is not stored;
- * resume reads the partial columns from the row.
- */
 const TURN_RUNTIME_SQL = `
 ALTER TABLE turns ADD COLUMN queued INTEGER NOT NULL DEFAULT 0 CHECK (queued IN (0, 1));
 ALTER TABLE turns ADD COLUMN status_text TEXT;
@@ -372,7 +365,6 @@ CREATE TABLE entry_skips (
 /**
  * SQLite cannot alter the kind check. `models` and `entry_skips` reference
  * `accounts`, so foreign keys are off only while this table is rebuilt.
- * Migration 5 already shipped `entry_skips`, so this rebuild is version 6.
  */
 const CHATGPT_ACCOUNT_SQL = `
 CREATE TABLE accounts_chatgpt (

@@ -2,7 +2,6 @@ import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { DaemonError } from "../daemon/errors.js";
 
-/** One line, without a trailing newline. A second line is refused. */
 export function passphraseFromText(text: string): string {
   let line = text;
   if (line.endsWith("\n")) line = line.slice(0, -1);
@@ -13,10 +12,6 @@ export function passphraseFromText(text: string): string {
   return line;
 }
 
-/**
- * Read a passphrase from a terminal with echo off.
- * A pipe uses {@link passphraseFromText} instead, so tests never touch the terminal.
- */
 export async function promptPassphrase(prompt: string): Promise<string> {
   const stdin = process.stdin;
   if (!stdin.isTTY) {

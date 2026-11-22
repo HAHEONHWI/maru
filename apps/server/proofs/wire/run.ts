@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Wire-format proof against real providers. Opt-in: MARU_WIRE_PROOF=1 plus the
- * provider's key variable (see README.md). Prints pass or fail per check per
- * provider and never prints a key. `--save <dir>` writes the raw streams and
- * error bodies there for writing new synthetic fixtures; they hold real ids, so
- * keep that directory outside the repository.
- */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PATH, PROVIDERS, requestBody, requestHeaders, type Provider } from "./providers.ts";

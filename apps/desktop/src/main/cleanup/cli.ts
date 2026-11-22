@@ -1,7 +1,3 @@
-/**
- * Programmatic CLI (tests / in-process). User-facing entry: `npm run cleanup`
- * → `scripts/maru-cleanup.mjs` (same ADR 0009 rules, plain Node).
- */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { CLEANUP_DEFAULTS, type CleanupSettings } from '../../shared/cleanup'

@@ -1,6 +1,3 @@
-/**
- * The `agent` wire. Claude Code keeps the sign-in. This process holds no token.
- */
 import { chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { ModelInfo } from "@chaeyn/maru-protocol";

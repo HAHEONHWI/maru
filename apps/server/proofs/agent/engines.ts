@@ -1,8 +1,3 @@
-/**
- * What differs between agent CLIs on the `agent` wire, as data. Everything the
- * proof does per CLI reads this table; the checks themselves are shared.
- * The adapter facts come from reading each pinned adapter's source.
- */
 import { field, list, text, type Params } from "./jsonrpc.ts";
 
 export type EngineId = "claude-code" | "codex";
@@ -12,18 +7,12 @@ export type SignIn = { signedIn: boolean; kind: string };
 export type Engine = {
   id: EngineId;
   adapter: { package: string; version: string };
-  /** Environment for the adapter process, on top of the caller's. */
   env: Record<string, string>;
-  /** Fields added to `session/new` to turn the CLI's own tools off. */
   sessionNew: Params;
-  /** A mode to select after `session/new`, when the engine needs one. */
   modeId: string | undefined;
-  /** True when a tool call title names one of the stub server's tools. */
   isMaruTool: (title: string) => boolean;
-  /** The ACP request that reports sign-in, and how to read its answer. */
   signInMethod: string;
   readSignIn: (result: unknown) => SignIn;
-  /** The CLI's own non-interactive mode, used when a check fails over ACP. */
   fallback: string;
 };
 

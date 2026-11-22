@@ -18,7 +18,6 @@ export type WorkspaceLayoutLoad = {
 
 export interface WorkspaceLayoutStore {
   load(): Promise<WorkspaceLayoutLoad>
-  /** Replace the tree fields from a renderer patch; keep main-owned window bounds. */
   applyPatch(patch: WorkspaceLayoutPatch): Promise<WorkspaceLayoutDocument>
   setMainWindow(mainWindow: WorkspaceLayoutDocument['mainWindow']): Promise<WorkspaceLayoutDocument>
   upsertPoppedOut(entry: PoppedOutWindowV1): Promise<WorkspaceLayoutDocument>
@@ -130,8 +129,6 @@ export function createWorkspaceLayoutStore(
     applyPatch(patch) {
       return enqueue(async () => {
         const { document } = await read()
-        // Main owns the popped-out window list (open/dock/bounds). Tree patches
-        // may refresh pane refs for the same ids but must not clear windows.
         const poppedOut = document.poppedOut.map((entry) => {
           const fromPatch = patch.poppedOut.find((item) => item.id === entry.id)
           return fromPatch ? { ...entry, pane: fromPatch.pane } : entry

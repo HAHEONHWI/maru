@@ -9,11 +9,6 @@ const GOOGLE_SEARCH = 'https://www.google.com/search?q='
 
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#].*)?$/i
 
-/**
- * Turn an address-bar string into a navigation URL, a Google search, or a refusal.
- * Spec 0013: local hosts → http, bare domain → https, spaces/no dot → search,
- * other schemes refused. Ideas from lkh0310kr/workspace (reimplemented).
- */
 export function normalizeAddress(raw: string): NormalizeAddressResult {
   const input = raw.trim()
   if (!input) return { kind: 'refuse', reason: 'empty' }
@@ -58,12 +53,10 @@ function readScheme(input: string): string | null {
   const match = /^([a-z][a-z0-9+.-]*):/i.exec(input)
   if (!match?.[1]) return null
   const rest = input.slice(match[0].length)
-  // `localhost:5173` is a host:port, not a URI scheme.
   if (/^\d/.test(rest)) return null
   return match[1].toLowerCase()
 }
 
-/** Host shown in the muted address field when the bar is not focused. */
 export function displayHost(url: string): string {
   try {
     const parsed = new URL(url)

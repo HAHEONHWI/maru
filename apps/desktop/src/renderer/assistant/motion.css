@@ -1,11 +1,3 @@
-/*
- * CSS-first motion for the assistant panel. Tokens live in tokens.css;
- * behavior is documented in DESIGN.md and docs/specs/0010-motion.md.
- * Load after panel.css so these rules win where they overlap.
- */
-
-/* Panels */
-
 .sidebar {
   transition: width var(--duration-slow) var(--easing);
   will-change: width;
@@ -82,13 +74,9 @@
   animation: motion-fade-out var(--duration-fast) var(--easing-standard);
 }
 
-/* Messages */
-
 .message {
   animation: motion-message-in var(--duration) var(--easing-emphasized);
 }
-
-/* Working-for shimmer */
 
 .work[data-run='running'] .work-toggle > span:first-child {
   background-image: linear-gradient(
@@ -114,8 +102,6 @@
 .typing-row-dot:nth-child(3) {
   animation-delay: calc(2 * var(--duration));
 }
-
-/* Tab indicator (rail). --tab-count and --tab-index come from the list. */
 
 .tabs {
   position: relative;
@@ -151,8 +137,6 @@
   background: transparent;
   box-shadow: none;
 }
-
-/* Connection banner */
 
 .connection-banner {
   animation: motion-banner-in var(--duration) var(--easing-emphasized);

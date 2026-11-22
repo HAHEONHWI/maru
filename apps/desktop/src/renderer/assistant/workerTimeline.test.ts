@@ -27,7 +27,6 @@ const tool = (title: string, status?: 'done' | 'error'): WorkerTurn => ({
   ...(status ? { status } : {}),
 })
 
-/** One line per item, the way a person reads the thread. */
 function read(items: readonly TimelineItem[]): string[] {
   return items.map((item) => {
     switch (item.kind) {

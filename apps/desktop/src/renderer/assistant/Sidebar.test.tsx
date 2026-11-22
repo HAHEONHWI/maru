@@ -648,7 +648,6 @@ describe('Sidebar roster', () => {
     act(() => {
       appearanceStore.set({ theme: 'light', accent: '#f4f4f5', material: 'solid' })
     })
-    // The accent never tints the sidebar.
     expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(240, 241, 243)')
   })
 })

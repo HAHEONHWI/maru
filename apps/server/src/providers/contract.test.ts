@@ -3,10 +3,6 @@ import { chatProvider } from "./chat.js";
 import { DEFAULT_BASE_URL, messagesProvider, responsesProvider } from "./index.js";
 import type { HttpAccount, ProviderAccount } from "./types.js";
 
-/**
- * A real provider call. The suite does nothing unless `MARU_PROVIDER_CONTRACT=1`.
- * It never prints the key. Do not set the variable in CI.
- */
 const enabled = process.env.MARU_PROVIDER_CONTRACT === "1";
 
 function account(provider: "anthropic" | "openai", apiKey: string): ProviderAccount {

@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
-import type { Account } from "@chaeyn/maru-protocol";
-import { HTTP_PROVIDERS } from "@chaeyn/maru-protocol";
+import type { Account, SignInPhase } from "@chaeyn/maru-protocol";
+import { HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
+import { acpEngineEntry } from "../engines/acp-engines.js";
+import { ENGINES } from "../engines/worker.js";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { resolveDataDir } from "../daemon/paths.js";
@@ -24,8 +26,10 @@ export type AccountArgs =
     }
   | { readonly action: "signin"; readonly id: string; readonly label: string }
   | { readonly action: "signin-claude"; readonly id: string }
-  | { readonly action: "signin-codex"; readonly id: string; readonly apiKey: boolean }
-  | { readonly action: "signin-cancel"; readonly id: string; readonly engine?: "codex" };
+  | { readonly action: "signin-engine"; readonly id: string; readonly engine: DeviceEngine; readonly apiKey: boolean }
+  | { readonly action: "signin-cancel"; readonly id: string; readonly engine?: DeviceEngine };
+
+type DeviceEngine = Exclude<(typeof SIGN_IN_ENGINES)[number], "claude">;
 
 export const ACCOUNT_USAGE = `  account ls                           list accounts
   account add <id> --provider <name> --label <label> [--base-url <url>]
@@ -41,11 +45,25 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        sign in the Codex CLI with an API key read from the terminal
   account signin <device> --engine codex --cancel
                                        end an open Codex sign-in
+  account signin <device> --engine copilot
+                                       sign in GitHub Copilot on the primary: show the page and the code, wait
+  account signin <device> --engine copilot --api-key
+                                       seal a GitHub token read from the terminal for Copilot Workers
+  account signin <device> --engine copilot --cancel
+                                       end an open GitHub Copilot sign-in
+  account signin <device> --engine auggie --api-key
+                                       seal the session JSON from auggie token print for Auggie Workers
+  account signin <device> --engine kiro
+                                       sign in Kiro on the primary: show the page and the code, wait
+  account signin <device> --engine kiro --api-key
+                                       seal a Kiro API key read from the terminal for Kiro Workers
+  account signin <device> --engine kiro --cancel
+                                       end an open Kiro sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
 
-const CODEX_WAIT_CALL_MS = 60_000;
+const DEVICE_WAIT_CALL_MS = 60_000;
 
 const TEST_TIMEOUT_MS = 30_000;
 
@@ -84,11 +102,11 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
       return signIn(args, socketPath, options);
     case "signin-claude":
       return signInClaude(args.id, socketPath, options);
-    case "signin-codex":
-      return signInCodex(args, socketPath, options);
+    case "signin-engine":
+      return signInEngine(args, socketPath, options);
     case "signin-cancel": {
-      const id = args.engine === "codex" ? await deviceIdFor(args.id, socketPath, options) : args.id;
-      const params = args.engine === "codex" ? { id, engine: args.engine } : { id };
+      const id = args.engine === undefined ? args.id : await deviceIdFor(args.id, socketPath, options);
+      const params = args.engine === undefined ? { id } : { id, engine: args.engine };
       await callMethod(socketPath, "account.signIn.cancel", params, undefined, options.env);
       return { exitCode: 0, stdout: `cancelled ${args.id}\n`, stderr: "" };
     }
@@ -178,6 +196,14 @@ export async function readApiKey(options: RunOptions): Promise<string> {
   return text;
 }
 
+async function readEngineKey(options: RunOptions, engine: DeviceEngine): Promise<string> {
+  if (acpEngineEntry(engine)?.signIn.tokenFormat !== "json") return readApiKey(options);
+  const text = options.stdinText ?? (process.stdin.isTTY ? await promptPassphrase("Session JSON: ") : await readStdin());
+  const trimmed = text.trim();
+  if (trimmed.length < 1 || trimmed.length > 4096) throw new UsageError("the session JSON is 1 to 4096 characters");
+  return trimmed;
+}
+
 function parseSignin(argv: readonly string[]): AccountArgs {
   let id: string | undefined;
   let label: string | undefined;
@@ -212,16 +238,17 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex] [--cancel]");
-  if (engine !== undefined && engine !== "claude" && engine !== "codex") throw new UsageError(`unknown engine ${engine}`);
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro] [--cancel]");
+  if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
-  if (apiKey && engine !== "codex") throw new UsageError("--api-key signs in Codex only: add --engine codex");
+  const device = engine === undefined || engine === "claude" ? null : engine;
+  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie or --engine kiro");
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");
-    return engine === "codex" ? { action: "signin-cancel", id, engine } : { action: "signin-cancel", id };
+    return device === null ? { action: "signin-cancel", id } : { action: "signin-cancel", id, engine: device };
   }
-  if (engine === "codex") return { action: "signin-codex", id, apiKey };
+  if (device !== null) return { action: "signin-engine", id, engine: device, apiKey };
   return label === undefined ? { action: "signin-claude", id } : { action: "signin", id, label };
 }
 
@@ -232,12 +259,12 @@ async function signInClaude(id: string, socketPath: string, options: RunOptions)
   if (existing?.kind !== "subscription") {
     throw new UsageError(`no Claude subscription ${id}; a ChatGPT sign-in needs --label`);
   }
+  writePhase(options, "preparing");
   const { url } = await callMethod(socketPath, "account.signIn", { id }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "waiting-for-code");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
-  const prompt = `${opened ? "Opened" : "Open"} this page, sign in, and paste the code it shows:\n${url}\n`;
-  if (options.stderr) options.stderr(prompt);
-  else process.stderr.write(prompt);
+  writePrompt(options, `${opened ? "Opened" : "Open"} this page, sign in, and paste the code it shows:\n${url}\n`);
   const abort = new AbortController();
   try {
     const code = await (options.readPaste ? options.readPaste() : readRedirectLine(options, abort.signal));
@@ -245,12 +272,18 @@ async function signInClaude(id: string, socketPath: string, options: RunOptions)
       await callMethod(socketPath, "account.signIn.cancel", { id }, undefined, options.env);
       return { exitCode: 1, stdout: "", stderr: "maru: no code was pasted\n" };
     }
+    writePhase(options, "verifying");
     const result = await callMethod(socketPath, "account.signIn.code", { id, code: code.trim() }, SIGN_IN_TIMEOUT_MS, options.env);
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
     return { exitCode: 0, stdout: `signed in ${id}\n`, stderr: "" };
   } finally {
     abort.abort();
   }
+}
+
+function writePhase(options: RunOptions, phase: SignInPhase): void {
+  writePrompt(options, `sign-in: ${phase}\n`);
 }
 
 async function deviceIdFor(name: string, socketPath: string, options: RunOptions): Promise<string> {
@@ -294,34 +327,46 @@ function writePrompt(options: RunOptions, text: string): void {
   else process.stderr.write(text);
 }
 
-async function signInCodex(
-  args: Extract<AccountArgs, { action: "signin-codex" }>,
+function isSignInEngine(engine: string): engine is (typeof SIGN_IN_ENGINES)[number] {
+  return (SIGN_IN_ENGINES as readonly string[]).includes(engine);
+}
+
+async function signInEngine(
+  args: Extract<AccountArgs, { action: "signin-engine" }>,
   socketPath: string,
   options: RunOptions,
 ): Promise<CliResult> {
   const id = await deviceIdFor(args.id, socketPath, options);
+  const engine = args.engine;
+  const label = ENGINES[engine].label;
   if (args.apiKey) {
-    const apiKey = await readApiKey(options);
-    const result = await callMethod(socketPath, "account.signIn.key", { id, engine: "codex", apiKey }, SIGN_IN_TIMEOUT_MS, options.env);
+    const apiKey = await readEngineKey(options, engine);
+    writePhase(options, "preparing");
+    const result = await callMethod(socketPath, "account.signIn.key", { id, engine, apiKey }, SIGN_IN_TIMEOUT_MS, options.env);
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
-    return { exitCode: 0, stdout: `signed in Codex on ${args.id}\n`, stderr: "" };
+    const done = engine === "codex" ? `signed in ${label} on ${args.id}` : `sealed the ${label} token on ${args.id}`;
+    return { exitCode: 0, stdout: `${done}\n`, stderr: "" };
   }
-  const { url, userCode } = await callMethod(socketPath, "account.signIn", { id, engine: "codex" }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "preparing");
+  const { url, userCode } = await callMethod(socketPath, "account.signIn", { id, engine }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "waiting-for-browser");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
   writePrompt(options, `${opened ? "Opened" : "Open"} this page on any device, sign in, and enter the code ${userCode ?? ""}:\n${url}\nWaiting for the sign-in. Ctrl-C cancels.\n`);
   for (;;) {
     const result = await unlessAborted(
-      callMethod(socketPath, "account.signIn.wait", { id, engine: "codex" }, CODEX_WAIT_CALL_MS, options.env),
+      callMethod(socketPath, "account.signIn.wait", { id, engine }, DEVICE_WAIT_CALL_MS, options.env),
       options.signal,
     );
     if (result === null) {
-      await callMethod(socketPath, "account.signIn.cancel", { id, engine: "codex" }, undefined, options.env);
+      await callMethod(socketPath, "account.signIn.cancel", { id, engine }, undefined, options.env);
       return { exitCode: 130, stdout: "", stderr: "maru: the sign-in was cancelled\n" };
     }
     if (result.outcome === "pending") continue;
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
-    return { exitCode: 0, stdout: `signed in Codex on ${args.id}\n`, stderr: "" };
+    return { exitCode: 0, stdout: `signed in ${label} on ${args.id}\n`, stderr: "" };
   }
 }
 

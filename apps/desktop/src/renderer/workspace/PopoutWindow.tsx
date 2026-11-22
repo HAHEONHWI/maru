@@ -17,10 +17,6 @@ function BindPopoutChat({ pane }: { pane: PaneNode }) {
   return null
 }
 
-/**
- * Single-pane window: no sidebar, rail, or splits (spec 0013).
- * Content remounts and reattaches through the same path as layout restore.
- */
 export function PopoutWindow({
   windowId,
   onOpenConnection,
@@ -65,7 +61,6 @@ export function PopoutWindow({
       if (action.type === 'close' || action.type === 'pop-out') {
         event.preventDefault()
         event.stopPropagation()
-        // ⌘W and ⌘⇧O in a pop-out dock back (spec 0013).
         dock()
       }
       // New tab targets the main workspace via the app menu; ignore here.

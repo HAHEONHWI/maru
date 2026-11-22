@@ -9,7 +9,6 @@
  * the execute bit, and node-pty on macOS spawns every shell through the helper next to the
  * `pty.node` it loaded.
  */
-// electron-builder loads hooks as CommonJS.
 // oxlint-disable-next-line typescript/no-require-imports
 const { chmodSync, existsSync, readFileSync, readdirSync, statSync } = require('node:fs')
 // oxlint-disable-next-line typescript/no-require-imports
@@ -48,7 +47,6 @@ function prepareNodePty(ptyDir, platform, arch) {
   return { native, helpers }
 }
 
-/** @param {string} dir @param {string} name @returns {string[]} */
 function findFiles(dir, name) {
   const found = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -70,7 +68,6 @@ function checkInstaller(resources, source) {
   return shipped
 }
 
-/** @param {{ appOutDir: string, electronPlatformName: string, arch: number, packager: { appInfo: { productFilename: string } } }} context */
 async function afterPack(context) {
   const platform = context.electronPlatformName
   const arch = ARCH_NAMES[context.arch] ?? String(context.arch)

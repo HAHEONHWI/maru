@@ -2,16 +2,13 @@ import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
 import type { ResolvedTheme, WindowMaterial } from '../shared/window-material'
 import type { WindowBounds } from '../shared/workspace-layout'
 
-/** Vertically centers the 12px traffic lights in `--size-topbar` (52px). */
 const TRAFFIC_LIGHT_POSITION = { x: 16, y: 18 }
-/** Vertically centers traffic lights in the pane header (`--size-control` 30px). */
 const PANE_TRAFFIC_LIGHT_POSITION = { x: 12, y: 9 }
 
 export const DEFAULT_WINDOW_WIDTH = 1200
 export const DEFAULT_WINDOW_HEIGHT = 800
 export const MIN_WINDOW_WIDTH = 640
 export const MIN_WINDOW_HEIGHT = 400
-/** Popped-out panes can be as small as the pane minimums (spec 0013). */
 export const MIN_PANE_WINDOW_WIDTH = 240
 export const MIN_PANE_WINDOW_HEIGHT = 160
 
@@ -21,10 +18,6 @@ export type DisplayBounds = {
   readonly workArea: Rectangle
 }
 
-/**
- * Keep saved bounds on screen. Prefer the saved display; otherwise the display
- * that intersects most; if none, cascade from the primary work area.
- */
 export function clampWindowBounds(
   saved: WindowBounds | null | undefined,
   displays: readonly DisplayBounds[],
@@ -71,7 +64,6 @@ export function clampWindowBounds(
   return { bounds: next, displayId: preferred.id }
 }
 
-/** Cascade a missing display from the main window's top left (spec 0013). */
 export function clampPaneWindowBounds(
   saved: WindowBounds | null | undefined,
   displays: readonly DisplayBounds[],
@@ -130,7 +122,6 @@ export function mainWindowOptions(
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // Browser panes use <webview>; will-attach-webview hardening is in main/browser.
       webviewTag: true,
     },
   }
@@ -141,7 +132,6 @@ export function mainWindowOptions(
   return options
 }
 
-/** Options for a single popped-out pane window (ADR 0010). */
 export function paneWindowOptions(
   preload: string,
   title: string,
@@ -183,7 +173,6 @@ type MaterialWindow = {
   setBackgroundColor: (color: string) => void
 }
 
-/** macOS vibrancy for Transparent. Other platforms stay opaque. */
 export function applyWindowMaterial(
   window: MaterialWindow,
   material: WindowMaterial,

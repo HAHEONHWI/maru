@@ -27,9 +27,13 @@ import { listPins } from "../devices/pins.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
+import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
+import { notInstalledText, resolveEngine } from "../engines/resolve.js";
+import { ENGINES } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
+import { closeAcpWorkers, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
 import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
@@ -57,6 +61,8 @@ export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
   cursor: "cursor",
 };
 
+export const WORKER_LAUNCHERS: readonly string[] = [...Object.keys(WORKER_RUN_ENGINES), ...ACP_ENGINE_NAMES];
+
 const LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun", "terminal"];
 const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
@@ -71,6 +77,9 @@ export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
   claude: 2 * BYTES_PER_GIB,
   codex: 2 * BYTES_PER_GIB,
   cursor: 2 * BYTES_PER_GIB,
+  copilot: 2 * BYTES_PER_GIB,
+  auggie: 2 * BYTES_PER_GIB,
+  kiro: 2 * BYTES_PER_GIB,
 };
 
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -125,6 +134,7 @@ interface OpenRun {
 }
 
 export function hasLauncher(engine: string | null | undefined): boolean {
+  if (acpEngineName(engine) !== null) return true;
   return engine !== null && engine !== undefined && Object.hasOwn(WORKER_RUN_ENGINES, engine);
 }
 
@@ -265,23 +275,23 @@ export function launchesOnStart(
     if (asked) throw new MethodError("invalid_params", "only a terminal or local-agent worker with no status and no adapter takes a folder or a device");
     return false;
   }
-  if (asked) runEngineOf(params.engine ?? null);
+  if (asked && !hasLauncher(params.engine)) runEngineOf(params.engine ?? null);
   return hasLauncher(params.engine);
 }
 
 export async function launchWorker(host: WorkerHost, id: string, place: WorkerPlace): Promise<Worker> {
   const worker = readWorker(host.db, id);
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
+  if (isAcpWorker(worker)) return launchAcpWorker(host, worker, place);
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
-  const problem = agentProblem(host.db, device, worker.engine);
-  if (device.kind === "joined") return launchOnJoined(host, worker, engine, device, place, problem);
+  if (device.kind === "joined") return launchOnJoined(host, worker, engine, device, place, agentProblem(host.db, device, worker.engine));
+  const local = device.kind === "primary" ? await locateLocalEngine(worker.engine, host.runEnv) : {};
+  const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
-  const outcome =
-    problem !== null
-      ? ({ ok: false, reason: problem } as const)
-      : await launch(opened.source, opened.place, { engine, folder: place.folder, prompt: worker.prompt, notify: false }, host.now());
+  const input = { engine, folder: place.folder, prompt: worker.prompt, notify: false, ...(local.bin === undefined ? {} : { bin: local.bin }) };
+  const outcome = problem !== null ? ({ ok: false, reason: problem } as const) : await launch(opened.source, opened.place, input, host.now());
   const settled = settleWorker(host, id, {
     device: device.id,
     folder: place.folder,
@@ -293,6 +303,17 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   });
   host.hub.flush();
   return settled;
+}
+
+export async function locateLocalEngine(
+  engine: string | null,
+  runEnv: NodeJS.ProcessEnv,
+): Promise<{ readonly bin?: string; readonly problem?: string }> {
+  const name = workerEngineName(engine);
+  if (name === null) return {};
+  const located = await resolveEngine(ENGINES[name], runEnv);
+  if (!located.found) return { problem: notInstalledText(ENGINES[name], located.checked, PROGRESS_MAX) };
+  return { bin: located.path };
 }
 
 async function launchOnJoined(
@@ -366,6 +387,10 @@ export async function checkWorker(host: WorkerHost, id: string, followUp = false
 
 export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.steer">): Promise<void> {
   const worker = ownedWorker(host.db, caller, params.id);
+  if (isAcpWorker(worker) && worker.device !== null) {
+    steerAcpWorker(host, caller, params);
+    return;
+  }
   if (worker.tmux === null) {
     steerWorker(host, caller, params);
     return;
@@ -393,6 +418,10 @@ export async function steerRun(source: RunsSource, target: TmuxTarget, id: RunId
 
 export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void | Promise<void> {
   const owned = ownedWorker(host.db, caller, params.id);
+  if (isAcpWorker(owned) && owned.device !== null) {
+    stopAcpWorker(host, caller, params);
+    return;
+  }
   const joined = joinedDeviceOf(host.db, owned);
   if (joined !== null && owned.tmux !== null && owned.capabilities.includes("stop")) {
     return stopJoinedWorker(host, caller, params, joined, owned.tmux);
@@ -442,6 +471,7 @@ export function createWorkerWatcher(host: WorkerHost, intervalMs = WATCH_INTERVA
   return {
     start() {
       if (timer !== null) return;
+      settleLostAcpWorkers(host);
       tick();
       timer = setInterval(tick, intervalMs);
       timer.unref();
@@ -450,6 +480,7 @@ export function createWorkerWatcher(host: WorkerHost, intervalMs = WATCH_INTERVA
       if (timer !== null) clearInterval(timer);
       timer = null;
       await sweep;
+      await closeAcpWorkers(host.db);
     },
   };
 }

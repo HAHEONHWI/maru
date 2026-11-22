@@ -4,14 +4,12 @@ import { httpLinkFromHref } from './httpLink'
 import { LinkMenu, type LinkMenuAnchor } from './LinkMenu'
 import { openLinkFromGesture } from './openLink'
 
-/** Chat/memory Markdown `<a>`: pane by default, ⇧-click Aside, context menu (spec 0013). */
 export function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
   const url = httpLinkFromHref(href)
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<LinkMenuAnchor | null>(null)
 
   if (!url) {
-    // Non-http(s) schemes stay visible but do nothing (file:, javascript:, …).
     return <span className="md-dead-link">{children}</span>
   }
 

@@ -4,17 +4,12 @@ import { describe, expect, it } from 'vitest'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const panelCss = read('./renderer/assistant/panel.css')
 
-/**
- * Strip comments and collapse whitespace so selector/declaration checks stay
- * stable across formatting. Not a full CSS parser.
- */
 function squash(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
 }
 
 function blockBody(css: string, selector: string): string {
   const squashed = squash(css)
-  // Match an exact selector list (not a multi-selector that merely ends with it).
   const pattern = new RegExp(
     `(?:^|[}])\\s*(${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*\\{`,
   )
@@ -35,7 +30,6 @@ function hasDecl(body: string, property: string, value: string): boolean {
 describe('composer CSS contracts', () => {
   it('lets .composer-input grow from resize() instead of flex-filling the bar', () => {
     const input = blockBody(panelCss, '.composer-input')
-    // flex: 1 inside column .composer-bar zeros the basis and ignores JS height.
     expect(hasDecl(input, 'flex', 'none')).toBe(true)
     expect(hasDecl(input, 'min-width', '0')).toBe(true)
     expect(hasDecl(input, 'max-height', 'var(--composer-max-height)')).toBe(true)
@@ -44,7 +38,6 @@ describe('composer CSS contracts', () => {
 
   it('keeps the rail child composer on the same .composer-input rules', () => {
     const child = blockBody(panelCss, '.child-composer .composer-input')
-    // Only typography override; height/flex come from .composer-input.
     expect(hasDecl(child, 'font-size', 'var(--text-md)')).toBe(true)
     expect(hasDecl(child, 'flex', '1')).toBe(false)
     expect(hasDecl(child, 'flex', 'none')).toBe(false)
@@ -77,7 +70,6 @@ describe('composer CSS contracts', () => {
 
     const highlight = blockBody(panelCss, '.composer-highlight')
     const input = blockBody(panelCss, '.composer-input')
-    // Do not rely on `font: inherit` shorthand, which resets kerning/variant features.
     expect(shared).not.toContain('font: inherit')
     expect(highlight).not.toContain('font: inherit')
     expect(input).not.toContain('font: inherit')

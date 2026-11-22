@@ -37,7 +37,6 @@ export interface SetupToolRowView {
 export interface SetupSnapshot {
   readonly locations: readonly SetupLocationView[]
   readonly homebrewInstallCommand: string
-  /** True when local required tools are missing and the user has not dismissed. */
   readonly openOnLaunch: boolean
   readonly pairedServer: string | null
 }

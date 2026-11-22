@@ -1,24 +1,9 @@
 #!/usr/bin/env node
-/**
- * Optional GitHub Actions / PR adapter using `gh` (the user's existing auth).
- *
- *   node github.mjs watch --id <worker-id> --repo owner/name --run-id <id> [--every 30]
- *   node github.mjs watch --id <worker-id> --repo owner/name --pr <number> [--every 30]
- *
- * Each pass drains the Worker inbox through the daemon, then mirrors the run or
- * the PR into the Worker row. Rerun re-runs the failed jobs; stop cancels an
- * Actions run.
- */
-
 import { spawn } from 'node:child_process'
 import { everyMsFrom, exitCodeOf, parseArgs, runAdapter, runIfEntry } from './common.mjs'
 
 export { parseArgs }
 
-/**
- * @param {string} status
- * @param {string} conclusion
- */
 export function mapGhRunStatus(status, conclusion) {
   const s = status.toLowerCase()
   const c = (conclusion || '').toLowerCase()
@@ -32,12 +17,9 @@ export function mapGhRunStatus(status, conclusion) {
   return 'waiting'
 }
 
-/**
- * @param {unknown} raw
- */
 export function parseGhRun(raw) {
   if (typeof raw !== 'object' || raw === null) throw new Error('invalid gh run json')
-  const row = /** @type {Record<string, unknown>} */ (raw)
+  const row = raw
   const status = String(row.status ?? '')
   const conclusion = String(row.conclusion ?? '')
   const url = typeof row.url === 'string' ? row.url : typeof row.html_url === 'string' ? row.html_url : undefined
@@ -50,16 +32,11 @@ export function parseGhRun(raw) {
   }
 }
 
-/**
- * Summarizes `statusCheckRollup` as "3 passed, 1 failed, 2 pending".
- *
- * @param {unknown} rollup
- */
 export function summarizeChecks(rollup) {
   if (!Array.isArray(rollup) || rollup.length === 0) return ''
   const counts = { passed: 0, failed: 0, pending: 0 }
   for (const check of rollup) {
-    const row = /** @type {Record<string, unknown>} */ (check ?? {})
+    const row = check ?? {}
     const outcome = String(row.conclusion ?? row.state ?? '').toUpperCase()
     const status = String(row.status ?? '').toUpperCase()
     if (status && status !== 'COMPLETED') counts.pending += 1
@@ -73,12 +50,9 @@ export function summarizeChecks(rollup) {
     .join(', ')
 }
 
-/**
- * @param {unknown} raw
- */
 export function parseGhPr(raw) {
   if (typeof raw !== 'object' || raw === null) throw new Error('invalid gh pr json')
-  const row = /** @type {Record<string, unknown>} */ (raw)
+  const row = raw
   const state = String(row.state ?? '').toLowerCase()
   const merged = row.merged === true || String(row.mergedAt ?? row.merged_at ?? '') !== ''
   const url = typeof row.url === 'string' ? row.url : undefined
@@ -94,9 +68,6 @@ export function parseGhPr(raw) {
   }
 }
 
-/**
- * @param {string[]} ghArgs
- */
 async function defaultGh(ghArgs) {
   const child = spawn('gh', ghArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
@@ -114,38 +85,18 @@ async function defaultGh(ghArgs) {
   return { ok: code === 0, stdout, stderr }
 }
 
-/**
- * @typedef {(args: string[]) => Promise<{ ok: boolean, stdout: string, stderr: string }>} RunGh
- */
-
-/**
- * @param {RunGh} runGh
- * @param {string[]} args
- */
 async function ghJson(runGh, args) {
   const result = await runGh(args)
   if (!result.ok) throw new Error(result.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
   return JSON.parse(result.stdout)
 }
 
-/**
- * @param {RunGh} runGh
- * @param {string[]} args
- */
 async function ghAction(runGh, args) {
   const result = await runGh(args)
   if (result.ok) return
   throw new Error(result.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
 }
 
-/**
- * @param {{
- *   flags: Record<string, string | boolean>,
- *   call?: Function,
- *   runGh?: RunGh,
- *   waitMs?: (ms: number) => Promise<void>,
- * }} options
- */
 export async function watchGithub(options) {
   const { flags } = options
   const id = String(flags.id ?? '')
@@ -219,9 +170,6 @@ export async function watchGithub(options) {
   })
 }
 
-/**
- * @param {string[]} argv
- */
 async function main(argv) {
   try {
     const parsed = parseArgs(argv)

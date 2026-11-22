@@ -2,10 +2,8 @@ export interface ConnectionApi {
   readonly maruServer: MaruServerApi
 }
 
-/** A refused `hello` or a revoke: retrying cannot help until the owner acts. */
 export type MaruServerRefusal = 'unauthorized' | 'revoked' | 'version_mismatch'
 
-/** The connection to a Maru Server (spec 0027). `off` until the user pairs one. */
 export type MaruServerStatus =
   | { kind: 'off' }
   | { kind: 'connecting' }
@@ -14,7 +12,6 @@ export type MaruServerStatus =
   | { kind: 'refused'; code: MaruServerRefusal; reason: string }
 
 export type MaruServerView = {
-  /** The paired server's WebSocket address, or null when none is paired. */
   url: string | null
   status: MaruServerStatus
 }
@@ -25,9 +22,7 @@ export type MaruServerPairResult = { ok: true; view: MaruServerView } | { ok: fa
 
 export interface MaruServerApi {
   get(): Promise<MaruServerView>
-  /** Pairs this device with a one-time code from `maru device pair`, then connects. */
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
-  /** Forgets the server on this device. The server keeps the device until it is revoked there. */
   remove(): Promise<MaruServerView>
   onChange(listener: (view: MaruServerView) => void): () => void
 }
@@ -39,7 +34,6 @@ export const MARU_SERVER_CHANNELS = {
   changed: 'maru-server:changed',
 } as const
 
-/** Returns an error message, or null when the address is a usable Maru Server WebSocket URL. */
 export function maruServerUrlError(url: string): string | null {
   let parsed: URL
   try {

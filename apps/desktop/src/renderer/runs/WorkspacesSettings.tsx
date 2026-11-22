@@ -78,7 +78,6 @@ function Field({
   )
 }
 
-/** The default follows its host through a rename and falls back to this computer when the host goes. */
 function withRemotes(draft: Settings, remotes: RemoteSettings[], edited?: number): Settings {
   const at = (list: readonly RemoteSettings[], index: number) =>
     sshLocation(list[index]?.host.trim() ?? '')
@@ -235,7 +234,6 @@ export function WorkspacesSettings() {
     refreshRuns()
   }
 
-  /** One-click add saves the form with the new host, so the list and the file agree. */
   return (
     <form
       onSubmit={(event) => {
@@ -281,7 +279,6 @@ export function WorkspacesSettings() {
         )}
         {draft.remotes.map((remote, index) => (
           <RemoteHost
-            // Hosts are edited in place, so their position is the only stable identity.
             key={index}
             remote={remote}
             onChange={(patch) => editRemote(index, patch)}

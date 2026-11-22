@@ -45,18 +45,10 @@ import {
   type TabsNode,
 } from './splitTree'
 
-/**
- * In-memory workspace layout for the main window.
- * Main owns `workspace-layout.json`; this store hydrates once and pushes
- * debounced patches over the typed preload bridge (ADR 0010).
- * Keyboard split/focus/move/maximize/close live here too (#115 / #138).
- */
-
 export type WorkspaceState = {
   readonly tree: LayoutNode
   readonly focusedPaneId: string
   readonly maximizedPaneId: string | null
-  /** Pane ids currently shown in their own windows. */
   readonly poppedOutPaneIds: readonly string[]
   readonly hydrated: boolean
   readonly loadNotice: string | null
@@ -84,20 +76,13 @@ let persistApi: WorkspaceLayoutApi | null = null
 let paneWindowsApi: PaneWindowsApi | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let saveChain: Promise<unknown> = Promise.resolve()
-/** Per-pane browser zoom as percent (50–300), matching workspace-layout.json. */
 let paneZooms: Record<string, number> = {}
-/** Local copy of popped-out entries for patches (main owns live bounds). */
 let poppedOutEntries: PoppedOutWindowV1[] = []
 
 function emit(): void {
   for (const listener of listeners) listener()
 }
 
-/**
- * A New pane picker lives only while it has focus: focusing anything else
- * (click away, sidebar pick, keyboard focus move) removes it, so a picker can
- * never linger as an empty column.
- */
 function dropAbandonedPicker(previous: WorkspaceState, next: WorkspaceState): WorkspaceState {
   if (previous.focusedPaneId === next.focusedPaneId) return next
   const picker = findPane(next.tree, previous.focusedPaneId)
@@ -223,7 +208,6 @@ export function resetWorkspaceState(): void {
   emit()
 }
 
-/** Zoom factor (0.5–3) for BrowserView; stored as percent for persistence. */
 export function getPaneZoom(paneId: string): number {
   const percent = paneZooms[paneId]
   return percent === undefined ? 1 : clampBrowserZoom(percent / 100)
@@ -247,7 +231,6 @@ export function useWorkspaceState(): WorkspaceState {
   return useSyncExternalStore(subscribeWorkspace, getWorkspaceState, getWorkspaceState)
 }
 
-/** A picker is a transient choice, so a saved layout never brings one back. */
 function withoutPickers(tree: LayoutNode): LayoutNode {
   return listPanes(tree)
     .filter((pane) => pane.kind === 'new')
@@ -292,7 +275,6 @@ export async function startWorkspacePersistence(api: WorkspaceLayoutApi): Promis
   return notice
 }
 
-/** Wire pop-out window IPC (main window only). */
 export function startPaneWindows(api: PaneWindowsApi): () => void {
   paneWindowsApi = api
   const stopDock = api.onDockRequest((pane, target) => {
@@ -326,7 +308,6 @@ export function focusPane(paneId: string): void {
   setState({
     ...state,
     focusedPaneId: paneId,
-    // When one pane fills the workspace, focus keys still reach others (spec 0013).
     maximizedPaneId:
       state.maximizedPaneId && findPane(state.tree, paneId) ? paneId : state.maximizedPaneId,
   })
@@ -435,7 +416,6 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   setState(withTab(state, createPane('browser', url)))
 }
 
-/** Return to the default one-chat layout; closes pop-outs, destroys guests, clears zoom. */
 export function resetLayout(): void {
   const api = paneWindowsBridge()
   for (const entry of [...poppedOutEntries]) {
@@ -457,7 +437,6 @@ export function resetLayout(): void {
   })
 }
 
-/** Turn a new-pane picker into an empty browser (address focused). */
 export function fillNewPaneAsBrowser(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || pane.kind !== 'new') return
@@ -465,7 +444,6 @@ export function fillNewPaneAsBrowser(paneId: string): void {
   setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
 }
 
-/** Turn a new-pane picker into an empty chat pane. */
 export function fillNewPaneAsChat(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || pane.kind !== 'new') return
@@ -473,7 +451,6 @@ export function fillNewPaneAsChat(paneId: string): void {
   setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
 }
 
-/** Keep the browser pane's `ref` in sync with the loaded URL. */
 export function updateBrowserPaneUrl(paneId: string, url: string): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || pane.kind !== 'browser') return
@@ -482,10 +459,6 @@ export function updateBrowserPaneUrl(paneId: string, url: string): void {
   setState({ ...state, tree })
 }
 
-/**
- * Put a terminal or run into an existing pane (for example New terminal after
- * a restored shell ended). Focuses that pane.
- */
 export function replacePaneSession(paneId: string, key: SessionKey): void {
   const parsed = parseSessionKey(key)
   if (!parsed || !findPane(state.tree, paneId)) return
@@ -499,7 +472,6 @@ export function replacePaneSession(paneId: string, key: SessionKey): void {
   })
 }
 
-/** Close a pane. Terminals ask for confirm in the UI before calling this with endShell. */
 export function closeWorkspacePane(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (pane?.kind === 'browser') destroyGuest(paneId)
@@ -523,7 +495,6 @@ export function closeWorkspacePane(paneId: string): void {
   })
 }
 
-/** Fill the focused (or last focused) chat pane when the sidebar opens a conversation. */
 export function bindChatPane(sessionKey: string | null): void {
   const panes = listPanes(state.tree).filter((pane) => pane.kind === 'chat')
   const focused = findPane(state.tree, state.focusedPaneId)
@@ -542,7 +513,6 @@ export function bindChatPane(sessionKey: string | null): void {
     setState({ ...state, tree, focusedPaneId: chat.id })
     return
   }
-  // Already bound: leave focus alone so a picker or terminal keeps it.
   if (target.ref === sessionKey) return
   const tree = updatePane(state.tree, target.id, { ref: sessionKey })
   setState({ ...state, tree, focusedPaneId: target.id })
@@ -554,23 +524,17 @@ export function focusedChatPane(tree: LayoutNode, focusedPaneId: string): PaneNo
   return listPanes(tree).find((pane) => pane.kind === 'chat') ?? null
 }
 
-/** Primary chat session key restored from the layout, if any. */
 export function restoredChatSessionKey(tree: LayoutNode = state.tree): string | null {
   const chat = listPanes(tree).find((pane) => pane.kind === 'chat' && pane.ref)
   return chat?.ref ?? null
 }
 
-/** Replace a missing chat session with the bot's newest (spec 0013). */
 export function replaceChatPaneRef(paneId: string, sessionKey: string | null): void {
   if (!findPane(state.tree, paneId)) return
   const tree = updatePane(state.tree, paneId, { ref: sessionKey })
   setState({ ...state, tree })
 }
 
-/**
- * Split the focused pane; inserts a New pane picker on the given side.
- * An open picker is reused, so repeated ⌘T never stacks empty pickers.
- */
 export function splitFocusedPane(direction: 'row' | 'column'): string | null {
   const openPicker = listPanes(state.tree).find((pane) => pane.kind === 'new')
   if (openPicker) {
@@ -683,7 +647,6 @@ export function closeTabOrPane(paneId: string): void {
   closeWorkspacePane(pane.id)
 }
 
-/** Move focus to the spatial neighbor, if any. */
 export function focusNeighborPane(direction: PaneDirection): string | null {
   const neighbor = findNeighborPane(state.tree, state.focusedPaneId, direction)
   if (!neighbor) return null
@@ -691,11 +654,6 @@ export function focusNeighborPane(direction: PaneDirection): string | null {
   return neighbor.id
 }
 
-/**
- * Swap the focused pane with its neighbor (spec: keyboard move).
- * Focus follows the moved content to the neighbor slot.
- * Browser guests transfer with the content so the page does not reload.
- */
 export function moveFocusedPane(direction: PaneDirection): string | null {
   const focusId = state.focusedPaneId
   const neighbor = findNeighborPane(state.tree, focusId, direction)
@@ -726,7 +684,6 @@ export function moveFocusedPane(direction: PaneDirection): string | null {
   return nextFocus
 }
 
-/** Toggle maximize on the focused pane. */
 export function toggleMaximizeFocused(): void {
   toggleMaximize(state.focusedPaneId)
 }
@@ -735,16 +692,12 @@ function newPopoutWindowId(paneId: string): string {
   return `popout-${paneId}`
 }
 
-/**
- * Suggest bounds next to the main window at roughly the pane's on-screen size.
- */
 export function suggestPopOutBounds(paneEl: HTMLElement | null): WindowBounds {
   const fallback: WindowBounds = { x: 80, y: 80, width: 480, height: 360 }
   if (!paneEl || typeof window === 'undefined') return fallback
   const rect = paneEl.getBoundingClientRect()
   const width = Math.max(240, Math.round(rect.width))
   const height = Math.max(160, Math.round(rect.height))
-  // Screen coordinates relative to this window's top-left (Electron aligns them).
   return {
     x: Math.round(window.screenX + window.outerWidth + 12),
     y: Math.round(window.screenY + Math.max(0, rect.top)),
@@ -753,7 +706,6 @@ export function suggestPopOutBounds(paneEl: HTMLElement | null): WindowBounds {
   }
 }
 
-/** Pop the pane into its own window (main creates the BrowserWindow). */
 export function requestPopOut(paneId: string, title = 'Pane'): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || !paneWindowsApi) return
@@ -767,7 +719,6 @@ export function requestPopOut(paneId: string, title = 'Pane'): void {
     slot && typeof HTMLElement !== 'undefined' && slot instanceof HTMLElement ? slot : null,
   )
   const windowId = newPopoutWindowId(paneId)
-  // Browser guests remount in the new window (shared partition keeps logins).
   if (pane.kind === 'browser') destroyGuest(paneId)
   const entry: PoppedOutWindowV1 = {
     id: windowId,
@@ -842,7 +793,6 @@ export function dockPaneIntoWorkspace(pane: PaneNode, target: PaneDockTarget = '
   })
 }
 
-/** Pane was closed from its pop-out window (not docked). */
 export function markPaneClosedFromPopout(paneId: string): void {
   poppedOutEntries = poppedOutEntries.filter((item) => item.pane.id !== paneId)
   setState({
@@ -857,12 +807,10 @@ function paneWindowsBridge(): PaneWindowsApi | null {
   )
 }
 
-/** Ask main to dock the focused (or given) popped-out pane — used from a pop-out window. */
 export function requestDockBack(windowId: string, target: PaneDockTarget = 'split'): void {
   void paneWindowsBridge()?.dock(windowId, target)
 }
 
-/** Dock every popped-out window back into the main tree (palette / main window). */
 export function requestDockAllPoppedOut(): void {
   const api = paneWindowsBridge()
   if (!api) return
@@ -871,15 +819,10 @@ export function requestDockAllPoppedOut(): void {
   }
 }
 
-/** Close the pane from a pop-out window without docking. */
 export function requestClosePopoutPane(windowId: string): void {
   void paneWindowsBridge()?.closePane(windowId)
 }
 
-/**
- * Keyboard close for terminal panes that need a confirm dialog.
- * Pane bodies subscribe and call their normal onClose when the id matches.
- */
 let closeRequestId: string | null = null
 const closeRequestListeners = new Set<Listener>()
 

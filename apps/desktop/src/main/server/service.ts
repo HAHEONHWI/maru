@@ -23,7 +23,6 @@ import {
 } from './client'
 import { pairWithServer, type PairInput } from './pair'
 
-/** What this device keeps about its server. The key itself stays in the sealed device identity. */
 export type PairedServer = { url: string; device: string }
 
 type StoredFile = { version: 1; server: PairedServer | null }
@@ -55,10 +54,8 @@ function writePairedServer(file: SettingsFile, server: PairedServer | null): voi
 export type MaruServerServiceDeps = {
   file: SettingsFile
   identity: { publicKey: string; sign(text: string): string }
-  /** Cloudflare Access headers for this address, or undefined when none apply. */
   headers: (url: string) => Record<string, string> | undefined
   fetch: PairInput['fetch']
-  /** The name sent at pairing; the server lists the name the owner chose instead. */
   deviceName: string
   log: (message: string) => void
   client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs'>
@@ -82,7 +79,6 @@ export type MaruServerService = {
   ): Promise<Result<M>>
 }
 
-/** The Maru Server connection setting: off until the user pairs a server. */
 export function createMaruServerService(deps: MaruServerServiceDeps): MaruServerService {
   let paired = readPairedServer(deps.file)
   let client: MaruServerClient | null = null

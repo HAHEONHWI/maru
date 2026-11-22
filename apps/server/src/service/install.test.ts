@@ -9,16 +9,14 @@ import { run } from "../cli/run.js";
 import type { CommandResult, CommandRunner } from "../secrets/command.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
 import { installService, LAUNCHD_LABEL, SYSTEMD_UNIT, type InstallServiceOptions } from "./install.js";
+import { loginShellPath, servicePath, SYSTEM_PATH } from "./login-path.js";
 
 const EXEC = "/usr/bin/node";
 const SCRIPT = "/opt/maru/cli.js";
 const CANARY = "sk-test-canary-7f3a9c2e1b84d0aa91";
+const LOGIN_PATH = "/home/test-box/.local/bin:/usr/bin:/bin";
+const ODD_PATH = "/home/test-box/My Tools/bin:/opt/a&b/bin:/opt/100%/bin:/usr/bin";
 
-/**
- * systemd-creds and systemctl are fakes. A temp CREDENTIALS_DIRECTORY stands
- * in for the directory systemd fills from LoadCredentialEncrypted. This host
- * must not install a unit, and the test must not compile the package.
- */
 interface Call {
   readonly command: string;
   readonly args: readonly string[];
@@ -218,6 +216,7 @@ describe("maru service install", () => {
     expect(plist).not.toContain("LoadCredential");
     expect(plist).not.toContain(CREDENTIAL_NAME);
     expect(calls.map((call) => [call.command, ...call.args])).toEqual([
+      ["launchctl", "bootout", `gui/501/${LAUNCHD_LABEL}`],
       ["launchctl", "bootstrap", "gui/501", plistPath],
       ["launchctl", "enable", `gui/501/${LAUNCHD_LABEL}`],
     ]);
@@ -266,7 +265,7 @@ function options(
   home: string,
   dataDir: string,
   run: CommandRunner,
-  extra: { readonly platform?: NodeJS.Platform; readonly uid?: number; readonly env?: NodeJS.ProcessEnv } = {},
+  extra: { readonly platform?: NodeJS.Platform; readonly uid?: number; readonly env?: NodeJS.ProcessEnv; readonly path?: string } = {},
 ): InstallServiceOptions {
   return {
     platform: extra.platform ?? "linux",
@@ -276,6 +275,7 @@ function options(
     scriptPath: SCRIPT,
     uid: extra.uid ?? 1000,
     run,
+    capturePath: () => Promise.resolve(extra.path ?? LOGIN_PATH),
     ...(extra.env === undefined ? {} : { env: extra.env }),
   };
 }
@@ -310,7 +310,7 @@ function renderedArgs(calls: readonly Call[]): string {
 }
 
 function environmentValue(unit: string): string {
-  const line = unit.split("\n").find((item) => item.startsWith("Environment="));
+  const line = unit.split("\n").find((item) => item.startsWith("Environment=") && item.includes("MARU_HOME="));
   if (line === undefined) throw new Error("unit has no Environment");
   const value = unquote(line.slice("Environment=".length));
   const prefix = "MARU_HOME=";
@@ -351,6 +351,63 @@ async function treeBytes(dir: string): Promise<Buffer> {
   }
   return Buffer.concat(chunks);
 }
+
+describe("the PATH in the service file", () => {
+  it("writes the login-shell PATH into the systemd unit, quoting spaces and doubling %", async () => {
+    const { home, dataDir } = tempHome();
+    const installed = await installService(options(home, dataDir, recordingRunner([]), { path: ODD_PATH }));
+    const unit = await readFile(installed.unitPath, "utf8");
+    expect(unit).toContain('Environment="PATH=/home/test-box/My Tools/bin:/opt/a&b/bin:/opt/100%%/bin:/usr/bin"\n');
+    expect(installed.summary).toContain(`PATH: ${ODD_PATH}`);
+    const plain = await installService(options(home, dataDir, recordingRunner([])));
+    expect(await readFile(plain.unitPath, "utf8")).toContain(`Environment=PATH=${LOGIN_PATH}\n`);
+  });
+
+  it("writes the login-shell PATH into the LaunchAgent as escaped XML", async () => {
+    const { home, dataDir } = tempHome();
+    const installed = await installService(options(home, dataDir, recordingRunner([]), { platform: "darwin", uid: 501, path: ODD_PATH }));
+    const plist = await readFile(installed.unitPath, "utf8");
+    expect(plist).toContain(
+      "<key>PATH</key>\n<string>/home/test-box/My Tools/bin:/opt/a&amp;b/bin:/opt/100%/bin:/usr/bin</string>\n</dict>",
+    );
+    expect(plist).not.toContain("a&b");
+  });
+
+  it("gives a joined device the same PATH and refreshes it on reinstall", async () => {
+    const { home, dataDir } = tempHome();
+    const joined = { join: "https://maru.example.com" };
+    const first = await installService({ ...options(home, dataDir, recordingRunner([]), { platform: "darwin", uid: 501 }), ...joined });
+    expect(await readFile(first.unitPath, "utf8")).toContain(`<key>PATH</key>\n<string>${LOGIN_PATH}</string>`);
+    const next = "/opt/new/bin:/usr/bin";
+    const again = await installService({ ...options(home, dataDir, recordingRunner([]), { platform: "darwin", uid: 501, path: next }), ...joined });
+    const plist = await readFile(again.unitPath, "utf8");
+    expect(plist).toContain(`<string>${next}</string>`);
+    expect(plist).not.toContain(LOGIN_PATH);
+    const linux = await installService({ ...options(home, dataDir, recordingRunner([]), { path: next }), ...joined });
+    expect(await readFile(linux.unitPath, "utf8")).toContain(`Environment=PATH=${next}\n`);
+  });
+
+  it("falls back to the process PATH, then to the system directories, and never writes an empty PATH", async () => {
+    const failing = (): Promise<string | undefined> => Promise.reject(new Error("no shell"));
+    expect(await servicePath({ PATH: "/usr/local/bin:/usr/bin" }, failing)).toBe("/usr/local/bin:/usr/bin");
+    expect(await servicePath({ PATH: "/usr/bin" }, () => Promise.resolve("  "))).toBe("/usr/bin");
+    expect(await servicePath({ PATH: "" }, () => Promise.resolve(undefined))).toBe(SYSTEM_PATH);
+    expect(await servicePath({}, () => Promise.resolve(""))).toBe(SYSTEM_PATH);
+    expect(await servicePath({ PATH: "/usr/bin" }, () => Promise.resolve("/opt/x/bin:/usr/bin"))).toBe("/opt/x/bin:/usr/bin");
+  });
+
+  it("reads the PATH from the user's login shell, and from /bin/sh when SHELL is unset", async () => {
+    const { home } = tempHome();
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, ".profile"), 'PATH="$HOME/login-bin:$PATH"; export PATH\n');
+    const env = { HOME: home, PATH: "/usr/bin:/bin" };
+    expect(await loginShellPath(env)).toMatch(new RegExp(`^${home}/login-bin:.*/usr/bin:/bin$`));
+    const shell = join(home, "fake-shell");
+    await writeFile(shell, '#!/bin/sh\n[ "$1" = -lc ] || exit 9\necho "a banner line"\nprintf %s "/opt/login shell/bin:$PATH"\n', { mode: 0o755 });
+    expect(await loginShellPath({ ...env, SHELL: shell })).toBe("/opt/login shell/bin:/usr/bin:/bin");
+    expect(await loginShellPath({ ...env, SHELL: join(home, "no-such-shell") })).toBeUndefined();
+  });
+});
 
 describe("maru service install on a joined device", () => {
   it("runs serve --join with no sealing key on Linux", async () => {

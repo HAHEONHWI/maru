@@ -4,7 +4,6 @@ import { writeClipboardImage, writeClipboardText } from '../clipboard'
 import { isRemoteMedia } from '../../shared/local-files'
 import { localPathOf, type PreviewImage } from './attachmentModel'
 
-/** `image` put the bitmap on the clipboard; `link` copied the remote URL instead. */
 export type ImageCopyResult = 'image' | 'link'
 
 async function bytesOf(src: string): Promise<Uint8Array> {
@@ -13,7 +12,6 @@ async function bytesOf(src: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer())
 }
 
-/** Re-encode what the browser can show as PNG, for formats main cannot decode (e.g. WebP). */
 async function pngBytesOf(src: string): Promise<Uint8Array> {
   const element = new Image()
   if (isHttpUrl(src)) element.crossOrigin = 'anonymous'
@@ -30,12 +28,6 @@ async function pngBytesOf(src: string): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer())
 }
 
-/**
- * Copy the image bitmap through the main-process clipboard (navigator.clipboard
- * is denied by the app's permission handler). Main reads local files and
- * Gateway media itself so the original, not the shown rendition, is copied.
- * Only a remote image whose pixels the renderer cannot read falls back to its link.
- */
 export async function copyImageToClipboard(image: PreviewImage): Promise<ImageCopyResult> {
   if (image.localPath) {
     try {
@@ -46,7 +38,6 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<ImageCo
     }
   }
   const remote = isHttpUrl(image.src)
-  // The renderer CSP (`connect-src 'self' data: blob:`) blocks fetching http(s) images.
   if (!remote && image.src) {
     try {
       await writeClipboardImage({ bytes: await bytesOf(image.src) })
@@ -69,7 +60,6 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<ImageCo
   return 'link'
 }
 
-/** Save as… for the image: the full media file when it has one, else the shown bytes. */
 export function saveImageAs(image: PreviewImage): void {
   if (isRemoteMedia(image.localPath) && window.maru?.localFiles?.save) {
     void window.maru.localFiles.save(image.localPath, image.name)
@@ -93,7 +83,6 @@ export function imageOpenTarget(attachment: AttachmentInfo): ImageOpenTarget {
   return null
 }
 
-/** Where Open in default app goes for a preview: its local path, else its http(s) URL. */
 export function previewOpenTarget(image: PreviewImage): ImageOpenTarget {
   if (image.localPath) return { kind: 'local', path: image.localPath }
   if (image.openUrl) return { kind: 'http', url: image.openUrl }

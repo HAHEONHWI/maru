@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PreviewImage } from './attachmentModel'
 import { copyImageToClipboard } from './imageActions'
 
-// 1x1 PNG header bytes are enough: main decodes, the renderer only forwards bytes.
 const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 const DATA_URL = `data:image/png;base64,${btoa(String.fromCharCode(...PNG_BYTES))}`
 

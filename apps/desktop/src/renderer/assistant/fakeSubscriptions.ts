@@ -84,6 +84,19 @@ function initialEntries(): ServerAccountEntry[] {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Codex',
+        engine: 'codex',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
         kind: 'chatgpt',
         id: 'chatgpt-work',
         label: 'team@example.com',
@@ -110,16 +123,26 @@ function initialEntries(): ServerAccountEntry[] {
   ]
 }
 
-export type FakeSignIn = 'code' | 'preparing' | 'device-code' | 'check-timeout'
+export type FakeSignIn = 'code' | 'preparing' | 'device-code' | 'check-timeout' | 'codex-failed'
 
 export function fakeSignInOf(value: string | null): FakeSignIn {
-  return value === 'preparing' || value === 'device-code' || value === 'check-timeout'
+  return value === 'preparing' ||
+    value === 'device-code' ||
+    value === 'check-timeout' ||
+    value === 'codex-failed'
     ? value
     : 'code'
 }
 
-function fakeSignInPhase(signIn: FakeSignIn): SignInPhase {
+function fakeSignInPhase(signIn: FakeSignIn, engine?: 'claude' | 'codex'): SignInPhase {
   if (signIn === 'preparing') return { phase: 'preparing' }
+  if (engine === 'codex') {
+    return {
+      phase: 'waiting-for-browser',
+      url: 'https://auth.openai.com/codex/device',
+      code: 'WXYZ-2345',
+    }
+  }
   if (signIn === 'device-code') {
     return { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' }
   }
@@ -138,7 +161,8 @@ export function createFakeSubscriptions(
   const waiting = new Map<string, (result: SubscriptionActionResult) => void>()
   const codes = new Map<string, SignInProgress>()
   const notices = new Map<string, SignInNotice>()
-  const keyOf = (input: SubscriptionActionInput) => `${input.serverId}/${input.accountId}`
+  const keyOf = (input: SubscriptionActionInput) =>
+    `${input.serverId}/${input.engine === 'codex' ? 'codex/' : ''}${input.accountId}`
   const signingIn = (): SignInProgress[] => [
     ...[...waiting.keys()].map((key) => {
       const [serverId = '', accountId = ''] = key.split('/')
@@ -147,15 +171,21 @@ export function createFakeSubscriptions(
     ...codes.values(),
   ]
   const markSignedIn = (input: SubscriptionActionInput) => {
+    const isCodex = input.engine === 'codex'
     entries = entries.map((entry) =>
       entry.serverId === input.serverId &&
       entry.account.id === input.accountId &&
-      entry.account.kind === 'subscription'
+      entry.account.kind === 'subscription' &&
+      (isCodex ? entry.account.engine === 'codex' : entry.account.engine !== 'codex')
         ? { ...entry, account: { ...entry.account, status: 'signed-in', error: null } }
         : entry,
     )
     codes.delete(keyOf(input))
-    notices.set(keyOf(input), { ...input, tone: 'ok', text: 'Signed in to Claude Code.' })
+    notices.set(keyOf(input), {
+      ...input,
+      tone: 'ok',
+      text: isCodex ? 'Signed in to Codex.' : 'Signed in to Claude Code.',
+    })
     emit()
   }
   const waitForBrowser = (input: SubscriptionActionInput) =>
@@ -179,22 +209,41 @@ export function createFakeSubscriptions(
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    async signIn({ serverId, accountId }) {
+    async signIn({ serverId, accountId, engine }) {
       const index = entries.findIndex(
-        (entry) => entry.serverId === serverId && entry.account.id === accountId,
+        (entry) =>
+          entry.serverId === serverId &&
+          entry.account.id === accountId &&
+          (engine === 'codex'
+            ? entry.account.kind === 'subscription' && entry.account.engine === 'codex'
+            : !(entry.account.kind === 'subscription' && entry.account.engine === 'codex')),
       )
       if (index < 0) return { ok: false, error: 'Account not found.' }
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
       if (target.account.kind === 'chatgpt') return waitForBrowser({ serverId, accountId })
       if (target.account.kind === 'subscription') {
-        codes.set(keyOf({ serverId, accountId }), {
+        const input: SubscriptionActionInput = {
           serverId,
           accountId,
-          phase: fakeSignInPhase(fakeSignIn),
+          ...(target.account.engine === 'codex' ? { engine: 'codex' as const } : {}),
+        }
+        if (target.account.engine === 'codex' && fakeSignIn === 'codex-failed') {
+          notices.set(keyOf(input), {
+            ...input,
+            tone: 'error',
+            text: 'the sign-in timed out; start again',
+            retry: 'sign-in',
+          })
+          emit()
+          return { ok: true }
+        }
+        codes.set(keyOf(input), {
+          ...input,
+          phase: fakeSignInPhase(fakeSignIn, target.account.engine),
           startedAt: Date.now() - 12_000,
         })
-        notices.delete(keyOf({ serverId, accountId }))
+        notices.delete(keyOf(input))
         emit()
         return { ok: true }
       }
@@ -207,6 +256,13 @@ export function createFakeSubscriptions(
       if (!codes.has(keyOf(input))) return { ok: false, error: 'No sign-in is open.' }
       markSignedIn(input)
       return { ok: true, message: 'Code sent. Checking the sign-in…' }
+    },
+    async submitKey(input) {
+      if (input.engine !== 'codex')
+        return { ok: false, error: 'Only Codex signs in with an API key.' }
+      if (!input.apiKey.trim()) return { ok: false, error: 'Enter an API key.' }
+      markSignedIn(input)
+      return { ok: true, message: 'Signed in to Codex.' }
     },
     async check(input) {
       if (!codes.has(keyOf(input))) return { ok: false, error: 'Claude Code is not signed in yet.' }

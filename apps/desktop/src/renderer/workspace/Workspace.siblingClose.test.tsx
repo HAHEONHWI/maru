@@ -12,12 +12,6 @@ import {
   resetWorkspaceState,
 } from './workspaceStore'
 
-/*
- * Regression for the owner bug: closing a terminal pane next to a chat pane
- * remounted the chat, which closed its Worker pane, emptied the composer, and
- * blanked the Worker list until the next push (#325).
- */
-
 type Push = (snapshot: WorkersSnapshot) => void
 const watchers = vi.hoisted(() => ({ list: [] as { push: Push; stopped: boolean }[] }))
 
@@ -166,9 +160,7 @@ describe('closing a sibling pane', () => {
     expect(screen.getByRole('textbox', { name: 'Message Research' })).toBe(input)
     expect(input.value).toBe('half-written reply')
     expect(screen.getByRole('list', { name: 'Workers' }).textContent).toBe('Fix the build')
-    // The same watch keeps running; nothing restarts the subscription.
     expect(watchers.list.filter((watcher) => !watcher.stopped)).toHaveLength(1)
-    // The pane body still sits inside its slot.
     expect(
       document.querySelector('[data-pane-id="chat-1"] [data-testid="pane-chat-1"]'),
     ).not.toBeNull()
@@ -197,7 +189,6 @@ describe('closing a sibling pane', () => {
     first.unmount()
 
     renderWorkspace()
-    // Before the new watch pushes anything, the cached list and the draft are already there.
     expect(screen.getByRole('list', { name: 'Workers' }).textContent).toBe('Fix the build')
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' }).value,

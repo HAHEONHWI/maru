@@ -8,7 +8,7 @@ import {
   type SettingsPatch,
 } from '../../shared/session-settings'
 import type { BotConnection } from './connection'
-import { useAssistant } from './context'
+import { useAssistant, useAssistantSelector } from './context'
 import { chatDefaultsStore } from './settings'
 
 export type Loaded =
@@ -16,10 +16,8 @@ export type Loaded =
   | { status: 'failed'; error: string }
   | { status: 'ready'; view: ControlsView; saving: boolean }
 
-/** A line under a menu's choices, such as why its list is empty, with an optional Retry. */
 export type MenuStatus = { tone: 'error' | 'notice'; text: string; onRetry?: () => void }
 
-/** What the model menu says about its list: an error with Retry, a partial-list notice, or nothing. */
 export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus | null {
   if (loaded.status === 'failed') {
     return { tone: 'error', text: `Couldn’t load models. ${loaded.error}`, onRetry }
@@ -35,15 +33,11 @@ export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus
 export type ChatControlsModel = {
   loaded: Loaded
   access: ControlAccess
-  /** Where the chat's settings live, named in the Full access confirmation and menu details. */
   host: 'Gateway' | 'Maru Server'
-  /** The chat's overrides; for a new chat, what its first send will create it with. */
   settings: SessionSettings
   error: string | null
   select(patch: SettingsPatch): void
-  /** Reads the controls again; `refresh` asks the Gateway to rebuild its model catalog. */
   reload(refresh?: boolean): void
-  /** Reads the controls again in the background and keeps the current list until it answers. */
   revalidate(): void
 }
 
@@ -52,10 +46,6 @@ function errorText(error: unknown): string {
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 }
 
-/**
- * Model, effort, and permission for one chat. An existing chat reads and writes the
- * Gateway; a new chat keeps its choices here until its first send creates it.
- */
 export function useChatControls(
   agentId: string | null,
   sessionKey: string | null,
@@ -68,12 +58,17 @@ export function useChatControls(
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
   const access = controlAccess(link.connected)
   const connected = link.connected
+  const pendingCreate = useAssistantSelector(
+    (state) =>
+      agentId !== null &&
+      !state.index.agents.some((agent) => agent.id === agentId) &&
+      state.optimistic.placeholders.some((agent) => agent.id === agentId),
+  )
 
-  // Bumped by Retry; `refresh` rides along so only an explicit retry rebuilds the catalog.
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
 
   useEffect(() => {
-    if (!agentId || !connected) return
+    if (!agentId || !connected || pendingCreate) return
     let live = true
     const target = attempt.refresh
       ? { agentId, sessionKey, refresh: true }
@@ -85,7 +80,7 @@ export function useChatControls(
     return () => {
       live = false
     }
-  }, [store, agentId, sessionKey, connected, attempt])
+  }, [store, agentId, sessionKey, connected, pendingCreate, attempt])
 
   const reload = (refresh = false) => {
     setError(null)

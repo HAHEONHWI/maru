@@ -1,37 +1,13 @@
 #!/usr/bin/env node
-/**
- * Approval-gated Gmail send for Maru bots.
- *
- * The full draft must appear on the command line as --draft-json so the Gateway
- * exec approval (shown in Maru's Approvals UI) covers that exact draft. Any edit
- * changes the JSON and needs a new approval.
- *
- * Never import maru-brief's gog.mjs — that path stays --readonly --gmail-no-send.
- *
- * Usage:
- *   node send.mjs --draft-json '<json>'
- *   node send.mjs --preview --draft-json '<json>'
- *   node send.mjs --accounts
- *
- * Tests inject a mock sender via the exported runSend(); this CLI never sends
- * when MARU_MAIL_SEND_MOCK=1 (refuses rather than calling gog).
- */
-
 import { readFileSync } from 'node:fs'
 import { appendAudit, defaultAuditPath } from './audit.mjs'
 import { fingerprint, formatPreview, parseDraftJson } from './draft.mjs'
 import { listAccounts, sendDraft } from './gog-send.mjs'
 
-/**
- * @param {string[]} argv
- * @returns {{ mode: 'accounts' } | { mode: 'preview' | 'send', draftJson: string }}
- */
 export function parseArgs(argv) {
   const args = [...argv]
   let mode = 'send'
-  /** @type {string | null} */
   let draftJson = null
-  /** @type {string | null} */
   let draftJsonFile = null
 
   while (args.length) {
@@ -64,15 +40,6 @@ export function parseArgs(argv) {
   return { mode, draftJson }
 }
 
-/**
- * @param {{
- *   mode: 'preview' | 'send',
- *   draftJson: string,
- *   send?: Parameters<typeof sendDraft>[1]['send'],
- *   auditPath?: string,
- *   append?: typeof appendAudit,
- * }} options
- */
 export async function runSend(options) {
   const draft = parseDraftJson(options.draftJson)
   const hash = fingerprint(draft)
@@ -121,9 +88,7 @@ export async function runSend(options) {
     }
     try {
       ;(options.append ?? appendAudit)(options.auditPath ?? defaultAuditPath(), record)
-    } catch {
-      // still report the send error even if audit write fails
-    }
+    } catch {}
     return { ok: false, preview, fingerprint: hash, sent: false, error: message }
   }
 }
@@ -139,18 +104,6 @@ Put the full draft on --draft-json so Maru Approvals shows it. Edits need a new 
 Briefings stay on maru-brief (gog --readonly --gmail-no-send) and never call this script.
 `
 
-/**
- * @param {string[]} argv
- * @param {{
- *   send?: Parameters<typeof sendDraft>[1]['send'],
- *   listAccounts?: typeof listAccounts,
- *   auditPath?: string,
- *   append?: typeof appendAudit,
- *   log?: (text: string) => void,
- *   error?: (text: string) => void,
- * }} [deps]
- * @returns {Promise<number>}
- */
 export async function main(argv, deps = {}) {
   const log = deps.log ?? ((text) => process.stdout.write(`${text}\n`))
   const error = deps.error ?? ((text) => process.stderr.write(`${text}\n`))

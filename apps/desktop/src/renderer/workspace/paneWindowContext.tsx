@@ -8,7 +8,6 @@ export type PaneWindowMode = {
 
 const PaneWindowContext = createContext<PaneWindowMode>({ poppedOut: false, windowId: null })
 
-/** Wrap a single-pane pop-out window so chrome shows Dock back instead of Pop out. */
 export function PaneWindowProvider({
   windowId,
   children,
@@ -27,7 +26,6 @@ export function usePaneWindowMode(): PaneWindowMode {
   return useContext(PaneWindowContext)
 }
 
-/** Close the pane in the main tree, or end it from a pop-out window. */
 export function useClosePane(paneId: string): () => void {
   const { poppedOut, windowId } = usePaneWindowMode()
   return () => {

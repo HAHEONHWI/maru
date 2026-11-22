@@ -55,7 +55,6 @@ export function formatNextRun(timestamp: number | null, now: number): string {
   return timestamp === null ? 'Not scheduled' : formatStamp(timestamp, now)
 }
 
-/** Maps an id to one of `count` color slots (1-based), the same one every time. */
 export function colorSlot(id: string, count: number): number {
   let hash = 0
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0

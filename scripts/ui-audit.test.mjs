@@ -68,6 +68,7 @@ test("every state has a unique id and a known scenario", () => {
         "signin-preparing",
         "signin-device-code",
         "signin-check-timeout",
+        "signin-codex-failed",
         "first-run",
         "first-run-offline",
       ].includes(state.scenario),

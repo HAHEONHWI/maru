@@ -10,7 +10,6 @@ export type ToolCall = {
   readonly extra?: Readonly<Record<string, unknown>>;
 };
 
-/** Why the model stopped, in the loop's terms. `undefined` on a `Turn` means the stream was cut. */
 export type Stop = "end" | "tool_use" | "max_tokens" | "refusal" | "context_window" | "content_filter" | "error";
 
 export type Turn = {
@@ -18,19 +17,12 @@ export type Turn = {
   refusal: string;
   toolCalls: ToolCall[];
   stop: Stop | undefined;
-  /** The provider's own stop value, kept for the findings. */
   rawStop: string | undefined;
   usage: { input: number; output: number } | undefined;
   error: { type: string; message: string } | undefined;
-  /** `responses` only: every finished output item, which the next request sends back as input. */
   output: unknown[];
 };
 
-/**
- * What `stream` yields. Text and tool calls arrive as the provider sends them.
- * `done` is yielded once, after the wire says the turn finished. A stream that
- * ends with no `done` was cut off.
- */
 export type ModelEvent =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "tool_call"; readonly call: ToolCall }
@@ -44,7 +36,6 @@ export type ModelEvent =
       readonly error: { readonly type: string; readonly message: string } | undefined;
     };
 
-/** The six failures `classify` must tell apart (spec 0027 §2.2), plus the two it must not confuse with them. */
 export type FailureCase =
   | "rate_limit"
   | "overload"
@@ -361,7 +352,6 @@ export const reduce: Record<Wire, (frames: Iterable<SseFrame>) => Turn> = {
   "chat-completions": (frames) => reduceWire("chat-completions", frames).turn,
 };
 
-/** The fields `classify` reads from a failed HTTP response, whatever the provider's body shape. */
 export function errorSignal(status: number, headers: Readonly<Record<string, string>>, body: unknown): ErrorSignal {
   const root: unknown = Array.isArray(body) ? (body as unknown[])[0] : body;
   const error = isObject(obj(root)["error"]) ? obj(obj(root)["error"]) : obj(root);

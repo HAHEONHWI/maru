@@ -368,6 +368,7 @@ export interface LaunchInput {
   
   readonly notify?: boolean
   readonly env?: Readonly<Record<string, string>>
+  readonly bin?: string
 }
 
 export type LaunchResult =

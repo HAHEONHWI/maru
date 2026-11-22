@@ -31,9 +31,6 @@ import {
 import { LONG_REPLY, LONG_THREAD_QUESTIONS, LONG_THREAD_REPLIES, REPLY } from './fakeText'
 import { saveBotGroups } from './groups'
 
-// Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
-// Every name and message here is made up.
-
 const SECOND = 1000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
@@ -116,7 +113,6 @@ const agents: Agent[] = [
     unread: 0,
     activity: null,
   },
-  // Long names keep overflow and truncation visible in fake mode.
   {
     id: 'literature',
     name: 'Literature review and long-form synthesis assistant',
@@ -296,7 +292,6 @@ function msg(
   }
 }
 
-/** Tiny synthetic SVG data URLs for fake-mode image previews (no real photos). */
 const FAKE_BOARD_IMAGE =
   'data:image/svg+xml,' +
   encodeURIComponent(
@@ -485,7 +480,6 @@ const CHILDREN: ChildSeed[] = [
 
 const childKey = (letter: string) => `agent:chief:subagent:price-${letter}`
 
-/** A live parent run that started three price-check subagents; A finishes during the demo. */
 function seedPriceCheck(start: number) {
   const steps: RunStep[] = [
     step(
@@ -1201,7 +1195,6 @@ const SERVER_MODELS: ModelOption[] = (
   thinkingDefault: 'medium',
 }))
 
-/** `count` older messages for the long-thread benchmark and layout checks (`?fake=1&fakeLong=600`). */
 export function longThreadHistory(count: number): Message[] {
   const start = at(1, 21, 0) - count * MINUTE
   return Array.from({ length: count }, (_, index) => {
@@ -1237,10 +1230,8 @@ export function importedChatHistory(): Message[] {
 
 export type FakeAssistantOptions = {
   empty?: boolean
-  /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
   importedHistory?: boolean
-  /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
   serverBot?: boolean
   server?: MaruServerStatus
@@ -1297,7 +1288,6 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   }
   const timers = new Map<string, number[]>()
   const overrides = new Map<string, SessionSettings>()
-  // Fallbacks per bot, kept for the session like the Gateway's config.
   const chains = new Map<string, { primary: string; fallbacks: string[] }>()
   const controlsView = (sessionKey: string | null): ControlsView =>
     sessionKey === SERVER_BOT_KEY
@@ -1331,7 +1321,6 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       permissionMode: 'guarded',
     },
   })
-  // Reactions per session, then per message id: emoji to count.
   const reactions: Record<string, Record<string, Record<string, number>>> = {}
   const chiefPlan = transcripts['agent:chief:main']?.[1]
   if (chiefPlan) reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }

@@ -10,11 +10,9 @@ export type MemoryType =
   | 'history'
   | 'shared'
 
-/** Soft caps and the per-turn injection budget (characters). */
 export const MEMORY_TURN_BUDGET_CHARS = 20_000
 export const MEMORY_PROFILE_SOFT_CAP_CHARS = 4_000
 export const MEMORY_FACTS_SOFT_CAP_CHARS = 12_000
-/** Warn (and speak up) when injected material crosses this share of the budget. */
 export const MEMORY_BUDGET_WARN_RATIO = 0.8
 
 export const MEMORY_CANONICAL = {
@@ -59,7 +57,6 @@ export type MemoryPathKind =
   | { readonly type: 'history' }
   | { readonly type: 'shared'; readonly relative: string }
 
-/** Classify a workspace-relative path into a Maru memory type. */
 export function classifyMemoryPath(name: string): MemoryPathKind | null {
   if (name === MEMORY_CANONICAL.profile) return { type: 'profile', canonical: true }
   if (name === MEMORY_TARGET.profile) return { type: 'profile', canonical: false }
@@ -135,7 +132,6 @@ export function canonicalPathForType(type: MemoryType, detail?: string): string 
   }
 }
 
-/** Target layout path when the Gateway allowlist expands. */
 export function targetPathForType(type: MemoryType, detail?: string): string | null {
   switch (type) {
     case 'profile':
@@ -161,7 +157,6 @@ export type TurnLoadingAssessment = {
   readonly budgetChars: number
   readonly ratio: number
   readonly warn: boolean
-  /** True when Maru would have to cut to stay in budget — never silent. */
   readonly exceedsBudget: boolean
   readonly warnings: readonly string[]
   readonly parts: readonly {
@@ -172,10 +167,6 @@ export type TurnLoadingAssessment = {
   }[]
 }
 
-/**
- * Score profile + facts + optional active-task brief/decisions against the
- * per-turn budget. Never truncates; callers must warn or ask the user.
- */
 export function assessTurnLoading(parts: {
   readonly profile: TurnLoadingPart
   readonly facts: TurnLoadingPart
@@ -240,7 +231,6 @@ export type MigrationPlanItem = {
   readonly type: 'profile' | 'facts' | 'episodic'
   readonly from: string
   readonly to: string
-  /** Copy only when the target is missing and source has content. */
   readonly action: 'copy-if-missing'
 }
 
@@ -283,7 +273,6 @@ export function planMemoryMigration(listedNames: readonly string[]): MigrationPl
 
 export type GatewayMemoryGap = 'allowlist' | 'no-delete' | 'no-tree-list' | 'history-local-only'
 
-/** Types that today's agents.files.* allowlist is expected to serve. */
 export function typeReachableViaAgentsFiles(type: MemoryType): boolean {
   return type === 'profile' || type === 'facts' || type === 'episodic'
 }

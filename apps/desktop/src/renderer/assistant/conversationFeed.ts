@@ -3,7 +3,6 @@ import { routineRuns, type BriefingFeedItem, type BriefingRun } from './briefing
 import type { SystemEvent } from './sysEvents'
 import { formatStamp, type TimelineItem } from './timeline'
 
-/** Local Maru-side system event merged into a bot's conversation (spec 0018 phase 2). */
 export type LocalSystemEvent = {
   id: string
   agentId: string
@@ -37,10 +36,6 @@ function itemTimestamp(item: ConversationItem): number | null {
   }
 }
 
-/**
- * Routine result cards from a `:cron:` / `:briefing` transcript. Quiet runs and scheduler
- * prompts are dropped. Human follow-ups belong in the bot's main conversation.
- */
 export function routineRunsFromSession(input: {
   messages: readonly Message[]
   routines: readonly Routine[]
@@ -53,10 +48,6 @@ export function routineRunsFromSession(input: {
   })
 }
 
-/**
- * Briefing / cron sessions of one bot. A job's `sessionKey` can name the chat the job was
- * created from (`agent:<id>:main`), so only `isBriefingSession` keys count as routine runs.
- */
 export function agentRoutineSessions(sessions: readonly Session[], agentId: string): Session[] {
   return sessions
     .filter((session) => session.agentId === agentId && isBriefingSession(session.key))
@@ -80,11 +71,6 @@ function localEventItem(local: LocalSystemEvent): TimelineItem {
   return { kind: 'system-event', key: local.id, message, event: local.event }
 }
 
-/**
- * Merges the bot's main chat timeline with routine cards and local system events,
- * ordered by time. Walks the main timeline in order so the NEW divider stays put;
- * inserts cards and local events at their timestamps. Day stamps are rebuilt.
- */
 export function mergeConversationFeed(input: {
   mainItems: TimelineItem[]
   routineRuns: readonly BriefingRun[]
@@ -156,7 +142,6 @@ function sameDay(a: number, b: number): boolean {
   )
 }
 
-/** Diff cron.list snapshots into lifecycle system events for the affected bots. */
 export function diffRoutineEvents(
   previous: readonly Routine[],
   next: readonly Routine[],

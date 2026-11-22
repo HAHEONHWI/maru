@@ -1,7 +1,3 @@
-/**
- * One tool call from the agent wire. The step is stored before it runs.
- * A stored result is never passed here again (the runner returns it).
- */
 import { randomUUID } from "node:crypto";
 import { approveToolCall } from "../../approvals/tool.js";
 import { clipText, insertMessage, updateStep, type StepData } from "../../conversations/messages.js";
@@ -10,7 +6,6 @@ import type { LoopHost, StoredToolCall, ToolOutcome } from "../../loop/engine.js
 import { redactStoredText } from "../../tools/redact.js";
 import type { AgentToolCall, AgentToolResult } from "../types.js";
 
-/** Tool calls already made in this stream. Shared with the caller. */
 export type ToolBudget = { n: number };
 
 const LIMIT_TEXT = "the step limit was reached";

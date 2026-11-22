@@ -29,7 +29,6 @@ export function stepIcon(tool: string): IconName {
   return TOOL_ICONS[tool] ?? 'tool'
 }
 
-/** Spawn steps drop out when the subagents they started have their own rows. */
 export function visibleSteps(work: Work): RunStep[] {
   if (work.subagents.length === 0) return work.steps
   return work.steps.filter((step) => step.tool !== SPAWN_TOOL)
@@ -42,10 +41,6 @@ export type LiveStepSummary = {
   subagentSessionKey: string | null
 }
 
-/**
- * Single live line shown while a turn or its subagent is running:
- * prefers the active tool step, then an active subagent, then the latest step.
- */
 export function currentLiveStep(work: Work): LiveStepSummary | null {
   const steps = visibleSteps(work)
   const runningStep = [...steps].reverse().find((step) => step.status === 'running')
@@ -118,7 +113,6 @@ export function subagentElapsed(subagent: Subagent, now: number): string {
   return subagent.state !== 'running' && elapsed <= 0 ? '' : formatDuration(elapsed)
 }
 
-/** A stable color per subagent, so its dot matches in the trace and the rail. */
 export function subagentColor(sessionKey: string): string {
   return `var(--dot-${colorSlot(sessionKey, DOT_COUNT)})`
 }

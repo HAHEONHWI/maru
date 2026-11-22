@@ -198,7 +198,6 @@ describe('workspaceStore keyboard actions', () => {
     expect(focusNeighborPane('left')).toBe(chatId)
     expect(getWorkspaceState().focusedPaneId).toBe(chatId)
 
-    // Move chat right: content swaps; focus follows the moved content to the run slot.
     expect(moveFocusedPane('right')).toBe(runId)
     const after = getWorkspaceState()
     expect(after.focusedPaneId).toBe(runId)

@@ -1,9 +1,3 @@
-/**
- * The checks of task 0.7, run against one engine through its ACP adapter. Each
- * check opens a fresh session, as Maru's loop will for every turn, and judges
- * by what can be observed: the stub server's call log, the tool calls and
- * permission requests the adapter reports, and the stop reason.
- */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

@@ -7,7 +7,6 @@ import {
   type NotificationsApi,
 } from '../../shared/notifications'
 
-/** Keeps settings in memory when there is no main process (browser preview, tests). */
 function createMemoryApi(): NotificationsApi {
   let settings = NOTIFICATION_DEFAULTS
   const listeners = new Set<(next: NotificationSettings) => void>()
@@ -40,7 +39,6 @@ export const notificationSettingsStore = {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  /** Loads the saved settings and follows changes made in other windows. */
   start(bridge: NotificationsApi | undefined = window.maru?.notifications): () => void {
     if (bridge) api = bridge
     let live = true
@@ -53,7 +51,6 @@ export const notificationSettingsStore = {
       stop()
     }
   },
-  /** Shows the change at once and settles on what the main process saved. */
   async save(next: NotificationSettings): Promise<void> {
     publish(next)
     try {

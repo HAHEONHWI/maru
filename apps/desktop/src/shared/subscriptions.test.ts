@@ -209,6 +209,28 @@ describe('deviceActionOf', () => {
     expect(deviceActionOf(apiKey('work', 'Work key', 'anthropic', 'ok'))).toBe('remove')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-in'))).toBe('sign-out')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-out'))).toBe('sign-in')
+    expect(
+      deviceActionOf({
+        kind: 'subscription',
+        id: 'primary',
+        label: 'Codex',
+        engine: 'codex',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      }),
+    ).toBe('sign-in')
+    expect(
+      deviceActionOf({
+        kind: 'subscription',
+        id: 'primary',
+        label: 'Codex',
+        engine: 'codex',
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      }),
+    ).toBeNull()
   })
 })
 
@@ -244,7 +266,18 @@ describe('subscription sign-in presentation', () => {
     const plan = entry('mac', chatgpt('plan', 'Plan', 'signed-in'))
     const pro = entry('mac', claude('pro', 'Pro', 'signed-in'))
     const key = entry('mac', apiKey('key', 'Key', 'openai', 'ok'))
+    const codexEntry = entry('mac', {
+      kind: 'subscription',
+      id: 'primary',
+      label: 'Codex',
+      engine: 'codex',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
     expect(needsBackupAccount(groupSubscriptions([plan]))).toBe(true)
+    expect(needsBackupAccount(groupSubscriptions([plan, codexEntry]))).toBe(true)
+    expect(needsBackupAccount(groupSubscriptions([codexEntry]))).toBe(false)
     expect(needsBackupAccount(groupSubscriptions([plan, pro]))).toBe(false)
     expect(needsBackupAccount(groupSubscriptions([plan, key]))).toBe(false)
     expect(needsBackupAccount(groupSubscriptions([key]))).toBe(false)

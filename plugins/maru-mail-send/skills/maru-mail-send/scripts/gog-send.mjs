@@ -3,13 +3,8 @@ import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 
-/** Flags that must never appear on a real send. Briefing uses these; this path must not. */
 export const FORBIDDEN_SEND_FLAGS = new Set(['--readonly', '--gmail-no-send'])
 
-/**
- * @param {string[]} args
- * @returns {string[]}
- */
 export function assertSendableArgs(args) {
   for (const arg of args) {
     const flag = arg.split('=')[0]
@@ -20,11 +15,6 @@ export function assertSendableArgs(args) {
   return args
 }
 
-/**
- * Build gog argv for sending one normalized draft.
- * @param {import('./draft.mjs').MailDraft} draft
- * @returns {string[]}
- */
 export function buildSendArgs(draft) {
   const args = [
     '-a',
@@ -48,12 +38,6 @@ export function buildSendArgs(draft) {
   return assertSendableArgs(args)
 }
 
-/**
- * List configured Google accounts via `gog auth list` (read-only listing).
- * Listing may use --readonly; it never sends.
- * @param {{ runGog?: (args: string[]) => Promise<string> }} [deps]
- * @returns {Promise<string[]>}
- */
 export async function listAccounts(deps = {}) {
   const runGog =
     deps.runGog ??
@@ -71,12 +55,6 @@ export async function listAccounts(deps = {}) {
     .filter(Boolean)
 }
 
-/**
- * Send via gog. Inject `send` in tests; never call the real binary from tests.
- * @param {import('./draft.mjs').MailDraft} draft
- * @param {{ send?: (args: string[]) => Promise<{ stdout: string, messageId?: string | null }> }} [deps]
- * @returns {Promise<{ stdout: string, messageId: string | null }>}
- */
 export async function sendDraft(draft, deps = {}) {
   const args = buildSendArgs(draft)
   if (deps.send) {
@@ -97,11 +75,6 @@ export async function sendDraft(draft, deps = {}) {
   }
 }
 
-/**
- * Best-effort parse of a message id from gog stdout (JSON or plain).
- * @param {string} stdout
- * @returns {string | null}
- */
 export function extractMessageId(stdout) {
   const text = stdout.trim()
   if (!text) return null
@@ -110,9 +83,7 @@ export function extractMessageId(stdout) {
     if (typeof parsed?.id === 'string') return parsed.id
     if (typeof parsed?.messageId === 'string') return parsed.messageId
     if (typeof parsed?.result?.id === 'string') return parsed.result.id
-  } catch {
-    // plain text
-  }
+  } catch {}
   const match = text.match(/\b(?:message[_ ]?id|id)[=:\s]+([A-Za-z0-9_<@.-]+)/i)
   return match?.[1] ?? null
 }

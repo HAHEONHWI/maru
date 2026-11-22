@@ -345,8 +345,6 @@ describe('AttachmentList', () => {
     expect(actionButton).toMatch(/width:\s*var\(--size-step-icon\)/)
     expect(actionButton).toMatch(/height:\s*var\(--size-step-icon\)/)
 
-    // Verify bounded footprint: 4 single-row buttons (22px + 2px gaps + 4px pad = 98x26px)
-    // cover < 10% of a 211x158px tile right above the 210px narrow-collapse breakpoint.
     const stepIconPx = Number(/--size-step-icon:\s*(\d+)px/.exec(tokensCss)?.[1] ?? 0)
     const space0Px = Number(/--space-0:\s*(\d+)px/.exec(tokensCss)?.[1] ?? 0)
     const maxRowWidth = stepIconPx * 4 + space0Px * 3 + space0Px * 2

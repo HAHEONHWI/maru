@@ -13,15 +13,11 @@ export type ClipboardIpcDeps = {
   readonly ipc: IpcMainLike
   readonly clipboard: Pick<Clipboard, 'writeText' | 'readText'>
   readonly getWindow: () => BrowserWindow | null
-  /** Decodes encoded image bytes (Electron `nativeImage.createFromBuffer`). */
   readonly decodeImage: (bytes: Buffer) => Pick<NativeImage, 'isEmpty' | 'toPNG'>
-  /** Puts PNG bytes on the system clipboard as an image (`clipboard.write` + ClipboardItem). */
   readonly writePng: (png: Buffer) => Promise<void>
-  /** Reads a local path or Gateway media ref (via the media cache) as bytes. */
   readonly readImageFile?: (raw: string) => Promise<ImageFileBytes>
 }
 
-/** The main window or a popped-out pane window, never a browser guest. */
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
   const main = getWindow()
   if (main !== null && !main.isDestroyed() && sender === main.webContents) return true
@@ -77,7 +73,6 @@ export function registerClipboardIpc({
     if (bytes.byteLength === 0 || bytes.byteLength > CLIPBOARD_MAX_IMAGE_BYTES) {
       throw new Error('Image is too large to copy')
     }
-    // Decoding validates the bytes and normalises any format main can read to PNG.
     const image = decodeImage(bytes)
     if (image.isEmpty()) throw new Error('Not a supported image')
     await writePng(image.toPNG())

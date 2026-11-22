@@ -10,7 +10,6 @@ const KIND_LABEL: Record<PaneKind, string> = {
   new: 'New pane',
 }
 
-/** Accessible name: kind, title, and location for terminals/runs (issue #115). */
 export function paneAccessibleName(
   kind: PaneKind,
   title: string,

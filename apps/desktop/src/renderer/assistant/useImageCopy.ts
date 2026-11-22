@@ -3,7 +3,6 @@ import { copyImageToClipboard } from './imageActions'
 import type { PreviewImage } from './attachmentModel'
 import { showToast } from './toasts'
 
-/** Copy image with brief Copied feedback; a toast says when only the link or nothing was copied. */
 export function useImageCopy() {
   const [copied, setCopied] = useState(false)
   const copy = (image: PreviewImage) => {

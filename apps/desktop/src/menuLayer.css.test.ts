@@ -14,8 +14,6 @@ function zIndexOf(selector: string): string {
   return match[1].trim()
 }
 
-// jsdom does no hit-testing, so a menu stacked under a modal scrim passes every
-// render test while real clicks land on the scrim (Settings → Permissions).
 describe('menu layering', () => {
   it('keeps the modal scrim on the overlay layer', () => {
     expect(zIndexOf('.scrim')).toBe('var(--z-overlay)')

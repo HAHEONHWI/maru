@@ -1,4 +1,3 @@
-/** Threshold from the bottom that still counts as "following" the stream. */
 export const STICK_THRESHOLD_PX = 96
 
 export const BOTTOM_SLOP_PX = 4
@@ -6,11 +5,8 @@ export const BOTTOM_SLOP_PX = 4
 export const PANE_SHOWN_EVENT = 'maru:pane-shown'
 
 export type StickState = {
-  /** Auto-scroll follows new chunks while true. */
   following: boolean
-  /** True when the tail grew while the user had paused follow. */
   hasNew: boolean
-  /** Ids of messages that arrived while paused, oldest first. The scroll-to-bottom button counts them. */
   unseen: readonly string[]
 }
 
@@ -42,15 +38,10 @@ export function isAtTrueBottom(metrics: StickMetrics, slopPx = BOTTOM_SLOP_PX): 
   return distanceFromBottom(metrics) <= slopPx
 }
 
-/** Wheel / trackpad motion toward older content (negative deltaY). */
 export function wheelScrollsAway(deltaY: number): boolean {
   return deltaY < 0
 }
 
-/**
- * Finger moved down on the surface → content moves up → older messages.
- * `deltaY` is `touch.clientY - startClientY`.
- */
 export function touchScrollsAway(deltaY: number): boolean {
   return deltaY > 0
 }
@@ -76,7 +67,6 @@ export function reduceStick(state: StickState, event: StickEvent): StickState {
   }
 }
 
-/** Latest user bubble id in the thread, used to resume follow after send. */
 export function trailingUserMessageId(
   items: ReadonlyArray<{ kind: string; message?: { id: string; role: string } }>,
 ): string | null {

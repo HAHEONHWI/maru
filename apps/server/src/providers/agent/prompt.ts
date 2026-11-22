@@ -2,7 +2,6 @@ import type { ModelContent, ModelRequest } from "../types.js";
 
 export type TextBlock = { readonly type: "text"; readonly text: string };
 
-/** One fresh ACP session gets Maru's context as text blocks (spec 0027 §2.2). */
 export function promptBlocks(request: ModelRequest): TextBlock[] {
   const blocks: TextBlock[] = [];
   if (request.system !== undefined && request.system.length > 0) blocks.push({ type: "text", text: request.system });

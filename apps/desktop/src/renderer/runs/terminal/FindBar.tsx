@@ -9,7 +9,6 @@ export interface FindBarProps {
   readonly onClose: () => void
 }
 
-/** Compact find strip above the terminal screen. Keys stay out of the shell. */
 export function FindBar({
   query,
   status,

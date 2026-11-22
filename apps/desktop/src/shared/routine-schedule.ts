@@ -1,5 +1,3 @@
-/** Day-of-week and clock times to cron expressions for routine schedule editing. */
-
 export type ClockTime = { hour: number; minute: number }
 
 export type RoutineScheduleDraft = {
@@ -8,7 +6,6 @@ export type RoutineScheduleDraft = {
   tz: string
 }
 
-/** The time zone of this computer, used when a routine has none of its own. */
 function localTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -35,7 +32,6 @@ function parseDowToken(token: string): number | null {
   return value >= 0 && value <= 7 ? value % 7 : null
 }
 
-/** Expands a cron day-of-week field into 0-6 (Sunday = 0). Star means all days. */
 export function expandDow(field: string): number[] | null {
   if (field === '*') return [0, 1, 2, 3, 4, 5, 6]
   const days = new Set<number>()
@@ -114,11 +110,6 @@ function uniqueTimes(times: ClockTime[]): ClockTime[] {
   return out
 }
 
-/**
- * Parses a 5-field cron into days + discrete times when the minute/hour fields
- * are lists or ranges (no unbounded star). Step fields like every-N-minutes
- * expand when the result stays small enough for a chip editor.
- */
 export function parseCronToDraft(
   expr: string,
   tz: string | null | undefined = DEFAULT_ROUTINE_TZ,
@@ -171,7 +162,6 @@ function formatDowField(days: number[]): string {
   if (sorted.length === 7) return '*'
   if (sorted.join(',') === '1,2,3,4,5') return '1-5'
   if (sorted.join(',') === '0,6') return '0,6'
-  // Compress contiguous runs: 1,2,3 → 1-3
   const first = sorted[0]
   if (first === undefined) return '*'
   const parts: string[] = []
@@ -200,11 +190,6 @@ export function humanSchedule(days: number[], times: ClockTime[], tz: string): s
   return `${base} (${tz})`
 }
 
-/**
- * Builds a cron expression from days + times.
- * Multiple times must share one minute (hours listed) or one hour (minutes listed),
- * or form a full hour×minute rectangle so a single cron field pair stays exact.
- */
 export function buildCronFromDraft(draft: {
   days: number[]
   times: ClockTime[]
@@ -278,7 +263,6 @@ export function buildWeeklyDraft(
   return { ok: true, schedule: humanSchedule(draft.days, times, draft.tz) }
 }
 
-/** Alert-style jobs show an “Add time” control by default. */
 export function routineAllowsMultipleTimes(name: string, cronExpr: string | null): boolean {
   if (/alert|break|check|triage|digest/i.test(name)) return true
   if (!cronExpr) return false
@@ -286,7 +270,6 @@ export function routineAllowsMultipleTimes(name: string, cronExpr: string | null
   return (draft?.times.length ?? 0) > 1
 }
 
-/** Gateway `schedule.kind` of a cron job, as far as Maru edits it. */
 export type RoutineScheduleKind = 'cron' | 'every' | 'at' | 'other'
 
 const MINUTE_MS = 60_000
@@ -299,7 +282,6 @@ export const INTERVAL_UNIT_MS: Record<IntervalUnit, number> = {
   hours: HOUR_MS,
 }
 
-/** Which editor a routine gets in Settings → Briefings and the schedule dialog. */
 export type RoutineEditor =
   | { kind: 'weekly' }
   | { kind: 'interval'; amount: number; unit: IntervalUnit }
@@ -322,11 +304,6 @@ export function intervalFromMs(everyMs: number): { amount: number; unit: Interva
   return { amount: everyMs / MINUTE_MS, unit: 'minutes' }
 }
 
-/**
- * Picks the editor that matches how the Gateway schedules the job. Weekday chips only
- * fit a day-and-time cron; intervals and one-shot jobs get their own field, and system
- * jobs or triggers Maru cannot express stay read-only so a save never rewrites them.
- */
 export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
   if (routine.system) {
     return {
@@ -383,7 +360,6 @@ export function describeOnce(atMs: number): string {
   }).format(atMs)}`
 }
 
-/** Longest interval the editor offers: one week. */
 const INTERVAL_MAX_MS = 7 * 24 * HOUR_MS
 
 export type BuildScheduleResult<T> =
@@ -404,7 +380,6 @@ export function buildOnce(atMs: number | null, now: number): BuildScheduleResult
   return { ok: true, value: atMs, schedule: describeOnce(atMs) }
 }
 
-/** `YYYY-MM-DDTHH:mm` in local time, the value format of `<input type="datetime-local">`. */
 export function localDateTimeValue(ms: number): string {
   const date = new Date(ms)
   const pad = (value: number) => String(value).padStart(2, '0')

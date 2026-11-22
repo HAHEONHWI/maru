@@ -1,7 +1,5 @@
-/** What `classify` reads when this wire stops a turn at the step limit. */
 export const STEP_LIMIT_FAILURE = "invalid request: the step limit was reached";
 
-/** A failure of the `agent` wire, before `classify`. */
 export class AgentError extends Error {
   readonly code: number | null;
   readonly stopReason: string | null;

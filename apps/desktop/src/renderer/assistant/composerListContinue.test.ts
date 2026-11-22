@@ -34,7 +34,6 @@ describe('continueComposerList', () => {
   })
 
   it('splits mid-item so the second half gets the next marker', () => {
-    // "1. hello" — caret after "he" is index 5; "- abc" after "a" is 3; task after "a" is 7.
     expect(apply('1. hello', 5)?.next).toBe('1. he\n2. llo')
     expect(apply('- abc', 3)?.next).toBe('- a\n- bc')
     expect(apply('- [ ] ab', 7)?.next).toBe('- [ ] a\n- [ ] b')

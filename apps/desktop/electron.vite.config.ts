@@ -3,7 +3,6 @@ import { defineConfig } from 'electron-vite'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 
-/** Stamped into the main process so a report names the exact build, not just the version. */
 function buildCommit(): string {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: __dirname, encoding: 'utf8' }).trim()

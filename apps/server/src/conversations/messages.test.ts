@@ -132,7 +132,6 @@ describe("conversation.read", () => {
   });
 });
 
-/** The client draws the page, then each message event strictly after `eventSeq`. */
 function apply(page: ReadPage, later: readonly { readonly seq: number; readonly ref: string | null }[]): string[] {
   const ids = page.messages.map((message) => message.id);
   for (const event of later) {

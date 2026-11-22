@@ -23,7 +23,6 @@ function setup() {
     isDestroyed: () => false,
     webContents,
   } as unknown as BrowserWindow
-  // A fake decoder: bytes that start with 0x89 'P' are an image; anything else is empty.
   const decodeImage = vi.fn((bytes: Buffer) => ({
     isEmpty: () => !(bytes[0] === 0x89 && bytes[1] === 0x50),
     toPNG: () => Buffer.concat([Buffer.from('png:'), bytes]),
