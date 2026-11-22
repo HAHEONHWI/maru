@@ -1,11 +1,5 @@
 import type { ModelInfo } from "@chaeyn/maru-protocol";
 
-/**
- * Facts the provider's `/models` payload does not send (spec 0027 §2.2).
- * Unknown ids keep empty efforts, a null context window, and `images: true`.
- * Context sizes are the published window for that family; a disagreed window
- * stays null rather than a guessed number.
- */
 export type ModelFacts = {
   readonly efforts: readonly string[];
   readonly contextWindow: number | null;
@@ -15,7 +9,6 @@ export type ModelFacts = {
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const REASONING_EFFORTS = ["low", "medium", "high"] as const;
 
-/** A provider with no list endpoint may ship its whole list here. None do in phase 1. */
 const SHIPPED: Readonly<Record<string, readonly ModelInfo[]>> = {};
 
 export function shippedModels(provider: string): readonly ModelInfo[] | null {
@@ -34,12 +27,6 @@ type DecorateInput = {
   readonly images?: boolean;
 };
 
-/**
- * Fill effort, context, and images for a known id.
- * A non-empty effort list or a context window from the provider wins.
- * Images for a known id come from the table: the list endpoint does not
- * report them, and the adapters currently always say true.
- */
 export function decorateModel(model: DecorateInput): ModelInfo {
   const facts = modelFacts(model.id);
   const efforts = model.efforts.length > 0 ? [...model.efforts] : [...(facts?.efforts ?? [])];

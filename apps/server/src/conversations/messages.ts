@@ -18,7 +18,6 @@ import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import { recountUnread } from "./read.js";
 
-/** Default `conversation.read` page. A client asks for more with `before`. */
 export const PAGE_LIMIT = 50;
 
 const MESSAGE_COLUMNS =
@@ -30,7 +29,6 @@ const TURN_COLUMNS = `id, conversation_id, trigger, status, queued, status_text,
 const STEP_STATUSES = ["running", "done", "failed", "denied"] as const;
 type StepStatus = (typeof STEP_STATUSES)[number];
 
-/** Fields the protocol step does not carry, kept so the next request can echo the call. */
 export interface StepData {
   readonly tool: string;
   readonly status: StepStatus;
@@ -40,16 +38,13 @@ export interface StepData {
   readonly arguments: string;
   readonly extra?: Readonly<Record<string, unknown>>;
   readonly batch: string;
-  /** `responses` only. `done.output` from the model call that produced this step. */
   readonly output?: readonly unknown[];
-  /** Set once the tool has a stored result. A missing result has not run to completion. */
   readonly result?: string;
   readonly worker?: string;
 }
 
 export interface StoredMessage {
   readonly message: Message;
-  /** Assistant text turns on `responses`: `done.output` to send back as input. */
   readonly output: readonly unknown[] | null;
   readonly step: StepData | null;
 }
@@ -63,16 +58,9 @@ export interface NewMessage {
   readonly text: string;
   readonly data: unknown;
   readonly createdAt: string;
-  /** Assistant replies and cards count toward unread. Steps, events, and progress do not. */
   readonly unread: boolean;
 }
 
-/**
- * Insert one message at the next per-conversation `seq`. A row the sidebar
- * shows (not a step) changes the conversation's `lastAt` and `preview`, and an
- * unread row its count, so this stores the `conversation` event; the caller
- * stores the `message` event. The caller holds the write transaction.
- */
 export function insertMessage(db: DatabaseSync, input: NewMessage): Message {
   const seq = nextSeq(db, input.conversationId);
   db.prepare(
@@ -112,7 +100,6 @@ export function readProtocolTurn(db: DatabaseSync, id: string): Turn | null {
   return row === undefined ? null : toTurn(row);
 }
 
-/** Messages of one conversation, oldest first, skipping rows an edit replaced. */
 export function listStoredMessages(db: DatabaseSync, conversationId: string): StoredMessage[] {
   return db
     .prepare(
@@ -131,11 +118,6 @@ export interface ReadPage {
   readonly more: boolean;
 }
 
-/**
- * The newest page, or the page before a message `seq`.
- * Rows inside the page are oldest-first. `eventSeq` is the server log the
- * page is current to: a client applies events after it and draws a reply once.
- */
 export function readConversationPage(
   db: DatabaseSync,
   params: { readonly conversation: string; readonly before?: number; readonly limit?: number },
@@ -456,7 +438,6 @@ function check<T>(schema: Schema<T>, value: unknown, label: string): T {
   return parsed.value;
 }
 
-/** Protocol strings stop at a million characters. A longer model reply is cut. */
 export function clipText(value: string): string {
   if (value.length <= 1_000_000) return value;
   return `${value.slice(0, 999_999)}…`;

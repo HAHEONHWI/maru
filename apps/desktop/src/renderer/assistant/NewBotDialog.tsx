@@ -17,7 +17,6 @@ type Props = {
   onClose(): void
 }
 
-/** Cancel and Close keep their own Enter activation. Every other Enter creates. */
 function isDismissControl(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[data-dismiss]') !== null
 }
@@ -40,7 +39,6 @@ export function NewBotDialog({ onClose }: Props) {
     busyRef.current = true
     setBusy(true)
     const appearance = { avatarId, colorSlot }
-    // Close immediately; the store shows a dimmed placeholder until the Gateway id arrives.
     onClose()
     void store.createAgent({ name: trimmedName }).then(async (result) => {
       if (!result.ok) return
@@ -63,7 +61,6 @@ export function NewBotDialog({ onClose }: Props) {
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
               if (isDismissControl(event.target)) return
-              // An empty name leaves Enter on a shape or swatch so that control can activate.
               if (name.trim().length === 0) return
               event.preventDefault()
               submit()

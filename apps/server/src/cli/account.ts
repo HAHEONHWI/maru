@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account, SignInPhase } from "@chaeyn/maru-protocol";
 import { HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
+import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
@@ -50,6 +51,30 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        seal a GitHub token read from the terminal for Copilot Workers
   account signin <device> --engine copilot --cancel
                                        end an open GitHub Copilot sign-in
+  account signin <device> --engine auggie --api-key
+                                       seal the session JSON from auggie token print for Auggie Workers
+  account signin <device> --engine kiro
+                                       sign in Kiro on the primary: show the page and the code, wait
+  account signin <device> --engine kiro --api-key
+                                       seal a Kiro API key read from the terminal for Kiro Workers
+  account signin <device> --engine kiro --cancel
+                                       end an open Kiro sign-in
+  account signin <device> --engine grok
+                                       sign in Grok Build on the primary: show the page and the code, wait
+  account signin <device> --engine grok --api-key
+                                       seal an xAI API key read from the terminal for Grok Build Workers
+  account signin <device> --engine grok --cancel
+                                       end an open Grok Build sign-in
+  account signin <device> --engine antigravity
+                                       sign in Antigravity on the primary: open the Google link, paste the code
+  account signin <device> --engine antigravity --cancel
+                                       end an open Antigravity sign-in
+  account signin <device> --engine cursor
+                                       sign in the Cursor CLI on the primary: show the page, wait
+  account signin <device> --engine cursor --api-key
+                                       seal a Cursor API key read from the terminal for Cursor Workers
+  account signin <device> --engine cursor --cancel
+                                       end an open Cursor CLI sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
@@ -187,6 +212,14 @@ export async function readApiKey(options: RunOptions): Promise<string> {
   return text;
 }
 
+async function readEngineKey(options: RunOptions, engine: DeviceEngine): Promise<string> {
+  if (acpEngineEntry(engine)?.signIn.tokenFormat !== "json") return readApiKey(options);
+  const text = options.stdinText ?? (process.stdin.isTTY ? await promptPassphrase("Session JSON: ") : await readStdin());
+  const trimmed = text.trim();
+  if (trimmed.length < 1 || trimmed.length > 4096) throw new UsageError("the session JSON is 1 to 4096 characters");
+  return trimmed;
+}
+
 function parseSignin(argv: readonly string[]): AccountArgs {
   let id: string | undefined;
   let label: string | undefined;
@@ -221,11 +254,11 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot] [--cancel]");
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity|cursor] [--cancel]");
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
-  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex or --engine copilot");
+  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie, --engine kiro, --engine grok or --engine cursor");
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");
@@ -323,7 +356,7 @@ async function signInEngine(
   const engine = args.engine;
   const label = ENGINES[engine].label;
   if (args.apiKey) {
-    const apiKey = await readApiKey(options);
+    const apiKey = await readEngineKey(options, engine);
     writePhase(options, "preparing");
     const result = await callMethod(socketPath, "account.signIn.key", { id, engine, apiKey }, SIGN_IN_TIMEOUT_MS, options.env);
     writePhase(options, result.outcome === "failed" ? "failed" : "done");
@@ -331,12 +364,14 @@ async function signInEngine(
     const done = engine === "codex" ? `signed in ${label} on ${args.id}` : `sealed the ${label} token on ${args.id}`;
     return { exitCode: 0, stdout: `${done}\n`, stderr: "" };
   }
+  if (acpEngineEntry(engine)?.signIn.pasteCodeArgs !== undefined) return signInPastedCode(id, args.id, engine, socketPath, options);
   writePhase(options, "preparing");
   const { url, userCode } = await callMethod(socketPath, "account.signIn", { id, engine }, SIGN_IN_TIMEOUT_MS, options.env);
   writePhase(options, "waiting-for-browser");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
-  writePrompt(options, `${opened ? "Opened" : "Open"} this page on any device, sign in, and enter the code ${userCode ?? ""}:\n${url}\nWaiting for the sign-in. Ctrl-C cancels.\n`);
+  const asked = userCode === undefined ? "and sign in" : `sign in, and enter the code ${userCode}`;
+  writePrompt(options, `${opened ? "Opened" : "Open"} this page on any device, ${asked}:\n${url}\nWaiting for the sign-in. Ctrl-C cancels.\n`);
   for (;;) {
     const result = await unlessAborted(
       callMethod(socketPath, "account.signIn.wait", { id, engine }, DEVICE_WAIT_CALL_MS, options.env),
@@ -350,6 +385,33 @@ async function signInEngine(
     writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
     return { exitCode: 0, stdout: `signed in ${label} on ${args.id}\n`, stderr: "" };
+  }
+}
+
+async function signInPastedCode(id: string, name: string, engine: DeviceEngine, socketPath: string, options: RunOptions): Promise<CliResult> {
+  const label = ENGINES[engine].label;
+  writePhase(options, "preparing");
+  const { url } = await callMethod(socketPath, "account.signIn", { id, engine }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "waiting-for-code");
+  const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
+  const opened = await Promise.resolve(opener(url)).catch(() => false);
+  writePrompt(options, `${opened ? "Opened" : "Open"} this link on any device, sign in with Google, then paste the authorization code or the full URL of the page you land on:\n${url}\n`);
+  const abort = new AbortController();
+  try {
+    const code = await unlessAborted(Promise.resolve(options.readPaste ? options.readPaste() : readRedirectLine(options, abort.signal)), options.signal);
+    if (code === null || code.trim().length === 0) {
+      await callMethod(socketPath, "account.signIn.cancel", { id, engine }, undefined, options.env);
+      return code === null
+        ? { exitCode: 130, stdout: "", stderr: "maru: the sign-in was cancelled\n" }
+        : { exitCode: 1, stdout: "", stderr: "maru: no code was pasted\n" };
+    }
+    writePhase(options, "verifying");
+    const result = await callMethod(socketPath, "account.signIn.code", { id, engine, code: code.trim() }, SIGN_IN_TIMEOUT_MS, options.env);
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
+    if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
+    return { exitCode: 0, stdout: `signed in ${label} on ${name}\n`, stderr: "" };
+  } finally {
+    abort.abort();
   }
 }
 

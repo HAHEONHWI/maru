@@ -47,13 +47,6 @@ import {
 } from './workspaceStore'
 import './workspace.css'
 
-/**
- * One detached element per pane id. Pane bodies render into it through a
- * portal, and the slot in the split tree only adopts it. Closing, splitting,
- * or moving a sibling reshapes the tree (a split collapses, a pane changes
- * depth), but the body's React parent never changes, so it keeps its state:
- * the chat draft, an open Worker pane, the Worker dock, terminals (#325).
- */
 type PaneHosts = {
   get(paneId: string): HTMLElement
   prune(liveIds: ReadonlySet<string>): void
@@ -252,13 +245,15 @@ function focusAfter(paneId: string | null): void {
   requestAnimationFrame(() => focusPaneContent(pane.id, pane.kind))
 }
 
-/**
- * Center-column workspace: chat / terminal / run / browser panes.
- * Restores layout from main (`workspace-layout.json`). Pane keyboard,
- * guest-relayed shortcuts, and pop-out land here (#115 / #138 / #140 / #144).
- * Browser guests mount here (#119). Palette workspace actions: #121.
- */
-export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
+export function Workspace({
+  onOpenConnection,
+  onNewBot,
+  onOpenAccount,
+}: {
+  onOpenConnection(): void
+  onNewBot?(): void
+  onOpenAccount?(): void
+}) {
   const workspace = useWorkspaceState()
   const assistant = useAssistantState()
   const { store } = useAssistant()
@@ -324,7 +319,6 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
     if (chatRestoreDone.current) bindChatPane(openKey)
   }, [workspace.hydrated, workspace.tree, assistant, panes, store, openKey])
 
-  // Guest window.open → new browser pane (spec 0013). Chat/terminal links use openUrlInPane too.
   useEffect(() => {
     const api = window.maru?.browser
     if (!api?.onOpenUrl) return
@@ -383,6 +377,8 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
             }
             pointerPassthrough={dragging}
             onOpenConnection={onOpenConnection}
+            onNewBot={onNewBot}
+            onOpenAccount={onOpenAccount}
           />,
           hosts.get(pane.id),
           pane.id,

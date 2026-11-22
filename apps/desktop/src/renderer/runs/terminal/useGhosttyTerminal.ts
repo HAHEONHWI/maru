@@ -20,12 +20,14 @@ import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
 import { TerminalWriteGate } from './writeGate'
 
-const PLATFORM = /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux'
+function runtimePlatform(): string {
+  if (typeof window !== 'undefined' && window.maru?.platform) return window.maru.platform
+  return /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux'
+}
 
 const ANNOUNCE_DELAY_MS = 500
 const SCROLL_FLUSH_MS = 50
 const FIT_RETRY_MS = 60
-const MAC = /Mac/.test(navigator.userAgent)
 const NO_OUTPUT_NOTICE = '\x1b[2m(No terminal output was recorded.)\x1b[0m'
 const HIDE_CURSOR = '\x1b[?25l'
 
@@ -34,9 +36,6 @@ function terminalOptions(appearance: TerminalAppearance, activity: PaneActivity)
     fontSize: appearance.fontSize,
     fontFamily: appearance.fontFamily,
     theme: appearance.theme,
-    // Live history lives in tmux; this buffer only covers the open view and
-    // short read-only log tails streamed from disk. Hidden panes keep a short
-    // cap so many open panes stay lean (#123).
     scrollback: TERMINAL_SCROLLBACK_LINES[activity],
     cursorBlink: activity === 'foreground' && !appearance.reducedMotion,
     smoothScrollDuration: appearance.reducedMotion || activity !== 'foreground' ? 0 : 100,
@@ -51,7 +50,6 @@ function visibleLines(term: Terminal): string[] {
   )
 }
 
-/** Every line in the active buffer, oldest scrollback first. */
 function bufferLines(term: Terminal): string[] {
   const buffer = term.buffer.active
   return Array.from(
@@ -93,7 +91,6 @@ export interface GhosttyTerminal {
   readonly background: string
   readonly find: TerminalFind
   readonly linkMenu: TerminalLinkMenu | null
-  /** Sends input as if typed, then returns focus to the terminal. */
   send(data: string): void
   reconnect(): void
 }
@@ -135,8 +132,6 @@ export function useGhosttyTerminal(
       // One WASM instance per terminal: with a shared instance, freeing a
       // terminal that held wide or emoji cells made the next resize of any
       // other terminal stall for over ten seconds (ghostty-web 0.4.0).
-      // Loaded with the first terminal: ghostty-web carries its WASM inline (about 630 kB), which
-      // the chat does not need to start.
       const { FitAddon, Ghostty, Terminal } = await import('ghostty-web')
       const ghostty = await Ghostty.load()
       if (disposed) return
@@ -147,15 +142,16 @@ export function useGhosttyTerminal(
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
+      const platform = runtimePlatform()
+      const mac = platform === 'darwin'
       const previous = document.activeElement
       term.open(container)
-      // open() focuses the terminal. Keep focus where the user put it, so keys
-      // reach a run only after the user chose to type into it.
+      term.attachCustomKeyEventHandler((event) => terminalDefersToApp(event, platform))
       if (previous instanceof HTMLElement && previous !== document.body) previous.focus()
       fit.fit()
       cleanups.push(observeFit(container, fit, () => activityRef.current !== 'suspended'))
       cleanups.push(
-        installTerminalHttpLinks(term, MAC, (request) => {
+        installTerminalHttpLinks(term, mac, (request) => {
           setLinkMenuRequest(request)
         }),
       )
@@ -197,14 +193,12 @@ export function useGhosttyTerminal(
       if (result.kind === 'log') {
         term.options.disableStdin = true
         term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
-        // Find still works on the written buffer; keep Ctrl/Cmd+F out of stdin.
-        // App chords (⌘T, …) must bubble to window handlers.
         term.attachCustomKeyEventHandler((event) => {
-          if (keyAction(event, MAC) === 'find') {
+          if (keyAction(event, mac) === 'find') {
             setFindOpen(true)
             return true
           }
-          return terminalDefersToApp(event, PLATFORM)
+          return terminalDefersToApp(event, platform)
         })
         outputRef.current?.()
         setSession({ kind: 'log' })
@@ -223,7 +217,7 @@ export function useGhosttyTerminal(
         }
       }
       term.attachCustomKeyEventHandler((event) => {
-        switch (keyAction(event, MAC)) {
+        switch (keyAction(event, mac)) {
           case 'find':
             setFindOpen(true)
             return true
@@ -231,15 +225,12 @@ export function useGhosttyTerminal(
             transport.input(BACK_TAB)
             return true
           case 'copy':
-            // Only consume when there is a selection; otherwise let Cmd+C fall through.
             return copyTerminalSelection(term, (text) => transport.copy(text))
           case 'paste':
             void transport.readClipboard().then((text) => pasteTerminalText(term, text))
             return true
           case null:
-            // Return true so ghostty preventDefaults without stopPropagation;
-            // window listeners then run the app shortcut (⌘T → new pane, …).
-            return terminalDefersToApp(event, PLATFORM)
+            return terminalDefersToApp(event, platform)
         }
       })
       // Edit menu Paste and OS context-menu Paste deliver a paste event. ghostty's
@@ -388,8 +379,7 @@ export function useGhosttyTerminal(
 /**
  * FitAddon.observeResize drops a resize that lands in the 50 ms after a fit,
  * which left the grid taller than its box once the toolbar wrapped. Fitting
- * again after that window catches the final layout. Suspended panes skip fits
- * so hidden terminals do not keep layout work alive (#123).
+ * again after that window catches the final layout.
  */
 function observeFit(
   element: HTMLElement,

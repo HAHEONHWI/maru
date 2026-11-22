@@ -281,7 +281,7 @@ export type Approval = Infer<typeof approval>;
 
 export const HTTP_PROVIDERS = ["anthropic", "openai", "google", "xai", "openrouter", "openai-compatible"] as const;
 export const AGENT_ENGINES = ["claude", "codex"] as const;
-export const SIGN_IN_ENGINES = ["claude", "codex", "copilot"] as const;
+export const SIGN_IN_ENGINES = ["claude", "codex", "copilot", "auggie", "kiro", "grok", "antigravity", "cursor"] as const;
 export const SIGN_IN_PHASES = ["preparing", "downloading", "waiting-for-code", "waiting-for-browser", "verifying", "done", "failed"] as const;
 export type SignInPhase = (typeof SIGN_IN_PHASES)[number];
 export const API_KEY_STATUSES = ["ok", "needs-sign-in", "unusable", "unknown"] as const;

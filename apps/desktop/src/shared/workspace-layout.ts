@@ -1,8 +1,3 @@
-/**
- * Versioned workspace layout document (ADR 0010, spec 0013).
- * Main owns `workspace-layout.json`; renderers send tree patches over IPC.
- */
-
 export const WORKSPACE_LAYOUT_VERSION = 2 as const
 
 export const WORKSPACE_LAYOUT_CHANNELS = {
@@ -18,7 +13,6 @@ export type PaneNode = {
   readonly type: 'pane'
   readonly id: string
   readonly kind: PaneKind
-  /** Session key, terminal/run key, URL, or null for an empty chat / new picker. */
   readonly ref: PaneRef
 }
 
@@ -27,7 +21,6 @@ export type SplitNode = {
   readonly id: string
   readonly direction: 'row' | 'column'
   readonly children: readonly LayoutNode[]
-  /** Fractions of the parent; always the same length as children and sum to 1. */
   readonly sizes: readonly number[]
 }
 
@@ -60,7 +53,6 @@ export type PoppedOutWindowV1 = {
   readonly displayId: number | null
 }
 
-/** Persisted shape. Popped-out windows are included from v1 (ADR 0010). */
 export type WorkspaceLayoutDocumentV1 = {
   readonly version: 1
   readonly tree: LayoutNodeV1
@@ -72,7 +64,6 @@ export type WorkspaceLayoutDocumentV1 = {
     readonly displayId: number | null
   } | null
   readonly poppedOut: readonly PoppedOutWindowV1[]
-  /** Per-pane zoom for browser panes (50–300 percent). */
   readonly paneZooms: Readonly<Record<string, number>>
 }
 
@@ -93,7 +84,6 @@ export type WorkspaceLayoutGetResult = {
   readonly notice: WorkspaceLayoutLoadNotice | null
 }
 
-/** Renderer → main patch: tree state. Main merges window bounds it already tracks. */
 export type WorkspaceLayoutPatch = {
   readonly tree: LayoutNode
   readonly focusedPaneId: string | null
@@ -275,7 +265,6 @@ function parseMainWindow(raw: unknown): WorkspaceLayoutDocumentV1['mainWindow'] 
   }
 }
 
-/** Default layout: one empty chat pane (fresh install looks like M1). */
 export function createDefaultTree(paneId = 'chat-1'): PaneNode {
   return { type: 'pane', id: paneId, kind: 'chat', ref: null }
 }
@@ -311,10 +300,6 @@ export function listPaneIds(node: LayoutNode): string[] {
   return node.children.flatMap(listPaneIds)
 }
 
-/**
- * Parse a versioned document. Returns an error string on failure.
- * Unknown newer versions are reported separately so the store can keep the file.
- */
 export function parseWorkspaceLayoutDocument(
   raw: unknown,
 ): WorkspaceLayoutDocument | { error: string; newerVersion?: number } {

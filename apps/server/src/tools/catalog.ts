@@ -5,7 +5,6 @@ const objectSchema = {
   additionalProperties: false,
 } as const;
 
-/** Tools the model can call before the last step of a turn. */
 export const MODEL_TOOLS: readonly ModelTool[] = [
   {
     name: "read",

@@ -1,21 +1,13 @@
-/**
- * Pop-out pane windows (spec 0013, ADR 0010).
- * Main owns BrowserWindow creation; renderers request open/dock over IPC.
- */
-
 import type { PaneNode, WindowBounds } from './workspace-layout'
 
 export const PANE_WINDOW_CHANNELS = {
   open: 'pane-windows:open',
   dock: 'pane-windows:dock',
   closePane: 'pane-windows:close-pane',
-  /** Main → main window: insert this pane back into the tree. */
   dockRequest: 'pane-windows:dock-request',
-  /** Main → main window: pane was closed from its pop-out (not docked). */
   closedPane: 'pane-windows:closed-pane',
 } as const
 
-/** Query key on the renderer URL for a popped-out window. */
 export const PANE_WINDOW_QUERY = 'paneWindow'
 
 export type PaneWindowOpenInput = {
@@ -39,9 +31,7 @@ export function parsePaneDockTarget(raw: unknown): PaneDockTarget {
 
 export type PaneWindowsApi = {
   open(input: PaneWindowOpenInput): Promise<void>
-  /** Dock back into the main window (also used for window close / ⌘W). */
   dock(id: string, target?: PaneDockTarget): Promise<void>
-  /** Close the pane itself without docking (header Close / confirm). */
   closePane(id: string): Promise<void>
   onDockRequest(listener: (pane: PaneNode, target: PaneDockTarget) => void): () => void
   onClosedPane(listener: (paneId: string) => void): () => void

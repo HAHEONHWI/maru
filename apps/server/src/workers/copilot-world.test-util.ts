@@ -7,27 +7,108 @@ import { closeSignIns, setSignInSessionMs } from "../accounts/sign-in.js";
 import { callMethod } from "../cli/client.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { ACP_ENGINES, type AcpEngineName } from "../engines/acp-engines.js";
 import { FAKE_ACP_AGENT } from "../engines/acp-fake.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
 
 export const COPILOT_DEVICE_URL = "https://auth.example.com/login/device";
 export const COPILOT_USER_CODE = "ABCD-1234";
 
-function fakeCopilot(agent: string): string {
+export const KIRO_DEVICE_URL = "https://auth.example.com/device?user_code=WXYZ-5678";
+export const KIRO_USER_CODE = "WXYZ-5678";
+
+export const GROK_DEVICE_URL = "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234";
+export const GROK_USER_CODE = "ABCD-1234";
+
+export const CURSOR_LOGIN_URL =
+  "https://cursor.com/loginDeepControl?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli";
+export const CURSOR_SIGNED_OUT = '{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false,"message":"Not logged in"}';
+export const CURSOR_SIGNED_IN = '{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"message":"Logged in"}';
+
+export const ANTIGRAVITY_LOGIN_URL =
+  "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-client.example.com&code_challenge=test-challenge&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&response_type=code&scope=test-scope&state=test-state";
+export const ANTIGRAVITY_CODE = "4/0Atest-authorization-code-0123456789";
+export const ANTIGRAVITY_LANDING_URL = `https://example.com/callback?state=test-state&code=${encodeURIComponent(ANTIGRAVITY_CODE)}&scope=test-scope`;
+
+const PASTE_LOGIN = `const text = [
+  "Open this link in a browser to log in with Google:",
+  "  ${ANTIGRAVITY_LOGIN_URL}",
+  "Then paste the authorization code, or the full URL of the page you land on, and press Enter:",
+  "",
+].join("\\r\\n");
+const code = ${JSON.stringify(ANTIGRAVITY_CODE)};
+let line = "";
+let ended = false;
+const finish = (value) => {
+  if (ended) return;
+  ended = true;
+  process.stdin.pause();
+  process.stdout.write(value + "\\r\\n");
+  if (value.length === 0) {
+    process.stdout.write("login cancelled: no authorization code was entered\\r\\n");
+    process.exit(1);
+  }
+  if (value === code || value.includes("code=" + encodeURIComponent(code))) process.exit(0);
+  process.stdout.write("login failed: the authorization code " + value + " was not accepted\\r\\n");
+  process.exit(1);
+};
+process.stdout.write(text);
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  for (const character of chunk) {
+    if (character === "\\r" || character === "\\n") return finish(line);
+    line += character;
+  }
+});
+process.stdin.on("end", () => finish(""));
+`;
+
+const COPILOT_DEVICE_OUTPUT = [
+  "\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam",
+  "ple.com/login/device and enter the code ABCD-",
+  "1234.\\r\\nWaiting for authorization...\\r\\n",
+];
+
+const DEVICE_OUTPUT: Readonly<Partial<Record<AcpEngineName, readonly string[]>>> = {
+  kiro: [
+    "\\033[2mKiro\\033[0m\\r\\nOpen this URL: https://auth.example.com/dev",
+    "ice?user_code=WXYZ-5678\\r\\nCode: WXYZ-",
+    "5678\\r\\nWaiting for authorization...\\r\\n",
+  ],
+  grok: [
+    "To sign in, open this URL in your browser:\\r\\n  https://accounts.x.ai/oauth2/dev",
+    "ice?user_code=ABCD-1234\\r\\n  (Could not open browser automatically \u2014 open the URL above manually.)\\r\\n",
+    "Confirm this code in your browser:\\r\\n  ABCD-",
+    "1234\\r\\nOnly continue with a code you requested. Don'\\''t share it with anyone.\\r\\nWaiting for authorization...\\r\\n",
+  ],
+  cursor: [
+    "Starting login process...\\r\\nAuthenticating with Cursor...\\r\\n",
+    "Waiting for browser authentication...\\r\\nOpen a browser and navigate to this link: https://cursor.com/loginDeepCon",
+    "trol?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli\\r\\n",
+  ],
+};
+
+function fakeCli(engine: AcpEngineName, agent: string): string {
+  const entry = ACP_ENGINES[engine];
+  const output = DEVICE_OUTPUT[engine] ?? COPILOT_DEVICE_OUTPUT;
+  const device = output.map((chunk) => `printf '${chunk}'`).join("\n  sleep 0.1\n  ");
+  const pasted = entry.signIn.pasteCodeArgs;
+  const paste = pasted === undefined ? "" : `if [ "$*" = "${pasted.join(" ")}" ]; then exec "${process.execPath}" "$dir/fake-paste-login.mjs"; fi\n`;
+  const status = entry.status === undefined
+    ? ""
+    : `if [ "$*" = "${entry.status.args.join(" ")}" ]; then if [ -f "$dir/signed-in" ]; then echo '${CURSOR_SIGNED_IN}'; else echo '${CURSOR_SIGNED_OUT}'; fi; exit 0; fi\n`;
   return `#!/bin/sh
 dir="$MARU_FAKE_DIR"
 echo "$@" >> "$dir/argv"
 if [ "$1" = "--version" ]; then echo "1.0.0-test"; exit 0; fi
-if [ "$1" = "--acp" ]; then exec "${process.execPath}" "${agent}"; fi
-if [ "$1 $2" = "login --device-code" ]; then
+if [ "$*" = "${entry.command.slice(1).join(" ")}" ]; then exec "${process.execPath}" "${agent}"; fi
+${paste}${status}if [ "$*" = "${(entry.signIn.deviceArgs ?? []).join(" ")}" ]; then
   mode=$(cat "$dir/mode")
-  printf '\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam'
-  sleep 0.1
-  printf 'ple.com/login/device and enter the code ABCD-'
-  sleep 0.1
-  printf '1234.\\r\\nWaiting for authorization...\\r\\n'
+  printf '%s' "\${NO_OPEN_BROWSER:-unset}" > "$dir/no-open-browser"
+  ${device}
   case "$mode" in
-    approve) sleep 0.3; printf 'Signed in.\\r\\n'; exit 0 ;;
+    approve) sleep 0.3; : > "$dir/signed-in"; printf 'Signed in.\\r\\n'; exit 0 ;;
+    unsigned) sleep 0.3; printf 'Signed in.\\r\\n'; exit 0 ;;
     deny) sleep 0.3; printf 'Error: the device code expired\\r\\n'; exit 1 ;;
     *) exec sleep 600 ;;
   esac
@@ -56,7 +137,9 @@ export interface CopilotWorld {
 
 const worlds: CopilotWorld[] = [];
 
-export async function bootCopilotWorld(installed = true, mode = "hang"): Promise<CopilotWorld> {
+export async function bootCopilotWorld(installed = true, mode = "hang", engine: AcpEngineName = "copilot"): Promise<CopilotWorld> {
+  const entry = ACP_ENGINES[engine];
+  const command = entry.command[0] ?? engine;
   const box = mkdtempSync(join(tmpdir(), "test-box-"));
   const fakeDir = join(box, "fake");
   const marks = join(box, "marks");
@@ -65,10 +148,11 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
   for (const dir of [fakeDir, marks, work, bin]) mkdirSync(dir, { recursive: true });
   const agent = join(fakeDir, "fake-acp-agent.mjs");
   writeFileSync(agent, FAKE_ACP_AGENT);
+  writeFileSync(join(fakeDir, "fake-paste-login.mjs"), PASTE_LOGIN);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
-    writeFileSync(join(bin, "copilot"), fakeCopilot(agent));
-    chmodSync(join(bin, "copilot"), 0o755);
+    writeFileSync(join(bin, command), fakeCli(engine, agent));
+    chmodSync(join(bin, command), 0o755);
   }
   const { home, dataDir } = tempHome();
   const runEnv: NodeJS.ProcessEnv = {
@@ -76,7 +160,9 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
     HOME: home,
     MARU_FAKE_DIR: fakeDir,
     ACP_FAKE_MARK: marks,
-    ACP_FAKE_ENV: "COPILOT_GITHUB_TOKEN",
+    ACP_FAKE_ENV: entry.signIn.tokenEnv ?? "",
+    ACP_FAKE_AUTH: entry.authMethod ?? "",
+    ACP_FAKE_SIGNED_IN: join(fakeDir, "signed-in"),
   };
   const { spawnPty, record } = pipePty();
   const logs: string[] = [];

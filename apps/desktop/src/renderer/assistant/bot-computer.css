@@ -1,5 +1,3 @@
-/* Bot computer and bot info (spec 0018 phase 4) */
-
 .worker-pane-header-actions {
   display: flex;
   gap: var(--space-1);

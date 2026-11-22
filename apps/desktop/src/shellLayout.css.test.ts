@@ -5,17 +5,12 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 const panelCss = read('./renderer/assistant/panel.css')
 const workspaceCss = read('./renderer/workspace/workspace.css')
 
-/**
- * Strip comments and collapse whitespace so selector/declaration checks stay
- * stable across formatting. Not a full CSS parser.
- */
 function squash(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
 }
 
 function blockBody(css: string, selector: string): string {
   const squashed = squash(css)
-  // Match an exact selector list (not a multi-selector that merely ends with it).
   const pattern = new RegExp(
     `(?:^|[}])\\s*(${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*\\{`,
   )
@@ -59,8 +54,6 @@ describe('shell layout CSS contracts', () => {
   it('keeps message focus rings keyboard-only and subtle, never a full-block accent box', () => {
     const squashed = squash(panelCss)
 
-    // Global accent :focus-visible must not be the only rule for .message — that
-    // paints a bright blue rectangle around the whole bot reply while it streams.
     const messageFocus = blockBody(panelCss, '.message:focus')
     expect(hasDecl(messageFocus, 'outline', 'none')).toBe(true)
 
@@ -71,7 +64,6 @@ describe('shell layout CSS contracts', () => {
     expect(squashed).not.toMatch(
       /\.message:focus-visible\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
     )
-    // data-active is the roving tab stop only; no outline rule may key off it alone.
     expect(squashed).not.toMatch(/\.message\[data-active\]\s*\{[^}]*outline:/)
   })
 
@@ -92,8 +84,6 @@ describe('shell layout CSS contracts', () => {
   it('shows a subtle pane focus ring only when the workspace has two or more panes', () => {
     const squashed = squash(workspaceCss)
 
-    // Ungated accent outline on every focused pane would paint a blue line under
-    // the title bar in the default single-chat layout.
     expect(squashed).not.toMatch(
       /\.workspace-pane\[data-focused\]:focus-within\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
     )
@@ -107,7 +97,6 @@ describe('shell layout CSS contracts', () => {
     )
     expect(hasDecl(multiPaneFocus, 'outline-offset', 'calc(-1 * var(--hairline))')).toBe(true)
 
-    // Popped-out single-pane windows never take a pane focus ring.
     expect(squashed).toContain('.workspace-popout .workspace-pane[data-focused]:focus-within')
     const popoutPane = blockBody(
       workspaceCss,
@@ -184,5 +173,18 @@ describe('shell layout CSS contracts', () => {
     expect(hasDecl(button, 'position', 'relative')).toBe(true)
     expect(button).not.toMatch(/position:\s*(?:absolute|fixed)/)
     expect(button).not.toMatch(/margin-top:\s*-/)
+  })
+
+  it('keeps the tab list visible and prevents merged terminal actions from collapsing it to zero width', () => {
+    const strip = blockBody(workspaceCss, '.workspace-tab-strip')
+    expect(hasDecl(strip, 'min-width', '0')).toBe(true)
+    expect(hasDecl(strip, 'overflow', 'hidden')).toBe(true)
+
+    const list = blockBody(workspaceCss, '.workspace-tab-list')
+    expect(list).toMatch(/min-width:\s*min\(/)
+
+    const actions = blockBody(workspaceCss, '.workspace-tab-actions')
+    expect(actions).not.toContain('flex: 1 0 auto')
+    expect(hasDecl(actions, 'overflow', 'hidden')).toBe(true)
   })
 })

@@ -12,7 +12,6 @@ import type { TurnSources } from "../loop/context.js";
 const OUTSIDE = "that path is outside the bot folder";
 const LIST_CAP = 10_000;
 const PROTOCOL_READ_CAP = 1_000_000;
-/** Stop before reading a whole oversized prompt file. The note says the true length is unknown. */
 const PROMPT_READ_CAP = 256_000;
 
 const LAYOUT_DIRS = ["memory/episodic", "memory/sites", "work", "artifacts", "shared"] as const;
@@ -23,10 +22,6 @@ interface Located {
   readonly absolute: string;
 }
 
-/**
- * Lexical escapes are refused before the folder has to exist.
- * A symlink is refused when its target leaves the bot folder.
- */
 export function locateBotPath(dataDir: string, botId: string, input: string): Located {
   if (input.includes("\0") || input.includes("\\") || isAbsolute(input)) {
     throw new MethodError("forbidden", OUTSIDE);
@@ -118,7 +113,6 @@ export async function deleteBotFile(dataDir: string, botId: string, path: string
   await unlink(located.absolute);
 }
 
-/** Create the bot folder. An existing instructions file is left as it is. */
 export async function provisionBotFolder(dataDir: string, botId: string, name: string): Promise<void> {
   const root = botFolder(dataDir, botId);
   await ensureTree(root, root);
@@ -137,10 +131,6 @@ export async function provisionBotFolder(dataDir: string, botId: string, name: s
   for (const dir of LAYOUT_DIRS) await ensureTree(join(root, dir), root);
 }
 
-/**
- * Remove the bot folder. A symlink is unlinked and its target is left in place.
- * A missing folder is not an error.
- */
 export async function removeBotFolder(dataDir: string, botId: string): Promise<void> {
   const root = botFolder(dataDir, botId);
   let info;
@@ -157,7 +147,6 @@ export async function removeBotFolder(dataDir: string, botId: string): Promise<v
   await rm(root, { recursive: true, force: true });
 }
 
-/** Instructions, profile, and facts for one turn. Brief and decisions stay empty until a task pointer exists. */
 export function readTurnSources(dataDir: string, botId: string): TurnSources {
   const root = botFolder(dataDir, botId);
   const instructions = readCapped(join(root, "instructions.md"), root);

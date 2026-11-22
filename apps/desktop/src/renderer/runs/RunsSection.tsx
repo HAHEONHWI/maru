@@ -34,7 +34,6 @@ export function LocationBadge({ label }: { label: string }) {
   return <span className="runs-badge runs-location">{label}</span>
 }
 
-/** Only locations that could not be read, so a healthy setup stays quiet. */
 function LocationProblems({ locations }: { locations: readonly LocationListing[] }) {
   return locations
     .filter((location) => location.problem)

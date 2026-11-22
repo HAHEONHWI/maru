@@ -1,9 +1,3 @@
-/**
- * Small command-palette action registry (spec 0013 / #121).
- * Later features register rows with `registerPaletteAction` instead of
- * editing CommandPalette's switch statements.
- */
-
 import type { IconName } from './icons'
 import type { SettingsSection } from './Sidebar'
 import { appearanceStore, type ThemePreference, type WindowMaterial } from './settings'
@@ -48,10 +42,8 @@ export type PaletteAction = {
   readonly group: PaletteActionGroup
   readonly title: string
   readonly icon: IconName
-  /** Extra match strings (beyond title). */
   readonly keywords?: readonly string[]
   readonly shortcut?: (platform: string) => string | null
-  /** Selecting opens a second list in the same palette. */
   readonly nested?: PaletteNestedKind
   readonly disabled?: (ctx: PaletteActionContext) => boolean
   readonly run?: (ctx: PaletteActionContext) => void
@@ -86,7 +78,6 @@ export function recentPaletteActionIds(): readonly string[] {
   return recentIds
 }
 
-/** Test helper. */
 export function resetPaletteActions(): void {
   registry.length = 0
   recentIds.length = 0

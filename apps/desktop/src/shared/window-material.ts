@@ -1,4 +1,3 @@
-/** Solid is an opaque window. Transparent frosts the chrome on macOS. */
 export type WindowMaterial = 'solid' | 'transparent'
 
 export type ResolvedTheme = 'light' | 'dark'

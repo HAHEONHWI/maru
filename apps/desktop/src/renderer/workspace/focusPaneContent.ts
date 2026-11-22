@@ -1,9 +1,5 @@
 import type { PaneKind } from './splitTree'
 
-/**
- * Move DOM focus into the pane's main control (spec 0013):
- * composer for chat, terminal screen for terminal/run, pane region otherwise.
- */
 export function focusPaneContent(paneId: string, kind: PaneKind): void {
   const slot = document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
   if (!slot) return
@@ -34,7 +30,6 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
     const view = slot.querySelector<HTMLElement>('.browser-view')
     const webview = slot.querySelector<HTMLElement>('webview')
     const url = address?.value?.trim() ?? ''
-    // Empty / editing address: focus the field. Loaded page: focus the guest.
     if (address && (!url || address.dataset.editing === 'true' || !webview)) {
       address.focus()
       return
@@ -79,7 +74,6 @@ function firstFocusable(root: HTMLElement): HTMLElement | null {
   return null
 }
 
-/** Regions available for F6, skipping a closed/inert rail. */
 export function listWorkspaceRegions(root: ParentNode = document): WorkspaceRegion[] {
   const regions: WorkspaceRegion[] = ['sidebar', 'workspace']
   const rail = root.querySelector<HTMLElement>(REGION_SELECTOR.rail)

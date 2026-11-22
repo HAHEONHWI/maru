@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * Generate or check THIRD_PARTY_NOTICES.md section (a) from package-lock.json
- * and node_modules. Section (b) between marker comments is preserved.
- *
- * Usage:
- *   node scripts/third-party-notices.mjs          # write file
- *   node scripts/third-party-notices.mjs --check  # fail if stale or disallowed license
- */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -75,7 +67,6 @@ function isWorkspacePackage(name, lock) {
 }
 
 /**
- * Resolve a dependency name relative to a lock package key.
  * @param {string} fromKey
  * @param {string} depName
  * @param {Record<string, object>} packages
@@ -99,7 +90,6 @@ function resolveDepKey(fromKey, depName, packages) {
 }
 
 /**
- * Collect production dependency closure for all apps/* and packages/* workspaces.
  * @param {object} lock
  * @returns {Map<string, { key: string, pkg: object }>}
  */
@@ -115,7 +105,6 @@ function collectProductionDeps(lock) {
     if (!ws?.dependencies) continue;
     for (const depName of Object.keys(ws.dependencies)) {
       if (isWorkspacePackage(depName, lock)) {
-        // Descend into workspace package production deps.
         const targetKey = Object.keys(packages).find(
           (k) =>
             !k.includes("node_modules") &&
@@ -201,10 +190,8 @@ function tidyRepoUrl(url) {
   return u;
 }
 
-/** True for standalone copyright notice lines, not wrapped disclaimer text. */
 function isCopyrightLine(line) {
   const trimmed = line.trim();
-  // "Copyright (c) …", "Copyright © …", "Copyright 2020 …", "(c) 2020 …"
   return (
     /^copyright\s+(\(c\)|©|\d{4}\b)/i.test(trimmed) ||
     /^\(c\)\s+\d{4}\b/i.test(trimmed)
@@ -270,10 +257,6 @@ function authorName(packageJson) {
   return typeof raw === "string" ? raw.replace(/<[^>]*>|\([^)]*\)/g, "").trim() : "";
 }
 
-/**
- * Some MIT packages declare the license in package.json but ship no LICENSE file.
- * The MIT terms are fixed, so the notice is the standard text with the package author.
- */
 function standardLicenseText(id, license, packageJson) {
   const holder = authorName(packageJson);
   if (license !== "MIT" || !holder) {
@@ -328,7 +311,6 @@ function assertAllowedLicenses(packages) {
       bad.push(`${id}: disallowed or unknown license "${p.license}"`);
       continue;
     }
-    // Allow compound expressions only if every token is allowed (simple split).
     const tokens = p.license.split(/\s+(?:OR|AND)\s+|\/|\s+/).filter(Boolean);
     const ok =
       ALLOWED_LICENSES.has(p.license) ||
@@ -344,7 +326,6 @@ function assertAllowedLicenses(packages) {
 }
 
 /**
- * Group packages that share the same SPDX + license body.
  * @param {BundledPkg[]} packages
  */
 function groupPackages(packages) {

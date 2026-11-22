@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { PERMISSION_MODES } from "@chaeyn/maru-protocol";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
+import { field } from "../providers/agent/jsonrpc.js";
 import { acpEngine } from "./acp.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, type AcpEngineName } from "./acp-engines.js";
 import { resolveEngine, withBinDir, type EngineBinary } from "./resolve.js";
 
-export const WORKER_ENGINES = ["claude", "codex", "cursor", ...ACP_ENGINE_NAMES] as const;
+export const WORKER_ENGINES = ["claude", "codex", ...ACP_ENGINE_NAMES] as const;
 
 export type WorkerEngineName = (typeof WORKER_ENGINES)[number];
 
@@ -16,6 +17,7 @@ export interface WorkerEngine extends EngineBinary {
   readonly installDirs: readonly string[];
   readonly versionArgs: readonly string[];
   readonly signInArgs: readonly string[] | null;
+  readonly signInField?: string;
   readonly transcript: "jsonl" | "live" | "none";
   readonly modes: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
 }
@@ -53,19 +55,6 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
       "read-only": ["--sandbox", "read-only"],
       workspace: ["--sandbox", "workspace-write"],
       full: ["--dangerously-bypass-approvals-and-sandbox"],
-    },
-  },
-  cursor: {
-    name: "cursor",
-    label: "Cursor CLI",
-    bin: "cursor-agent",
-    installDirs: [],
-    versionArgs: ["--version"],
-    signInArgs: ["status"],
-    transcript: "none",
-    modes: {
-      guarded: [],
-      full: ["--force"],
     },
   },
 };
@@ -172,5 +161,19 @@ export async function readSignIn(
   if (args === null) return "unknown";
   const result = await run(engine, args);
   if (result.code === null) return "unknown";
+  if (engine.signInField !== undefined) return signInFieldOf(result.stdout, engine.signInField);
   return result.code === 0 ? "signed-in" : "signed-out";
+}
+
+export function signInFieldOf(stdout: string, name: string): "signed-in" | "signed-out" | "unknown" {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return "unknown";
+  }
+  const value = field(parsed, name);
+  if (value === true) return "signed-in";
+  if (value === false) return "signed-out";
+  return "unknown";
 }

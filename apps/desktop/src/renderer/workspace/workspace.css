@@ -1,5 +1,3 @@
-/* M2 tiled workspace (spec 0013). Tokens only. */
-
 .workspace {
   position: relative;
   display: flex;
@@ -27,7 +25,6 @@
   outline: none;
 }
 
-/* Pop-out: pane header is the drag region (spec 0013). */
 .assistant[data-platform='darwin'] .workspace-pane[data-popped-out] .pane-header {
   padding-left: calc(var(--space-2) + 52px);
   -webkit-app-region: drag;
@@ -89,11 +86,6 @@
   min-height: var(--pane-min-height);
 }
 
-/*
- * Maximize keeps every pane mounted (ADR 0010) and only conceals siblings so
- * terminals can suspend instead of remounting (#123). The maximized slot
- * fills the workspace; concealed slots stay in the React tree off-screen.
- */
 .workspace[data-maximized] {
   position: relative;
 }
@@ -129,8 +121,10 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
   height: var(--size-control);
   padding: 0 var(--space-1);
+  overflow: hidden;
   border-bottom: var(--hairline) solid var(--border);
   background: var(--bg);
   color: var(--text-muted);
@@ -146,7 +140,7 @@
   flex: 0 1 auto;
   align-items: center;
   gap: var(--space-0);
-  min-width: 0;
+  min-width: min(calc(var(--size-control) * 2 + var(--size-badge)), 50%);
   height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
@@ -162,7 +156,8 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  max-width: var(--tab-max-width);
+  min-width: 0;
+  max-width: min(var(--tab-max-width), 100%);
   height: var(--size-control-sm);
   border-radius: var(--radius-sm);
   color: var(--text-inactive);
@@ -192,6 +187,7 @@
 
 .workspace-tab-button {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
@@ -271,19 +267,55 @@
 
 .workspace-tab-actions {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 2 auto;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
+  justify-content: safe flex-end;
+  min-width: min(calc(var(--size-control-sm) * 2 + var(--space-1)), 30%);
+  overflow: hidden;
 }
 
-.pane-header-merged {
+.pane-header.pane-header-merged {
+  justify-content: safe flex-end;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   height: auto;
   padding: 0;
+  overflow: hidden;
   border-bottom: 0;
   background: transparent;
   color: var(--text-muted);
+}
+
+.pane-header-merged .pane-header-secondary {
+  flex: 0 99 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pane-header-merged .pane-header-secondary .runs-location {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-header-merged .pane-header-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pane-header-merged .pane-header-actions .pane-header-button {
+  flex-shrink: 0;
+}
+
+.pane-header-merged .pane-header-actions .runs-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pane-header-merged .pane-header-secondary .pane-header-cwd {
@@ -408,12 +440,6 @@
   outline-color: var(--border-strong);
 }
 
-/*
- * Pane focus ring: only when 2+ panes share the workspace (spec 0013 / m2 mock).
- * Single-pane default and popped-out windows leave focus meaningful only inside
- * controls (:focus-visible), so they get no pane outline upgrade.
- * Thin + low-contrast — not the bright accent used for keyboard focus-visible.
- */
 .workspace[data-pane-count]:not([data-pane-count='1']) .workspace-pane[data-focused]:focus-within {
   outline: var(--hairline) solid var(--border-focus);
   outline-offset: calc(-1 * var(--hairline));
@@ -495,7 +521,6 @@
   pointer-events: none;
 }
 
-/* The floating actions stay over the chat column, never over an open Worker column (#246). */
 .workspace[data-pane-count='1']
   .workspace-pane[data-kind='chat']:not([data-popped-out]):has(
     .conversation[data-worker-pane='open']
@@ -518,9 +543,6 @@
   pointer-events: auto;
 }
 
-/* The floating actions sit in this band. Thread content, including an image
-   open button, starts below them instead of underneath. Only the chat column
-   is inset, so an open Worker pane still reaches the top of the pane. */
 .workspace[data-pane-count='1']
   .workspace-pane[data-kind='chat']:not([data-popped-out])
   > .workspace-pane-body

@@ -8,7 +8,6 @@ import {
 import { openSessionInPane } from '../workspace/workspaceStore'
 import { sessionOpened } from './useRuns'
 
-/** Where a new terminal opens: the last place one was opened, else this machine's home. */
 export type TerminalPlace = { readonly location: LocationId; readonly folder: string }
 
 export const LAST_TERMINAL_KEY = 'maru.last-terminal'
@@ -39,10 +38,6 @@ export function rememberTerminalPlace(place: TerminalPlace): void {
 export type NewTerminalResult =
   { readonly ok: true; readonly key: SessionKey } | { readonly ok: false; readonly reason: string }
 
-/**
- * Open a shell right away at `place` (default: the last used place) and show it
- * in a pane. `intoPaneId` is the New pane picker the terminal replaces.
- */
 export async function openNewTerminal(
   opts: { place?: TerminalPlace; intoPaneId?: string } = {},
 ): Promise<NewTerminalResult> {

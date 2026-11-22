@@ -147,24 +147,6 @@ describe("the Worker transcript", () => {
     expect((await read(world)).transcript).toBe(worker.transcript);
     expect((await read(world)).status).toBe("running");
   });
-
-  it("stores nothing for an engine with no readable transcript", async () => {
-    const world = await bootTmuxWorld(["cursor-agent"]);
-    await callMethod(world.daemon.socketPath, "worker.start", {
-      id: "wrk-1",
-      title: "Hello",
-      kind: "local-agent",
-      prompt: "Say hello",
-      bot: "bot-1",
-      engine: "cursor",
-      status: "queued",
-    });
-    const launched = await launchWorker(world.services, "wrk-1", { device: world.primary, folder: world.work });
-    expect(launched.capabilities).toContain("terminal");
-    expect(launched.capabilities).not.toContain("transcript");
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect((await read(world)).transcript).toBeNull();
-  });
 });
 
 async function read(world: TmuxWorld): Promise<Worker> {

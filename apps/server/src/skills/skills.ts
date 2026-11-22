@@ -13,7 +13,6 @@ export interface SkillInfo {
   readonly description: string;
 }
 
-/** Name and description only. The body is not read. */
 export function listSkills(dataDir: string): SkillInfo[] {
   const root = skillsRoot(dataDir);
   let names: string[];
@@ -39,7 +38,6 @@ export function listSkills(dataDir: string): SkillInfo[] {
   return skills;
 }
 
-/** The skill body, when a turn uses the skill. Null when the name is not a skill. */
 export function readSkill(dataDir: string, name: string): string | null {
   if (!SKILL_NAME.test(name)) return null;
   try {
@@ -49,11 +47,6 @@ export function readSkill(dataDir: string, name: string): string | null {
   }
 }
 
-/**
- * Link each shipped skill into `<data>/skills/<name>` when that name is
- * absent. A name the data directory already has is left as it is, except a
- * link to a shipped skill that no longer exists, which is removed.
- */
 export function ensureShippedSkills(dataDir: string): void {
   const shipped = shippedSkillsRoot();
   if (shipped === null) return;
@@ -88,7 +81,6 @@ export function ensureShippedSkills(dataDir: string): void {
   }
 }
 
-/** Remove links into the shipped folder whose skill is no longer shipped, so the name is free again. */
 function removeStaleLinks(root: string, shipped: string): void {
   let names: string[];
   try {
@@ -109,7 +101,6 @@ function removeStaleLinks(root: string, shipped: string): void {
   }
 }
 
-/** The repo `skills/` directory, found from this file, or null in a stripped layout. */
 export function shippedSkillsRoot(from: string = import.meta.url): string | null {
   let dir = dirname(fileURLToPath(from));
   for (let depth = 0; depth < 8; depth += 1) {

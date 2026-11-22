@@ -13,13 +13,11 @@ import { chatDefaultsStore } from './settings'
 import { Group, Row } from './ui'
 import { modelListStatus, type Loaded } from './useChatControls'
 
-/** Settings → General: what each new chat starts with. */
 export function ChatDefaults() {
   const { store } = useAssistant()
   const state = useAssistantState()
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
-  // Bumped by Retry, which also asks the Gateway to rebuild its model catalog.
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
   const connected = state.index.server?.kind === 'connected'
   const access = controlAccess(connected)

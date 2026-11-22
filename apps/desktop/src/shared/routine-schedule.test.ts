@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_ROUTINE_TZ,
   buildCronFromDraft,
   buildInterval,
   buildOnce,
@@ -25,7 +26,7 @@ describe('parseCronToDraft', () => {
         { hour: 13, minute: 45 },
         { hour: 18, minute: 45 },
       ],
-      tz: 'Asia/Seoul',
+      tz: DEFAULT_ROUTINE_TZ,
     })
   })
 

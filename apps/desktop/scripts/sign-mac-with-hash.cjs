@@ -26,7 +26,6 @@ module.exports = async function signMacWithHash(configuration) {
     throw new Error('sign-mac-with-hash: missing CSC_NAME and configuration.identity')
   }
 
-  // SHA-1 hex (40 chars) is safe to log; never log PKCS#12 material.
   if (/^[0-9A-Fa-f]{40}$/.test(identity)) {
     console.log(`sign-mac-with-hash: codesign identity hash ${identity.toUpperCase()}`)
   } else {

@@ -1,12 +1,20 @@
 export const FAKE_ACP_AGENT = String.raw`
 import { createInterface } from "node:readline";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const marker = process.env.ACP_FAKE_MARK ?? "";
 const mark = (name, value) => {
   if (marker.length === 0) return;
   writeFileSync(join(marker, name), value);
+};
+const authMethod = process.env.ACP_FAKE_AUTH ?? "";
+const signedInFile = process.env.ACP_FAKE_SIGNED_IN ?? "";
+let authenticated = false;
+const authRequired = () => {
+  const error = new Error("Authentication required");
+  error.data = { message: "Authentication required. Please run 'agent login' first, then call authenticate() with methodId '" + authMethod + "'." };
+  return error;
 };
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\n");
 const notify = (method, params) => write({ jsonrpc: "2.0", method, params });
@@ -18,8 +26,15 @@ const chunk = (sessionId, value) =>
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
 
 async function handle(method, params) {
+  if (marker.length > 0) appendFileSync(join(marker, "methods"), method + "\n");
   if (method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+  if (method === "authenticate" && authMethod.length > 0) {
+    if (params.methodId !== authMethod || signedInFile.length === 0 || !existsSync(signedInFile)) throw authRequired();
+    authenticated = true;
+    return {};
+  }
   if (method === "session/new") {
+    if (authMethod.length > 0 && !authenticated) throw authRequired();
     const sessionId = "synthetic-session-" + String(nextSession);
     nextSession += 1;
     sessions.set(sessionId, { prompts: 0 });
@@ -92,7 +107,7 @@ lines.on("line", (line) => {
       write({
         jsonrpc: "2.0",
         id: message.id,
-        error: { code: -32000, message: error instanceof Error ? error.message : "error" },
+        error: { code: -32000, message: error instanceof Error ? error.message : "error", ...(error.data === undefined ? {} : { data: error.data }) },
       }),
   );
 });

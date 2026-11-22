@@ -20,7 +20,6 @@ describe('sidebarFoldsForOpenRail', () => {
   })
 
   it('folds only when the three columns cannot share the window', () => {
-    // 272 + 320 + 240 = 832. At 900 the chat still has 308px beside the rail.
     expect(sidebarFoldsForOpenRail({ ...open, windowWidth: 900 })).toBe(false)
     expect(sidebarFoldsForOpenRail({ ...open, windowWidth: 831 })).toBe(true)
   })

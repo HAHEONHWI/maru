@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -446,6 +446,9 @@ function statMode(path: string): number {
 }
 
 function commandPids(needle: string): number[] {
+  if (existsSync(`/proc/${String(process.pid)}/task/${String(process.pid)}/children`)) {
+    return procDescendants(process.pid).filter((pid) => procArgs(pid).includes(needle));
+  }
   const output = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   const parent = new Map<number, number>();
   const matched: { pid: number; ppid: number }[] = [];
@@ -468,6 +471,40 @@ function commandPids(needle: string): number[] {
     return false;
   };
   return matched.filter((item) => item.pid !== process.pid && own(item.pid)).map((item) => item.pid);
+}
+
+function procDescendants(root: number): number[] {
+  const found: number[] = [];
+  const queue = [root];
+  for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
+    for (const child of procChildren(pid)) {
+      found.push(child);
+      queue.push(child);
+    }
+  }
+  return found;
+}
+
+function procChildren(pid: number): number[] {
+  try {
+    const tasks = readdirSync(`/proc/${String(pid)}/task`);
+    return tasks.flatMap((task) =>
+      readFileSync(`/proc/${String(pid)}/task/${task}/children`, "utf8")
+        .split(/\s+/)
+        .filter((entry) => entry !== "")
+        .map(Number),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function procArgs(pid: number): string {
+  try {
+    return readFileSync(`/proc/${String(pid)}/cmdline`, "utf8").split("\0").join(" ");
+  } catch {
+    return "";
+  }
 }
 
 function alive(pid: number): boolean {

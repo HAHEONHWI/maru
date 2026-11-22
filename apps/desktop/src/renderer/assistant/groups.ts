@@ -1,5 +1,3 @@
-/** Local Maru group metadata (spec 0018 phase 3). Gateway holds the session + label. */
-
 import {
   groupSessionKey,
   isBotGroup,
@@ -17,7 +15,6 @@ let cached: BotGroup[] | null = null
 let teams: BotGroup[] = []
 let listed: BotGroup[] | null = null
 let serverWrite: ((groups: BotGroup[]) => void) | null = null
-/** Group ids whose Gateway session write is still in flight (spec 0023 pending dim). */
 let pending: ReadonlySet<string> = new Set()
 
 function read(): BotGroup[] {
@@ -169,14 +166,12 @@ export function deleteBotGroup(id: string): void {
   saveBotGroups(loadBotGroups().filter((group) => group.id !== id))
 }
 
-/** Put a deleted group back (rollback). No-op when the id is already present. */
 export function restoreBotGroup(group: BotGroup): void {
   const existing = loadBotGroups()
   if (existing.some((row) => row.id === group.id)) return
   saveBotGroups([...existing, group].sort((a, b) => a.createdAt - b.createdAt))
 }
 
-/** Stable snapshot for `useSyncExternalStore`; replaced on every change. */
 export function loadPendingBotGroups(): ReadonlySet<string> {
   return pending
 }
@@ -197,7 +192,6 @@ export function subscribeBotGroups(listener: Listener): () => void {
   }
 }
 
-/** Test helper. */
 export function resetBotGroupsCache(): void {
   cached = null
   teams = []

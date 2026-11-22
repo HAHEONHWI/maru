@@ -160,7 +160,6 @@ describe("maru serve", () => {
   });
 });
 
-/** Resolves once the server's first frame, the `challenge`, has arrived. */
 function openSocket(url: string): Promise<WebSocket> {
   const socket = new WebSocket(url);
   return new Promise((resolve, reject) => {

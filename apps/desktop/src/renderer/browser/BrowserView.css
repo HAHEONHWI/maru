@@ -1,5 +1,3 @@
-/* Browser pane chrome — tokens only; quiet Grok Bot look (spec 0013 / DESIGN.md). */
-
 .browser-view {
   position: relative;
   display: flex;

@@ -87,17 +87,13 @@ export interface RunsIpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle' | 'on' | 'removeHandler' | 'removeListener'>
   readonly clipboard: Pick<Clipboard, 'writeText' | 'readText'>
   readonly settings: WorkspacesStore
-  /** One source per location, this computer first. */
   readonly createSources: (settings: WorkspacesSettings) => RunsSource[]
   readonly spawnPty: SpawnPty
   readonly audit: RunsAudit
-  /** With the login PATH already in place. */
   readonly env: NodeJS.ProcessEnv
   readonly pid: number
-  /** Settles once `env` holds the login PATH; every call waits for it. */
   readonly ready?: Promise<unknown>
   readonly stopGraceMs?: number
-  /** The main log. A terminal that cannot open or attach says why here, not only in its pane. */
   readonly log?: Pick<MainLog, 'warn' | 'info'>
   readonly readForeground?: ReadForeground
   readonly hostname?: string
@@ -105,7 +101,6 @@ export interface RunsIpcDeps {
 }
 
 const SLOW_LIST_MS = 3000
-/** A terminal opened this recently and missing from a listing gets the raw tmux lines logged. */
 const JUST_OPENED_MS = 60_000
 const RAW_LOG_LINES = 3
 const RAW_LOG_CHARS = 200
@@ -115,7 +110,6 @@ function localeOf(env: NodeJS.ProcessEnv): string {
   return ['LC_ALL', 'LC_CTYPE', 'LANG'].map((name) => `${name}=${env[name] ?? 'unset'}`).join(' ')
 }
 
-/** A few raw lines, JSON-quoted so tabs show as \t and stay apart from `_`. */
 function rawLines(stdout: string): string {
   return stdout
     .split('\n')
@@ -164,7 +158,6 @@ function parseControl(raw: unknown): RunControl | null {
   return raw === 'watching' || raw === 'control' ? raw : null
 }
 
-/** A source failure is for the user; anything else is a bug and stays in the log. */
 function problemOf(error: unknown, fallback: string): string {
   if (error instanceof RunsSourceError) return error.message
   console.error('runs:', error)
@@ -180,11 +173,6 @@ function parseScroll(raw: unknown): number | null {
     : null
 }
 
-/**
- * Only a Maru window's top-level frame may call the runs bridge, because
- * typing into a run or a terminal is running commands as the user (spec 0005).
- * Popped-out pane windows remount and reattach through the same path (ADR 0010).
- */
 export function registerRunsIpc({
   window,
   deps,
@@ -215,9 +203,7 @@ export function registerRunsIpc({
       return argv ? { argv, path: '', title: '', shellHost } : null
     },
   })
-  /** Last logged listing per location, so only a change is logged, not every poll. */
   const loggedListing = new Map<LocationId, string>()
-  /** Terminals opened here, by key, with when. */
   const justOpened = new Map<SessionKey, number>()
 
   function logTerminalsRead(source: RunsSource, read: TerminalsRead): void {
@@ -283,7 +269,6 @@ export function registerRunsIpc({
     }
   }
 
-  /** Main window plus popped-out pane windows that share this preload. */
   const trusted = (event: IpcMainEvent | IpcMainInvokeEvent) => {
     if (event.senderFrame !== event.sender.mainFrame) return false
     if (event.sender === contents) return true
@@ -305,7 +290,6 @@ export function registerRunsIpc({
     handled.push(channel)
   }
 
-  /** Like handle, but the handler also receives the invoke event (for per-window sinks). */
   function handleWithEvent(
     channel: string,
     fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
@@ -393,7 +377,6 @@ export function registerRunsIpc({
     const { sources } = await registry
     const parts = await Promise.all([...sources.values()].map(listLocation))
     const tookMs = Date.now() - startedAt
-    // A slow listing keeps new terminals and runs off the list for as long (see sessionOpened).
     if (tookMs >= SLOW_LIST_MS) deps.log?.warn('runs', `listing took ${tookMs} ms`)
     const terminals: TerminalSummary[] = [...parts.flatMap((p) => p.terminals), ...plain.list()]
     return {
@@ -547,13 +530,9 @@ export function registerRunsIpc({
     if (ref.kind !== 'term') throw new Error('Not a terminal')
     void deps.audit({ action: 'close-terminal', key, detail: {} })
     if (plain.close(key)) return { ok: true }
-    // Closing must never be blocked by a shell that is already gone (#304):
-    // an exited plain shell, a tmux window that closed with its shell, or a
-    // location removed from Settings all leave nothing to end.
     attachments.disposeWhere((k) => k === key, 'disconnected')
     const source = (await registry).sources.get(ref.location)
     if (!source) return { ok: true }
-    // A failed kill-window means the window (or the whole tmux server) is gone.
     await source.tmux(['kill-window', '-t', `=${TERMINAL_SESSION}:=${ref.id}`])
     return { ok: true }
   })

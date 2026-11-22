@@ -1,5 +1,3 @@
-/** Calm in-app toasts for optimistic mutation failures (spec 0023). */
-
 export type ToastAction = {
   label: string
   run(): void
@@ -65,7 +63,6 @@ export function showToast(message: string, action?: ToastAction): string {
   return id
 }
 
-/** Test helper. */
 export function resetToasts(): void {
   for (const id of timers.keys()) clearTimer(id)
   toasts = []

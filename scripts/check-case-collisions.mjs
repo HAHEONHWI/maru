@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fail if git-tracked paths collide when compared case-insensitively.
- * Protects macOS (case-insensitive FS) from duplicate basenames that break bundlers.
- *
- * Two checks:
- * 1. Exact paths that differ only by case (`Foo.ts` vs `foo.ts`).
- * 2. Module specifiers that differ only by case once the script extension is
- *    dropped (`BotComputer.tsx` vs `botComputer.ts`): an import of
- *    `./BotComputer` resolves to either file on macOS, so the build picks the
- *    wrong module even though the paths themselves are distinct.
- *
- * Usage: node scripts/check-case-collisions.mjs
- */
 import { execFileSync } from "node:child_process";
 
 const files = execFileSync("git", ["ls-files", "-z"], { encoding: "buffer" })
@@ -43,9 +30,6 @@ const pathCollisions = groupsBy((file) => file.toLowerCase());
 const moduleCollisions = groupsBy((file) =>
   MODULE_EXT.test(file) ? file.replace(MODULE_EXT, "").toLowerCase() : null,
 ).filter((group) => {
-  // Same stem with the same casing (e.g. foo.ts + foo.test.ts never land here;
-  // foo.ts + foo.tsx with identical case is a separate, legitimate concern) is
-  // only a problem when the stems differ by case.
   const stems = new Set(group.map((file) => file.replace(MODULE_EXT, "")));
   return stems.size > 1;
 });

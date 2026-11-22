@@ -1,12 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { BrowserHistoryEntry } from '../../shared/browser'
 
-/**
- * One history subscription and one default-browser name fetch for the whole
- * renderer (issue #123). Browser panes used to each call historyList +
- * onHistoryChange, multiplying IPC listeners with every browser pane.
- */
-
 export type BrowserChromeSnapshot = {
   readonly history: readonly BrowserHistoryEntry[]
   readonly asideLabel: string
@@ -60,7 +54,6 @@ export function useBrowserChrome(): BrowserChromeSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot)
 }
 
-/** Test helper. */
 export function resetBrowserChromeStore(): void {
   stopHistory?.()
   stopHistory = null

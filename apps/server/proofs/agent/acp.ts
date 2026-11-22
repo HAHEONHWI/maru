@@ -1,8 +1,3 @@
-/**
- * A minimal ACP client over a child process's stdio: enough to open sessions,
- * send prompts, read `session/update`, answer permission requests, and cancel.
- * Task 1.9b builds the real client in `src/providers/agent/`.
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import { field, list, Peer, RpcError, text, type Json, type Params } from "./jsonrpc.ts";
 
@@ -28,7 +23,6 @@ type Collector = {
   usage: unknown;
 };
 
-/** Which tool calls the client lets the agent run when it asks. */
 export type PermissionPolicy = (title: string) => boolean;
 
 export class AcpClient {

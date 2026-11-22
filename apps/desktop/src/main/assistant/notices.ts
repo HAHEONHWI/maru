@@ -3,7 +3,6 @@ import type { NotificationSettings } from '../../shared/notifications'
 export type NoticeKind =
   'reply' | 'worker-done' | 'worker-failed' | 'needs-input' | 'turn-failed' | 'worker' | 'approval'
 
-/** A notice tied to its bot. `sessionKey` is the chat a click opens and that hides it while open. */
 export type Notice = {
   kind: NoticeKind
   agentId: string
@@ -12,10 +11,8 @@ export type Notice = {
   sessionKey: string
 }
 
-/** What the system notification shows. */
 export type ShownNotice = { title: string; body: string; sessionKey: string; silent: boolean }
 
-/** The body when previews are off. */
 const QUIET_BODY: Record<NoticeKind, string> = {
   reply: 'New message',
   'worker-done': 'Worker finished',
@@ -29,7 +26,6 @@ const QUIET_BODY: Record<NoticeKind, string> = {
 export type NoticeContext = {
   settings: NotificationSettings
   focused: boolean
-  /** The chat open in the window, or null. */
   openKey: string | null
 }
 

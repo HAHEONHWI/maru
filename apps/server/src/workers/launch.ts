@@ -58,7 +58,6 @@ export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
   claude: "claude-code",
   "claude-code": "claude-code",
   codex: "codex",
-  cursor: "cursor",
 };
 
 export const WORKER_LAUNCHERS: readonly string[] = [...Object.keys(WORKER_RUN_ENGINES), ...ACP_ENGINE_NAMES];
@@ -78,6 +77,10 @@ export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
   codex: 2 * BYTES_PER_GIB,
   cursor: 2 * BYTES_PER_GIB,
   copilot: 2 * BYTES_PER_GIB,
+  auggie: 2 * BYTES_PER_GIB,
+  kiro: 2 * BYTES_PER_GIB,
+  grok: 2 * BYTES_PER_GIB,
+  antigravity: 2 * BYTES_PER_GIB,
 };
 
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -385,7 +388,7 @@ export async function checkWorker(host: WorkerHost, id: string, followUp = false
 
 export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.steer">): Promise<void> {
   const worker = ownedWorker(host.db, caller, params.id);
-  if (isAcpWorker(worker) && worker.device !== null) {
+  if (isAcpWorker(worker) && worker.device !== null && worker.tmux === null) {
     steerAcpWorker(host, caller, params);
     return;
   }
@@ -416,7 +419,7 @@ export async function steerRun(source: RunsSource, target: TmuxTarget, id: RunId
 
 export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void | Promise<void> {
   const owned = ownedWorker(host.db, caller, params.id);
-  if (isAcpWorker(owned) && owned.device !== null) {
+  if (isAcpWorker(owned) && owned.device !== null && owned.tmux === null) {
     stopAcpWorker(host, caller, params);
     return;
   }

@@ -57,28 +57,22 @@ describe('filterMentionMembers', () => {
   })
 
   it('filters case-insensitively by displayName, name, and id with prefix before substring', () => {
-    // "s" prefix-matches Scout (displayName), then substring-matches Chief of Staff, Research, Copy Desk, Ops
     const byS = filterMentionMembers(members, 's').map((member) => member.id)
     expect(byS[0]).toBe('research')
     expect(byS).toContain('chief')
     expect(byS).toContain('ops')
 
-    // Prefix on displayName ("copy") beats substring
     expect(filterMentionMembers(members, 'COPY').map((member) => member.id)).toEqual(['writer'])
 
-    // Prefix on id ("res") finds Scout (id: research)
     expect(filterMentionMembers(members, 'res').map((member) => member.id)).toEqual(['research'])
 
-    // Prefix on displayName ("ops") comes before substring ("Copy Desk" contains "op")
     expect(filterMentionMembers(members, 'op').map((member) => member.id)).toEqual([
       'ops',
       'writer',
     ])
 
-    // Substring match inside displayName ("desk")
     expect(filterMentionMembers(members, 'desk').map((member) => member.id)).toEqual(['writer'])
 
-    // No match returns empty
     expect(filterMentionMembers(members, 'zzz')).toEqual([])
   })
 })

@@ -60,7 +60,6 @@ function SubagentRow({ subagent, now }: { subagent: Subagent; now: number }) {
   )
 }
 
-/** One button per subagent; each opens that subagent full-height in the rail. */
 export function SubagentList({
   subagents,
   now,

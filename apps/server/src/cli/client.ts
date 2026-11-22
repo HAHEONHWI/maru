@@ -41,10 +41,6 @@ export interface DaemonResponse {
   readonly body: unknown;
 }
 
-/**
- * One HTTP request over the daemon's Unix socket. CLI commands use this and
- * nothing else. A `body` is sent as JSON with POST.
- */
 export function requestDaemon(
   socketPath: string,
   pathname: string,
@@ -83,7 +79,6 @@ export function requestDaemon(
   });
 }
 
-/** Call one protocol method on the local daemon. A refusal is thrown with its code. */
 export async function callMethod<M extends MethodName>(
   socketPath: string,
   method: M,

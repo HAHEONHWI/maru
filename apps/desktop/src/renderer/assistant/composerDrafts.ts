@@ -1,10 +1,3 @@
-/**
- * Unsent composer text per conversation key (a chat's session key, a new chat's
- * `new:<bot>`, a Worker's `worker:<bot>:<id>`). Kept outside React so a pane
- * close, layout change, remount, or bot switch never loses it, and saved to
- * localStorage (debounced) so it survives a reload. Attachments are not kept.
- */
-
 const STORAGE_KEY = 'maru.composerDrafts.v1'
 const MAX_DRAFTS = 100
 const SAVE_DELAY_MS = 250
@@ -61,7 +54,6 @@ export const composerDrafts = {
     map.delete(key)
     if (text) {
       map.set(key, text)
-      // Oldest edited drafts drop first.
       while (map.size > MAX_DRAFTS) {
         const oldest = map.keys().next().value
         if (oldest === undefined) break
@@ -70,12 +62,10 @@ export const composerDrafts = {
     }
     scheduleSave()
   },
-  /** Write pending changes now (tests; before unload). */
   flush(): void {
     if (saveTimer) clearTimeout(saveTimer)
     save()
   },
-  /** Test helper: forget the in-memory copy so the next read loads storage again. */
   reset(): void {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null

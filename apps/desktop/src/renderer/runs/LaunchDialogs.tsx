@@ -33,12 +33,10 @@ type Destination =
       location: LocationId
       label: string
       recents: readonly string[]
-      /** Null while the location is being asked. */
       capabilities: LocationCapabilities | null
       notifyRunComplete: boolean
     }
 
-/** The chosen location, starting at `initial` or the default from Settings, and what it can run. */
 function useDestination(initial?: LocationId): [Destination, (location: LocationId) => void] {
   const [view, setView] = useState<WorkspacesSettingsView | 'failed' | null>(null)
   const [chosen, setChosen] = useState<LocationId | null>(initial ?? null)
@@ -199,7 +197,6 @@ function LaunchDialog({
   onOpenChange,
   children,
 }: {
-  /** Trigger button text; omit for a dialog opened by its owner. */
   label?: string
   title: string
   wide?: boolean
@@ -321,7 +318,6 @@ function TerminalPlaceForm({
   )
 }
 
-/** Why Start is off for this location, or null when a run can start there. */
 function runBlocker(capabilities: LocationCapabilities | null, label: string): string | null {
   if (!capabilities) return `Checking ${label}…`
   if (capabilities.problem) return `${label}: ${capabilities.problem}`
@@ -450,7 +446,6 @@ function NewRunForm({ close, intoPaneId }: { close: () => void; intoPaneId?: str
   )
 }
 
-/** Opens a shell right away at the last used place; no dialog (#246). */
 export function NewTerminalButton() {
   const [failure, setFailure] = useState<string | null>(null)
   return (
@@ -476,7 +471,6 @@ export function NewTerminalButton() {
   )
 }
 
-/** Location and folder for a terminal, opened from the terminal pane's menu. */
 export function TerminalPlaceDialog({
   open,
   onOpenChange,
@@ -503,10 +497,6 @@ export function NewRunDialog() {
   )
 }
 
-/**
- * The New run dialog for the palette and the New pane picker. Mounted by the
- * workspace so a run can start without opening the right rail.
- */
 export function RunLaunchHost() {
   const [request, setRequest] = useState<{ intoPaneId?: string } | null>(null)
   useEffect(() => subscribeRunLaunch((next) => setRequest(next)), [])

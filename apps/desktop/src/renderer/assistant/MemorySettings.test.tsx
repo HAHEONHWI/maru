@@ -104,7 +104,6 @@ async function renderMemorySettings(options: { agent?: Partial<Agent>; memory?: 
   await act(async () => undefined)
 }
 
-/** The type picker is the app's select menu (Radix dropdown), not a row of chips. */
 async function pickType(label: string) {
   fireEvent.keyDown(screen.getByRole('button', { name: /^Memory type:/ }), { key: 'Enter' })
   await act(async () => undefined)

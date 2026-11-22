@@ -1,20 +1,12 @@
-/** Bot groups for Maru Desktop (spec 0018 phase 3). */
-
-/** Inclusive cap: coordinator plus specialists, enforced in the UI. */
 export const MAX_GROUP_MEMBERS = 6
 
-/** At least the coordinator and one other bot. */
 export const MIN_GROUP_MEMBERS = 2
 
 export type BotGroup = {
-  /** Stable slug used in the Gateway session key (`group-<slug>`). */
   id: string
   name: string
-  /** Always the Gateway default bot (Chief of Staff / coordinator). */
   coordinatorId: string
-  /** Member agent ids; includes the coordinator. Length is 2–6. */
   memberIds: string[]
-  /** Gateway session owned by the coordinator: `agent:<coordinator>:group-<slug>`. */
   sessionKey: string
   createdAt: number
   updatedAt: number
@@ -38,7 +30,6 @@ export function isBotGroup(value: unknown): value is BotGroup {
 
 const GROUP_KEY_RE = /^agent:([^:]+):group-(.+)$/
 
-/** Canonical Gateway session key for a Maru bot group. */
 export function groupSessionKey(coordinatorId: string, slug: string): string {
   return `agent:${coordinatorId}:group-${slug}`
 }
@@ -55,7 +46,6 @@ export function parseGroupSessionKey(
   return { coordinatorId: match[1], slug: match[2] }
 }
 
-/** Lowercase slug for session keys: letters, digits, hyphens. */
 export function slugifyGroupName(name: string): string {
   const slug = name
     .trim()

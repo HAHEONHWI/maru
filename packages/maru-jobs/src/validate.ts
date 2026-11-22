@@ -121,10 +121,6 @@ function rejectSecrets(path: string, text: string | undefined, errors: WorkerVal
   }
 }
 
-/**
- * Free text a worker reports about itself. Writers redact it; text that still
- * looks like a credential is dropped so the worker stays visible without it.
- */
 function parseFreeText(
   value: unknown,
   path: string,
@@ -145,7 +141,6 @@ const TMUX_TARGET_RE = /^[A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,128}$/;
 
 const TOOL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 
-/** Why a turn is invalid, or null when it is fine. */
 function turnError(entry: unknown): string | null {
   const kind = isRecord(entry) ? entry.kind : undefined;
   if (!isRecord(entry)) return "must be an object";
@@ -178,7 +173,6 @@ function toTurn(entry: Record<string, unknown>): WorkerTurn | null {
     : { kind: "tool", tool: asString(entry.tool) ?? "", title, ...(status ? { status } : {}) };
 }
 
-/** A turn that looks like it carries a credential is dropped; the rest of the transcript stays. */
 function parseTranscript(value: unknown, errors: WorkerValidationError[]): WorkerTurn[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > MAX_WORKER_TRANSCRIPT_TURNS) {

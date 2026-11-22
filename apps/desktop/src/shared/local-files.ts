@@ -1,5 +1,3 @@
-/** Safe local-file helpers for chat attachments (open / reveal / thumbnail). */
-
 export const LOCAL_FILE_CHANNELS = {
   open: 'local-files:open',
   reveal: 'local-files:reveal',
@@ -7,16 +5,12 @@ export const LOCAL_FILE_CHANNELS = {
   save: 'local-files:save',
 } as const
 
-/** Longest edge for small thumbnails (composer and inline lists, covers 72px @2x). */
 export const THUMB_MAX_EDGE = 144
 
-/** Longest edge for message image previews in chat (covers 720px column @2x). */
 export const MESSAGE_IMAGE_MAX_EDGE = 1440
 
-/** Longest edge for the lightbox rendition of a file with no browser-loadable original. */
 export const PREVIEW_MAX_EDGE = 2048
 
-/** Refuse to decode bigger files for a thumbnail. */
 export const THUMB_MAX_BYTES = 40 * 1024 * 1024
 
 export type LocalFileOpenResult = { ok: true } | { ok: false; error: string }
@@ -28,7 +22,6 @@ export type LocalFilesApi = {
   open(path: string): Promise<LocalFileOpenResult>
   reveal(path: string): Promise<boolean>
   thumbnail(path: string, maxEdge?: number): Promise<LocalFileThumbnailResult>
-  /** Copies the file to a place the user picks; cancelling is not an error. */
   save(path: string, name: string): Promise<LocalFileOpenResult>
   /**
    * Absolute path for a File from the file picker or drop (Electron 32+ removed
@@ -39,10 +32,6 @@ export type LocalFilesApi = {
 
 const PATH_MAX = 4096
 
-/**
- * Accepts an absolute filesystem path or a `file://` URL. Rejects relative
- * paths, null bytes, and oversized strings. Does not touch the disk.
- */
 export function parseLocalFilePath(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   if (raw.length === 0 || raw.length > PATH_MAX) return null

@@ -41,7 +41,6 @@ function parseShape(svg: string): AvatarShape {
   }
 }
 
-/** Shape `avatar-NN.svg` is `AVATAR_IDS[NN - 1]`. */
 export const AVATAR_SHAPES = Object.fromEntries(
   AVATAR_IDS.map((id, index) => {
     const file = `./bot-avatars/avatar-${String(index + 1).padStart(2, '0')}.svg`

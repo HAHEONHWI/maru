@@ -40,19 +40,12 @@ function focusSiblingOption(current: HTMLButtonElement, key: string): void {
   }
 }
 
-/** Pointer targets that belong to the picker's flow even though they sit outside its pane. */
 function insidePickerFlow(target: EventTarget | null, pane: Element | null): boolean {
   if (!(target instanceof Element)) return true
   if (pane?.contains(target)) return true
   return Boolean(target.closest('[role="dialog"], [data-radix-popper-content-wrapper]'))
 }
 
-/**
- * The New pane picker (spec 0013, #246). It stands in for the new pane: a
- * choice replaces it in place, and Esc or a click outside removes it. It never
- * opens or closes the sidebar or the right rail.
- * Arrow keys move between options after ⌘T / Ctrl+T focuses the first one (#191).
- */
 export function NewPanePicker({ paneId }: { paneId: string }) {
   const root = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)

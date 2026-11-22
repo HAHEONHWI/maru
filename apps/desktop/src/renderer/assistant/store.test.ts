@@ -312,7 +312,6 @@ describe('applyPush', () => {
     const started = reduce({ type: 'index', index: roster(['alpha', 'beta', 'gamma']) })
     expect(ids(started)).toEqual(['alpha', 'beta', 'gamma'])
 
-    // Session updatedAt is not the sidebar sort key.
     const touched = applyPush(started, {
       type: 'index',
       index: roster(['alpha', 'beta', 'gamma'], { gamma: 50 }),
@@ -1319,7 +1318,6 @@ describe('group thread merge and direct replies', () => {
         ]),
       )
 
-      // A live direct reply on a member's main shows at the bottom as soon as it arrives.
       push({
         type: 'message',
         sessionKey: 'agent:research:main',
@@ -1363,7 +1361,6 @@ describe('group thread merge and direct replies', () => {
       expect(bubblesOf(afterStored)).toEqual([['gw-1', null, 'Please review the layout.']])
       expect(afterStored.outbox[groupKey]).toBeUndefined()
 
-      // Direct post: optimistic copy in group outbox drops once the member's main copy arrives.
       const withDirectOutbox = applyPush(afterStored, {
         type: 'outbox-add',
         sessionKey: groupKey,
@@ -1536,7 +1533,6 @@ describe('group thread merge and direct replies', () => {
       })
       await vi.waitFor(() => expect(store.getState().transcripts[groupKey]?.status).toBe('ready'))
 
-      // An unrelated non-main session run for a member does not show typing in the group.
       push({
         type: 'run',
         run: {
@@ -1550,7 +1546,6 @@ describe('group thread merge and direct replies', () => {
         selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
       ).toEqual([])
 
-      // A direct run starts on agent:research:main -> typing row appears.
       const directRun: Run = {
         ...run('running', '', 'Thinking…'),
         runId: 'run-direct-research',
@@ -1570,7 +1565,6 @@ describe('group thread merge and direct replies', () => {
         },
       ])
 
-      // When the run completes, typing clears and readSession refreshes the reply.
       researchMessages = [
         message('r-u1', 'user', direct('p-live', '@research quick check'), 900),
         message('r-a1', 'assistant', 'Direct answer from main.', 950),

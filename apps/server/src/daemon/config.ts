@@ -3,7 +3,6 @@ import { integer, object, parse } from "@chaeyn/maru-protocol";
 import { DaemonError, errorCode } from "./errors.js";
 import { DEFAULT_PORT, FILE_MODE } from "./paths.js";
 
-/** What `config.json` holds. The data directory is chosen before this file is read. */
 export interface DaemonConfig {
   readonly port: number;
 }
@@ -51,11 +50,6 @@ export async function writeConfig(filePath: string, config: DaemonConfig): Promi
   await chmod(filePath, FILE_MODE);
 }
 
-/**
- * Read `config.json`, creating it when it is absent.
- * `requested` replaces the stored port when it is a real port. `0` means an
- * ephemeral listen and is not stored. `undefined` keeps the stored port.
- */
 export async function loadConfig(filePath: string, requested: number | undefined): Promise<{ readonly listenPort: number }> {
   let stored: DaemonConfig | undefined;
   try {

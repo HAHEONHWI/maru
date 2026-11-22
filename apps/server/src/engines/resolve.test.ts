@@ -69,6 +69,98 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.copilot, env)).toMatchObject({ found: true, path: own });
   });
 
+  it("looks for Auggie in PATH, the common folders and the npm prefix, and names every one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const missing = await resolveEngine(ENGINES.auggie, env);
+    const checked = [
+      join(first, "auggie"),
+      join(home, ".local", "bin", "auggie"),
+      "/opt/homebrew/bin/auggie",
+      "/usr/local/bin/auggie",
+      join(home, ".npm-global", "bin", "auggie"),
+      join(prefix, "bin", "auggie"),
+    ];
+    expect(missing).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.auggie, missing.checked)).toBe(`Auggie is not installed on this device. Checked: ${checked.join(", ")}`);
+    const npm = await dummy(join(prefix, "bin"), "auggie");
+    expect(await resolveEngine(ENGINES.auggie, env)).toMatchObject({ found: true, path: npm });
+  });
+
+  it("checks every folder for Kiro and names each one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const checked = [
+      join(first, "kiro-cli"),
+      join(home, ".local", "bin", "kiro-cli"),
+      "/opt/homebrew/bin/kiro-cli",
+      "/usr/local/bin/kiro-cli",
+      join(home, ".npm-global", "bin", "kiro-cli"),
+      join(prefix, "bin", "kiro-cli"),
+      "/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli",
+    ];
+    expect(await resolveEngine(ENGINES.kiro, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.kiro, checked)).toBe(`Kiro is not installed on this device. Checked: ${checked.join(", ")}`);
+    const local = await dummy(join(home, ".local", "bin"), "kiro-cli");
+    expect(await resolveEngine(ENGINES.kiro, env)).toMatchObject({ found: true, path: local });
+  });
+
+  it("checks every folder for Grok Build, its installer's ~/.grok/bin last, and names each one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const checked = [
+      join(first, "grok"),
+      join(home, ".local", "bin", "grok"),
+      "/opt/homebrew/bin/grok",
+      "/usr/local/bin/grok",
+      join(home, ".npm-global", "bin", "grok"),
+      join(prefix, "bin", "grok"),
+      join(home, ".grok", "bin", "grok"),
+    ];
+    expect(await resolveEngine(ENGINES.grok, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.grok, checked)).toBe(`Grok Build is not installed on this device. Checked: ${checked.join(", ")}`);
+    const own = await dummy(join(home, ".grok", "bin"), "grok");
+    expect(await resolveEngine(ENGINES.grok, env)).toMatchObject({ found: true, path: own });
+  });
+
+  it("looks for Antigravity as agy in the common folders only, and names each one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const checked = [
+      join(first, "agy"),
+      join(home, ".local", "bin", "agy"),
+      "/opt/homebrew/bin/agy",
+      "/usr/local/bin/agy",
+      join(home, ".npm-global", "bin", "agy"),
+      join(prefix, "bin", "agy"),
+    ];
+    expect(await resolveEngine(ENGINES.antigravity, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.antigravity, checked)).toBe(`Antigravity is not installed on this device. Checked: ${checked.join(", ")}`);
+    const local = await dummy(join(home, ".local", "bin"), "agy");
+    expect(await resolveEngine(ENGINES.antigravity, env)).toMatchObject({ found: true, path: local });
+  });
+
+  it("finds Cursor only as cursor-agent and never takes an agent binary on PATH for it", async () => {
+    const { home, prefix, first, second } = await box();
+    const env = { HOME: home, PATH: `${first}:${second}`, npm_config_prefix: prefix };
+    await dummy(first, "agent");
+    await dummy(join(home, ".local", "bin"), "agent");
+    const checked = [
+      join(first, "cursor-agent"),
+      join(second, "cursor-agent"),
+      join(home, ".local", "bin", "cursor-agent"),
+      "/opt/homebrew/bin/cursor-agent",
+      "/usr/local/bin/cursor-agent",
+      join(home, ".npm-global", "bin", "cursor-agent"),
+      join(prefix, "bin", "cursor-agent"),
+    ];
+    expect(ENGINES.cursor.bin).toBe("cursor-agent");
+    expect(await resolveEngine(ENGINES.cursor, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.cursor, checked)).toBe(`Cursor CLI is not installed on this device. Checked: ${checked.join(", ")}`);
+    const real = await dummy(second, "cursor-agent");
+    expect(await resolveEngine(ENGINES.cursor, env)).toMatchObject({ found: true, path: real });
+  });
+
   it("skips a file that is not executable and a folder with the binary's name", async () => {
     const { home, prefix, first, second } = await box();
     await dummy(first, "codex", 0o644);

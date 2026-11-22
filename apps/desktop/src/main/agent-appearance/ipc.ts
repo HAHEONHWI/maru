@@ -20,7 +20,6 @@ export type AgentAppearanceIpcDeps = {
 function fromWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
   const window = getWindow()
   if (window !== null && !window.isDestroyed() && sender === window.webContents) return true
-  // Popped-out pane windows share the preload (ADR 0010).
   const contents = sender as { getType?: () => string }
   try {
     return contents.getType?.() === 'window'

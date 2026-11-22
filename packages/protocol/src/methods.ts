@@ -72,7 +72,6 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 const empty = object({});
 const watermark = { eventSeq: seq };
 
-/** `connection.update` `default` and `conversation.send` `interrupt` accept `true` and nothing else. */
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
     if (value === true) return true;
@@ -371,7 +370,7 @@ export const METHODS = {
     result: object({ url }, { userCode: string({ min: 1, max: 64 }), signIn: id }),
   },
   "account.signIn.code": {
-    params: object({ id, code: string({ min: 1, max: 1024 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ id, code: string({ min: 1, max: 2048 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),

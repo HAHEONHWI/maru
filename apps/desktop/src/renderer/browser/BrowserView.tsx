@@ -25,21 +25,15 @@ export type BrowserDownloadRow = Pick<
 >
 
 export type BrowserViewProps = {
-  /** Stable pane id; the guest registry keys the `<webview>` by this. */
   paneId: string
-  /** Initial or externally driven URL. Empty shows a blank guest until the user navigates. */
   src?: string
   zoom?: number
   history?: readonly BrowserHistoryEntry[]
-  /** Label for Open in Aside, e.g. "Open in Safari". */
   asideLabel?: string
-  /** When true, the guest ignores pointer events (pane/separator drag). */
   pointerPassthrough?: boolean
-  /** Pane focus: receives guest-relayed browser shortcuts (⌘L / zoom / …). */
   active?: boolean
   downloads?: readonly BrowserDownloadRow[]
   className?: string
-  /** When true, chrome shows Dock back and hides Maximize (pop-out window). */
   poppedOut?: boolean
   onPopOut?: () => void
   onDockBack?: () => void
@@ -52,7 +46,6 @@ export type BrowserViewProps = {
   onDismissDownload?: (id: string) => void
   onShowDownload?: (path: string) => void
   onUrlChange?: (url: string) => void
-  /** Called when the guest is attached so the host can read webContentsId. */
   onGuestReady?: (webContentsId: number | null) => void
 }
 
@@ -81,10 +74,6 @@ function downloadProgress(row: BrowserDownloadRow): string {
   return `${pct}%`
 }
 
-/**
- * Browser pane surface. The `<webview>` lives in the guest registry keyed by
- * `paneId` so tree moves remount React without reloading the page.
- */
 export function BrowserView({
   paneId,
   src = '',
@@ -155,7 +144,6 @@ export function BrowserView({
     } catch {
       onGuestReady?.(null)
     }
-    // First attach for this pane: load the pane's URL if the guest is blank.
     if (src) {
       try {
         const current = guest.getURL()
@@ -282,8 +270,6 @@ export function BrowserView({
     if (!active) return
     const api = window.maru?.browser
     if (!api?.onAppShortcut) return
-    // Browser chrome only; pane/palette chords are handled by useWorkspaceKeyboard /
-    // AssistantPanel (#140).
     return api.onAppShortcut((shortcut) => {
       if (shortcut === 'address') {
         beginEdit()
@@ -455,7 +441,6 @@ export function BrowserView({
   const classes = ['browser-view', className].filter(Boolean).join(' ')
 
   return (
-    // Pane chrome listens for browser shortcuts while focus is inside this surface.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- region hosts ⌘L/zoom keys
     <div
       className={classes}

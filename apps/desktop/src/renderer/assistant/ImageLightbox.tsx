@@ -17,7 +17,6 @@ type Props = {
   onIndexChange(index: number): void
 }
 
-// Thumbnails of files main reads are 144px; ask main for a sharper rendition.
 function useLargeRendition(image: PreviewImage): PreviewImage {
   const [src, setSrc] = useState<string | null>(null)
   const { localPath } = image

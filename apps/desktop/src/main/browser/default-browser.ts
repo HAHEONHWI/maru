@@ -3,7 +3,6 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 
-/** Best-effort label for "Open in Aside" (spec 0013). Falls back to "browser". */
 export async function readDefaultBrowserName(
   platform: NodeJS.Platform = process.platform,
 ): Promise<string> {
@@ -14,7 +13,6 @@ export async function readDefaultBrowserName(
         'com.apple.LaunchServices/com.apple.launchservices.secure',
         'LSHandlers',
       ])
-      // Prefer a common handler id when present; otherwise Safari.
       if (/google\.chrome/i.test(stdout)) return 'Chrome'
       if (/company\.thebrowser\.Browser|brave/i.test(stdout)) return 'Brave'
       if (/firefox/i.test(stdout)) return 'Firefox'

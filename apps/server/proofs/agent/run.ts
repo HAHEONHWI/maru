@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * The agent-CLI proof against the CLIs signed in on this machine. Opt-in:
- * MARU_AGENT_PROOF=1. MARU_AGENT_PROOF_ENGINES picks the engines (default
- * claude-code,codex). Each adapter runs through npx at its pinned version, in a
- * temporary folder, with the CLI's own settings sources off where the engine
- * allows it. Prints pass, fail, or skip per check per CLI.
- */
 import { adapterCommand, ENGINES, type EngineId } from "./engines.ts";
 import { runProof } from "./proof.ts";
 

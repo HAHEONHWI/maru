@@ -65,7 +65,6 @@ function ChildView({ subagent }: { subagent: Subagent }) {
   )
 }
 
-/** Subagent list or one subagent's conversation full-height in the rail. */
 export function SubagentsPanel() {
   const state = useAssistantState()
   const subagents = selectSubagents(state, openSessionKey(state))

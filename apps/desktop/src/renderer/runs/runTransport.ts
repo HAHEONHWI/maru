@@ -1,10 +1,8 @@
 import { INPUT_MAX_BYTES, TERMINAL_SIZE, type SessionKey } from '../../shared/runs'
 import type { TerminalTransport } from './terminal/transport'
 
-/** UTF-16 units per input message: three UTF-8 bytes per unit at most. */
 const INPUT_CHUNK_UNITS = Math.floor(INPUT_MAX_BYTES / 3)
 
-/** Splits input under the bridge's size limit without breaking a surrogate pair. */
 export function chunkInput(data: string, size = INPUT_CHUNK_UNITS): string[] {
   const chunks: string[] = []
   for (let start = 0; start < data.length;) {

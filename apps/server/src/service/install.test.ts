@@ -17,11 +17,6 @@ const CANARY = "sk-test-canary-7f3a9c2e1b84d0aa91";
 const LOGIN_PATH = "/home/test-box/.local/bin:/usr/bin:/bin";
 const ODD_PATH = "/home/test-box/My Tools/bin:/opt/a&b/bin:/opt/100%/bin:/usr/bin";
 
-/**
- * systemd-creds and systemctl are fakes. A temp CREDENTIALS_DIRECTORY stands
- * in for the directory systemd fills from LoadCredentialEncrypted. This host
- * must not install a unit, and the test must not compile the package.
- */
 interface Call {
   readonly command: string;
   readonly args: readonly string[];

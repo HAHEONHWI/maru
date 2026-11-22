@@ -12,7 +12,6 @@ export const MODEL_USAGE = `  model ls [id]                       list models fo
   model refresh [id]                  fetch the model list again
 `;
 
-/** Longer than the server's provider timeout, so a slow list still prints. */
 const REFRESH_TIMEOUT_MS = 30_000;
 
 export function parseModelArgs(argv: readonly string[]): ModelArgs {

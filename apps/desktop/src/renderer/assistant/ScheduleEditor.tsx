@@ -440,7 +440,6 @@ export function ScheduleEditorDialog({
   )
 }
 
-/** Inline editor for Settings → Briefings. Remount with a key when the Gateway refresh changes. */
 export function ScheduleEditorInline({
   routine,
   onError,

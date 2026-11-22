@@ -15,7 +15,6 @@ export interface TestKey {
   readonly privateKey: KeyObject;
 }
 
-/** A synthetic device identity: a raw Ed25519 public key in base64url, as the desktop exports it. */
 export function newKey(): TestKey {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = publicKey.export({ format: "jwk" });
@@ -31,10 +30,6 @@ export async function pairOver(port: number, code: string, key: TestKey, name = 
   });
 }
 
-/**
- * A protocol client that checks every server frame with the protocol
- * validators. Events are kept in `events` until `stopRecording()`.
- */
 export class TestClient {
   readonly events: EventFrame[] = [];
   readonly #socket: WebSocket;
@@ -103,12 +98,10 @@ export class TestClient {
     }
   }
 
-  /** Keep only the events received so far, as a client that stops applying would. */
   stopRecording(): void {
     this.#recording = false;
   }
 
-  /** Drop the TCP connection without a close handshake. */
   cut(): void {
     this.stopRecording();
     this.#socket.terminate();

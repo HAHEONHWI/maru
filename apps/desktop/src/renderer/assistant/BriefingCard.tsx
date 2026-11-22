@@ -23,7 +23,6 @@ function cardWork(run: BriefingRun): Work | null {
   }
 }
 
-/** One routine run in the bot's conversation: time, routine name, and the bot's output. */
 export function BriefingCard({ run }: { run: BriefingRun }) {
   const [open, setOpen] = useState(true)
   const { output } = run
@@ -37,7 +36,6 @@ export function BriefingCard({ run }: { run: BriefingRun }) {
         data-message-id={run.id}
         data-state={run.error ? 'error' : undefined}
         aria-label={`${run.routineName}${run.error ? ' failed' : ''}, ${full}`}
-        // Focusable so ArrowUp/Down in the thread can land on a card like a message.
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- matches MessageBubble articles
         tabIndex={0}
       >
