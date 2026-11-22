@@ -149,13 +149,13 @@ export function steerWorker(host: LoopHost, caller: Caller, params: Params<"work
   remember(steerKeys, host.db, params.key, params.id);
 }
 
-export function stopWorker(host: LoopHost, caller: Caller, params: Params<"worker.stop">): void {
+export function stopWorker(host: LoopHost, caller: Caller, params: Params<"worker.stop">, inbox = true): void {
   if (stopKeys.get(host.db)?.get(params.key) === params.id) return;
   withTransaction(host.db, () => {
     const current = ownedWorker(host.db, caller, params.id);
     requireCapability(current, "stop");
     const now = host.now().toISOString();
-    if (current.tmux === null) appendInbox(host.db, current.id, { kind: "stop" });
+    if (inbox && current.tmux === null) appendInbox(host.db, current.id, { kind: "stop" });
     if (!current.stopRequested) {
       host.db.prepare("UPDATE workers SET stop_requested = 1, updated_at = ? WHERE id = ?").run(now, current.id);
       appendEvent(host.db, { type: "worker", ref: current.id, createdAt: now });

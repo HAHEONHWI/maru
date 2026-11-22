@@ -132,7 +132,7 @@ export async function followWorkerTranscript(
   const appended = await readAppended(follow.path, follow.offset);
   if (appended === null) return;
   const state = follower(follow.state, appended.text);
-  const ids = storeRows(host, worker.id, follow, rowChanges(follow.state.rows, state.rows, follow.ids.length));
+  const ids = storeTranscriptRows(host, worker.id, follow.run, follow.ids, rowChanges(follow.state.rows, state.rows, follow.ids.length));
   remember(host.db, worker.id, { ...follow, offset: appended.offset, state, ids });
 }
 
@@ -185,22 +185,28 @@ function storedIds(db: DatabaseSync, conversationId: string | null, run: string)
   return rows.map((row) => text(row, "id"));
 }
 
-function storeRows(host: TranscriptHost, workerId: string, follow: Follow, changes: readonly RowChange[]): readonly string[] {
-  if (changes.length === 0) return follow.ids;
+export function storeTranscriptRows(
+  host: LoopHost,
+  workerId: string,
+  run: string,
+  stored: readonly string[],
+  changes: readonly RowChange[],
+): readonly string[] {
+  if (changes.length === 0) return stored;
   const ids = withTransaction(host.db, () => {
     const worker = readWorker(host.db, workerId);
-    if (worker === null) return follow.ids;
+    if (worker === null) return stored;
     const now = host.now().toISOString();
     const conversationId = worker.transcript ?? openConversation(host.db, worker, now);
-    const next = [...follow.ids];
+    const next = [...stored];
     for (const change of changes) {
       const id = change.type === "insert" ? randomUUID() : next[change.index];
       if (id === undefined) continue;
       if (change.type === "insert") {
-        insertRow(host.db, id, conversationId, follow.run, change.row, now);
+        insertRow(host.db, id, conversationId, run, change.row, now);
         next.push(id);
       } else if (change.row.kind === "step") {
-        updateStep(host.db, id, stepOf(change.row, follow.run));
+        updateStep(host.db, id, stepOf(change.row, run));
       }
       appendEvent(host.db, { type: "message", ref: id, createdAt: now });
     }

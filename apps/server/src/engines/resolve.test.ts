@@ -59,6 +59,16 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: onPath });
   });
 
+  it("finds GitHub Copilot in its own install folder last", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const missing = await resolveEngine(ENGINES.copilot, env);
+    expect(missing.checked.at(-1)).toBe(join(home, ".local", "share", "gh", "copilot", "copilot"));
+    expect(missing.found).toBe(false);
+    const own = await dummy(join(home, ".local", "share", "gh", "copilot"), "copilot");
+    expect(await resolveEngine(ENGINES.copilot, env)).toMatchObject({ found: true, path: own });
+  });
+
   it("skips a file that is not executable and a folder with the binary's name", async () => {
     const { home, prefix, first, second } = await box();
     await dummy(first, "codex", 0o644);
