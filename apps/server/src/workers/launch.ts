@@ -1,4 +1,6 @@
-import { posix } from "node:path";
+import { existsSync } from "node:fs";
+import { cpus, freemem, homedir, loadavg } from "node:os";
+import { join, posix } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Device, Params, Worker } from "@chaeyn/maru-protocol";
 import {
@@ -24,9 +26,10 @@ import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
+import { workerEngineName } from "../engines/followers.js";
 import { openSource, requireRunnable } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
-import { placeWorker, type PlaceDevice, type PlaceInput } from "./place.js";
+import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
 import {
@@ -59,13 +62,33 @@ const STOP_POLL_MS = 100;
 const TERMINAL_GONE = "the worker's terminal is gone";
 const HOME_FOLDER = "~";
 const LAUNCH_KINDS: ReadonlySet<Worker["kind"]> = new Set(["terminal", "local-agent"]);
+const BYTES_PER_GIB = 1024 ** 3;
+
+export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
+  claude: 2 * BYTES_PER_GIB,
+  codex: 2 * BYTES_PER_GIB,
+  cursor: 2 * BYTES_PER_GIB,
+};
 
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const rerunKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const stopping = new WeakMap<DatabaseSync, Set<string>>();
 const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
 
-export interface WorkerHost extends LoopHost {
+export interface LocalCapacity {
+  readonly freeMemory: number;
+  readonly load: number;
+  readonly cores: number;
+}
+
+export interface PlaceHost {
+  readonly db: DatabaseSync;
+  readonly folderExists?: (folder: string) => boolean;
+  readonly localCapacity?: () => LocalCapacity;
+  readonly runEnv?: NodeJS.ProcessEnv;
+}
+
+export interface WorkerHost extends LoopHost, PlaceHost {
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
   readonly probeCapacity?: CapacityProbe;
@@ -121,14 +144,11 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   const settings = readSettings(host.db);
   const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
   await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
-  const connected = placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device, worker.engine));
-  const placement = connected.placed
-    ? connected
-    : placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device));
+  const placement = placeWorker(placeInputOf(host, worker.bot, folder, params.device ?? null, settings.device, worker.engine));
   if (!placement.placed) {
     const waiting = settleWorker(host, worker.id, {
       status: "needs-input",
-      progress: placement.reason.slice(0, PROGRESS_MAX),
+      progress: waitingProgressOf(placement),
       placement: placement.reason.slice(0, PROGRESS_MAX),
       folder,
       capabilities: [],
@@ -146,29 +166,86 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
 }
 
+export function waitingProgressOf(placement: Extract<Placement, { placed: false }>): string {
+  return `${placement.reason}. ${placement.choices.join("; ")}`.slice(0, PROGRESS_MAX);
+}
+
 export function placeInputOf(
-  db: DatabaseSync,
+  host: PlaceHost,
   botId: string,
   folder: string,
   jobDevice: string | null,
   defaultDevice: string | null,
   engine: string | null = null,
 ): PlaceInput {
-  const pins = listPins(db);
-  const freeMemory = readFreeMemory(db);
+  const pins = listPins(host.db);
+  const freeMemory = readFreeMemory(host.db);
+  const local = localCapacityOf(host);
   return {
-    devices: listDevices(db).map((device) => placeDeviceOf(device, freeMemory.get(device.id) ?? null, agentProblem(db, device, engine))),
+    devices: listDevices(host.db).map((device) =>
+      placeDeviceOf(host, device, folder, freeMemory.get(device.id) ?? null, agentProblem(host.db, device, engine), local),
+    ),
     folder,
     jobDevice,
     workspacePins: pins.filter((pin) => pin.scope === "workspace").map((pin) => ({ folder: pin.target, device: pin.device })),
     botPin: pins.find((pin) => pin.scope === "bot" && pin.target === botId)?.device ?? null,
-    botChoice: readBot(db, botId)?.device ?? null,
+    botChoice: readBot(host.db, botId)?.device ?? null,
     defaultDevice,
+    memoryFloor: ENGINE_MEMORY_FLOOR[workerEngineName(engine) ?? ""] ?? null,
   };
 }
 
-function placeDeviceOf(device: Device, freeMemory: number | null, agent: string | null): PlaceDevice {
-  return { id: device.id, primary: device.kind === "primary", problem: problemWith(device) ?? agent, freeMemory };
+function placeDeviceOf(
+  host: PlaceHost,
+  device: Device,
+  folder: string,
+  reported: number | null,
+  engineProblem: string | null,
+  local: LocalCapacity,
+): PlaceDevice {
+  const primary = device.kind === "primary";
+  const online = primary || device.state !== "offline";
+  const freeMemory = primary ? local.freeMemory : online ? reported : null;
+  const loadPerCore = loadPerCoreOf(device, primary ? local : null);
+  const workspace = primary ? folderExists(host, folder) : undefined;
+  return {
+    id: device.id,
+    primary,
+    problem: problemWith(device),
+    freeMemory,
+    name: device.name,
+    online,
+    engineProblem,
+    ...(workspace === undefined ? {} : { workspace }),
+    loadPerCore,
+  };
+}
+
+function loadPerCoreOf(device: Device, local: LocalCapacity | null): number | null {
+  const cores = local === null ? device.capacity?.cores : local.cores;
+  const load = local === null ? device.capacity?.load : local.load;
+  if (cores === undefined || load === undefined || cores <= 0) return null;
+  return load / cores;
+}
+
+function localCapacityOf(host: PlaceHost): LocalCapacity {
+  if (host.localCapacity !== undefined) return host.localCapacity();
+  return { freeMemory: freemem(), load: loadavg()[0] ?? 0, cores: cpus().length };
+}
+
+function folderExists(host: PlaceHost, folder: string): boolean {
+  return (host.folderExists ?? existsSync)(expandHome(folder, homeOf(host)));
+}
+
+function homeOf(host: PlaceHost): string {
+  const home = host.runEnv?.["HOME"];
+  return home === undefined || home === "" ? homedir() : home;
+}
+
+function expandHome(folder: string, home: string): string {
+  if (folder === "~") return home;
+  if (folder.startsWith("~/")) return join(home, folder.slice(2));
+  return folder;
 }
 
 function problemWith(device: Device): string | null {

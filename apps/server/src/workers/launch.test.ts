@@ -1,13 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
+import { applyAgentReport } from "../agents/agents.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { DaemonError } from "../daemon/errors.js";
+import { applyReport, refreshSshCapacity, type CapacityProbe } from "../devices/capacity.js";
 import { MethodError } from "../protocol/errors.js";
 import {
+  ENGINE_MEMORY_FLOOR,
   WORKER_RUN_ENGINES,
   checkWorker,
   hasLauncher,
@@ -15,13 +19,24 @@ import {
   launchesOnStart,
   parseRunProbe,
   parseWorkerTarget,
+  placeInputOf,
   runEngineOf,
   runFactOf,
+  startWorkerNow,
   tmuxLiteral,
+  type LocalCapacity,
+  type WorkerHost,
 } from "./launch.js";
+import { placeWorker, type PlaceInput } from "./place.js";
 import { bootTmuxWorld, closeTmuxWorlds, killWindow, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun", "terminal"];
+const GIB = 1024 ** 3;
+const LOCAL: LocalCapacity = { freeMemory: 64 * GIB, load: 1, cores: 4 };
+const SMALL_MEMORY = 8 * GIB;
+const BIG_MEMORY = 128 * GIB;
+const BARE = { title: "Hello", kind: "local-agent", prompt: "Say hello", bot: "bot-1", engine: "claude" } as const;
+const PAIRED_AT = "2026-01-02T03:04:05.000Z";
 
 afterEach(async () => {
   await closeTmuxWorlds();
@@ -200,8 +215,8 @@ describe("worker.start", () => {
     const recorded = await callMethod(socket, "worker.start", { ...bare, id: "wrk-nope", engine: "nope" });
     expect(recorded).toMatchObject({ status: "running", tmux: null, device: null, capabilities: LIVE });
     const codex = await callMethod(socket, "worker.start", { ...bare, id: "wrk-codex", engine: "codex" });
-    expect(codex.status).toBe("failed");
-    expect(codex.progress).toBe("the agent codex is not installed on the device primary");
+    expect(codex).toMatchObject({ status: "needs-input", tmux: null, device: null, capabilities: [], placement: "no device can run this job" });
+    expect(codex.progress).toBe("no device can run this job. the agent codex is not installed on the device primary");
     const refusedStart = await refusal(() => callMethod(socket, "worker.start", { ...params, id: "wrk-no", engine: "nope" }));
     expect(refusedStart).toEqual({ code: "invalid_params", message: "the engine nope has no launcher yet" });
     expect((await callMethod(socket, "worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id).sort()).toEqual([
@@ -228,6 +243,134 @@ describe("worker.start", () => {
   }, 60_000);
 });
 
+describe("automatic placement from real data", () => {
+  it("feeds each device's name, state, agent and capacity into the placement", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addSshDevice(world.services.db, "dev-box", "Box");
+    const online = await inputOf(world, { local: LOCAL, folder: true, probe: onlineProbe(BIG_MEMORY) }, "claude");
+    expect(online.devices.find((device) => device.id === "dev-box")).toEqual({
+      id: "dev-box",
+      primary: false,
+      problem: null,
+      freeMemory: BIG_MEMORY,
+      name: "Box",
+      online: true,
+      engineProblem: null,
+      loadPerCore: 0.125,
+    });
+    expect(online.devices.find((device) => device.id === world.primary)).toMatchObject({
+      primary: true,
+      online: true,
+      workspace: true,
+      freeMemory: LOCAL.freeMemory,
+      loadPerCore: 0.25,
+    });
+    expect(online.memoryFloor).toBe(2 * GIB);
+    expect((await inputOf(world, { local: LOCAL, folder: true, probe: onlineProbe(BIG_MEMORY) }, "nope")).memoryFloor).toBeNull();
+  }, 60_000);
+
+  it("marks a device without a report offline and hides its memory", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addSshDevice(world.services.db, "dev-box", "Box");
+    const input = await inputOf(world, { local: LOCAL, folder: false, probe: onlineProbe(null) }, "claude");
+    expect(input.devices.find((device) => device.id === "dev-box")).toMatchObject({ online: false, freeMemory: null });
+    expect(input.devices.find((device) => device.id === world.primary)).toMatchObject({ workspace: false, online: true });
+  }, 60_000);
+
+  it("runs on the device with the most free memory and says so", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addSshDevice(world.services.db, "dev-box", "Box");
+    const roomier = placeHost(world, { local: { ...LOCAL, freeMemory: BIG_MEMORY * 2 }, folder: false, probe: onlineProbe(BIG_MEMORY) });
+    const worker = await startWorkerNow(roomier, { kind: "local" }, { ...BARE, id: "wrk-memory", folder: world.work });
+    expect(worker).toMatchObject({ status: "running", device: world.primary, placement: "most free memory" });
+    const remote = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(BIG_MEMORY) }, "claude");
+    expect(placeWorker(remote)).toEqual({ placed: true, device: "dev-box", reason: "most free memory" });
+  }, 60_000);
+
+  it("skips an offline device that reported more memory", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addSshDevice(world.services.db, "dev-box", "Box");
+    world.services.db
+      .prepare("UPDATE devices SET capacity = ? WHERE id = 'dev-box'")
+      .run(JSON.stringify({ state: "offline", cores: 8, load: 1, totalMemory: BIG_MEMORY, freeMemory: BIG_MEMORY, workers: 0, reportedAt: PAIRED_AT }));
+    const host = placeHost(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) });
+    const input = placeInputOf(host, "bot-1", world.work, null, null, "claude");
+    expect(input.devices.find((device) => device.id === "dev-box")).toMatchObject({ online: false, freeMemory: null });
+    expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
+  }, 60_000);
+
+  it("skips a device below the engine's memory floor", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addSshDevice(world.services.db, "dev-box", "Box");
+    expect(ENGINE_MEMORY_FLOOR["claude"]).toBe(2 * GIB);
+    const input = await inputOf(world, { local: LOCAL, folder: false, probe: onlineProbe(GIB) }, "claude");
+    expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
+  }, 60_000);
+
+  it("skips a device whose agent is not connected", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    await callMethod(world.daemon.socketPath, "agent.disconnect", { device: world.primary, name: "claude", key: "k-off" });
+    const host = placeHost(world, { local: LOCAL, folder: false, probe: onlineProbe(null) });
+    const worker = await startWorkerNow(host, { kind: "local" }, { ...BARE, id: "wrk-agent-off", folder: world.work });
+    expect(worker).toMatchObject({
+      status: "needs-input",
+      device: null,
+      tmux: null,
+      placement: "no device can run this job",
+      progress: "no device can run this job. the agent claude is not connected on the device primary",
+    });
+  }, 60_000);
+
+  it("reads a second device's agent and does not place there while it is not connected", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addJoinedDevice(world.services.db, "dev-joined", "Joined");
+    applyReport(
+      world.services.db,
+      "dev-joined",
+      { cores: 8, load: 1, totalMemory: BIG_MEMORY * 2, freeMemory: BIG_MEMORY * 2, workers: 0 },
+      world.services.now(),
+    );
+    applyAgentReport(world.services.db, "dev-joined", [{ name: "claude", version: "2.0.0", signedIn: true }], world.services.now().toISOString());
+    const input = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) }, "claude");
+    expect(input.devices.find((device) => device.id === "dev-joined")).toMatchObject({
+      online: true,
+      freeMemory: BIG_MEMORY * 2,
+      engineProblem: "the agent claude is not connected on the device Joined",
+    });
+    expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
+  }, 60_000);
+
+  it("keeps a job pinned to an offline device there with the reason and the choices", async () => {
+    const world = await bootTmuxWorld();
+    addSshDevice(world.services.db, "dev-box", "Box");
+    const host = placeHost(world, { local: LOCAL, folder: false, probe: onlineProbe(null) });
+    const worker = await startWorkerNow(host, { kind: "local" }, { ...BARE, id: "wrk-pinned-off", folder: world.work, device: "dev-box" });
+    expect(worker).toMatchObject({
+      status: "needs-input",
+      device: "dev-box",
+      tmux: null,
+      capabilities: [],
+      placement: "pinned for this job, but the device Box is offline",
+      progress: "pinned for this job, but the device Box is offline. the device Box is offline; choose another device",
+    });
+  }, 60_000);
+
+  it("prefers the primary when the workspace is already there", async () => {
+    const world = await bootTmuxWorld();
+    addSshDevice(world.services.db, "dev-box", "Box");
+    const host = placeHost(world, { local: LOCAL, folder: true, probe: onlineProbe(BIG_MEMORY) });
+    const worker = await startWorkerNow(host, { kind: "local" }, { ...BARE, id: "wrk-here", folder: world.work });
+    expect(worker).toMatchObject({ status: "running", device: world.primary, placement: "the workspace is already there" });
+  }, 60_000);
+});
+
 describe("controls and the watcher", () => {
   it("places a start by its pins and never moves a pin that cannot run the job", async () => {
     const world = await bootTmuxWorld();
@@ -241,7 +384,7 @@ describe("controls and the watcher", () => {
     const bare = { title: "Hello", kind: "local-agent", prompt: "Say hello", bot: "bot-1", engine: "claude" } as const;
 
     const free = await callMethod(socket, "worker.start", { ...bare, id: "wrk-free", folder: world.work });
-    expect(free).toMatchObject({ status: "running", device: world.primary, placement: "the primary device" });
+    expect(free).toMatchObject({ status: "running", device: world.primary, placement: "most free memory" });
 
     const job = await callMethod(socket, "worker.start", { ...bare, id: "wrk-job", folder: world.work, device: world.primary });
     expect(job).toMatchObject({ status: "running", device: world.primary, placement: "pinned for this job" });
@@ -254,7 +397,8 @@ describe("controls and the watcher", () => {
       tmux: null,
       capabilities: [],
       placement: "pinned for this job, but the device Old is revoked",
-      progress: "pinned for this job, but the device Old is revoked",
+      progress:
+        "pinned for this job, but the device Old is revoked. the device Laptop cannot run Workers; the device Old is revoked; choose another device",
     });
 
     await callMethod(socket, "pin.set", { scope: "bot", target: "bot-1", device: world.primary, key: "k-pin-bot" });
@@ -392,7 +536,6 @@ async function type(world: TmuxWorld, worker: Worker, line: string): Promise<voi
   execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "-l", line], { env: world.runEnv, timeout: 5_000 });
   execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "Enter"], { env: world.runEnv, timeout: 5_000 });
 }
-
 function refused(attempt: () => unknown): { code: string; message: string } {
   try {
     attempt();
@@ -401,6 +544,39 @@ function refused(attempt: () => unknown): { code: string; message: string } {
     throw error;
   }
   throw new Error("expected a refusal");
+}
+
+interface PlaceOptions {
+  readonly local: LocalCapacity;
+  readonly folder: boolean;
+  readonly probe: CapacityProbe;
+}
+
+function placeHost(world: TmuxWorld, options: PlaceOptions): WorkerHost {
+  return {
+    ...world.services,
+    folderExists: () => options.folder,
+    localCapacity: () => options.local,
+    probeCapacity: options.probe,
+  };
+}
+
+async function inputOf(world: TmuxWorld, options: PlaceOptions, engine: string): Promise<PlaceInput> {
+  const host = placeHost(world, options);
+  await refreshSshCapacity(host.db, host.now, options.probe);
+  return placeInputOf(host, "bot-1", world.work, null, null, engine);
+}
+
+function onlineProbe(freeMemory: number | null): CapacityProbe {
+  return () => Promise.resolve(freeMemory === null ? null : { cores: 8, load: 1, totalMemory: BIG_MEMORY, freeMemory });
+}
+
+function addSshDevice(db: DatabaseSync, id: string, name: string): void {
+  db.prepare("INSERT INTO devices (id, name, kind, ssh_alias, paired_at) VALUES (?, ?, 'ssh', ?, ?)").run(id, name, "test-box", PAIRED_AT);
+}
+
+function addJoinedDevice(db: DatabaseSync, id: string, name: string): void {
+  db.prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'joined', ?)").run(id, name, PAIRED_AT);
 }
 
 async function refusal(attempt: () => Promise<unknown>): Promise<{ code: string; message: string }> {
