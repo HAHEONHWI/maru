@@ -6,7 +6,7 @@
 
 ## Context
 
-ADR 0010 chose an own split tree with one thing per pane and no tab strips, and said to revisit it if panes grow toward docking. The owner now wants browser-style tabs beside the chat: new terminals, runs, links, and ⌘T should open as tabs in one tabbed area instead of adding a pane or a window each time. Tabs must switch by click and keyboard, move out to their own pane or window, move back in, and survive a restart. Tiled panes, pop-out windows, and restore must keep working, and existing `workspace-layout.json` files must still load.
+ADR 0010 chose an own split tree with one thing per pane and no tab strips, and said to revisit it if panes grow toward docking. The maintainer now wants browser-style tabs beside the chat: new terminals, runs, links, and ⌘T should open as tabs in one tabbed area instead of adding a pane or a window each time. Tabs must switch by click and keyboard, move out to their own pane or window, move back in, and survive a restart. Tiled panes, pop-out windows, and restore must keep working, and existing `workspace-layout.json` files must still load.
 
 ## Options
 

@@ -108,7 +108,7 @@ export function NotificationsSettings() {
       </Group>
       <Group title="Mute bots">
         {agents.length === 0 ? (
-          <p className="settings-empty">No bots yet. Connect to a Gateway first.</p>
+          <p className="settings-empty">No bots yet. Connect to Maru Server first.</p>
         ) : (
           agents.map((agent) => (
             <BotMuteRow

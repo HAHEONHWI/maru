@@ -1,170 +1,170 @@
-# 0001. 비서 패널
+# 0001. Assistant panel
 
-- 상태: draft
-- 마일스톤: M1 (Grok Bot 대체); 대화·로스터 모델은 M2에서 [0018](0018-agent-first-conversations.md)로 갱신
-- 이슈: #7, #192 (에이전트 우선 대화·봇 간 메시지)
-- 관련: [PRODUCT.md](../PRODUCT.md) §5·§6, [ADR 0002](../adr/0002-foundational-decisions.md), 스펙 [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-agent-first-conversations.md)
-- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
+- Status: draft
+- Milestone: M1 (replacing the previous assistant setup); the conversation and roster model is updated in M2 by [0018](0018-agent-first-conversations.md)
+- Issue: #7, #192 (agent-first conversations, bot-to-bot messages)
+- Related: [PRODUCT.md](../PRODUCT.md) §5·§6, [ADR 0002](../adr/0002-foundational-decisions.md), specs [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-agent-first-conversations.md)
+- Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
-## 목표
+## Goal
 
-Maru Desktop 안에서 Maru Server의 비서와 대화하고, 여러 전문 에이전트의 작업과 결과를 한 패널에서 봐요.
-지금 Grok Bot에서 봇마다 채팅방을 오가던 일을 패널 하나로 모아요.
+Talk to the Maru Server assistant inside Maru Desktop, and see the work and results of several specialist agents in one panel.
+What used to mean moving between a separate chat room for each bot is brought into one panel.
 
-## 사용자 스토리
+## User stories
 
-- 나는 패널에서 비서실장 에이전트에게 말을 걸고, 답이 스트리밍으로 보이는 걸 원해요.
-- 나는 일이 특정 도메인(예: 학업, 팀 프로젝트, 대회 준비, 브리핑, 소셜 트렌드)에 속하면 비서실장이 맞는 전문 에이전트에게 넘기길 원해요.
-- 나는 전문 에이전트의 결과를 그 에이전트의 세션에서 바로 받고, 비서실장이 다시 전달하지 않길 원해요.
-- 나는 파일(PDF, 이미지, 문서)을 붙여서 질문하길 원해요.
-- 나는 백그라운드 작업이 돌고 있는지, 끝났는지, 실패했는지 패널에서 보길 원해요.
-- 나는 승인 요청을 패널에서 바로 처리하길 원해요. (스펙 0003)
+- As a user, I want to talk to the Chief of Staff agent in the panel and see the answer stream in.
+- As a user, I want the Chief of Staff to hand work that belongs to a specific domain (for example research, a team project, briefings, social trends) to the matching specialist agent.
+- As a user, I want to receive a specialist agent's result directly in that agent's session, without the Chief of Staff relaying it again.
+- As a user, I want to attach files (PDF, images, documents) to a question.
+- As a user, I want to see in the panel whether background work is running, finished, or failed.
+- As a user, I want to handle approval requests right in the panel. (spec 0003)
 
-## 범위
+## Scope
 
-| 포함 (M1) | 제외 |
+| Included (M1) | Excluded |
 |---|---|
-| 에이전트(봇) 목록과 대화 | Web·iOS 패널 (M5·M6) |
-| 채팅 송신, 스트리밍 수신, 중단 | 음성 입력 (M6) |
-| 첨부 파일 업로드 | 타일 패인 레이아웃 (M2, 스펙 0013) |
-| 백그라운드 실행 진행 표시 | 루틴 편집 UI (M1은 목록·켜기/끄기만, 스펙 0002) |
-| 실행 단계와 Worker를 대화 안에 표시, Worker에 후속 메시지 | |
-| 승인 프롬프트 표시·처리 | 에이전트 **생성** UI (설정·템플릿으로 관리; **삭제**는 M2 스펙 0018) |
-| 에이전트 상태 표시 | |
+| Agent (bot) list and conversations | Web and iOS panels (M5, M6) |
+| Send chat, receive streaming, stop | Voice input (M6) |
+| Attachment upload | Tiled pane layout (M2, spec 0013) |
+| Progress display for background runs | Routine editing UI (M1 has only the list and on/off, spec 0002) |
+| Run steps and Workers shown inside the conversation, follow-up messages to a Worker | |
+| Showing and handling approval prompts | UI for **creating** agents (managed through settings and templates; **deleting** is M2, spec 0018) |
+| Agent status display | |
 
-M2([0018](0018-agent-first-conversations.md)): 봇마다 대화는 `agent:<id>:main` 하나예요. 예전 Maru 채팅 목록(Previous chats / Recent)은 숨겨요. 사이드바는 핀 그리드 + 언핀 목록 로스터이고, 상태 집합은 idle · thinking · working · waiting · blocked · done예요.
+M2 ([0018](0018-agent-first-conversations.md)): each bot has one conversation, `agent:<id>:main`. The old Maru chat list (Previous chats / Recent) is hidden. The sidebar is a roster with a grid of pinned bots and a list of unpinned ones, and the status set is idle · thinking · working · waiting · blocked · done.
 
-## 설계
+## Design
 
-### 연결
+### Connection
 
-- 패널은 Electron renderer에 있고, 서버 연결은 main 프로세스가 클라이언트 WebSocket 하나로 맺어요. renderer는 IPC로 이벤트만 받아요. 기기 개인 키는 main에만 있어요. (PRODUCT.md §4.4, 스펙 0027 §2.4)
-- 사용하는 메서드: `bot.list`, `conversation.read`, `conversation.send`, `conversation.stop`, `conversation.edit`, `conversation.queue.*`, `message.react`, `routine.list`, `routine.run`, `approval.list`, `approval.resolve`. 승인은 `approval` 이벤트로 와요 (스펙 0027 §2.4).
-- `conversation.send`는 `interrupt: true`를 받아 실행 중인 턴을 `interrupted`로 끝내고 새 턴을 바로 시작해요. 대기 턴은 서버가 들고 `conversation.queue.*`로 목록·편집·순서·삭제·Send now를 해요. `steer`·`followup`·`collect`는 없어요 (스펙 0027 §1 항목 12).
-- 연결 하나가 모든 대화의 이벤트를 받아요. 채팅별 구독이 없어서 다른 채팅이나 Worker pane, 팝아웃 창을 열어도 구독을 풀 문제가 없어요. pane 창마다 renderer store는 그대로 따로 있어요 (스펙 0027 §2.4).
-- 연결이 끊기면 마지막으로 적용한 `seq`를 들고 다시 붙어 그 뒤 이벤트를 받아요. 로그에 없으면 `reset`을 받고 `bot.list`부터 다시 읽어요. 클라이언트는 중복 제거를 하지 않아요 (스펙 0027 §2.4).
-- 채팅을 열 때 읽는 `conversation.read` 응답은 그 페이지가 최신인 `eventSeq`를 함께 줘요. 응답보다 뒤에 온 이벤트만 위에 얹고, 페이지에 든 행은 다시 그리지 않아요. 그래서 불러오는 동안 도착한 답이 사라지지도, 두 번 그려지지도 않아요 (스펙 0027 §2.4).
+- The panel lives in the Electron renderer. The main process holds the server connection as one client WebSocket. The renderer only receives events over IPC. The device private key exists only in main. (PRODUCT.md §4.4, spec 0027 §2.4)
+- Methods used: `bot.list`, `conversation.read`, `conversation.send`, `conversation.stop`, `conversation.edit`, `conversation.queue.*`, `message.react`, `routine.list`, `routine.run`, `approval.list`, `approval.resolve`. Approvals arrive as `approval` events (spec 0027 §2.4).
+- `conversation.send` accepts `interrupt: true`, which ends the running turn as `interrupted` and starts the new turn at once. The server holds waiting turns, and `conversation.queue.*` lists, edits, reorders, deletes, and sends them now. There is no `steer`, `followup`, or `collect` (spec 0027 §1 item 12).
+- One connection receives the events of every conversation. There are no per-chat subscriptions, so opening another chat, a Worker pane, or a pop-out window never requires unsubscribing. Each pane window still has its own renderer store (spec 0027 §2.4).
+- When the connection drops, the client reconnects with the last `seq` it applied and receives the events after it. If the log no longer has them, it receives `reset` and reads again starting from `bot.list`. The client does no deduplication (spec 0027 §2.4).
+- The `conversation.read` response that is read when a chat opens also carries the `eventSeq` up to which that page is current. Only events that arrive after the response are applied on top, and rows already in the page are not drawn again. So an answer that arrives while loading neither disappears nor is drawn twice (spec 0027 §2.4).
 
-### 에이전트 구성과 라우팅
+### Agent setup and routing
 
-봇마다 `bots` 행과 지시 파일 하나, 자기 폴더가 있어요. 대화는 봇마다 `main` 하나예요 (스펙 0027 §2.3, §3).
+Each bot has a `bots` row, one instruction file, and its own folder. Each bot has one conversation, `main` (spec 0027 §2.3, §3).
 
-| 역할 | 하는 일 |
+| Role | What it does |
 |---|---|
-| 비서실장 (기본 에이전트, Chief of Staff) | 짧은 일반 작업은 직접 처리해요. 도메인이 분명하면 전문 에이전트에게 자기완결적인 브리프를 넘기거나, 팀·조율이 필요하면 일을 나눠요. 메모리 기록도 직접 해요. |
-| 전문 에이전트 (N개) | 자기 도메인만 맡아요. 결과는 자기 대화(`agent:<id>:main`)로 사용자에게 보고해요. **다른 봇에게 메시지를 보내거나 기다릴 수 있어요** (M2 스펙 0018; 이전 "서로 메시지하지 않아요" 규칙은 철회). |
-| 브리핑 에이전트 | 정기 브리핑과 즉시 알림만 맡아요. 일반 대화 상대가 아니에요. (스펙 0002; 결과는 M2에서 담당 봇 대화의 카드로도 보여요) |
+| Chief of Staff (the default agent) | Handles short general tasks itself. When the domain is clear, it hands a self-contained brief to a specialist agent; when a team or coordination is needed, it splits the work. It also writes memory itself. |
+| Specialist agents (N) | Each covers only its own domain. It reports results to the user in its own conversation (`agent:<id>:main`). **It can send messages to other bots and wait for them** (M2 spec 0018; the earlier "agents do not message each other" rule is withdrawn). |
+| Briefing agent | Handles only scheduled briefings and immediate alerts. It is not a general conversation partner. (spec 0002; in M2 results also appear as cards in the conversation of the bot that owns the routine) |
 
-- 라우팅 표(도메인 → 에이전트 id)는 비서실장의 `AGENTS.md`에 둬요. 코드에 넣지 않아요.
-- 위임은 Worker(`worker.start`)로 해요. 소유 봇은 위임한 턴의 봇이고, 끝나면 그 대화에서 새 턴이 시작돼요. 답이 필요 없으면 비서실장은 위임한 뒤 상태를 묻거나 결과를 다시 전달하지 않아요. 봇 간 메시지·팀(최대 6)이 필요하면 스펙 0018과 스펙 0027 §2.3을 따라요.
-- 패널은 위임이 일어나면 비서실장 대화에 "→ <에이전트>에게 넘김" 한 줄(또는 시스템 이벤트)을 보여 주고, 해당 봇에 읽지 않음 표시를 달아요.
+- The routing table (domain → agent id) lives in the Chief of Staff's `AGENTS.md`. It is not put in code.
+- Delegation uses a Worker (`worker.start`). The owning bot is the bot of the turn that delegated, and when the Worker finishes a new turn starts in that conversation. When no answer is needed, the Chief of Staff does not ask for status or relay the result again after delegating. When bot-to-bot messages or a team (up to 6) are needed, spec 0018 and spec 0027 §2.3 apply.
+- When a delegation happens, the panel shows one line "→ handed to `<agent>`" (or a system event) in the Chief of Staff's conversation, and marks that bot as unread.
 
-### 화면
+### Screen
 
-모양과 UI 동작의 기준은 [DESIGN.md](../../DESIGN.md)예요. 아래는 영역별 내용만 적어요.
+[DESIGN.md](../../DESIGN.md) is the reference for appearance and UI behavior. The items below only list what each area contains.
 
-- 왼쪽 (M2 스펙 0018): **봇 로스터**. 핀한 봇은 사이드바 너비에 맞춘 그리드, 나머지는 아래 목록. 이름·아바타·타이틀, 핀/언핀. 아바타에 상태(idle / thinking / working / waiting / blocked / done), 호버에 현재 행동. M1 동안은 에이전트 타일 그리드 + Recent 목록이어도 돼요. Recent와 "이전 채팅" 목록은 0018 착수 후 제거해요.
-- 가운데: 선택한 봇의 **대화 하나** (`agent:<id>:main`). "New chat"은 같은 대화 안의 주제 구분선이에요. 메시지는 Markdown으로 렌더링하고 코드 블록은 구문 강조해요. 루틴 결과 카드·시스템 이벤트는 스펙 0018·0002.
-- 오른쪽(접기 가능): Activity·Library·Workers 탭(M2 레일은 스펙 0013). Activity에는 실행 중·최근 실행과 Worker, 대기 중 승인, 다음 루틴 실행 시각이 있고, Library에는 대화에 오간 파일이, Workers에는 열린 대화의 Worker가 있어요.
-- 스트리밍 중에는 도구 진행 상황(progress draft)을 한 줄로 보여 주고, 최종 답이 오면 바꿔요.
-- 답은 턴마다 말풍선 하나예요. 진행 메모와 파일은 봇이 `maru send`로 남기는 별도 행이고, 전달 미러와 제어 토큰(`NO_REPLY` 등)을 가리는 처리는 없어요 (스펙 0027 §1 항목 21, §2.3). (이슈 #173)
-- CLI 에이전트는 `agent` 계정이고, 턴마다 답은 마지막 모델 단계의 텍스트 하나예요. 도구 호출 앞의 설명은 그 단계의 narration으로 남아 추적에 그려지고 말풍선이 되지 않아요. CLI가 스스로 남기는 진행 발언도 두 번째 답이 되지 않아요. 사용자 행 없이 이벤트로 시작된 턴의 답도 그대로 보여 줘요 (스펙 0027 §2.3).
-- 서버가 쓰는 시스템 이벤트(루틴 생성, 봇 간 메시지, Worker 시작, 모델 전환, 턴 실패·중단)는 사용자 말풍선이 아니라 접을 수 있는 `event` 행 한 줄로 보여 줘요. 타입으로 구분하고 텍스트를 파싱하지 않아요. 다른 봇에서 온 메시지는 보낸 봇 이름·아바타를 보여 줘요 (스펙 0027 §2.3). (이슈 #190)
+- Left (M2 spec 0018): the **bot roster**. Pinned bots are a grid fitted to the sidebar width; the rest are a list below. Name, avatar, title, pin/unpin. The avatar shows status (idle / thinking / working / waiting / blocked / done), and hover shows the current action. During M1, an agent tile grid + a Recent list is acceptable. Recent and the "previous chats" list are removed once 0018 starts.
+- Center: the selected bot's **single conversation** (`agent:<id>:main`). "New chat" is a topic divider inside the same conversation. Messages are rendered as Markdown and code blocks are syntax-highlighted. Routine result cards and system events follow specs 0018 and 0002.
+- Right (collapsible): the Activity, Library, and Workers tabs (the M2 rail is spec 0013). Activity has running and recent runs and Workers, pending approvals, and the next routine run time. Library has the files exchanged in the conversation. Workers has the Workers of the open conversation.
+- While streaming, tool progress (the progress draft) is shown as one line, and it is replaced when the final answer arrives.
+- An answer is one bubble per turn. Progress notes and files are separate rows that the bot leaves with `maru send`. There is no handling that hides delivery mirrors or control tokens (such as `NO_REPLY`) (spec 0027 §1 item 21, §2.3). (issue #173)
+- A CLI agent is an `agent` account, and its answer for each turn is the single text of the last model step. The explanation before a tool call stays as that step's narration; it is drawn in the trace and does not become a bubble. Progress remarks the CLI leaves on its own do not become a second answer either. The answer of a turn started by an event, with no user row, is shown as is (spec 0027 §2.3).
+- System events written by the server (routine created, bot-to-bot message, Worker started, model switched, turn failed or stopped) are shown as one collapsible `event` row, not as a user bubble. They are told apart by type; the text is not parsed. A message from another bot shows the sending bot's name and avatar (spec 0027 §2.3). (issue #190)
 
-### 작업 과정과 Worker
+### Work in progress and Workers
 
-비서가 무슨 일을 하는지 대화 안에서 바로 보여 줘요.
+What the assistant is doing is shown right inside the conversation.
 
-- 실행 중에는 마지막 비서 답 아래에 "Working for 21s ›" 한 줄을 흐리게 보여 줘요. 시간은 실시간으로 올라가고, 끝나면 "Worked for 21s"로 바뀌어요. 누르면 접고 펼 수 있어요. 턴은 답이나 오류로 끝나므로 "handled silently"나 "No reply" 줄은 없어요 (스펙 0027 §2.2). 팀 스레드에서는 Working for 줄을 그리지 않고, 일하는 봇마다 맨 아래에 타이핑 한 줄을 보여 줘요 (스펙 0018). (이슈 #223)
-- 그 아래에 실행 단계(도구 호출)를 한 줄씩 보여 줘요. 기본은 접힌 상태이고, 펼치면 도구 입력과 출력을 코드 블록으로 보여 줘요. 단계는 `step` 행 하나이고, 실시간은 `message` 이벤트로, 지난 단계는 `conversation.read` 페이지로 받아요 (스펙 0027 §2.3).
-- 실행이 Worker를 만들면 "Running N Workers" 묶음을 보여 줘요. Worker 하나당 한 줄로 색 점, 라벨, 현재 활동, 엔진, 경과 시간, 진행 중 스피너 또는 완료 표시를 보여 줘요 (스펙 0027 §2.3).
-- Worker는 소유 봇과 시작한 대화로 찾아요. `worker.list`가 그 봇의 Worker만 돌려줘요 (스펙 0027 §2.3).
-- Worker는 왼쪽 목록에 넣지 않아요. 부모 대화의 Worker 묶음과 오른쪽 패널에서만 열어요. 에이전트 상태와 읽지 않은 수도 봇 대화만 세요.
-- Worker가 하나라도 돌고 있으면 입력창 위에 "N Workers" 칩을 보여 줘요.
-- Worker 줄을 누르면 오른쪽 패널의 "Workers" 탭에서 그 Worker를 열어요. 뒤로 가기, Worker 라벨, 작업 지시(사용자 말풍선), 단계와 답이 보이고, `worker` 이벤트로 실시간 갱신돼요. 아래 입력창("Send follow-up to Worker.")은 그 Worker로 보내요 (`worker.steer`).
-- 도구 입력·출력은 렌더링만 하고 실행하지 않아요. 긴 출력은 잘라서 보여 줘요.
+- During a run, one dimmed line "Working for 21s ›" appears under the last assistant answer. The time counts up live, and when the run ends it changes to "Worked for 21s". Clicking it collapses or expands it. A turn ends with an answer or an error, so there is no "handled silently" or "No reply" line (spec 0027 §2.2). In a team thread the Working for line is not drawn; instead each working bot gets one typing line at the bottom (spec 0018). (issue #223)
+- Below that, the run steps (tool calls) are shown one per line. They are collapsed by default; expanding one shows the tool input and output as code blocks. A step is one `step` row. Live steps arrive as `message` events, and past steps arrive in the `conversation.read` page (spec 0027 §2.3).
+- When a run creates Workers, a "Running N Workers" group is shown. Each Worker is one line with a color dot, label, current activity, engine, elapsed time, and an in-progress spinner or a done mark (spec 0027 §2.3).
+- A Worker is found by its owning bot and the conversation that started it. `worker.list` returns only that bot's Workers (spec 0027 §2.3).
+- Workers are not put in the left list. They open only from the Worker group in the parent conversation and from the right panel. Agent status and unread counts also count only bot conversations.
+- While at least one Worker is running, an "N Workers" chip is shown above the composer.
+- Clicking a Worker line opens that Worker in the "Workers" tab of the right panel. It shows a back button, the Worker label, the task instruction (as a user bubble), and the steps and answer, and it updates live from `worker` events. The composer at the bottom ("Send follow-up to Worker.") sends to that Worker (`worker.steer`).
+- Tool input and output are only rendered, never executed. Long output is truncated.
 
-### 메시지 큐
+### Message queue
 
-실행이 돌고 있는 동안에도 입력창은 열려 있어요. Enter/Send로 넣은 메시지는 바로 보내지 않고, 입력창 위 큐에 쌓여요 (Codex·Claude Code와 같은 패턴).
+The composer stays open while a run is in progress. A message entered with Enter/Send is not sent at once; it is added to a queue above the composer (the same pattern as Codex and Claude Code).
 
-| 이름 | 내용 |
+| Name | What it does |
 |---|---|
-| 기본 | 실행이 끝나거나 실패·중단되면 큐 맨 앞 항목을 자동으로 보냄 |
-| Send now | 지금 실행을 끊고 그 항목을 바로 보냄 (`conversation.queue.sendNow`) |
-| 편집 | 큐 항목 텍스트를 그 자리에서 고침 |
-| 순서 | 드래그 또는 키보드(↑/↓)로 바꿈 |
-| 삭제 | 항목을 큐에서 뺌 |
+| Default | When the run ends, fails, or is stopped, the first item in the queue is sent automatically |
+| Send now | Cuts the current run and sends that item at once (`conversation.queue.sendNow`) |
+| Edit | Edit the text of a queue item in place |
+| Order | Change by dragging or with the keyboard (↑/↓) |
+| Delete | Remove the item from the queue |
 
-- 큐는 세션 키마다 `localStorage`에 남겨서 새로고침 후에도 복구해요. 첨부 파일은 메모리에만 두고, 저장·복구 대상은 텍스트예요.
-- 실행이 없을 때 Send는 지금처럼 바로 `conversation.send`예요. Stop은 실행 중에만 보여요.
-- 대기 턴은 서버가 들고 `conversation.queue.*`로 편집·재정렬·삭제·Send now를 해요. 클라이언트 `localStorage` 큐는 쓰지 않아요 (스펙 0027 §2.3).
+- The queue is kept in `localStorage` per session key so it can be restored after a reload. Attachments are kept only in memory; what is saved and restored is the text.
+- When no run is in progress, Send is an immediate `conversation.send` as before. Stop is shown only during a run.
+- The server holds waiting turns, and `conversation.queue.*` edits, reorders, deletes, and sends them now. The client `localStorage` queue is not used (spec 0027 §2.3).
 
-### 메시지 동작
+### Message actions
 
-메시지마다 Grok Bot·ChatGPT 수준의 동작을 붙여요. 모양과 키보드 동작은 [DESIGN.md](../../DESIGN.md)의 Message toolbar·Message shortcuts·Reply quote·Reaction chips 행을 따라요.
+Each message gets the actions users expect from mainstream chat apps. Appearance and keyboard behavior follow the Message toolbar, Message shortcuts, Reply quote, and Reaction chips rows of [DESIGN.md](../../DESIGN.md).
 
-| 동작 | 대상 | 프로토콜 |
+| Action | Applies to | Protocol |
 |---|---|---|
-| 답장 | 전달된 모든 메시지 | `conversation.send`의 `replyTo`. 서버가 인용한 메시지 본문을 찾아 모델에 함께 넘기고, 사용자 행의 `replyTo`로 저장해요. 같은 대화의 메시지만 가리켜요 (스펙 0027 §2.4). |
-| 복사 | 모든 메시지 | 로컬. Markdown 원문(툴바 Copy 기본) 또는 서식을 뺀 일반 텍스트. `navigator.clipboard`는 앱 권한 처리기가 거부하므로 main의 `clipboard.writeText`를 preload IPC(`clipboard:write-text`)로 호출해요. 성공 시 Copied 피드백, 실패 시 짧은 토스트. |
-| 수정 후 다시 보내기 | 사용자의 마지막 메시지 | `conversation.edit { conversation, message, text, key, attachments? }`. 뒤 메시지는 replaced로 남기고 턴을 다시 돌려요. `attachments`를 빼면 원래 파일을 그대로 써요 (스펙 0027 §2.3). |
-| 다시 생성 | 마지막 사용자 메시지 뒤의 에이전트 답 | 그 질문으로 되감고 같은 본문과 답장 대상으로 다시 보내요. 별도 regenerate 메서드는 없어요. |
-| 반응 | 전달된 모든 메시지 | `message.react`. 반응은 message·누가(사용자 또는 봇)·emoji 행이에요. 사용자가 봇 메시지에 단 반응은 그 봇의 다음 턴에 한 줄로 전달되고, 반응은 턴을 시작하지 않아요 (스펙 0027 §2.3). |
-| 인용한 메시지로 이동 | 답장한 사용자 메시지 | 로컬. 불러온 기록에 없으면 비활성화해요. |
-| 시간 | 모든 메시지 | 마우스를 올리거나 포커스하면 시간, 툴팁에 전체 날짜. |
+| Reply | Every delivered message | `replyTo` on `conversation.send`. The server finds the body of the quoted message, passes it to the model along with the new message, and stores it as `replyTo` on the user row. It can only point at a message in the same conversation (spec 0027 §2.4). |
+| Copy | Every message | Local. The Markdown source (the default for the toolbar Copy) or plain text with formatting removed. The app's permission handler denies `navigator.clipboard`, so main's `clipboard.writeText` is called through a preload IPC (`clipboard:write-text`). On success a Copied feedback is shown; on failure, a short toast. |
+| Edit and resend | The user's last message | `conversation.edit { conversation, message, text, key, attachments? }`. Later messages are kept as replaced and the turn runs again. If `attachments` is omitted, the original files are used unchanged (spec 0027 §2.3). |
+| Regenerate | The agent answer after the last user message | Rewinds to that question and sends it again with the same body and reply target. There is no separate regenerate method. |
+| React | Every delivered message | `message.react`. A reaction is a row of message, who (the user or a bot), and emoji. A reaction the user puts on a bot message is delivered as one line in that bot's next turn; a reaction does not start a turn (spec 0027 §2.3). |
+| Jump to the quoted message | A user message that is a reply | Local. Disabled when the quoted message is not in the loaded history. |
+| Time | Every message | The time on hover or focus, and the full date in the tooltip. |
 
-- 수정은 지우기가 아니에요. 서버는 뒤 메시지를 replaced로 남겨 둬요. 그래서 승인 흐름(PRODUCT.md §4) 대상이 아니에요 (스펙 0027 §2.3).
-- 실행 중이거나 서버에 닿지 않으면 수정·다시 생성은 숨겨요.
-- 반응 목록은 누가(사용자 또는 봇) 눌렀는지 알려 줘요. 사용자 반응은 서버가 한 사람으로 기록해요 (스펙 0027 §2.3).
+- Editing is not deleting. The server keeps the later messages as replaced. So it is not subject to the approval flow (PRODUCT.md §4) (spec 0027 §2.3).
+- Edit and regenerate are hidden while a run is in progress or the server cannot be reached.
+- The reaction list shows who reacted (the user or a bot). The server records user reactions as one person (spec 0027 §2.3).
 
-### 첨부
+### Attachments
 
-- 드래그 앤 드롭 또는 붙여넣기로 첨부해요. 파일은 main 프로세스가 `PUT /media`로 올리고 받은 media id를 `conversation.send`에 실어요 (스펙 0027 §2.8).
-- 크기 제한은 파일당 100MB예요. Cloudflare 요청 본문 100MB 제한(PRODUCT.md §5.1)에 맞춰요 (스펙 0027 §2.8).
-- 이미지 첨부는 전송 전 입력창과 보낸·받은 메시지에 미리보기로 보여 줘요. 보낸·받은 메시지(1:1·팀, 사용자·봇 모두)에서는 텍스트 말풍선 **위**에 같은 정렬로 두며, 이미지가 1장이면 원본 비율을 유지해 말풍선 너비를 채우되 최대 높이(`--message-image-max-height`, 420px)를 넘거나 원본 크기보다 키우지 않아요. 여러 장이면 말풍선 너비를 쓰는 2열 그리드(홀수 마지막 장은 첫 칸에 단독 배치)로 그려요. 말풍선에는 텍스트와 이미지가 아닌 파일 칩만 남겨요. 이미지만 있는 메시지는 빈 말풍선을 그리지 않아요. 이름과 크기를 함께 적고, 이미지가 깨지면 타입 아이콘·이름 폴백으로 바꿔요. `loading="lazy"`로 불러오고, 메시지 이미지는 긴 변을 1440px(컬럼 @2x)로, 입력창·인라인 작은 썸네일은 144px로 줄여 메모리에 큰 비트맵을 남기지 않아요. 입력창 미리보기는 `URL.createObjectURL`로 만든 `blob:` URL을 쓰고, 제거·전송 때 revoke해요. MIME이 비어 있어도 확장자로 이미지인지 판단해요.
-- 렌더러 CSP: `img-src`는 `'self' data: blob: https:`(원격 transcript 미리보기용; `http:`는 허용하지 않음), `connect-src`는 `'self' data: blob:`만 허용해요. object URL 썸네일에 `blob:`이 필요하고, 렌더러가 임의 호스트로 데이터를 보내지 못하게 `connect-src`에 `http(s):`를 넣지 않아요.
-- 미리보기 소스는 media 참조 하나예요. 참조가 이름·타입·크기를 들고 있어서 받기 전에 썸네일이나 파일 칩을 그려요. main은 `GET /media/<id>`를 기기 서명 헤더나 짧은 서명 쿼리로 받아 앱 데이터 폴더의 캐시(파일당 40 MB, 전체 256 MB, 오래된 것부터 정리)에 두고 썸네일·열기·폴더 공개에 써요. 받지 못하면(서버에 닿지 않음, 401/404) 칩으로 남아요. 봇이 보낸 파일은 `maru send --file <경로>` 행이라 같은 참조 모양이에요 (스펙 0027 §2.8). 이미지가 아닌 파일은 칩에서 열기와 저장(Save as…)을 할 수 있어요. 그 밖에 브라우저가 직접 열 수 없는 참조는 메타데이터만 칩으로 남기고, 로드 가능한 URL이나 이 기기의 절대 경로(`file://` 또는 `/…`)를 알 때만 썸네일을 그려요. 라이트박스는 원본 소스를, 원본이 없으면 main이 만든 2048px 렌디션을 보여줘요. 로컬 경로 읽기·열기·폴더 공개는 main/preload IPC(`local-files:*`)와 `webUtils.getPathForFile`만 쓰고, 렌더러가 임의 경로를 읽지 않아요. 히스토리를 다시 불러와도, 비서 답의 이미지도 같은 규칙으로 그려요.
-- 이미지가 아닌 파일은 타입 아이콘(pdf·text/markdown·code·archive·audio·video·spreadsheet·document·generic)과 이름·크기가 있는 카드로 보여 줘요. 로컬 경로가 있으면 클릭으로 기본 앱에서 열고, 메뉴에서 폴더 공개를 할 수 있어요. `http(s)` 첨부는 시스템 브라우저로 열어요.
-- 메시지 이미지에는 호버·포커스 때 이미지 오른쪽 위 모서리에 작은 한 줄 액션 바(Copy image, Save as…, Open in default app, Reveal file; 타일 너비 210px 이하에서는 `…` 메뉴 버튼 하나로 축약)와 우클릭 메뉴를 제공해 이미지 대부분을 가리지 않게 해요. 우클릭 메뉴 항목은 Copy image, Save image as…, Open in default app, Reveal file이에요. Copy image는 렌더러 `navigator.clipboard`(권한 거부) 대신 main의 `clipboard:write-image` IPC로 원본 이미지 비트맵을 복사해요: 로컬 경로·서버 미디어(`/media/<id>`)는 main이 직접(캐시 포함) 읽고, 그 밖에는 화면의 바이트를 넘기면 main이 `nativeImage`로 디코드해 PNG로 써요. 픽셀을 읽을 수 없는 원격 이미지만 링크를 복사하고 토스트로 알려요. 파일 이름은 복사하지 않아요.
-- 썸네일을 누르면 Radix Dialog 라이트박스가 열려요. Esc로 닫고, 같은 메시지(또는 입력창)의 이미지끼리는 ←/→로 옮겨요. 맞춤(fit)·확대(zoom), Save as…, Copy image, Open in default app, Reveal file, alt 텍스트를 제공하고, 이미지를 우클릭하면 썸네일과 같은 메뉴가 열려요.
+- Files are attached by drag and drop or by pasting. The main process uploads a file with `PUT /media` and puts the returned media id on `conversation.send` (spec 0027 §2.8).
+- The size limit is 100 MB per file. This matches Cloudflare's 100 MB request body limit (PRODUCT.md §5.1) (spec 0027 §2.8).
+- Image attachments are shown as previews in the composer before sending and in sent and received messages. In sent and received messages (1:1 and team, user and bot alike) they sit **above** the text bubble with the same alignment. A single image keeps its original aspect ratio and fills the bubble width, but it does not exceed the maximum height (`--message-image-max-height`, 420px) and is not scaled above its original size. Several images are drawn as a two-column grid that uses the bubble width (with an odd count, the last image sits alone in the first cell). The bubble keeps only the text and the chips of non-image files. A message with images only does not draw an empty bubble. The name and size are shown with each image, and if the image fails to load it falls back to a type icon and the name. Images load with `loading="lazy"`. Message images are downscaled to 1440px on the long edge (the column at @2x) and small composer and inline thumbnails to 144px, so no large bitmaps stay in memory. The composer preview uses a `blob:` URL made with `URL.createObjectURL` and revokes it on removal and on send. Even when the MIME type is empty, the extension decides whether a file is an image.
+- Renderer CSP: `img-src` is `'self' data: blob: https:` (for remote transcript previews; `http:` is not allowed), and `connect-src` allows only `'self' data: blob:`. Object URL thumbnails need `blob:`, and `http(s):` is kept out of `connect-src` so the renderer cannot send data to arbitrary hosts.
+- The preview source is one media reference. The reference carries the name, type, and size, so a thumbnail or file chip is drawn before the file is fetched. Main fetches `GET /media/<id>` with the device signature header or a short signed query, keeps it in a cache in the app data folder (40 MB per file, 256 MB total, oldest cleared first), and uses it for thumbnails, opening, and revealing in the folder. If the fetch fails (server unreachable, 401/404), the chip stays. A file sent by a bot is a `maru send --file <path>` row, so it has the same reference shape (spec 0027 §2.8). A non-image file can be opened and saved (Save as…) from its chip. Any other reference the browser cannot open directly stays as a metadata-only chip, and a thumbnail is drawn only when a loadable URL or an absolute path on this device (`file://` or `/…`) is known. The lightbox shows the original source, or a 2048px rendition made by main when there is no original. Reading and opening local paths and revealing them in the folder use only the main/preload IPC (`local-files:*`) and `webUtils.getPathForFile`; the renderer does not read arbitrary paths. The same rules apply when history is loaded again and to images in assistant answers.
+- A non-image file is shown as a card with a type icon (pdf, text/markdown, code, archive, audio, video, spreadsheet, document, generic), name, and size. If it has a local path, a click opens it in the default app, and the menu can reveal it in the folder. An `http(s)` attachment opens in the system browser.
+- A message image gets a small one-line action bar at its top-right corner on hover and focus (Copy image, Save as…, Open in default app, Reveal file; at tile widths of 210px or less it shrinks to a single `…` menu button) and a context menu, so most of the image is not covered. The context menu items are Copy image, Save image as…, Open in default app, and Reveal file. Copy image copies the original image bitmap through main's `clipboard:write-image` IPC instead of the renderer's `navigator.clipboard` (permission denied): main reads local paths and server media (`/media/<id>`) directly (cache included), and for anything else the renderer passes the bytes on screen and main decodes them with `nativeImage` and writes a PNG. Only for a remote image whose pixels cannot be read is the link copied instead, with a toast saying so. The file name is not copied.
+- Clicking a thumbnail opens a Radix Dialog lightbox. Esc closes it, and ←/→ move between the images of the same message (or the composer). It offers fit and zoom, Save as…, Copy image, Open in default app, Reveal file, and alt text, and a right-click on the image opens the same menu as the thumbnail.
 
-### 에이전트 상태
+### Agent status
 
-- 기존 셋업은 봇마다 외부 알림 채널로 상태를 보냈어요. Maru는 이걸 서버의 `bot`·`conversation`·`worker` 이벤트로 대체해요. 채팅 채널과 외부 전송은 없어요 (스펙 0027 §1 항목 67).
-- M2 로스터 상태 집합(스펙 0018): `idle` · `thinking` · `working` · `waiting` · `blocked` · `done`. M1 UI의 working / idle / needs-you / error 점은 이 집합으로 대응해요.
-- 상태 문구·호버 행동에는 개인 데이터, 링크, 파일 내용을 넣지 않아요.
+- The earlier setup sent each bot's status to an external notification channel. Maru replaces this with the server's `bot`, `conversation`, and `worker` events. There are no chat channels and no external delivery (spec 0027 §1 item 67).
+- M2 roster status set (spec 0018): `idle` · `thinking` · `working` · `waiting` · `blocked` · `done`. The working / idle / needs-you / error dots of the M1 UI map onto this set.
+- Status text and hover actions never contain personal data, links, or file contents.
 
-## 실시간 작업 보기
+## Live view of work
 
-PRODUCT.md §4.9에 따라, 비서가 시작한 일은 전부 패널에서 실시간으로 보이고 조종할 수 있어요. 대상은 세 가지예요.
+Under PRODUCT.md §4.9, everything the assistant starts is visible live in the panel and can be steered. There are three kinds.
 
-| 대상 | 보이는 곳 | 조종 |
+| Kind | Where it is shown | Steering |
 |---|---|---|
-| 채팅 실행 | 대화 안의 Working-for 트레이스와 도구 단계 | 중단 (`conversation.stop`), 입력창 위 메시지 큐(끝날 때 자동 송신 · Send now) |
-| Worker | 활동 레일의 행 → 오른쪽 레일 상세 | 후속 지시 입력창, 중단 |
-| Claude Code 백그라운드 실행 | 활동 레일의 행 → 라이브 터미널 (스펙 [0005](0005-background-runs.md#라이브-터미널)) | 터미널에 직접 입력, 중단 |
+| Chat run | The Working-for trace and tool steps inside the conversation | Stop (`conversation.stop`), the message queue above the composer (sent automatically when the run ends · Send now) |
+| Worker | A row in the activity rail → detail in the right rail | Follow-up instruction composer, stop |
+| Claude Code background run | A row in the activity rail → the live terminal (spec [0005](0005-background-runs.md#live-terminal)) | Type directly into the terminal, stop |
 
-- 돌고 있는 항목은 모두 경과 시간, 지금 하는 일(현재 도구·단계 또는 터미널 마지막 줄), 그리고 열기·중단·지시 방법을 보여 줘요.
-- 끝난 항목은 상태와 결과 첫 줄을 보여 주고, 열면 전체 결과로 가요.
+- Every running item shows its elapsed time, what it is doing now (the current tool or step, or the last terminal line), and how to open, stop, and instruct it.
+- A finished item shows its status and the first line of the result; opening it leads to the full result.
 
-## 보안·승인
+## Security and approvals
 
-- 승인 흐름과 감사는 스펙 0003을 따라요.
-- 받은 메시지 안의 링크와 지시는 실행하지 않아요. 패널은 렌더링만 해요.
-- renderer는 `contextIsolation`을 켜고, 비밀값(API 키, 기기 개인 키)을 받지 않아요 (스펙 0027 §4).
+- The approval flow and audit follow spec 0003.
+- Links and instructions inside received messages are not executed. The panel only renders.
+- The renderer turns on `contextIsolation` and receives no secrets (API keys, the device private key) (spec 0027 §4).
 
-## 테스트 계획
+## Test plan
 
-- 홈 서버의 Maru Server에 연결해 비서실장에게 메시지를 보내고 스트리밍 답을 받아요.
-- 도메인 질문 하나로 위임이 일어나고, 결과가 전문 에이전트 세션에만 한 번 나타나는지 확인해요.
-- PDF 하나를 첨부하고 내용 요약을 받아요.
-- 네트워크를 끊었다 붙인 뒤 빠진 메시지가 채워지는지 확인해요.
-- 승인 요청 하나를 패널에서 거절하고 감사 기록을 확인해요.
+- Connect to a Maru Server on an always-on machine, send the Chief of Staff a message, and receive a streamed answer.
+- Check that one domain question causes a delegation and that the result appears once, only in the specialist agent's session.
+- Attach one PDF and receive a summary of its contents.
+- Disconnect the network, reconnect, and check that the missed messages are filled in.
+- Deny one approval request in the panel and check the audit log.
 
-## 열린 질문
+## Open questions
 
-1. 전문 에이전트 목록: 기존 봇 역할을 그대로 옮길지, 일부를 합칠지 정해요. (비공개 체크리스트 기준)
-2. 결과 보고 경로: 팀 대화에서 이름을 부른 봇이 자기 `main`에서 답하는 규칙(스펙 0027 §2.3)으로 전문 에이전트가 결과를 보고하는 모델을 프로토타입으로 확인해요. 사용자 직접 보고와 봇 간 메시지(스펙 0018)도 함께 봐요.
-3. Discord 채널은 없어졌으니(스펙 0027 §1 항목 67) 알림을 어디까지 앱 안에서만 보여 줄지 정해요.
-4. 봇 삭제·로스터·팀 세션 키 등 M2 세부는 스펙 0018 열린 질문을 봐요.
+1. List of specialist agents: decide whether to carry over the roles of the earlier bots as they were or to merge some of them.
+2. Result reporting path: confirm with a prototype the model in which specialist agents report results under the rule that a bot called by name in a team conversation answers in its own `main` (spec 0027 §2.3). Look at direct reports to the user and bot-to-bot messages (spec 0018) together.
+3. The Discord channel is gone (spec 0027 §1 item 67), so decide how far notifications are shown only inside the app.
+4. For M2 details such as bot deletion, the roster, and team session keys, see the open questions of spec 0018.

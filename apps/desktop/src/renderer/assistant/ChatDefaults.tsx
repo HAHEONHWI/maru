@@ -48,7 +48,7 @@ export function ChatDefaults() {
 
   const update = (patch: Partial<typeof defaults>) =>
     chatDefaultsStore.set({ ...defaults, ...patch })
-  const loading = { ok: false as const, reason: 'Loading models from the Gateway…' }
+  const loading = { ok: false as const, reason: 'Loading models…' }
   const view = loaded.status === 'ready' ? loaded.view : null
   const levels = view ? thinkingLevelsFor(view, defaults.model ?? view.defaults.model) : []
   const retry = () => {

@@ -228,7 +228,7 @@ export function ModelFallbackSettings() {
   }
 
   let body
-  if (!view) body = <p className="settings-empty">Loading bots from the Gateway…</p>
+  if (!view) body = <p className="settings-empty">Loading bots…</p>
   else if (!view.ok) {
     body = (
       <div className="model-chain-card">

@@ -61,7 +61,7 @@ description: 사용자가 요청한 메일을 초안으로 만든 뒤, Maru Appr
 | 읽기 (브리핑·알림) | `maru-brief` | 항상 `--readonly --gmail-no-send` | 캘린더·메일 조회만 |
 | 보내기 (대화) | `maru-mail-send` | send 시 위 플래그 **금지** | 승인된 초안만 전송 |
 
-자세한 제품 규칙은 [스펙 0002](../../docs/specs/0002-routines-and-briefings.md)·[스펙 0003](../../docs/specs/0003-approvals-and-safety.md)을 보세요.
+자세한 제품 규칙은 [스펙 0002](../../../../docs/specs/0002-routines-and-briefings.md)·[스펙 0003](../../../../docs/specs/0003-approvals-and-safety.md)을 보세요.
 
 ## 테스트
 

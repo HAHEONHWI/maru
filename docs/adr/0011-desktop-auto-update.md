@@ -9,10 +9,10 @@
 
 ## Context
 
-M2 expects the owner to use Maru as the daily desktop app. Installs and updates
-must work while `chaeyn/maru` stays **private**. Serving binaries through the
+M2 expects Maru to be usable as a daily desktop app. When this was decided the
+repository was private, and installs and updates had to work without access to it. Serving binaries through the
 GitHub Releases API would need a runtime `GH_TOKEN` on every machine (or making
-the repo public). The owner already hosts a public Cloudflare R2 bucket
+the repo public). The project already has a public Cloudflare R2 bucket
 `maru-releases` at `https://releases.maru.chaeyn.com`.
 
 Targets that must update: macOS arm64 (zip required for Squirrel.Mac; DMG stays

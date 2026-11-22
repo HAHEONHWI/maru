@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,9 +128,21 @@ describe("skills", () => {
     ensureShippedSkills(dataDir);
     expect(listSkills(dataDir).find((skill) => skill.name === "maru")?.description).toBe("Custom copy.");
     expect(readSkill(dataDir, "maru")).toContain("CUSTOM-BODY");
-    expect(listSkills(dataDir).some((skill) => skill.name === "maru-brief")).toBe(true);
-    const brief = readSkill(dataDir, "maru-brief");
-    expect(brief).toContain("name: maru-brief");
-    expect(listSkills(dataDir).find((skill) => skill.name === "maru-brief")?.description).not.toContain("NO_REPLY");
+    expect(listSkills(dataDir).some((skill) => skill.name === "maru-jobs")).toBe(true);
+    expect(readSkill(dataDir, "maru-jobs")).toContain("name: maru-jobs");
+    expect(listSkills(dataDir).some((skill) => skill.name === "maru-brief")).toBe(false);
+  });
+
+  it("removes a link to a skill that is no longer shipped and keeps other links", () => {
+    const shipped = shippedSkillsRoot();
+    if (shipped === null) throw new Error("shipped skills missing");
+    const dataDir = tempDir();
+    const elsewhere = tempDir();
+    mkdirSync(join(dataDir, "skills"), { recursive: true });
+    symlinkSync(join(shipped, "no-longer-shipped"), join(dataDir, "skills", "no-longer-shipped"));
+    symlinkSync(join(elsewhere, "gone"), join(dataDir, "skills", "own-link"));
+    ensureShippedSkills(dataDir);
+    expect(() => lstatSync(join(dataDir, "skills", "no-longer-shipped"))).toThrow();
+    expect(lstatSync(join(dataDir, "skills", "own-link")).isSymbolicLink()).toBe(true);
   });
 });

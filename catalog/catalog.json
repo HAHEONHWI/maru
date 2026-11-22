@@ -13,12 +13,6 @@
       "version": "1.0.0"
     },
     {
-      "id": "flow",
-      "title": "flow",
-      "summary": "Collaboration tasks.",
-      "version": "1.0.0"
-    },
-    {
       "id": "github",
       "title": "GitHub",
       "summary": "Code hosting.",

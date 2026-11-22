@@ -5,7 +5,7 @@
 
 ## Context
 
-The user runs Maru on a Mac, but Claude Code and Cursor runs live on a home server: tmux session `maru`, one window per run, and one folder per run under `~/dev/maru-runs/`. Spec 0005 planned to reach a remote run through the remote terminal service behind Cloudflare Access (PRODUCT.md §5.1), which does not exist yet. The user already has key-based ssh to the server, and §5.1 already routes SSH over Tailscale.
+The user runs Maru on a Mac, but Claude Code and Cursor runs live on a remote server: one tmux session, one window per run, and one folder per run under a runs folder (the ssh default is now session `maru-runs` and folder `~/.maru/runs`, the same as on this computer). Spec 0005 planned to reach a remote run through the remote terminal service behind Cloudflare Access (PRODUCT.md §5.1), which does not exist yet. The user already has key-based ssh to the server, and §5.1 already routes SSH over Tailscale.
 
 ## Decision
 
