@@ -144,7 +144,12 @@ describe("agent.connect and agent.disconnect", () => {
     const device = { id: primary, name: "primary", kind: "primary", pairedAt: NOW, lastSeenAt: null, revoked: false } as const;
     expect(agentProblem(db, device, "claude")).toBeNull();
     expect(agentProblem(db, device, "claude-code")).toBeNull();
-    expect(agentProblem(db, device, "codex")).toBe("the agent codex is not connected on the device primary");
+    expect(agentProblem(db, device, "codex")).toBe("the agent codex is not installed on the device primary");
+    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
+      "the agent claude is not installed on the device test-box",
+    );
+    applyAgentReport(db, "test-box", [CLAUDE], NOW);
+    disconnectAgent(db, { device: "test-box", name: "claude", key: "k-off" }, NOW);
     expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
       "the agent claude is not connected on the device test-box",
     );
@@ -182,9 +187,10 @@ describe("agent detection", () => {
 });
 
 describe("maru agent", () => {
-  it("parses ls, connect, and disconnect", () => {
+  it("parses ls, report, connect, and disconnect", () => {
     expect(parseAgentArgs(["ls"])).toEqual({ action: "ls", refresh: false });
     expect(parseAgentArgs(["ls", "--refresh", "--device", "test-box"])).toEqual({ action: "ls", refresh: true, device: "test-box" });
+    expect(parseAgentArgs(["report"])).toEqual({ action: "report" });
     expect(parseAgentArgs(["connect", "test-box", "claude"])).toEqual({ action: "connect", device: "test-box", name: "claude" });
     expect(parseAgentArgs(["disconnect", "test-box", "claude"])).toEqual({ action: "disconnect", device: "test-box", name: "claude" });
   });
@@ -193,6 +199,7 @@ describe("maru agent", () => {
     expect(() => parseAgentArgs([])).toThrow("usage");
     expect(() => parseAgentArgs(["ls", "--device"])).toThrow("usage");
     expect(() => parseAgentArgs(["ls", "extra"])).toThrow("usage");
+    expect(() => parseAgentArgs(["report", "extra"])).toThrow("usage");
     expect(() => parseAgentArgs(["connect", "test-box"])).toThrow("usage");
     expect(() => parseAgentArgs(["disconnect", "test-box", "claude", "extra"])).toThrow("usage");
   });

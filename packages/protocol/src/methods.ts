@@ -474,6 +474,10 @@ export const METHODS = {
     params: object({ device: id, name: slug, key }),
     result: agent,
   },
+  "agent.report": {
+    params: object({ agents: array(object({ name: slug, version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) })) }),
+    result: object({ agents: array(agent) }),
+  },
   "run.list": {
     params: object({}, { device: id }),
     result: object({ runs: array(run) }, { problems: array(object({ device: id, problem: text })) }),

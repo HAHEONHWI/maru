@@ -142,12 +142,12 @@ describe("launchWorker and checkWorker", () => {
     await record(world, "wrk-cursor", "cursor");
     const cursor = await launchWorker(world.services, "wrk-cursor", { device: world.primary, folder: world.work });
     expect(cursor.status).toBe("failed");
-    expect(cursor.progress).toBe("the agent cursor is not connected on the device primary");
+    expect(cursor.progress).toBe("the agent cursor is not installed on the device primary");
 
     await record(world, "wrk-codex", "codex");
     const codex = await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });
     expect(codex.status).toBe("failed");
-    expect(codex.progress).toBe("the agent codex is not connected on the device primary");
+    expect(codex.progress).toBe("the agent codex is not installed on the device primary");
 
     await record(world, "wrk-nope", "nope");
     const nope = await refusal(() => launchWorker(world.services, "wrk-nope", { device: world.primary, folder: world.work }));
@@ -201,7 +201,7 @@ describe("worker.start", () => {
     expect(recorded).toMatchObject({ status: "running", tmux: null, device: null, capabilities: LIVE });
     const codex = await callMethod(socket, "worker.start", { ...bare, id: "wrk-codex", engine: "codex" });
     expect(codex.status).toBe("failed");
-    expect(codex.progress).toBe("the agent codex is not connected on the device primary");
+    expect(codex.progress).toBe("the agent codex is not installed on the device primary");
     const refusedStart = await refusal(() => callMethod(socket, "worker.start", { ...params, id: "wrk-no", engine: "nope" }));
     expect(refusedStart).toEqual({ code: "invalid_params", message: "the engine nope has no launcher yet" });
     expect((await callMethod(socket, "worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id).sort()).toEqual([

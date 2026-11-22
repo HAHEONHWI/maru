@@ -63,7 +63,9 @@ export function agentProblem(db: DatabaseSync, device: Device, engine: string | 
   if (device.kind === "ssh") return null;
   const name = workerEngineName(engine);
   if (name === null) return null;
-  if (readAgent(db, device.id, name)?.connected === true) return null;
+  const agent = readAgent(db, device.id, name);
+  if (agent === null) return `the agent ${name} is not installed on the device ${device.name}`;
+  if (agent.connected) return null;
   return `the agent ${name} is not connected on the device ${device.name}`;
 }
 

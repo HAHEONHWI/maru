@@ -770,6 +770,13 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ device: "dev-1", name: "claude", key: "k-48" }],
     result: [{ ...sampleAgent, connected: false }],
   },
+  "agent.report": {
+    params: [
+      { agents: [{ name: "claude", version: "2.0.0 (Claude Code)", signedIn: true }, { name: "codex", version: "0.9.0", signedIn: null }] },
+      { agents: [] },
+    ],
+    result: [{ agents: [sampleAgent] }, { agents: [] }],
+  },
   "run.list": {
     params: [{}, { device: "dev-1" }],
     result: [

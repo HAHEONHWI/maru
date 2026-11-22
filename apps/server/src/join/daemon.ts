@@ -20,6 +20,7 @@ import {
   writeStderr,
 } from "../daemon/listen.js";
 import { createLogger } from "../daemon/log.js";
+import { runEnvOf } from "../daemon/run-env.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -45,6 +46,7 @@ import { PrimaryLink } from "./link.js";
 import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
 import { joinedSecretStore } from "./secrets.js";
+import { reportOwnAgents } from "./agents.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -55,6 +57,7 @@ export interface JoinOptions {
   readonly host?: string;
   readonly port?: number;
   readonly home?: string;
+  readonly runEnv?: NodeJS.ProcessEnv;
   readonly stderr?: (line: string) => void;
   readonly fetch?: typeof fetch;
   readonly retryMs?: number;
@@ -104,6 +107,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
+      void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
     },
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),

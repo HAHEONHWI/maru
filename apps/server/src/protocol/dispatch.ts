@@ -39,9 +39,9 @@ import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
-import { addSshDevice, listDevices, renameDevice, revokeDevice } from "../devices/devices.js";
+import { addSshDevice, listDevices, readDevice, renameDevice, revokeDevice } from "../devices/devices.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
-import { connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
+import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
 import { refreshOwnAgents } from "../agents/detect.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
 import type { TicketStore } from "../terminal/tickets.js";
@@ -175,6 +175,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "agent.connect": ({ db, now }, _caller, params) => connectAgent(db, params, now().toISOString()),
   "agent.disconnect": ({ db, now }, _caller, params) => disconnectAgent(db, params, now().toISOString()),
+  "agent.report": ({ db, now }, caller, params) => {
+    if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
+      throw new MethodError("forbidden", "agent.report runs for a joined device");
+    }
+    return { agents: applyAgentReport(db, caller.id, params.agents, now().toISOString()) };
+  },
   "run.list": (services, _caller, params) => listRuns(services, params),
   "run.start": (services, caller, params) => startRun(services, actorOf(caller), params),
   "run.stop": (services, caller, params) => stopRun(services, actorOf(caller), params),
