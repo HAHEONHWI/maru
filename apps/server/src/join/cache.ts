@@ -466,6 +466,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "prefs":
     case "conversation.queue":
     case "pin":
+    case "agent":
       return;
     default: {
       const unreachable: never = frame;

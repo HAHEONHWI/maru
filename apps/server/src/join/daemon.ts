@@ -20,6 +20,7 @@ import {
   writeStderr,
 } from "../daemon/listen.js";
 import { createLogger } from "../daemon/log.js";
+import { runEnvOf } from "../daemon/run-env.js";
 import { readLocalCapacity } from "../devices/capacity.js";
 import {
   DEFAULT_HOST,
@@ -47,6 +48,7 @@ import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
 import { startCapacityReports, type ReportTimer } from "./report.js";
 import { joinedSecretStore } from "./secrets.js";
+import { reportOwnAgents } from "./agents.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -57,6 +59,7 @@ export interface JoinOptions {
   readonly host?: string;
   readonly port?: number;
   readonly home?: string;
+  readonly runEnv?: NodeJS.ProcessEnv;
   readonly stderr?: (line: string) => void;
   readonly fetch?: typeof fetch;
   readonly retryMs?: number;
@@ -107,6 +110,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
+      void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
       reporter.report();
     },
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),

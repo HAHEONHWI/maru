@@ -14,6 +14,7 @@ import { readRoutineRun } from "../routines/scheduler.js";
 import { readWorker, workerNotice } from "../workers/workers.js";
 import { readDevice } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
+import { listAgents } from "../agents/agents.js";
 import { readEventRun, type RunsContext } from "../runs/runs.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
@@ -142,6 +143,8 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
       return { event: "settings", seq: event.seq, data: readSettings(db) };
     case "pin":
       return { event: "pin", seq: event.seq, data: { pins: listPins(db) } };
+    case "agent":
+      return { event: "agent", seq: event.seq, data: { agents: listAgents(db) } };
     case "prefs": {
       const prefs = parsePrefsRef(ref);
       if (prefs === null) return null;

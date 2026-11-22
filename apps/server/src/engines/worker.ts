@@ -65,8 +65,18 @@ export type Runner = (
 
 const VERSION_TIMEOUT_MS = 2_000;
 
-const defaultRunner: Runner = (bin, args) =>
-  new Promise((resolve) => {
+export function engineRunner(env: NodeJS.ProcessEnv): Runner {
+  return (bin, args) => runCommand(bin, args, env);
+}
+
+const defaultRunner: Runner = (bin, args) => runCommand(bin, args, undefined);
+
+function runCommand(
+  bin: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<{ readonly code: number | null; readonly stdout: string }> {
+  return new Promise((resolve) => {
     let settled = false;
     const finish = (result: { readonly code: number | null; readonly stdout: string }): void => {
       if (settled) return;
@@ -74,7 +84,7 @@ const defaultRunner: Runner = (bin, args) =>
       clearTimeout(timer);
       resolve(result);
     };
-    const child = spawn(bin, [...args], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(bin, [...args], { stdio: ["ignore", "pipe", "ignore"], ...(env === undefined ? {} : { env }) });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       finish({ code: null, stdout: "" });
@@ -92,6 +102,7 @@ const defaultRunner: Runner = (bin, args) =>
       finish({ code, stdout });
     });
   });
+}
 
 export function engineModes(engine: WorkerEngine): readonly PermissionMode[] {
   return PERMISSION_MODES.filter((mode) => engine.modes[mode] !== undefined);
