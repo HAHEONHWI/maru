@@ -1,14 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
-import {
-  addAccount,
-  cancelSignInAccount,
-  listAccounts,
-  removeAccount,
-  signInAccount,
-  signInAccountCode,
-  testAccount,
-} from "../accounts/accounts.js";
+import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
+import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
@@ -72,6 +65,7 @@ import { readSettings, updateSettings } from "../settings/settings.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listSkills } from "../skills/skills.js";
 import type { SecretStore } from "../secrets/store.js";
+import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
 import { MethodError } from "./errors.js";
 import type { Hub } from "./hub.js";
@@ -88,6 +82,7 @@ export interface Services {
   readonly runEnv: NodeJS.ProcessEnv;
   readonly tickets: TicketStore;
   readonly mediaLimitBytes?: number;
+  readonly loadPty?: () => Promise<SpawnPty>;
   /** Defaults to the account's provider. Tests pass a fake. */
   readonly loadProvider?: ProviderSource;
 }
@@ -215,10 +210,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
   "account.test": ({ db, secrets, fetch, now }, _caller, params) =>
     testAccount(db, secrets, fetch, params.id, now().toISOString()),
-  "account.signIn": ({ db }, _caller, params) => signInAccount(db, params.id),
-  "account.signIn.code": ({ db, now }, _caller, params) =>
-    signInAccountCode(db, params.id, params.code, () => now().toISOString()),
-  "account.signIn.cancel": ({ db }, _caller, params) => cancelSignInAccount(db, params.id),
+  "account.signIn": (services, _caller, params) => signIn(services, params),
+  "account.signIn.code": (services, _caller, params) => signInCode(services, params),
+  "account.signIn.wait": (services, _caller, params) => signInWait(services, params),
+  "account.signIn.key": (services, _caller, params) => signInWithKey(services, params),
+  "account.signIn.cancel": (services, _caller, params) => signInCancel(services, params),
   "model.list": ({ db, now }, _caller, params) => {
     const at = now();
     return atSeq(db, () => listModelAccounts(db, at, params.account));
