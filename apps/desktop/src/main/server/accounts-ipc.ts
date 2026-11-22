@@ -7,6 +7,7 @@ import {
   type SubscriptionActionInput,
   type SubscriptionActionResult,
   type SubscriptionCodeInput,
+  type SubscriptionKeyInput,
 } from '../../shared/subscriptions'
 import { broadcastToWindows } from '../broadcast'
 import type { ServerAccountsService } from './accounts'
@@ -24,7 +25,14 @@ function parseActionInput(raw: unknown): SubscriptionActionInput | null {
   const value = raw as Record<string, unknown>
   if (typeof value.serverId !== 'string' || value.serverId === '') return null
   if (typeof value.accountId !== 'string' || value.accountId === '') return null
-  return { serverId: value.serverId, accountId: value.accountId }
+  if (value.engine !== undefined && value.engine !== 'claude' && value.engine !== 'codex') {
+    return null
+  }
+  return {
+    serverId: value.serverId,
+    accountId: value.accountId,
+    ...(value.engine !== undefined ? { engine: value.engine } : {}),
+  }
 }
 
 function parseCodeInput(raw: unknown): SubscriptionCodeInput | null {
@@ -33,6 +41,14 @@ function parseCodeInput(raw: unknown): SubscriptionCodeInput | null {
   const code = (raw as Record<string, unknown>).code
   if (typeof code !== 'string' || code.length > 1024) return null
   return { ...input, code }
+}
+
+function parseKeyInput(raw: unknown): SubscriptionKeyInput | null {
+  const input = parseActionInput(raw)
+  if (!input) return null
+  const apiKey = (raw as Record<string, unknown>).apiKey
+  if (typeof apiKey !== 'string' || apiKey.length === 0 || apiKey.length > 4096) return null
+  return { ...input, apiKey }
 }
 
 function isHttpProvider(value: unknown): value is HttpProvider {
@@ -147,6 +163,14 @@ export function registerSubscriptionsIpc({
     },
   )
   ipc.handle(
+    SUBSCRIPTIONS_CHANNELS.submitKey,
+    async (event, raw: unknown): Promise<SubscriptionActionResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const input = parseKeyInput(raw)
+      return input ? service.submitKey(input) : { ok: false, error: 'Invalid API key request.' }
+    },
+  )
+  ipc.handle(
     SUBSCRIPTIONS_CHANNELS.check,
     async (event, raw: unknown): Promise<SubscriptionActionResult> => {
       if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
@@ -173,6 +197,7 @@ export function registerSubscriptionsIpc({
       SUBSCRIPTIONS_CHANNELS.add,
       SUBSCRIPTIONS_CHANNELS.cancel,
       SUBSCRIPTIONS_CHANNELS.submitCode,
+      SUBSCRIPTIONS_CHANNELS.submitKey,
       SUBSCRIPTIONS_CHANNELS.check,
     ]) {
       ipc.removeHandler(channel)

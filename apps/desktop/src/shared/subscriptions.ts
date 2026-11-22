@@ -29,8 +29,10 @@ export type SubscriptionDeviceState = {
   readonly error: string | null
   readonly skipUntil: string | null
   readonly usage: number | null
-  readonly action: 'sign-in' | 'sign-out' | 'remove'
+  readonly action: 'sign-in' | 'sign-out' | 'remove' | null
+  readonly engine: 'claude' | 'codex' | null
   readonly canTest: boolean
+  readonly canUseApiKey: boolean
   readonly signingIn: boolean
   readonly signIn: DeviceSignIn | null
   readonly notice: SignInNoticeText | null
@@ -70,6 +72,7 @@ export type SubscriptionsSnapshot = {
 export type SubscriptionActionInput = {
   readonly serverId: string
   readonly accountId: string
+  readonly engine?: 'claude' | 'codex'
 }
 
 export type SignInPhase =
@@ -140,6 +143,10 @@ export type SubscriptionCodeInput = SubscriptionActionInput & {
   readonly code: string
 }
 
+export type SubscriptionKeyInput = SubscriptionActionInput & {
+  readonly apiKey: string
+}
+
 export type AddSubscriptionInput =
   | {
       readonly serverId: string
@@ -177,6 +184,7 @@ export interface SubscriptionsApi {
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
   cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
+  submitKey(input: SubscriptionKeyInput): Promise<SubscriptionActionResult>
   check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
 }
 
@@ -189,6 +197,7 @@ export const SUBSCRIPTIONS_CHANNELS = {
   add: 'subscriptions:add',
   cancel: 'subscriptions:cancel',
   submitCode: 'subscriptions:submit-code',
+  submitKey: 'subscriptions:submit-key',
   check: 'subscriptions:check',
 } as const
 
@@ -315,13 +324,16 @@ export function statusPresentation(
   return { tone: 'muted', label: 'Unknown' }
 }
 
-export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' | 'remove' {
+export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' | 'remove' | null {
   if (account.kind === 'chatgpt') {
     return account.status === 'signed-in' || account.status === 'usage-limit-reached'
       ? 'sign-out'
       : 'sign-in'
   }
   if (account.kind === 'subscription') {
+    if (account.engine === 'codex') {
+      return account.status === 'signed-in' ? null : 'sign-in'
+    }
     return account.status === 'signed-in' ? 'sign-out' : 'sign-in'
   }
   return 'remove'
@@ -402,8 +414,12 @@ export function groupSubscriptions(
       identity !== null
         ? `${bucket}::identity:${identity}`
         : `${bucket}::device:${entry.serverId}:${account.id}`
+    const engine = account.kind === 'subscription' ? account.engine : null
+    const entryEngine = engine === 'codex' ? 'codex' : undefined
     const sameAccount = (input: SubscriptionActionInput) =>
-      input.serverId === entry.serverId && input.accountId === account.id
+      input.serverId === entry.serverId &&
+      input.accountId === account.id &&
+      (input.engine === 'codex' ? 'codex' : undefined) === entryEngine
     const progress = signingIn.find(sameAccount)
     const pending = progress !== undefined
     const notice = notices.find(sameAccount)
@@ -421,7 +437,9 @@ export function groupSubscriptions(
       skipUntil: account.skipUntil,
       usage: clampUsage(entry.usage),
       action: deviceActionOf(account),
+      engine,
       canTest: account.kind === 'api-key',
+      canUseApiKey: engine === 'codex' && account.status !== 'signed-in',
       signingIn: pending,
       signIn: progress
         ? { phase: progress.phase ?? null, startedAt: progress.startedAt ?? null }
@@ -505,7 +523,7 @@ export function buildSubscriptionsSnapshot(
 }
 
 function isPlan(group: SubscriptionAccountGroup): boolean {
-  return group.kind === 'chatgpt' || group.kind === 'subscription'
+  return group.kind === 'chatgpt' || (group.kind === 'subscription' && group.provider !== 'codex')
 }
 
 export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]): boolean {
@@ -515,6 +533,7 @@ export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]):
       !groups.some(
         (other) =>
           other.key !== group.key &&
+          other.provider !== 'codex' &&
           (other.kind === 'api-key' || other.provider !== group.provider),
       ),
   )
@@ -530,6 +549,10 @@ export function subscriptionAriaLabel(group: SubscriptionAccountGroup): string {
   const deviceSummary = group.devices
     .map((device) => `${device.deviceName}: ${device.statusLabel}`)
     .join(', ')
-  const parts = [`${group.providerLabel} ${group.label}`, usage ?? group.statusLabel, deviceSummary]
+  const title =
+    group.label.toLowerCase() === group.providerLabel.toLowerCase()
+      ? group.label
+      : `${group.providerLabel} ${group.label}`
+  const parts = [title, usage ?? group.statusLabel, deviceSummary]
   return parts.join(', ')
 }

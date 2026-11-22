@@ -73,6 +73,7 @@ function subscriptionsApi(service: ServerAccountsService): SubscriptionsApi {
     add: (input) => service.add(input),
     cancel: (input) => service.cancel(input),
     submitCode: (input) => service.submitCode(input),
+    submitKey: (input) => service.submitKey(input),
     check: (input) => service.check(input),
   }
 }
@@ -318,6 +319,9 @@ async function settings(
   options: {
     chatgptSignIn?: ChatGptSignIn
     url?: string
+    log?: (message: string) => void
+    codexWaitMs?: number
+    codexKeyMs?: number
   } = {},
 ) {
   const connection = await pair(server)
@@ -327,6 +331,9 @@ async function settings(
     sources: [options.url ? { ...source, url: () => options.url ?? null } : source],
     platform: 'darwin',
     ...(options.chatgptSignIn ? { chatgptSignIn: options.chatgptSignIn } : {}),
+    ...(options.log ? { log: options.log } : {}),
+    ...(options.codexWaitMs !== undefined ? { codexWaitMs: options.codexWaitMs } : {}),
+    ...(options.codexKeyMs !== undefined ? { codexKeyMs: options.codexKeyMs } : {}),
     openUrl,
   })
   cleanups.push(() => accounts.stop())
@@ -800,7 +807,7 @@ describe('Claude sign-in when the server is slow', () => {
     const code = await within(card).findByLabelText('Code for This Mac')
     expect(code.textContent).toBe('WXYZ-2345')
     expect(within(card).getByText(/Waiting for the browser…/)).toBeTruthy()
-    expect(within(card).getByRole('link', { name: 'Open sign-in page' }).getAttribute('href')).toBe(
+    expect(within(card).getByRole('link', { name: 'Open browser' }).getAttribute('href')).toBe(
       'https://claude.ai/oauth/authorize?code=true&client_id=fake&state=pro',
     )
     expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull()
@@ -865,5 +872,236 @@ describe('Claude sign-in when the server is slow', () => {
     expect(button(card, 'Check again').disabled).toBe(false)
     expect(button(card, 'Submit code')).toBeTruthy()
     expect(button(card, 'Cancel').disabled).toBe(false)
+  })
+})
+
+function mockClipboard() {
+  const written: string[] = []
+  const previous = Object.getOwnPropertyDescriptor(window, 'maru')
+  Object.defineProperty(window, 'maru', {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: vi.fn(async (text: string) => {
+          written.push(text)
+        }),
+        readText: vi.fn(async () => written.at(-1) ?? ''),
+      },
+    },
+  })
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(window, 'maru', previous)
+    else delete (window as { maru?: unknown }).maru
+  })
+  return written
+}
+
+async function startCodexServer(signedIn: boolean | null = false) {
+  const server = await startServer()
+  server.setPrimaryDevice('This Mac', 'dev-primary')
+  server.setCodexAgent('dev-primary', signedIn)
+  return server
+}
+
+describe('Codex sign-in on Maru Server', () => {
+  it('shows the verification URL and user code with Copy buttons and finishes the wait loop', async () => {
+    const server = await startCodexServer(false)
+    server.codexVerificationUrl = 'https://auth.openai.com/codex/device'
+    server.codexUserCode = 'WXYZ-9876'
+    server.hold('account.signIn.wait')
+    const written = mockClipboard()
+    const { view, openUrl } = await settings(server)
+    const card = await cardOf(view, 'Codex')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    const urlNode = await within(card).findByLabelText('Verification URL for This Mac')
+    const codeNode = await within(card).findByLabelText('Code for This Mac')
+    expect(urlNode.textContent).toBe('https://auth.openai.com/codex/device')
+    expect(codeNode.textContent).toBe('WXYZ-9876')
+    expect(within(card).getByRole('link', { name: 'Open browser' }).getAttribute('href')).toBe(
+      'https://auth.openai.com/codex/device',
+    )
+    expect(openUrl).toHaveBeenCalledWith('https://auth.openai.com/codex/device')
+
+    const signInCall = server.requests.find((request) => request.method === 'account.signIn')
+    expect(signInCall?.params).toEqual({ id: 'dev-primary', engine: 'codex' })
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Copy verification URL for This Mac'))
+    })
+    await act(async () => {
+      fireEvent.click(button(card, 'Copy code for This Mac'))
+    })
+    expect(written).toEqual(['https://auth.openai.com/codex/device', 'WXYZ-9876'])
+
+    await vi.waitFor(() => expect(sent(server, 'account.signIn.wait')).toBe(1))
+    const waitCall = server.requests.find((request) => request.method === 'account.signIn.wait')
+    expect(waitCall?.params).toEqual({ id: 'dev-primary', engine: 'codex' })
+
+    server.release('account.signIn.wait')
+    expect(await within(card).findByText('Signed in to Codex.')).toBeTruthy()
+    await vi.waitFor(() => {
+      expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
+      expect(within(card).queryByRole('button', { name: 'Sign in' })).toBeNull()
+    })
+  })
+
+  it('loops account.signIn.wait through pending responses until done', async () => {
+    const server = await startCodexServer(false)
+    server.codexWaitQueue = [{ outcome: 'pending' }, { outcome: 'pending' }, { outcome: 'ok' }]
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Codex')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    expect(await within(card).findByText('Signed in to Codex.')).toBeTruthy()
+    expect(sent(server, 'account.signIn.wait')).toBe(3)
+    await vi.waitFor(() => expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0))
+  })
+
+  it('stops the wait loop and sends account.signIn.cancel on Cancel', async () => {
+    const server = await startCodexServer(false)
+    server.hold('account.signIn.wait')
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Codex')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    await within(card).findByLabelText('Code for This Mac')
+    await vi.waitFor(() => expect(sent(server, 'account.signIn.wait')).toBe(1))
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Cancel'))
+    })
+
+    await vi.waitFor(() => expect(button(card, 'Sign in').disabled).toBe(false))
+    expect(button(card, 'Use an API key').disabled).toBe(false)
+    expect(within(card).queryByLabelText('Code for This Mac')).toBeNull()
+    const cancelCall = server.requests.find((request) => request.method === 'account.signIn.cancel')
+    expect(cancelCall?.params).toEqual({ id: 'dev-primary', engine: 'codex' })
+    expect(server.codexSignIns.size).toBe(0)
+
+    server.release('account.signIn.wait')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(sent(server, 'account.signIn.wait')).toBe(1)
+  })
+
+  it('shows a failed wait error with Retry and leaves every button usable', async () => {
+    const server = await startCodexServer(false)
+    server.codexWaitQueue = [
+      { outcome: 'pending' },
+      { outcome: 'failed', error: 'the sign-in timed out; start again' },
+      { outcome: 'ok' },
+    ]
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Codex')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    expect(await within(card).findByText('the sign-in timed out; start again')).toBeTruthy()
+    expect(button(card, 'Sign in').disabled).toBe(false)
+    expect(button(card, 'Use an API key').disabled).toBe(false)
+    expect(button(card, 'Retry').disabled).toBe(false)
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Retry'))
+    })
+
+    expect(await within(card).findByText('Signed in to Codex.')).toBeTruthy()
+    expect(sent(server, 'account.signIn')).toBe(2)
+  })
+
+  it('times out a hanging account.signIn.wait with Retry and keeps buttons usable', async () => {
+    const server = await startCodexServer(false)
+    server.hold('account.signIn.wait')
+    const { view } = await settings(server, { codexWaitMs: 50 })
+    const card = await cardOf(view, 'Codex')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    expect(await within(card).findByText('The Maru Server did not answer in time.')).toBeTruthy()
+    expect(button(card, 'Sign in').disabled).toBe(false)
+    expect(button(card, 'Use an API key').disabled).toBe(false)
+    expect(button(card, 'Retry').disabled).toBe(false)
+    expect(sent(server, 'account.signIn.cancel')).toBe(1)
+  })
+
+  it('sends the API key once without logging or storing it and clears the field', async () => {
+    const server = await startCodexServer(false)
+    const logs: string[] = []
+    const { view, accounts } = await settings(server, { log: (message) => logs.push(message) })
+    const card = await cardOf(view, 'Codex')
+
+    fireEvent.click(button(card, 'Use an API key'))
+    const input = await within(card).findByLabelText<HTMLInputElement>('API key for This Mac')
+    const secretKey = 'sk-codex-synthetic-canary-998877'
+    fireEvent.change(input, { target: { value: secretKey } })
+
+    server.codexKeyResult = {
+      outcome: 'failed',
+      error: `rejected ${secretKey}`,
+    }
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit key'))
+    })
+
+    expect(input.value).toBe('')
+    expect(await within(card).findByText('rejected [redacted]')).toBeTruthy()
+    expect(button(card, 'Retry').disabled).toBe(false)
+    expect(button(card, 'Cancel').disabled).toBe(false)
+    expect(button(card, 'Sign in').disabled).toBe(false)
+    expect(card.textContent).not.toContain(secretKey)
+    expect(JSON.stringify(accounts.snapshot())).not.toContain(secretKey)
+    expect(logs.join('\n')).not.toContain(secretKey)
+
+    const secondSecret = 'sk-codex-synthetic-valid-112233'
+    server.codexKeyResult = { outcome: 'ok' }
+    fireEvent.click(button(card, 'Retry'))
+    fireEvent.change(input, { target: { value: secondSecret } })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit key'))
+    })
+
+    expect(await within(card).findByText('Signed in to Codex.')).toBeTruthy()
+    const keyCalls = server.requests.filter((request) => request.method === 'account.signIn.key')
+    expect(keyCalls).toHaveLength(2)
+    expect(keyCalls[1]?.params).toEqual({
+      id: 'dev-primary',
+      engine: 'codex',
+      apiKey: secondSecret,
+    })
+    expect(card.textContent).not.toContain(secondSecret)
+    expect(JSON.stringify(accounts.snapshot())).not.toContain(secondSecret)
+    expect(logs.join('\n')).not.toContain(secondSecret)
+    await vi.waitFor(() => expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0))
+  })
+
+  it('switches the Codex card to signed in from the agent event with no manual refresh', async () => {
+    const server = await startCodexServer(false)
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Codex')
+
+    expect(within(card).getAllByText('Signed out').length).toBeGreaterThan(0)
+    expect(button(card, 'Sign in')).toBeTruthy()
+
+    server.setCodexAgent('dev-primary', true)
+
+    await vi.waitFor(() => {
+      expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
+      expect(within(card).queryByRole('button', { name: 'Sign in' })).toBeNull()
+      expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+    })
   })
 })
