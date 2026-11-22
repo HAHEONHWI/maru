@@ -11,7 +11,7 @@
  */
 // electron-builder loads hooks as CommonJS.
 // oxlint-disable-next-line typescript/no-require-imports
-const { chmodSync, existsSync, readdirSync, statSync } = require('node:fs')
+const { chmodSync, existsSync, readFileSync, readdirSync, statSync } = require('node:fs')
 // oxlint-disable-next-line typescript/no-require-imports
 const path = require('node:path')
 
@@ -59,6 +59,17 @@ function findFiles(dir, name) {
   return found
 }
 
+function checkInstaller(resources, source) {
+  const shipped = path.join(resources, 'install.sh')
+  if (!existsSync(shipped)) {
+    throw new Error(`after-pack: ${shipped} is missing; add scripts/install.sh to extraResources`)
+  }
+  if (!readFileSync(shipped).equals(readFileSync(source))) {
+    throw new Error(`after-pack: ${shipped} differs from ${source}`)
+  }
+  return shipped
+}
+
 /** @param {{ appOutDir: string, electronPlatformName: string, arch: number, packager: { appInfo: { productFilename: string } } }} context */
 async function afterPack(context) {
   const platform = context.electronPlatformName
@@ -77,8 +88,11 @@ async function afterPack(context) {
   console.log(
     `  • node-pty  native=${path.relative(resources, native)} spawn-helpers=${helpers.length}`,
   )
+  checkInstaller(resources, path.join(__dirname, '..', '..', '..', 'scripts', 'install.sh'))
+  console.log('  • installer  install.sh matches scripts/install.sh')
 }
 
 module.exports = afterPack
 module.exports.default = afterPack
 module.exports.prepareNodePty = prepareNodePty
+module.exports.checkInstaller = checkInstaller

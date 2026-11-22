@@ -444,41 +444,6 @@ describe('runs IPC', () => {
     expect(((await t.invoke(RUNS_CHANNEL.list)) as RunsListing).terminals).toEqual([])
   })
 
-  it('types the Claude sign-in command into a new terminal and refuses any other', async () => {
-    const t = setup(root, auditFile, {
-      shell: (script) => (script.includes('maru-term') ? 'O\t/home/test\n' : ''),
-    })
-    expect(
-      await t.invoke(RUNS_CHANNEL.openTerminal, {
-        location: 'local',
-        folder: '~',
-        command: 'claude auth login',
-      }),
-    ).toMatchObject({ ok: true })
-    expect(t.scripts.at(-1)).toContain('send-keys -t =maru-term:=')
-    expect(t.scripts.at(-1)).toContain("-l 'claude auth login'")
-
-    const count = t.scripts.length
-    expect(
-      await t.invoke(RUNS_CHANNEL.openTerminal, {
-        location: 'local',
-        folder: '~',
-        command: 'rm -rf ~',
-      }),
-    ).toEqual({ ok: false, reason: 'That command cannot be opened in a terminal.' })
-    expect(t.scripts).toHaveLength(count)
-  })
-
-  it('types the Claude sign-in command into a plain shell when tmux is missing', async () => {
-    const t = setup(root, auditFile, { shell: () => 'E no-tmux\n' })
-    await t.invoke(RUNS_CHANNEL.openTerminal, {
-      location: 'local',
-      folder: '~',
-      command: 'claude auth login',
-    })
-    expect(t.ptys[0]?.written).toEqual(['claude auth login\r'])
-  })
-
   it('shows where an ssh in a plain shell is connected, display only', async () => {
     const foreground = { argv: ['-bash'] as string[] | null, pids: [] as number[] }
     const t = setup(root, auditFile, { shell: () => 'E no-tmux\n', foreground })

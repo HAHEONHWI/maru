@@ -44,7 +44,6 @@ import {
   type WorkspacesSettings,
   type WorkspacesSettingsView,
 } from '../../shared/runs'
-import { CLAUDE_SIGN_IN_COMMAND } from '../../shared/subscriptions'
 import {
   byStart,
   createAttachments,
@@ -496,14 +495,10 @@ export function registerRunsIpc({
     const location = requireLocation(input.location)
     const folder = parseAbsolutePath(input.folder)
     if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
-    if (input.command !== undefined && input.command !== CLAUDE_SIGN_IN_COMMAND) {
-      return { ok: false, reason: 'That command cannot be opened in a terminal.' }
-    }
-    const command = input.command === undefined ? undefined : CLAUDE_SIGN_IN_COMMAND
     try {
       const source = await sourceFor(location)
       const id = newTerminalId()
-      const result = await source.exec('sh -s', openTerminalScript(id, folder, command))
+      const result = await source.exec('sh -s', openTerminalScript(id, folder))
       if (!result.ok) {
         deps.log?.warn('runs', `open terminal on ${location} failed: ${result.problem}`)
         return { ok: false, reason: result.problem }
@@ -523,7 +518,6 @@ export function registerRunsIpc({
         )
       } else if (opened.missing === 'tmux') {
         terminal = plain.open(source, folder, NEW_TERMINAL_SIZE)
-        if (command !== undefined) plain.input(terminal.key, `${command}\r`)
         deps.log?.info('runs', `open terminal ${terminal.key}: no tmux on ${location}, plain shell`)
       } else {
         const reason =

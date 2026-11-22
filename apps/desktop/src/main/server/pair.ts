@@ -49,7 +49,7 @@ export async function pairWithServer(input: PairInput): Promise<PairOutcome> {
     if (response.status === 403 || (response.status >= 300 && response.status < 400)) {
       return {
         ok: false,
-        error: `The server answered HTTP ${String(response.status)}. If it is behind Cloudflare Access, check the service token in the Gateway settings above.`,
+        error: `The server answered HTTP ${String(response.status)}. If it is behind Cloudflare Access, check this device's Cloudflare Access service token.`,
       }
     }
     return { ok: false, error: `Pairing failed with HTTP ${String(response.status)}.` }

@@ -119,7 +119,7 @@ jobs:
           echo "Updater metadata:"
           ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
       - name: Upload mac artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: maru-mac-arm64
           path: |
@@ -190,7 +190,7 @@ jobs:
           echo "Updater metadata:"
           ls -la apps/desktop/release/latest-linux.yml apps/desktop/release/*.blockmap
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: maru-linux-x64
           path: |

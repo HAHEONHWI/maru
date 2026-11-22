@@ -3,11 +3,12 @@
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체); 봇 대화 안의 루틴 카드는 M2 [0018](0018-agent-first-conversations.md)
 - 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할), #166 (Briefings 피드), #192 (에이전트 우선 대화)
-- 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)
+- 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)·[0027](0027-maru-server.md)
+- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
 
 ## 목표
 
-정해진 시각의 브리핑과 새 메일·협업 툴 글에 대한 즉시 알림을 OpenClaw automation으로 옮겨요.
+정해진 시각의 브리핑과 새 메일·협업 툴 글에 대한 즉시 알림을 Maru Server 루틴으로 옮겨요.
 알릴 게 없으면 조용히 끝나고, 이미 알린 건 다시 알리지 않아요.
 
 ## 사용자 스토리
@@ -22,7 +23,7 @@
 
 | 포함 (M1) | 제외 |
 |---|---|
-| 정기 브리핑 (평일·주말·주간 변형) | 루틴 생성·일정·프롬프트 편집 UI (설정 파일 / Gateway 설정) |
+| 정기 브리핑 (평일·주말·주간 변형) | 루틴 생성·일정·프롬프트 편집 UI (설정 파일 / 서버 설정) |
 | 즉시 알림 (메일, 협업 툴 글) | 캘린더 쓰기 (M4, 제안만) |
 | 저녁 새 할 일 점검 | 할 일 저장소 자체 (M3 노트·지식) |
 | 중복 방지 저장소 | |
@@ -75,57 +76,57 @@
 
 **M1 (#166):** Briefings는 봇 채팅이 아니라 **브리핑 피드**로 읽혀야 해요. 일반 에이전트 채팅의 말풍선·Worked for 타임라인은 그대로 두고, `:briefing` / `:cron:` 세션만 아래 규칙을 적용해요.
 
-**M2 (스펙 0018, 2026-11-19 결정):** Gateway cron 설정·실행 세션 키는 바꾸지 않아요. 별도 Briefings 탭은 없어요. 루틴 결과 **카드**는 봇 대화 `agent:<id>:main` 안에 시간 순서로 들어가고, 접을 수 있어요. 루틴 생성·변경 같은 시스템 이벤트도 대화에 남아요.
+**M2 (스펙 0018, 2026-11-19 결정):** 루틴 설정과 실행 방식은 Maru Server가 맡아요. 별도 Briefings 탭은 없어요. 루틴 결과 **카드**는 봇 대화 `main` 안에 시간 순서로 들어가고, 접을 수 있어요. 루틴 생성·변경 같은 시스템 이벤트도 대화에 남아요 (스펙 0027 §2.5).
 
-- 루틴 세션은 `isBriefingSession`이 고르는 모든 키예요(`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru는 그 세션들을 봇 main 대화와 함께 읽어요. 루틴 세션 키를 열면 봇 main 대화가 열려요. cron job의 `sessionKey`가 job을 만든 대화(`agent:<id>:main`)를 가리켜도 그 대화는 루틴 세션이 아니에요.
-- 미읽음: 루틴 카드의 미읽음은 봇 아바타 배지에 함께 세요. 따로 세는 브리핑 배지는 없어요. 봇 main 대화를 읽으면 그 봇의 루틴 세션도 모두 읽음이 돼요.
-- 알림: 루틴 답장 알림은 그 봇의 main 대화를 열어요. `NO_REPLY` / `HEARTBEAT_OK`로 끝난 실행은 대화에 아무것도 남기지 않고, 알림도 미읽음도 만들지 않아요.
+- 루틴 실행은 봇의 `main` 대화 안의 턴이에요. 따로 읽을 루틴 세션 키가 없어요 (`:briefing`, `:cron:` 키는 스펙 0027 §1 항목 47에서 없어졌어요).
+- 미읽음: 루틴 카드의 미읽음은 봇 아바타 배지에 함께 세요. 따로 세는 브리핑 배지는 없어요. `conversation.markRead`가 그 대화의 `seq`까지 읽음으로 옮겨요 (스펙 0027 §2.3).
+- 알림: 루틴 답장 알림은 그 봇의 main 대화를 열어요. 조용한 실행(`maru send --quiet`)은 대화에 아무것도 남기지 않고, `notice`도 미읽음도 만들지 않아요 (스펙 0027 §2.5).
 
 | 항목 | 동작 |
 |---|---|
-| 스케줄러·하트비트 user 턴 | 메시지로 보이지 않아요. 먼저 transcript의 `provenance`(`kind: internal_system`, `sourceTool`이 `cron` / `cron_execution` / `heartbeat` 등)와 `display: false`로 가려요. 메타가 없으면 `[cron:…]` 선행 태그나 `[OpenClaw heartbeat poll]` 같은 알려진 wake 마커로만 폴백해요. 영어 본문만 보고 가리지 않아요. |
-| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). M2에서는 봇 main 대화에 시간 순서로 나타나고 접을 수 있어요. |
-| 세션·팔레트 preview | Gateway `lastMessagePreview`가 스케줄러 프롬프트를 담아도 Maru는 보이지 않는 결과(메시지 툴·delivery-mirror 포함)만 한두 줄로 보여 줘요. provenance 우선, `[cron:…]` 폴백. 조용한 실행은 "Nothing new". |
-| 조용한 실행 | 출력이 비었거나 `NO_REPLY` / `HEARTBEAT_OK`이면 대화에 아무것도 보이지 않아요. |
+| 스케줄러 턴 | 루틴 실행은 사용자 행 없이 시작하는 턴이에요. 카드 하나만 남고 스케줄러 프롬프트는 메시지가 되지 않아요. 가릴 텍스트도, 하트비트도 없어요 (스펙 0027 §2.3, §2.5). |
+| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(카드에 저장된 `routineName`), 봇 출력(Markdown). 봇 main 대화에 시간 순서로 나타나고 접을 수 있어요. 실패한 실행은 `error { code, message }`를 든 오류 카드예요 (스펙 0027 §2.4). |
+| 세션·팔레트 preview | 대화의 `preview`는 step이 아니고 replaced가 아닌 최신 행의 첫 줄이에요. 루틴 카드가 그 행이 되고, 조용한 실행은 아무 행도 쓰지 않아요 (스펙 0027 §2.4). |
+| 조용한 실행 | 봇이 `maru send --quiet`로 끝내면 대화에 아무것도 보이지 않아요. |
 | 후속 질문 | 카드 아래 일반 composer로 답해요. 카드에는 "Ask about this" 같은 별도 동작이 없어요. 사람 follow-up은 main 대화의 말풍선으로 남아요. |
 
 ### 패널: Upcoming routines (#71, #89)
 
-Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조작해요. 루틴 생성·삭제·프롬프트 편집은 없어요. 일정(요일·시각)은 고칠 수 있어요.
+Activity 탭의 Upcoming routines는 `routine.list`로 루틴을 그대로 보여 주고 조작해요. 루틴 생성·삭제·프롬프트 편집은 없어요. 일정(요일·시각)은 고칠 수 있어요.
 
-| 동작 | Gateway | UI |
+| 동작 | 서버 | UI |
 |---|---|---|
-| 목록 | `cron.list` (`includeDisabled: true`) | 이름, 사람 말 일정, 다음 실행(또는 Paused), 마지막 상태 |
-| 켜기/끄기 | `cron.update` `{ id, patch: { enabled } }` (`operator.admin`) | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
-| 일정 편집 | `cron.update` `{ id, patch: { schedule } }` (`operator.admin`). 일정 종류를 그대로 지켜요: `{ kind: "cron", expr, tz: "Asia/Seoul" }`, `{ kind: "every", everyMs }`, `{ kind: "at", at }` | 편집기는 일정 종류를 따라가요. 요일·시각 cron → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개), `every` → 간격(분/시간), `at` → 날짜·시각(미래만). 하트비트 같은 시스템 작업, Maru가 표현할 수 없는 cron, 이벤트 트리거는 읽기 전용(이유만 보이고 저장·Edit 없음). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
-| 지금 실행 | `cron.run` `{ id, mode: "force" }` (`operator.admin`) | Run now → 확인 Dialog → 실행 |
-| 마지막 세션 | job `sessionKey`, 없으면 `cron.runs` | 행 이름 클릭 → M1은 해당 cron/briefing 세션, M2(스펙 0018)는 담당 봇의 Briefings 탭으로 이동 |
+| 목록 | `routine.list` (꺼진 루틴 포함) | 이름, 사람 말 일정, 다음 실행(또는 Paused), 마지막 상태(`lastRun`) |
+| 켜기/끄기 | `routine.update` `{ id, enabled }` | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
+| 일정 편집 | `routine.update` `{ id, schedule }`. 일정 종류를 그대로 지켜요: `weekly { days, times, tz: "Asia/Seoul" }`, `every { minutes }`, `once { at }` | 편집기는 일정 종류를 따라가요. 요일·시각 → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개), `every` → 간격(분/시간), `once` → 날짜·시각(미래만). 이벤트 트리거는 아직 없어요(스펙 0027 §1 항목 49). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
+| 지금 실행 | `routine.run` `{ id, key }` | Run now → 확인 Dialog → 실행 |
+| 마지막 실행 | `routine`의 `lastRun { at, result }` (결과는 `ok` · `failed` · `quiet`) | 행 이름 클릭 → 그 루틴 카드가 있는 봇의 main 대화로 이동 |
 
-Settings → Briefings는 같은 일정 편집기를 루틴마다 인라인으로 보여 줘요. 대상은 Gateway에 있는 cron 전부예요 (`maru-brief-*`만이 아님).
+Settings → Briefings는 같은 일정 편집기를 루틴마다 인라인으로 보여 줘요. 대상은 `routine.list`가 주는 루틴 전부예요 (`maru-brief-*`만이 아님).
 
-사람 말 일정 ↔ cron: 요일 집합 + `HH:MM` 목록으로 파싱·조립해요. 여러 시각은 같은 분(시 나열)이거나 같은 시(분 나열)이거나, 시×분 직사각형을 이룰 때만 한 표현식으로 저장해요. `*/30`처럼 칩으로 펼치면 너무 커지는 간격 cron은 파싱하지 않고, 저장하면 선택한 요일·시각으로 바뀌어요.
+사람 말 일정 ↔ `weekly` 일정: 요일 집합 + `HH:MM` 목록으로 파싱·조립해요. 저장하는 것은 cron 표현식이 아니라 구조화된 일정이에요. 서버에는 cron 파서가 없어요 (스펙 0027 §2.5).
 
-프로토콜에 `cron.enable`이나 별도 `cron.patch` 메서드는 없어요. 켜기/끄기와 일정은 모두 `cron.update`의 `patch`예요. 메서드가 없거나 scope가 부족하면 일반 "request failed" 대신 `Gateway denied cron.update: missing scope operator.admin …`처럼 이유를 보여 줘요. 브리지는 이 때문에 `operator.admin`을 기본 요청 scope에 넣어요.
+프로토콜에 `routine.enable`이나 별도 `routine.patch` 메서드는 없어요. 켜기/끄기와 일정은 모두 `routine.update`의 필드예요. 실패하면 일반 "request failed" 대신 오류 코드(`invalid_params` 등)와 서버가 준 메시지를 보여 줘요. scope는 없어요 (스펙 0027 §1 항목 4, §2.4).
 
-### OpenClaw 매핑
+### Maru Server 매핑
 
-| 요구 | OpenClaw 기능 |
+| 요구 | Maru Server 기능 |
 |---|---|
-| 정기 브리핑, 점검 | Automation (cron 표현식, 시간대 지정, `isolated` 실행) |
-| 여러 시각 슬롯 | Automation 여러 개 또는 cron 목록. 같은 프롬프트 파일을 참조해요. |
-| 일회성 리마인더 | Automation one-shot (`--at`) |
-| 메일 도착 알림 | Gmail PubSub 트리거 또는 IMAP 플러그인 (제한된 reader 세션) |
-| 협업 툴 새 글 | MCP events 구독이 되면 이벤트, 안 되면 정해진 슬롯의 Automation 폴링 |
-| 조용히 끝남 | 결과 없이 끝내거나 `NO_REPLY`. announce 전달이 생략돼요. |
-| 결과 전달 | `announce`로 브리핑 에이전트 세션에 보내요. 패널과 Discord에 같이 보여요. |
-| 실패 알림 | Automation 실패 알림과 repair 요청 정책 |
-| 공통 규칙 | 브리핑 에이전트 `AGENTS.md`의 standing order |
-| 패널·Settings에서 켜기/끄기·일정·즉시 실행 | `cron.update` / `cron.run` (`operator.admin`) |
+| 정기 브리핑, 점검 | 루틴 한 행: 봇, 이름, 프롬프트, 일정, 켜짐. 기본 서버의 타이머 하나가 다음 실행 시각을 지켜요 (스펙 0027 §2.5) |
+| 여러 시각 슬롯 | `weekly { days, times, tz }` 하나로 여러 시각을 담아요. 같은 프롬프트를 쓰는 루틴을 따로 둘 수도 있어요. |
+| 일회성 리마인더 | `once { at }` |
+| 메일 도착 알림 | 아직 없어요. 이벤트 트리거(hooks·webhooks)는 스펙 0027 §1 항목 49에서 LATER예요. 지금은 30분 루틴이에요. |
+| 협업 툴 새 글 | 위와 같아요. 정해진 슬롯의 루틴이 폴링해요. |
+| 조용히 끝남 | `maru send --quiet`. 행도 `notice`도 남기지 않아요. |
+| 결과 전달 | 실행의 최종 텍스트가 봇 `main` 대화의 `card` 행 하나가 돼요. 채팅 채널은 없어요 (스펙 0027 §1 항목 67). |
+| 실패 알림 | 오류 카드(`error { code, message }`)와 `notice` |
+| 공통 규칙 | 봇의 지시 파일 (스펙 0027 §2.2, §3) |
+| 패널·Settings에서 켜기/끄기·일정·즉시 실행 | `routine.update` / `routine.run` |
 
 ### maru-brief 스킬 (첫 구현)
 
 Grok Bot "Brief"를 대신하는 첫 조각은 레포의 [`skills/maru-brief/`](../../skills/maru-brief/SKILL.md)예요.
-데이터와 계정 정보는 들어 있지 않고, OpenClaw 에이전트가 이 스킬을 읽고 실행해요.
+데이터와 계정 정보는 들어 있지 않고, Maru Server의 봇이 이 스킬을 읽고 실행해요.
 
 | 파일 | 하는 일 |
 |---|---|
@@ -143,26 +144,26 @@ Grok Bot "Brief"를 대신하는 첫 조각은 레포의 [`skills/maru-brief/`](
 | 경로 | 스킬 | gog | 승인 | 하는 일 |
 |---|---|---|---|---|
 | 브리핑·알림 | [`maru-brief`](../../skills/maru-brief/SKILL.md) | 항상 `--readonly --gmail-no-send` | 불필요 (읽기만) | 일정·메일 조회, 요약, 알림 |
-| 대화 중 발송 | [`maru-mail-send`](../../skills/maru-mail-send/SKILL.md) | send 시 위 플래그 금지 | Gateway exec 승인 → Maru Approvals에서 **그 초안 JSON** Approve once | 계정·수신자·제목·본문·첨부 초안을 보낸 뒤, 승인된 그 초안만 전송 |
+| 대화 중 발송 | [`maru-mail-send`](../../skills/maru-mail-send/SKILL.md) | send 시 위 플래그 금지 | 서버 승인(`approval.resolve`) → Maru Approvals에서 **그 초안 JSON** Allow once | 계정·수신자·제목·본문·첨부 초안을 보낸 뒤, 승인된 그 초안만 전송 |
 
 - 브리핑 루틴·`maru-brief` 스크립트는 보내기·답장·라벨 변경을 하지 않아요. `send.mjs`를 부르지 않아요.
 - 보내기 초안이 바뀌면 fingerprint가 달라지고, 새 승인이 필요해요. 감사 로그는 시각·계정·수신자·제목만 남겨요 (본문 없음). 세부는 스펙 [0003](0003-approvals-and-safety.md)을 보세요.
 
 - 설정은 레포 밖 `~/.config/maru/brief.json`, iCloud 자격 증명은 환경 변수 `ICLOUD_USER`·`ICLOUD_APP_PASSWORD` 또는 `~/.config/maru/icloud.env`예요.
-- flow 할 일은 스크립트가 아니라 에이전트가 flow MCP 도구로 읽어요. OAuth가 Gateway에 있기 때문이에요.
+- flow 할 일은 스크립트가 아니라 에이전트가 flow MCP 도구로 읽어요. OAuth는 커넥터가 들고 있어요 (스펙 0027 §1 항목 69, 스펙 0028).
 - 한 소스가 실패해도 나머지는 계속 돌고, 실패한 소스는 "읽지 못한 소스"로 보고해요.
-- 알림 루틴은 판단한 항목을 모두 `seen.mjs mark`로 기록하고, 알릴 게 없으면 `NO_REPLY`로 끝나요. 브리핑도 보고한 메일·flow id를 기록해서 같은 항목이 알림으로 다시 오지 않아요.
-- 전달: 세션 키에 `:briefing`이 들어간 세션으로 보내요. Maru의 Briefings 받은편지함이 이 세션을 모으고 macOS 알림을 띄워요.
+- 알림 루틴은 판단한 항목을 모두 `seen.mjs mark`로 기록하고, 알릴 게 없으면 `maru send --quiet`로 끝나요. 브리핑도 보고한 메일·flow id를 기록해서 같은 항목이 알림으로 다시 오지 않아요.
+- 전달: 실행의 최종 텍스트가 봇 `main` 대화의 카드가 되고, `notice`가 macOS 알림을 띄워요. Briefings 받은편지함은 없어요 (스펙 0027 §2.5).
 - 테스트: `npm run test:skills` (`node:test`, 합성 데이터만).
 
-제안 cron 정의예요. Gateway에 만드는 건 사람이나 코디네이터가 해요.
+제안 루틴 정의예요. 만드는 것은 사람이나 코디네이터 봇이 `maru routine add`로 해요.
 
-| 이름 | 일정 (Asia/Seoul) | 메시지 요지 |
+| 이름 | 일정 (Asia/Seoul, `weekly`) | 메시지 요지 |
 |---|---|---|
-| `maru-brief-weekday` | `15 8 * * 1-5` | maru-brief `brief`, `--days 1` |
-| `maru-brief-weekend` | `0 9 * * 0,6` | maru-brief `brief`, `--days 3` |
-| `maru-brief-friday-night` | `0 22 * * 5` | maru-brief `brief`, `--date <내일> --days 3` |
-| `maru-brief-alerts` | `*/30 7-22 * * *` | maru-brief `alerts`, 없으면 `NO_REPLY` |
+| `maru-brief-weekday` | 평일 08:15 | maru-brief `brief`, `--days 1` |
+| `maru-brief-weekend` | 토·일 09:00 | maru-brief `brief`, `--days 3` |
+| `maru-brief-friday-night` | 금 22:00 | maru-brief `brief`, `--date <내일> --days 3` |
+| `maru-brief-alerts` | 07:00–22:00 사이 30분마다 (`every { minutes: 30 }`) | maru-brief `alerts`, 없으면 조용히 끝남 |
 
 모두 `--session-key agent:<에이전트>:briefing`, `--tz Asia/Seoul`을 써요.
 
@@ -223,20 +224,20 @@ roster_check:
 
 ## 테스트 계획
 
-- 각 루틴을 `cron.run`으로 수동 실행하고 결과를 확인해요.
+- 각 루틴을 `routine.run`으로 수동 실행하고 결과를 확인해요.
 - maru-brief·maru-mail-send 스크립트는 `npm run test:skills`로 ICS·CalDAV 파싱, 시간대 창, 중복 방지 파일, **mock 전송기**(실메일 없음)를 검사해요.
 - 새 항목이 없는 상태에서 조용한 루틴이 메시지를 보내지 않는지 확인해요.
 - 같은 테스트 메일을 두 번 넣고 알림이 한 번만 오는지 확인해요.
 - 분류 규칙 파일을 바꾸고 결과가 바뀌는지 확인해요.
 - 일회성 루틴이 실행 뒤 꺼지는지 확인해요.
 - 3일 동안 기존 봇과 Maru를 병행하고, 비공개 동등성 체크리스트로 빠진 알림을 비교해요.
-- 패널 (#71, #89): mock Gateway로 `cron.update` / `cron.run` / `cron.runs` 호출, scope·unknown method 오류 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → cron(`Asia/Seoul`) 조립·검증을 검사해요.
-- Briefings 피드 (#166): transcript 매핑이 `provenance`·`display`를 보존하는지, 스케줄러 턴 검출(메타 우선·`[cron:…]` 폴백), 카드·"Nothing new"·사람 follow-up 말풍선 분리를 단위 테스트로 검사해요.
-- M2 (#192 / 스펙 0018): `agent:<id>:briefing` 세션의 카드가 봇 대화에 없고 Briefings 탭에만 있는지, 봇 배지·Briefings 배지 미읽음, 알림이 Briefings 탭을 여는지, `NO_REPLY`가 알림을 만들지 않는지 검사해요 (`store.test.ts`, `BriefingsTab.test.tsx`, `notices.test.ts`, `service.test.ts`).
+- 패널 (#71, #89): mock 서버로 `routine.list` / `routine.update` / `routine.run` 호출, 오류 코드 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → `weekly`(`Asia/Seoul`) 조립·검증을 검사해요.
+- Briefings 피드 (#166): 카드가 `main` 대화에만 들어가는지, 조용한 실행이 행을 쓰지 않는지, 사람 follow-up이 말풍선으로 남는지 단위 테스트로 검사해요.
+- M2 (#192 / 스펙 0018): 카드가 봇 대화에만 있는지, 봇 배지 미읽음, 알림이 그 대화를 여는지, 조용한 실행이 알림을 만들지 않는지 검사해요 (`store.test.ts`, `notices.test.ts`, `service.test.ts`).
 
 ## 열린 질문
 
-1. M3 전 할 일 저장 위치: 기존 볼트를 그대로 쓸지, OpenClaw workspace 파일로 둘지 정해요.
+1. M3 전 할 일 저장 위치: 기존 볼트를 그대로 쓸지, 봇 폴더의 파일로 둘지 정해요.
 2. 메일 트리거: Gmail PubSub과 IMAP 중 두 계정 모두에 맞는 쪽을 정해요. 기존 태그 주소 포워딩을 유지할지도 정해요.
 3. 협업 툴이 MCP events를 지원하는지 확인해요. 안 되면 폴링 슬롯을 유지해요.
-4. 브리핑을 패널과 Discord 중 어디에 기본으로 보낼지 정해요.
+4. 브리핑 알림을 앱 안에서 어디까지 보여 줄지 정해요. Discord는 없어졌어요 (스펙 0027 §1 항목 67).

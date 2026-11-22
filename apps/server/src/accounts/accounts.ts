@@ -13,7 +13,8 @@ import { DaemonError } from "../daemon/errors.js";
 import { commitModelList } from "../models/store.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
-import { agentProvider, subscriptionSignIn } from "../providers/agent/index.js";
+import { agentProvider, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
+import { cancelClaudeLogin, finishClaudeLogin, startClaudeLogin } from "./claude-login.js";
 import {
   Cancelled,
   DEFAULT_BASE_URL,
@@ -177,6 +178,7 @@ export async function testAccount(
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
   if (row.kind === "agent") {
+    if (row.status !== "signed-in") await closeAgentProcess(id);
     const signedIn = await subscriptionSignedIn(id);
     if (!signedIn) {
       recordStatus(db, id, "signed-out", null, now);
@@ -201,6 +203,42 @@ export async function testAccount(
   }
   recordStatus(db, id, row.kind === "api-key" ? "ok" : "signed-in", null, now);
   return { outcome: "ok" };
+}
+
+function requireAgentRow(db: DatabaseSync, id: string): StoredAccount {
+  const row = readRow(db, id);
+  if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
+  if (row.kind !== "agent") throw new MethodError("invalid_params", "only a Claude subscription signs in this way");
+  return row;
+}
+
+export async function signInAccount(db: DatabaseSync, id: string): Promise<Result<"account.signIn">> {
+  requireAgentRow(db, id);
+  return startClaudeLogin(id);
+}
+
+export async function signInAccountCode(
+  db: DatabaseSync,
+  id: string,
+  code: string,
+  now: () => string,
+): Promise<Result<"account.signIn.code">> {
+  requireAgentRow(db, id);
+  const finished = await finishClaudeLogin(id, code);
+  if (finished.outcome === "failed") return finished;
+  await closeAgentProcess(id);
+  if (!(await subscriptionSignedIn(id))) {
+    recordStatus(db, id, "signed-out", null, now());
+    return { outcome: "failed", error: "Claude Code finished the sign-in but still reports signed out" };
+  }
+  recordStatus(db, id, "signed-in", null, now());
+  return { outcome: "ok" };
+}
+
+export function cancelSignInAccount(db: DatabaseSync, id: string): Record<string, never> {
+  requireAgentRow(db, id);
+  cancelClaudeLogin(id);
+  return {};
 }
 
 function insertAccount(db: DatabaseSync, params: Extract<Params<"account.add">, { kind: "api-key" }>, now: string): Account {

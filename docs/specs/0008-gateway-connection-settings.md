@@ -1,13 +1,15 @@
 # 0008. Gateway connection settings
 
-- Status: accepted (with first implementation)
+- Status: superseded by [spec 0027](0027-maru-server.md) §2.9 (devices) and §2.13 (what changes in the app); kept as the historical record
 - Milestone: P (public alpha) / desktop
 - Issue: #51 (URL + token), #57 (Cloudflare Access), #60 (device pairing)
 - Related: PRODUCT.md §4 (security), §5.1 (external access), spec 0001 (assistant panel), spec 0003 (approvals), ADR 0006
 
+Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
+
 ## Goal
 
-Let a user point the desktop app at any OpenClaw Gateway, such as a home server reached over Cloudflare Tunnel + Access or an SSH tunnel, from Settings. No environment variables and no restart.
+This spec records the Gateway connection screen the desktop app shipped. That screen is removed: the server listens on loopback only, a same-machine client uses the Unix socket, and another device pairs with a one-time code that expires in ten minutes (`maru device add`, `maru device pair <name>`, `POST /pair`). There is no Gateway URL, token, or scope to enter. Spec 0027 §2.9 and §2.13 supersede this spec; the sections below stay as the historical record.
 
 ## Problem
 

@@ -3,17 +3,19 @@
 - 상태: draft
 - 마일스톤: M1 (Grok 가져오기 변환), 공개 알파 (공유)
 - 결정: [ADR 0004](../adr/0004-skills-first-and-maru-bots.md)
-- 관련: 스펙 [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)
+- 관련: 스펙 [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0027](0027-maru-server.md)
+- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
 
 ## 목표
 
-스킬을 Maru 기능 확장의 기본 단위로 삼아요. 에이전트를 **Maru Bot**으로 묶어 Grok Bot 템플릿처럼 공유하고,
-Grok Bot에서 만든 봇을 그대로 Maru Bot으로 가져와요. 새 파일 형식은 만들지 않고 이미 정립된 형식을 써요.
+스킬을 Maru 기능 확장의 기본 단위로 삼아요. 에이전트를 **Maru Bot**으로 묶어 공유하고,
+Grok Bot에서 만든 봇을 그대로 Maru Bot으로 가져와요.
+OpenClaw Template 패키지, ClawHub 게시, `openclaw migrate` 제공자 플러그인은 없어졌어요 (스펙 0027 §1 항목 33, 70). 봇은 폴더이고, 그 폴더의 내보내기·가져오기는 아직 LATER예요. 아래 패키지 형식은 그때 쓸 제안의 기록이에요.
 
 | 대상 | 형식 |
 |---|---|
 | 스킬 | Agent Skills (`SKILL.md` 폴더) |
-| Maru Bot | OpenClaw Template 패키지 (`package.json` + `CLAW.md`, `schemaVersion: 1`) |
+| Maru Bot | 봇 폴더 (스펙 0027 §3.1). 공유용 패키지 형식은 아래 제안(`package.json` + `CLAW.md`, `schemaVersion: 1`)이고 아직 LATER예요. |
 | Grok Bot 가져오기·내보내기 | `grok-bot-export` JSON, `version: 1` |
 
 ## 사용자 스토리
@@ -21,7 +23,7 @@ Grok Bot에서 만든 봇을 그대로 Maru Bot으로 가져와요. 새 파일 �
 - 나는 대화하다가 "이거 스킬로 만들어"라고 하면 스킬이 생기고, 승인하면 저장되길 원해요.
 - 나는 잘 쓰는 에이전트를 Maru Bot으로 묶어 파일이나 링크로 친구에게 주고 싶어요.
 - 나는 공유한 봇에 내 메모리, 대화 기록, 로그인, 비밀값이 절대 들어가지 않길 원해요.
-- 나는 받은 Maru Bot을 Maru 앱이나 OpenClaw만으로도 추가하고 싶어요.
+- 나는 받은 Maru Bot을 Maru 앱에서 추가하고 싶어요.
 - 나는 Grok Bot에서 쓰던 봇을 내보내기 파일 하나로 Maru Bot으로 옮기고 싶어요.
 - 나는 Maru Bot을 Grok Bot 가져오기를 지원하는 다른 도구(Hermes 등)로도 옮길 수 있길 원해요.
 
@@ -52,7 +54,7 @@ Grok Bot에서 만든 봇을 그대로 Maru Bot으로 가져와요. 새 파일 �
 
 ```text
 my-bot/
-├── package.json            # "openclaw": { "template": "CLAW.md" }
+├── package.json            # (제안 형식) 봇 폴더를 가리키는 필드
 ├── CLAW.md                 # 앞부분 YAML = 설정, 본문 = 새 에이전트의 SOUL.md
 ├── BOOTSTRAP.md            # (선택) 첫 실행 안내: 연결할 앱, 켤 자동화
 ├── workspace/
@@ -64,7 +66,7 @@ my-bot/
 
 - `package.json`의 `name`은 `@<게시자>/<slug>-maru-bot` 형태로 써요. `version`은 SemVer예요.
 - Maru 앱이 쓰는 추가 정보(원본, 가져온 날짜 등)는 `CLAW.md`에 새 키를 만들지 않고 `package.json`의
-  `maru` 필드와 스킬의 `metadata` 필드에만 둬요. OpenClaw는 이 값을 몰라도 그대로 동작해요.
+  `maru` 필드와 스킬의 `metadata` 필드에만 둬요. 다른 도구가 이 값을 몰라도 패키지는 그대로 동작해요.
 - 자동화는 모두 `enabled: false`로 넣어요. 받은 사람이 연결과 시간대를 확인한 뒤 켜요.
 
 ### Grok Bot ↔ Maru Bot 대응표
@@ -77,7 +79,7 @@ my-bot/
 | `instructions` 중 규칙·절차 | `workspace/AGENTS.md`, 반복 절차는 스킬 | 상태 보고(외부 알림) 블록은 버려요 |
 | `skills[]` (`name`, `description`, `instructions`) | `skills/<slug>/SKILL.md` + `CLAW.md`의 `skills: - path:` | 같은 이름은 하나로 합쳐요 |
 | `routines[]`, `trigger: schedule` | `automations[]` (`schedule: {cron, timezone}`, `session: isolated`, `message`, `enabled: false`) | `paused`와 상관없이 꺼진 상태 |
-| `routines[]`, 이벤트 트리거 (email, webhook, Slack 등) | OpenClaw hooks·webhooks로 변환 (가능하면 패키지에 포함) | 1:1이 안 되는 트리거는 `BOOTSTRAP.md`에 남기고 이유를 적어요 |
+| `routines[]`, 이벤트 트리거 (email, webhook, Slack 등) | 변환하지 않아요. 이벤트 트리거는 아직 없어요 (스펙 0027 §1 항목 49, LATER) | 1:1이 안 되는 트리거는 `BOOTSTRAP.md`에 남기고 이유를 적어요 |
 | `routines[].skills` | 자동화 `message`에 스킬 이름 명시 | |
 | `apps[]` 중 `mcp_url` 있는 것 | `mcpServers` (URL만, 토큰 자리는 `${ENV}`) | 쿼리 문자열의 키는 지워요 |
 | `apps[]` 나머지 | `BOOTSTRAP.md`의 "연결할 앱" 목록 | |
@@ -90,9 +92,8 @@ my-bot/
 - 봇 하나에서 결과가 두 개 나와요.
   1. **비공개 결과물**: 메모리, 사용자 사실, 일지 (스펙 0004 절차). 서버 비공개 폴더에만 둬요.
   2. **Maru Bot 패키지**: 위 대응표의 공유 가능한 부분. 비밀값 검사를 통과해야 만들어져요.
-- 실행 방식은 OpenClaw의 마이그레이션 제공자 플러그인으로 등록해 `openclaw migrate grok-bot`으로 쓸 수 있게
-  해요. OpenClaw는 플러그인이 제공자를 추가하는 것을 지원해요. M1에서는 기존 CLI에 `--maru-bot <폴더>`
-  출력만 더해도 돼요.
+- 마이그레이션 제공자 플러그인은 없어졌어요 (스펙 0027 §1 항목 33, 70). M1에서는 기존 CLI에 `--maru-bot <폴더>`
+  출력만 더해요. 봇은 그 폴더를 그대로 봇 폴더로 옮겨 등록해요 (스펙 0027 §1 항목 34).
 - 같은 내보내기를 다시 가져와도 결과가 같아야 해요 (파일 순서, 날짜 정규화 고정).
 
 ### Grok 형식으로 내보내기
@@ -105,7 +106,7 @@ my-bot/
 ### 공유 흐름
 
 1. 에이전트 메뉴의 **Maru Bot으로 공유**를 누르거나, 채팅에서 "이 봇 공유용으로 만들어"라고 해요.
-2. 에이전트가 OpenClaw `create-template` 스킬 방식으로 비공개 초안을 만들어요. 역할, 입력, 작업, 출력,
+2. 에이전트가 위 패키지 형식으로 비공개 초안을 만들어요. 역할, 입력, 작업, 출력,
    권한 범위를 적고, 개인 맥락은 빼요.
 3. 검토 카드에 실제로 들어갈 파일, 스킬, MCP, 자동화 목록과 각 내용이 보여요. 수정은 채팅으로 요청해요.
 4. 패키지를 만들기 전에 검사해요: 비밀값 패턴 (`memory-import`의 `secrets` 재사용), 홈 디렉터리 경로,
@@ -113,9 +114,8 @@ my-bot/
 5. 공유 방법을 골라요.
    - **파일**: 결정적인 `.tgz` (같은 입력이면 같은 바이트).
    - **링크**: **Maru Bot 전용** 공유 경로에 `.tgz`와 미리보기 페이지를 올려요. 노트·HTML 공개 공유(FUTURE F1)와는 다른 길이에요. 언제든 끊을 수 있어요.
-   - **ClawHub 게시** (선택): [ClawHub](https://clawhub.ai)는 OpenClaw 공식 스킬·템플릿 저장소예요. 사람이 직접 Publish를 눌러야 해요. 에이전트는 게시할 수 없어요 (스펙 0003 승인 필요).
-6. 받은 사람은 Maru 앱의 **Maru Bot 추가** 또는 `openclaw templates add <파일|@게시자/slug>`로 새 에이전트를
-   만들어요. 같은 봇을 다시 추가하면 에이전트가 하나 더 생겨요.
+   - **공개 저장소 게시** (선택): 없어졌어요. ClawHub 게시는 스펙 0027 §1 항목 33에서 DROP이에요.
+6. 받은 사람은 Maru 앱의 **Maru Bot 추가**로 새 에이전트를 만들어요 (`bot.create`). `openclaw templates add`는 없어졌어요 (스펙 0027 §1 항목 33). 같은 봇을 다시 추가하면 에이전트가 하나 더 생겨요.
 
 ### 스킬 라이프사이클
 
@@ -130,9 +130,9 @@ my-bot/
 
 ## 보안·승인
 
-- 서드파티 스킬과 Maru Bot은 기본으로 꺼져 있어요. 추가할 때 OpenClaw 신뢰 경고와 플러그인 권한 동의를 각각 따로
-  받아요. 템플릿을 승인해도 그 안의 스킬·플러그인이 자동 승인되지 않아요.
-- 받은 봇의 스크립트는 샌드박스에서 실행해요 (`agent.sandbox`). 파일 접근은 기본으로 workspace 안으로 제한해요.
+- 서드파티 스킬과 Maru Bot은 기본으로 꺼져 있어요. 추가할 때 신뢰 경고와 스킬별 권한 동의를 각각 따로
+  받아요. 봇을 승인해도 그 안의 스킬이 자동 승인되지 않아요. 플러그인은 없어졌어요 (스펙 0027 §1 항목 70).
+- 받은 봇의 스크립트는 권한 모드와 승인으로 제한해요. 루프에는 샌드박스가 없어요 (스펙 0027 §2.6). 파일 접근은 기본으로 봇 폴더 안으로 제한해요.
 - 공개 스킬 레지스트리에서는 `SKILL.md` 몇 줄로 키를 빼 가는 악성 스킬 사례가 있었어요. "설치 전 이 명령을
   실행하세요" 같은 지시를 담은 스킬은 경고로 표시해요.
 - 게시, 링크 공개, 공유 철회는 감사 기록에 남겨요 (스펙 0003).
@@ -143,8 +143,7 @@ my-bot/
 - 변환 결과에 fixture의 가짜 토큰·비밀번호가 한 글자도 없는지 확인해요.
 - 같은 입력을 두 번 변환해 `.tgz` 바이트가 같은지 확인해요.
 - Maru Bot을 `grok-bot-export` v1로 내보낸 뒤 다시 가져와 스킬·자동화 수가 같은지 확인해요 (왕복 테스트).
-- Templates를 지원하는 OpenClaw 릴리스가 나오면 `openclaw templates validate`와 `templates add --dry-run`으로
-  같은 패키지를 확인해요. `package.json`의 `maru` 필드가 거부되지 않는지도 이때 확인해요.
+- 패키지 형식은 우리 스키마 검사기로 확인해요. `openclaw templates validate`와 `templates add --dry-run`은 없어졌어요 (스펙 0027 §1 항목 33).
 - 공유 전 검사에 개인 경로나 이메일을 넣은 패키지가 거부되는지 확인해요.
 
 ## 결정된 질문
@@ -158,5 +157,5 @@ my-bot/
 
 ## 열린 질문
 
-1. ClawHub에 올릴지, 올린다면 게시 계정·게시자 이름을 무엇으로 할지. (ClawHub = OpenClaw 스킬·템플릿 공개 저장소)
+1. 공개 저장소 게시는 없어졌어요 (스펙 0027 §1 항목 33). 봇 폴더를 어떻게 나눌지는 스펙 0027의 LATER 항목을 따라요.
 2. OpenBot ZIP 같은 다른 Grok 가져오기 형식도 지원할지.

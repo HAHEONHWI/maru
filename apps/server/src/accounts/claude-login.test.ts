@@ -1,0 +1,128 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { callMethod } from "../cli/client.js";
+import { run } from "../cli/run.js";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { closeAgentProcesses, setAgentRuntime } from "../providers/agent/index.js";
+import { cancelAllClaudeLogins, loginUrlIn, setClaudeLoginCommand } from "./claude-login.js";
+
+const FAKE_AGENT = fileURLToPath(new URL("../providers/agent/fake-agent.ts", import.meta.url));
+const FAKE_LOGIN = fileURLToPath(new URL("./fake-claude-login.ts", import.meta.url));
+const URL_SHOWN = "https://claude.ai/oauth/authorize?code=true&client_id=synthetic&state=s1";
+
+const running: RunningDaemon[] = [];
+const dirs: string[] = [];
+
+afterEach(async () => {
+  cancelAllClaudeLogins();
+  setClaudeLoginCommand(null);
+  setAgentRuntime(null);
+  await closeAgentProcesses();
+  for (const daemon of running.splice(0)) await daemon.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  removeTempHomes();
+});
+
+async function boot() {
+  const fakeDir = mkdtempSync(join(tmpdir(), "maru-login-"));
+  dirs.push(fakeDir);
+  writeFileSync(join(fakeDir, "auth"), "unauthenticated\n");
+  setAgentRuntime({ command: [process.execPath, FAKE_AGENT], env: { MARU_FAKE_DIR: fakeDir }, idleMs: 60_000 });
+  setClaudeLoginCommand([process.execPath, FAKE_LOGIN], { MARU_FAKE_DIR: fakeDir });
+  const { home, dataDir } = tempHome();
+  const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined });
+  running.push(daemon);
+  const added = await callMethod(daemon.socketPath, "account.add", {
+    kind: "subscription",
+    id: "claude",
+    label: "Claude",
+    engine: "claude",
+  });
+  expect(added).toMatchObject({ status: "signed-out" });
+  return { fakeDir, daemon, options: { env: { MARU_HOME: dataDir }, home, platform: "linux" as const } };
+}
+
+async function status(daemon: RunningDaemon): Promise<string | undefined> {
+  const { accounts } = await callMethod(daemon.socketPath, "account.list", {});
+  return accounts.find((account) => account.id === "claude")?.status;
+}
+
+describe("Claude subscription sign-in driven by Maru Server", () => {
+  it("finds the code-paste URL in the CLI output, hyperlinks and colour included", () => {
+    expect(loginUrlIn(`visit:\n\u001b]8;;${URL_SHOWN}\u0007\u001b[94m${URL_SHOWN}\u001b[39m\u001b]8;;\u0007\nPaste code`)).toBe(URL_SHOWN);
+    expect(loginUrlIn("Opening browser to sign in…")).toBeNull();
+  });
+
+  it("returns the code-paste URL, takes the pasted code, and marks the account signed in", async () => {
+    const { fakeDir, daemon } = await boot();
+    const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    expect(started).toEqual({ url: URL_SHOWN });
+    expect(readFileSync(join(fakeDir, "browser"), "utf8")).toBe("true");
+
+    const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" }, 30_000);
+    expect(finished).toEqual({ outcome: "ok" });
+    expect(await status(daemon)).toBe("signed-in");
+    expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toEqual({ outcome: "ok" });
+  });
+
+  it("reports a rejected code in the CLI's words and keeps the account signed out", async () => {
+    const { daemon } = await boot();
+    await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "wrong-code#s1" }, 30_000);
+    expect(finished).toEqual({
+      outcome: "failed",
+      error: "Couldn't log in: That code wasn't accepted. Sign in again to get a new code.",
+    });
+    expect(await status(daemon)).toBe("signed-out");
+    const again = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" });
+    expect(again).toEqual({ outcome: "failed", error: "no sign-in is open for this account; start again" });
+  });
+
+  it("cancels an open sign-in", async () => {
+    const { daemon } = await boot();
+    await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    expect(await callMethod(daemon.socketPath, "account.signIn.cancel", { id: "claude" })).toEqual({});
+    const after = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" });
+    expect(after).toMatchObject({ outcome: "failed" });
+  });
+
+  it("refuses an account that is not a Claude subscription and says when Claude Code is missing", async () => {
+    const { daemon } = await boot();
+    await expect(callMethod(daemon.socketPath, "account.signIn", { id: "nobody" })).rejects.toThrow(/no account nobody/);
+    setClaudeLoginCommand(["maru-test-no-such-claude-binary"]);
+    await expect(callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).rejects.toThrow(/not installed/);
+  });
+
+  it("re-reads the sign-in on a test after Claude Code signed in elsewhere", async () => {
+    const { fakeDir, daemon } = await boot();
+    expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toMatchObject({ outcome: "failed" });
+    writeFileSync(join(fakeDir, "auth"), "authenticated\n");
+    expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toEqual({ outcome: "ok" });
+    expect(await status(daemon)).toBe("signed-in");
+  });
+
+  it("signs in from maru account signin with the pasted code", async () => {
+    const { daemon, options } = await boot();
+    const opened: string[] = [];
+    const prompts: string[] = [];
+    const result = await run(["account", "signin", "claude"], {
+      ...options,
+      open: (url) => {
+        opened.push(url);
+        return true;
+      },
+      stderr: (line) => prompts.push(line),
+      readPaste: () => "good-code#s1",
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: "signed in claude\n" });
+    expect(opened).toEqual([URL_SHOWN]);
+    expect(prompts.join("")).toContain(URL_SHOWN);
+    expect(await status(daemon)).toBe("signed-in");
+
+    expect((await run(["account", "signin", "claude", "--cancel"], options)).stdout).toBe("cancelled claude\n");
+  });
+});

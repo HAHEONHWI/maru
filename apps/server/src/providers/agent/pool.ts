@@ -82,6 +82,11 @@ export function enqueue<T>(accountId: string, body: () => Promise<T>): Promise<T
   return run;
 }
 
+export async function closeAgentProcess(accountId: string): Promise<void> {
+  const entry = entries.get(accountId);
+  if (entry !== undefined) await stopEntry(entry);
+}
+
 export async function closeAgentProcesses(): Promise<void> {
   const pending = [...entries.values()].map((entry) => stopEntry(entry));
   await Promise.all(pending);
