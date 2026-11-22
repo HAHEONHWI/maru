@@ -25,6 +25,7 @@ import type {
   SessionSettings,
   SettingsPatch,
 } from '../../shared/session-settings'
+import { accountKindLabel, accountKindOrder } from '../../shared/subscriptions'
 import { teamSessionKey } from '../../shared/teams'
 import type { ServerRoster } from './client'
 
@@ -103,8 +104,11 @@ export function serverControlsView(input: {
 }): ControlsView {
   const accounts = new Map(input.accounts.map((account) => [account.id, account]))
   const named = input.lists.filter((list) => list.models.length > 0).length > 1
-  const models: ModelOption[] = input.lists.flatMap((list) => {
-    const account = accounts.get(list.account)
+  const ordered = input.lists
+    .map((list, index) => ({ list, index, account: accounts.get(list.account) }))
+    .sort((a, b) => accountKindOrder(a.account) - accountKindOrder(b.account) || a.index - b.index)
+  const models: ModelOption[] = ordered.flatMap(({ list, account }) => {
+    const group = account ? `${accountKindLabel(account)} · ${account.label}` : list.account
     return list.models.map((model) => ({
       ref: `${list.account}/${model.id}`,
       name: named
@@ -113,6 +117,8 @@ export function serverControlsView(input: {
       unavailable: unavailable(account),
       thinkingLevels: levels(model.efforts),
       thinkingDefault: null,
+      group,
+      short: model.label ?? model.id,
     }))
   })
   const primary = modelRef(input.bot.chain[0] ?? null)

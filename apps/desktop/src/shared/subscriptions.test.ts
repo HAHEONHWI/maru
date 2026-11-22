@@ -1,8 +1,10 @@
 import type { Account } from '@chaeyn/maru-protocol'
 import { describe, expect, it } from 'vitest'
 import {
+  accountKindLabel,
   deviceActionOf,
   groupSubscriptions,
+  needsBackupAccount,
   statusPresentation,
   subscriptionAriaLabel,
   type ServerAccountEntry,
@@ -204,5 +206,51 @@ describe('deviceActionOf', () => {
     expect(deviceActionOf(apiKey('work', 'Work key', 'anthropic', 'ok'))).toBe('remove')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-in'))).toBe('sign-out')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-out'))).toBe('sign-in')
+  })
+})
+
+describe('subscription sign-in presentation', () => {
+  const entry = (serverId: string, account: Account): ServerAccountEntry => ({
+    serverId,
+    deviceName: serverId,
+    account,
+  })
+
+  it('marks the device that is signing in and the ChatGPT plan-sharing state', () => {
+    const [shared, unshared, out] = groupSubscriptions(
+      [
+        entry('mac', chatgpt('a', 'A plan', 'signed-in')),
+        entry('mac', chatgpt('b', 'B plan', 'plan-sharing-not-granted')),
+        entry('mac', chatgpt('c', 'C plan', 'signed-out')),
+      ],
+      [{ serverId: 'mac', accountId: 'c' }],
+    )
+    expect(shared?.devices[0]).toMatchObject({ planShared: true, signingIn: false })
+    expect(shared?.devices[0]?.usageUrl).toMatch(/^https:\/\/chatgpt\.com\//)
+    expect(unshared?.devices[0]).toMatchObject({ planShared: false })
+    expect(out?.devices[0]).toMatchObject({
+      signingIn: true,
+      statusLabel: 'Signing in…',
+      planShared: null,
+    })
+    const [claudeGroup] = groupSubscriptions([entry('mac', claude('d', 'Claude', 'signed-in'))])
+    expect(claudeGroup?.devices[0]).toMatchObject({ planShared: null, usageUrl: null })
+  })
+
+  it('advises a second account until another vendor or an API key backs each subscription', () => {
+    const plan = entry('mac', chatgpt('plan', 'Plan', 'signed-in'))
+    const pro = entry('mac', claude('pro', 'Pro', 'signed-in'))
+    const key = entry('mac', apiKey('key', 'Key', 'openai', 'ok'))
+    expect(needsBackupAccount(groupSubscriptions([plan]))).toBe(true)
+    expect(needsBackupAccount(groupSubscriptions([plan, pro]))).toBe(false)
+    expect(needsBackupAccount(groupSubscriptions([plan, key]))).toBe(false)
+    expect(needsBackupAccount(groupSubscriptions([key]))).toBe(false)
+    expect(needsBackupAccount([])).toBe(false)
+  })
+
+  it('names each account kind for the model menu', () => {
+    expect(accountKindLabel(chatgpt('plan', 'Plan', 'signed-in'))).toBe('ChatGPT plan')
+    expect(accountKindLabel(claude('pro', 'Pro', 'signed-in'))).toBe('Claude subscription')
+    expect(accountKindLabel(apiKey('key', 'Key', 'openai', 'ok'))).toBe('OpenAI API key')
   })
 })

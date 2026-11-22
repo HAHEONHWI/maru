@@ -285,6 +285,12 @@ export class FakeMaruServer {
   readonly #routines = new Map<string, Routine>()
   readonly #routineKeys = new Map<string, unknown>()
   readonly steers: { id: string; text: string }[] = []
+  readonly terminalOpens: { workerId: string; mode: 'watch' | 'control' }[] = []
+  readonly terminalInputs: { workerId: string; mode: 'watch' | 'control'; data: string }[] = []
+  readonly terminalResizes: { workerId: string; cols: number; rows: number }[] = []
+  terminalBanner = 'worker terminal ready\r\n'
+  readonly #terminalTickets = new Map<string, { workerId: string; mode: 'watch' | 'control' }>()
+  readonly #terminalSockets = new Set<WebSocket>()
   readonly #media = new Map<string, { attachment: Attachment; bytes: Buffer }>()
   readonly #connectors = new Map<string, Connector>()
   readonly #catalog = new Map<string, FakeCatalogEntry>()
@@ -1823,6 +1829,106 @@ export class FakeMaruServer {
         if (bot === undefined) return fail('invalid_params', 'worker.list needs a bot')
         return { ok: true, result: { workers: this.workers().filter((row) => row.bot === bot) } }
       }
+      case 'worker.start': {
+        const params = request.params
+        const existing = this.#workers.get(params.id)
+        if (existing) return { ok: true, result: existing }
+        if (!params.bot) return fail('invalid_params', 'a start needs a bot')
+        if (!this.#bots.has(params.bot)) return fail('not_found', `no bot ${params.bot}`)
+        const allDevices = [...this.#devices.values()]
+        const folder = params.folder ?? this.#settings.folder ?? '~'
+        let deviceId: string | null = null
+        let placement: string | null = null
+        let status: Worker['status'] = params.status ?? 'running'
+        let progress: string | null = null
+        let tmux: string | null = `maru-runs:${params.id}`
+        let capabilities: Worker['capabilities'] = ['steer', 'stop', 'rerun', 'terminal']
+        if (params.device !== undefined) {
+          const picked = this.#devices.get(params.device)
+          if (!picked) return fail('not_found', `no device ${params.device}`)
+          deviceId = picked.id
+          if (picked.revoked) {
+            status = 'needs-input'
+            placement = `pinned for this job, but the device ${picked.name} is revoked`
+            progress = placement
+            tmux = null
+            capabilities = []
+          } else if (picked.kind !== 'primary' && picked.kind !== 'ssh') {
+            status = 'needs-input'
+            placement = `pinned for this job, but the device ${picked.name} cannot run Workers`
+            progress = placement
+            tmux = null
+            capabilities = []
+          } else {
+            placement = 'pinned for this job'
+          }
+        } else if (allDevices.length > 0) {
+          const runnable = allDevices.filter(
+            (device) => !device.revoked && (device.kind === 'primary' || device.kind === 'ssh'),
+          )
+          const preferred =
+            (this.#settings.device
+              ? runnable.find((device) => device.id === this.#settings.device)
+              : undefined) ?? runnable.find((device) => device.kind === 'primary')
+          if (preferred) {
+            deviceId = preferred.id
+            placement =
+              preferred.id === this.#settings.device ? 'the default device' : 'the primary device'
+          } else {
+            status = 'needs-input'
+            placement = 'no device can run this job'
+            progress = placement
+            tmux = null
+            capabilities = []
+          }
+        }
+        const now = this.#at()
+        const created = this.setWorker({
+          id: params.id,
+          bot: params.bot,
+          conversation: params.conversation ?? `${params.bot}-main`,
+          turn: null,
+          kind: params.kind,
+          engine: params.engine ?? null,
+          prompt: params.prompt,
+          status,
+          title: params.title,
+          progress,
+          activity: null,
+          stopRequested: false,
+          seen: !['done', 'failed', 'cancelled', 'stale'].includes(status),
+          device: deviceId,
+          folder,
+          placement,
+          tmux,
+          transcript: null,
+          capabilities,
+          links: params.links ?? null,
+          startedAt: now,
+          updatedAt: now,
+        })
+        return { ok: true, result: created }
+      }
+      case 'terminal.open': {
+        const { target, mode } = request.params
+        if (target.kind !== 'worker') return fail('not_found', 'run terminals are not in the fake')
+        const worker = this.#workers.get(target.id)
+        if (!worker) return fail('not_found', `no worker ${target.id}`)
+        if (worker.tmux === null || !worker.capabilities.includes('terminal')) {
+          return fail('forbidden', 'this worker has no terminal')
+        }
+        const ticket = randomBytes(12).toString('hex')
+        this.#terminalTickets.set(ticket, { workerId: worker.id, mode })
+        this.terminalOpens.push({ workerId: worker.id, mode })
+        return {
+          ok: true,
+          result: {
+            ticket,
+            path: `/terminal/${ticket}`,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          },
+        }
+      }
       case 'worker.steer':
       case 'worker.stop':
       case 'worker.rerun':
@@ -2092,8 +2198,57 @@ export class FakeMaruServer {
     live.socket.send(JSON.stringify(frame))
   }
 
-  #connected(socket: WebSocket, request: { headers: Record<string, string | undefined> }): void {
+  #connected(
+    socket: WebSocket,
+    request: { url?: string; headers: Record<string, string | undefined> },
+  ): void {
     this.upgradeHeaders.push(request.headers)
+    if (request.url?.startsWith('/terminal/')) {
+      const ticket = request.url.slice('/terminal/'.length).split('?')[0] ?? ''
+      const grant = this.#terminalTickets.get(ticket)
+      this.#terminalTickets.delete(ticket)
+      if (!grant) {
+        socket.close(1008, 'bad ticket')
+        return
+      }
+      this.#terminalSockets.add(socket)
+      if (this.terminalBanner) {
+        socket.send(Buffer.from(this.terminalBanner, 'utf8'), { binary: true })
+      }
+      socket.on('message', (data, isBinary) => {
+        const bytes = Buffer.isBuffer(data)
+          ? data
+          : Array.isArray(data)
+            ? Buffer.concat(data)
+            : Buffer.from(data)
+        if (isBinary) {
+          if (grant.mode !== 'control') return
+          const text = bytes.toString('utf8')
+          this.terminalInputs.push({ workerId: grant.workerId, mode: grant.mode, data: text })
+          socket.send(Buffer.from(`echo:${text}`, 'utf8'), { binary: true })
+          return
+        }
+        const parsed = parseJson(bytes.toString('utf8'))
+        if (parsed.ok && typeof parsed.value === 'object' && parsed.value !== null) {
+          const msg = parsed.value as { type?: unknown; cols?: unknown; rows?: unknown }
+          if (
+            msg.type === 'resize' &&
+            typeof msg.cols === 'number' &&
+            typeof msg.rows === 'number'
+          ) {
+            this.terminalResizes.push({
+              workerId: grant.workerId,
+              cols: msg.cols,
+              rows: msg.rows,
+            })
+          }
+        }
+      })
+      socket.on('close', () => {
+        this.#terminalSockets.delete(socket)
+      })
+      return
+    }
     if (this.dropNext > 0) {
       this.dropNext -= 1
       socket.terminate()

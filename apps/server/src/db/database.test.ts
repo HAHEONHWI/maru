@@ -83,6 +83,7 @@ describe("migrate from an empty file", () => {
       expect(names.has("cache_rows")).toBe(true);
       expect(names.has("client_prefs_pins")).toBe(true);
       expect(names.has("pins")).toBe(true);
+      expect(names.has("agents")).toBe(true);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -109,8 +110,9 @@ describe("migrate from an empty file", () => {
         { version: 19, name: "worker_adapter" },
         { version: 20, name: "queue_order" },
         { version: 21, name: "pins" },
+        { version: 22, name: "agents" },
       ]);
-      expect(SCHEMA_VERSION).toBe(21);
+      expect(SCHEMA_VERSION).toBe(22);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -200,6 +202,7 @@ describe("migrate from an empty file", () => {
         { version: 19, name: "worker_adapter" },
         { version: 20, name: "queue_order" },
         { version: 21, name: "pins" },
+        { version: 22, name: "agents" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -326,6 +329,7 @@ describe("migrate from an empty file", () => {
         { version: 19, name: "worker_adapter" },
         { version: 20, name: "queue_order" },
         { version: 21, name: "pins" },
+        { version: 22, name: "agents" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

@@ -1,0 +1,206 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { parseAgentArgs } from "../cli/agent.js";
+import { eventsAfter, migrate, openDatabase } from "../db/database.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { readPrimary, registerPrimary } from "../devices/devices.js";
+import { engineRunner } from "../engines/worker.js";
+import { MethodError } from "../protocol/errors.js";
+import { renderEvent } from "../protocol/events.js";
+import { agentProblem, applyAgentReport, connectAgent, disconnectAgent, listAgents, listAgentsFor } from "./agents.js";
+import { agentsReady, detectAgents, refreshOwnAgents } from "./detect.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const LATER = "2026-01-02T04:04:05.000Z";
+const CLAUDE = { name: "claude", version: "2.0.0", signedIn: true };
+const CODEX = { name: "codex", version: "0.9.0", signedIn: false };
+const dbs: DatabaseSync[] = [];
+const boxes: string[] = [];
+
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+  for (const box of boxes.splice(0)) rmSync(box, { recursive: true, force: true });
+  removeTempDirs();
+});
+
+function open(): { db: DatabaseSync; primary: string } {
+  const db = openDatabase(tempDatabaseFile());
+  dbs.push(db);
+  migrate(db);
+  registerPrimary(db, NOW);
+  for (const [id, revokedAt] of [["test-box", null], ["test-gone", NOW]] as const) {
+    db.prepare("INSERT INTO devices (id, name, kind, paired_at, revoked_at) VALUES (?, ?, 'joined', ?, ?)").run(id, id, NOW, revokedAt);
+  }
+  const primary = readPrimary(db);
+  if (primary === null) throw new Error("missing primary");
+  return { db, primary };
+}
+
+function agentEvents(db: DatabaseSync): number {
+  return eventsAfter(db, 0).filter((event) => event.type === "agent").length;
+}
+
+function codeOf(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof MethodError) return error.code;
+    throw error;
+  }
+  return "none";
+}
+
+function dummyBin(scripts: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
+  const bin = mkdtempSync(join(tmpdir(), "test-box-bin-"));
+  boxes.push(bin);
+  for (const [name, body] of Object.entries(scripts)) writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return { PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin` };
+}
+
+const DUMMIES = {
+  claude: 'case "$1" in --version) echo "2.0.0 (Dummy Claude)";; auth) exit 0;; esac',
+  codex: 'case "$1" in --version) echo "dummy-codex 0.9.0";; login) exit 1;; esac',
+};
+
+describe("agent reports", () => {
+  it("starts a primary agent connected and a joined one not connected", () => {
+    const { db, primary } = open();
+    expect(applyAgentReport(db, primary, [CLAUDE, CODEX], NOW)).toEqual([
+      { device: primary, ...CLAUDE, connected: true, checkedAt: NOW },
+      { device: primary, ...CODEX, connected: true, checkedAt: NOW },
+    ]);
+    expect(applyAgentReport(db, "test-box", [CLAUDE], NOW)).toEqual([
+      { device: "test-box", ...CLAUDE, connected: false, checkedAt: NOW },
+    ]);
+    expect(listAgents(db)).toHaveLength(3);
+    expect(listAgentsFor(db, { device: "test-box" }).map((agent) => agent.name)).toEqual(["claude"]);
+    expect(codeOf(() => listAgentsFor(db, { device: "test-nowhere" }))).toBe("not_found");
+    expect(codeOf(() => applyAgentReport(db, "test-nowhere", [CLAUDE], NOW))).toBe("not_found");
+  });
+
+  it("sends the event for a change only and keeps the connected flag", () => {
+    const { db, primary } = open();
+    applyAgentReport(db, primary, [CLAUDE, CODEX], NOW);
+    expect(agentEvents(db)).toBe(1);
+    disconnectAgent(db, { device: primary, name: "codex", key: "k1" }, NOW);
+    expect(agentEvents(db)).toBe(2);
+    expect(applyAgentReport(db, primary, [CLAUDE, CODEX], LATER).map((agent) => [agent.connected, agent.checkedAt])).toEqual([
+      [true, LATER],
+      [false, LATER],
+    ]);
+    expect(agentEvents(db)).toBe(2);
+    applyAgentReport(db, primary, [{ ...CLAUDE, version: "2.1.0" }, { ...CODEX, signedIn: null }], LATER);
+    expect(agentEvents(db)).toBe(3);
+    expect(applyAgentReport(db, primary, [{ ...CLAUDE, version: "2.1.0" }], LATER).map((agent) => agent.name)).toEqual(["claude"]);
+    expect(agentEvents(db)).toBe(4);
+    const last = eventsAfter(db, 0)
+      .filter((event) => event.type === "agent")
+      .map((event) => renderEvent(db, event))
+      .at(-1);
+    expect(last).toMatchObject({
+      event: "agent",
+      data: { agents: [{ device: primary, name: "claude", version: "2.1.0", signedIn: true, connected: true, checkedAt: LATER }] },
+    });
+  });
+});
+
+describe("agent.connect and agent.disconnect", () => {
+  it("connects on one device only, once, and allows a signed-out agent", () => {
+    const { db, primary } = open();
+    applyAgentReport(db, primary, [CLAUDE], NOW);
+    applyAgentReport(db, "test-box", [CLAUDE, CODEX], NOW);
+    disconnectAgent(db, { device: primary, name: "claude", key: "k1" }, NOW);
+    const events = agentEvents(db);
+    expect(connectAgent(db, { device: "test-box", name: "codex", key: "k2" }, NOW)).toMatchObject({ signedIn: false, connected: true });
+    expect(connectAgent(db, { device: "test-box", name: "codex", key: "k3" }, NOW).connected).toBe(true);
+    expect(agentEvents(db)).toBe(events + 1);
+    expect(listAgents(db, primary).map((agent) => [agent.name, agent.connected])).toEqual([["claude", false]]);
+    expect(listAgents(db, "test-box").map((agent) => [agent.name, agent.connected])).toEqual([
+      ["claude", false],
+      ["codex", true],
+    ]);
+    expect(disconnectAgent(db, { device: "test-box", name: "codex", key: "k4" }, NOW).connected).toBe(false);
+    expect(disconnectAgent(db, { device: "test-box", name: "codex", key: "k5" }, NOW).connected).toBe(false);
+    expect(agentEvents(db)).toBe(events + 2);
+  });
+
+  it("refuses an unknown device, an agent the device did not report, and a revoked device", () => {
+    const { db, primary } = open();
+    applyAgentReport(db, primary, [CLAUDE], NOW);
+    expect(codeOf(() => connectAgent(db, { device: "test-nowhere", name: "claude", key: "k1" }, NOW))).toBe("not_found");
+    expect(codeOf(() => disconnectAgent(db, { device: "test-nowhere", name: "claude", key: "k2" }, NOW))).toBe("not_found");
+    expect(codeOf(() => connectAgent(db, { device: primary, name: "codex", key: "k3" }, NOW))).toBe("not_found");
+    expect(codeOf(() => connectAgent(db, { device: "test-box", name: "claude", key: "k4" }, NOW))).toBe("not_found");
+    expect(codeOf(() => connectAgent(db, { device: "test-gone", name: "claude", key: "k5" }, NOW))).toBe("conflict");
+    expect(agentEvents(db)).toBe(1);
+  });
+
+  it("names the problem for an engine that is not connected on a device", () => {
+    const { db, primary } = open();
+    applyAgentReport(db, primary, [CLAUDE], NOW);
+    const device = { id: primary, name: "primary", kind: "primary", pairedAt: NOW, lastSeenAt: null, revoked: false } as const;
+    expect(agentProblem(db, device, "claude")).toBeNull();
+    expect(agentProblem(db, device, "claude-code")).toBeNull();
+    expect(agentProblem(db, device, "codex")).toBe("the agent codex is not installed on the device primary");
+    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
+      "the agent claude is not installed on the device test-box",
+    );
+    applyAgentReport(db, "test-box", [CLAUDE], NOW);
+    disconnectAgent(db, { device: "test-box", name: "claude", key: "k-off" }, NOW);
+    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
+      "the agent claude is not connected on the device test-box",
+    );
+    expect(agentProblem(db, { ...device, id: "test-ssh", kind: "ssh", sshAlias: "test-box" }, "codex")).toBeNull();
+    expect(agentProblem(db, device, "nope")).toBeNull();
+  });
+});
+
+describe("agent detection", () => {
+  it("finds the dummy CLIs on PATH with their version and sign-in state", async () => {
+    expect(await detectAgents(engineRunner(dummyBin(DUMMIES)))).toEqual([
+      { name: "claude", version: "2.0.0 (Dummy Claude)", signedIn: true },
+      { name: "codex", version: "dummy-codex 0.9.0", signedIn: false },
+    ]);
+    expect(await detectAgents(engineRunner(dummyBin({})))).toEqual([]);
+  });
+
+  it("stores what the daemon's own machine has, once per change", async () => {
+    const { db, primary } = open();
+    let flushed = 0;
+    const host = { db, hub: { flush: () => void (flushed += 1) }, now: () => new Date(NOW), runEnv: dummyBin(DUMMIES) };
+    const first = refreshOwnAgents(host);
+    expect(refreshOwnAgents(host)).toBe(first);
+    await agentsReady(host);
+    expect((await first).map((agent) => [agent.device, agent.name, agent.connected])).toEqual([
+      [primary, "claude", true],
+      [primary, "codex", true],
+    ]);
+    await refreshOwnAgents(host);
+    expect(agentEvents(db)).toBe(1);
+    expect(flushed).toBe(2);
+    expect(await refreshOwnAgents({ ...host, runEnv: dummyBin({ claude: DUMMIES.claude }) })).toHaveLength(1);
+    expect(agentEvents(db)).toBe(2);
+  });
+});
+
+describe("maru agent", () => {
+  it("parses ls, report, connect, and disconnect", () => {
+    expect(parseAgentArgs(["ls"])).toEqual({ action: "ls", refresh: false });
+    expect(parseAgentArgs(["ls", "--refresh", "--device", "test-box"])).toEqual({ action: "ls", refresh: true, device: "test-box" });
+    expect(parseAgentArgs(["report"])).toEqual({ action: "report" });
+    expect(parseAgentArgs(["connect", "test-box", "claude"])).toEqual({ action: "connect", device: "test-box", name: "claude" });
+    expect(parseAgentArgs(["disconnect", "test-box", "claude"])).toEqual({ action: "disconnect", device: "test-box", name: "claude" });
+  });
+
+  it("refuses a missing or extra argument", () => {
+    expect(() => parseAgentArgs([])).toThrow("usage");
+    expect(() => parseAgentArgs(["ls", "--device"])).toThrow("usage");
+    expect(() => parseAgentArgs(["ls", "extra"])).toThrow("usage");
+    expect(() => parseAgentArgs(["report", "extra"])).toThrow("usage");
+    expect(() => parseAgentArgs(["connect", "test-box"])).toThrow("usage");
+    expect(() => parseAgentArgs(["disconnect", "test-box", "claude", "extra"])).toThrow("usage");
+  });
+});

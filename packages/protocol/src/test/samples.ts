@@ -14,6 +14,7 @@ import type {
   Run,
   ModelList,
   Pin,
+  Agent,
   PluginRecord,
   Routine,
   Settings,
@@ -236,7 +237,27 @@ export const sampleSshDevice: Device = {
   revoked: false,
 };
 
+export const sampleJoinedDevice: Device = {
+  id: "dev-joined",
+  name: "test-box",
+  kind: "joined",
+  pairedAt: at,
+  lastSeenAt: at,
+  revoked: false,
+  state: "online",
+  capacity: { cores: 8, load: 0.42, totalMemory: 16_000_000_000, freeMemory: 9_000_000_000, workers: 1, reportedAt: at },
+};
+
 export const samplePin: Pin = { scope: "bot", target: "bot-test", device: "dev-1" };
+
+export const sampleAgent: Agent = {
+  device: "dev-1",
+  name: "claude",
+  version: "2.0.0 (Claude Code)",
+  signedIn: true,
+  connected: true,
+  checkedAt: at,
+};
 
 export const sampleRun: Run = {
   id: "20260102-0304-say-hello",
@@ -732,7 +753,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
     result: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }, { bot: "bot-test" }],
   },
-  "device.list": { params: [{}], result: [{ devices: [sampleDevice, sampleSshDevice] }] },
+  "device.list": { params: [{}], result: [{ devices: [sampleDevice, sampleSshDevice, sampleJoinedDevice] }] },
   "device.add": {
     params: [
       { name: "test-box", kind: "client", key: "k-18" },
@@ -745,12 +766,32 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "device.rename": { params: [{ id: "dev-1", name: "Home", key: "k-30" }], result: [sampleDevice] },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "device.report": {
+    params: [{ cores: 8, load: 0.42, totalMemory: 16_000_000_000, freeMemory: 9_000_000_000, workers: 0 }],
+    result: [{}],
+  },
   "pin.list": { params: [{}], result: [{ pins: [samplePin] }] },
   "pin.set": {
     params: [{ scope: "bot", target: "bot-test", device: "dev-1", key: "k-45" }],
     result: [samplePin],
   },
   "pin.clear": { params: [{ scope: "bot", target: "bot-test", key: "k-46" }], result: [{}] },
+  "agent.list": {
+    params: [{}, { device: "dev-1" }, { refresh: true }],
+    result: [{ agents: [sampleAgent, { ...sampleAgent, name: "codex", signedIn: null, connected: false }], eventSeq: 7 }],
+  },
+  "agent.connect": { params: [{ device: "dev-1", name: "claude", key: "k-47" }], result: [sampleAgent] },
+  "agent.disconnect": {
+    params: [{ device: "dev-1", name: "claude", key: "k-48" }],
+    result: [{ ...sampleAgent, connected: false }],
+  },
+  "agent.report": {
+    params: [
+      { agents: [{ name: "claude", version: "2.0.0 (Claude Code)", signedIn: true }, { name: "codex", version: "0.9.0", signedIn: null }] },
+      { agents: [] },
+    ],
+    result: [{ agents: [sampleAgent] }, { agents: [] }],
+  },
   "run.list": {
     params: [{}, { device: "dev-1" }],
     result: [
@@ -905,7 +946,7 @@ export const EVENT_SAMPLES: EventSamples = {
   account: [{ change: "upsert", account: sampleAccounts[0] as Account }, { change: "delete", id: "acct-key" }],
   model: sampleModelLists,
   settings: [sampleSettings],
-  device: [sampleDevice, sampleSshDevice],
+  device: [sampleDevice, sampleSshDevice, sampleJoinedDevice],
   run: [sampleRun],
   notice: [
     { kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" },
@@ -956,4 +997,5 @@ export const EVENT_SAMPLES: EventSamples = {
     },
   ],
   pin: [{ pins: [samplePin] }],
+  agent: [{ agents: [sampleAgent] }, { agents: [] }],
 };

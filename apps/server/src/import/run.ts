@@ -346,6 +346,11 @@ function applyConversations(db: DatabaseSync, conversations: readonly PlannedCon
         db.prepare(
           "INSERT INTO team_members (conversation_id, bot_id, role) VALUES (?, ?, 'leader') ON CONFLICT DO NOTHING",
         ).run(conversation.id, conversation.botId);
+        for (const member of conversation.members ?? []) {
+          db.prepare(
+            "INSERT INTO team_members (conversation_id, bot_id, role) VALUES (?, ?, 'member') ON CONFLICT DO NOTHING",
+          ).run(conversation.id, member);
+        }
       }
     }
   });
