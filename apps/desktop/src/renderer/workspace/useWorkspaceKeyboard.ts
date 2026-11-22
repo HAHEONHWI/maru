@@ -83,7 +83,9 @@ function runPaneAction(action: PaneKeyAction): void {
       const pane = findPane(state.tree, state.focusedPaneId)
       if (!pane) return
       closeTabOrPane(pane.id)
-      if (pane.kind === 'terminal' && pane.ref) return
+      if (pane.kind === 'terminal' && pane.ref && findPane(getWorkspaceState().tree, pane.id)) {
+        return
+      }
       focusAfterAction(getWorkspaceState().focusedPaneId)
       return
     }

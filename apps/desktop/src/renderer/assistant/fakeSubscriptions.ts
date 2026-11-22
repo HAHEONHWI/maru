@@ -1,5 +1,7 @@
 import {
   buildSubscriptionsSnapshot,
+  isAgentStorageEngine,
+  subscriptionEngineSpec,
   type ConnectedServerSummary,
   type ServerAccountEntry,
   type SignInNotice,
@@ -7,6 +9,7 @@ import {
   type SignInProgress,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
+  type SubscriptionEngine,
   type SubscriptionsApi,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
@@ -97,6 +100,45 @@ function initialEntries(): ServerAccountEntry[] {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'GitHub Copilot',
+        engine: 'copilot',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Kiro',
+        engine: 'kiro',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Auggie',
+        engine: 'auggie',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
         kind: 'chatgpt',
         id: 'chatgpt-work',
         label: 'team@example.com',
@@ -134,14 +176,27 @@ export function fakeSignInOf(value: string | null): FakeSignIn {
     : 'code'
 }
 
-function fakeSignInPhase(signIn: FakeSignIn, engine?: 'claude' | 'codex'): SignInPhase {
+const FAKE_DEVICE_CODES: Readonly<
+  Partial<Record<SubscriptionEngine, { readonly url: string; readonly code: string }>>
+> = {
+  codex: { url: 'https://auth.openai.com/codex/device', code: 'WXYZ-2345' },
+  copilot: { url: 'https://auth.example.com/login/device', code: 'ABCD-1234' },
+  kiro: { url: 'https://auth.example.com/device?user_code=WXYZ-5678', code: 'WXYZ-5678' },
+}
+
+function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignInPhase {
   if (signIn === 'preparing') return { phase: 'preparing' }
-  if (engine === 'codex') {
+  if (engine && subscriptionEngineSpec(engine).signIn === 'on-device') {
+    const spec = subscriptionEngineSpec(engine)
     return {
-      phase: 'waiting-for-browser',
-      url: 'https://auth.openai.com/codex/device',
-      code: 'WXYZ-2345',
+      phase: 'on-device',
+      message: `${spec.label} has no sign-in that Maru Server can run; run ${spec.onDeviceCommand ?? `${spec.id} login`} on that device, or paste the session JSON that auggie token print shows.`,
+      ...(spec.onDeviceCommand ? { command: spec.onDeviceCommand } : {}),
     }
+  }
+  const deviceCode = engine ? FAKE_DEVICE_CODES[engine] : undefined
+  if (deviceCode) {
+    return { phase: 'waiting-for-browser', url: deviceCode.url, code: deviceCode.code }
   }
   if (signIn === 'device-code') {
     return { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' }
@@ -162,7 +217,16 @@ export function createFakeSubscriptions(
   const codes = new Map<string, SignInProgress>()
   const notices = new Map<string, SignInNotice>()
   const keyOf = (input: SubscriptionActionInput) =>
-    `${input.serverId}/${input.engine === 'codex' ? 'codex/' : ''}${input.accountId}`
+    `${input.serverId}/${isAgentStorageEngine(input.engine) ? `${input.engine}/` : ''}${input.accountId}`
+  const matchesEntry = (entry: ServerAccountEntry, input: SubscriptionActionInput) => {
+    if (entry.serverId !== input.serverId || entry.account.id !== input.accountId) return false
+    const entryEngine =
+      entry.account.kind === 'subscription' && isAgentStorageEngine(entry.account.engine)
+        ? entry.account.engine
+        : undefined
+    const targetEngine = isAgentStorageEngine(input.engine) ? input.engine : undefined
+    return entryEngine === targetEngine
+  }
   const signingIn = (): SignInProgress[] => [
     ...[...waiting.keys()].map((key) => {
       const [serverId = '', accountId = ''] = key.split('/')
@@ -171,12 +235,9 @@ export function createFakeSubscriptions(
     ...codes.values(),
   ]
   const markSignedIn = (input: SubscriptionActionInput) => {
-    const isCodex = input.engine === 'codex'
+    const spec = subscriptionEngineSpec(input.engine ?? 'claude')
     entries = entries.map((entry) =>
-      entry.serverId === input.serverId &&
-      entry.account.id === input.accountId &&
-      entry.account.kind === 'subscription' &&
-      (isCodex ? entry.account.engine === 'codex' : entry.account.engine !== 'codex')
+      matchesEntry(entry, input) && entry.account.kind === 'subscription'
         ? { ...entry, account: { ...entry.account, status: 'signed-in', error: null } }
         : entry,
     )
@@ -184,7 +245,7 @@ export function createFakeSubscriptions(
     notices.set(keyOf(input), {
       ...input,
       tone: 'ok',
-      text: isCodex ? 'Signed in to Codex.' : 'Signed in to Claude Code.',
+      text: `Signed in to ${spec.signedInLabel}.`,
     })
     emit()
   }
@@ -210,23 +271,24 @@ export function createFakeSubscriptions(
       return () => listeners.delete(listener)
     },
     async signIn({ serverId, accountId, engine }) {
-      const index = entries.findIndex(
-        (entry) =>
-          entry.serverId === serverId &&
-          entry.account.id === accountId &&
-          (engine === 'codex'
-            ? entry.account.kind === 'subscription' && entry.account.engine === 'codex'
-            : !(entry.account.kind === 'subscription' && entry.account.engine === 'codex')),
-      )
+      const lookup: SubscriptionActionInput = {
+        serverId,
+        accountId,
+        ...(engine ? { engine } : {}),
+      }
+      const index = entries.findIndex((entry) => matchesEntry(entry, lookup))
       if (index < 0) return { ok: false, error: 'Account not found.' }
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
       if (target.account.kind === 'chatgpt') return waitForBrowser({ serverId, accountId })
       if (target.account.kind === 'subscription') {
+        const agentEngine = isAgentStorageEngine(target.account.engine)
+          ? target.account.engine
+          : undefined
         const input: SubscriptionActionInput = {
           serverId,
           accountId,
-          ...(target.account.engine === 'codex' ? { engine: 'codex' as const } : {}),
+          ...(agentEngine ? { engine: agentEngine } : {}),
         }
         if (target.account.engine === 'codex' && fakeSignIn === 'codex-failed') {
           notices.set(keyOf(input), {
@@ -258,14 +320,24 @@ export function createFakeSubscriptions(
       return { ok: true, message: 'Code sent. Checking the sign-in…' }
     },
     async submitKey(input) {
-      if (input.engine !== 'codex')
-        return { ok: false, error: 'Only Codex signs in with an API key.' }
+      if (
+        !isAgentStorageEngine(input.engine) ||
+        subscriptionEngineSpec(input.engine).apiKey === null
+      ) {
+        return { ok: false, error: 'This account does not sign in with an API key.' }
+      }
       if (!input.apiKey.trim()) return { ok: false, error: 'Enter an API key.' }
       markSignedIn(input)
-      return { ok: true, message: 'Signed in to Codex.' }
+      return {
+        ok: true,
+        message: `Signed in to ${subscriptionEngineSpec(input.engine).signedInLabel}.`,
+      }
     },
     async check(input) {
-      if (!codes.has(keyOf(input))) return { ok: false, error: 'Claude Code is not signed in yet.' }
+      const spec = subscriptionEngineSpec(input.engine ?? 'claude')
+      if (!codes.has(keyOf(input))) {
+        return { ok: false, error: `${spec.signedInLabel} is not signed in yet.` }
+      }
       markSignedIn(input)
       return { ok: true, message: 'Signed in.' }
     },
