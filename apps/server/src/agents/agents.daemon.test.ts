@@ -58,11 +58,21 @@ describe("agents on the daemon", () => {
     );
 
     const refused = await callMethod(socket, "worker.start", { ...START, id: "wrk-off" });
-    expect(refused).toMatchObject({ status: "failed", tmux: null, device: world.primary, capabilities: ["rerun"] });
-    expect(refused.progress).toBe("the agent claude is not connected on the device primary");
+    expect(refused).toMatchObject({ status: "needs-input", tmux: null, device: null, capabilities: [], placement: "no device can run this job" });
+    expect(refused.progress).toBe(
+      "no device can run this job. the device laptop cannot run Workers; the agent claude is not connected on the device primary",
+    );
     const named = await callMethod(socket, "worker.start", { ...START, id: "wrk-named", device: world.primary, folder: world.work });
-    expect(named).toMatchObject({ status: "failed", progress: "the agent claude is not connected on the device primary" });
-    await callMethod(socket, "worker.rerun", { id: "wrk-off", key: "k-rerun" });
+    expect(named).toMatchObject({
+      status: "needs-input",
+      tmux: null,
+      device: world.primary,
+      placement: "pinned for this job, but the agent claude is not connected on the device primary",
+    });
+    expect(named.progress).toBe(
+      "pinned for this job, but the agent claude is not connected on the device primary. the device laptop cannot run Workers; the agent claude is not connected on the device primary",
+    );
+    expect((await refusal(() => callMethod(socket, "worker.rerun", { id: "wrk-off", key: "k-rerun" }))).code).toBe("forbidden");
     expect(tmuxWindows(world.runEnv)).toEqual([]);
 
     await callMethod(socket, "agent.connect", { device: world.primary, name: "claude", key: "k-on" });

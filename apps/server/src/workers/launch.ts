@@ -248,7 +248,6 @@ function expandHome(folder: string, home: string): string {
   return folder;
 }
 
-
 function problemWith(device: Device): string | null {
   if (device.revoked) return `the device ${device.name} is revoked`;
   if (device.kind !== "primary" && device.kind !== "ssh") return `the device ${device.name} cannot run Workers`;

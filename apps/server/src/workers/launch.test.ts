@@ -8,7 +8,7 @@ import { applyAgentReport } from "../agents/agents.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { DaemonError } from "../daemon/errors.js";
-import { refreshSshCapacity, type CapacityProbe } from "../devices/capacity.js";
+import { applyReport, refreshSshCapacity, type CapacityProbe } from "../devices/capacity.js";
 import { MethodError } from "../protocol/errors.js";
 import {
   ENGINE_MEMORY_FLOOR,
@@ -286,7 +286,7 @@ describe("automatic placement from real data", () => {
     const roomier = placeHost(world, { local: { ...LOCAL, freeMemory: BIG_MEMORY * 2 }, folder: false, probe: onlineProbe(BIG_MEMORY) });
     const worker = await startWorkerNow(roomier, { kind: "local" }, { ...BARE, id: "wrk-memory", folder: world.work });
     expect(worker).toMatchObject({ status: "running", device: world.primary, placement: "most free memory" });
-    const remote = await inputOf(world, { local: SMALL_MEMORY, folder: false, probe: onlineProbe(BIG_MEMORY) }, "claude");
+    const remote = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(BIG_MEMORY) }, "claude");
     expect(placeWorker(remote)).toEqual({ placed: true, device: "dev-box", reason: "most free memory" });
   }, 60_000);
 
@@ -297,7 +297,7 @@ describe("automatic placement from real data", () => {
     world.services.db
       .prepare("UPDATE devices SET capacity = ? WHERE id = 'dev-box'")
       .run(JSON.stringify({ state: "offline", cores: 8, load: 1, totalMemory: BIG_MEMORY, freeMemory: BIG_MEMORY, workers: 0, reportedAt: PAIRED_AT }));
-    const host = placeHost(world, { local: SMALL_MEMORY, folder: false, probe: onlineProbe(null) });
+    const host = placeHost(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) });
     const input = placeInputOf(host, "bot-1", world.work, null, null, "claude");
     expect(input.devices.find((device) => device.id === "dev-box")).toMatchObject({ online: false, freeMemory: null });
     expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
@@ -325,6 +325,26 @@ describe("automatic placement from real data", () => {
       placement: "no device can run this job",
       progress: "no device can run this job. the agent claude is not connected on the device primary",
     });
+  }, 60_000);
+
+  it("reads a second device's agent and does not place there while it is not connected", async () => {
+    const world = await bootTmuxWorld();
+    await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
+    addJoinedDevice(world.services.db, "dev-joined", "Joined");
+    applyReport(
+      world.services.db,
+      "dev-joined",
+      { cores: 8, load: 1, totalMemory: BIG_MEMORY * 2, freeMemory: BIG_MEMORY * 2, workers: 0 },
+      world.services.now(),
+    );
+    applyAgentReport(world.services.db, "dev-joined", [{ name: "claude", version: "2.0.0", signedIn: true }], world.services.now().toISOString());
+    const input = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) }, "claude");
+    expect(input.devices.find((device) => device.id === "dev-joined")).toMatchObject({
+      online: true,
+      freeMemory: BIG_MEMORY * 2,
+      engineProblem: "the agent claude is not connected on the device Joined",
+    });
+    expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
   }, 60_000);
 
   it("keeps a job pinned to an offline device there with the reason and the choices", async () => {
@@ -553,6 +573,10 @@ function onlineProbe(freeMemory: number | null): CapacityProbe {
 
 function addSshDevice(db: DatabaseSync, id: string, name: string): void {
   db.prepare("INSERT INTO devices (id, name, kind, ssh_alias, paired_at) VALUES (?, ?, 'ssh', ?, ?)").run(id, name, "test-box", PAIRED_AT);
+}
+
+function addJoinedDevice(db: DatabaseSync, id: string, name: string): void {
+  db.prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'joined', ?)").run(id, name, PAIRED_AT);
 }
 
 async function refusal(attempt: () => Promise<unknown>): Promise<{ code: string; message: string }> {
