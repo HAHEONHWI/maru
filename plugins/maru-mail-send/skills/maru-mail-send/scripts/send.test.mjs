@@ -13,7 +13,7 @@ import {
   sendDraft,
 } from './gog-send.mjs'
 import { main, parseArgs, runSend } from './send.mjs'
-import { SAFETY as BRIEF_SAFETY } from '../../maru-brief/scripts/gog.mjs'
+import { SAFETY as BRIEF_SAFETY } from '../../../../maru-brief/skills/maru-brief/scripts/gog.mjs'
 
 const SAMPLE = {
   account: 'sender@example.com',

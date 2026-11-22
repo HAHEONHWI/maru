@@ -7,7 +7,7 @@
 
 ## Context
 
-ADR 0007 gave Desktop one runs source: this computer or one ssh host. The owner works on the Mac that runs Maru as well as on the home server, and wants both in the same list. They also want to open a terminal and start an agent run on either machine from Maru, not only watch runs an agent started.
+ADR 0007 gave Desktop one runs source: this computer or one ssh host. A user works on the computer that runs Maru as well as on a remote server, and wants both in the same list. They also want to open a terminal and start an agent run on either machine from Maru, not only watch runs an agent started.
 
 ## Decision
 

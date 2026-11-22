@@ -209,7 +209,7 @@ export function mainSessionForBot(botId: string): string {
 
 export const PLACE_DEFAULTS: Record<LocationKind, PlaceSettings> = {
   local: { session: 'maru-runs', root: '~/.maru/runs' },
-  ssh: { session: 'maru', root: '~/dev/maru-runs' },
+  ssh: { session: 'maru-runs', root: '~/.maru/runs' },
 }
 
 
@@ -368,6 +368,7 @@ export interface LaunchInput {
   
   readonly notify?: boolean
   readonly env?: Readonly<Record<string, string>>
+  readonly bin?: string
 }
 
 export type LaunchResult =

@@ -733,6 +733,8 @@ export const METHOD_SAMPLES: MethodSamples = {
       { url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
       { url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
       { url: "https://auth.example.com/login/device", userCode: "TEST-0002" },
+      { url: "https://claude.ai/oauth/authorize?code=true&client_id=test", signIn: "sgn-test-1" },
+      { url: "https://auth.example.com/login/device", userCode: "TEST-0002", signIn: "sgn-test-3" },
     ],
   },
   "account.signIn.code": {
@@ -958,6 +960,15 @@ export const EVENT_SAMPLES: EventSamples = {
   conversation: [sampleConversation],
   message: sampleMessages,
   "message.delta": [{ conversation: "conv-main", turn: "turn-1", message: "msg-reply", text: " there" }],
+  "account.signIn": [
+    { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "preparing" },
+    { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "waiting-for-code", url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
+    { signIn: "sgn-test-2", account: "dev-primary", engine: "codex", phase: "waiting-for-browser", url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
+    { signIn: "sgn-test-2", account: "dev-primary", engine: "codex", phase: "verifying" },
+    { signIn: "sgn-test-2", account: "dev-primary", engine: "codex", phase: "done" },
+    { signIn: "sgn-test-3", account: "dev-primary", engine: "copilot", phase: "waiting-for-browser", url: "https://auth.example.com/login/device", userCode: "TEST-0002" },
+    { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "failed", reason: "the sign-in timed out; start again" },
+  ],
   turn: [sampleTurn, { ...sampleTurn, state: "done", status: null, partial: null, endedAt: at }],
   read: [{ conversation: "conv-main", readSeq: 12, unread: 0 }],
   reaction: [

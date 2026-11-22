@@ -16,7 +16,7 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "node scripts/ci-test.mjs",
     "test:changed": "node scripts/test-changed.mjs",
-    "test:skills": "node --test skills/*/scripts/*.test.mjs",
+    "test:skills": "node --test skills/*/scripts/*.test.mjs plugins/*/skills/*/scripts/*.test.mjs",
     "test:scripts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/*.test.mjs",
     "build": "npm run build --workspaces --if-present",
     "check": "node scripts/check.mjs",

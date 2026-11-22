@@ -8,7 +8,16 @@ export type RoutineScheduleDraft = {
   tz: string
 }
 
-export const DEFAULT_ROUTINE_TZ = 'Asia/Seoul'
+/** The time zone of this computer, used when a routine has none of its own. */
+function localTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
+export const DEFAULT_ROUTINE_TZ = localTimeZone()
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 

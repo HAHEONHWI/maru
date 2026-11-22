@@ -35,8 +35,6 @@ The closest open **chat** alternative is [OpenMausBot](https://github.com/milind
 
 Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo work; Maru is where **personal bots, skills, approvals, and device workers** meet under one plane.
 
-> 한국어: Maru는 **내 기기들 위에서 CLI처럼 돌아가는 에이전트 봇**을 묶는 온프레미스 컨트롤 플레인이에요. 데이터는 홈 서버에 두고, 앱은 그 위를 비추는 화면이에요. 포지션 요약은 [POSITIONING.md](docs/POSITIONING.md), 제품 순서는 [PRODUCT.md](docs/PRODUCT.md)를 보세요.
-
 **Status:** pre-alpha. Signed macOS arm64 builds and a one-line installer path exist; M1 (hosted-bot replacement dogfood) is in progress. Expect sharp edges.
 
 ## Documents
@@ -46,7 +44,8 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 - [Future features](docs/FUTURE.md) — ideas outside the current milestones
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
-- [Skills](skills/) — Maru skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts, [maru-mail-send](skills/maru-mail-send/SKILL.md) for approval-gated Gmail send
+- [Skills](skills/) — the skills every Maru Server ships with ([maru](skills/maru/SKILL.md), [maru-jobs](skills/maru-jobs/SKILL.md))
+- [Optional plugins](plugins/) — plugins that are not in the built-in catalog, such as [maru-brief](plugins/maru-brief/skills/maru-brief/SKILL.md) for briefings and alerts and [maru-mail-send](plugins/maru-mail-send/skills/maru-mail-send/SKILL.md) for approval-gated Gmail send; install one with `maru plugin install --folder plugins/<name>`
 
 ## Install
 
@@ -54,7 +53,7 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
-The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_CHANNEL=beta` / `nightly` select those feeds; legacy `dev` still selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. The GitHub repo can stay private; no GitHub token is required for install.
+The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_CHANNEL=beta` / `nightly` select those feeds; legacy `dev` still selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. No GitHub token is required for install.
 
 Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux` / `libfuse2`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
 
@@ -112,7 +111,7 @@ Apple Silicon only for the packaged app today.
    curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
    ```
 
-   It needs Node 24 or newer and npm, and on Linux a C++ compiler; the script does not install them. It builds the server from source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. While the source repository is not readable without sign-in, the release download fails with a clear message; from a checkout, point the script at the checkout instead:
+   It needs Node 24 or newer and npm, and on Linux a C++ compiler; the script does not install them. It builds the server from source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. It downloads the source of the release from GitHub; from a checkout, point the script at the checkout instead:
 
    ```sh
    MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server
@@ -169,7 +168,7 @@ Maru lists terminals and agent runs from two kinds of location side by side: **T
    ssh home-server true
    ```
 
-2. **Add the host.** Open **Settings → Workspaces** (or the command palette, "Workspaces settings"). This Mac is always there, with the tmux session `maru-runs` and the runs folder `~/.maru/runs`. Select **Add host** and enter the alias. A remote host defaults to the tmux session `maru` and the runs folder `~/dev/maru-runs`, where `~/` is that host's home. Pick the **Default location** for new terminals and runs, then **Save**. `MARU_RUNS_HOST`, `MARU_RUNS_TMUX_SESSION`, and `MARU_RUNS_ROOT` set a default remote host until you save. Settings from an older Maru carry over.
+2. **Add the host.** Open **Settings → Workspaces** (or the command palette, "Workspaces settings"). This Mac is always there, with the tmux session `maru-runs` and the runs folder `~/.maru/runs`. Select **Add host** and enter the alias. A remote host defaults to the same tmux session and runs folder, where `~/` is that host's home. Pick the **Default location** for new terminals and runs, then **Save**. `MARU_RUNS_HOST`, `MARU_RUNS_TMUX_SESSION`, and `MARU_RUNS_ROOT` set a default remote host until you save. Settings from an older Maru carry over.
 
 3. **Open a terminal.** In the Workers tab of the right rail, select **New terminal**, pick a location and a folder (recent folders are one click away), and select **Open**. The terminal is a window of a `maru-term` tmux session on that machine, so it survives quitting Maru. Install tmux from **Settings → Setup check** (or `brew install tmux` on a Mac with Homebrew). Without tmux, Maru opens a plain shell, says it ends when Maru quits, and links to Setup check.
 

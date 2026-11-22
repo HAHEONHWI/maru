@@ -233,7 +233,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
 function Usage() {
   return (
     <Group title="This month">
-      <Row label="Tokens" description="Per-agent token use, once the Gateway reports it.">
+      <Row label="Tokens" description="Per-agent token use, once the server reports it.">
         <span className="settings-value">Not available yet</span>
       </Row>
     </Group>
@@ -251,16 +251,14 @@ function BriefingsSettings() {
         Routine schedules
       </h4>
       <p className="settings-lede">
-        Each Gateway job gets the editor that fits its schedule: days and times for weekly jobs
-        (saved as cron in Asia/Seoul, alert-style jobs can have several times), an interval for
-        repeating jobs, and a date and time for one-time jobs. System jobs such as the heartbeat are
-        shown but not edited here.
+        Each routine gets the editor that fits its schedule: days and times for weekly routines
+        (saved as cron in the routine&apos;s time zone, alert-style routines can have several
+        times), an interval for repeating routines, and a date and time for one-time routines.
+        System jobs such as the heartbeat are shown but not edited here.
       </p>
       {routines.length === 0 ? (
         <div className="settings-card">
-          <p className="settings-empty">
-            No routines yet. Connect to a Gateway that has cron jobs.
-          </p>
+          <p className="settings-empty">No routines yet.</p>
         </div>
       ) : (
         <div className="briefing-schedule-list">
@@ -291,7 +289,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
   const connectorsApi = useServerConnectorsApi()
   const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
-  const serverOnly = agents.length > 0 && agents.every((agent) => agent.backend === 'maru-server')
+  const serverOnly = agents.every((agent) => agent.backend === 'maru-server')
   const sections = SECTIONS.filter(
     (candidate) =>
       (candidate.id !== 'devices' || serverPaired) &&

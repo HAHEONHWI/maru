@@ -116,8 +116,8 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
             <Dialog.Content className="memory-dialog" aria-describedby={undefined}>
               <Dialog.Title className="memory-dialog-title">Delete {group.name}?</Dialog.Title>
               <Dialog.Description className="memory-dialog-description">
-                This removes the team session on the Gateway and clears Maru&apos;s member list.
-                Each bot keeps its own conversation and memory.
+                This removes the team session on the server and clears Maru&apos;s member list. Each
+                bot keeps its own conversation and memory.
               </Dialog.Description>
               {error && (
                 <p className="memory-dialog-description" data-tone="danger" role="alert">

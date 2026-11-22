@@ -1,7 +1,7 @@
 # 0022. Required tools setup (tmux, libfuse2)
 
 - Status: accepted
-- Milestone: M2 Desktop 작업 공간
+- Milestone: M2 Desktop workspace
 - Issue: #244
 - Related: [0007](0007-one-line-installer.md), [0005](0005-background-runs.md), ADR [0008](../adr/0008-workspace-locations.md)
 

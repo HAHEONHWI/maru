@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { ENGINES } from "../engines/worker.js";
 import { MethodError } from "../protocol/errors.js";
 import {
   SIGN_IN_SESSION_MS,
@@ -11,7 +12,10 @@ import {
   releaseSignIn,
   signInKey,
   waitForSignIn,
+  requireEngineCommand,
+  SILENT_PROGRESS,
   type LoginStarter,
+  type SignInProgress,
 } from "./sign-in.js";
 
 export const LOGIN_URL_TIMEOUT_MS = 30_000;
@@ -42,17 +46,17 @@ function lastLine(output: string): string {
   return lastOutputLine(output, (line) => line.replace(/^Paste code here if prompted >\s*/, ""));
 }
 
-function childEnv(): NodeJS.ProcessEnv {
+function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(base)) {
     if (typeof value === "string") env[key] = value;
   }
   return { ...env, ...loginEnv, BROWSER: "true" };
 }
 
-function claudeStarter(bin: string, args: readonly string[]): LoginStarter {
+function claudeStarter(bin: string, args: readonly string[], env: NodeJS.ProcessEnv): LoginStarter {
   return (sink) => {
-    const child = spawn(bin, [...args], { env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(bin, [...args], { env, stdio: ["pipe", "pipe", "pipe"] });
     const read = (chunk: Buffer): void => {
       sink.output(chunk.toString("utf8"));
     };
@@ -76,18 +80,45 @@ function claudeStarter(bin: string, args: readonly string[]): LoginStarter {
   };
 }
 
-export async function startClaudeLogin(accountId: string): Promise<{ readonly url: string }> {
-  const command = loginCommand ?? ["claude", "auth", "login"];
+export async function startClaudeLogin(
+  accountId: string,
+  runEnv: NodeJS.ProcessEnv = process.env,
+  progress: SignInProgress = SILENT_PROGRESS,
+): Promise<{ readonly url: string; readonly signIn: string }> {
+  progress.emit("preparing");
+  try {
+    return await openClaudeLogin(accountId, runEnv, progress);
+  } catch (error) {
+    progress.emit("failed", { reason: error instanceof Error ? error.message : "Claude Code sign-in did not start" });
+    throw error;
+  }
+}
+
+async function openClaudeLogin(accountId: string, runEnv: NodeJS.ProcessEnv, progress: SignInProgress): Promise<{ readonly url: string; readonly signIn: string }> {
+  const command = loginCommand ?? [ENGINES.claude.bin, "auth", "login"];
   const [bin, ...args] = command;
   if (bin === undefined) throw new MethodError("unavailable", "no Claude Code command");
-  const session = openSignIn(claudeKey(accountId), claudeStarter(bin, args));
+  const found = await requireEngineCommand({ ...ENGINES.claude, bin }, childEnv(runEnv));
+  const session = openSignIn(claudeKey(accountId), claudeStarter(found.path, args, found.env), progress);
   await waitForSignIn(session, () => session.exited || loginUrlIn(session.output) !== null, LOGIN_URL_TIMEOUT_MS);
   const url = loginUrlIn(session.output);
-  if (url !== null && !session.exited) return { url };
-  releaseSignIn(session);
-  if (session.missing) throw new MethodError("unavailable", "Claude Code is not installed on this device");
+  if (url !== null && !session.exited) {
+    progress.emit("waiting-for-code", { url });
+    return { url, signIn: progress.id };
+  }
   const detail = lastLine(session.output);
-  throw new MethodError("unavailable", detail.length > 0 ? `Claude Code sign-in did not start: ${detail}` : "Claude Code sign-in did not start");
+  const message = session.missing
+    ? "Claude Code is not installed on this device"
+    : detail.length > 0
+      ? `Claude Code sign-in did not start: ${detail}`
+      : "Claude Code sign-in did not start";
+  progress.emit("failed", { reason: message });
+  releaseSignIn(session);
+  throw new MethodError("unavailable", message);
+}
+
+export function claudeSignInProgress(accountId: string): SignInProgress | undefined {
+  return pendingSignIn(claudeKey(accountId))?.progress;
 }
 
 export async function finishClaudeLogin(
@@ -104,14 +135,17 @@ export async function finishClaudeLogin(
     return { outcome: "failed", error: "that is not a sign-in code" };
   }
   const before = session.output.length;
+  session.progress.emit("verifying");
   session.handle.write(`${trimmed}\n`);
   const exited = await waitForSignIn(session, () => session.exited, LOGIN_CODE_TIMEOUT_MS);
   const after = session.output.slice(before);
   const succeeded = exited && (session.exitCode === 0 || after.includes(SUCCESS_LINE));
-  const failure = exited ? lastLine(after) : "Claude Code did not answer in time";
+  const failure = (exited ? lastLine(after) : "Claude Code did not answer in time").split(trimmed).join("[redacted]");
+  const error = failure.length > 0 ? failure : "the sign-in failed";
+  if (!succeeded) session.progress.emit("failed", { reason: error });
   releaseSignIn(session);
   if (succeeded) return { outcome: "ok" };
-  return { outcome: "failed", error: failure.length > 0 ? failure : "the sign-in failed" };
+  return { outcome: "failed", error };
 }
 
 export function cancelClaudeLogin(accountId: string): void {

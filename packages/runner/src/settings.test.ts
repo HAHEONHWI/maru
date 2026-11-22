@@ -25,7 +25,7 @@ const files = () => ({
 
 const withHost: WorkspacesSettings = {
   local: { session: 'maru-runs', root: '~/.maru/runs' },
-  remotes: [{ host: 'test-box', session: 'maru', root: '~/dev/maru-runs' }],
+  remotes: [{ host: 'test-box', session: 'maru-runs', root: '~/.maru/runs' }],
   defaultLocation: 'ssh:test-box' as WorkspacesSettings['defaultLocation'],
   ...NOTIFY_DEFAULTS,
 }
@@ -62,8 +62,8 @@ describe('migrateSingleSource', () => {
       migrateSingleSource({
         kind: 'ssh',
         host: 'test-box',
-        session: 'maru',
-        root: '~/dev/maru-runs',
+        session: 'maru-runs',
+        root: '~/.maru/runs',
       }),
     ).toEqual(withHost)
   })
@@ -79,7 +79,7 @@ describe('workspaces store', () => {
   it('reads the old single-source file until settings are saved', async () => {
     await writeFile(
       files().legacy,
-      JSON.stringify({ kind: 'ssh', host: 'test-box', session: 'maru', root: '~/dev/maru-runs' }),
+      JSON.stringify({ kind: 'ssh', host: 'test-box', session: 'maru-runs', root: '~/.maru/runs' }),
     )
     const store = createWorkspacesStore(files(), {})
     expect((await store.load()).settings).toEqual(withHost)

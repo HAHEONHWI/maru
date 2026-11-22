@@ -192,7 +192,7 @@ export class PrimaryLink {
       return;
     }
     const held = this.#options.onEvent?.(frame) === false;
-    if (frame.event === "message.delta") return;
+    if (frame.event === "message.delta" || frame.event === "account.signIn") return;
     if (held) return;
     this.#moveTo(frame.seq);
   }

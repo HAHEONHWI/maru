@@ -247,11 +247,22 @@ describe("plugins", () => {
     expect(catalogPlugins(db, "NOTION").plugins[0]?.installed).toBe(false);
   });
 
+  it("reads the optional plugins in plugins/ as valid plugin folders", () => {
+    const root = shippedCatalogRoot();
+    if (root === null) throw new Error("shipped catalog missing");
+    const optional = join(dirname(root), "plugins");
+    const flow = readPlugin(join(optional, "flow"));
+    expect(flow.connectors.map((connector) => connector.id)).toEqual(["flow"]);
+    expect(flow.skills.map((skill) => skill.name)).toEqual(["flow"]);
+    expect(readPlugin(join(optional, "maru-brief")).skills.map((skill) => skill.name)).toEqual(["maru-brief"]);
+    expect(readPlugin(join(optional, "maru-mail-send")).skills.map((skill) => skill.name)).toEqual(["maru-mail-send"]);
+  });
+
   it("installs a shipped catalog plugin without using the network", () => {
     const root = shippedCatalogRoot();
     if (root === null) throw new Error("shipped catalog missing");
     const catalog = loadCatalog(root);
-    expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "flow", "github", "google", "notion", "slack"]);
+    expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "github", "google", "notion", "slack"]);
     expect(catalog.every((entry) => entry.version === "1.0.0")).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);

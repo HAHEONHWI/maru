@@ -40,6 +40,10 @@ const PATH_PRELUDE = `set -u
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH
 `
 
+function givenBin(variable: string, bin: string): string {
+  return `${variable}=${shellQuote(bin)}; [ -x "$${variable}" ] || ${variable}=''; PATH=${shellQuote(posix.dirname(bin))}":$PATH"; export PATH`
+}
+
 function findBin(variable: string, bins: readonly string[]): string {
   const tries = bins.map((bin) => `command -v ${shellQuote(bin)} 2>/dev/null`)
   return `${variable}=$(${tries.join(' || ')})`
@@ -139,6 +143,7 @@ export interface LaunchPlan {
   
   readonly notify: boolean
   readonly env?: Readonly<Record<string, string>>
+  readonly bin?: string
 }
 
 export function isEnvName(name: string): boolean {
@@ -172,7 +177,7 @@ export function launchScript(
   const delimiter = delimiterFor(plan.prompt, random)
   const session = shellQuote(plan.place.session)
   return `${PATH_PRELUDE}q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\\\\\''/g")"; }
-${findBin('cli', LAUNCH_ENGINES[plan.engine].bins)}
+${plan.bin === undefined ? findBin('cli', LAUNCH_ENGINES[plan.engine].bins) : givenBin('cli', plan.bin)}
 [ -n "$cli" ] || { echo 'E no-engine'; exit 0; }
 command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
 cd ${shellPath(plan.folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
@@ -285,6 +290,7 @@ export async function launch(
     ownerSession: input.ownerSession ?? null,
     notify: input.notify !== false,
     ...(input.env === undefined ? {} : { env: input.env }),
+    ...(input.bin === undefined ? {} : { bin: input.bin }),
   }
   const result = await source.exec('sh -s', launchScript(plan))
   if (!result.ok) {

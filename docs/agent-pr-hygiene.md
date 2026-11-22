@@ -46,7 +46,7 @@ Docs-only planning work is usually `type:docs` + `area:docs` + `priority:p2`.
 ## Docs-only extras
 
 - Prefer `npm run markdownlint` (uses `.markdownlint.jsonc`) on the tree, or `markdownlint-cli2` on every changed `*.md`.
-- No secrets, tokens, personal paths, school identifiers, or private export contents (same as Grok import rules in spec 0004).
+- No secrets, tokens, personal paths, organization identifiers, or private export contents (same as Grok import rules in spec 0004).
 - Behavior/architecture text → update `docs/specs/` and/or `docs/FUTURE.md` / ADR; tick the checklist item with paths.
 - `docs/PROVENANCE.md` only if code was borrowed; otherwise checklist **(n/a)**.
 

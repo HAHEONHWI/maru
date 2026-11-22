@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -133,6 +133,22 @@ describe("startAcpWorker", () => {
     await worker.first;
     await worker.stop();
     await expect(worker.steer("second")).rejects.toThrow("stopped");
+  });
+
+  it("starts a CLI found in ~/.local/bin of HOME while PATH is /usr/bin:/bin", async () => {
+    const { folder, marks, config } = await fixture();
+    const home = join(folder, "home");
+    const bin = join(home, ".local", "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "fake-acp"), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(config.command[1] ?? "")}\n`);
+    await chmod(join(bin, "fake-acp"), 0o755);
+    const env = { HOME: home, PATH: "/usr/bin:/bin", npm_config_prefix: join(folder, "npm") };
+    const worker = await started(startAcpWorker({ ...config, command: ["fake-acp"] }, { folder, prompt: "hello", env }));
+    expect((await worker.first).stopReason).toBe("end_turn");
+    expect(await readFile(join(marks, "cwd"), "utf8")).toBe(folder);
+    await expect(
+      startAcpWorker({ ...config, command: ["no-such-acp"] }, { folder, prompt: "hello", env }),
+    ).rejects.toThrow(`Grok Build is not installed on this device. Checked: /usr/bin/no-such-acp, /bin/no-such-acp, ${bin}/no-such-acp, `);
   });
 
   it("fails when the configured command is not installed", async () => {

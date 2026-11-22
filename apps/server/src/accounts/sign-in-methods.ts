@@ -1,6 +1,7 @@
-import type { Params, Result } from "@chaeyn/maru-protocol";
+import type { EventFrame, Params, Result } from "@chaeyn/maru-protocol";
 import type { SpawnPty } from "@chaeyn/maru-runner";
 import { refreshOwnAgents, type DetectHost } from "../agents/detect.js";
+import { newestSeq } from "../db/database.js";
 import { readDevice, readPrimary } from "../devices/devices.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName } from "../engines/acp-engines.js";
 import { ENGINES, type WorkerEngine } from "../engines/worker.js";
@@ -11,10 +12,11 @@ import { cancelSignInAccount, signInAccount, signInAccountCode } from "./account
 import { CODEX_DEVICE_CODE, signInCodexWithKey } from "./codex-login.js";
 import { cancelDeviceCodeLogin, startDeviceCodeLogin, waitDeviceCodeLogin, type DeviceCodeRecipe } from "./device-code-login.js";
 import { storeEngineToken } from "./engine-token.js";
-import type { SignInOutcome } from "./sign-in.js";
+import { signInProgress, type SignInEvent, type SignInOutcome, type SignInProgress } from "./sign-in.js";
 
 export interface SignInServices extends DetectHost {
   readonly secrets: SecretStore;
+  readonly hub: { flush(): void; pass(frame: EventFrame): void };
   readonly loadPty?: () => Promise<SpawnPty>;
 }
 
@@ -24,6 +26,16 @@ const KEY_ENGINES: readonly string[] = [
   ENGINES.codex.label,
   ...ACP_ENGINE_NAMES.filter((name) => ACP_ENGINES[name].signIn.tokenEnv !== null).map((name) => ACP_ENGINES[name].label),
 ];
+
+function progressFor(services: SignInServices, account: string, engine: SignInEvent["engine"]): SignInProgress {
+  return signInProgress(account, engine, (data) => {
+    services.hub.pass({ event: "account.signIn", seq: newestSeq(services.db), data });
+  });
+}
+
+function agentsChanged(services: SignInServices): () => Promise<void> {
+  return () => refreshOwnAgents(services).then(() => undefined);
+}
 
 function isAccountEngine(engine: SignInEngine | undefined): boolean {
   return engine === undefined || engine === "claude";
@@ -59,10 +71,21 @@ async function noteOutcome<T extends SignInOutcome | { readonly outcome: "pendin
 }
 
 export async function signIn(services: SignInServices, params: Params<"account.signIn">): Promise<Result<"account.signIn">> {
-  if (params.engine === undefined || isAccountEngine(params.engine)) return signInAccount(services.db, params.id);
+  if (params.engine === undefined || isAccountEngine(params.engine)) {
+    return signInAccount(services.db, params.id, services.runEnv, progressFor(services, params.id, "claude"));
+  }
   const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
-  return startDeviceCodeLogin({ runEnv: services.runEnv, loadPty: services.loadPty ?? loadNodePty }, recipe, params.id);
+  return startDeviceCodeLogin(
+    {
+      runEnv: services.runEnv,
+      loadPty: services.loadPty ?? loadNodePty,
+      progress: progressFor(services, params.id, params.engine),
+      signedIn: agentsChanged(services),
+    },
+    recipe,
+    params.id,
+  );
 }
 
 export function signInCode(services: SignInServices, params: Params<"account.signIn.code">): Promise<Result<"account.signIn.code">> {
@@ -78,7 +101,7 @@ export async function signInWait(services: SignInServices, params: Params<"accou
   }
   const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
-  return noteOutcome(services, await waitDeviceCodeLogin(services.runEnv, recipe, params.id));
+  return noteOutcome(services, await waitDeviceCodeLogin(recipe, params.id));
 }
 
 export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
@@ -88,8 +111,22 @@ export async function signInWithKey(services: SignInServices, params: Params<"ac
   }
   const engine = engineOf(params.engine);
   requirePrimaryDevice(services, params.id, engine);
-  if (params.engine === "codex") return noteOutcome(services, await signInCodexWithKey(services.runEnv, params.id, params.apiKey));
-  await storeEngineToken(services.secrets, engine.name, params.apiKey);
+  const progress = progressFor(services, params.id, params.engine);
+  if (params.engine === "codex") {
+    return noteOutcome(services, await signInCodexWithKey(services.runEnv, params.id, params.apiKey, progress, agentsChanged(services)));
+  }
+  return sealEngineToken(services, engine, params.apiKey, progress);
+}
+
+async function sealEngineToken(services: SignInServices, engine: WorkerEngine, token: string, progress: SignInProgress): Promise<SignInOutcome> {
+  progress.emit("preparing");
+  try {
+    await storeEngineToken(services.secrets, engine.name, token);
+  } catch (error) {
+    progress.emit("failed", { reason: error instanceof Error ? error.message : `${engine.label} could not keep the token` });
+    throw error;
+  }
+  progress.emit("done");
   return { outcome: "ok" };
 }
 

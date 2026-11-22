@@ -3,7 +3,7 @@ import type { DeviceParams, DeviceResult } from "@chaeyn/maru-protocol";
 import { isEnvName, launch, type RunId, type RunsSource, type TmuxTarget } from "@chaeyn/maru-runner";
 import { MethodError } from "../protocol/errors.js";
 import { openLocalSource } from "../runs/runs.js";
-import { parseWorkerTarget, runEngineOf, steerRun, stopRun } from "../workers/launch.js";
+import { locateLocalEngine, parseWorkerTarget, runEngineOf, steerRun, stopRun } from "../workers/launch.js";
 import type { DeviceRequestHandlers } from "./requests.js";
 import { watchWorker } from "./worker-events.js";
 
@@ -39,11 +39,20 @@ async function startWorker(
   if (!Object.keys(params.env).every(isEnvName)) {
     throw new MethodError("invalid_params", "env has a name that is not an environment variable name");
   }
+  const local = await locateLocalEngine(params.engine, deps.runEnv);
+  if (local.problem !== undefined) return { tmux: null, problem: local.problem.slice(0, PROBLEM_MAX) };
   const opened = openLocalSource(deps.dataDir, deps.runEnv);
   const outcome = await launch(
     opened.source,
     opened.place,
-    { engine: runEngineOf(params.engine), folder: params.folder, prompt: params.prompt, notify: false, env: params.env },
+    {
+      engine: runEngineOf(params.engine),
+      folder: params.folder,
+      prompt: params.prompt,
+      notify: false,
+      env: params.env,
+      ...(local.bin === undefined ? {} : { bin: local.bin }),
+    },
     now,
   );
   if (!outcome.ok) return { tmux: null, problem: outcome.reason.slice(0, PROBLEM_MAX) };

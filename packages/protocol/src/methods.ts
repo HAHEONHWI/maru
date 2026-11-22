@@ -368,7 +368,7 @@ export const METHODS = {
   },
   "account.signIn": {
     params: object({ id }, { engine: oneOf(SIGN_IN_ENGINES) }),
-    result: object({ url }, { userCode: string({ min: 1, max: 64 }) }),
+    result: object({ url }, { userCode: string({ min: 1, max: 64 }), signIn: id }),
   },
   "account.signIn.code": {
     params: object({ id, code: string({ min: 1, max: 1024 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),

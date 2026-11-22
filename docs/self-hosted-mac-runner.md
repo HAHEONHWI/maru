@@ -1,5 +1,7 @@
 # Self-hosted macOS runner for desktop CI
 
+> This is an operations note for the maintainer. Contributors do not need a runner or signing certificates.
+
 Maru’s desktop mac jobs (`desktop-build`, `desktop-beta-build`,
 `desktop-dev-build`) run only on a repo-registered self-hosted Apple Silicon
 runner. There is no GitHub-hosted macOS fallback. If the Mac is offline or busy,

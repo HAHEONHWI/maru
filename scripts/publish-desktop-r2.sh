@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Upload desktop release artifacts to Cloudflare R2 (public releases host).
 # Secrets via env only: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
+# R2_BUCKET names the bucket (default: maru-releases).
 # Usage: publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta]
 #   latest (default): desktop/<tag>/ + desktop/latest/  (tagged releases)
 #   nightly:          desktop/<tag>/ + desktop/nightly/ (+ desktop/dev/ compat)
@@ -36,7 +37,7 @@ export AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
 export AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-auto}"
 ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-BUCKET="s3://maru-releases"
+BUCKET="s3://${R2_BUCKET:-maru-releases}"
 RELEASE_DIR="apps/desktop/release"
 STABLE_DIR="${RELEASE_DIR}/stable"
 VERSION_PREFIX="desktop/${TAG}"

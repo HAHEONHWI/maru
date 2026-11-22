@@ -342,7 +342,7 @@ export function WorkspacesSettings() {
           </Row>
           <Row
             label="Notify bot when a run finishes"
-            description="Sends one event to the owning bot’s Gateway session. On by default."
+            description="Sends one event to the owning bot’s session. On by default."
           >
             <Switch.Root
               className="switch"

@@ -1,220 +1,220 @@
-# 0005. 백그라운드 실행
+# 0005. Background runs
 
-- 상태: draft
-- 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7, #54 (원격 실행), #102 (이 Mac과 원격을 함께), #127 (대시로 시작하는 프롬프트), #128 (launch timeout 정리), #151 (완료 시 봇 알림)
-- 관련: 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0021](0021-orchestrated-jobs.md) (Workers · 장치 독립 인라인 행·Worker pane·병합)·[0027](0027-maru-server.md)
-- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
+- Status: draft
+- Milestone: M1 (replacing the previous assistant setup)
+- Issue: #7, #54 (remote runs), #102 (this Mac and remote together), #127 (prompts that start with a dash), #128 (launch timeout cleanup), #151 (bot notification on completion)
+- Related: specs [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0021](0021-orchestrated-jobs.md) (Workers: device-independent inline rows, the Worker pane, merge)·[0027](0027-maru-server.md)
+- Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
-## 목표
+## Goal
 
-에이전트가 오래 걸리는 코딩·분석 작업을 Claude Code 백그라운드 실행으로 넘기고, 끝나면 결과를 정확히 한 번 보고해요.
-실행은 보이지 않는 headless 프로세스가 아니라 tmux 창 안의 대화형 Claude Code 프로세스예요. 사용자는 Maru에서 실행을 실시간으로 보고, 직접 입력해 방향을 바꾸고, 멈출 수 있어요. (PRODUCT.md §4.9)
-기존 Grok Bot 셋업의 실행 디렉터리·상태·한 번만 보고 규칙은 그대로 옮겨요.
+An agent hands long coding and analysis work to a Claude Code background run, and reports the result exactly once when it ends.
+A run is not an invisible headless process. It is an interactive Claude Code process inside a tmux window. The user watches the run live in Maru, types into it to change its direction, and can stop it. (PRODUCT.md §4.9)
+The run directory, the states, and the report-once rule of the previous assistant setup carry over unchanged.
 
-## 사용자 스토리
+## User stories
 
-- 나는 에이전트에게 작업을 맡기면 바로 답을 받고, 작업은 뒤에서 돌길 원해요.
-- 나는 작업이 끝나면 성공이든 실패든 알림을 한 번만 받길 원해요.
-- 나는 서버가 재부팅되거나 프로세스가 죽어도 그 실행이 "중단"으로 보고되길 원해요.
-- 나는 결과 보고가 긴 로그가 아니라 짧은 요약이길 원해요.
-- 나는 실행 중인 작업을 패널에서 보길 원해요. (스펙 0001)
-- 나는 실행 하나를 열어 터미널 화면을 실시간으로 보고, 거기에 직접 입력해 방향을 바꾸길 원해요.
-- 나는 잘못 가고 있는 실행을 패널에서 바로 멈추길 원해요.
-- 나는 Maru가 도는 Mac과 홈 서버의 실행을 한 목록에서 보길 원해요.
-- 나는 Maru에서 바로 이 Mac이나 서버에 터미널을 열고, 새 에이전트 실행을 시작하길 원해요.
+- As a user, I want an answer right away when I give an agent a task, while the work runs in the background.
+- As a user, I want exactly one notification when the work ends, whether it succeeded or failed.
+- As a user, I want a run reported as "interrupted" when the server reboots or the process dies.
+- As a user, I want the result report to be a short summary, not a long log.
+- As a user, I want to see running work in the panel. (spec 0001)
+- As a user, I want to open one run, watch its terminal screen live, and type into it to change its direction.
+- As a user, I want to stop a run that is going wrong, right from the panel.
+- As a user, I want to see the runs on the Mac that runs Maru and on a remote server in one list.
+- As a user, I want to open a terminal on this Mac or on the server from Maru, and start a new agent run.
 
-## 범위
+## Scope
 
-| 포함 (M1) | 제외 |
+| In (M1) | Out |
 |---|---|
-| 실행 디렉터리 규약 | 여러 머신에 작업 분산 |
-| 실행 래퍼 (tmux 창 하나당 대화형 Claude Code 하나) | Web·iOS에서 라이브 터미널 열기 (M5·M6, PRODUCT.md §6) |
-| 완료 알림 (서버 이벤트 → 소유 봇 대화의 새 턴) | 에이전트가 다른 실행의 터미널에 입력하기 |
-| 한 번만 보고 (`.reported` + idempotency key) | |
-| 중단 감지 | |
-| Desktop에서 실행 중인 세션에 붙기: 보기, 입력(조종), 중지 | |
-| 위치: 이 Mac과 원격 호스트를 동시에 (#102) | |
-| Desktop에서 새 터미널, 새 실행 시작 (#102) | |
+| Run directory convention | Spreading work across several machines |
+| Run wrapper (one interactive Claude Code per tmux window) | Opening a live terminal from Web or iOS (M5, M6, PRODUCT.md §6) |
+| Completion notification (server event → a new turn in the owner bot's conversation) | An agent typing into another run's terminal |
+| Report once (`.reported` + idempotency key) | |
+| Interruption detection | |
+| Attaching to a running session from Desktop: watch, type (steer), stop | |
+| Locations: this Mac and remote hosts at the same time (#102) | |
+| New terminal and new run from Desktop (#102) | |
 
-## 설계
+## Design
 
-### 실행 디렉터리
+### Run directory
 
-에이전트마다 실행 루트가 있고, 실행 하나가 디렉터리 하나예요.
+Each agent has a runs root, and one run is one directory.
 
 ```text
-<runs-root>/<key>/          # key는 <YYYYMMDD-HHMM>-<slug> 또는 손으로 띄운 실행의 slug
-  started_at    # 시작 시각 (ISO 8601)
-  tmux_target   # tmux 세션:창 이름 (예: maru-runs:<디렉터리 이름>)
-  ended_at      # 완료로 판정한 시각
-  exit_code     # 프로세스 종료 코드. 프로세스가 아직 열려 있으면 없을 수 있어요.
-  tty.log       # 창 출력 전체 (pipe-pane). ANSI 코드 포함. 보고에 붙이지 않아요.
-  result.md     # 실행이 직접 쓰는 요약. 최대 15줄.
-  .done         # 실행이 result.md를 쓴 뒤 남기는 명시적 완료 표시 (선택)
-  .stopped      # 사용자가 Maru에서 중지함
-  .reported     # 보고 완료 표시
-  meta.txt      # 엔진·소유 봇. engine=… / owner_session=agent:… / notify=0|1 (선택 필드 포함)
+<runs-root>/<key>/          # key is <YYYYMMDD-HHMM>-<slug>, or the slug of a hand-started run
+  started_at    # start time (ISO 8601)
+  tmux_target   # tmux session:window name (for example maru-runs:<directory name>)
+  ended_at      # time the run was judged complete
+  exit_code     # process exit code. May be absent while the process is still open.
+  tty.log       # all window output (pipe-pane). Includes ANSI codes. Never attached to a report.
+  result.md     # summary the run writes itself. At most 15 lines.
+  .done         # explicit completion mark the run leaves after writing result.md (optional)
+  .stopped      # the user stopped it from Maru
+  .reported     # mark that the report was sent
+  meta.txt      # engine and owner bot. engine=… / owner_session=agent:… / notify=0|1 (with optional fields)
 ```
 
-실행 키(디렉터리 이름 = tmux 창 이름)는 `[A-Za-z0-9._-]`만 쓰고 `-`나 `.`으로 시작하지 않아요. tmux 대상과 원격 셸 스크립트에 들어가기 때문이에요.
+A run key (directory name = tmux window name) uses only `[A-Za-z0-9._-]` and does not start with `-` or `.`. It goes into tmux targets and remote shell scripts.
 
-`result.md`에는 바뀐 것, 검증 근거, 남은 문제를 써요.
+`result.md` holds what changed, the evidence of verification, and the problems that remain.
 
-### 상태
+### States
 
-대화형 프로세스는 일을 마친 뒤에도 열려 있을 수 있어요. 그래서 완료는 프로세스 종료만으로 정하지 않아요.
-**끝남 = 프로세스가 종료됐거나 `.done`이나 `result.md`가 있음. 성공 = 끝났고 `result.md`가 있음.** 대화형 에이전트는 `result.md`를 쓴 뒤에도 열려 있는 일이 많아서, Desktop은 `result.md`만 있어도 끝난 실행으로 봐요. 래퍼는 끝남을 판정할 때 `ended_at`을 한 번 쓰고, 그 뒤로는 상태 파일을 바꾸지 않아요.
-상태는 표의 위에서부터 처음 맞는 줄로 정해요. 보고 여부(`.reported`)는 상태와 따로 표시해요.
+An interactive process can stay open after it finishes its work. So completion is not decided by process exit alone.
+**Ended = the process exited, or `.done` or `result.md` exists. Succeeded = ended, and `result.md` exists.** An interactive agent often stays open after writing `result.md`, so Desktop treats a run as ended when only `result.md` exists. The wrapper writes `ended_at` once when it judges the run ended, and does not change the state files after that.
+The state is the first matching row from the top of the table. Whether the run was reported (`.reported`) is shown separately from the state.
 
-| 상태 | 조건 |
+| State | Condition |
 |---|---|
-| 중지 | `.stopped` 있음 (사용자가 멈춤) |
-| 성공 | `result.md` 있음, `exit_code`가 없거나 0 |
-| 실패 | `ended_at`이나 `.done` 있음, `result.md` 없음. 또는 `exit_code`가 0이 아님 |
-| 실행 중 | `started_at` 있음, `ended_at` 없음, tmux 창과 래퍼가 살아 있음 |
-| 중단 | `started_at` 있음, `ended_at` 없음, tmux 창이나 래퍼가 없음 |
+| Stopped | `.stopped` exists (the user stopped it) |
+| Succeeded | `result.md` exists, and `exit_code` is absent or 0 |
+| Failed | `ended_at` or `.done` exists and `result.md` does not. Or `exit_code` is not 0 |
+| Running | `started_at` exists, `ended_at` does not, and the tmux window and the wrapper are alive |
+| Interrupted | `started_at` exists, `ended_at` does not, and the tmux window or the wrapper is gone |
 
-### 실행 래퍼
+### Run wrapper
 
-- 모든 실행은 tmux 세션 하나(`maru-runs`)를 함께 쓰고, 실행마다 창 하나를 가져요. 창 이름은 실행 디렉터리 이름이에요.
-- 래퍼는 실행 디렉터리, 작업 디렉터리, 브리프를 받아요. 창을 만들고(`new-window -d`), `pipe-pane`으로 창 출력을 `<run-dir>/tty.log`에 계속 붙이고, `started_at`과 `tmux_target`을 쓴 뒤 바로 돌아와요.
-- 창 안에서는 대화형 Claude Code가 돌아요. 첫 입력은 pstack `poteto-mode`와 자기완결적인 브리프예요. 브리프는 `result.md`를 쓰고, 끝나면 프로세스를 끝내거나 `.done`을 만들라고 지시해요.
-- 래퍼는 프로세스 종료(성공, 오류, 크래시, kill)와 `.done`을 지켜보다가, 먼저 오는 쪽에서 완료를 판정해 `ended_at`(그리고 알면 `exit_code`)을 써요. `.done` 뒤에도 창은 열어 둬서 사용자가 이어서 볼 수 있어요.
-- 끝난 실행은 서버가 소유 봇 대화에서 새 턴을 시작해요 (아래 "한 번만 보고"). 예전 Grok Bot 웹훅 파일은 쓰지 않아요.
-- 에이전트는 래퍼를 셸 명령 하나로 띄우고 바로 돌아와요. `nohup`이나 끝의 `&`로 분리하지 않아요. 실행을 tmux가 붙잡고 있어서 따로 분리할 필요가 없어요.
-- 실행 안에서도 pstack 규칙(검증 후 완료 보고, 리뷰)을 지켜요.
-- ACP 어댑터(스펙 0027 §2.3)가 같은 완료 보장을 주는지 확인되면 래퍼 대신 ACP로 바꿔요. (열린 질문 1)
+- All runs share one tmux session (`maru-runs`), and each run has one window. The window name is the run directory name.
+- The wrapper takes the run directory, the working directory, and the brief. It creates the window (`new-window -d`), keeps appending the window output to `<run-dir>/tty.log` with `pipe-pane`, writes `started_at` and `tmux_target`, and returns at once.
+- An interactive Claude Code runs inside the window. Its first input is an agent workflow skill and a self-contained brief. The brief tells the agent to write `result.md` and, when done, to end the process or create `.done`.
+- The wrapper watches for process exit (success, error, crash, kill) and for `.done`. Whichever comes first decides completion, and the wrapper writes `ended_at` (and `exit_code` when known). After `.done` the window stays open so the user can keep watching.
+- For an ended run, the server starts a new turn in the owner bot's conversation ("Report once" below). The webhook file of the previous assistant setup is not used.
+- The agent starts the wrapper with one shell command and returns at once. It does not detach with `nohup` or a trailing `&`. tmux holds the run, so no separate detach is needed.
+- A run also follows the workflow rules (verify before reporting done, review).
+- If the ACP adapter (spec 0027 §2.3) is confirmed to give the same completion guarantee, ACP replaces the wrapper. (open question 1)
 
-### 한 번만 보고 (결정 2026-11-17, #151)
+### Report once (decided 2026-11-17, #151)
 
-완료 알림은 끝난 Worker가 소유 봇 대화에서 턴 하나를 시작하는 것이에요. 봇이 스케줄로 폴링하지 않아요 (스펙 0027 §2.3).
+A completion notification is an ended Worker starting one turn in the owner bot's conversation. The bot does not poll on a schedule (spec 0027 §2.3).
 
-1. **소유자.** 소유 봇은 실행을 시작한 턴의 봇이에요. 손으로 띄운 실행은 `worker.start`에서 봇을 이름으로 지정하고, 지정이 없으면 거부해요. 서버는 `meta.txt`의 `owner_session=agent:…`를 그 봇으로 채워요 (스펙 0027 §2.3).
-2. **켜고 끄기.** 기본은 켜져 있어요 (`notifyRunComplete: true`). Settings에서 전역으로 끄거나, New run에서 실행마다 끄면 (`notify=0`) 그 실행은 알리지 않아요.
-3. **끝남 감지.** 이 컴퓨터는 실행 루트 `fs.watch`(디바운스)로, 원격 호스트는 몇 초 간격 목록 조회로 끝남을 봐요. 이벤트(또는 원격 목록 갱신)가 있을 때만 스캔해요. 끝남 = `succeeded` · `failed` · `stopped` · `interrupted`.
-4. **보낼 내용.** 비밀값·프롬프트·`tty.log` 없이 실행 id, 위치 라벨과 id, 결과(성공/실패 등), `result.md` 경로, 있으면 첫 줄 요약만 보내요.
-5. **한 번만.** 보낸 뒤 `.reported`를 만들어요. 요청의 `key`는 `maru-run-complete:<location>/<id>`로 고정해서, Maru를 껐다 켜도 같은 실행은 한 번이에요. 서버는 같은 `key`를 한 번만 적용해요. 전송이 실패하면 `.reported`를 만들지 않아 다음 스캔에서 다시 시도해요 (스펙 0027 §2.4).
-6. **시작 시.** Desktop이 뜰 때 모든 위치를 한 번 스캔해, 끝났는데 `.reported`가 없는 실행을 이어서 알려요.
+1. **Owner.** The owner bot is the bot of the turn that started the run. A hand-started run names its bot in `worker.start`, and a start that names none is refused. The server fills `owner_session=agent:…` in `meta.txt` with that bot (spec 0027 §2.3).
+2. **On and off.** It is on by default (`notifyRunComplete: true`). Turning it off globally in Settings, or per run in New run (`notify=0`), means that run sends no notification.
+3. **Detecting the end.** This computer sees the end through `fs.watch` on the runs root (debounced), and a remote host through a list query every few seconds. A scan happens only when there is an event (or a refreshed remote list). Ended = `succeeded` · `failed` · `stopped` · `interrupted`.
+4. **What is sent.** Only the run id, the location label and id, the outcome (succeeded, failed, and so on), the `result.md` path, and its first line as a summary when there is one. No secrets, no prompt, no `tty.log`.
+5. **Once.** After sending, `.reported` is created. The request `key` is fixed as `maru-run-complete:<location>/<id>`, so the same run is reported once even when Maru is restarted. The server applies the same `key` only once. If sending fails, `.reported` is not created and the next scan tries again (spec 0027 §2.4).
+6. **At start.** When Desktop starts, it scans every location once and reports the runs that ended without `.reported`.
 
-### 패널 표시
+### Panel display
 
-- 패널은 실행 루트를 읽는 Maru 플러그인 도구로 상태를 받아요.
-- Activity 탭에는 채팅 실행과 백그라운드 실행이 **하나의 활동 목록**으로 나와요. 백그라운드/분리 실행은 별도 섹션이 아니라 행의 **Background** 배지(그리고 All / Background 필터)로 구분해요. 실행 중이면 봇·이름·경과·터미널 마지막 줄을, 끝났으면 상태와 `result.md` 첫 줄을 보여 줘요. 빈 섹션은 숨겨요. (스펙 0001 "실시간 작업 보기", 이슈 #196)
-- Runs 탭은 New terminal / New run, 열린 터미널, 위치별 실행 목록을 보여 줘요. 패딩은 Activity·Memory와 같은 `--space-4` rail scroll을 써요.
+- The panel gets the state from a Maru plugin tool that reads the runs root.
+- The Activity tab shows chat runs and background runs as **one activity list**. A background or detached run is not a separate section; it is marked with a **Background** badge on its row (and the All / Background filter). A running row shows the bot, name, elapsed time, and the last terminal line. An ended row shows the state and the first line of `result.md`. Empty sections are hidden. (spec 0001, the live work section; issue #196)
+- The Runs tab shows New terminal / New run, the open terminals, and the run list by location. Its padding is the same `--space-4` rail scroll as Activity and Memory.
 
-### 라이브 터미널
+### Live terminal
 
-- 활동 목록의 백그라운드 실행 행을 누르면 워크스페이스 패인에 그 실행의 라이브 터미널이 열려요.
-- 사용자는 화면을 실시간으로 보고, 직접 입력해 실행을 조종하고, 중지 버튼으로 멈출 수 있어요.
-- 중지는 먼저 Ctrl-C를 보내고, 유예 시간 뒤에도 살아 있으면 창을 닫아요. 래퍼는 `.stopped`와 `ended_at`을 써요.
-- 끝난 실행을 열면 `tty.log`를 읽기 전용으로 보여 줘요.
+- Clicking a background run row in the activity list opens that run's live terminal in a workspace pane.
+- The user watches the screen live, types to steer the run, and stops it with the Stop button.
+- Stop first sends Ctrl-C, and closes the window if the run is still alive after a grace period. The wrapper writes `.stopped` and `ended_at`.
+- Opening an ended run shows `tty.log` read-only.
 
-#### 터미널 엔진 (결정 2026-11-15)
+#### Terminal engine (decided 2026-11-15)
 
-결정 기록: [ADR 0005](../adr/0005-terminal-engine-and-run-attach.md)
+Decision record: [ADR 0005](../adr/0005-terminal-engine-and-run-attach.md)
 
-- 구조는 Workspace 참고 레포(PRODUCT.md §8)를 따라요. renderer에는 xterm.js 호환 API의 터미널, main에는 node-pty가 있어요. 세션 유지는 tmux가 맡아요. 참고 레포는 분리된 pty 데몬으로 셸을 살려 두지만, Maru의 실행은 이미 tmux 안에 있어서 데몬이 필요 없어요.
-- 엔진은 Ghostty예요. `ghostty-web`(MIT, libghostty-vt를 WASM으로 빌드, xterm.js 호환 API)을 정확한 버전으로 고정해 써요. `@xterm/xterm`은 쓰지 않아요.
-- "Radix 위의 자체 컴포넌트" 원칙의 승인된 예외는 터미널 엔진 하나예요. 실행 목록, 툴바, 빠른 키, 확인 대화상자, 테마는 Radix와 디자인 토큰 위의 자체 코드예요.
-- 컴포넌트는 전송 인터페이스를 받는 재사용 터미널(`TerminalView`)과 실행 전용 래퍼(`RunTerminal`)로 나눠요. M2 터미널 패인은 다른 전송으로 같은 터미널을 써요.
+- The structure follows the Workspace reference repository (PRODUCT.md §8). The renderer has a terminal with an xterm.js-compatible API, and main has node-pty. tmux keeps the sessions. The reference repository keeps shells alive with a detached pty daemon, but Maru's runs are already inside tmux, so no daemon is needed.
+- The engine is Ghostty. `ghostty-web` (MIT, libghostty-vt built to WASM, xterm.js-compatible API) is pinned to an exact version. `@xterm/xterm` is not used.
+- The terminal engine is the one approved exception to the "own components on Radix" principle. The run list, toolbar, quick keys, confirmation dialogs, and theme are Maru's own code on Radix and the design tokens.
+- The components are split into a reusable terminal that takes a transport interface (`TerminalView`) and a run-only wrapper (`RunTerminal`). The M2 terminal pane uses the same terminal with a different transport.
 
-#### 전송 (결정 2026-11-15: 방식 B)
+#### Transport (decided 2026-11-15: option B)
 
-- 터미널 연결은 Desktop main 프로세스가 맡아요. renderer는 타입이 있는 preload 브리지로 출력과 입력만 주고받아요. (ADR 0003) 입력·중지는 앱의 최상위 renderer 프레임에서 온 요청만 받아요.
-- main은 실행 창 하나만 연결한 보기 전용 세션(`maru-view-…`, 상태 줄 끔)을 만들고(`new-session` 후 `link-window -k`), pty 안에서 `tmux attach-session -f ignore-size`로 붙어요.
-  - 실행 세션 전체를 묶은 그룹 세션은 쓰지 않아요. 그룹 세션은 창이 닫히면 다른 실행의 창으로 넘어가서, 입력이 엉뚱한 실행에 들어갈 수 있어요. 창 하나만 연결한 세션은 실행 창과 함께 끝나요.
-  - 보기 세션이 따로라서 사용자가 직접 붙은 클라이언트의 현재 창을 바꾸지 않아요.
-  - `ignore-size`라서 사용자가 직접 붙어 있으면 그 크기를 바꾸지 않아요. Maru만 붙어 있으면 창이 Maru 크기에 맞춰져요. 사용자가 더 큰 크기로 붙어 있으면 Maru 화면이 잘려 보일 수 있어요.
-- 같은 실행에 두 번 붙으면 pty 하나를 같이 써요. 마지막 구독이 끝나면 pty와 보기 세션을 닫아요. 앱이 시작할 때 클라이언트가 없는 `maru-view-*` 세션을 정리해요.
-- 실행 창이 살아 있는데 pty가 끊기면 main이 몇 번 다시 붙어요. 앱을 껐다 켜도 실행은 tmux에 있으므로 다시 붙으면 화면이 이어져요.
-- 스크롤백은 tmux가 가지고 있어요. 휠은 보기 세션의 `copy-mode`로 보내요. 전체 화면 앱(alt screen)에서는 휠을 방향키로 보내요. copy-mode는 창(pane)의 상태라서, 직접 붙은 사용자 화면도 함께 스크롤돼요. 복사·붙여넣기는 선택이 있을 때의 Cmd/Ctrl+Shift+C와 Cmd/Ctrl+Shift+V(맥은 Cmd+V)로 main의 공유 클립보드 IPC(`clipboard:write-text` / `clipboard:read-text`)를 써요. 붙여넣기는 ghostty의 bracketed paste를 유지해요. 앱의 권한 처리기(전부 거부)는 바꾸지 않아요.
-- `tmux_target`의 세션·창 이름은 `[A-Za-z0-9._-]`만 허용하고, 창 이름은 실행 디렉터리 이름과 같아야 해요. tmux에는 인자 배열로만 넘겨요. `tmux_target`이 없으면 `MARU_RUNS_TMUX_SESSION`(기본 `maru-runs`) 세션의 같은 이름 창을 봐요.
-- 실행 루트는 `MARU_RUNS_ROOT`(기본 `~/.maru/runs`)에서 읽어요. (열린 질문 2가 정해지면 바꿔요)
-- 실행이 홈 서버에 있으면 main은 사용자의 ssh(키 로그인, `BatchMode=yes`)로 붙어요. 결정 기록: [ADR 0007](../adr/0007-remote-runs-over-ssh.md). 새 포트나 새 공개 경로는 만들지 않아요. 같은 머신이면 로컬 tmux에 바로 붙어요.
-  - 실행이 어디 있는지는 "위치"가 정해요. 아래 "위치" 절을 봐요.
-  - 목록은 활동·실행 탭이 보일 때 3초마다 새로 읽어요. 한 번 읽을 때 ssh 명령 하나(공유 ControlMaster 연결)로 창 목록과 모든 실행 디렉터리의 메타데이터를 받아요. 실행 중인 실행의 마지막 줄은 tmux 화면(`capture-pane`)에서 입력창·안내 줄을 빼고 골라요.
-  - ssh 오류(모르는 호스트 키, 거절된 키, 닿지 않는 호스트)는 목록 자리에 문장으로 보여 줘요.
-  - 원격 창은 에이전트가 끝나도 셸이 남아서, ssh로 중지할 때는 Ctrl-C만 보내고 창은 닫지 않아요.
-- **보기와 조종.** 터미널은 보기(watching)로 열려요. main이 읽기 전용 tmux 클라이언트(`-f ignore-size,read-only`)로 붙고 입력을 버려요. "Take control"을 누르면 읽기·쓰기로 다시 붙고, 다시 누르면 보기로 돌아가요. 바꿀 때마다 감사 기록에 남겨요.
+- The Desktop main process owns the terminal connection. The renderer only exchanges output and input over the typed preload bridge. (ADR 0003) Input and stop are accepted only from requests that come from the app's top-level renderer frame.
+- main creates a view-only session that links just the one run window (`maru-view-…`, status line off) with `new-session` and then `link-window -k`, and attaches inside a pty with `tmux attach-session -f ignore-size`.
+  - A grouped session over the whole runs session is not used. When a window closes, a grouped session moves to another run's window, so input could land in the wrong run. A session that links one window ends together with the run window.
+  - Because the view session is separate, it does not change the current window of a client the user attached directly.
+  - Because of `ignore-size`, it does not change the size while the user is attached directly. When only Maru is attached, the window follows Maru's size. When the user is attached at a larger size, Maru's screen may look cut off.
+- Attaching to the same run twice shares one pty. When the last subscription ends, the pty and the view session are closed. When the app starts, it cleans up `maru-view-*` sessions that have no client.
+- If the pty drops while the run window is alive, main reattaches a few times. A run stays in tmux across an app restart, so reattaching continues the screen.
+- tmux holds the scrollback. The wheel goes to the view session's `copy-mode`. In a full-screen app (alt screen), the wheel is sent as arrow keys. copy-mode is a state of the pane, so the screen of a directly attached user scrolls too. Copy and paste use Cmd/Ctrl+Shift+C when there is a selection and Cmd/Ctrl+Shift+V (Cmd+V on a Mac), through main's shared clipboard IPC (`clipboard:write-text` / `clipboard:read-text`). Paste keeps ghostty's bracketed paste. The app's permission handler (deny everything) does not change.
+- The session and window names in `tmux_target` allow only `[A-Za-z0-9._-]`, and the window name must equal the run directory name. They are passed to tmux only as an argument array. Without `tmux_target`, Maru looks at the window of the same name in the `MARU_RUNS_TMUX_SESSION` session (default `maru-runs`).
+- The runs root is read from `MARU_RUNS_ROOT` (default `~/.maru/runs`). (This changes when open question 2 is decided)
+- When a run is on a remote host, main attaches over the user's ssh (key login, `BatchMode=yes`). Decision record: [ADR 0007](../adr/0007-remote-runs-over-ssh.md). No new port and no new public route is created. On the same machine, it attaches to the local tmux directly.
+  - The "location" decides where a run is. See "Locations" below.
+  - The list is read again every 3 seconds while the Activity or Runs tab is visible. One read is one ssh command (over a shared ControlMaster connection) that returns the window list and the metadata of every run directory. The last line of a running run is picked from the tmux screen (`capture-pane`), leaving out the input box and hint lines.
+  - An ssh error (unknown host key, rejected key, unreachable host) is shown as a sentence in place of the list.
+  - A remote window keeps its shell after the agent ends, so a stop over ssh only sends Ctrl-C and does not close the window.
+- **Watching and control.** A terminal opens as watching. main attaches as a read-only tmux client (`-f ignore-size,read-only`) and drops input. "Take control" reattaches read-write, and pressing it again returns to watching. Every switch is written to the audit log.
 
-### 위치 (결정 2026-11-16, #102)
+### Locations (decided 2026-11-16, #102)
 
-결정 기록: [ADR 0008](../adr/0008-workspace-locations.md)
+Decision record: [ADR 0008](../adr/0008-workspace-locations.md)
 
-- 모든 실행과 터미널에는 위치가 있어요. 이 컴퓨터(macOS에서는 "This Mac", 다른 OS에서는 "This computer")이거나 설정한 ssh 호스트예요. 이 컴퓨터는 항상 위치예요. 원격 호스트는 8개까지 더할 수 있어요.
-- 위치마다 출처가 하나씩 있고, 모두 동시에 돌아요. 실행 목록은 모든 위치의 실행을 최신순으로 합쳐서 보여 주고, 행마다 위치 배지를 붙여요. 읽지 못한 위치는 그 위치의 문제만 한 줄로 보여 줘요. ssh 호스트가 죽어도 로컬 실행은 그대로 보여요.
-- renderer는 실행과 터미널을 `run/<위치>/<id>`, `term/<위치>/<id>` 키로 불러요. 위치는 `local` 또는 `ssh:<호스트>`예요. main은 IPC 경계에서 키를 검사하고 그 위치의 출처로 보내요. 두 머신에 이름이 같은 실행이 있어도 섞이지 않아요.
-- 설정 → 작업 공간(Workspaces)에서 이 Mac의 tmux 세션·실행 루트, 원격 호스트 목록(호스트, tmux 세션, 실행 루트), 기본 위치를 정해요. 값은 userData의 `workspaces.json`에 둬요. 이 파일이 없으면 예전 `runs-settings.json`을 읽어요. ssh 출처였다면 그 호스트가 원격 호스트이자 기본 위치가 돼요. `MARU_RUNS_HOST`는 이제 이 컴퓨터 옆에 원격 호스트를 하나 더하고, `MARU_RUNS_TMUX_SESSION`·`MARU_RUNS_ROOT`는 그 호스트의 값이에요. 호스트가 없으면 이 컴퓨터의 값이에요.
-- Dock에서 띄운 Mac 앱은 launchd의 PATH를 받아서 Homebrew가 빠져요. 그래서 로컬 tmux, pty, 스크립트는 시작할 때 사용자 로그인 셸에서 읽은 PATH를 써요.
+- Every run and terminal has a location. It is this computer ("This Mac" on macOS, "This computer" on other systems) or a configured ssh host. This computer is always a location. Up to 8 remote hosts can be added.
+- Each location has one source, and all of them run at the same time. The run list merges the runs of every location, newest first, with a location badge on each row. A location that cannot be read shows only its own problem in one line. Local runs stay visible when an ssh host is down.
+- The renderer names runs and terminals with the keys `run/<location>/<id>` and `term/<location>/<id>`. A location is `local` or `ssh:<host>`. main checks the key at the IPC boundary and sends it to that location's source. Runs with the same name on two machines never mix.
+- Settings → Workspaces sets this Mac's tmux session and runs root, the remote host list (host, tmux session, runs root), and the default location. The values live in `workspaces.json` under userData. When that file is missing, the older `runs-settings.json` is read. If it had an ssh source, that host becomes a remote host and the default location. `MARU_RUNS_HOST` now adds one remote host beside this computer, and `MARU_RUNS_TMUX_SESSION` and `MARU_RUNS_ROOT` are that host's values. Without a host they are this computer's values.
+- A Mac app started from the Dock gets launchd's PATH, which lacks Homebrew. So the local tmux, pty, and scripts use the PATH read from the user's login shell at start.
 
-#### 새 터미널
+#### New terminal
 
-- 실행 탭의 "New terminal"은 위치와 작업 폴더(최근 폴더 목록 포함)를 고르고 터미널을 열어요. 터미널은 그 위치의 `maru-term` tmux 세션의 창 하나예요. 실행처럼 보기 세션으로 붙지만, 사용자 자신의 셸이라 처음부터 조종 상태예요. 앱을 껐다 켜도 남아 있어요.
-- 그 위치에 tmux가 없으면 로그인 셸을 pty로 바로 띄워요(로컬) 또는 `ssh -tt`로 띄워요(원격). 이 셸은 닫거나 Maru를 끄면 끝나고, 화면에 그렇게 적어요.
-- 닫기(Close)는 확인을 받은 뒤 창이나 셸을 끝내요.
+- "New terminal" in the Runs tab takes a location and a working folder (with a list of recent folders) and opens a terminal. The terminal is one window of the `maru-term` tmux session at that location. It attaches through a view session like a run, but it is the user's own shell, so it starts in control. It survives an app restart.
+- When the location has no tmux, a login shell is started directly in a pty (local) or with `ssh -tt` (remote). This shell ends when it is closed or when Maru quits, and the screen says so.
+- Close ends the window or the shell after a confirmation.
 
-#### 새 실행
+#### New run
 
-- 실행 탭의 "New run"은 프롬프트, 엔진(Claude Code `claude`, Cursor CLI `cursor-agent`), 폴더, 위치를 받아요. 위치에 무엇이 깔려 있는지 먼저 물어보고(`command -v`), 없는 CLI는 고를 수 없게 하고 이유를 적어요. tmux가 없으면 시작할 수 없어요.
-- 시작하면 POSIX `sh` 스크립트 하나가 위 실행 디렉터리(`started_at`, `meta.txt`, `prompt.txt`, `tmux_target`, `run.sh`)를 만들고, 그 위치의 실행 세션에 창을 열어 에이전트를 띄워요. `meta.txt`에는 `engine`, `owner_session`(있으면), `notify`를 남겨요. 이 컴퓨터와 ssh에 같은 스크립트를 써요. 키는 `<YYYYMMDD-HHMM>-<프롬프트 앞 단어>`이고, 이미 있으면 `-2`, `-3`을 붙여요.
-- 창은 `pipe-pane`이 붙을 때까지 tmux `wait-for` 채널에서 기다려서, `tty.log`에 첫 바이트부터 남아요. `run.sh`는 에이전트가 끝나면 `exit_code`와 `ended_at`을 써요.
-- 에이전트 CLI에는 프롬프트를 `--` 뒤에 넘겨요. `claude`와 `cursor-agent` 모두 앞이 `-`인 인자를 옵션으로 보므로, `--` 없이 넘기면 실행이 바로 실패해요.
-- 런처가 창을 연 뒤 15초 exec 제한이나 오류로 끊기면, 스크립트 trap과 Desktop의 `abandonLaunch`가 `wait-for` 채널을 깨우고 그 창을 지워요. SIGKILL에는 trap이 안 돌아가서, 런처는 창을 연 직후 `W <key>`를 찍고 실패 시 그 키로 정리해요.
-- 프롬프트 끝에는 실행 폴더와 "끝나면 `result.md`(15줄 이내)를 쓰고 `.done`을 만들라"는 안내를 붙여요.
-- 시작한 실행은 바로 목록에 나오고, 보기(watching)로 열려서 Take control로 조종할 수 있어요.
+- "New run" in the Runs tab takes a prompt, an engine (Claude Code `claude`, Cursor CLI `cursor-agent`), a folder, and a location. It first asks the location what is installed (`command -v`), disables a CLI that is missing, and states the reason. Without tmux a run cannot start.
+- On start, one POSIX `sh` script creates the run directory above (`started_at`, `meta.txt`, `prompt.txt`, `tmux_target`, `run.sh`), opens a window in that location's runs session, and starts the agent. `meta.txt` records `engine`, `owner_session` (when there is one), and `notify`. This computer and ssh use the same script. The key is `<YYYYMMDD-HHMM>-<first words of the prompt>`, with `-2`, `-3` added when it already exists.
+- The window waits on a tmux `wait-for` channel until `pipe-pane` is attached, so `tty.log` holds the output from the first byte. `run.sh` writes `exit_code` and `ended_at` when the agent ends.
+- The prompt is passed to the agent CLI after `--`. Both `claude` and `cursor-agent` read an argument that starts with `-` as an option, so without `--` the run fails at once.
+- If the launcher is cut off by the 15-second exec limit or an error after it opened the window, the script trap and Desktop's `abandonLaunch` wake the `wait-for` channel and remove that window. A trap does not run on SIGKILL, so the launcher prints `W <key>` right after opening the window and cleans up by that key on failure.
+- The end of the prompt gets the run folder and the instruction "when done, write `result.md` (15 lines at most) and create `.done`".
+- A started run appears in the list at once and opens as watching. Take control switches to steering.
 
-#### 이 기기의 상태
+#### State of this device
 
-- 설정 → 작업 공간의 This Mac 카드에 이 컴퓨터가 기본 서버에 등록된 기기인지(에이전트가 이 Mac에서 행동할 수 있는지) 보여 줘요. `device.list`가 주는 종류·온라인 상태·용량·설치된 에이전트 CLI와 로그인 상태를 읽어요. 읽기 전용이고, 기기 추가 안내 링크를 붙여요 (스펙 0027 §2.9).
+- The This Mac card in Settings → Workspaces shows whether this computer is a device registered with the primary server (whether agents can act on this Mac). It reads the kind, online state, capacity, installed agent CLIs, and sign-in state from `device.list`. It is read-only and has a link to the add-a-device guide (spec 0027 §2.9).
 
-#### 감사
+#### Audit
 
-- Desktop main이 `<userData>/audit/runs.jsonl`(파일 0600)에 붙기, 떼기, 조종 전환, 중지, 실행 시작, 터미널 열기·닫기를 남겨요. 프롬프트 내용은 남기지 않아요. 입력 내용은 남기지 않고 떼기 기록에 입력 바이트 수만 남겨요. (스펙 0003 "메타데이터만")
+- Desktop main writes attach, detach, control switches, stop, run start, and terminal open and close to `<userData>/audit/runs.jsonl` (file mode 0600). The prompt text is not recorded. Input is not recorded; the detach record holds only the number of input bytes. (spec 0003, "metadata only")
 
-#### 터미널에서 찾기 (결정 2026-11-16, #122)
+#### Find in terminal (decided 2026-11-16, #122)
 
-- 터미널에 포커스가 있을 때 Ctrl+F(macOS는 ⌘F)로 찾기 줄을 열어요. 이 키는 셸로 보내지 않아요. 툴바의 Find 버튼으로도 열어요.
-- 찾기는 `ghostty-web` 버퍼(현재 화면 + 로컬 스크롤백, 최대 약 2_000줄)를 검색해요. tmux가 가진 더 오래된 이력은 휠로 불러온 뒤에야 버퍼에 들어와요. 로컬·원격, 보기(watching)·조종, 끝난 실행의 로그 보기에서 같아요.
-- Enter / Shift+Enter로 다음·이전 일치로 이동하고, Esc로 닫은 뒤 터미널에 포커스를 돌려요. 일치 위치는 스크롤과 선택으로 보여 줘요.
-- 화면 낭독기 모드가 켜져 있으면 `aria-live`가 일치 개수(또는 "No matches")를 알려 줘요.
+- While the terminal has focus, Ctrl+F (⌘F on macOS) opens the find bar. This key is not sent to the shell. The Find button in the toolbar opens it too.
+- Find searches the `ghostty-web` buffer (the current screen plus the local scrollback, about 2_000 lines at most). Older history held by tmux enters the buffer only after it is loaded with the wheel. It works the same for local and remote, watching and control, and the log view of an ended run.
+- Enter / Shift+Enter moves to the next or previous match, and Esc closes the bar and returns focus to the terminal. The match is shown by scrolling to it and selecting it.
+- When screen reader mode is on, `aria-live` announces the match count (or "No matches").
 
-#### 접근성
+#### Accessibility
 
-- 컨트롤에는 모두 이름이 있고 키보드로 닿으며 포커스가 보여요. 빠른 키(Enter, Esc, ↑, ↓, Tab, Shift+Tab, Ctrl-C)는 터치·마우스 사용자를 위한 버튼이에요.
-- `ghostty-web`은 캔버스로 그려서 접근성 트리가 없어요. 대신 화면 낭독기 모드를 켜면 새로 나온 줄을 `aria-live` 영역으로 읽어 줘요. 화면 전체 탐색은 아직 안 돼요. 찾기 일치 개수도 같은 모드에서 읽어 줘요.
-- `prefers-reduced-motion`이면 커서 깜빡임과 부드러운 스크롤을 꺼요.
+- Every control has a name, is reachable by keyboard, and shows focus. The quick keys (Enter, Esc, ↑, ↓, Tab, Shift+Tab, Ctrl-C) are buttons for touch and mouse users.
+- `ghostty-web` draws on a canvas, so it has no accessibility tree. Instead, screen reader mode reads newly printed lines through an `aria-live` region. Navigating the whole screen is not supported yet. The find match count is read in the same mode.
+- With `prefers-reduced-motion`, cursor blink and smooth scrolling are off.
 
-## 보안·승인
+## Security and approvals
 
-- 실행 안의 외부 행동(push, PR 생성, 게시)은 스펙 0003 분류를 따라요. force-push, `--no-verify`, 보호 브랜치 우회는 금지예요.
-- 머지와 배포는 승인 필요예요.
-- 비밀값과 웹훅 키는 `result.md`, 보고, 로그에 넣지 않아요.
-- 실행에 입력하는 것은 사용자 권한으로 명령을 실행하는 것과 같아요. 그래서 입력은 그 터미널을 연 사람만 할 수 있어요. 에이전트와 다른 대화의 메시지는 실행 터미널에 입력하지 못해요 (스펙 0027 §2.7).
-- 라이브 터미널은 기존 접근 모델(PRODUCT.md §5.1) 밖으로 노출하지 않아요. 붙기 시작과 중지는 감사 기록에 남겨요. 실행 안의 위험한 행동은 입력과 상관없이 스펙 0003 승인을 거쳐요.
-- `tty.log`에는 화면에 나온 모든 것이 남아요. 실행 디렉터리는 사용자만 읽을 수 있게(0700) 만들어요.
+- External actions inside a run (push, PR creation, publishing) follow the classification of spec 0003. Force-push, `--no-verify`, and bypassing a protected branch are forbidden.
+- Merge and deploy need approval.
+- Secrets and webhook keys never go into `result.md`, reports, or logs.
+- Typing into a run is the same as running commands with the user's permissions. So only the person who opened that terminal can type. Agents and messages from other conversations cannot type into a run terminal (spec 0027 §2.7).
+- The live terminal is not exposed outside the existing access model (PRODUCT.md §5.1). Attach start and stop are written to the audit log. A dangerous action inside a run goes through spec 0003 approval regardless of input.
+- `tty.log` keeps everything that appeared on screen. The run directory is created readable by the user only (0700).
 
-## 테스트 계획
+## Test plan
 
-- 성공하는 짧은 실행 하나로 소유 봇 세션에 완료 이벤트가 한 번 오는지 확인해요.
-- `exit 1`로 끝나는 실행이 실패로 보고되는지 확인해요.
-- 실행 중 래퍼를 `kill -9`하고 다음 스캔에서 중단으로 보고되는지 확인해요.
-- 같은 완료를 두 번 스캔해도 `.reported`와 idempotency key 때문에 이벤트가 한 번인지 확인해요.
-- 서버에 닿지 않는 채 실행을 끝낸 뒤, 다시 연결되면 다음 스캔에서 보고되는지 확인해요.
-- 프로세스를 열어 둔 채 `result.md`와 `.done`만 써도 성공으로 한 번 보고되는지 확인해요.
-- Settings에서 전역 끄기·New run에서 실행마다 끄기가 알림을 막는지 확인해요.
-- 실행 중인 창에 Maru에서 붙어, 화면이 실시간으로 바뀌고 입력한 지시가 실행에 반영되는지 확인해요.
-- Maru에서 중지를 눌러 `.stopped`가 생기고 중지로 한 번 보고되는지 확인해요.
-- Maru를 껐다 켠 뒤 같은 실행에 다시 붙어 화면이 이어지는지 확인해요.
-- 이 컴퓨터와 ssh 호스트를 함께 설정하고, 두 위치의 실행이 위치 배지와 함께 한 목록에 나오는지 확인해요. ssh 호스트를 끄면 그 위치의 문제만 나오는지 확인해요.
-- 새 터미널을 이 Mac에 열고, Maru를 껐다 켠 뒤 같은 터미널에 다시 붙는지 확인해요. tmux가 없는 위치에서는 안내와 함께 일반 셸이 열리는지 확인해요.
-- 새 실행을 이 Mac에서 시작해 실행 디렉터리, `tty.log`, `exit_code`, `ended_at`이 생기고 목록에서 보기·조종이 되는지 확인해요. CLI가 없는 엔진은 고를 수 없는지 확인해요.
+- With one short successful run, check that the completion event arrives once in the owner bot's session.
+- Check that a run ending with `exit 1` is reported as failed.
+- `kill -9` the wrapper during a run and check that the next scan reports it as interrupted.
+- Scan the same completion twice and check that `.reported` and the idempotency key keep the event to one.
+- End a run while the server is unreachable, then check that the next scan reports it after reconnecting.
+- Leave the process open and write only `result.md` and `.done`, and check that it is reported once as succeeded.
+- Check that the global switch in Settings and the per-run switch in New run both block the notification.
+- Attach from Maru to a running window and check that the screen changes live and that a typed instruction takes effect in the run.
+- Press Stop in Maru and check that `.stopped` appears and the run is reported once as stopped.
+- Restart Maru, attach to the same run again, and check that the screen continues.
+- Configure this computer and an ssh host together and check that runs from both locations appear in one list with location badges. Turn the ssh host off and check that only that location's problem appears.
+- Open a new terminal on this Mac, restart Maru, and check that it attaches to the same terminal again. At a location without tmux, check that a plain shell opens with a notice.
+- Start a new run on this Mac and check that the run directory, `tty.log`, `exit_code`, and `ended_at` appear and that watching and control work from the list. Check that an engine whose CLI is missing cannot be selected.
 
-## 열린 질문
+## Open questions
 
-1. ACP 어댑터와 Worker 종료 이벤트가 이 모델(중단 감지, 한 번만 보고)을 대신할 수 있는지 프로토타입으로 확인해요 (스펙 0027 §2.3).
-2. 실행 루트를 에이전트 workspace 안에 둘지, 공유 경로에 둘지 정해요.
-3. 권한 우회 플래그로 도는 무인 대화형 실행의 허용 범위를 스펙 0003과 함께 정해요.
-4. ~~터미널 렌더링~~ 결정했어요 (2026-11-15). Workspace 구조 + Ghostty 엔진(`ghostty-web`)이고, 터미널 엔진만 UI 원칙의 예외예요. ("터미널 엔진" 참고)
-5. ~~전송 방식 A와 B~~ 결정했어요 (2026-11-15). 방식 B, 실행 창만 연결한 보기 세션 + `ignore-size`예요. ("전송" 참고)
-6. 실행 세션 이름을 스펙의 `maru-runs`로 할지 `maru`로 할지 래퍼를 만들 때 정해요. 뷰어는 `tmux_target`을 따르므로 어느 쪽이든 동작해요.
+1. Confirm with a prototype whether the ACP adapter and the Worker end event can replace this model (interruption detection, report once) (spec 0027 §2.3).
+2. Decide whether the runs root lives inside the agent workspace or on a shared path.
+3. Decide, together with spec 0003, how far unattended interactive runs with a permission-bypass flag are allowed.
+4. ~~Terminal rendering~~ Decided (2026-11-15). The Workspace structure plus the Ghostty engine (`ghostty-web`); the terminal engine is the only exception to the UI principle. (see "Terminal engine")
+5. ~~Transport options A and B~~ Decided (2026-11-15). Option B: a view session that links only the run window, plus `ignore-size`. (see "Transport")
+6. Decide, when the wrapper is built, whether the runs session is named `maru-runs` as in this spec or `maru`. The viewer follows `tmux_target`, so either works.
