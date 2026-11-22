@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { WebSocket } from "ws";
+import { openDatabase } from "../db/database.js";
+import { DATABASE_FILENAME } from "../daemon/paths.js";
 import type { TestClient } from "../protocol/test-client.test-util.js";
+import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
 import { tmuxWindows, until } from "../workers/tmux-world.test-util.js";
 import {
   bootPhase2World,
@@ -25,6 +28,11 @@ import {
 
 const LIVE = ["steer", "stop", "rerun", "terminal"];
 const VIEWER_PREFIX = "maru-view-";
+const BOT_NAMES = [
+  ["lead", "Lead"],
+  ["ada", "Ada"],
+  ["scout", "Scout"],
+] as const;
 
 afterEach(async () => {
   await closePhase2Worlds();
@@ -226,6 +234,148 @@ describe("phase 2 exit: two bots with one Worker each", () => {
     await until(() => tmuxWindows(world.runEnv), (windows) => windows.length === 0, "the last window to close");
   });
 });
+
+describe("phase 2 exit: a team of three bots with a fake provider", () => {
+  it("answers an unnamed team post as the leader and a named one as that member", async () => {
+    const captured: ModelRequest[] = [];
+    const world = await bootPhase2World({
+      loadProvider: () => Promise.resolve({ provider: answering(captured, BOT_NAMES), account: fakeAccount() }),
+    });
+    const db = openDatabase(join(world.dataDir, DATABASE_FILENAME));
+    try {
+      db.prepare(
+        `INSERT INTO accounts (
+          id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+        ) VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+      ).run();
+    } finally {
+      db.close();
+    }
+    const client = await connectClient(world, "Box one");
+    for (const [id, name] of BOT_NAMES) {
+      await createBot(world, id, name);
+      ok<"bot.update">(
+        await client.call("bot.update", {
+          id,
+          key: `k-chain-${id}`,
+          chain: [{ account: "acct-1", model: "model-a" }],
+        }),
+      );
+    }
+    const team = ok<"team.create">(
+      await client.call("team.create", {
+        id: "team-1",
+        title: "Launch",
+        coordinator: "lead",
+        members: ["lead", "ada", "scout"],
+      }),
+    );
+    expect(team.bot).toBe("lead");
+
+    const unnamed = ok<"conversation.send">(
+      await client.call("conversation.send", { conversation: team.id, id: "msg-status", text: "status please" }),
+    );
+    const leaderTurn = await turnSeen(client, unnamed.turn);
+    expect(leaderTurn.conversation).toBe(team.id);
+    const leaderAnswer = await answerSeen(client, team.id, "answered by Lead");
+    expect(leaderAnswer.conversation).toBe(team.id);
+    expect(ownerOf(ok<"bot.list">(await client.call("bot.list", {})), leaderAnswer.conversation)).toBe("lead");
+    expect(captured[0]?.system).toContain("# Lead");
+
+    const adaMain = await mainConversation(client, "ada");
+    const named = ok<"conversation.send">(
+      await client.call("conversation.send", { conversation: team.id, id: "msg-ada", text: "@ada report" }),
+    );
+    const memberTurn = await turnSeen(client, named.turn);
+    expect(memberTurn.conversation).toBe(adaMain);
+    const memberAnswer = await answerSeen(client, adaMain, "answered by Ada");
+    expect(memberAnswer.conversation).toBe(adaMain);
+    expect(ownerOf(ok<"bot.list">(await client.call("bot.list", {})), memberAnswer.conversation)).toBe("ada");
+    expect(captured).toHaveLength(2);
+    expect(captured[1]?.system).toContain("# Ada");
+  });
+});
+
+async function turnSeen(client: TestClient, id: string): Promise<Extract<EventFrame, { event: "turn" }>["data"]> {
+  const frame = await eventSeen(client, (event) => event.event === "turn" && event.data.id === id, `the turn ${id}`);
+  if (frame.event !== "turn") throw new Error("not a turn event");
+  return frame.data;
+}
+
+async function answerSeen(
+  client: TestClient,
+  conversation: string,
+  text: string,
+): Promise<Extract<EventFrame, { event: "message" }>["data"]> {
+  const frame = await eventSeen(
+    client,
+    (event) =>
+      event.event === "message" &&
+      event.data.conversation === conversation &&
+      event.data.kind === "assistant" &&
+      event.data.text === text,
+    `the answer ${text}`,
+  );
+  if (frame.event !== "message") throw new Error("not a message event");
+  return frame.data;
+}
+
+function ownerOf(
+  list: { readonly conversations: readonly { readonly id: string; readonly bot: string }[] },
+  conversation: string,
+): string {
+  const found = list.conversations.find((item) => item.id === conversation);
+  if (found === undefined) throw new Error(`no conversation ${conversation}`);
+  return found.bot;
+}
+
+function answering(captured: ModelRequest[], names: readonly (readonly [string, string])[]): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve({ models: [], builtIn: false }),
+    stream(request) {
+      captured.push(request);
+      const system = request.system ?? "";
+      const named = names.find(([, name]) => system.includes(`# ${name}`));
+      return events(reply(`answered by ${named?.[1] ?? "unknown"}`));
+    },
+    classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),
+  };
+}
+
+function fakeAccount(): ProviderAccount {
+  return {
+    id: "acct-1",
+    provider: "anthropic",
+    wire: "messages",
+    baseUrl: "https://example.test/v1",
+    apiKey: "test-not-a-key",
+  };
+}
+
+function reply(body: string): ModelEvent[] {
+  return [{ type: "text", text: body }, done("end")];
+}
+
+function done(stop: Stop): ModelEvent {
+  return { type: "done", stop, rawStop: stop, refusal: "", output: [], error: undefined };
+}
+
+function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      return {
+        next(): Promise<IteratorResult<ModelEvent>> {
+          const value = list[index];
+          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          index += 1;
+          return Promise.resolve({ done: false, value });
+        },
+      };
+    },
+  };
+}
 
 async function agentReady(runsRoot: string, target: string): Promise<void> {
   const log = join(runsRoot, runIdOf(target), "tty.log");
