@@ -14,19 +14,35 @@ import type { Services } from "../protocol/dispatch.js";
 export const COPILOT_DEVICE_URL = "https://auth.example.com/login/device";
 export const COPILOT_USER_CODE = "ABCD-1234";
 
-function fakeCopilot(agent: string): string {
+export const KIRO_DEVICE_URL = "https://auth.example.com/device?user_code=WXYZ-5678";
+export const KIRO_USER_CODE = "WXYZ-5678";
+
+const COPILOT_DEVICE_OUTPUT = [
+  "\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam",
+  "ple.com/login/device and enter the code ABCD-",
+  "1234.\\r\\nWaiting for authorization...\\r\\n",
+];
+
+const DEVICE_OUTPUT: Readonly<Partial<Record<AcpEngineName, readonly string[]>>> = {
+  kiro: [
+    "\\033[2mKiro\\033[0m\\r\\nOpen this URL: https://auth.example.com/dev",
+    "ice?user_code=WXYZ-5678\\r\\nCode: WXYZ-",
+    "5678\\r\\nWaiting for authorization...\\r\\n",
+  ],
+};
+
+function fakeCli(engine: AcpEngineName, agent: string): string {
+  const entry = ACP_ENGINES[engine];
+  const output = DEVICE_OUTPUT[engine] ?? COPILOT_DEVICE_OUTPUT;
+  const device = output.map((chunk) => `printf '${chunk}'`).join("\n  sleep 0.1\n  ");
   return `#!/bin/sh
 dir="$MARU_FAKE_DIR"
 echo "$@" >> "$dir/argv"
 if [ "$1" = "--version" ]; then echo "1.0.0-test"; exit 0; fi
-if [ "$1" = "--acp" ]; then exec "${process.execPath}" "${agent}"; fi
-if [ "$1 $2" = "login --device-code" ]; then
+if [ "$*" = "${entry.command.slice(1).join(" ")}" ]; then exec "${process.execPath}" "${agent}"; fi
+if [ "$*" = "${(entry.signIn.deviceArgs ?? []).join(" ")}" ]; then
   mode=$(cat "$dir/mode")
-  printf '\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam'
-  sleep 0.1
-  printf 'ple.com/login/device and enter the code ABCD-'
-  sleep 0.1
-  printf '1234.\\r\\nWaiting for authorization...\\r\\n'
+  ${device}
   case "$mode" in
     approve) sleep 0.3; printf 'Signed in.\\r\\n'; exit 0 ;;
     deny) sleep 0.3; printf 'Error: the device code expired\\r\\n'; exit 1 ;;
@@ -70,7 +86,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang", engine: 
   writeFileSync(agent, FAKE_ACP_AGENT);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
-    writeFileSync(join(bin, command), fakeCopilot(agent));
+    writeFileSync(join(bin, command), fakeCli(engine, agent));
     chmodSync(join(bin, command), 0o755);
   }
   const { home, dataDir } = tempHome();
