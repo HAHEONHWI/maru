@@ -51,12 +51,17 @@ export interface TerminalHandler {
   close(): Promise<void>;
 }
 
-interface Source {
+export interface Source {
   readonly tmux: Tmux;
   readonly ptyCommand: (args: readonly string[]) => [string, string[]];
 }
 
-interface TermSize {
+export interface ViewerTarget {
+  readonly tmuxTarget: string;
+  readonly mode: "watch" | "control";
+}
+
+export interface TermSize {
   readonly cols: number;
   readonly rows: number;
 }
@@ -97,7 +102,7 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
       ended = true;
       void opened.then(async (started) => {
         if (started !== null && !exited) started.kill();
-        await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
+        await killViewer(source, viewer);
       });
     };
     socket.on("message", (data, isBinary) => {
@@ -185,13 +190,15 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
   };
 }
 
+export function localSource(runEnv: NodeJS.ProcessEnv): Source {
+  return {
+    tmux: createTmux(runEnv),
+    ptyCommand: (args) => ["tmux", [TMUX_UTF8, ...args]],
+  };
+}
+
 function sourceOf(grant: TerminalGrant, services: TerminalServices): Source {
-  if (grant.sshAlias === null) {
-    return {
-      tmux: createTmux(services.runEnv),
-      ptyCommand: (args) => ["tmux", [TMUX_UTF8, ...args]],
-    };
-  }
+  if (grant.sshAlias === null) return localSource(services.runEnv);
   const target = { host: grant.sshAlias, socketDir: join(services.dataDir, "ssh") };
   return {
     tmux: sshTmux(createSshExec(target, undefined, services.runEnv)),
@@ -199,16 +206,16 @@ function sourceOf(grant: TerminalGrant, services: TerminalServices): Source {
   };
 }
 
-async function openViewer(
+export async function openViewer(
   source: Source,
-  grant: TerminalGrant,
+  target: ViewerTarget,
   viewer: string,
   spawnPty: SpawnPty,
   env: NodeJS.ProcessEnv,
   size: () => TermSize,
 ): Promise<Pty> {
-  const window = windowOf(grant.tmuxTarget);
-  if (window === null) throw new Error("the grant has no tmux window");
+  const window = windowOf(target.tmuxTarget);
+  if (window === null) throw new Error("the target has no tmux window");
   const steps = [
     ["new-session", "-d", "-s", viewer, "-n", PLACEHOLDER_WINDOW, "sleep", "86400"],
     ["link-window", "-k", "-s", window, "-t", `=${viewer}:=${PLACEHOLDER_WINDOW}`],
@@ -218,10 +225,14 @@ async function openViewer(
     const result = await source.tmux(args);
     if (!result.ok) throw new Error(`tmux ${args[0] ?? ""} failed`);
   }
-  const flags = grant.mode === "watch" ? ["-r"] : [];
+  const flags = target.mode === "watch" ? ["-r"] : [];
   const [file, args] = source.ptyCommand(["attach-session", ...flags, "-t", `=${viewer}`]);
   const { cols, rows } = size();
   return spawnPty(file, args, { name: "xterm-256color", cols, rows, env: ptyEnv(env) });
+}
+
+export async function killViewer(source: Source, viewer: string): Promise<void> {
+  await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
 }
 
 function windowOf(tmuxTarget: string): string | null {
