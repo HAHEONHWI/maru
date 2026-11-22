@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const script = fileURLToPath(new URL('./install.sh', import.meta.url))
+const skip = process.platform === 'win32' ? 'POSIX shell installer' : false
+const linuxDesktop = process.platform === 'linux' && process.arch === 'x64'
+
+const npmStub = `#!/bin/sh
+set -eu
+case "$1" in
+  ci) exit 0 ;;
+  run)
+    mkdir -p apps/server/dist/cli
+    printf '%s\\n' 'console.log(["maru-stub", ...process.argv.slice(2)].join(" "))' > apps/server/dist/cli/bin.js
+    exit 0
+    ;;
+esac
+exit 1
+`
+
+function writeExecutable(path, content) {
+  writeFileSync(path, content)
+  chmodSync(path, 0o755)
+}
+
+function writeSource(root, version) {
+  mkdirSync(join(root, 'apps', 'server'), { recursive: true })
+  mkdirSync(join(root, 'node_modules', 'left-behind'), { recursive: true })
+  writeFileSync(join(root, 'apps', 'server', 'package.json'), '{"name":"@chaeyn/maru-server"}\n')
+  writeFileSync(join(root, '.release-please-manifest.json'), `{\n  ".": "${version}"\n}\n`)
+}
+
+function sandbox(t) {
+  const root = mkdtempSync(join(tmpdir(), 'maru-install-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const home = join(root, 'home')
+  const stubs = join(root, 'stubs')
+  const source = join(root, 'source')
+  mkdirSync(home)
+  mkdirSync(stubs)
+  writeExecutable(join(stubs, 'npm'), npmStub)
+  writeSource(source, '1.2.3')
+  return {
+    root,
+    home,
+    stubs,
+    source,
+    serverDir: join(home, '.local', 'share', 'maru-server'),
+    binDir: join(home, '.local', 'bin'),
+    link: join(home, '.local', 'bin', 'maru'),
+  }
+}
+
+function install(box, args, env = {}) {
+  return spawnSync('sh', [script, ...args], {
+    encoding: 'utf8',
+    env: {
+      HOME: box.home,
+      PATH: [box.stubs, dirname(process.execPath), '/usr/bin', '/bin'].join(':'),
+      ...env,
+    },
+  })
+}
+
+function publishArchive(box, tag, version) {
+  const tree = join(box.root, 'tree')
+  const top = `maru-${version}`
+  rmSync(tree, { recursive: true, force: true })
+  writeSource(join(tree, top), version)
+  const tags = join(box.root, 'base', 'archive', 'refs', 'tags')
+  mkdirSync(tags, { recursive: true })
+  const packed = spawnSync('tar', ['-czf', join(tags, `${tag}.tar.gz`), '-C', tree, top], { encoding: 'utf8' })
+  assert.equal(packed.status, 0, packed.stderr)
+  return `file://${join(box.root, 'base')}`
+}
+
+test('server dry-run prints the plan and writes nothing', { skip }, (t) => {
+  const box = sandbox(t)
+  const res = install(box, ['--server', '--dry-run'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /target=server/)
+  assert.match(res.stdout, /dry-run: would link .*\.local\/bin\/maru -> .*maru-server\/bin\/maru/)
+  assert.match(res.stdout, /dry-run: would print the next step: maru service install/)
+  assert.equal(existsSync(box.serverDir), false)
+  assert.equal(existsSync(box.link), false)
+})
+
+test('server install from a local source is idempotent and leaves one maru', { skip }, (t) => {
+  const box = sandbox(t)
+  const first = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(first.status, 0, first.stderr)
+  assert.match(first.stdout, /next: maru service install/)
+  const second = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(second.status, 0, second.stderr)
+  assert.match(second.stdout, /replacing the installed local source/)
+
+  assert.deepEqual(readdirSync(box.binDir), ['maru'])
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'version'])
+  assert.equal(lstatSync(box.link).isSymbolicLink(), true)
+  assert.equal(readlinkSync(box.link), join(box.serverDir, 'bin', 'maru'))
+  assert.equal(existsSync(join(box.serverDir, 'app', 'node_modules', 'left-behind')), false)
+
+  const run = spawnSync(box.link, ['status'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } })
+  assert.equal(run.status, 0, run.stderr)
+  assert.equal(run.stdout.trim(), 'maru-stub status')
+})
+
+test('server install from a release archive checks the tag and the pin', { skip }, (t) => {
+  const box = sandbox(t)
+  const base = publishArchive(box, 'v1.2.3', '1.2.3')
+  const env = { MARU_VERSION: '1.2.3', MARU_SOURCE_BASE: base }
+
+  const wrongPin = install(box, ['--server'], { ...env, MARU_SERVER_SHA256: '00' })
+  assert.notEqual(wrongPin.status, 0)
+  assert.match(wrongPin.stderr, /checksum mismatch for the source archive/)
+  assert.equal(existsSync(box.link), false)
+
+  const res = install(box, ['--server'], env)
+  assert.equal(res.status, 0, res.stderr)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v1.2.3\n')
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'version'])
+
+  const otherBase = publishArchive(box, 'v9.9.9', '1.2.3')
+  const mismatch = install(box, ['--server'], { MARU_VERSION: 'v9.9.9', MARU_SOURCE_BASE: otherBase })
+  assert.notEqual(mismatch.status, 0)
+  assert.match(mismatch.stderr, /is release v1\.2\.3, not v9\.9\.9/)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v1.2.3\n')
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'version'])
+})
+
+test('server install refuses a Node older than 24', { skip }, (t) => {
+  const box = sandbox(t)
+  writeExecutable(join(box.stubs, 'node'), '#!/bin/sh\necho 22.11.0\n')
+  const res = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /needs Node 24 or newer; .* is 22\.11\.0/)
+  assert.equal(existsSync(box.serverDir), false)
+})
+
+test('server install refuses to replace a maru it did not write', { skip }, (t) => {
+  const box = sandbox(t)
+  mkdirSync(box.binDir, { recursive: true })
+  writeExecutable(box.link, '#!/bin/sh\necho desktop\n')
+  const res = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /is not the Maru Server command/)
+  assert.equal(readFileSync(box.link, 'utf8'), '#!/bin/sh\necho desktop\n')
+  assert.equal(existsSync(box.serverDir), false)
+})
+
+test('desktop install refuses to replace the server command', { skip: skip || !linuxDesktop }, (t) => {
+  const box = sandbox(t)
+  const server = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(server.status, 0, server.stderr)
+  const res = install(box, ['--dry-run', '--no-deps'])
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /is the Maru Server command/)
+  assert.equal(readlinkSync(box.link), join(box.serverDir, 'bin', 'maru'))
+})
+
+test('--service is refused without --server', { skip }, (t) => {
+  const box = sandbox(t)
+  const res = install(box, ['--service'])
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /--service needs --server/)
+})
