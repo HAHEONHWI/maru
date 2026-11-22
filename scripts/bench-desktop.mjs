@@ -218,21 +218,20 @@ export async function launch({
   const search = new URLSearchParams(fake ? { fake: "1", ...query } : query);
   if (fake && messages) search.set("fakeLong", String(messages));
   page.search = search.size > 0 ? `?${search}` : "";
+  const tmuxDir = mkdtempSync(path.join(tmpdir(), "maru-bench-tmux-"));
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
-    if (/^MARU_/.test(name)) delete env[name];
+    if (/^(MARU_|TMUX)/.test(name)) delete env[name];
   }
   Object.assign(env, {
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     MARU_USER_DATA_DIR: userData,
-    // Nothing listens on the discard port, so the main process stays offline.
     MARU_GATEWAY_URL: "ws://127.0.0.1:9",
+    TMUX_TMPDIR: tmuxDir,
     ELECTRON_RENDERER_URL: page.href,
     ELECTRON_ENABLE_LOGGING: "1",
   });
-  // A throwaway HOME has no login keychain; without the mock, macOS blocks
-  // startup on a keychain prompt before the window opens.
   const args = [appDir, "--remote-debugging-port=0", "--use-mock-keychain"];
   if (process.platform === "linux") args.push("--no-sandbox");
   const startedAt = Date.now();
@@ -248,6 +247,8 @@ export async function launch({
         sleep(3000).then(() => child.kill("SIGKILL")),
       ]);
     }
+    spawnSync("tmux", ["kill-server"], { env, stdio: "ignore" });
+    rmSync(tmuxDir, { recursive: true, force: true, maxRetries: 3 });
     if (!profile) rmSync(home, { recursive: true, force: true, maxRetries: 3 });
   };
   try {

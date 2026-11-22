@@ -87,6 +87,11 @@ export const STATES = [
     hover: ".workspace-tab:not([data-active])",
   },
   {
+    id: "workspace-terminal-tab",
+    scenario: "default",
+    enter: ["terminal-tab"],
+  },
+  {
     id: "new-bot",
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
@@ -527,6 +532,24 @@ export async function enterState(action, arg, mac) {
         document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]")
           .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
       "three tabs with the merged header",
+    );
+  }
+  if (action === "terminal-tab") {
+    chord("t", "KeyT");
+    const option = await wait(
+      () =>
+        [...document.querySelectorAll(".pane-new-option")].find((button) =>
+          button.textContent.includes("New terminal"),
+        ),
+      "new tab terminal option",
+    );
+    option.click();
+    return wait(
+      () =>
+        Boolean(
+          document.querySelector("[role='tablist'] [role='tab'][data-kind='terminal']"),
+        ) && Boolean(document.querySelector(".pane-header-merged")),
+      "single terminal tab with tab strip",
     );
   }
   if (action === "click") {
