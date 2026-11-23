@@ -81,7 +81,7 @@ my-bot/
 | Rules and procedures in `instructions` | `workspace/AGENTS.md`; repeated procedures become skills | The status-report (external notification) block is dropped |
 | `skills[]` (`name`, `description`, `instructions`) | `skills/<slug>/SKILL.md` + `skills: - path:` in `CLAW.md` | Skills with the same name are merged into one |
 | `routines[]`, `trigger: schedule` | `automations[]` (`schedule: {cron, timezone}`, `session: isolated`, `message`, `enabled: false`) | Turned off regardless of `paused` |
-| `routines[]`, event triggers (email, webhook, Slack, and so on) | Not converted. Event triggers do not exist yet (spec 0027 §1 item 49, LATER) | A trigger with no 1:1 match is left in `BOOTSTRAP.md` with the reason |
+| `routines[]`, event triggers (email, webhook, Slack, and so on) | Not converted. A hook (spec [0033](0033-bot-hooks.md)) has a signing secret that is made on the install and shown once, so a package cannot carry one | A trigger with no 1:1 match is left in `BOOTSTRAP.md` with the reason |
 | `routines[].skills` | The skill name is stated in the automation `message` | |
 | `apps[]` with an `mcp_url` | `mcpServers` (URL only, `${ENV}` in place of the token) | Keys in the query string are removed |
 | The rest of `apps[]` | The "apps to connect" list in `BOOTSTRAP.md` | |

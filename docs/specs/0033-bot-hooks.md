@@ -98,7 +98,8 @@ Idempotency follows spec 0027 §2.4: `hook.create` takes the new row's `id` from
 - For `slack` the caller must pass `secret`. Slack issues one signing secret per app and does not accept one from outside, so the server cannot make it. `hook.create` refuses a `slack` hook without `secret` and refuses `secret` for the other kinds. The answer then has `secret: null`, because the caller already has it.
 - The secret is stored only in the sealed store. When the store cannot seal (no systemd credential, no Keychain item, no `maru unlock`), `hook.create` is refused with the store's own error (`no_key_source` or `unavailable`) and no hook row is written.
 - The secret is in no database row, event, log line, error text, or stored message.
-- Deleting a hook deletes its secret. Deleting a bot deletes its hooks and their secrets.
+- Deleting a hook deletes its secret. Deleting a bot deletes its hooks and their secrets. While the store is locked, both are refused with the store's error, so a secret is never left behind without its hook.
+- The daemon keeps a hook's secret in memory after the first delivery, so a request does not open the sealed file. Removing the hook drops it.
 - **A bot cannot create a hook.** `maru hook add` prints the secret, and a bot's command output is stored as a step row. So `hook.create` with a bot's turn token is refused with `forbidden`, and the bot is told to give the user the command to run. A bot may list, change, and remove its own hooks, as it may with its own routines.
 
 ### Commands
@@ -114,13 +115,15 @@ maru hook rm <id>
 
 `maru hook add` prints the hook id, the path, and the secret, and says that the secret is shown once. `--secret-stdin` reads the signing secret from standard input (or asks for it on a terminal) and is required for `--kind slack`. A secret is never a command-line argument.
 
+The command list in a bot's system prompt names `maru hook ls`, `set`, and `rm`, and says that only the user runs `maru hook add`. The `maru` skill says the same and tells the bot to write the `add` command out for the user.
+
 ### The HTTP route
 
 `POST /hooks/<id>` is served by the loopback HTTP listener that already serves `/pair` and `/media`. It needs no device pairing, because an outside service cannot sign as a device. It is therefore strict, and the checks run in this order:
 
 1. Only `POST`. Any other method gets the listener's ordinary `404`.
 2. The id is looked up by primary key. An unknown id and a hook that is off get the same `404` with the same body. Nothing else is done for them, so the only timing difference is that one lookup.
-3. The body is read up to 256 KiB (262,144 bytes). A longer body gets `413`.
+3. The body is read up to 256 KiB (262,144 bytes). A longer body gets `413`. It is not kept: the server reads and throws away up to 1 MiB so that the sender receives the answer, and closes the connection past that.
 4. The signature is checked over the **raw body bytes** with `timingSafeEqual`. A missing, malformed, or wrong signature gets `401` with one fixed message. Nothing is stored and nothing is started.
 5. The rate limit is applied (below). Over the limit gets `429` with `Retry-After`.
 6. The event is named, filtered, checked for a duplicate, and queued.
@@ -171,11 +174,12 @@ All three are HMAC-SHA256 with the hook's secret as the key, written as lowercas
 | Body size | 256 KiB | `413` |
 | Verified deliveries per hook | 30 in any 60 seconds | `429`, `Retry-After` |
 | Duplicate window | a delivery id is remembered for 10 minutes, at most 256 ids per hook | `200 duplicate`, no run |
-| Runs per hook | one running and one queued | `200 dropped`, `dropped` goes up by one, and the daemon log gets `hook.delivery` with `result: dropped` |
+| Runs per hook | one running and one queued | `200 dropped`, `dropped` goes up by one, and the daemon log gets a `hook.delivery` line with `result: dropped` |
 | Run history | the newest 50 ended runs per hook | older rows are removed |
 | Event allowlist | 32 names | `invalid_params` on create or update |
 
 - Only a request with a valid signature counts against the rate limit, so a stranger cannot use up a hook's budget.
+- Every verified delivery that is queued, filtered, a duplicate, or dropped writes one `hook.delivery` line to the daemon log with the hook id, the event name, and the result. The line has no payload and no secret.
 - A dropped delivery is answered with `200`, not an error. A sender that retries would only meet the same full queue, and GitHub does not retry by itself. The count on the hook and the log line are what tell the user that events were lost.
 - The rate limit and the duplicate window live in memory. A restart clears them. Queued runs are rows, so a restart starts them.
 - A hook that is off never runs. Turning a hook off also removes its queued run.

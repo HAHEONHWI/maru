@@ -98,7 +98,7 @@ Upcoming routines in the Activity tab shows the routines from `routine.list` as 
 |---|---|---|
 | List | `routine.list` (includes routines that are off) | Name, schedule in plain words, next run (or Paused), last status (`lastRun`) |
 | On/off | `routine.update` `{ id, enabled }` | Radix Switch. Applied optimistically; on failure it is reverted and the exact refusal reason is shown |
-| Edit schedule | `routine.update` `{ id, schedule }`. The schedule kind is kept as it is: `weekly { days, times, tz }` (`tz` defaults to the computer's time zone), `every { minutes }`, `once { at }` | The editor follows the schedule kind. Days and times → day chips + time inputs (several times for alert routines), `every` → interval (minutes/hours), `once` → date and time (future only). There are no event triggers yet (spec 0027 §1 item 49). Saved after validation, applied optimistically, reverted on failure |
+| Edit schedule | `routine.update` `{ id, schedule }`. The schedule kind is kept as it is: `weekly { days, times, tz }` (`tz` defaults to the computer's time zone), `every { minutes }`, `once { at }` | The editor follows the schedule kind. Days and times → day chips + time inputs (several times for alert routines), `every` → interval (minutes/hours), `once` → date and time (future only). A schedule has no event trigger: an event from an outside service starts a run through a hook, which is its own row (spec [0033](0033-bot-hooks.md)). Saved after validation, applied optimistically, reverted on failure |
 | Run now | `routine.run` `{ id, key }` | Run now → confirmation Dialog → run |
 | Last run | `lastRun { at, result }` on the `routine` (the result is `ok` · `failed` · `quiet`) | Click the row name → go to the main conversation of the bot that has that routine card |
 
@@ -115,7 +115,7 @@ The protocol has no `routine.enable` and no separate `routine.patch` method. On/
 | Scheduled briefings, checks | One routine row: bot, name, prompt, schedule, enabled. One timer on the primary server keeps the next run time (spec 0027 §2.5) |
 | Several time slots | One `weekly { days, times, tz }` holds several times. Separate routines that use the same prompt are also possible. |
 | One-time reminder | `once { at }` |
-| Alert on mail arrival | Not available yet. Event triggers (hooks, webhooks) are LATER in spec 0027 §1 item 49. For now it is a 30-minute routine. |
+| Alert on mail arrival | A 30-minute routine for now. Hooks exist (spec [0033](0033-bot-hooks.md)): a sender that can post a signed request to `/hooks/<id>` starts a run at once, but no mail provider is wired to one yet. |
 | New collaboration-tool posts | Same as above. A routine on fixed slots polls. |
 | Ending quietly | `maru send --quiet`. It leaves neither a row nor a `notice`. |
 | Delivering the result | The final text of the run becomes one `card` row in the bot's `main` conversation. There are no chat channels (spec 0027 §1 item 67). |

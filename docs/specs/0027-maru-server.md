@@ -98,7 +98,7 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | 46 | Schedules as cron expressions, `every`, `at`, with a timezone | `D/main/assistant/schedule.ts` | Weekday chips and times | **KEEP** as structured schedules (§2.5). **DROP** free-form cron expressions. |
 | 47 | Isolated run sessions (`:cron:<id>`), announce delivery to `:briefing`, session-key heuristics | `D/shared/assistant.ts`, `D/main/assistant/service.ts` | Routine cards in the Briefings tab | **KEEP** the cards, in the bot's own chat. **DROP** the Briefings tab, the separate briefing session, announce, and key matching: a run writes one card in `main` (§2.5). |
 | 48 | Heartbeat | `skills/maru-jobs/SKILL.md` (reconcile), marker stripping | none | **DROP.** |
-| 49 | Hooks and webhooks (event-triggered routines) | specs 0002 and 0006, `packages/memory-import` (proposal text only) | Instant alerts on new mail | **LATER.** Today's alerts are a 30-minute routine. |
+| 49 | Hooks and webhooks (event-triggered routines) | specs 0002 and 0006, `packages/memory-import` (proposal text only) | Instant alerts on new mail | **KEEP**, built as bot hooks (spec [0033](0033-bot-hooks.md)): a signed `POST /hooks/<id>` from an outside service starts a routine-style run of the hook's bot. A mail alert still needs a sender that can post a signed request; until one exists it stays a 30-minute routine. |
 
 ### 1.6 Approvals and permissions
 
@@ -143,7 +143,7 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | 71 | Tool output secret scrubbing | spec 0003 (OpenClaw feature) | Secrets do not reach transcripts | **KEEP**, as the redaction Maru already applies to Worker output, run on every stored tool result. |
 | 72 | Install and update of the server (`openclaw update`) | README, PRODUCT.md §7 | Set up the home server | **KEEP** as `maru` install. Self-update is **LATER**. |
 
-**Counts:** 72 items. KEEP 53 · DROP 14 · LATER 5. (Items with a split verdict count under the first verdict named.)
+**Counts:** 72 items. KEEP 54 · DROP 14 · LATER 4. (Items with a split verdict count under the first verdict named.)
 
 What the migration removes from the desktop app, measured on `main` (2026-11-18): `chatDisplay.ts` (551 lines) and `parse.ts` (861), `scope-fallback.ts`, `agent-to-agent.ts`, the wizard half of `model-accounts.ts`, `jobs.ts` (480), `approvals/connect.ts` and `reopen.ts`, `runs/node-status.ts`, the topic-divider state in `D/renderer/assistant/store.ts`, and `packages/openclaw-bridge` (about 1,170 lines without tests).
 
@@ -188,6 +188,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | `maru send [--file <path>] [--progress \| --quiet] <text>`, `maru react <message> <emoji>` | A bot posts a message, a file, or a reaction in its current conversation |
 | `maru worker start [--device <d>] [--engine <e>] [--folder <f>] / update / finish / inbox / ls / steer / stop / rerun` | Workers |
 | `maru routine ls / add / edit / rm / run` | Routines |
+| `maru hook ls / add / set / rm` | Hooks: inbound webhooks that wake a bot (spec [0033](0033-bot-hooks.md)). `add` prints the signing secret once |
 | `maru device ls / add / pair / pin / revoke / report` | Devices, capacity, and pins |
 | `maru agent ls / report / connect / disconnect` | Agent CLIs on each device |
 | `maru account ls / add / rm / test / signin`, `maru model ls / refresh` (`signin` runs on a computer with a browser and hands the credential to the server) | Model accounts and the model list |
@@ -423,6 +424,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Conversations | `conversation.read` (the newest page, or the page before a `seq`), `conversation.send`, `conversation.post` (`maru send`), `conversation.stop`, `conversation.retry`, `conversation.edit`, `conversation.queue.list / edit / remove / move / sendNow` (the queued user turns), `conversation.settings` (model, effort, permission), `conversation.markRead`, `message.react`, `team.create / update / delete` | `conversation`, `conversation.queue`, `message`, `message.delta`, `turn`, `read`, `reaction` |
 | Workers | `worker.list / start / steer / stop / rerun / dismiss`; `worker.start` takes an optional `adapter` (`cursor-cloud` or `github`) whose watch command the daemon runs while the Worker is live; `adapter.key.set` seals or removes an adapter's API key | `worker` |
 | Routines | `routine.list / create / update / delete / run` | `routine`, `routine.run` |
+| Hooks | `hook.list / create / update / delete` (spec [0033](0033-bot-hooks.md)); `create` returns the path and the signing secret once, and no method returns the secret again | `hook` |
 | Approvals | `approval.list / resolve` | `approval` |
 | Models | `account.list / add / remove / test`, `account.signIn / signIn.code / signIn.wait / signIn.key / signIn.cancel` (§2.2, §2.9), `model.list / refresh`, `skill.list` | `account`, `account.signIn`, `model` |
 | Connectors | `plugin.*`, `connector.*`, `connection.*` (spec [0028](0028-connectors.md) §9) | `plugin`, `connector`, `connection` |
@@ -458,7 +460,7 @@ What a client needs to draw a bot's chat with no Gateway parsing and no de-dupli
 - **Cards and last run.** A `card` row carries `routineName`, stored when the card is written, so the card still shows the name after the routine is deleted. A card for a failed run carries `error { code, message }`. A `routine` carries `lastRun { at, result }` with result `ok`, `failed`, or `quiet`, read from its newest ended run; it is absent before the first run.
 - **Create and delete a bot (spec 0023).** `bot.create { id, name, conversation?, … }` takes the bot's id and, optionally, its main conversation's id from the client, so the app draws both at once. A create for a bot that is still alive returns that bot and stores no second event. A `bot.create` for an id that `bot.delete` has archived is `conflict`. It inserts nothing and stores no `bot` event. `bot.delete { id, key }` leaves the `bots` row with `archived` set. The call removes that bot's folder and that bot's conversations. `bot.list` omits that bot. A resend with the same `key` still answers `{}`. A second `bot.delete` is `not_found`, including after a restart. A `not_found` from `bot.delete` means the bot is already gone. The `bot` event with `change: "delete"` tells every client to drop the bot and its conversations; events of a deleted bot's conversations are not sent.
 
-HTTP routes on the loopback port: `GET /healthz`; `POST /pair` (one-time code + public key, and an optional `kind`; 401 for an unknown, used, or expired code, 409 for a key already paired or a `kind` the code was not issued for); `PUT /media` and `GET /media/<id>`; `GET /terminal/<ticket>` (WebSocket, binary frames, one per attached terminal so terminal bytes never share the control connection). The Unix socket serves `GET /healthz`, `GET /status`, `POST /rpc`, and `POST /unlock`. `POST /rpc` takes one request frame and answers one response frame. That route is how a `maru` command calls a method; it needs no `hello` because file permissions authenticate it (§2.1). A bot turn sends `x-maru-turn-token` on that route, and `maru send` calls `conversation.post`. `POST /unlock` gives the daemon the fallback passphrase. The loopback port does not accept it.
+HTTP routes on the loopback port: `GET /healthz`; `POST /pair` (one-time code + public key, and an optional `kind`; 401 for an unknown, used, or expired code, 409 for a key already paired or a `kind` the code was not issued for); `PUT /media` and `GET /media/<id>`; `POST /hooks/<id>` (a signed event from an outside service; it needs no device signature and is checked by the hook's own HMAC secret, spec [0033](0033-bot-hooks.md)); `GET /terminal/<ticket>` (WebSocket, binary frames, one per attached terminal so terminal bytes never share the control connection). The Unix socket serves `GET /healthz`, `GET /status`, `POST /rpc`, and `POST /unlock`. `POST /rpc` takes one request frame and answers one response frame. That route is how a `maru` command calls a method; it needs no `hello` because file permissions authenticate it (§2.1). A bot turn sends `x-maru-turn-token` on that route, and `maru send` calls `conversation.post`. `POST /unlock` gives the daemon the fallback passphrase. The loopback port does not accept it.
 
 Notifications stay a client decision (focus, per-bot mute, sound, preview; spec 0024). The server sends one `notice` per finished turn; the client decides whether to show it. A `notice` carries what a notification needs without another read: the bot, the conversation, the `seq` to open at, a title (the bot's name; the owner bot's for a Worker), and the first plain line of the text. A quiet routine run sends none.
 
@@ -472,6 +474,7 @@ Notifications stay a client decision (focus, per-bot mute, sound, preview; spec 
 - **A quiet run writes nothing to the chat.** A run with nothing to say ends with `maru send --quiet`; there are no magic reply tokens. It writes no row, sends no `notice`, and adds no unread. Only its `routine_runs` record keeps it.
 - **Cards live in the bot's chat**, whatever chat the routine was made from. There is no Briefings tab and no briefing conversation. The client draws a card as a collapsible card, not as an ordinary reply. The user replies in the chat right under it, and that turn reads the card as part of the history.
 - **Create, edit, delete** from the UI and from the bot (`maru routine …`). Each change writes an `event` into the bot's main conversation.
+- **An event from outside starts the same kind of run.** A hook belongs to one bot; a signed `POST /hooks/<id>` starts a turn with the trigger `routine`, the hook's instruction, and a short quoted rendering of the event. Cards, quiet runs, and approvals are those of a routine run (spec [0033](0033-bot-hooks.md)).
 - Server housekeeping (memory cleanup, Worker retention, media garbage collection, model list refresh) is one internal daily job, not routines.
 - The daily job runs at 04:00 local time: memory cleanup, Worker retention (ended Workers older than 30 days), media collection (unreferenced files older than 24 hours), then the model list refresh; a part that fails does not stop the others.
 
@@ -624,6 +627,7 @@ The server listens on loopback only. PRODUCT.md §5.1 stays as decided, with the
 
 - **Cloudflare Tunnel + Access** for app traffic and for joined devices outside the home network. Clients keep sending the Access service-token headers they send today. The device signature is the second lock.
 - **Tailscale** for administration, and as a simple alternative for app traffic (`tailscale serve` to the loopback port).
+- **Hooks.** `POST /hooks/<id>` is the one route an outside service calls, and such a service cannot pass Access or sign as a device. Publish that path alone, on its own hostname without Access, and let the tunnel answer `404` for every other path there. The rest of the port stays behind Access and the device signature (spec [0033](0033-bot-hooks.md)).
 - The server keeps the connection alive with a ping every 25 seconds and keeps streaming responses moving, as §5.1 requires. Verifying the Access JWT on the server is LATER; the signature check already rejects unknown devices.
 
 ### 2.11 Dependencies
@@ -814,6 +818,7 @@ Desktop-local preferences (pins, hidden bots, layout, notification settings, dra
 - Risky actions go through approvals and the audit table (PRODUCT.md §4.3). Full access is an explicit, confirmed choice. Settings that change who can act, and messages to other people, are approved by the user even in Full access (§2.6).
 - Bots call the server with a per-turn token that is valid only for that bot and conversation. Only the orchestrator bot's token reaches the settings commands.
 - A joined device can run Workers and read the settings cache. It cannot read secrets or another device's files.
+- `POST /hooks/<id>` takes no device signature. Its only check is an HMAC-SHA256 signature made with the hook's sealed secret, and what arrives is handed to the bot as quoted data, never as an instruction (spec [0033](0033-bot-hooks.md)).
 - Tests and fixtures use synthetic bots, hosts, and transcripts only.
 
 ## 5. Migration plan
@@ -857,7 +862,7 @@ Rollback in any phase: stop using the Maru Server bots. The Gateway and its data
 - A feature-for-feature OpenClaw replacement, or compatibility with OpenClaw clients, plugins, templates, or its wire protocol.
 - Chat channels and outbound notifiers, including Discord.
 - "New topic", topic dividers, and several sessions per bot.
-- A plugin or hook system for the loop, a sandbox, computer use, webhooks, dreaming, bot packages: LATER rows in §1.
+- A plugin or hook system for the loop, a sandbox, computer use, dreaming, bot packages: LATER rows in §1. Inbound webhooks were on this list and are now built as bot hooks (spec [0033](0033-bot-hooks.md)).
 - Moving a running Worker between devices, offline edits with merge, and automatic change of the primary.
 - Multi-user accounts, team permissions, scopes.
 - Notes, knowledge, calendar, and the MCP endpoint of PRODUCT.md M3–M4. They will live beside this server but are not designed here.
