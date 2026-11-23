@@ -15,6 +15,20 @@ export type ModelChainsView =
     }
   | { ok: false; error: string }
 
+export type NewBotModel = {
+  ref: string
+  name: string
+  group?: string
+  unavailable: string | null
+}
+
+export type NewBotModels = {
+  options: NewBotModel[]
+  suggested: string | null
+}
+
+export const NO_NEW_BOT_MODELS: NewBotModels = { options: [], suggested: null }
+
 export type SaveModelChainInput = { agentId: string; primary: string; fallbacks: string[] }
 
 export type SaveModelChainResult = { ok: true } | { ok: false; error: string }

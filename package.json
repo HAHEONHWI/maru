@@ -28,6 +28,7 @@
     "bench:desktop": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bench-desktop.mjs",
     "ui:audit": "node scripts/ui-audit.mjs",
     "e2e:terminal": "node scripts/terminal-e2e.mjs",
+    "e2e:get-started": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/get-started-e2e.mjs",
     "dist:mac:dev": "npm run dist:mac:dev -w @chaeyn/maru-desktop"
   },
   "allowScripts": {
@@ -35,7 +36,7 @@
     "node-pty@1.1.0": true
   },
   "devDependencies": {
-    "bun": "^1.4.4",
+    "bun": "^1.4.5",
     "markdownlint-cli2": "^0.24.1",
     "oxlint": "^1.94.0",
     "oxlint-tsgolint": "^7.0.2007",

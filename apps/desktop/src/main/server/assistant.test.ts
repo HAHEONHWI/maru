@@ -404,6 +404,15 @@ describe('Maru Server chat: bots', () => {
     })
     expect(h.server.bots().find((bot) => bot.id === 'new-bot')?.appearance.role).toBe('Coding lead')
 
+    await h.chat.createBot({
+      id: 'with-model',
+      name: 'Scribe',
+      chain: { account: 'work', model: 'claude-sonnet' },
+    })
+    expect(h.server.requests.findLast((request) => request.method === 'bot.create')).toMatchObject({
+      params: { id: 'with-model', chain: [{ account: 'work', model: 'claude-sonnet' }] },
+    })
+
     expect(await h.chat.createBot({ id: 'other-bot', name: 'Lost', template: 'missing' })).toEqual({
       ok: false,
       error: expect.stringContaining('no bot template missing'),

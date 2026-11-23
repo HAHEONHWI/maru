@@ -10,11 +10,13 @@ import type {
   Result,
 } from '@chaeyn/maru-protocol'
 import { mainSessionKey } from '../../shared/assistant'
-import type {
-  ModelChain,
-  ModelChainsView,
-  SaveModelChainInput,
-  SaveModelChainResult,
+import {
+  NO_NEW_BOT_MODELS,
+  type ModelChain,
+  type ModelChainsView,
+  type NewBotModels,
+  type SaveModelChainInput,
+  type SaveModelChainResult,
 } from '../../shared/model-chains'
 import type {
   Choice,
@@ -39,6 +41,7 @@ export type ServerControls = {
   controls(target: ControlsTarget): Promise<ControlsView>
   patch(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   chains(): ModelChain[]
+  newBotModels(): Promise<NewBotModels>
   saveChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
 }
 
@@ -140,6 +143,36 @@ export function serverControlsView(input: {
   }
 }
 
+const BLANK_BOT: Bot = {
+  id: 'new-bot',
+  name: 'New bot',
+  appearance: {},
+  orchestrator: false,
+  chain: [],
+  effort: null,
+  permission: null,
+  allowlist: [],
+  device: null,
+  createdAt: new Date(0).toISOString(),
+}
+
+export function newBotModels(models: readonly ModelOption[], bots: readonly Bot[]): NewBotModels {
+  const usable = models.filter((option) => option.unavailable === null)
+  const inUse = [...bots]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((bot) => modelRef(bot.chain[0] ?? null))
+    .find((ref) => ref !== null && usable.some((option) => option.ref === ref))
+  return {
+    options: models.map(({ ref, name, group, unavailable }) => ({
+      ref,
+      name,
+      ...(group === undefined ? {} : { group }),
+      unavailable,
+    })),
+    suggested: inUse ?? (usable.length === 1 ? (usable[0]?.ref ?? null) : null),
+  }
+}
+
 export function serverChain(bot: Bot): ModelChain {
   const [primary, ...fallbacks] = bot.chain
   return {
@@ -201,6 +234,14 @@ export function createServerControls(deps: ServerControlsDeps): ServerControls {
       return view(bot, conversation, target.refresh === true)
     },
     chains: () => deps.roster().bots.map(serverChain),
+    async newBotModels() {
+      try {
+        const { models } = await view(BLANK_BOT, null)
+        return newBotModels(models, deps.roster().bots)
+      } catch {
+        return NO_NEW_BOT_MODELS
+      }
+    },
     async saveChain(input) {
       const chain = [input.primary, ...input.fallbacks].map(parseModelRef)
       if (chain.some((entry) => entry === null)) {

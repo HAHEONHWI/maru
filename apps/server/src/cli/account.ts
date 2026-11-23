@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account, SignInPhase } from "@chaeyn/maru-protocol";
-import { HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
+import { AGENT_ENGINES, HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
 import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
 import { UsageError } from "../daemon/errors.js";
@@ -24,6 +24,7 @@ export type AccountArgs =
       readonly label: string;
       readonly baseUrl?: string;
     }
+  | { readonly action: "add-subscription"; readonly id: string; readonly engine: (typeof AGENT_ENGINES)[number]; readonly label: string }
   | { readonly action: "signin"; readonly id: string; readonly label: string }
   | { readonly action: "signin-claude"; readonly id: string }
   | { readonly action: "signin-engine"; readonly id: string; readonly engine: DeviceEngine; readonly apiKey: boolean }
@@ -34,6 +35,8 @@ type DeviceEngine = Exclude<(typeof SIGN_IN_ENGINES)[number], "claude">;
 export const ACCOUNT_USAGE = `  account ls                           list accounts
   account add <id> --provider <name> --label <label> [--base-url <url>]
                                        read an API key and store it
+  account add <id> --engine claude --label <label>
+                                       add a Claude subscription that uses Claude Code on this server
   account rm <id>                      remove an account and its key
   account test <id>                    check that the key is accepted
   account signin <id> --label <label>  sign in with ChatGPT
@@ -118,6 +121,16 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
       }, undefined, options.env);
       return { exitCode: 0, stdout: `added ${added.id} (${addedDetail(added)})\n`, stderr: "" };
     }
+    case "add-subscription": {
+      const added = await callMethod(
+        socketPath,
+        "account.add",
+        { kind: "subscription", id: args.id, label: args.label, engine: args.engine },
+        SIGN_IN_TIMEOUT_MS,
+        options.env,
+      );
+      return { exitCode: 0, stdout: `added ${added.id} (${addedDetail(added)})\n`, stderr: "" };
+    }
     case "signin":
       return signIn(args, socketPath, options);
     case "signin-claude":
@@ -146,11 +159,18 @@ function parseAdd(argv: readonly string[]): AccountArgs {
   let provider: string | undefined;
   let label: string | undefined;
   let baseUrl: string | undefined;
+  let engine: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
     if (token === "--key" || token.startsWith("--key=")) {
       throw new UsageError("the API key is read from the terminal, not from an argument");
+    }
+    if (token === "--engine" || token.startsWith("--engine=")) {
+      const read = readOption(argv, index, "--engine");
+      engine = read.value;
+      index = read.index;
+      continue;
     }
     if (token === "--provider" || token.startsWith("--provider=")) {
       const read = readOption(argv, index, "--provider");
@@ -173,6 +193,14 @@ function parseAdd(argv: readonly string[]): AccountArgs {
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     if (id !== undefined) throw new UsageError("usage: maru account add <id> --provider <name> --label <label>");
     id = token;
+  }
+  if (engine !== undefined) {
+    if (id === undefined || label === undefined || provider !== undefined || baseUrl !== undefined) {
+      throw new UsageError("usage: maru account add <id> --engine claude --label <label>");
+    }
+    const agent = AGENT_ENGINES.find((item) => item === engine);
+    if (agent === undefined) throw new UsageError(`unknown engine ${engine}`);
+    return { action: "add-subscription", id, engine: agent, label };
   }
   if (id === undefined || provider === undefined || label === undefined) {
     throw new UsageError("usage: maru account add <id> --provider <name> --label <label> [--base-url <url>]");

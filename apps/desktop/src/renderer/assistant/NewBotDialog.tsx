@@ -9,8 +9,10 @@ import {
   type AvatarId,
 } from '../../shared/agent-appearance'
 import type { BotTemplateView } from '../../shared/bot-templates'
+import { NO_NEW_BOT_MODELS, type NewBotModels } from '../../shared/model-chains'
 import { agentAppearanceStore } from './agentAppearance'
 import { AvatarPreview } from './Avatar'
+import { ChoiceMenu } from './ChatControls'
 import { useAssistant, usePortalContainer } from './context'
 import { IconButton } from './ui'
 
@@ -35,6 +37,24 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
   const [templates, setTemplates] = useState<readonly BotTemplateView[]>([])
   const [templateId, setTemplateId] = useState<string | null>(null)
   const nameTypedRef = useRef(false)
+  const [models, setModels] = useState<NewBotModels>(NO_NEW_BOT_MODELS)
+  const [model, setModel] = useState<string | null>(null)
+  const modelPickedRef = useRef(false)
+
+  useEffect(() => {
+    let live = true
+    void store.newBotModels().then((next) => {
+      if (!live) return
+      setModels(next)
+      if (!modelPickedRef.current) setModel(next.suggested)
+    })
+    return () => {
+      live = false
+    }
+  }, [store])
+
+  const usableModels = models.options.filter((option) => option.unavailable === null)
+  const needsModel = usableModels.length > 0 && model === null
 
   useEffect(() => {
     let live = true
@@ -59,18 +79,20 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
     setName(next?.name ?? '')
   }
 
-  const canSubmit = name.trim().length > 0 && !busy
+  const canSubmit = name.trim().length > 0 && !busy && !needsModel
 
   const submit = () => {
     const trimmedName = name.trim()
-    if (!trimmedName || busyRef.current) return
+    if (!trimmedName || busyRef.current || needsModel) return
     busyRef.current = true
     setBusy(true)
     const appearance = { avatarId, colorSlot }
     onClose()
-    const input = template
-      ? { name: trimmedName, title: template.role, template: template.id }
-      : { name: trimmedName }
+    const input = {
+      name: trimmedName,
+      ...(template ? { title: template.role, template: template.id } : {}),
+      ...(model ? { model } : {}),
+    }
     void store.createAgent(input).then(async (result) => {
       if (!result.ok) return
       await agentAppearanceStore.set(result.agentId, appearance)
@@ -173,6 +195,41 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                         ? template.description
                         : 'Starts with no instructions. Add them later in the bot’s files.'}
                     </p>
+                  </div>
+                ) : null}
+
+                {models.options.length > 0 ? (
+                  <div className="new-bot-model">
+                    <span className="new-bot-model-label">Model</span>
+                    <ChoiceMenu
+                      name="Model for the new bot"
+                      text={
+                        models.options.find((option) => option.ref === model)?.name ??
+                        'Pick a model'
+                      }
+                      tone={needsModel ? 'warning' : undefined}
+                      availability={
+                        usableModels.length > 0
+                          ? { ok: true }
+                          : {
+                              ok: false,
+                              reason: 'No model account is ready. Check Settings → Account.',
+                            }
+                      }
+                      items={models.options.map((option) => ({
+                        id: option.ref,
+                        label: option.name,
+                        disabledReason: option.unavailable,
+                        ...(option.group ? { group: option.group } : {}),
+                      }))}
+                      value={model ?? ''}
+                      align="end"
+                      side="bottom"
+                      onSelect={(ref) => {
+                        modelPickedRef.current = true
+                        setModel(ref)
+                      }}
+                    />
                   </div>
                 ) : null}
 

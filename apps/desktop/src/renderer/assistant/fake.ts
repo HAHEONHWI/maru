@@ -1830,6 +1830,16 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     async botTemplates() {
       return [...SAMPLE_BOT_TEMPLATES]
     },
+    async newBotModels() {
+      return {
+        options: [
+          { ref: 'acct-claude/model-a', name: 'Model A', unavailable: null },
+          { ref: 'acct-claude/model-b', name: 'Model B', unavailable: null },
+          { ref: 'acct-key/model-c', name: 'Model C', unavailable: 'Test key: needs sign-in' },
+        ],
+        suggested: 'acct-claude/model-a',
+      }
+    },
     async modelChains() {
       return {
         ok: true as const,
