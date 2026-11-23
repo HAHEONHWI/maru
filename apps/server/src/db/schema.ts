@@ -882,6 +882,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "hooks",
     sql: HOOKS_SQL,
   },
+  {
+    version: 26,
+    name: "worker_model",
+    sql: "ALTER TABLE workers ADD COLUMN model TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);
