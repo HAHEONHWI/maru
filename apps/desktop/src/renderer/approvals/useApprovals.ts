@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { ApprovalsSnapshot } from '../../shared/approvals'
+import type { ApprovalsApi, ApprovalsSnapshot } from '../../shared/approvals'
 
 export function useApprovals(): ApprovalsSnapshot | null {
   const [snapshot, setSnapshot] = useState<ApprovalsSnapshot | null>(null)
 
   useEffect(() => {
+    const api = (window as { maru?: { approvals?: ApprovalsApi } }).maru?.approvals
+    if (!api) return
     let mounted = true
-    const off = window.maru.approvals.onChange(setSnapshot)
-    void window.maru.approvals.snapshot().then((initial) => {
+    const off = api.onChange(setSnapshot)
+    void api.snapshot().then((initial) => {
       if (mounted) setSnapshot((current) => current ?? initial)
     })
     return () => {

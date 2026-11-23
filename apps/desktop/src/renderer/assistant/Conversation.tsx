@@ -9,6 +9,7 @@ import {
   type DragEvent,
 } from 'react'
 import { resolveAgentAppearance } from '../../shared/agent-appearance'
+import { ApprovalDock } from '../approvals'
 import { userBubbleName, type Agent, type Message } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
 import type { MaruServerStatus } from '../../shared/connection'
@@ -594,6 +595,7 @@ export function Conversation({
         {body}
         {showComposer && (
           <div className="composer-dock">
+            {openKey && <ApprovalDock sessionKey={openKey} botName={agent?.name ?? null} />}
             {agent && (
               <WorkerDock key={agent.id} agentId={agent.id} dock={dock} onSeen={markDockSeen} />
             )}

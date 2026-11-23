@@ -230,6 +230,17 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** The session key the app opens a server conversation under, or null for a kind it does not show. */
+export function conversationSessionKey(conversation: {
+  id: string
+  bot: string
+  kind: string
+}): string | null {
+  if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
+  if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+  return null
+}
+
 export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistant {
   const newId = deps.newId ?? randomUUID
   const live = new Map<string, Live>()
@@ -266,11 +277,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     routineSteps.set(row.turn, withSteps(routineSteps.get(row.turn) ?? [], [toStep(row)]))
   }
 
-  const keyOf = (conversation: { id: string; bot: string; kind: string }): string | null => {
-    if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
-    if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
-    return null
-  }
+  const keyOf = conversationSessionKey
   const conversationOf = (sessionKey: string): { id: string; bot: string } | null => {
     for (const conversation of deps.roster().conversations) {
       if (keyOf(conversation) === sessionKey) return { id: conversation.id, bot: conversation.bot }

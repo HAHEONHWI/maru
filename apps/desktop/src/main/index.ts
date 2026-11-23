@@ -31,6 +31,7 @@ import { registerBrowser } from './browser'
 import { readLocalImageBytes, registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
 import { startApprovals } from './approvals/ipc'
+import { conversationSessionKey } from './server/assistant'
 import { BUILD_COMMIT } from './build-info'
 import {
   boundedSecrets,
@@ -617,6 +618,12 @@ async function runApp(): Promise<void> {
     () => BrowserWindow.getAllWindows()[0] ?? null,
     dockBadge,
     maruServerAccountSource(maruServer),
+    (conversationId) => {
+      const conversation = maruServer
+        .roster()
+        .conversations.find((candidate) => candidate.id === conversationId)
+      return conversation ? conversationSessionKey(conversation) : null
+    },
   )
   app.on('will-quit', stopApprovals)
   app.on('activate', () => {
