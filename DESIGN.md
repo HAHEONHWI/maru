@@ -20,6 +20,7 @@ Change this file and `tokens.css` in the same commit.
 - Build Maru's own components on Radix Primitives.
 - Copying proven MIT or Apache-2.0 code, such as shadcn/ui or Vercel AI Elements, is allowed when it saves work. Record each copy in [`docs/PROVENANCE.md`](docs/PROVENANCE.md) and in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) section (b), and keep its license notice.
 - Add a dependency only for a proven part that is hard to build well, such as Markdown parsing or syntax highlighting. [ADR 0004](docs/adr/0004-assistant-panel-renderer-dependencies.md) lists the current ones.
+- Interface icons are [Lucide](https://lucide.dev) icons ([ADR 0015](docs/adr/0015-lucide-interface-icons.md)). `apps/desktop/src/renderer/assistant/icons.tsx` gives each one the name the app uses (`sidebar`, `compose`, `filePdf`, …), and `Icon` is the only way a component draws one: 24 by 24 grid, 2 stroke, the current text colour, 16 px unless the caller asks for another size. A new icon is a new mapping there, never a new drawing. The solid stop square and the two provider marks keep their own drawings.
 - Every value in component CSS comes from a token. A new value becomes a token first.
 
 ## Design tokens
