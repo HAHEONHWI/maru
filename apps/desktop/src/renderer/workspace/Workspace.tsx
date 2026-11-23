@@ -13,7 +13,6 @@ import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
 import { PANE_SHOWN_EVENT } from '../assistant/stickToBottom'
 import { guestWebContentsId } from '../browser/guestRegistry'
-import { RunLaunchHost } from '../runs/LaunchDialogs'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
 import {
@@ -385,7 +384,6 @@ export function Workspace({
         )
       })}
       <TabDragLayer />
-      {window.maru?.runs ? <RunLaunchHost /> : null}
     </div>
   )
 }

@@ -58,7 +58,7 @@ After a successful app install (and in `--dry-run` as a plan only):
 - **Install** opens a confirm dialog that shows the exact command, then runs it through the location’s existing `exec` (local or ssh) with a longer timeout.
 - **Copy command** uses the runs clipboard helper.
 - First window: if any local required tool is missing and the user has not dismissed Setup check, open Settings on that section once.
-- New run blocker and New terminal missing-tmux note include an “Open Setup check” control.
+- The New terminal missing-tmux note includes an “Open Setup check” control. (New run, which had the same link, was removed on 2026-11-23.)
 
 ## Test plan
 

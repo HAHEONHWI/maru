@@ -1,7 +1,6 @@
 import type { IconName } from './icons'
 import type { SettingsSection } from './Sidebar'
 import { appearanceStore, type ThemePreference, type WindowMaterial } from './settings'
-import { requestNewRun } from '../runs/launchRequests'
 import { openNewTerminal } from '../runs/newTerminal'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
 import {
@@ -292,16 +291,6 @@ export function registerBuiltinPaletteActions(): void {
     keywords: ['shell', 'tmux'],
     run: () => {
       void openNewTerminal()
-    },
-  })
-  registerPaletteAction({
-    id: 'open:new-run',
-    group: 'open',
-    title: 'New run',
-    icon: 'bolt',
-    keywords: ['agent', 'claude', 'cursor'],
-    run: () => {
-      requestNewRun()
     },
   })
   registerPaletteAction({

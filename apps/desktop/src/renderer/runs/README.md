@@ -3,12 +3,12 @@
 This folder holds the live run viewer from spec 0005 and the terminals that sit next to it.
 
 - Every run and terminal has a location: this computer or a configured ssh host. A `SessionKey` (`run/<location>/<id>` or `term/<location>/<id>`) names it everywhere.
-- `RunsSection` lists the runs from every location with a location badge, and `useRuns` polls `window.maru.runs.list()` while mounted. A location that could not be read shows its own problem.
-- Code that opens a terminal or starts a run calls `sessionOpened(key)`, not only `refreshRuns()`. Until a listing read after the open arrives, the key is in `useRuns().opening` and its pane attaches instead of reading its absence from the older listing as "This terminal ended when Maru quit." A refresh asked for while a poll is out runs another poll after it.
-- The Workers rail (`../assistant/JobsPanel.tsx`) shows the open terminals (`TerminalsSection`) and the runs (`RunsSection`). Opening one places it in a workspace pane.
+- `useRuns` polls `window.maru.runs.list()` while something that shows runs or terminals is mounted. The Runs list (`RunsSection`) and New run were removed on 2026-11-23 because Workers cover them.
+- Code that opens a terminal calls `sessionOpened(key)`, not only `refreshRuns()`. Until a listing read after the open arrives, the key is in `useRuns().opening` and its pane attaches instead of reading its absence from the older listing as "This terminal ended when Maru quit." A refresh asked for while a poll is out runs another poll after it.
+- The Workers rail (`../assistant/JobsPanel.tsx`) shows the open terminals (`TerminalsSection`). Opening one places it in a workspace pane.
 - `SessionTerminal` shows one session in a workspace pane. A live run opens watching (read-only); **Take control** re-attaches it so you can type and stop. An ended run shows its `tty.log` tail read-only. A terminal opens in control.
-- `WorkspacesSettings` is the Settings → Workspaces section (locations, default bot, notify-on-finish).
-- When a run finishes, Desktop main sends one Gateway completion event to the owning bot session (spec 0005 / issue #151). The renderer only shows the `.reported` flag; it does not send the event.
+- `WorkspacesSettings` is the Settings → Workspaces section (locations and the default location).
+- When a run finishes, Maru Server sends one completion message to the owning bot (spec 0005 / issue #151). The renderer does not send it.
 - `useGhosttyTerminal`, `TerminalScreen`, and `TerminalTransport` are the terminal engine. They know nothing about runs; `sessionTransport` connects them to the bridge.
 
 ## Terminal engine

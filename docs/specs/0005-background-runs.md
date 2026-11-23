@@ -5,6 +5,7 @@
 - Issue: #7, #54 (remote runs), #102 (this Mac and remote together), #127 (prompts that start with a dash), #128 (launch timeout cleanup), #151 (bot notification on completion)
 - Related: specs [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0021](0021-orchestrated-jobs.md) (Workers: device-independent inline rows, the Worker pane, merge)·[0027](0027-maru-server.md)
 - Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
+- Updated 2026-11-23: the Runs list and the New run button were removed from Desktop because Workers cover them. A Worker showed up in both lists, the Runs list was per device rather than per bot, and New run did the same job as New Worker. The run machinery (run folders, tmux targets, attach, watching and control, the runner package) stays under Workers and terminals.
 
 ## Goal
 
@@ -35,7 +36,7 @@ The run directory, the states, and the report-once rule of the previous assistan
 | Interruption detection | |
 | Attaching to a running session from Desktop: watch, type (steer), stop | |
 | Locations: this Mac and remote hosts at the same time (#102) | |
-| New terminal and new run from Desktop (#102) | |
+| New terminal and new run from Desktop (#102; New run removed 2026-11-23) | |
 
 ## Design
 
@@ -91,7 +92,7 @@ The state is the first matching row from the top of the table. Whether the run w
 A completion notification is an ended Worker starting one turn in the owner bot's conversation. The bot does not poll on a schedule (spec 0027 §2.3).
 
 1. **Owner.** The owner bot is the bot of the turn that started the run. A hand-started run names its bot in `worker.start`, and a start that names none is refused. The server fills `owner_session=agent:…` in `meta.txt` with that bot (spec 0027 §2.3).
-2. **On and off.** It is on by default (`notifyRunComplete: true`). Turning it off globally in Settings, or per run in New run (`notify=0`), means that run sends no notification.
+2. **On and off.** It is on by default. A run with `notify=0` in its `meta.txt` sends no notification. (The Desktop switch in Settings and the per-run box in New run were removed with New run on 2026-11-23.)
 3. **Detecting the end.** This computer sees the end through `fs.watch` on the runs root (debounced), and a remote host through a list query every few seconds. A scan happens only when there is an event (or a refreshed remote list). Ended = `succeeded` · `failed` · `stopped` · `interrupted`.
 4. **What is sent.** Only the run id, the location label and id, the outcome (succeeded, failed, and so on), the `result.md` path, and its first line as a summary when there is one. No secrets, no prompt, no `tty.log`.
 5. **Once.** After sending, `.reported` is created. The request `key` is fixed as `maru-run-complete:<location>/<id>`, so the same run is reported once even when Maru is restarted. The server applies the same `key` only once. If sending fails, `.reported` is not created and the next scan tries again (spec 0027 §2.4).
@@ -101,7 +102,7 @@ A completion notification is an ended Worker starting one turn in the owner bot'
 
 - The panel gets the state from a Maru plugin tool that reads the runs root.
 - The Activity tab shows chat runs and background runs as **one activity list**. A background or detached run is not a separate section; it is marked with a **Background** badge on its row (and the All / Background filter). A running row shows the bot, name, elapsed time, and the last terminal line. An ended row shows the state and the first line of `result.md`. Empty sections are hidden. (spec 0001, the live work section; issue #196)
-- The Runs tab shows New terminal / New run, the open terminals, and the run list by location. Its padding is the same `--space-4` rail scroll as Activity and Memory.
+- The Workers tab shows New Worker / New terminal, the Workers, and the open terminals. The separate run list and New run were removed on 2026-11-23; a Worker's run opens from its Worker pane, and the command palette's Open run in pane… still lists runs and terminals from every location.
 
 ### Live terminal
 
@@ -150,11 +151,13 @@ Decision record: [ADR 0008](../adr/0008-workspace-locations.md)
 
 #### New terminal
 
-- "New terminal" in the Runs tab takes a location and a working folder (with a list of recent folders) and opens a terminal. The terminal is one window of the `maru-term` tmux session at that location. It attaches through a view session like a run, but it is the user's own shell, so it starts in control. It survives an app restart.
+- "New terminal" in the Workers tab takes a location and a working folder (with a list of recent folders) and opens a terminal. The terminal is one window of the `maru-term` tmux session at that location. It attaches through a view session like a run, but it is the user's own shell, so it starts in control. It survives an app restart.
 - When the location has no tmux, a login shell is started directly in a pty (local) or with `ssh -tt` (remote). This shell ends when it is closed or when Maru quits, and the screen says so.
 - Close ends the window or the shell after a confirmation.
 
 #### New run
+
+Removed from Desktop on 2026-11-23 (Workers cover it). The launch script described here stays in the runner package, and the server still uses it to start Workers.
 
 - "New run" in the Runs tab takes a prompt, an engine (Claude Code `claude`, Cursor CLI `cursor-agent`), a folder, and a location. It first asks the location what is installed (`command -v`), disables a CLI that is missing, and states the reason. Without tmux a run cannot start.
 - On start, one POSIX `sh` script creates the run directory above (`started_at`, `meta.txt`, `prompt.txt`, `tmux_target`, `run.sh`), opens a window in that location's runs session, and starts the agent. `meta.txt` records `engine`, `owner_session` (when there is one), and `notify`. This computer and ssh use the same script. The key is `<YYYYMMDD-HHMM>-<first words of the prompt>`, with `-2`, `-3` added when it already exists.
@@ -202,13 +205,13 @@ Decision record: [ADR 0008](../adr/0008-workspace-locations.md)
 - Scan the same completion twice and check that `.reported` and the idempotency key keep the event to one.
 - End a run while the server is unreachable, then check that the next scan reports it after reconnecting.
 - Leave the process open and write only `result.md` and `.done`, and check that it is reported once as succeeded.
-- Check that the global switch in Settings and the per-run switch in New run both block the notification.
+- Check that a run with `notify=0` sends no notification.
 - Attach from Maru to a running window and check that the screen changes live and that a typed instruction takes effect in the run.
 - Press Stop in Maru and check that `.stopped` appears and the run is reported once as stopped.
 - Restart Maru, attach to the same run again, and check that the screen continues.
-- Configure this computer and an ssh host together and check that runs from both locations appear in one list with location badges. Turn the ssh host off and check that only that location's problem appears.
+- Configure this computer and an ssh host together and check that runs from both locations appear in Open run in pane… with their locations.
 - Open a new terminal on this Mac, restart Maru, and check that it attaches to the same terminal again. At a location without tmux, check that a plain shell opens with a notice.
-- Start a new run on this Mac and check that the run directory, `tty.log`, `exit_code`, and `ended_at` appear and that watching and control work from the list. Check that an engine whose CLI is missing cannot be selected.
+- Start a Worker on this Mac and check that its run directory, `tty.log`, `exit_code`, and `ended_at` appear and that watching and control work from the Worker pane.
 
 ## Open questions
 

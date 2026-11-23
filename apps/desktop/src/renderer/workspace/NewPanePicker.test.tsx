@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_LOCATION, sessionKey, type RunId, type RunsApi } from '../../shared/runs'
-import { resetLaunchRequests, subscribeRunLaunch } from '../runs/launchRequests'
 import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
 import { AssistantContext, type AssistantEnvironment } from '../assistant/context'
 import type { AssistantStore } from '../assistant/store'
@@ -18,7 +17,6 @@ import {
 afterEach(() => {
   cleanup()
   resetWorkspaceState()
-  resetLaunchRequests()
   window.localStorage.clear()
 })
 
@@ -80,10 +78,10 @@ describe('NewPanePicker', () => {
     const options = screen
       .getAllByRole('button')
       .filter((el) => el.classList.contains('pane-new-option'))
-    expect(options).toHaveLength(4)
+    expect(options).toHaveLength(3)
     const first = options[0]
     const second = options[1]
-    const last = options[3]
+    const last = options[2]
     expect(first && second && last).toBeTruthy()
     if (!first || !second || !last) return
     first.focus()
@@ -133,16 +131,6 @@ describe('NewPanePicker', () => {
       fireEvent.click(screen.getByRole('button', { name: /New terminal/ }))
     })
     expect(openTerminal).toHaveBeenCalledWith({ location: 'ssh:test-box', folder: '/srv/app' })
-  })
-
-  it('asks for New run for this picker without opening the rail', () => {
-    const pickerId = chatAndPicker()
-    const requests: unknown[] = []
-    subscribeRunLaunch((request) => requests.push(request))
-    const { dispatch } = renderPicker(pickerId)
-    fireEvent.click(screen.getByRole('button', { name: /Open run/ }))
-    expect(requests).toEqual([{ intoPaneId: pickerId }])
-    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('closes the picker pane on Escape', () => {

@@ -100,7 +100,6 @@ const runs: RunsApi = {
   capabilities: (location) => ipcRenderer.invoke(RUNS_CHANNEL.capabilities, location),
   openTerminal: (input) => ipcRenderer.invoke(RUNS_CHANNEL.openTerminal, input),
   closeTerminal: (key) => ipcRenderer.invoke(RUNS_CHANNEL.closeTerminal, key),
-  launch: (input) => ipcRenderer.invoke(RUNS_CHANNEL.launch, input),
   testHost: (host) => ipcRenderer.invoke(RUNS_CHANNEL.testHost, host),
   copy: (text) => ipcRenderer.invoke(RUNS_CHANNEL.copy, text),
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),

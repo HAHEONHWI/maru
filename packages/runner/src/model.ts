@@ -317,7 +317,6 @@ export const RUNS_CHANNEL = {
   capabilities: 'runs:capabilities',
   openTerminal: 'runs:open-terminal',
   closeTerminal: 'runs:close-terminal',
-  launch: 'runs:launch',
   testHost: 'runs:test-host',
   
   changed: 'runs:changed',
@@ -372,10 +371,6 @@ export interface LaunchInput {
   readonly args?: readonly string[]
 }
 
-export type LaunchResult =
-  { readonly ok: true; readonly key: SessionKey } | { readonly ok: false; readonly reason: string }
-
-export const PROMPT_MAX_CHARS = 32 * 1024
 
 
 
@@ -437,7 +432,6 @@ export interface RunsApi {
   openTerminal(input: OpenTerminalInput): Promise<OpenTerminalResult>
   
   closeTerminal(key: SessionKey): Promise<StopResult>
-  launch(input: LaunchInput): Promise<LaunchResult>
   testHost(host: string): Promise<HostTestResult>
   copy(text: string): Promise<void>
   readClipboard(): Promise<string>

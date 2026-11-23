@@ -4,22 +4,15 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import {
   parseAbsolutePath,
   parseLocationId,
-  PROMPT_MAX_CHARS,
   type LocationCapabilities,
   type LocationId,
   type LocationView,
-  type RunEngine,
   type WorkspacesSettingsView,
 } from '../../shared/runs'
 import { requestOpenSettings } from '../assistant/settingsNav'
 import { Hint } from '../assistant/ui'
-import { ENGINE_LABEL } from './format'
-import { openSessionInPane } from '../workspace/workspaceStore'
-import { subscribeRunLaunch } from './launchRequests'
 import { lastTerminalPlace, openNewTerminal, type TerminalPlace } from './newTerminal'
-import { sessionOpened } from './useRuns'
 
-const ENGINES = Object.keys(ENGINE_LABEL) as RunEngine[]
 const FOLDER_HINT = 'Enter a folder that starts with / or ~.'
 
 type Submit = { kind: 'idle' } | { kind: 'busy' } | { kind: 'failed'; reason: string }
@@ -34,7 +27,6 @@ type Destination =
       label: string
       recents: readonly string[]
       capabilities: LocationCapabilities | null
-      notifyRunComplete: boolean
     }
 
 function useDestination(initial?: LocationId): [Destination, (location: LocationId) => void] {
@@ -89,7 +81,6 @@ function useDestination(initial?: LocationId): [Destination, (location: Location
       label: view.locations.find((candidate) => candidate.id === location)?.label ?? location,
       recents: view.recentFolders[location] ?? [],
       capabilities: capabilities?.location === location ? capabilities : null,
-      notifyRunComplete: view.settings.notifyRunComplete,
     },
     setChosen,
   ]
@@ -190,42 +181,23 @@ function SetupCheckLink({ onOpen }: { onOpen?: () => void }) {
 }
 
 function LaunchDialog({
-  label,
   title,
-  wide,
-  open: controlledOpen,
+  open,
   onOpenChange,
   children,
 }: {
-  label?: string
   title: string
-  wide?: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
+  open: boolean
+  onOpenChange: (open: boolean) => void
   children: (close: () => void) => ReactNode
 }) {
-  const [localOpen, setLocalOpen] = useState(false)
-  const open = controlledOpen ?? localOpen
-  const setOpen = onOpenChange ?? setLocalOpen
-
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      {label ? (
-        <Dialog.Trigger asChild>
-          <button type="button" className="runs-button">
-            {label}
-          </button>
-        </Dialog.Trigger>
-      ) : null}
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="runs-dialog-overlay" />
-        <Dialog.Content
-          className="runs-dialog"
-          data-size={wide ? 'wide' : undefined}
-          aria-describedby={undefined}
-        >
+        <Dialog.Content className="runs-dialog" aria-describedby={undefined}>
           <Dialog.Title className="runs-dialog-title">{title}</Dialog.Title>
-          {children(() => setOpen(false))}
+          {children(() => onOpenChange(false))}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -318,134 +290,6 @@ function TerminalPlaceForm({
   )
 }
 
-function runBlocker(capabilities: LocationCapabilities | null, label: string): string | null {
-  if (!capabilities) return `Checking ${label}…`
-  if (capabilities.problem) return `${label}: ${capabilities.problem}`
-  if (!capabilities.tmux) return `tmux is not installed on ${label}. Runs need tmux.`
-  if (!ENGINES.some((engine) => capabilities.engines[engine])) {
-    return `Neither Claude Code nor Cursor is installed on ${label}.`
-  }
-  return null
-}
-
-function needsSetupLink(capabilities: LocationCapabilities | null): boolean {
-  if (!capabilities || capabilities.problem) return false
-  if (!capabilities.tmux) return true
-  return !ENGINES.some((engine) => capabilities.engines[engine])
-}
-
-function NewRunForm({ close, intoPaneId }: { close: () => void; intoPaneId?: string }) {
-  const [destination, setLocation] = useDestination()
-  const [prompt, setPrompt] = useState('')
-  const [chosenEngine, setChosenEngine] = useState<RunEngine | null>(null)
-  const [folder, setFolder] = useState('~')
-  const [notify, setNotify] = useState<boolean | null>(null)
-  const [submit, setSubmit] = useState<Submit>({ kind: 'idle' })
-  const ids = { prompt: useId(), engine: useId(), missing: useId(), notify: useId() }
-  if (destination.kind !== 'ready') return <DestinationPending destination={destination} />
-  const { location, label, capabilities } = destination
-  const installed = ENGINES.filter((engine) => capabilities?.engines[engine])
-  const engine =
-    chosenEngine && installed.includes(chosenEngine) ? chosenEngine : (installed[0] ?? null)
-  const blocker = runBlocker(capabilities, label)
-  const missing = blocker ? [] : ENGINES.filter((candidate) => !installed.includes(candidate))
-  const notifyChecked = notify ?? destination.notifyRunComplete
-
-  async function start(event: FormEvent) {
-    event.preventDefault()
-    if (!engine) return
-    const path = parseAbsolutePath(folder)
-    if (!path) return setSubmit({ kind: 'failed', reason: FOLDER_HINT })
-    setSubmit({ kind: 'busy' })
-    const result = await window.maru.runs
-      .launch({ location, engine, folder: path, prompt, notify: notifyChecked })
-      .catch(() => ({ ok: false as const, reason: 'Could not start the run.' }))
-    if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
-    close()
-    sessionOpened(result.key)
-    openSessionInPane(result.key, { intoPaneId })
-  }
-
-  return (
-    <form className="runs-dialog-form" onSubmit={(event) => void start(event)}>
-      <div className="runs-field">
-        <label htmlFor={ids.prompt} className="runs-field-label">
-          Prompt
-        </label>
-        <textarea
-          id={ids.prompt}
-          className="runs-settings-field runs-field-input runs-prompt"
-          maxLength={PROMPT_MAX_CHARS}
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-        />
-      </div>
-      <LocationPicker locations={destination.locations} value={location} onChange={setLocation} />
-      <div className="runs-field">
-        <span id={ids.engine} className="runs-field-label">
-          Engine
-        </span>
-        <RadioGroup.Root
-          className="segmented runs-segmented"
-          aria-labelledby={ids.engine}
-          orientation="horizontal"
-          value={engine ?? ''}
-          onValueChange={(value) => {
-            const next = ENGINES.find((candidate) => candidate === value)
-            if (next) setChosenEngine(next)
-          }}
-        >
-          {ENGINES.map((candidate) => (
-            <RadioGroup.Item
-              key={candidate}
-              value={candidate}
-              className="segment"
-              disabled={!installed.includes(candidate)}
-              aria-describedby={missing.includes(candidate) ? ids.missing : undefined}
-            >
-              {ENGINE_LABEL[candidate]}
-            </RadioGroup.Item>
-          ))}
-        </RadioGroup.Root>
-        {missing.length > 0 && (
-          <p id={ids.missing} className="runs-field-hint">
-            {missing.map((candidate) => ENGINE_LABEL[candidate]).join(' and ')} is not installed on{' '}
-            {label}.
-          </p>
-        )}
-      </div>
-      <FolderField value={folder} recents={destination.recents} onChange={setFolder} />
-      <div className="runs-field">
-        <label className="runs-field-label" htmlFor={ids.notify}>
-          <input
-            id={ids.notify}
-            type="checkbox"
-            checked={notifyChecked}
-            onChange={(event) => setNotify(event.target.checked)}
-          />{' '}
-          Notify the default bot when this run finishes
-        </label>
-      </div>
-      {blocker && (
-        <p className="runs-note" role="status">
-          {blocker}
-          {needsSetupLink(capabilities) ? (
-            <>
-              {' '}
-              <SetupCheckLink onOpen={close} />
-            </>
-          ) : null}
-        </p>
-      )}
-      <DialogActions
-        submitLabel="Start"
-        disabled={blocker !== null || !engine || prompt.trim() === ''}
-        submit={submit}
-      />
-    </form>
-  )
-}
-
 export function NewTerminalButton() {
   const [failure, setFailure] = useState<string | null>(null)
   return (
@@ -485,31 +329,6 @@ export function TerminalPlaceDialog({
       {(close) => (
         <TerminalPlaceForm initial={lastTerminalPlace()} close={close} onSubmit={onSubmit} />
       )}
-    </LaunchDialog>
-  )
-}
-
-export function NewRunDialog() {
-  return (
-    <LaunchDialog label="New run" title="New run" wide>
-      {(close) => <NewRunForm close={close} />}
-    </LaunchDialog>
-  )
-}
-
-export function RunLaunchHost() {
-  const [request, setRequest] = useState<{ intoPaneId?: string } | null>(null)
-  useEffect(() => subscribeRunLaunch((next) => setRequest(next)), [])
-  return (
-    <LaunchDialog
-      title="New run"
-      wide
-      open={request !== null}
-      onOpenChange={(open) => {
-        if (!open) setRequest(null)
-      }}
-    >
-      {(close) => <NewRunForm close={close} intoPaneId={request?.intoPaneId} />}
     </LaunchDialog>
   )
 }
