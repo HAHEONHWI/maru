@@ -1107,7 +1107,7 @@ describe('Codex sign-in on Maru Server', () => {
 })
 
 async function startEngineServer(
-  engine: 'copilot' | 'kiro' | 'auggie',
+  engine: 'copilot' | 'kiro' | 'auggie' | 'grok' | 'antigravity',
   signedIn: boolean | null = false,
 ) {
   const server = await startServer()
@@ -1352,5 +1352,225 @@ describe('Copilot, Kiro and Auggie accounts on Maru Server', () => {
     expect((await within(card).findByLabelText('Sign-in command for This Mac')).textContent).toBe(
       'copilot login',
     )
+  })
+})
+
+describe('Grok Build and Antigravity accounts on Maru Server', () => {
+  it.each([
+    ['grok', 'Grok Build', 'Grok Build CLI', true],
+    ['antigravity', 'Antigravity', 'Antigravity CLI (agy)', false],
+  ] as const)(
+    'adds %s from Settings → Account with a neutral unreported status',
+    async (engine, label, subtitle, hasApiKey) => {
+      const server = await startServer()
+      server.setPrimaryDevice('This Mac', 'dev-primary')
+      const { view } = await settings(server)
+
+      const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
+      if (!add) throw new Error('no Add subscription button')
+      fireEvent.click(add)
+      await pick(view, /^Subscription kind/, new RegExp(`^${label}$`))
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Save' }))
+      })
+
+      const card = await cardOf(view, label)
+      expect(within(card).getByText(subtitle)).toBeTruthy()
+      expect(
+        within(card).getAllByText(`Sign-in status isn't reported by ${label}`).length,
+      ).toBeGreaterThan(0)
+      expect(within(card).queryByText('Signed in')).toBeNull()
+      expect(within(card).queryByText('Signed out')).toBeNull()
+      expect(button(card, 'Sign in')).toBeTruthy()
+      if (hasApiKey) expect(button(card, 'Use an API key')).toBeTruthy()
+      else expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+    },
+  )
+
+  it('runs Grok Build device-code sign-in, wait loop, cancel, API key route, and keeps neutral status', async () => {
+    const server = await startEngineServer('grok', null)
+    server.engineWaitQueues.set('grok', [{ outcome: 'pending' }, { outcome: 'ok' }])
+    const written = mockClipboard()
+    const logs: string[] = []
+    const { view, openUrl, accounts } = await settings(server, {
+      log: (message) => logs.push(message),
+    })
+    const card = await cardOf(view, 'Grok Build')
+
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Grok Build").length,
+    ).toBeGreaterThan(0)
+    expect(within(card).queryByText('Signed in')).toBeNull()
+    expect(within(card).queryByText('Signed out')).toBeNull()
+
+    server.hold('account.signIn.wait')
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    const expectedUrl = 'https://accounts.x.ai/oauth2/device?user_code=ABCD-1234'
+    expect((await within(card).findByLabelText('Verification URL for This Mac')).textContent).toBe(
+      expectedUrl,
+    )
+    expect((await within(card).findByLabelText('Code for This Mac')).textContent).toBe('ABCD-1234')
+    expect(within(card).queryByRole('button', { name: 'Check again' })).toBeNull()
+    expect(openUrl).toHaveBeenCalledWith(expectedUrl)
+    expect(server.requests.find((r) => r.method === 'account.signIn')?.params).toEqual({
+      id: 'dev-primary',
+      engine: 'grok',
+    })
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Copy code for This Mac'))
+    })
+    expect(written).toEqual(['ABCD-1234'])
+
+    await vi.waitFor(() => expect(sent(server, 'account.signIn.wait')).toBe(1))
+    await act(async () => {
+      fireEvent.click(button(card, 'Cancel'))
+    })
+    await vi.waitFor(() => expect(button(card, 'Sign in').disabled).toBe(false))
+    expect(server.requests.find((r) => r.method === 'account.signIn.cancel')?.params).toEqual({
+      id: 'dev-primary',
+      engine: 'grok',
+    })
+    expect(within(card).queryByText('the sign-in was cancelled')).toBeNull()
+
+    server.release('account.signIn.wait')
+    server.engineWaitQueues.set('grok', [{ outcome: 'pending' }, { outcome: 'ok' }])
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    expect(await within(card).findByText('Signed in to Grok Build.')).toBeTruthy()
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Grok Build").length,
+    ).toBeGreaterThan(0)
+    expect(within(card).queryByText('Signed in')).toBeNull()
+
+    const secretKey = 'xai-grok-synthetic-canary-12345'
+    fireEvent.click(button(card, 'Use an API key'))
+    const input = await within(card).findByLabelText<HTMLInputElement>('API key for This Mac')
+    fireEvent.change(input, { target: { value: secretKey } })
+    server.engineKeyResults.set('grok', { outcome: 'failed', error: `rejected ${secretKey}` })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit key'))
+    })
+    expect(input.value).toBe('')
+    expect(await within(card).findByText('rejected [redacted]')).toBeTruthy()
+    expect(card.textContent).not.toContain(secretKey)
+    expect(JSON.stringify(accounts.snapshot())).not.toContain(secretKey)
+    expect(logs.join('\n')).not.toContain(secretKey)
+
+    server.engineKeyResults.set('grok', { outcome: 'ok' })
+    fireEvent.click(button(card, 'Retry'))
+    fireEvent.change(input, { target: { value: secretKey } })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit key'))
+    })
+    expect(await within(card).findByText('Signed in to Grok Build.')).toBeTruthy()
+    const keyCalls = server.requests.filter((r) => r.method === 'account.signIn.key')
+    expect(keyCalls.at(-1)?.params).toEqual({
+      id: 'dev-primary',
+      engine: 'grok',
+      apiKey: secretKey,
+    })
+    expect(card.textContent).not.toContain(secretKey)
+    expect(JSON.stringify(accounts.snapshot())).not.toContain(secretKey)
+    expect(logs.join('\n')).not.toContain(secretKey)
+  })
+
+  it('runs Antigravity paste-code sign-in with a long URL, pasted landing URL, cancel, and event-driven results without wait or key', async () => {
+    const server = await startEngineServer('antigravity', null)
+    expect(server.antigravitySignInUrl.length).toBeGreaterThan(600)
+    const written = mockClipboard()
+    const logs: string[] = []
+    const { view, openUrl, accounts } = await settings(server, {
+      log: (message) => logs.push(message),
+    })
+    const card = await cardOf(view, 'Antigravity')
+
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
+    ).toBeGreaterThan(0)
+    expect(within(card).queryByText('Signed in')).toBeNull()
+    expect(within(card).queryByText('Signed out')).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    const link = await within(card).findByRole('link', { name: 'Open sign-in page' })
+    expect(link.getAttribute('href')).toBe(server.antigravitySignInUrl)
+    expect(card.textContent).not.toContain(server.antigravitySignInUrl)
+    expect(openUrl).toHaveBeenCalledWith(server.antigravitySignInUrl)
+    expect(within(card).queryByRole('button', { name: 'Check again' })).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Copy sign-in URL for This Mac'))
+    })
+    expect(written).toEqual([server.antigravitySignInUrl])
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Cancel'))
+    })
+    await vi.waitFor(() => expect(button(card, 'Sign in').disabled).toBe(false))
+    expect(server.requests.find((r) => r.method === 'account.signIn.cancel')?.params).toEqual({
+      id: 'dev-primary',
+      engine: 'antigravity',
+    })
+    expect(within(card).queryByText('the sign-in was cancelled')).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    const input = await within(card).findByLabelText<HTMLInputElement>('Sign-in code for This Mac')
+    const landingUrl = `https://antigravity.example.test/oauth/callback?code=${encodeURIComponent(server.antigravitySignInCode)}&state=${'q'.repeat(1200)}`
+    expect(landingUrl.length).toBeGreaterThan(1024)
+    expect(landingUrl.length).toBeLessThanOrEqual(2048)
+    fireEvent.change(input, { target: { value: landingUrl } })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit code'))
+    })
+
+    expect(await within(card).findByText('Signed in to Antigravity.')).toBeTruthy()
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
+    ).toBeGreaterThan(0)
+    expect(within(card).queryByText('Signed in')).toBeNull()
+    expect(server.requests.find((r) => r.method === 'account.signIn.code')?.params).toEqual({
+      id: 'dev-primary',
+      engine: 'antigravity',
+      code: landingUrl,
+    })
+    expect(sent(server, 'account.signIn.wait')).toBe(0)
+    expect(sent(server, 'account.signIn.key')).toBe(0)
+    expect(card.textContent).not.toContain(server.antigravitySignInCode)
+    expect(JSON.stringify(accounts.snapshot())).not.toContain(server.antigravitySignInCode)
+    expect(logs.join('\n')).not.toContain(server.antigravitySignInCode)
+
+    server.emitSignIn({
+      signIn: 'sgn-ext-fail',
+      account: 'dev-primary',
+      engine: 'antigravity',
+      phase: 'failed',
+      reason: 'Antigravity did not answer in time',
+    })
+    expect(await within(card).findByText('Antigravity did not answer in time')).toBeTruthy()
+    expect(button(card, 'Retry')).toBeTruthy()
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
+    ).toBeGreaterThan(0)
+
+    server.emitSignIn({
+      signIn: 'sgn-ext-done',
+      account: 'dev-primary',
+      engine: 'antigravity',
+      phase: 'done',
+    })
+    expect(await within(card).findByText('Signed in to Antigravity.')).toBeTruthy()
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
+    ).toBeGreaterThan(0)
   })
 })

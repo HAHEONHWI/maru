@@ -161,7 +161,9 @@ function SignInPanel({
 
   if (!view.panel || (view.panel !== 'on-device' && !view.url)) return null
   const verificationUrl = view.url
-  const engineLabel = device.engine ? subscriptionEngineSpec(device.engine).label : 'Claude'
+  const spec = device.engine ? subscriptionEngineSpec(device.engine) : null
+  const engineLabel = spec?.label ?? 'Claude'
+  const reportsStatus = spec?.reportsStatus ?? true
 
   const copyField = async (kind: 'url' | 'code', value: string) => {
     const ok = await copyText(value)
@@ -267,7 +269,8 @@ function SignInPanel({
         </>
       ) : (
         <span className="subscription-device-hint">
-          Sign in to {engineLabel} in your browser, then paste the code it shows.
+          {spec?.codePaste?.hint ??
+            `Sign in to ${engineLabel} in your browser, then paste the code it shows.`}
         </span>
       )}
       {view.panel === 'code' && (
@@ -283,7 +286,7 @@ function SignInPanel({
           <input
             className="text-input"
             aria-label={`Sign-in code for ${device.deviceName}`}
-            placeholder="Paste the code"
+            placeholder={spec?.codePaste?.placeholder ?? 'Paste the code'}
             autoComplete="off"
             spellCheck={false}
             value={code}
@@ -301,19 +304,31 @@ function SignInPanel({
             {view.panel === 'device-code' ? 'Open browser' : 'Open sign-in page'}
           </a>
         )}
+        {view.panel === 'code' && verificationUrl && (
+          <button
+            type="button"
+            className="text-button"
+            aria-label={`Copy sign-in URL for ${device.deviceName}`}
+            onClick={() => void copyField('url', verificationUrl)}
+          >
+            {copied === 'url' ? 'Copied' : 'Copy'}
+          </button>
+        )}
         {view.panel === 'on-device' && device.canUseApiKey && onUseApiKey && (
           <button type="button" className="text-button" disabled={busy} onClick={onUseApiKey}>
             Use an API key
           </button>
         )}
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy}
-          onClick={() => void run(onCheck)}
-        >
-          Check again
-        </button>
+        {reportsStatus && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy}
+            onClick={() => void run(onCheck)}
+          >
+            Check again
+          </button>
+        )}
       </div>
       {feedback && <FeedbackLine feedback={feedback} />}
     </div>

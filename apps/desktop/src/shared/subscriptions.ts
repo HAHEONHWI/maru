@@ -2,7 +2,15 @@ import type { Account, HTTP_PROVIDERS } from '@chaeyn/maru-protocol'
 
 export type HttpProvider = (typeof HTTP_PROVIDERS)[number]
 
-export const SUBSCRIPTION_ENGINE_IDS = ['claude', 'codex', 'copilot', 'kiro', 'auggie'] as const
+export const SUBSCRIPTION_ENGINE_IDS = [
+  'claude',
+  'codex',
+  'copilot',
+  'kiro',
+  'auggie',
+  'grok',
+  'antigravity',
+] as const
 
 export type SubscriptionEngine = (typeof SUBSCRIPTION_ENGINE_IDS)[number]
 
@@ -11,6 +19,12 @@ export type DeviceSignInEngine = Exclude<SubscriptionEngine, 'claude'>
 export type EngineSignInVariant = 'code-paste' | 'device-code' | 'api-key-only' | 'on-device'
 
 export type EngineIconName = 'providerClaude' | 'providerChatgpt' | 'providerApiKey'
+
+export type EngineCodePasteSpec = {
+  readonly placeholder: string
+  readonly hint: string
+  readonly acceptsUrl: boolean
+}
 
 export type EngineApiKeySpec = {
   readonly placeholder: string
@@ -28,8 +42,10 @@ export type SubscriptionEngineSpec = {
   readonly icon: EngineIconName | null
   readonly storage: 'account' | 'agent'
   readonly signIn: EngineSignInVariant
+  readonly codePaste: EngineCodePasteSpec | null
   readonly apiKey: EngineApiKeySpec | null
   readonly onDeviceCommand: string | null
+  readonly reportsStatus: boolean
   readonly order: number
 }
 
@@ -46,8 +62,14 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     icon: 'providerClaude',
     storage: 'account',
     signIn: 'code-paste',
+    codePaste: {
+      placeholder: 'Paste the code',
+      hint: 'Sign in to Claude in your browser, then paste the code it shows.',
+      acceptsUrl: false,
+    },
     apiKey: null,
     onDeviceCommand: 'claude auth login',
+    reportsStatus: true,
     order: 1,
   },
   codex: {
@@ -61,11 +83,13 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     icon: 'providerChatgpt',
     storage: 'agent',
     signIn: 'device-code',
+    codePaste: null,
     apiKey: {
       placeholder: 'Paste API key',
       hint: 'Paste an OpenAI API key for Codex on {device}. Sent directly to the server and never stored by Maru.',
     },
     onDeviceCommand: 'codex login',
+    reportsStatus: true,
     order: 2,
   },
   copilot: {
@@ -80,11 +104,13 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     icon: null,
     storage: 'agent',
     signIn: 'device-code',
+    codePaste: null,
     apiKey: {
       placeholder: 'Paste GitHub token',
       hint: 'Paste a GitHub token for GitHub Copilot on {device}. Sent directly to the server and never stored by Maru.',
     },
     onDeviceCommand: 'copilot login',
+    reportsStatus: true,
     order: 3,
   },
   kiro: {
@@ -98,11 +124,13 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     icon: null,
     storage: 'agent',
     signIn: 'device-code',
+    codePaste: null,
     apiKey: {
       placeholder: 'Paste API key',
       hint: 'Paste a Kiro API key for Kiro on {device}. Sent directly to the server and never stored by Maru.',
     },
     onDeviceCommand: 'kiro-cli login',
+    reportsStatus: true,
     order: 4,
   },
   auggie: {
@@ -117,12 +145,57 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     icon: null,
     storage: 'agent',
     signIn: 'on-device',
+    codePaste: null,
     apiKey: {
       placeholder: 'Paste session JSON',
       hint: 'Paste the session JSON that auggie token print shows for Auggie on {device}. Sent directly to the server and never stored by Maru.',
     },
     onDeviceCommand: 'auggie login',
+    reportsStatus: true,
     order: 5,
+  },
+  grok: {
+    id: 'grok',
+    label: 'Grok Build',
+    signedInLabel: 'Grok Build',
+    subtitle: 'Grok Build CLI',
+    addLabel: 'Grok Build',
+    addPlaceholder: 'Grok Build',
+    addNote:
+      'Maru uses Grok Build on {device}. After you add it, select Sign in or Use an API key.',
+    icon: null,
+    storage: 'agent',
+    signIn: 'device-code',
+    codePaste: null,
+    apiKey: {
+      placeholder: 'Paste API key',
+      hint: 'Paste an xAI API key for Grok Build on {device}. Sent directly to the server and never stored by Maru.',
+    },
+    onDeviceCommand: 'grok login',
+    reportsStatus: false,
+    order: 6,
+  },
+  antigravity: {
+    id: 'antigravity',
+    label: 'Antigravity',
+    signedInLabel: 'Antigravity',
+    subtitle: 'Antigravity CLI (agy)',
+    addLabel: 'Antigravity',
+    addPlaceholder: 'Antigravity',
+    addNote:
+      'Maru uses Antigravity (agy) on {device}. After you add it, select Sign in and paste the authorization code or landing-page URL.',
+    icon: null,
+    storage: 'agent',
+    signIn: 'code-paste',
+    codePaste: {
+      placeholder: 'Paste the code or landing-page URL',
+      hint: 'Sign in to Antigravity in your browser, then paste the authorization code or landing-page URL.',
+      acceptsUrl: true,
+    },
+    apiKey: null,
+    onDeviceCommand: 'agy acp --login',
+    reportsStatus: false,
+    order: 7,
   },
 }
 
@@ -365,9 +438,16 @@ export const SUBSCRIPTIONS_CHANNELS = {
 } as const
 
 export const CLAUDE_SIGN_IN_CODE = /^[A-Za-z0-9_#.~-]{8,512}$/
+export const PASTE_SIGN_IN_CODE = /^[!-~]{8,2048}$/
 
 export function isClaudeSignInCode(code: string): boolean {
   return CLAUDE_SIGN_IN_CODE.test(code)
+}
+
+export function isSignInCodeFor(engine: SubscriptionEngine, code: string): boolean {
+  return subscriptionEngineSpec(engine).codePaste?.acceptsUrl
+    ? PASTE_SIGN_IN_CODE.test(code)
+    : CLAUDE_SIGN_IN_CODE.test(code)
 }
 
 export const CHATGPT_USAGE_URL = 'https://chatgpt.com/#settings/Usage'
@@ -453,7 +533,7 @@ export function accountKindOrder(account: SubscriptionAccount | undefined): numb
 }
 
 export function statusPresentation(
-  account: Pick<SubscriptionAccount, 'kind' | 'status'>,
+  account: Pick<SubscriptionAccount, 'kind' | 'status'> & { readonly engine?: SubscriptionEngine },
 ): SubscriptionStatusPresentation {
   if (account.kind === 'chatgpt') {
     switch (account.status) {
@@ -470,6 +550,16 @@ export function statusPresentation(
     }
   }
   if (account.kind === 'subscription') {
+    if (
+      account.status !== 'signed-in' &&
+      account.engine &&
+      !subscriptionEngineSpec(account.engine).reportsStatus
+    ) {
+      return {
+        tone: 'muted',
+        label: `Sign-in status isn't reported by ${subscriptionEngineSpec(account.engine).label}`,
+      }
+    }
     switch (account.status) {
       case 'signed-in':
         return { tone: 'ok', label: 'Signed in' }

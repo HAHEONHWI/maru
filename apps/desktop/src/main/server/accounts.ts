@@ -17,7 +17,8 @@ import {
   AGENT_ENGINE_SPECS,
   buildSubscriptionsSnapshot,
   isAgentStorageEngine,
-  isClaudeSignInCode,
+  isSignInCodeFor,
+  isSubscriptionEngine,
   subscriptionEngineSpec,
   type AddSubscriptionInput,
   type ConnectedServerSummary,
@@ -144,6 +145,7 @@ type PendingSignIn = {
 
 type ServerSignIn = {
   phase: SignInPhase
+  signInId?: string
   readonly startedAt: number
   readonly timer: ReturnType<typeof setTimeout>
 }
@@ -220,6 +222,8 @@ export function createServerAccountsService(
   const tracked = new Map<string, TrackedServer>()
   const pending = new Map<string, PendingSignIn>()
   const notices = new Map<string, SignInNotice>()
+  const cancelling = new Set<string>()
+  const cancelledSignIns = new Set<string>()
   const pendingKey = (serverId: string, accountId: string, engine?: SubscriptionEngine) =>
     isAgentStorageEngine(engine)
       ? `${serverId}\u0000${engine}\u0000${accountId}`
@@ -409,6 +413,61 @@ export function createServerAccountsService(
         }
       }
       if (!emitted) emit()
+      return
+    }
+    if (frame.event === 'account.signIn') {
+      const {
+        signIn: signInId,
+        account: accountId,
+        engine,
+        phase,
+        url,
+        userCode,
+        reason,
+      } = frame.data
+      if (!isSubscriptionEngine(engine)) return
+      const spec = subscriptionEngineSpec(engine)
+      const targetEngine = isAgentStorageEngine(engine) ? engine : undefined
+      const input: SubscriptionActionInput = {
+        serverId: state.source.serverId,
+        accountId,
+        ...(targetEngine ? { engine: targetEngine } : {}),
+      }
+      const key = pendingKey(state.source.serverId, accountId, targetEngine)
+      const open = pending.get(key)
+      if (open?.server && !open.server.signInId) open.server.signInId = signInId
+      if (phase === 'done') {
+        if (open?.server) {
+          open.controller.abort()
+          finishServerSignIn(open, { tone: 'ok', text: `Signed in to ${spec.signedInLabel}.` })
+        } else {
+          setNotice(input, { tone: 'ok', text: `Signed in to ${spec.signedInLabel}.` })
+          emit()
+        }
+        syncServer(state)
+        return
+      }
+      if (phase === 'failed') {
+        if (cancelling.has(key) || cancelledSignIns.delete(signInId)) return
+        const text = reason?.trim() || `${spec.signedInLabel} sign-in failed.`
+        if (open?.server) {
+          open.controller.abort()
+          finishServerSignIn(open, { tone: 'error', text, retry: 'sign-in' })
+        } else {
+          setNotice(input, { tone: 'error', text, retry: 'sign-in' })
+          emit()
+        }
+        return
+      }
+      if (open?.server) {
+        if (phase === 'downloading' || phase === 'verifying') {
+          advanceSignIn(state, open, { phase })
+        } else if (phase === 'waiting-for-code' && url) {
+          advanceSignIn(state, open, { phase: 'waiting-for-code', url })
+        } else if (phase === 'waiting-for-browser' && url && userCode) {
+          advanceSignIn(state, open, { phase: 'waiting-for-browser', url, code: userCode })
+        }
+      }
       return
     }
     if (frame.event === 'reset') {
@@ -609,6 +668,7 @@ export function createServerAccountsService(
             void cancelOnServer(state, accountId, engine)
             return
           }
+          if (result.signIn && entry.server) entry.server.signInId = result.signIn
           const phase = signInPhaseOf(result)
           if (spec.signIn === 'device-code' && phase.phase !== 'waiting-for-browser') {
             advanceSignIn(state, entry, {
@@ -622,7 +682,11 @@ export function createServerAccountsService(
           void deps.openUrl?.(result.url).catch((error: unknown) => {
             deps.log?.(`could not open the sign-in page: ${errorText(error)}`)
           })
-          if (agentEngine && phase.phase === 'waiting-for-browser') {
+          if (
+            agentEngine &&
+            spec.signIn === 'device-code' &&
+            phase.phase === 'waiting-for-browser'
+          ) {
             void waitForDeviceEngine(state, entry, accountId, agentEngine)
           }
         },
@@ -763,14 +827,27 @@ export function createServerAccountsService(
       }
     },
     async cancel(input) {
-      const entry = pending.get(pendingKey(input.serverId, input.accountId, input.engine))
+      const key = pendingKey(input.serverId, input.accountId, input.engine)
+      const entry = pending.get(key)
       if (!entry) return { ok: false, error: 'No sign-in is open for this account.' }
       entry.controller.abort()
       if (entry.server) {
         const wasOnDevice = entry.server.phase.phase === 'on-device'
+        const signInId = entry.server.signInId
         finishServerSignIn(entry, null)
         const state = tracked.get(input.serverId)
-        if (state && !wasOnDevice) await cancelOnServer(state, entry.accountId, entry.engine)
+        if (state && !wasOnDevice) {
+          cancelling.add(key)
+          if (signInId) {
+            if (cancelledSignIns.size >= 32) cancelledSignIns.clear()
+            cancelledSignIns.add(signInId)
+          }
+          try {
+            await cancelOnServer(state, entry.accountId, entry.engine)
+          } finally {
+            cancelling.delete(key)
+          }
+        }
       }
       return { ok: true }
     },
@@ -786,11 +863,29 @@ export function createServerAccountsService(
         }
       }
       const code = input.code.trim()
-      if (!isClaudeSignInCode(code)) {
+      if (!isSignInCodeFor(spec.id, code)) {
         return {
           ok: false,
-          error: 'That does not look like a sign-in code. Copy the whole code from the browser.',
+          error: spec.codePaste?.acceptsUrl
+            ? 'That does not look like a sign-in code or URL. Copy the code or landing-page URL from the browser.'
+            : 'That does not look like a sign-in code. Copy the whole code from the browser.',
         }
+      }
+      const scrub = (text: string) => {
+        let out = text.split(code).join('[redacted]')
+        try {
+          const param = new URL(code).searchParams.get('code')
+          if (param && param.length >= 4) {
+            out = out
+              .split(param)
+              .join('[redacted]')
+              .split(encodeURIComponent(param))
+              .join('[redacted]')
+          }
+        } catch {
+          return out
+        }
+        return out
       }
       try {
         const result = await state.source.call(
@@ -804,17 +899,19 @@ export function createServerAccountsService(
           syncServer(state)
           return { ok: true, message: `Signed in to ${spec.signedInLabel}.` }
         }
+        const error = scrub(result.error)
         finishServerSignIn(entry, {
           tone: 'error',
-          text: `${result.error} Select Sign in to try again.`,
+          text: `${error} Select Sign in to try again.`,
         })
-        return { ok: false, error: result.error }
+        return { ok: false, error }
       } catch (error) {
+        const text = scrub(errorText(error))
         finishServerSignIn(entry, {
           tone: 'error',
-          text: `${errorText(error)} Select Sign in to try again.`,
+          text: `${text} Select Sign in to try again.`,
         })
-        return { ok: false, error: errorText(error) }
+        return { ok: false, error: text }
       }
     },
     async submitKey(input) {
@@ -872,6 +969,9 @@ export function createServerAccountsService(
       if ('ok' in state) return state
       if (isAgentStorageEngine(input.engine)) {
         const spec = subscriptionEngineSpec(input.engine)
+        if (!spec.reportsStatus) {
+          return { ok: false, error: `Sign-in status isn't reported by ${spec.label}.` }
+        }
         const deviceId = state.primaryId
         if (deviceId === null) {
           return { ok: false, error: 'Primary device not found on that server.' }
@@ -1038,6 +1138,8 @@ export function createServerAccountsService(
         state.offStatus()
       }
       tracked.clear()
+      cancelling.clear()
+      cancelledSignIns.clear()
       listeners.clear()
     },
   }

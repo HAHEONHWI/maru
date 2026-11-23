@@ -139,6 +139,32 @@ function initialEntries(): ServerAccountEntry[] {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Grok Build',
+        engine: 'grok',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Antigravity',
+        engine: 'antigravity',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
         kind: 'chatgpt',
         id: 'chatgpt-work',
         label: 'team@example.com',
@@ -182,7 +208,10 @@ const FAKE_DEVICE_CODES: Readonly<
   codex: { url: 'https://auth.openai.com/codex/device', code: 'WXYZ-2345' },
   copilot: { url: 'https://auth.example.com/login/device', code: 'ABCD-1234' },
   kiro: { url: 'https://auth.example.com/device?user_code=WXYZ-5678', code: 'WXYZ-5678' },
+  grok: { url: 'https://accounts.x.ai/oauth2/device?user_code=ABCD-1234', code: 'ABCD-1234' },
 }
+
+const FAKE_ANTIGRAVITY_URL = `https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-antigravity-client.apps.googleusercontent.com&code_challenge=${'a'.repeat(43)}&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.example.test%2Foauth%2Fcallback&response_type=code&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile')}&state=${'s'.repeat(260)}`
 
 function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignInPhase {
   if (signIn === 'preparing') return { phase: 'preparing' }
@@ -197,6 +226,13 @@ function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignI
   const deviceCode = engine ? FAKE_DEVICE_CODES[engine] : undefined
   if (deviceCode) {
     return { phase: 'waiting-for-browser', url: deviceCode.url, code: deviceCode.code }
+  }
+  if (
+    engine &&
+    isAgentStorageEngine(engine) &&
+    subscriptionEngineSpec(engine).signIn === 'code-paste'
+  ) {
+    return { phase: 'waiting-for-code', url: FAKE_ANTIGRAVITY_URL }
   }
   if (signIn === 'device-code') {
     return { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' }
@@ -236,11 +272,13 @@ export function createFakeSubscriptions(
   ]
   const markSignedIn = (input: SubscriptionActionInput) => {
     const spec = subscriptionEngineSpec(input.engine ?? 'claude')
-    entries = entries.map((entry) =>
-      matchesEntry(entry, input) && entry.account.kind === 'subscription'
-        ? { ...entry, account: { ...entry.account, status: 'signed-in', error: null } }
-        : entry,
-    )
+    if (spec.reportsStatus) {
+      entries = entries.map((entry) =>
+        matchesEntry(entry, input) && entry.account.kind === 'subscription'
+          ? { ...entry, account: { ...entry.account, status: 'signed-in', error: null } }
+          : entry,
+      )
+    }
     codes.delete(keyOf(input))
     notices.set(keyOf(input), {
       ...input,

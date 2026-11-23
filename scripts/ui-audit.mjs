@@ -241,6 +241,42 @@ export const STATES = [
     reveal: ".subscription-account-card[data-provider='auggie']",
   },
   {
+    id: "subscriptions-grok-not-reported",
+    scenario: "default",
+    enter: ["subscriptions-settings", "grok-not-reported"],
+    reveal: ".subscription-account-card[data-provider='grok']",
+  },
+  {
+    id: "subscriptions-grok-signing-in",
+    scenario: "default",
+    enter: ["subscriptions-settings", "grok-signing-in"],
+    reveal: ".subscription-account-card[data-provider='grok']",
+  },
+  {
+    id: "subscriptions-grok-done",
+    scenario: "default",
+    enter: ["subscriptions-settings", "grok-done"],
+    reveal: ".subscription-account-card[data-provider='grok']",
+  },
+  {
+    id: "subscriptions-antigravity-not-reported",
+    scenario: "default",
+    enter: ["subscriptions-settings", "antigravity-not-reported"],
+    reveal: ".subscription-account-card[data-provider='antigravity']",
+  },
+  {
+    id: "subscriptions-antigravity-signing-in",
+    scenario: "default",
+    enter: ["subscriptions-settings", "antigravity-signing-in"],
+    reveal: ".subscription-account-card[data-provider='antigravity']",
+  },
+  {
+    id: "subscriptions-antigravity-done",
+    scenario: "default",
+    enter: ["subscriptions-settings", "antigravity-done"],
+    reveal: ".subscription-account-card[data-provider='antigravity']",
+  },
+  {
     id: "subscriptions-couldnt-check",
     scenario: "signin-check-timeout",
     enter: ["subscriptions-settings", "couldnt-check"],
@@ -1002,6 +1038,79 @@ export async function enterState(action, arg, mac) {
           `${label} signed-in notice`,
         );
       }
+    }
+    const setInputValue = (el, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    if (arg === "grok-not-reported") {
+      await wait(() => card("Grok Build"), "Grok Build card");
+    }
+    if (arg === "grok-signing-in") {
+      const target = card("Grok Build");
+      press(target, "Sign in");
+      await wait(
+        () => target.querySelector(".subscription-signin-panel[data-panel='device-code']"),
+        "Grok Build device-code panel",
+      );
+    }
+    if (arg === "grok-done") {
+      const target = card("Grok Build");
+      press(target, "Use an API key");
+      const input = await wait(
+        () => target.querySelector("input[type='password']"),
+        "Grok Build API key input",
+      );
+      setInputValue(input, "test-xai-key-synthetic");
+      await wait(
+        () =>
+          [...target.querySelectorAll("button")].find(
+            (el) => el.textContent.trim() === "Submit key" && !el.disabled,
+          ),
+        "enabled Submit key button",
+      );
+      press(target, "Submit key");
+      await wait(
+        () => target.querySelector(".subscription-device-notice"),
+        "Grok Build done notice",
+      );
+    }
+    if (arg === "antigravity-not-reported") {
+      await wait(() => card("Antigravity"), "Antigravity card");
+    }
+    if (arg === "antigravity-signing-in") {
+      const target = card("Antigravity");
+      press(target, "Sign in");
+      await wait(
+        () => target.querySelector(".subscription-signin-panel[data-panel='code']"),
+        "Antigravity code panel",
+      );
+    }
+    if (arg === "antigravity-done") {
+      const target = card("Antigravity");
+      press(target, "Sign in");
+      const input = await wait(
+        () => target.querySelector(".subscription-signin-panel[data-panel='code'] input"),
+        "Antigravity code input",
+      );
+      setInputValue(
+        input,
+        "https://antigravity.example.test/oauth/callback?code=synthetic-auth-code&state=synthetic",
+      );
+      await wait(
+        () =>
+          [...target.querySelectorAll("button")].find(
+            (el) => el.textContent.trim() === "Submit code" && !el.disabled,
+          ),
+        "enabled Submit code button",
+      );
+      press(target, "Submit code");
+      await wait(
+        () => target.querySelector(".subscription-device-notice"),
+        "Antigravity done notice",
+      );
     }
     if (arg === "couldnt-check") {
       const backup = card("Anthropic backup");
