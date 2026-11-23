@@ -13,6 +13,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { beginTurnToken, endTurnToken, TURN_TOKEN_ENV } from "./token.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 const turns: string[] = [];
 const running: RunningDaemon[] = [];
@@ -156,7 +157,7 @@ async function serve(): Promise<Fixture> {
     home,
     platform: "linux",
     stderr: () => undefined,
-    runEnv: { PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin` },
+    runEnv: { PATH: `${bin}${delimiter}${systemPath()}` },
   });
   running.push(daemon);
   return { ...daemon, home };

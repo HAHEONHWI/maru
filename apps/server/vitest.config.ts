@@ -12,6 +12,7 @@ export default defineConfig({
     setupFiles: ["./src/test/platform.setup.ts"],
     env: {
       MARU_KEYCHAIN_GUARD: "1",
+      MARU_ENGINE_GUARD: "1",
       MARU_KEYCHAIN_RESOLUTION_FILE: resolutionFile,
     },
     hookTimeout: 60_000,

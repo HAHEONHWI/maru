@@ -16,6 +16,7 @@ import { readWorkerEvents } from "../join/worker-events.js";
 import { readWorker } from "../workers/workers.js";
 import { pullWorkerEvents, readWorkerCursor } from "./joined-events.js";
 import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 interface Joined {
   readonly device: string;
@@ -57,7 +58,7 @@ async function pairJoined(world: TmuxWorld): Promise<Joined> {
   for (const dir of [work, bin, tmuxDir]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(bin, "claude"), AGENT_SCRIPT);
   chmodSync(join(bin, "claude"), 0o755);
-  const runEnv = runEnvOf({ ...process.env, HOME: home, PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TMUX_TMPDIR: tmuxDir });
+  const runEnv = runEnvOf({ ...process.env, HOME: home, PATH: `${bin}${delimiter}${systemPath()}`, TMUX_TMPDIR: tmuxDir });
   const issued = await callMethod(world.daemon.socketPath, "device.add", { name: "test-box", kind: "joined", key: randomUUID() });
   if (issued.kind === "ssh") throw new Error("expected a pairing code");
   const daemon = await startJoinedDaemon({

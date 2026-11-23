@@ -17,6 +17,7 @@ import {
   type WorkerEventDeps,
   type WorkerEventRow,
 } from "./worker-events.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 const AGENT_SCRIPT = `#!/bin/sh
 dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
@@ -40,7 +41,7 @@ function box(): { readonly home: string; readonly dataDir: string; readonly work
   const runEnv = runEnvOf({
     ...process.env,
     HOME: home,
-    PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+    PATH: `${bin}${delimiter}${systemPath()}`,
     TMUX_TMPDIR: tmuxDir,
   });
   return { home, dataDir: join(home, "maru"), work, runEnv };

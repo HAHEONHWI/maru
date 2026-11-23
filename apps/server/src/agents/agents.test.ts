@@ -12,6 +12,7 @@ import { MethodError } from "../protocol/errors.js";
 import { renderEvent } from "../protocol/events.js";
 import { agentProblem, applyAgentReport, connectAgent, disconnectAgent, listAgents, listAgentsFor } from "./agents.js";
 import { agentsReady, detectAgents, refreshOwnAgents } from "./detect.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const LATER = "2026-01-02T04:04:05.000Z";
@@ -57,7 +58,7 @@ function dummyBin(scripts: Readonly<Record<string, string>>): NodeJS.ProcessEnv 
   const bin = mkdtempSync(join(tmpdir(), "test-box-bin-"));
   boxes.push(bin);
   for (const [name, body] of Object.entries(scripts)) writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  return { PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin` };
+  return { PATH: `${bin}${delimiter}${systemPath()}` };
 }
 
 const DUMMIES = {

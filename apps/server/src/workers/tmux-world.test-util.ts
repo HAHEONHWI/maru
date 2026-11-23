@@ -7,6 +7,7 @@ import { runEnvOf } from "../daemon/run-env.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 export const AGENT_SCRIPT = `#!/bin/sh
 dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
@@ -49,7 +50,7 @@ export async function bootTmuxWorld(engines: readonly string[] = ["claude"]): Pr
   const runEnv = runEnvOf({
     ...process.env,
     HOME: home,
-    PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+    PATH: `${bin}${delimiter}${systemPath()}`,
     TMUX_TMPDIR: tmuxDir,
   });
   const world: TmuxWorld = { home, dataDir, work, runEnv, primary: "", ...(await serve(home, dataDir, runEnv)) };

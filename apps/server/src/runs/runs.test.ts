@@ -17,6 +17,7 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { Hub } from "../protocol/hub.js";
 import { renderEvent } from "../protocol/events.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 const PROMPT = "Please say hello now extra";
 const CALL_TIMEOUT_MS = 60_000;
@@ -48,7 +49,7 @@ describe("runs", () => {
     const runEnv = runEnvOf({
       ...process.env,
       HOME: home,
-      PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+      PATH: `${bin}${delimiter}${systemPath()}`,
       TMUX_TMPDIR: tmuxDir,
     });
     tmuxEnvs.push(runEnv);
@@ -223,7 +224,7 @@ exit 0
     const runEnv = runEnvOf({
       ...process.env,
       HOME: home,
-      PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+      PATH: `${bin}${delimiter}${systemPath()}`,
       TMUX_TMPDIR: tmuxDir,
     });
     tmuxEnvs.push(runEnv);

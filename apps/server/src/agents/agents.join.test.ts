@@ -11,6 +11,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { eventsAfter } from "../db/database.js";
 import type { Services } from "../protocol/dispatch.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 const quiet = () => undefined;
 const running: RunningDaemon[] = [];
@@ -117,7 +118,7 @@ function binPath(scripts: Readonly<Record<string, string>>): string {
   const bin = join(box, "bin");
   mkdirSync(bin, { recursive: true });
   for (const [name, body] of Object.entries(scripts)) writeFileSync(join(bin, name), body, { mode: 0o755 });
-  return `${bin}${delimiter}/usr/bin${delimiter}/bin`;
+  return `${bin}${delimiter}${systemPath()}`;
 }
 
 async function joinCode(primary: RunningDaemon, kind: "joined" | "client"): Promise<string> {

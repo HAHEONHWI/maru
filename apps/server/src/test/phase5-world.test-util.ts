@@ -10,6 +10,7 @@ import { applyReport, sweepCapacity } from "../devices/capacity.js";
 import { deviceAsks } from "../join/ask.js";
 import { startJoinedDaemon, type JoinedDaemon } from "../join/daemon.js";
 import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, until, type TmuxWorld } from "../workers/tmux-world.test-util.js";
+import { systemPath } from "./system-path.test-util.js";
 
 export const WORK_FOLDER = "~/work";
 
@@ -150,7 +151,7 @@ async function joinDevice(tmux: TmuxWorld, name: JoinedName, label: string): Pro
   const runEnv = runEnvOf({
     ...process.env,
     HOME: home,
-    PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+    PATH: `${bin}${delimiter}${systemPath()}`,
     TMUX_TMPDIR: tmuxDir,
   });
   const issued = await callMethod(tmux.daemon.socketPath, "device.add", { name: label, kind: "joined", key: randomUUID() });
