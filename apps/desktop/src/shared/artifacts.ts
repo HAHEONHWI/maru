@@ -16,12 +16,29 @@ export const ARTIFACT_HOSTS: readonly string[] = [
 
 const MEDIA_ID = /^[0-9a-f]{64}$/
 
+/** The largest file whose text the pane copies or lists. */
+export const ARTIFACT_TEXT_MAX_BYTES = 5 * 1024 * 1024
+
+export const ARTIFACT_IPC_CHANNELS = {
+  readText: 'artifacts:read-text',
+} as const
+
+export type ArtifactTextResult = { ok: true; text: string } | { ok: false; error: string }
+
+export type ArtifactApi = {
+  readText(mediaId: string): Promise<ArtifactTextResult>
+}
+
 export function artifactUrl(mediaId: string): string {
   return `${ARTIFACT_SCHEME}://${mediaId}/`
 }
 
 export function artifactSourceUrl(mediaId: string): string {
   return `${ARTIFACT_SCHEME}://${mediaId}/source`
+}
+
+export function isArtifactMediaId(raw: unknown): raw is string {
+  return typeof raw === 'string' && MEDIA_ID.test(raw)
 }
 
 /** The media id an artifact URL names, or null for any other URL. */

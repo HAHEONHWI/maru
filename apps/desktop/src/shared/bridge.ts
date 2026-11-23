@@ -1,5 +1,6 @@
 import type { AgentAppearanceApi } from './agent-appearance'
 import type { AppMenuApi } from './app-menu'
+import type { ArtifactApi } from './artifacts'
 import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
 import type { ClientPrefsApi } from './client-prefs'
@@ -50,6 +51,7 @@ export interface MaruBridge {
   /** The zoom of the whole window, as a factor where 1 is the normal size. */
   readonly zoom: { get(): number; set(factor: number): void }
   readonly localFiles: LocalFilesApi
+  readonly artifacts: ArtifactApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
   readonly clipboard: ClipboardApi

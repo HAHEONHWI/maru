@@ -59,6 +59,7 @@ import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
 import { createServerMedia } from './server/media'
 import { configureArtifacts, registerArtifactScheme } from './artifacts'
+import { registerArtifactIpc } from './artifactIpc'
 import { serverMediaRef } from '../shared/local-files'
 import { createMaruServerService, type MaruServerService } from './server/service'
 import { diagnosticsReport } from './diagnostics'
@@ -532,18 +533,6 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
-  const artifacts = configureArtifacts({
-    session,
-    resolve: async (mediaId) => {
-      const result = await serverMedia.resolve(serverMediaRef(mediaId))
-      return result.ok ? result.path : null
-    },
-    sendToHost: (host, channel, payload) => {
-      if (!host.isDestroyed()) host.send(channel, payload)
-    },
-  })
-  app.on('web-contents-created', artifacts.onWebContentsCreated)
-  app.on('will-quit', artifacts.dispose)
   const serverMedia = createServerMedia({
     cacheDir: join(userData, 'server-media-cache'),
     target: () => maruServer.paired(),
@@ -551,11 +540,30 @@ async function runApp(): Promise<void> {
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     fetch: (url, init) => net.fetch(url, init),
   })
+  const resolveArtifactMedia = async (mediaId: string): Promise<string | null> => {
+    const result = await serverMedia.resolve(serverMediaRef(mediaId))
+    return result.ok ? result.path : null
+  }
+  const artifacts = configureArtifacts({
+    session,
+    resolve: resolveArtifactMedia,
+    sendToHost: (host, channel, payload) => {
+      if (!host.isDestroyed()) host.send(channel, payload)
+    },
+  })
+  app.on('web-contents-created', artifacts.onWebContentsCreated)
+  app.on('will-quit', artifacts.dispose)
   const stopLocalFiles = registerLocalFiles({
     getWindow: () => mainWindow,
     serverMedia: (ref) => serverMedia.resolve(ref),
   })
   app.on('will-quit', stopLocalFiles)
+  const stopArtifactIpc = registerArtifactIpc({
+    ipc: ipcMain,
+    getWindow: () => mainWindow,
+    resolve: resolveArtifactMedia,
+  })
+  app.on('will-quit', stopArtifactIpc)
   const notificationSettings = createNotificationSettingsStore(
     join(userData, 'notifications.json'),
     (message) => log.warn('notifications', message),
