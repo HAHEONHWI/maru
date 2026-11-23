@@ -10,6 +10,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { ACP_ENGINES, type AcpEngineName } from "../engines/acp-engines.js";
 import { FAKE_ACP_AGENT } from "../engines/acp-fake.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 export const COPILOT_DEVICE_URL = "https://auth.example.com/login/device";
 export const COPILOT_USER_CODE = "ABCD-1234";
@@ -196,7 +197,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang", engine: 
   }
   const { home, dataDir } = tempHome();
   const runEnv: NodeJS.ProcessEnv = {
-    PATH: `${bin}:/usr/bin:/bin`,
+    PATH: `${bin}:${systemPath()}`,
     HOME: home,
     MARU_FAKE_DIR: fakeDir,
     ACP_FAKE_MARK: marks,

@@ -11,6 +11,7 @@ import { startDaemon, type RunningDaemon, type ServeOptions } from "../daemon/se
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
+import { systemPath } from "./system-path.test-util.js";
 
 export const SSH_HOST = "test-box";
 
@@ -79,7 +80,7 @@ export async function bootPhase2World(options: Partial<ServeOptions> = {}): Prom
     ...process.env,
     HOME: home,
     CODEX_HOME: join(home, ".codex"),
-    PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+    PATH: `${bin}${delimiter}${systemPath()}`,
     TMUX_TMPDIR: tmuxDir,
   });
   const remoteEnv = { ...runEnv, HOME: remoteHome, TMUX_TMPDIR: remoteTmux };

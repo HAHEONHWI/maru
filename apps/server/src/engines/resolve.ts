@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, isAbsolute, join, sep } from "node:path";
 
 export interface EngineBinary {
   readonly label: string;
@@ -19,6 +20,38 @@ const FULL_LIST_HINT = " … (full list: maru doctor)";
 
 const npmPrefixes = new Map<string, Promise<string | undefined>>();
 
+/**
+ * Set to "1" by the test configuration. Under a test run a search for an
+ * engine by name finds it only in the temporary folders, so a test never
+ * finds, and never starts, an agent CLI that is installed on the machine. The
+ * other folders are still listed as checked. A command given as a path is
+ * taken as it is.
+ */
+export const ENGINE_GUARD_ENV = "MARU_ENGINE_GUARD";
+
+let tempRoots: readonly string[] | undefined;
+
+export function engineGuardActive(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env[ENGINE_GUARD_ENV] !== "1") return false;
+  return env["VITEST"] === "true" || env["NODE_ENV"] === "test";
+}
+
+function hiddenFromTests(path: string): boolean {
+  if (!engineGuardActive()) return false;
+  tempRoots ??= temporaryRoots();
+  return !tempRoots.some((root) => path === root || path.startsWith(`${root}${sep}`));
+}
+
+function temporaryRoots(): readonly string[] {
+  const roots = new Set<string>(["/tmp", "/private/tmp", tmpdir()]);
+  try {
+    roots.add(realpathSync(tmpdir()));
+  } catch {
+    return [...roots];
+  }
+  return [...roots];
+}
+
 export async function resolveEngine(engine: EngineBinary, env: NodeJS.ProcessEnv): Promise<EngineLocation> {
   if (engine.bin.includes("/")) return locateExact(engine.bin);
   const dirs = await searchDirs(engine, env);
@@ -27,6 +60,7 @@ export async function resolveEngine(engine: EngineBinary, env: NodeJS.ProcessEnv
     const candidate = join(dir, engine.bin);
     if (checked.includes(candidate)) continue;
     checked.push(candidate);
+    if (hiddenFromTests(candidate)) continue;
     if (await isExecutableFile(candidate)) return { found: true, path: candidate, checked };
   }
   return { found: false, checked };

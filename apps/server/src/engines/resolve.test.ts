@@ -1,8 +1,8 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { notInstalledText, resolveEngine, withBinDir } from "./resolve.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ENGINE_GUARD_ENV, engineGuardActive, notInstalledText, resolveEngine, withBinDir } from "./resolve.js";
 import { ENGINES } from "./worker.js";
 
 const dirs: string[] = [];
@@ -29,6 +29,43 @@ async function dummy(dir: string, name: string, mode = 0o755): Promise<string> {
   await chmod(path, mode);
   return path;
 }
+
+describe("the engine guard of a test run", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is on for the server's tests", () => {
+    expect(engineGuardActive()).toBe(true);
+    expect(engineGuardActive({ [ENGINE_GUARD_ENV]: "1" })).toBe(false);
+    expect(engineGuardActive({ [ENGINE_GUARD_ENV]: "0", VITEST: "true" })).toBe(false);
+  });
+
+  it("finds an engine by name only in a temporary folder, and still lists the other folders", async () => {
+    const { home, first } = await box();
+    const outside = await mkdtemp(join(process.cwd(), ".engine-guard-"));
+    dirs.push(outside);
+    await dummy(outside, "claude");
+    const env = { HOME: home, PATH: `${outside}:${first}`, npm_config_prefix: join(home, "npm") };
+
+    const hidden = await resolveEngine(ENGINES.claude, env);
+    expect(hidden.found).toBe(false);
+    expect(hidden.checked[0]).toBe(join(outside, "claude"));
+
+    const inTemp = await dummy(first, "claude");
+    expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: inTemp });
+
+    vi.stubEnv(ENGINE_GUARD_ENV, "0");
+    expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: join(outside, "claude") });
+  });
+
+  it("takes a command given as a path wherever it is", async () => {
+    const outside = await mkdtemp(join(process.cwd(), ".engine-guard-"));
+    dirs.push(outside);
+    const path = await dummy(outside, "claude");
+    expect(await resolveEngine({ label: "Test CLI", bin: path }, {})).toEqual({ found: true, path, checked: [path] });
+  });
+});
 
 describe("resolveEngine", () => {
   it("checks PATH, then ~/.local/bin and the common folders, then the npm prefix, then the engine's own folders", async () => {

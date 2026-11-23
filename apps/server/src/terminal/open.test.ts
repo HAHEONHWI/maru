@@ -9,6 +9,7 @@ import { DaemonError } from "../daemon/errors.js";
 import { runEnvOf } from "../daemon/run-env.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { systemPath } from "../test/system-path.test-util.js";
 
 const PROMPT = "Please say hello now";
 const CALL_TIMEOUT_MS = 60_000;
@@ -130,7 +131,7 @@ async function boot(): Promise<World> {
   const runEnv = runEnvOf({
     ...process.env,
     HOME: home,
-    PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+    PATH: `${bin}${delimiter}${systemPath()}`,
     TMUX_TMPDIR: tmuxDir,
   });
   tmuxEnvs.push(runEnv);
