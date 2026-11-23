@@ -73,7 +73,7 @@ A follow-up is a `waiting` row until it fires or is cancelled. A greeting and a 
 - `wake { id, bot, conversation, kind, dueAt, note: text | null, state, turn: id | null, createdAt }`.
 - `wake.list { bot? } -> { wakes }`: the `waiting` wakes, soonest first.
 - `wake.create { id, note } + { bot?, at?, inMinutes? } -> wake`: exactly one of `at` and `inMinutes`. A repeated `id` returns the same row.
-- `wake.cancel { id, key } -> {}`: a `waiting` wake becomes `cancelled`. Cancelling one that already fired or was cancelled is `conflict`.
+- `wake.cancel { id, key } -> {}`: a `waiting` wake becomes `cancelled`. Cancelling it again answers `{}`, so a resend is harmless; cancelling one that already fired is `conflict`. A bot that names another bot's wake gets `not_found`.
 
 **Compatibility.** The schema is closed. A client that does not know `wake` rejects a `turn` frame with that trigger, and a client that does not know `checkIn` rejects a `bot` frame that carries it. So the desktop app must be updated before a server with this change is deployed. The server does not try to hide the new values from older clients.
 
@@ -141,3 +141,4 @@ A wake turn runs with the bot's own permissions, approvals, and connectors, like
 - A quiet wake turn still leaves its tool steps in the chat (the shell call that ran `maru send --quiet`, and whatever it looked at). A check-in every 15 minutes could fill a chat with them. Hiding or removing the steps of a quiet wake turn is a follow-up.
 - A desktop screen for waiting follow-ups and the check-in setting, and a `wake` change event so it stays live.
 - Whether a check-in should also run in a team conversation the bot leads.
+- A retry of a failed wake turn is a `retry` turn with the stored prompt, and a retry with a prompt reads only its own turn, as a retried routine does. It loses the chat history a wake turn had. Keeping the history on a retried wake is a follow-up.
