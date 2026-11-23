@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { DraftSubject } from "../approvals/draft.js";
 import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
@@ -14,13 +14,13 @@ import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import type { FetchLike, ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
+import { maruOnly } from "../permissions/maru-command.js";
 import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
 import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
-import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
 import type { ConnectIntent } from "../connectors/card.js";
 import { connectorToolName, inspectConnectorCall, runConnectorTool, type InspectedCall } from "./connector.js";
@@ -337,13 +337,6 @@ function writeReview(db: ToolEnvironment["db"], messageId: string, verdict: Revi
 
 function storedOutcomeOf(result: ToolOutcome): Classified {
   return { kind: "stored", outcome: result };
-}
-
-function maruOnly(command: string): boolean {
-  if (command.includes("$") || command.includes("`")) return false;
-  const segments = commandSegments(command);
-  if (segments.length === 0) return false;
-  return segments.every((argv) => argv.length > 0 && basename(argv[0] ?? "") === "maru");
 }
 
 function describe(action: Action): { readonly summary: string; readonly detail: string } {
