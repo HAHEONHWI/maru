@@ -18,6 +18,7 @@ import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.j
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from "./routine.js";
+import { HOOK_USAGE, parseHookArgs, runHook, type HookArgs } from "./hook.js";
 import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
@@ -46,6 +47,7 @@ export const COMMANDS = {
   send: "client",
   react: "client",
   routine: "client",
+  hook: "client",
   worker: "client",
   run: "client",
   terminal: "client",
@@ -75,7 +77,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -131,6 +133,7 @@ type Parsed =
   | { readonly command: "send"; readonly send: SendArgs }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "routine"; readonly routine: RoutineArgs }
+  | { readonly command: "hook"; readonly hook: HookArgs }
   | { readonly command: "worker"; readonly worker: WorkerArgs }
   | { readonly command: "run"; readonly run: RunArgs }
   | { readonly command: "terminal"; readonly terminal: TerminalArgs }
@@ -165,6 +168,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
   if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
+  if (command === "hook") return { command, hook: parseHookArgs(argv.slice(1)) };
   if (command === "worker") return { command, worker: parseWorkerArgs(argv.slice(1)) };
   if (command === "run") return { command, run: parseRunArgs(argv.slice(1)) };
   if (command === "terminal") return { command, terminal: parseTerminalArgs(argv.slice(1)) };
@@ -243,6 +247,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "routine") {
       return await runRoutine(parsed.routine, dataPaths(dataDir).socketPath, { ...options, env });
+    }
+    if (parsed.command === "hook") {
+      return await runHook(parsed.hook, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "worker") {
       return await runWorker(parsed.worker, dataPaths(dataDir).socketPath, { ...options, env });
