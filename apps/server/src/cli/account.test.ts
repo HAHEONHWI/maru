@@ -38,7 +38,7 @@ const TODAY_14 = new Date(2026, 0, 2, 14, 0).toISOString();
 const LATER = new Date(2026, 0, 5, 8, 5).toISOString();
 const EARLIER = new Date(2026, 0, 2, 9, 0).toISOString();
 
-function plan(windows: readonly UsageWindow[] | null | undefined): Account {
+function plan(windows: readonly UsageWindow[] | null | undefined): Extract<Account, { kind: "chatgpt" }> {
   return {
     kind: "chatgpt",
     id: "plan",
