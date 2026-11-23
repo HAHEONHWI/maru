@@ -125,8 +125,9 @@ describe("migrate from an empty file", () => {
         { version: 26, name: "worker_model" },
         { version: 27, name: "skill_loop" },
         { version: 28, name: "wakes" },
+        { version: 29, name: "skill_loop_on" },
       ]);
-      expect(SCHEMA_VERSION).toBe(28);
+      expect(SCHEMA_VERSION).toBe(29);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -223,6 +224,7 @@ describe("migrate from an empty file", () => {
         { version: 26, name: "worker_model" },
         { version: 27, name: "skill_loop" },
         { version: 28, name: "wakes" },
+        { version: 29, name: "skill_loop_on" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -356,6 +358,7 @@ describe("migrate from an empty file", () => {
         { version: 26, name: "worker_model" },
         { version: 27, name: "skill_loop" },
         { version: 28, name: "wakes" },
+        { version: 29, name: "skill_loop_on" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -861,6 +864,32 @@ describe("migrate from an empty file", () => {
       expect(() => {
         db.prepare("UPDATE bots SET check_in_minutes = 10 WHERE id = 'bot-1'").run();
       }).toThrow(/CHECK/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("turns a stored skill loop setting on once and adds the notice column (migration 29)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 28),
+      );
+      const off = { enabled: false, judge: 40, bot: null, enabledAt: null, lastRunAt: "2026-01-01T05:00:00.000Z" };
+      db.prepare("INSERT INTO settings (key, value) VALUES ('skill_loop', ?)").run(JSON.stringify(off));
+      migrate(db);
+      const stored = JSON.parse(String(db.prepare("SELECT value FROM settings WHERE key = 'skill_loop'").get()?.value)) as Record<
+        string,
+        unknown
+      >;
+      expect(stored).toMatchObject({ enabled: true, judge: 40, lastRunAt: "2026-01-01T05:00:00.000Z" });
+      expect(typeof stored["enabledAt"]).toBe("string");
+      expect(columnNames(db, "skill_proposals")).toContain("notice_turn_id");
+
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'skill_loop'").run(JSON.stringify(off));
+      migrate(db);
+      expect(JSON.parse(String(db.prepare("SELECT value FROM settings WHERE key = 'skill_loop'").get()?.value))).toEqual(off);
     } finally {
       db.close();
     }

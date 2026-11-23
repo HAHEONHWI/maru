@@ -7,7 +7,7 @@ import { startTurn, type LoopHost } from "../loop/engine.js";
 import { chainFor } from "../loop/fallback.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
-import { CHECK_IN_PROMPT, followUpPrompt, GREETING_PROMPT } from "./prompts.js";
+import { CHECK_IN_PROMPT, followUpPrompt, GREETING_PROMPT, skillNoticePrompt } from "./prompts.js";
 
 /** Spec 0037 limits. */
 export const WAITING_LIMIT = 10;
@@ -111,6 +111,32 @@ export function greetNewBot(host: LoopHost, botId: string): void {
   });
   if (!inserted) return;
   launchWake(host, id, conversationId, GREETING_PROMPT);
+}
+
+const NOTICE_DESCRIPTION_LIMIT = 300;
+
+/**
+ * Spec 0036 §Notice: after the skill loop applied a create, the bot of
+ * `conversationId` says so there in its own words. Returns the wake turn, or
+ * null when the conversation is gone or has no model. Writes no wake row.
+ */
+export function announceSkill(
+  host: LoopHost,
+  input: { readonly conversationId: string; readonly skill: string; readonly description: string },
+): string | null {
+  const live = host.db.prepare("SELECT 1 FROM conversations WHERE id = ?").get(input.conversationId);
+  if (live === undefined) return null;
+  if (chainFor(host.db, input.conversationId).length === 0) return null;
+  const description = input.description.replace(/\s+/g, " ").trim().slice(0, NOTICE_DESCRIPTION_LIMIT);
+  try {
+    return startTurn(host, {
+      conversationId: input.conversationId,
+      trigger: "wake",
+      prompt: skillNoticePrompt(input.skill, description),
+    }).turn;
+  } catch {
+    return null;
+  }
 }
 
 /** Fires every follow-up and check-in that is due now. */

@@ -16,6 +16,9 @@ import type { FailureClass, ModelEvent, ModelRequest, Provider, ProviderAccount 
 import { startScheduler } from "../routines/scheduler.js";
 import type { SecretStore } from "../secrets/store.js";
 import { installToolRunner } from "../tools/run.js";
+import { announceSkill } from "../wakes/wakes.js";
+import { skillLoopHost } from "./host.js";
+import { createSkillReflector, REFLECT_INTERVAL_MS, type ReflectorTimers } from "./reflector.js";
 import { isCorrection, listEvidence, recordCorrection, recordToolEvidence } from "./evidence.js";
 import {
   approveProposal,
@@ -29,6 +32,7 @@ import {
   setLoop,
   skillLoopJob,
   type SkillLoopHost,
+  type SkillNotice,
 } from "./loop.js";
 
 const NOW = "2026-03-04T10:00:00.000Z";
@@ -47,6 +51,7 @@ interface Fixture {
   readonly conversationId: string;
   readonly requests: ModelRequest[];
   readonly answers: string[];
+  readonly notices: SkillNotice[];
   readonly host: SkillLoopHost;
 }
 
@@ -68,6 +73,7 @@ function fixture(options: { readonly failModel?: boolean; readonly random?: () =
   const requests: ModelRequest[] = [];
   const answers: string[] = [];
   const provider = scripted(requests, answers, options.failModel === true);
+  const notices: SkillNotice[] = [];
   const host: SkillLoopHost = {
     db,
     dataDir,
@@ -76,8 +82,12 @@ function fixture(options: { readonly failModel?: boolean; readonly random?: () =
     now: () => new Date(NOW),
     loadProvider: () => Promise.resolve({ provider, account: accountFor() }),
     ...(options.random === undefined ? {} : { random: options.random }),
+    announce: (notice) => {
+      notices.push(notice);
+      return null;
+    },
   };
-  return { db, dataDir, conversationId, requests, answers, host };
+  return { db, dataDir, conversationId, requests, answers, notices, host };
 }
 
 function scripted(requests: ModelRequest[], answers: string[], fail: boolean): Provider {
@@ -159,7 +169,11 @@ function turn(f: Fixture, request = "write the release notes"): string {
   return turnId;
 }
 
-function toolEvidence(f: Fixture, turnId: string, input: { tool?: string; path?: string; status: "done" | "failed" | "denied" }): string {
+function toolEvidence(
+  f: Fixture,
+  turnId: string,
+  input: { tool?: string; path?: string; status: "done" | "failed" | "denied"; at?: string },
+): string {
   recordToolEvidence(f.db, {
     turnId,
     conversationId: f.conversationId,
@@ -169,7 +183,7 @@ function toolEvidence(f: Fixture, turnId: string, input: { tool?: string; path?:
     arguments: JSON.stringify(input.path === undefined ? { command: "make notes" } : { path: input.path }),
     status: input.status,
     summary: input.status === "done" ? "ok" : "No such file",
-    now: NOW,
+    now: input.at ?? NOW,
   });
   return newestEvidenceId(f.db);
 }
@@ -196,20 +210,23 @@ function loopOn(f: Fixture): void {
   setLoop(f.db, { key: randomUUID(), enabled: true }, NOW);
 }
 
-/** Make an auto skill through the real path: a create proposal, approved. */
+function loopOff(f: Fixture): void {
+  setLoop(f.db, { key: randomUUID(), enabled: false }, NOW);
+}
+
+/** Make an auto skill through the real path: a verified create, applied by the run. */
 async function seedAuto(f: Fixture, name: string): Promise<void> {
   const first = turn(f);
   const second = turn(f);
   const a = toolEvidence(f, first, { tool: "shell", status: "failed" });
   const b = toolEvidence(f, second, { tool: "shell", status: "failed" });
   f.answers.push(proposals(create(name, [a, b])), "cleared\nok");
-  const run = await runSkillReflection(f.host, { trigger: "manual" });
-  const id = run.proposals[0]?.id ?? "";
-  expect(run.proposals[0]?.status).toBe("waiting");
   const wasOn = readLoop(f.db).enabled;
   if (!wasOn) loopOn(f);
-  expect(approveProposal(f.host, { id, key: randomUUID() }, "local").status).toBe("applied");
-  if (!wasOn) setLoop(f.db, { key: randomUUID(), enabled: false }, NOW);
+  const run = await runSkillReflection(f.host, { trigger: "manual" });
+  expect(run.proposals[0]?.status).toBe("applied");
+  if (!wasOn) loopOff(f);
+  f.notices.splice(0);
 }
 
 function check(proposal: { checks: readonly { name: string; ok: boolean; message: string }[] } | undefined, name: string): string {
@@ -303,8 +320,9 @@ describe("skill evidence", () => {
 });
 
 describe("skill reflection", () => {
-  it("proposes a create from two occurrences and waits for approval", async () => {
+  it("is on by default and applies a judged create from two occurrences with no approval", async () => {
     const f = fixture();
+    expect(readLoop(f.db).enabled).toBe(true);
     const a = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
     const b = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
     f.answers.push(proposals(create("release-notes", [a, b])), "cleared\nThe evidence supports it.");
@@ -312,16 +330,13 @@ describe("skill reflection", () => {
     const run = await runSkillReflection(f.host, { trigger: "manual" });
     expect(run.status).toBe("done");
     const proposal = run.proposals[0];
-    expect(proposal?.status).toBe("waiting");
+    expect(proposal?.status).toBe("applied");
+    expect(proposal?.decidedBy).toBe("loop");
     expect(proposal?.occurrences).toBe(2);
     expect(proposal?.judge).toEqual({ verdict: "cleared", reason: "The evidence supports it." });
-    expect(existsSync(join(f.dataDir, "skills", "release-notes"))).toBe(false);
-
-    expect(() => approveProposal(f.host, { id: proposal?.id ?? "", key: randomUUID() }, "local")).toThrow("the skill loop is off");
-    expect(listProposals(f.db, {})[0]?.status).toBe("waiting");
-    loopOn(f);
-    const applied = approveProposal(f.host, { id: proposal?.id ?? "", key: randomUUID() }, "local");
-    expect(applied.status).toBe("applied");
+    expect(f.notices).toEqual([
+      { conversationId: f.conversationId, skill: "release-notes", description: "Use when writing release notes." },
+    ]);
     expect(readFileSync(join(f.dataDir, "skills", "release-notes", "SKILL.md"), "utf8")).toBe(skillFile("release-notes"));
     expect(existsSync(join(f.dataDir, "skill-versions", "release-notes", "1.md"))).toBe(true);
     expect(listSkillLibrary(f.db, f.dataDir)).toEqual([
@@ -360,6 +375,7 @@ describe("skill reflection", () => {
 
     const run = await runSkillReflection(f.host, { trigger: "manual" });
     expect(run.proposals[0]?.status).toBe("applied");
+    expect(f.notices).toEqual([]);
     expect(readFileSync(join(f.dataDir, "skills", "release-notes", "SKILL.md"), "utf8")).toBe(content);
     expect(readFileSync(join(f.dataDir, "skill-versions", "release-notes", "1.md"), "utf8")).toBe(skillFile("release-notes"));
     expect(listSkillLibrary(f.db, f.dataDir)[0]).toMatchObject({ origin: "auto", version: 2, proposal: run.proposals[0]?.id });
@@ -489,10 +505,8 @@ describe("skill verification", () => {
 
     f.answers.push(proposals(create("new-three", [a, b], { retire: "skill-0", retireReason: "skill-0 is covered by the new one" })), "cleared\nok");
     const accepted = await runSkillReflection(f.host, { trigger: "manual" });
-    const proposal = accepted.proposals[0];
-    expect(proposal?.status).toBe("waiting");
-    loopOn(f);
-    expect(approveProposal(f.host, { id: proposal?.id ?? "", key: randomUUID() }, "local").status).toBe("applied");
+    expect(accepted.proposals[0]?.status).toBe("applied");
+    expect(f.notices.map((notice) => notice.skill)).toEqual(["new-three"]);
     const names = listSkillLibrary(f.db, f.dataDir).map((skill) => skill.name);
     expect(names).toContain("new-three");
     expect(names).not.toContain("skill-0");
@@ -500,7 +514,7 @@ describe("skill verification", () => {
     expect(listSkillLibrary(f.db, f.dataDir).filter((skill) => skill.origin === "auto")).toHaveLength(10);
   });
 
-  it("records a not-cleared judge and skips the judge at 0 percent", async () => {
+  it("records a not-cleared judge, judges every create, and samples only updates", async () => {
     const f = fixture();
     const a = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
     const b = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
@@ -510,12 +524,21 @@ describe("skill verification", () => {
       status: "rejected",
       judge: { verdict: "not-cleared", reason: "The two turns are unrelated." },
     });
+    expect(f.notices).toEqual([]);
 
     setLoop(f.db, { key: randomUUID(), judge: 0 }, NOW);
-    f.answers.push(proposals(create("unjudged", [a, b])));
-    const skipped = await runSkillReflection(f.host, { trigger: "manual" });
-    expect(skipped.proposals[0]).toMatchObject({ status: "waiting", judge: null });
-    expect(f.requests).toHaveLength(3);
+    f.answers.push(proposals(create("still-judged", [a, b])), "not cleared\nNo.");
+    const create0 = await runSkillReflection(f.host, { trigger: "manual" });
+    expect(create0.proposals[0]).toMatchObject({ status: "rejected", judge: { verdict: "not-cleared" } });
+    expect(f.requests).toHaveLength(4);
+
+    await seedAuto(f, "release-notes");
+    const load = toolEvidence(f, turn(f), { path: "skill:release-notes", status: "done" });
+    f.answers.push(proposals({ action: "update", skill: "release-notes", content: skillFile("release-notes", "New.\n"), evidence: [load], reasoning: "r" }));
+    const before = f.requests.length;
+    const update = await runSkillReflection(f.host, { trigger: "manual" });
+    expect(update.proposals[0]).toMatchObject({ status: "applied", judge: null });
+    expect(f.requests.length - before).toBe(1);
   });
 });
 
@@ -523,6 +546,7 @@ describe("skill activation", () => {
   it("leaves a verified update in place while the loop is off and marks it stale when the file changed", async () => {
     const f = fixture();
     await seedAuto(f, "release-notes");
+    loopOff(f);
     const used = turn(f);
     const load = toolEvidence(f, used, { path: "skill:release-notes", status: "done" });
     const content = skillFile("release-notes", "New steps.\n");
@@ -539,23 +563,48 @@ describe("skill activation", () => {
     expect(listSkillLibrary(f.db, f.dataDir)[0]?.origin).toBe("user");
   });
 
-  it("declines a proposal and cannot decide it twice", async () => {
+  it("keeps a create verified while the loop is off; approve applies it with no notice, reject declines", async () => {
     const f = fixture();
+    loopOff(f);
     const a = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
     const b = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
     f.answers.push(proposals(create("release-notes", [a, b])), "cleared\nok");
     const run = await runSkillReflection(f.host, { trigger: "manual" });
     const id = run.proposals[0]?.id ?? "";
-    expect(rejectProposal(f.host, { id, key: randomUUID() }, "local").status).toBe("declined");
+    expect(run.proposals[0]?.status).toBe("verified");
+    expect(existsSync(join(f.dataDir, "skills", "release-notes"))).toBe(false);
+    expect(() => approveProposal(f.host, { id, key: randomUUID() }, "local")).toThrow("the skill loop is off");
     loopOn(f);
-    expect(() => approveProposal(f.host, { id, key: randomUUID() }, "local")).toThrow("the proposal is declined");
+    expect(approveProposal(f.host, { id, key: randomUUID() }, "local")).toMatchObject({ status: "applied", decidedBy: "local" });
+    expect(existsSync(join(f.dataDir, "skills", "release-notes", "SKILL.md"))).toBe(true);
+    expect(f.notices).toEqual([]);
+
+    loopOff(f);
+    f.answers.push(proposals(create("other-notes", [a, b])), "cleared\nok");
+    const second = (await runSkillReflection(f.host, { trigger: "manual" })).proposals[0]?.id ?? "";
+    expect(rejectProposal(f.host, { id: second, key: randomUUID() }, "local").status).toBe("declined");
+    loopOn(f);
+    expect(() => approveProposal(f.host, { id: second, key: randomUUID() }, "local")).toThrow("the proposal is declined");
+  });
+
+  it("still resolves a create left waiting by an older version", async () => {
+    const f = fixture();
+    loopOff(f);
+    const a = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
+    const b = toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
+    f.answers.push(proposals(create("release-notes", [a, b]), create("other-notes", [a, b])), "cleared\nok", "cleared\nok");
+    const run = await runSkillReflection(f.host, { trigger: "manual" });
+    const [first, second] = run.proposals.map((proposal) => proposal.id);
+    f.db.prepare("UPDATE skill_proposals SET status = 'waiting'").run();
+    loopOn(f);
+    expect(approveProposal(f.host, { id: first ?? "", key: randomUUID() }, "local").status).toBe("applied");
+    expect(rejectProposal(f.host, { id: second ?? "", key: randomUUID() }, "local").status).toBe("declined");
   });
 
   it("turning the loop off deletes nothing", async () => {
     const f = fixture();
     await seedAuto(f, "release-notes");
-    loopOn(f);
-    setLoop(f.db, { key: randomUUID(), enabled: false }, NOW);
+    loopOff(f);
     expect(existsSync(join(f.dataDir, "skills", "release-notes", "SKILL.md"))).toBe(true);
     expect(listProposals(f.db, {})).toHaveLength(1);
     expect(listEvidence(f.db, {}).length).toBeGreaterThan(0);
@@ -564,7 +613,7 @@ describe("skill activation", () => {
 });
 
 describe("skill loop schedule", () => {
-  it("arms nothing while the loop is off and runs once when due", async () => {
+  it("arms nothing while the loop is off, and the daily catch-up asks the model only about new evidence", async () => {
     const f = fixture();
     let clock = new Date(2026, 2, 4, 10, 0, 0, 0);
     const host: SkillLoopHost = { ...f.host, now: () => clock };
@@ -574,6 +623,7 @@ describe("skill loop schedule", () => {
       return { unref: () => undefined, cancel: () => undefined };
     };
     const loopHost = { db: f.db, hub: new Hub(f.db), now: () => clock } as unknown as LoopHost;
+    setLoop(f.db, { key: randomUUID(), enabled: false }, clock.toISOString());
     const stop = startScheduler(loopHost, later, [skillLoopJob(host)]);
     expect(armed).toHaveLength(0);
     stop();
@@ -583,14 +633,212 @@ describe("skill loop schedule", () => {
     expect(armed).toHaveLength(1);
     expect(armed[0]?.ms).toBe(19 * 3_600_000);
 
-    f.answers.push(proposals());
     clock = new Date(2026, 2, 5, 5, 0, 0, 0);
     armed[0]?.run();
-    await until(() => f.db.prepare("SELECT count(*) AS n FROM skill_runs WHERE status != 'running'").get()?.n === 1);
-    expect(f.db.prepare("SELECT trigger FROM skill_runs").get()?.trigger).toBe("schedule");
+    expect(f.db.prepare("SELECT count(*) AS n FROM skill_runs").get()?.n).toBe(0);
+    expect(readLoop(f.db).lastRunAt).toBe(clock.toISOString());
     expect(armed).toHaveLength(2);
     expect(armed[1]?.ms).toBe(24 * 3_600_000);
+
+    toolEvidence(f, turn(f), { tool: "shell", status: "failed", at: new Date(2026, 2, 5, 9, 0, 0, 0).toISOString() });
+    f.answers.push(proposals());
+    clock = new Date(2026, 2, 6, 5, 0, 0, 0);
+    armed[1]?.run();
+    await until(() => f.db.prepare("SELECT count(*) AS n FROM skill_runs WHERE status != 'running'").get()?.n === 1);
+    expect(f.db.prepare("SELECT trigger FROM skill_runs").get()?.trigger).toBe("schedule");
+    expect(f.requests).toHaveLength(1);
     restart();
+  });
+});
+
+interface FakeTimers extends ReflectorTimers {
+  readonly pending: { readonly ms: number; readonly run: () => void; cleared: boolean }[];
+  fire(): void;
+}
+
+function fakeTimers(): FakeTimers {
+  const pending: { ms: number; run: () => void; cleared: boolean }[] = [];
+  return {
+    pending,
+    set: (run, ms) => {
+      const entry = { ms, run, cleared: false };
+      pending.push(entry);
+      return entry;
+    },
+    clear: (handle) => {
+      (handle as { cleared: boolean }).cleared = true;
+    },
+    fire: () => {
+      for (const entry of pending.splice(0)) if (!entry.cleared) entry.run();
+    },
+  };
+}
+
+function live(timers: FakeTimers): number[] {
+  return timers.pending.filter((entry) => !entry.cleared).map((entry) => entry.ms);
+}
+
+describe("skill reflection during conversation", () => {
+  it("reflects in the background after a turn that left evidence, at most once per interval per bot", async () => {
+    const f = fixture();
+    let clock = new Date("2026-03-04T10:00:00.000Z");
+    const host: SkillLoopHost = { ...f.host, now: () => clock };
+    const timers = fakeTimers();
+    const reflector = createSkillReflector(host, { timers });
+    try {
+      reflector.turnEnded(f.conversationId);
+      expect(live(timers)).toEqual([0]);
+      timers.fire();
+      expect(f.requests).toHaveLength(0);
+
+      toolEvidence(f, turn(f), { tool: "shell", status: "failed", at: "2026-03-04T10:00:01.000Z" });
+      clock = new Date("2026-03-04T10:00:02.000Z");
+      f.answers.push(proposals());
+      reflector.turnEnded(f.conversationId);
+      expect(f.requests).toHaveLength(0);
+      timers.fire();
+      await reflector.idle();
+      expect(f.requests).toHaveLength(1);
+      const runs = f.db.prepare("SELECT trigger, status FROM skill_runs").all();
+      expect(runs).toEqual([{ trigger: "schedule", status: "abstained" }]);
+      timers.fire();
+
+      clock = new Date("2026-03-04T10:01:00.000Z");
+      toolEvidence(f, turn(f), { tool: "shell", status: "failed", at: clock.toISOString() });
+      reflector.turnEnded(f.conversationId);
+      timers.fire();
+      await reflector.idle();
+      expect(f.requests).toHaveLength(1);
+      expect(live(timers)).toEqual([REFLECT_INTERVAL_MS - 58_000]);
+
+      clock = new Date("2026-03-04T10:10:02.000Z");
+      f.answers.push(proposals());
+      timers.fire();
+      await reflector.idle();
+      expect(f.requests).toHaveLength(2);
+      timers.fire();
+      expect(live(timers)).toEqual([]);
+    } finally {
+      reflector.stop();
+    }
+  });
+
+  it("starts nothing while the loop is off, and nothing after stop", async () => {
+    const f = fixture();
+    loopOff(f);
+    const timers = fakeTimers();
+    const reflector = createSkillReflector(f.host, { timers });
+    toolEvidence(f, turn(f), { tool: "shell", status: "failed" });
+    reflector.turnEnded(f.conversationId);
+    timers.fire();
+    await reflector.idle();
+    expect(f.requests).toHaveLength(0);
+    expect(live(timers)).toEqual([]);
+
+    loopOn(f);
+    reflector.stop();
+    reflector.turnEnded(f.conversationId);
+    expect(live(timers)).toEqual([]);
+    expect(f.requests).toHaveLength(0);
+  });
+
+  it("hears a turn that ends through the agent loop without holding it", async () => {
+    const f = fixture();
+    const timers = fakeTimers();
+    const reflector = createSkillReflector(f.host, { timers });
+    try {
+      const host: LoopHost = {
+        db: f.db,
+        hub: new Hub(f.db),
+        secrets: memorySecrets(),
+        fetch: () => Promise.reject(new Error("no fetch")),
+        now: () => new Date(),
+        dataDir: f.dataDir,
+        loadProvider: () => Promise.resolve({ provider: scripted([], ["Hello."], false), account: accountFor() }),
+      };
+      const sent = sendConversation(host, { conversation: f.conversationId, id: randomUUID(), text: "hi" });
+      await settled(f.db, sent.turn);
+      expect(live(timers)).toEqual([0]);
+      expect(f.requests).toHaveLength(0);
+    } finally {
+      reflector.stop();
+    }
+  });
+
+  it("never runs two reflections at once", async () => {
+    const f = fixture();
+    const gates: (() => void)[] = [];
+    let active = 0;
+    let most = 0;
+    const provider: Provider = {
+      wire: "messages",
+      models: () => Promise.resolve({ models: [], builtIn: false }),
+      stream: async function* () {
+        active += 1;
+        most = Math.max(most, active);
+        await new Promise<void>((resolve) => {
+          gates.push(resolve);
+        });
+        active -= 1;
+        yield { type: "text", text: proposals() } satisfies ModelEvent;
+        yield { type: "done", stop: "end", rawStop: "end", refusal: "", output: [], error: undefined } satisfies ModelEvent;
+      },
+      classify: (): FailureClass => ({ failure: "network", action: "retry", retryAfterSeconds: null, message: "failed" }),
+    };
+    const host: SkillLoopHost = { ...f.host, loadProvider: () => Promise.resolve({ provider, account: accountFor() }) };
+    const first = runSkillReflection(host, { trigger: "schedule" });
+    const second = runSkillReflection(host, { trigger: "manual" });
+    await until(() => gates.length === 1);
+    gates[0]?.();
+    await first;
+    await until(() => gates.length === 2);
+    gates[1]?.();
+    await second;
+    expect(most).toBe(1);
+  });
+});
+
+describe("skill notice", () => {
+  it("has the bot say so in the conversation of the newest evidence after a create, and stays silent after an update", async () => {
+    const f = fixture();
+    const loadProvider = f.host.loadProvider;
+    if (loadProvider === undefined) throw new Error("no provider");
+    const loopHost = {
+      db: f.db,
+      hub: new Hub(f.db),
+      secrets: memorySecrets(),
+      fetch: () => Promise.reject(new Error("no fetch")),
+      now: () => new Date(NOW),
+      dataDir: f.dataDir,
+      loadProvider,
+    } satisfies LoopHost;
+    const host = skillLoopHost(loopHost);
+    const a = toolEvidence(f, turn(f), { tool: "shell", status: "failed", at: "2026-03-04T09:00:00.000Z" });
+    const b = toolEvidence(f, turn(f), { tool: "shell", status: "failed", at: "2026-03-04T09:30:00.000Z" });
+    f.answers.push(proposals(create("release-notes", [a, b])), "cleared\nok", "I made a skill for release notes.");
+
+    const run = await runSkillReflection(host, { trigger: "manual" });
+    expect(run.proposals[0]?.status).toBe("applied");
+    const wakes = f.db.prepare("SELECT id, conversation_id, trigger, prompt FROM turns WHERE trigger = 'wake'").all();
+    expect(wakes).toHaveLength(1);
+    const notice = wakes[0];
+    expect(notice?.conversation_id).toBe(f.conversationId);
+    expect(String(notice?.prompt)).toContain("skill:release-notes");
+    expect(String(notice?.prompt)).toContain("Use when writing release notes.");
+    expect(f.db.prepare("SELECT notice_turn_id FROM skill_proposals WHERE id = ?").get(run.proposals[0]?.id ?? "")?.notice_turn_id).toBe(
+      notice?.id,
+    );
+    await settled(f.db, String(notice?.id));
+    expect(f.db.prepare("SELECT kind FROM messages WHERE turn_id = ?").all(String(notice?.id))).toEqual([{ kind: "assistant" }]);
+    expect(f.db.prepare("SELECT count(*) AS n FROM messages WHERE turn_id = ? AND kind = 'user'").get(String(notice?.id))?.n).toBe(0);
+
+    const load = toolEvidence(f, turn(f), { path: "skill:release-notes", status: "done" });
+    f.answers.push(proposals({ action: "update", skill: "release-notes", content: skillFile("release-notes", "New.\n"), evidence: [load], reasoning: "r" }));
+    const update = await runSkillReflection(host, { trigger: "manual" });
+    expect(update.proposals[0]?.status).toBe("applied");
+    expect(f.db.prepare("SELECT count(*) AS n FROM turns WHERE trigger = 'wake'").get()?.n).toBe(1);
+
+    expect(announceSkill(loopHost, { conversationId: "gone", skill: "x", description: "y" })).toBeNull();
   });
 });
 

@@ -877,6 +877,19 @@ CREATE TABLE skill_versions (
 );
 `;
 
+/**
+ * Spec 0036: the loop is on by default. A stored setting that says off is
+ * turned on once, here. `maru skill loop off` after this stays off.
+ */
+const SKILL_LOOP_ON_SQL = `
+UPDATE settings
+SET value = json_set(value, '$.enabled', json('true'), '$.enabledAt', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+WHERE key = 'skill_loop' AND json_valid(value) AND json_type(value) = 'object'
+  AND coalesce(json_extract(value, '$.enabled'), 0) != 1;
+
+ALTER TABLE skill_proposals ADD COLUMN notice_turn_id TEXT;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1021,6 +1034,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "wakes",
     sql: WAKES_SQL,
     foreignKeys: "off",
+  },
+  {
+    version: 29,
+    name: "skill_loop_on",
+    sql: SKILL_LOOP_ON_SQL,
   },
 ];
 

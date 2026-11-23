@@ -25,6 +25,8 @@ import { startDailyJob } from "../daily/daily.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
+import { skillLoopHost } from "../skills/host.js";
+import { createSkillReflector } from "../skills/reflector.js";
 import { startHooks } from "../hooks/runs.js";
 import { createWorkerWatcher } from "../workers/launch.js";
 import { pullWorkerEvents } from "../workers/joined-events.js";
@@ -298,7 +300,9 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     options.ready?.(services);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
-    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(services)]);
+    const skills = skillLoopHost(services);
+    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills)]);
+    const reflector = createSkillReflector(skills);
     const stopHooks = startHooks(services);
     const stopDaily = startDailyJob(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
@@ -319,6 +323,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       state: snapshot(state),
       stopModels: () => {
         maintenance.stop();
+        reflector.stop();
         stopScheduler();
         stopHooks();
         stopDaily();

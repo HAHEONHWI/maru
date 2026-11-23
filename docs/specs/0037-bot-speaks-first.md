@@ -60,7 +60,7 @@ Migration **27** (`wakes`):
 - Creates `wakes`: `id`, `bot_id` (references `bots`), `conversation_id` (references `conversations`), `kind` (`follow-up`, `check-in`, `greeting`), `due_at`, `note` (null except for a follow-up), `created_at`, `state` (`waiting`, `fired`, `cancelled`), `turn_id` (the turn it started, null until then), `source_turn_id` (the turn that created a follow-up, null when the user created it). Indexes on `(state, due_at)` and `(bot_id, state)`.
 - Adds `bots.check_in_minutes` (null, or 15 to 1440) and `bots.check_in_next_at`.
 
-A follow-up is a `waiting` row until it fires or is cancelled. A greeting and a check-in that fired are written as `fired` rows, so every wake turn has a row that names its kind. A skipped check-in writes no row. Rows that are not `waiting` and older than 30 days are deleted by the scheduler.
+A follow-up is a `waiting` row until it fires or is cancelled. A greeting and a check-in that fired are written as `fired` rows, so every wake turn they start has a row that names its kind. The skill loop's notice (spec [0036](0036-skill-improvement-loop.md) §Notice) is also a wake turn; it writes no `wakes` row, and its skill proposal records the turn. A skipped check-in writes no row. Rows that are not `waiting` and older than 30 days are deleted by the scheduler.
 
 `deleteBot` deletes the bot's wakes, and the wakes of every conversation it deletes, before it deletes those conversations.
 

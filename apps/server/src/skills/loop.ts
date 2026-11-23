@@ -57,6 +57,13 @@ type ProviderSource = (
   accountId: string,
 ) => Promise<{ readonly provider: Provider; readonly account: ProviderAccount }>;
 
+/** What the bot is asked to tell the user after the loop made a skill (spec 0036 §Notice). */
+export interface SkillNotice {
+  readonly conversationId: string;
+  readonly skill: string;
+  readonly description: string;
+}
+
 export interface SkillLoopHost {
   readonly db: DatabaseSync;
   readonly dataDir: string;
@@ -66,6 +73,8 @@ export interface SkillLoopHost {
   readonly loadProvider?: ProviderSource;
   /** Draws a number in [0, 1) for the judge sample. Defaults to Math.random. */
   readonly random?: () => number;
+  /** Starts the bot's notice turn and returns its id, or null when none started. Without it no notice is sent. */
+  readonly announce?: (notice: SkillNotice) => string | null;
 }
 
 interface LoopState {
@@ -74,9 +83,11 @@ interface LoopState {
   readonly bot: string | null;
   readonly enabledAt: string | null;
   readonly lastRunAt: string | null;
+  /** When a run after a turn last started for each bot's evidence. */
+  readonly reflected: Readonly<Record<string, string>>;
 }
 
-const DEFAULT_STATE: LoopState = { enabled: false, judge: 100, bot: null, enabledAt: null, lastRunAt: null };
+const DEFAULT_STATE: LoopState = { enabled: true, judge: 100, bot: null, enabledAt: null, lastRunAt: null, reflected: {} };
 
 const setKeys = new WeakMap<DatabaseSync, Map<string, true>>();
 const reflectKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -91,12 +102,19 @@ export function readLoopState(db: DatabaseSync): LoopState {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return DEFAULT_STATE;
   const raw = value as Record<string, unknown>;
   const judge = raw["judge"];
+  const enabled = raw["enabled"];
+  const reflected: Record<string, string> = {};
+  const marks = raw["reflected"];
+  if (isRecord(marks)) {
+    for (const [bot, at] of Object.entries(marks)) if (typeof at === "string") reflected[bot] = at;
+  }
   return {
-    enabled: raw["enabled"] === true,
+    enabled: typeof enabled === "boolean" ? enabled : true,
     judge: typeof judge === "number" && Number.isInteger(judge) && judge >= 0 && judge <= 100 ? judge : 100,
     bot: typeof raw["bot"] === "string" ? raw["bot"] : null,
     enabledAt: typeof raw["enabledAt"] === "string" ? raw["enabledAt"] : null,
     lastRunAt: typeof raw["lastRunAt"] === "string" ? raw["lastRunAt"] : null,
+    reflected,
   };
 }
 
@@ -109,6 +127,35 @@ function writeLoopState(db: DatabaseSync, state: LoopState): void {
 export function noteLoopRun(db: DatabaseSync, at: string): void {
   withTransaction(db, () => {
     writeLoopState(db, { ...readLoopState(db), lastRunAt: at });
+  });
+}
+
+/** Mark that a run after a turn started for `bot`'s evidence. */
+export function noteBotReflected(db: DatabaseSync, bot: string, at: string): void {
+  withTransaction(db, () => {
+    const state = readLoopState(db);
+    writeLoopState(db, { ...state, reflected: { ...state.reflected, [bot]: at } });
+  });
+}
+
+/**
+ * Whether there is evidence from the last 7 days that no run has looked at
+ * yet: newer than the last daily run and than its bot's last run after a turn.
+ * With `bot`, only that bot's evidence counts.
+ */
+export function hasNewEvidence(db: DatabaseSync, now: Date, bot?: string): boolean {
+  const state = readLoopState(db);
+  const floor = new Date(now.getTime() - EVIDENCE_DAYS * 86_400_000).toISOString();
+  const since = state.lastRunAt !== null && state.lastRunAt > floor ? state.lastRunAt : floor;
+  const rows =
+    bot === undefined
+      ? db.prepare("SELECT bot_id, max(created_at) AS newest FROM skill_evidence WHERE created_at > ? GROUP BY bot_id").all(since)
+      : db
+          .prepare("SELECT bot_id, max(created_at) AS newest FROM skill_evidence WHERE created_at > ? AND bot_id = ? GROUP BY bot_id")
+          .all(since, bot);
+  return rows.some((row) => {
+    const mark = state.reflected[text(row, "bot_id")];
+    return mark === undefined || text(row, "newest") > mark;
   });
 }
 
@@ -147,6 +194,7 @@ export function setLoop(db: DatabaseSync, params: Params<"skill.loop.set">, now:
       bot: params.bot === undefined ? current.bot : params.bot,
       enabledAt: turningOn ? now : current.enabledAt,
       lastRunAt: current.lastRunAt,
+      reflected: current.reflected,
     });
     if (params.enabled !== undefined && params.enabled !== current.enabled) {
       writeAudit(db, now, "local", params.enabled ? "skill.loop.on" : "skill.loop.off", SETTING_KEY);
@@ -406,12 +454,17 @@ async function complete(
   return ended ? body : null;
 }
 
-function loopBot(db: DatabaseSync, requested: string | undefined): { id: string; account: string; model: string } | null {
+function loopBot(
+  db: DatabaseSync,
+  requested: string | undefined,
+  scope: string | undefined,
+): { id: string; account: string; model: string } | null {
   const candidates: string[] = [];
   if (requested !== undefined) candidates.push(requested);
   else {
     const configured = readLoopState(db).bot;
     if (configured !== null) candidates.push(configured);
+    if (scope !== undefined) candidates.push(scope);
     for (const row of db.prepare("SELECT id FROM bots WHERE archived_at IS NULL ORDER BY created_at, id").all()) {
       candidates.push(text(row, "id"));
     }
@@ -429,13 +482,38 @@ function loopBot(db: DatabaseSync, requested: string | undefined): { id: string;
   return null;
 }
 
-/** Run reflection, verification, and (for verified updates, when the loop is on) activation once. */
-export async function runSkillReflection(
-  host: SkillLoopHost,
-  input: { readonly trigger: SkillRun["trigger"]; readonly bot?: string },
-): Promise<SkillRun> {
+const runChains = new WeakMap<DatabaseSync, Promise<unknown>>();
+
+/** Runs `work` after every run already started on `db` has ended, so two runs never overlap. */
+function exclusive<T>(db: DatabaseSync, work: () => Promise<T>): Promise<T> {
+  const previous = runChains.get(db) ?? Promise.resolve();
+  const next = previous.then(work);
+  runChains.set(
+    db,
+    next.catch(() => undefined),
+  );
+  return next;
+}
+
+export interface ReflectionInput {
+  readonly trigger: SkillRun["trigger"];
+  /** The bot whose model runs the reflection (`maru skill reflect --bot`). */
+  readonly bot?: string;
+  /** Reflect only on this bot's evidence (a run after its turn). Its model is preferred. */
+  readonly scope?: string;
+}
+
+/**
+ * Run reflection, verification, and (when the loop is on) activation once.
+ * Runs on one database never overlap: a second waits for the first.
+ */
+export function runSkillReflection(host: SkillLoopHost, input: ReflectionInput): Promise<SkillRun> {
+  return exclusive(host.db, () => reflectOnce(host, input));
+}
+
+async function reflectOnce(host: SkillLoopHost, input: ReflectionInput): Promise<SkillRun> {
   const { db } = host;
-  const bot = loopBot(db, input.bot);
+  const bot = loopBot(db, input.bot, input.scope);
   const runId = randomUUID();
   const startedAt = host.now().toISOString();
   db.prepare(
@@ -443,7 +521,7 @@ export async function runSkillReflection(
   ).run(runId, bot?.id ?? null, input.trigger, startedAt);
   if (bot === null) return endRun(host, runId, "error", "no bot with a model");
   const since = new Date(host.now().getTime() - EVIDENCE_DAYS * 86_400_000).toISOString();
-  const evidence = evidenceSince(db, since, EVIDENCE_LIMIT);
+  const evidence = evidenceSince(db, since, EVIDENCE_LIMIT, input.scope);
   const catalog = readCatalog(db, host.dataDir);
   let loaded: { readonly provider: Provider; readonly account: ProviderAccount };
   let answer: string | null;
@@ -464,11 +542,13 @@ export async function runSkillReflection(
     touched.add(raw.skill);
     if (raw.retire !== null) touched.add(raw.retire);
     let judge: SkillProposal["judge"] = null;
-    if (verified.checks.every((check) => check.ok) && sampled(host, readLoopState(db).judge)) {
+    // Nobody approves a create or a retire, so the judge sees every one; updates are sampled.
+    const judged = raw.action !== "update" || sampled(host, readLoopState(db).judge);
+    if (verified.checks.every((check) => check.ok) && judged) {
       judge = await judgeProposal(host, loaded, bot.model, raw, verified.occurrences);
     }
     const passed = verified.checks.every((check) => check.ok) && (judge === null || judge.verdict === "cleared");
-    const status: SkillProposal["status"] = !passed ? "rejected" : raw.action === "update" ? "verified" : "waiting";
+    const status: SkillProposal["status"] = passed ? "verified" : "rejected";
     insertProposal(db, {
       id: randomUUID(),
       runId,
@@ -484,10 +564,38 @@ export async function runSkillReflection(
   }
   if (readLoopState(db).enabled) {
     for (const row of db.prepare("SELECT id FROM skill_proposals WHERE run_id = ? AND status = 'verified'").all(runId)) {
-      activate(host, text(row, "id"), "loop");
+      const id = text(row, "id");
+      if (activate(host, id, "loop") === "applied") announceCreate(host, id);
     }
   }
   return endRun(host, runId, "done", null);
+}
+
+/**
+ * Spec 0036 §Notice: after an applied create, the bot says so in the
+ * conversation of the newest cited evidence. Updates and retires stay silent.
+ */
+function announceCreate(host: SkillLoopHost, proposalId: string): void {
+  if (host.announce === undefined || !readLoopState(host.db).enabled) return;
+  const proposal = readProposal(host.db, proposalId);
+  if (proposal?.action !== "create" || proposal.status !== "applied") return;
+  const newest = [...evidenceByIds(host.db, proposal.evidence).values()].reduce<SkillEvidence | null>(
+    (best, item) => (best === null || item.createdAt > best.createdAt ? item : best),
+    null,
+  );
+  if (newest === null) return;
+  let turnId: string | null;
+  try {
+    turnId = host.announce({
+      conversationId: newest.conversation,
+      skill: proposal.skill,
+      description: descriptionFrom(proposal.content ?? ""),
+    });
+  } catch {
+    return;
+  }
+  if (turnId === null) return;
+  host.db.prepare("UPDATE skill_proposals SET notice_turn_id = ? WHERE id = ?").run(turnId, proposalId);
 }
 
 function sampled(host: SkillLoopHost, percent: number): boolean {
@@ -888,13 +996,19 @@ export async function reflectNow(host: SkillLoopHost, params: Params<"skill.refl
 
 // Schedule
 
-/** A system job for the routine scheduler (spec 0036 §Schedule). */
+/**
+ * The daily catch-up run, a system job for the routine scheduler (spec 0036
+ * §Schedule). It calls the model only when some evidence was not looked at yet.
+ */
 export function skillLoopJob(host: SkillLoopHost): { readonly name: string; next(): Date | null; run(): void } {
   return {
     name: "skill-loop",
     next: () => nextSkillRun(readLoopState(host.db)),
     run: () => {
-      noteLoopRun(host.db, host.now().toISOString());
+      const now = host.now();
+      const fresh = hasNewEvidence(host.db, now);
+      noteLoopRun(host.db, now.toISOString());
+      if (!fresh) return;
       void runSkillReflection(host, { trigger: "schedule" }).catch(() => undefined);
     },
   };
