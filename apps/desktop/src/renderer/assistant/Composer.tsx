@@ -27,7 +27,11 @@ import { MentionText } from './MentionText'
 import { MentionPicker } from './MentionPicker'
 import { IconButton } from './ui'
 
-export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
+export type ComposerHandle = {
+  addFiles(files: File[]): void
+  focus(): void
+  setText(text: string): void
+}
 
 export type ComposerIntent =
   | { kind: 'reply'; id: string; sender: string; quote: string }
@@ -80,6 +84,7 @@ export function Composer({
   const [seenDraftKey, setSeenDraftKey] = useState(draftKey)
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null)
   const [dismissedAt, setDismissedAt] = useState<number | null>(null)
+  const [fill, setFill] = useState(0)
   const [seenMentionKey, setSeenMentionKey] = useState<string | null>(null)
   const [activeMention, setActiveMention] = useState(0)
   if (draftKey !== seenDraftKey) {
@@ -189,7 +194,14 @@ export function Composer({
     focusAtEnd()
   }
 
-  useImperativeHandle(ref, () => ({ addFiles, focus: () => input.current?.focus() }))
+  useImperativeHandle(ref, () => ({
+    addFiles,
+    focus: () => input.current?.focus(),
+    setText: (next: string) => {
+      setText(text.trim() ? `${text}\n\n${next}` : next)
+      setFill((count) => count + 1)
+    },
+  }))
 
   const resize = () => {
     const element = input.current
@@ -202,6 +214,15 @@ export function Composer({
   useEffect(() => {
     resize()
   }, [draftKey])
+
+  useEffect(() => {
+    if (fill === 0) return
+    const element = input.current
+    if (!element) return
+    element.focus({ preventScroll: true })
+    element.setSelectionRange(element.value.length, element.value.length)
+    resize()
+  }, [fill])
 
   const intentKey = intent ? `${intent.kind}:${intent.id}` : null
   const [seenIntent, setSeenIntent] = useState(intentKey)

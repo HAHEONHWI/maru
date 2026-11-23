@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
 import { AttachmentList } from './Attachments'
+import { artifactOriginKey } from './artifactOrigins'
 import { UiProvider } from './ui'
 
 const panelCss = readFileSync(path.resolve(__dirname, 'panel.css'), 'utf8')
@@ -466,6 +467,24 @@ describe('an HTML attachment', () => {
     expect(screen.getByText(/^Page/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open budget' }))
     expect(open).toHaveBeenCalledWith(`maru-artifact://${'d'.repeat(64)}/`)
+    open.mockRestore()
+  })
+
+  it('records which conversation opened the page, so its errors can go back there', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openUrlInPane').mockImplementation(() => undefined)
+    const { ArtifactOriginContext } = await import('./artifactOrigins')
+    const attachment = { ...page, ref: serverMediaRef('d'.repeat(64)) }
+    render(
+      <UiProvider container={null}>
+        <ArtifactOriginContext.Provider value="chat:agent:research:main">
+          <AttachmentList attachments={[attachment]} label="Attachments" />
+        </ArtifactOriginContext.Provider>
+      </UiProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open budget' }))
+    expect(artifactOriginKey(`maru-artifact://${'d'.repeat(64)}/`)).toBe('chat:agent:research:main')
     open.mockRestore()
   })
 

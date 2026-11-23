@@ -17,6 +17,14 @@ import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
+import { ArtifactErrorBar } from './ArtifactErrorBar'
+import { artifactErrorReport } from './artifactErrorReport'
+import {
+  createArtifactPageErrors,
+  pageErrorKind,
+  type ArtifactPageError,
+  type ArtifactPageErrorKind,
+} from './artifactPageErrors'
 import { attachGuest, detachGuest, type BrowserGuestElement } from './guestRegistry'
 import './BrowserView.css'
 
@@ -48,6 +56,8 @@ export type BrowserViewProps = {
   onShowDownload?: (path: string) => void
   onUrlChange?: (url: string) => void
   onGuestReady?: (webContentsId: number | null) => void
+  onAskFix?: (report: string) => void
+  askFixUnavailableReason?: string | null
 }
 
 type LoadState = 'idle' | 'loading' | 'failed' | 'crashed'
@@ -55,6 +65,17 @@ type LoadState = 'idle' | 'loading' | 'failed' | 'crashed'
 type NavEntry = { url: string; title: string }
 
 type ElectronWebview = BrowserGuestElement
+
+type ConsoleMessageDetail = Event & { level: number; message: string }
+
+type LoadFailureDetail = Event & {
+  isMainFrame: boolean
+  errorCode: number
+  errorDescription: string
+}
+
+/** The console levels Electron numbers 0..3; only the last one is an error. */
+const CONSOLE_ERROR_LEVEL = 3
 
 function suggestionLabel(row: BrowserSuggestion): { title: string; detail: string } {
   if (row.kind === 'history') {
@@ -98,6 +119,8 @@ export function BrowserView({
   onShowDownload,
   onUrlChange,
   onGuestReady,
+  onAskFix,
+  askFixUnavailableReason = null,
 }: BrowserViewProps) {
   const webviewRef = useRef<ElectronWebview | null>(null)
   const mountRef = useRef<HTMLDivElement | null>(null)
@@ -131,6 +154,8 @@ export function BrowserView({
   } | null>(null)
   const [localTrail, setLocalTrail] = useState<NavEntry[]>([])
   const [focused, setFocused] = useState(false)
+  const [pageErrors, setPageErrors] = useState<readonly ArtifactPageError[]>([])
+  const [pageErrorLog] = useState(createArtifactPageErrors)
 
   editingRef.current = editing
   loadStateRef.current = loadState
@@ -140,6 +165,8 @@ export function BrowserView({
   const pageName = artifact ? artifactPageName(title, url || src) : ''
   const addressEditing = editing && addressFocused && !artifact
   const suggestions = addressEditing ? rankSuggestions(draft, history) : []
+  const artifactRef = useRef(artifact)
+  artifactRef.current = artifact
 
   useEffect(() => {
     const mount = mountRef.current
@@ -204,7 +231,16 @@ export function BrowserView({
       }
     }
 
+    const syncErrors = () => setPageErrors(pageErrorLog.list())
+    const record = (kind: ArtifactPageErrorKind, text: string) => {
+      if (!artifactRef.current) return
+      pageErrorLog.add(kind, text)
+      syncErrors()
+    }
+
     const onStart = () => {
+      pageErrorLog.clear()
+      syncErrors()
       setLoadState('loading')
       setProgress(12)
     }
@@ -214,10 +250,21 @@ export function BrowserView({
       if (loadStateRef.current !== 'crashed') setLoadState('idle')
       syncNav()
     }
-    const onFail = () => {
+    const onFail = (event: Event) => {
+      const detail = event as LoadFailureDetail
+      // A subframe that fails is the page's own problem; the page itself still loaded.
+      // ERR_ABORTED (-3) is what a reload or a followed link reports; the page did load.
+      if (detail.isMainFrame !== false && detail.errorCode !== -3) {
+        record('load', detail.errorDescription || 'The page failed to load.')
+      }
       setLoadState('failed')
       setProgress(0)
       syncNav()
+    }
+    const onConsoleMessage = (event: Event) => {
+      const detail = event as ConsoleMessageDetail
+      if (detail.level < CONSOLE_ERROR_LEVEL) return
+      record(pageErrorKind(detail.message), detail.message)
     }
     const onCrash = () => {
       setLoadState('crashed')
@@ -256,6 +303,7 @@ export function BrowserView({
     guest.addEventListener('did-start-loading', onStart)
     guest.addEventListener('did-stop-loading', onStop)
     guest.addEventListener('did-fail-load', onFail)
+    guest.addEventListener('console-message', onConsoleMessage)
     guest.addEventListener('crashed', onCrash)
     guest.addEventListener('render-process-gone', onCrash)
     guest.addEventListener('did-navigate', onNavigate)
@@ -268,6 +316,7 @@ export function BrowserView({
       guest.removeEventListener('did-start-loading', onStart)
       guest.removeEventListener('did-stop-loading', onStop)
       guest.removeEventListener('did-fail-load', onFail)
+      guest.removeEventListener('console-message', onConsoleMessage)
       guest.removeEventListener('crashed', onCrash)
       guest.removeEventListener('render-process-gone', onCrash)
       guest.removeEventListener('did-navigate', onNavigate)
@@ -275,7 +324,7 @@ export function BrowserView({
       guest.removeEventListener('page-title-updated', onNavigate)
       guest.removeEventListener('new-window', onGuestNewWindow)
     }
-  }, [paneId, onNewWindow, onUrlChange, onVisit])
+  }, [paneId, onNewWindow, onUrlChange, onVisit, pageErrorLog])
 
   useEffect(() => {
     if (!active) return
@@ -715,6 +764,14 @@ export function BrowserView({
             </button>
           </div>
         </div>
+      )}
+
+      {artifact && pageErrors.length > 0 && (
+        <ArtifactErrorBar
+          errors={pageErrors}
+          askUnavailableReason={askFixUnavailableReason}
+          onAskFix={() => onAskFix?.(artifactErrorReport(pageName, pageErrors))}
+        />
       )}
 
       <div className="browser-view-body">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { type BrowserDownloadEvent } from '../../shared/browser'
 import { isArtifactUrl } from '../../shared/artifacts'
 import { normalizeAddress } from '../../shared/browser-address'
@@ -6,6 +6,8 @@ import { useBrowserChrome } from '../browser/browserChromeStore'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
 import { destroyGuest, guestWebContentsId } from '../browser/guestRegistry'
 import { useAssistant } from '../assistant/context'
+import { askFixKey, subscribeAskFix } from '../assistant/artifactOrigins'
+import { composerFill } from '../assistant/composerFill'
 import { usePaneChrome } from './paneChrome'
 import { PaneHeader } from './PaneHeader'
 import { useClosePane, useDockBack, usePaneWindowMode } from './paneWindowContext'
@@ -139,6 +141,18 @@ export function BrowserPaneBody({
   }, [])
 
   const pageTitle = isArtifactUrl(pane.ref ?? '') ? 'Page' : resolvePaneUrl(pane.ref) || 'Browser'
+  const canFillComposer = useSyncExternalStore(
+    subscribeAskFix,
+    () => askFixKey(pane.ref) !== null,
+    () => false,
+  )
+  const onAskFix = useCallback(
+    (report: string) => {
+      const key = askFixKey(pane.ref)
+      if (key) composerFill.fill(key, report)
+    },
+    [pane.ref],
+  )
   const suspended = activity === 'suspended'
   const chrome = usePaneChrome(pane, pageTitle)
   const { platform } = useAssistant()
@@ -197,6 +211,10 @@ export function BrowserPaneBody({
         onShowDownload={onShowDownload}
         onUrlChange={onUrlChange}
         onGuestReady={setGuestId}
+        onAskFix={onAskFix}
+        askFixUnavailableReason={
+          canFillComposer ? null : 'Open a conversation to ask the bot about this page.'
+        }
       />
     </section>
   )
