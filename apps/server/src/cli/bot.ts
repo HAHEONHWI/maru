@@ -15,6 +15,8 @@ export type BotFields = {
   readonly allowlist?: readonly string[];
   readonly device?: string | null;
   readonly template?: string;
+  readonly checkIn?: number | null;
+  readonly greet?: boolean;
 };
 
 export type BotArgs =
@@ -33,9 +35,10 @@ export const BOT_USAGE = `  bot ls                               list bots
   bot add <id> <name> [--emoji <text>] [--color <#rrggbb>] [--avatar <id>]
                [--role <text>] [--chain <account> <model>] [--effort <level> | --no-effort]
                [--permission <mode>] [--confirm full-access] [--allow <text>]
-               [--device <id> | --no-device] [--template <id>]
+               [--device <id> | --no-device] [--template <id>] [--greet]
   bot templates                        list the starter templates for bot add
-  bot set <id> [--name <name>] [same flags as add, except --template]
+  bot set <id> [--name <name>] [same flags as add, except --template and --greet]
+               [--check-in <minutes> | --no-check-in]
   bot rm <id>                          archive a bot
   bot message <bot> <text>             message another bot
   bot file ls <bot> [--dir <path>]     list files in a bot folder
@@ -81,7 +84,10 @@ export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.Pro
       const { bots } = await callMethod(socketPath, "bot.list", {}, undefined, env);
       if (bots.length === 0) return "no bots\n";
       return bots
-        .map((bot) => `${bot.id}  ${bot.name}  ${bot.permission ?? "-"}  ${bot.appearance.emoji ?? "-"}\n`)
+        .map(
+          (bot) =>
+            `${bot.id}  ${bot.name}  ${bot.permission ?? "-"}  ${bot.appearance.emoji ?? "-"}  ${checkInText(bot.checkIn ?? null)}\n`,
+        )
         .join("");
     }
     case "templates": {
@@ -159,6 +165,10 @@ export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.Pro
   }
 }
 
+function checkInText(minutes: number | null): string {
+  return minutes === null ? "-" : `check-in ${String(minutes)}m`;
+}
+
 function hasField(fields: BotFields): boolean {
   return (
     fields.name !== undefined ||
@@ -167,7 +177,8 @@ function hasField(fields: BotFields): boolean {
     fields.effort !== undefined ||
     fields.permission !== undefined ||
     fields.allowlist !== undefined ||
-    fields.device !== undefined
+    fields.device !== undefined ||
+    fields.checkIn !== undefined
   );
 }
 
@@ -186,6 +197,9 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
   let device: string | undefined;
   let clearDevice = false;
   let template: string | undefined;
+  let checkIn: number | undefined;
+  let clearCheckIn = false;
+  let greet = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -300,6 +314,27 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
       index = read.index;
       continue;
     }
+    if (token === "--check-in" || token.startsWith("--check-in=")) {
+      if (!allowName) throw new UsageError("unknown option --check-in: set it with maru bot set");
+      if (checkIn !== undefined) throw new UsageError("--check-in was given twice");
+      if (clearCheckIn) throw new UsageError("--check-in and --no-check-in cannot be combined");
+      const read = readValue(argv, index, "--check-in");
+      checkIn = checkInOf(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--no-check-in") {
+      if (!allowName) throw new UsageError("unknown option --no-check-in");
+      if (clearCheckIn) throw new UsageError("--no-check-in was given twice");
+      if (checkIn !== undefined) throw new UsageError("--check-in and --no-check-in cannot be combined");
+      clearCheckIn = true;
+      continue;
+    }
+    if (token === "--greet") {
+      if (allowName) throw new UsageError("unknown option --greet");
+      greet = true;
+      continue;
+    }
     throw new UsageError(`unknown option ${token}`);
   }
   const appearance = {
@@ -319,7 +354,17 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
     ...(allow === undefined ? {} : { allowlist: [allow] }),
     ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
     ...(template === undefined ? {} : { template }),
+    ...(checkIn !== undefined ? { checkIn } : clearCheckIn ? { checkIn: null } : {}),
+    ...(greet ? { greet: true } : {}),
   };
+}
+
+function checkInOf(value: string): number {
+  const minutes = /^[0-9]+$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(minutes) || minutes < 15 || minutes > 1440) {
+    throw new UsageError("--check-in is 15 to 1440 minutes");
+  }
+  return minutes;
 }
 
 function parseMessage(argv: readonly string[]): BotArgs {

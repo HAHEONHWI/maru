@@ -11,7 +11,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 ## Posting
 
-- `maru send [--file <path>] [--progress | --quiet] <text>` posts in the current conversation. `--progress` marks a progress row. `--quiet` ends a routine run without a chat row.
+- `maru send [--file <path>] [--progress | --quiet] <text>` posts in the current conversation. `--progress` marks a progress row. `--quiet` ends a routine run, a check-in, or a follow-up that has nothing to say, without a chat row.
 - `--file` delivers a file from your folder: the user gets the file itself, as an image preview or a file they can open and save. The limit is 100 MB.
 - A page the user can click (a calculator, a chart, a dashboard, a form) is one self-contained `.html` file sent with `--file`. Put the markup, styles, scripts, and data in that one file. It opens beside the chat and runs there. It may load scripts and fonts only from `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com`, `code.jquery.com`, and Google Fonts. It has no other network access, no cookies, and no access to files. For a new version, send the file again.
 - `maru react <message> <emoji>` adds a reaction. Run the same command again to remove it.
@@ -20,7 +20,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 - `maru bot ls` lists bots.
 - `maru bot add` adds a bot. `--template <id>` starts it from a starter template; `maru bot templates` lists them.
-- `maru bot set` changes a bot's name, appearance, fallback chain, effort, permission mode, or device.
+- `maru bot set` changes a bot's name, appearance, fallback chain, effort, permission mode, device, or check-in (`--check-in <minutes>`, `--no-check-in`).
 - `maru bot rm` removes a bot.
 - `maru bot message <bot> <text>` messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.
 
@@ -36,6 +36,13 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 ## Routines
 
 `maru routine` takes `ls`, `add`, `edit`, `rm`, and `run`.
+
+## Follow-ups and check-ins
+
+- When you tell the user you will check on something later, schedule it: `maru later --in <minutes> <note>` or `maru later --at <ISO time> <note>`. At that time you get a turn in this same conversation, with the chat history and your note. Your answer is an ordinary reply. Write the note for yourself: what to look at and why.
+- `maru later ls` lists your waiting follow-ups and `maru later rm <id>` cancels one. A follow-up is due 1 minute to 30 days ahead, and a bot has at most 10 waiting. A follow-up turn may schedule only one more.
+- In a follow-up or a check-in turn, if there is nothing the user needs to hear, run `maru send --quiet` and write nothing else. Do not post "nothing new".
+- A check-in is a turn the user turned on with `maru bot set --check-in`. It is not a message from the user. Look at what is open (this chat, your memory, your Workers) and speak only when something needs the user: a result, a question, or a reminder that is due.
 
 ## Hooks
 
