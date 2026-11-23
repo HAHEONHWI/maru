@@ -25,6 +25,7 @@ import type {
   SkillRun,
   Worker,
   Turn,
+  Wake,
 } from "../model.js";
 
 const at = "2026-01-02T03:04:05.000Z";
@@ -42,6 +43,20 @@ export const sampleBot: Bot = {
   permission: null,
   allowlist: ["npm test"],
   device: null,
+  createdAt: at,
+};
+
+const sampleBotWithCheckIn: Bot = { ...sampleBot, checkIn: 60 };
+
+const sampleWake: Wake = {
+  id: "wake-1",
+  bot: "bot-test",
+  conversation: "conv-main",
+  kind: "follow-up",
+  dueAt: at,
+  note: "Check the build",
+  state: "waiting",
+  turn: null,
   createdAt: at,
 };
 
@@ -516,8 +531,9 @@ export const METHOD_SAMPLES: MethodSamples = {
       },
       { id: "bot-new", name: "New Bot", template: "assistant" },
       { id: "bot-new", name: "New Bot", instructions: "# New Bot\n\nBe brief." },
+      { id: "bot-new", name: "New Bot", greet: true },
     ],
-    result: [sampleBot],
+    result: [sampleBot, sampleBotWithCheckIn],
   },
   "bot.templates": {
     params: [{}],
@@ -537,8 +553,12 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
   },
   "bot.update": {
-    params: [{ id: "bot-test", key: "k-1", name: "Renamed", effort: null, allowlist: [], device: "dev-1" }],
-    result: [sampleBot],
+    params: [
+      { id: "bot-test", key: "k-1", name: "Renamed", effort: null, allowlist: [], device: "dev-1" },
+      { id: "bot-test", key: "k-1b", checkIn: 60 },
+      { id: "bot-test", key: "k-1c", checkIn: null },
+    ],
+    result: [sampleBot, sampleBotWithCheckIn, { ...sampleBot, checkIn: null }],
   },
   "bot.delete": { params: [{ id: "bot-test", key: "k-2" }], result: [{}] },
   "bot.message": {
@@ -777,6 +797,18 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleHook],
   },
   "hook.delete": { params: [{ id: "hook-1", key: "k-h3" }], result: [{}] },
+  "wake.list": {
+    params: [{}, { bot: "bot-test" }],
+    result: [{ wakes: [] }, { wakes: [sampleWake] }],
+  },
+  "wake.create": {
+    params: [
+      { id: "wake-1", note: "Check the build", inMinutes: 20 },
+      { id: "wake-1", note: "Check the build", at, bot: "bot-test" },
+    ],
+    result: [sampleWake, { ...sampleWake, kind: "greeting", note: null, state: "fired", turn: "turn-wake" }],
+  },
+  "wake.cancel": { params: [{ id: "wake-1", key: "k-w1" }], result: [{}] },
   "worker.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
     result: [{ workers: [sampleWorker] }],
@@ -1158,7 +1190,11 @@ export const EVENT_SAMPLES: EventSamples = {
     { signIn: "sgn-test-8", account: "dev-primary", engine: "cursor", phase: "waiting-for-browser", url: "https://login.example.com/loginDeepControl?challenge=test-challenge&uuid=test-uuid&mode=login&redirectTarget=cli" },
     { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "failed", reason: "the sign-in timed out; start again" },
   ],
-  turn: [sampleTurn, { ...sampleTurn, state: "done", status: null, partial: null, endedAt: at }],
+  turn: [
+    sampleTurn,
+    { ...sampleTurn, state: "done", status: null, partial: null, endedAt: at },
+    { ...sampleTurn, id: "turn-wake", trigger: "wake", status: null, partial: null },
+  ],
   read: [{ conversation: "conv-main", readSeq: 12, unread: 0 }],
   reaction: [
     { message: "msg-reply", conversation: "conv-main", bot: null, emoji: "👍", removed: false },

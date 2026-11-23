@@ -144,6 +144,7 @@ export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversatio
       allowlist: [],
       device: null,
       createdAt: AT,
+      checkIn: null,
     },
     conversation: {
       id: `${id}-main`,
@@ -853,7 +854,9 @@ export class FakeMaruServer {
 
   updateBot(
     id: string,
-    change: Partial<Pick<Bot, 'name' | 'appearance' | 'chain' | 'effort' | 'permission'>>,
+    change: Partial<
+      Pick<Bot, 'name' | 'appearance' | 'chain' | 'effort' | 'permission' | 'checkIn'>
+    >,
   ): Bot {
     const bot = this.#bots.get(id)
     if (!bot) throw new Error(`no bot ${id}`)
@@ -2126,14 +2129,15 @@ export class FakeMaruServer {
         return { ok: true, result: this.settings() }
       }
       case 'bot.update': {
-        const { id, key, name, appearance, chain, effort, permission, confirm } = request.params
+        const { id, key, name, appearance, chain, effort, permission, confirm, checkIn } =
+          request.params
         const replay = this.#botKeys.get(key)
         if (replay) return { ok: true, result: replay }
         if (!this.#bots.has(id)) return fail('not_found', 'no such bot')
         if (permission === 'full' && confirm !== 'full-access') {
           return fail('invalid_params', 'full access needs confirm: full-access')
         }
-        const bot = this.updateBot(id, { name, appearance, chain, effort, permission })
+        const bot = this.updateBot(id, { name, appearance, chain, effort, permission, checkIn })
         this.#botKeys.set(key, bot)
         return { ok: true, result: bot }
       }

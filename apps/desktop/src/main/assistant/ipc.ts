@@ -203,6 +203,7 @@ export function startAssistant(
         typeof value.instructions === 'string' && value.instructions.trim() !== ''
           ? value.instructions
           : null,
+      greet: value.greet === true,
     })
   })
   ipcMain.handle(ASSISTANT_CHANNELS.botTemplates, () => chat.botTemplates())

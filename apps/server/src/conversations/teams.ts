@@ -139,6 +139,7 @@ export function deleteTeam(db: DatabaseSync, params: Params<"team.delete">): voi
     db.prepare("DELETE FROM messages WHERE conversation_id = ?").run(params.id);
     db.prepare("DELETE FROM turns WHERE conversation_id = ?").run(params.id);
     db.prepare("DELETE FROM approvals WHERE conversation_id = ?").run(params.id);
+    db.prepare("DELETE FROM wakes WHERE conversation_id = ?").run(params.id);
     db.prepare("UPDATE media SET conversation_id = NULL WHERE conversation_id = ?").run(params.id);
     db.prepare("DELETE FROM team_members WHERE conversation_id = ?").run(params.id);
     db.prepare("DELETE FROM conversations WHERE id = ?").run(params.id);

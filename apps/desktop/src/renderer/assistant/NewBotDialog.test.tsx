@@ -125,7 +125,9 @@ describe('NewBotDialog', () => {
     fireEvent.click(createButton())
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
-    await vi.waitFor(() => expect(api.createAgent).toHaveBeenCalledWith({ name: 'Analyst' }))
+    await vi.waitFor(() =>
+      expect(api.createAgent).toHaveBeenCalledWith({ name: 'Analyst', greet: true }),
+    )
     expect(api.controls).not.toHaveBeenCalled()
     await vi.waitFor(() =>
       expect(setAppearance).toHaveBeenCalledWith(
@@ -209,7 +211,11 @@ describe('NewBotDialog', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Scribe' } })
     fireEvent.click(createButton())
     await vi.waitFor(() =>
-      expect(api.createAgent).toHaveBeenCalledWith({ name: 'Scribe', model: 'work/model-b' }),
+      expect(api.createAgent).toHaveBeenCalledWith({
+        name: 'Scribe',
+        model: 'work/model-b',
+        greet: true,
+      }),
     )
 
     cleanup()
@@ -250,7 +256,9 @@ describe('NewBotDialog', () => {
     expect(createButton().disabled).toBe(false)
     fireEvent.keyDown(name, { key: 'Enter' })
 
-    await vi.waitFor(() => expect(api.createAgent).toHaveBeenCalledWith({ name: 'Analyst' }))
+    await vi.waitFor(() =>
+      expect(api.createAgent).toHaveBeenCalledWith({ name: 'Analyst', greet: true }),
+    )
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 

@@ -124,8 +124,9 @@ describe("migrate from an empty file", () => {
         { version: 25, name: "hooks" },
         { version: 26, name: "worker_model" },
         { version: 27, name: "skill_loop" },
+        { version: 28, name: "wakes" },
       ]);
-      expect(SCHEMA_VERSION).toBe(27);
+      expect(SCHEMA_VERSION).toBe(28);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -221,6 +222,7 @@ describe("migrate from an empty file", () => {
         { version: 25, name: "hooks" },
         { version: 26, name: "worker_model" },
         { version: 27, name: "skill_loop" },
+        { version: 28, name: "wakes" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -353,6 +355,7 @@ describe("migrate from an empty file", () => {
         { version: 25, name: "hooks" },
         { version: 26, name: "worker_model" },
         { version: 27, name: "skill_loop" },
+        { version: 28, name: "wakes" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -811,6 +814,53 @@ describe("migrate from an empty file", () => {
         trigger: "user",
         prompt: null,
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rebuilds turns for the wake trigger and keeps every row, column, and index (migration 28)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 27),
+      );
+      expect(MIGRATIONS.find((migration) => migration.version === 12)?.sql.includes("'wake'")).toBe(false);
+      const columnsBefore = columnNames(db, "turns");
+      const at = "2026-01-01T00:00:00.000Z";
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES ('bot-1', 'Bot', ?)").run(at);
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('conv-1', 'bot-1', 'main', ?)").run(at);
+      db.prepare(
+        `INSERT INTO turns (id, conversation_id, trigger, status, started_at, queued, queue_order, prompt)
+         VALUES ('turn-1', 'conv-1', 'connect', 'done', ?, 0, 7, 'go on')`,
+      ).run(at);
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, turn_id, created_at) VALUES ('m1', 'conv-1', 1, 'assistant', 'hi', 'turn-1', ?)",
+      ).run(at);
+      expect(() => {
+        db.prepare("INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES ('t-early', 'conv-1', 'wake', 'done', ?)").run(at);
+      }).toThrow(/CHECK/);
+      migrate(db);
+      expect(columnNames(db, "turns")).toEqual(columnsBefore);
+      expect(db.prepare("SELECT trigger, queue_order, prompt FROM turns WHERE id = 'turn-1'").get()).toEqual({
+        trigger: "connect",
+        queue_order: 7,
+        prompt: "go on",
+      });
+      db.prepare("INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES ('t-wake', 'conv-1', 'wake', 'done', ?)").run(at);
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'turns_conversation'").get()).toEqual({
+        name: "turns_conversation",
+      });
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(() => {
+        db.prepare("INSERT INTO messages (id, conversation_id, seq, kind, text, turn_id, created_at) VALUES ('m2', 'conv-1', 2, 'assistant', 'x', 'no-turn', ?)").run(at);
+      }).toThrow(/FOREIGN KEY/);
+      expect(tableNames(db).has("wakes")).toBe(true);
+      expect(columnNames(db, "bots")).toEqual(expect.arrayContaining(["check_in_minutes", "check_in_next_at"]));
+      expect(() => {
+        db.prepare("UPDATE bots SET check_in_minutes = 10 WHERE id = 'bot-1'").run();
+      }).toThrow(/CHECK/);
     } finally {
       db.close();
     }

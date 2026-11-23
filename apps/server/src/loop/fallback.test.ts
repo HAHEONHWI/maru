@@ -214,6 +214,28 @@ describe("fallback chain", () => {
     expect(readTurn(db, conversationId, second.turn).attempts[0]).toMatchObject({ outcome: "skipped", error: "sign in" });
   });
 
+  it("flags an auth failure with an explicit until-fixed skip and skips that account on the next turn", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const failure = { ...classified("auth", "skip", "sign in again", null), skip: "until-fixed" as const };
+    const host = makeHost(db, failingThen("model-a", failure, answer("ok"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    expect(calls).toEqual(["model-a", "model-b"]);
+    const account = db.prepare("SELECT status, skip_until, error FROM accounts WHERE id = 'acct-1'").get();
+    expect(account).toEqual({ status: "needs-sign-in", skip_until: null, error: "sign in again" });
+    expect(db.prepare("SELECT count(*) AS n FROM entry_skips").get()).toEqual({ n: 0 });
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["model-b"]);
+    expect(readTurn(db, conversationId, second.turn).attempts[0]).toMatchObject({
+      outcome: "skipped",
+      error: "sign in again",
+    });
+  });
+
   it("sets a quota skip clock without marking the account unusable", async () => {
     const db = open();
     const { conversationId } = seedPair(db);

@@ -25,7 +25,7 @@ const settingsKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const BOT_COLUMNS =
-  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at";
+  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes";
 
 const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND kind != 'step' AND replaced_by IS NULL
   ORDER BY seq DESC LIMIT 1`;
@@ -143,9 +143,11 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
       if (!conversations.includes(conversationId)) conversations.push(conversationId);
     }
     db.prepare("DELETE FROM workers WHERE bot_id = ?").run(id);
+    db.prepare("DELETE FROM wakes WHERE bot_id = ?").run(id);
     if (conversations.length > 0) {
       const marks = conversations.map(() => "?").join(", ");
       db.prepare(`DELETE FROM workers WHERE conversation_id IN (${marks})`).run(...conversations);
+      db.prepare(`DELETE FROM wakes WHERE conversation_id IN (${marks})`).run(...conversations);
       db.prepare(`UPDATE workers SET transcript_conversation_id = NULL WHERE transcript_conversation_id IN (${marks})`).run(
         ...conversations,
       );
@@ -206,6 +208,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
       permission: params.permission === undefined ? current.permission : params.permission,
       allowlist: params.allowlist ?? current.allowlist,
       device: nextDevice,
+      checkIn: params.checkIn === undefined ? current.checkIn ?? null : params.checkIn,
     };
     if (!sameBot(current, next)) {
       db.prepare(
@@ -222,6 +225,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
         next.device,
         current.id,
       );
+      if ((current.checkIn ?? null) !== next.checkIn) writeCheckIn(db, current.id, next.checkIn ?? null, now);
       appendEvent(db, { type: "bot", ref: current.id, createdAt: now });
     }
     const stored = readBot(db, current.id);
@@ -271,6 +275,12 @@ export function updateConversationSettings(
   return conversation;
 }
 
+/** Spec 0037: the next check-in is due one interval from the change. */
+function writeCheckIn(db: DatabaseSync, botId: string, minutes: number | null, now: string): void {
+  const nextAt = minutes === null ? null : new Date(Date.parse(now) + minutes * 60_000).toISOString();
+  db.prepare("UPDATE bots SET check_in_minutes = ?, check_in_next_at = ? WHERE id = ?").run(minutes, nextAt, botId);
+}
+
 function assertDevice(db: DatabaseSync, id: string): void {
   const row = db.prepare("SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL").get(id);
   if (row === undefined) throw new MethodError("not_found", `no device ${id}`);
@@ -293,6 +303,7 @@ function toBot(row: Row): Bot {
     allowlist: stored(allowlist, json(row, "allowlist"), "allowlist"),
     device: textOrNull(row, "device_pin"),
     createdAt: text(row, "created_at"),
+    checkIn: intOrNull(row, "check_in_minutes"),
   };
 }
 
@@ -374,7 +385,8 @@ function sameBot(current: Bot, next: Bot): boolean {
     current.effort === next.effort &&
     current.permission === next.permission &&
     sameJson(current.allowlist, next.allowlist) &&
-    current.device === next.device
+    current.device === next.device &&
+    (current.checkIn ?? null) === (next.checkIn ?? null)
   );
 }
 
@@ -390,6 +402,12 @@ function remember(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseS
     if (oldest !== undefined) keys.delete(oldest);
   }
   keys.set(key, id);
+}
+
+function intOrNull(row: Row, key: string): number | null {
+  const value = row[key];
+  if (value === null || value === undefined) return null;
+  return int(row, key);
 }
 
 function stored<T>(schema: Schema<T>, value: unknown, column: string): T {

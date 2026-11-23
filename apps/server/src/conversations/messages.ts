@@ -368,7 +368,8 @@ function triggerOf(value: string): Turn["trigger"] {
     value === "bot" ||
     value === "routine" ||
     value === "retry" ||
-    value === "connect"
+    value === "connect" ||
+    value === "wake"
   ) {
     return value;
   }

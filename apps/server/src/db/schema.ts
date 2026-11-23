@@ -9,7 +9,9 @@ export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
 
 const SHIPPED_TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
-export const TURN_TRIGGERS = [...SHIPPED_TURN_TRIGGERS, "connect"] as const;
+/** The list migration 12 shipped with. It stays as it is so that migration does not change. */
+const CONNECT_TURN_TRIGGERS = [...SHIPPED_TURN_TRIGGERS, "connect"] as const;
+export const TURN_TRIGGERS = [...CONNECT_TURN_TRIGGERS, "wake"] as const;
 export type TurnTrigger = (typeof TURN_TRIGGERS)[number];
 
 export const TURN_STATUSES = ["running", "done", "error", "stopped", "interrupted"] as const;
@@ -407,7 +409,7 @@ CREATE UNIQUE INDEX reactions_id ON reactions (id) WHERE id IS NOT NULL;
 `;
 
 const liveMessageKinds = sqlTextList(MESSAGE_KINDS);
-const liveTurnTriggers = sqlTextList(TURN_TRIGGERS);
+const liveTurnTriggers = sqlTextList(CONNECT_TURN_TRIGGERS);
 
 const CONNECT_CARD_SQL = `
 DROP TRIGGER IF EXISTS messages_fts_insert;
@@ -753,6 +755,66 @@ CREATE INDEX hook_runs_hook ON hook_runs (hook_id, received_at);
 CREATE INDEX hook_runs_turn ON hook_runs (turn_id);
 `;
 
+const wakeTurnTriggers = sqlTextList(TURN_TRIGGERS);
+
+/**
+ * Spec 0037. SQLite cannot alter the trigger check, so `turns` is rebuilt with
+ * every column and its index. `messages` and `workers` refer to it by name, so
+ * foreign keys are off while it is rebuilt.
+ */
+const WAKES_SQL = `
+CREATE TABLE turns_wake (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  trigger TEXT NOT NULL CHECK (trigger IN (${wakeTurnTriggers})),
+  status TEXT NOT NULL CHECK (status IN (${turnStatuses})),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  attempts TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attempts)),
+  error TEXT,
+  queued INTEGER NOT NULL DEFAULT 0 CHECK (queued IN (0, 1)),
+  status_text TEXT,
+  partial_message_id TEXT,
+  partial_text TEXT,
+  routine_id TEXT,
+  prompt TEXT,
+  queue_order INTEGER
+);
+
+INSERT INTO turns_wake (
+  id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+  queued, status_text, partial_message_id, partial_text, routine_id, prompt, queue_order
+)
+SELECT
+  id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+  queued, status_text, partial_message_id, partial_text, routine_id, prompt, queue_order
+FROM turns;
+
+DROP TABLE turns;
+ALTER TABLE turns_wake RENAME TO turns;
+CREATE INDEX turns_conversation ON turns (conversation_id, started_at);
+
+CREATE TABLE wakes (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  kind TEXT NOT NULL CHECK (kind IN ('follow-up', 'check-in', 'greeting')),
+  due_at TEXT NOT NULL,
+  note TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 1000),
+  created_at TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('waiting', 'fired', 'cancelled')),
+  turn_id TEXT,
+  source_turn_id TEXT
+);
+CREATE INDEX wakes_due ON wakes (state, due_at);
+CREATE INDEX wakes_bot ON wakes (bot_id, state);
+
+ALTER TABLE bots ADD COLUMN check_in_minutes INTEGER CHECK (
+  check_in_minutes IS NULL OR check_in_minutes BETWEEN 15 AND 1440
+);
+ALTER TABLE bots ADD COLUMN check_in_next_at TEXT;
+`;
+
 const SKILL_LOOP_SQL = `
 CREATE TABLE skill_evidence (
   id TEXT PRIMARY KEY,
@@ -953,6 +1015,12 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 27,
     name: "skill_loop",
     sql: SKILL_LOOP_SQL,
+  },
+  {
+    version: 28,
+    name: "wakes",
+    sql: WAKES_SQL,
+    foreignKeys: "off",
   },
 ];
 
