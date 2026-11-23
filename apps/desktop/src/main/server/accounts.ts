@@ -19,10 +19,12 @@ import {
   isAgentStorageEngine,
   isSignInCodeFor,
   isSubscriptionEngine,
+  signInJsonSecrets,
   subscriptionEngineSpec,
   type AddSubscriptionInput,
   type ConnectedServerSummary,
   type DeviceSignInEngine,
+  type EngineSignInVariant,
   type ServerAccountEntry,
   type SignInNotice,
   type SignInNoticeText,
@@ -90,10 +92,16 @@ export const ACCOUNT_TEST_MS = 15 * 1000
 export const CODEX_WAIT_MS = 35 * 1000
 export const CODEX_KEY_MS = 35 * 1000
 
-export function signInPhaseOf(result: Result<'account.signIn'>): SignInPhase {
-  return result.userCode === undefined
-    ? { phase: 'waiting-for-code', url: result.url }
-    : { phase: 'waiting-for-browser', url: result.url, code: result.userCode }
+export function signInPhaseOf(
+  result: Result<'account.signIn'>,
+  variant?: EngineSignInVariant,
+): SignInPhase {
+  if (result.userCode !== undefined) {
+    return { phase: 'waiting-for-browser', url: result.url, code: result.userCode }
+  }
+  return variant === 'device-link'
+    ? { phase: 'waiting-for-browser', url: result.url }
+    : { phase: 'waiting-for-code', url: result.url }
 }
 
 export function deriveServerDeviceName(url: string | null, platform: string): string {
@@ -466,6 +474,8 @@ export function createServerAccountsService(
           advanceSignIn(state, open, { phase: 'waiting-for-code', url })
         } else if (phase === 'waiting-for-browser' && url && userCode) {
           advanceSignIn(state, open, { phase: 'waiting-for-browser', url, code: userCode })
+        } else if (phase === 'waiting-for-browser' && url && spec.signIn === 'device-link') {
+          advanceSignIn(state, open, { phase: 'waiting-for-browser', url })
         }
       }
       return
@@ -669,7 +679,7 @@ export function createServerAccountsService(
             return
           }
           if (result.signIn && entry.server) entry.server.signInId = result.signIn
-          const phase = signInPhaseOf(result)
+          const phase = signInPhaseOf(result, spec.signIn)
           if (spec.signIn === 'device-code' && phase.phase !== 'waiting-for-browser') {
             advanceSignIn(state, entry, {
               phase: 'failed',
@@ -684,7 +694,7 @@ export function createServerAccountsService(
           })
           if (
             agentEngine &&
-            spec.signIn === 'device-code' &&
+            (spec.signIn === 'device-code' || spec.signIn === 'device-link') &&
             phase.phase === 'waiting-for-browser'
           ) {
             void waitForDeviceEngine(state, entry, accountId, agentEngine)
@@ -866,13 +876,18 @@ export function createServerAccountsService(
       if (!isSignInCodeFor(spec.id, code)) {
         return {
           ok: false,
-          error: spec.codePaste?.acceptsUrl
-            ? 'That does not look like a sign-in code or URL. Copy the code or landing-page URL from the browser.'
-            : 'That does not look like a sign-in code. Copy the whole code from the browser.',
+          error: spec.codePaste?.acceptsJson
+            ? 'That does not look like the sign-in JSON. Copy the entire JSON response from the browser.'
+            : spec.codePaste?.acceptsUrl
+              ? 'That does not look like a sign-in code or URL. Copy the code or landing-page URL from the browser.'
+              : 'That does not look like a sign-in code. Copy the whole code from the browser.',
         }
       }
       const scrub = (text: string) => {
         let out = text.split(code).join('[redacted]')
+        if (spec.codePaste?.acceptsJson) {
+          for (const secret of signInJsonSecrets(code)) out = out.split(secret).join('[redacted]')
+        }
         try {
           const param = new URL(code).searchParams.get('code')
           if (param && param.length >= 4) {

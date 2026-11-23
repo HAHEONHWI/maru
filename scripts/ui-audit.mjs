@@ -277,6 +277,24 @@ export const STATES = [
     reveal: ".subscription-account-card[data-provider='antigravity']",
   },
   {
+    id: "subscriptions-cursor-signed-out",
+    scenario: "default",
+    enter: ["subscriptions-settings", "cursor-signed-out"],
+    reveal: ".subscription-account-card[data-provider='cursor']",
+  },
+  {
+    id: "subscriptions-cursor-signing-in",
+    scenario: "default",
+    enter: ["subscriptions-settings", "cursor-signing-in"],
+    reveal: ".subscription-account-card[data-provider='cursor']",
+  },
+  {
+    id: "subscriptions-cursor-signed-in",
+    scenario: "default",
+    enter: ["subscriptions-settings", "cursor-signed-in"],
+    reveal: ".subscription-account-card[data-provider='cursor']",
+  },
+  {
     id: "subscriptions-couldnt-check",
     scenario: "signin-check-timeout",
     enter: ["subscriptions-settings", "couldnt-check"],
@@ -1011,7 +1029,8 @@ export async function enterState(action, arg, mac) {
     const engineAudit = [
       ["copilot", "GitHub Copilot", "device-code"],
       ["kiro", "Kiro", "device-code"],
-      ["auggie", "Auggie", "on-device"],
+      ["auggie", "Auggie", "code"],
+      ["cursor", "Cursor CLI", "device-code"],
     ];
     for (const [id, label, panel] of engineAudit) {
       if (arg === `${id}-signed-out`) {

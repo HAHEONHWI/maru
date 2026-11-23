@@ -10,13 +10,15 @@ export const SUBSCRIPTION_ENGINE_IDS = [
   'auggie',
   'grok',
   'antigravity',
+  'cursor',
 ] as const
 
 export type SubscriptionEngine = (typeof SUBSCRIPTION_ENGINE_IDS)[number]
 
 export type DeviceSignInEngine = Exclude<SubscriptionEngine, 'claude'>
 
-export type EngineSignInVariant = 'code-paste' | 'device-code' | 'api-key-only' | 'on-device'
+export type EngineSignInVariant =
+  'code-paste' | 'device-code' | 'device-link' | 'api-key-only' | 'on-device'
 
 export type EngineIconName = 'providerClaude' | 'providerChatgpt' | 'providerApiKey'
 
@@ -24,6 +26,7 @@ export type EngineCodePasteSpec = {
   readonly placeholder: string
   readonly hint: string
   readonly acceptsUrl: boolean
+  readonly acceptsJson: boolean
 }
 
 export type EngineApiKeySpec = {
@@ -66,6 +69,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
       placeholder: 'Paste the code',
       hint: 'Sign in to Claude in your browser, then paste the code it shows.',
       acceptsUrl: false,
+      acceptsJson: false,
     },
     apiKey: null,
     onDeviceCommand: 'claude auth login',
@@ -141,16 +145,21 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     addLabel: 'Auggie',
     addPlaceholder: 'Auggie',
     addNote:
-      'Maru uses Auggie on {device}. Paste the session JSON from auggie token print, or run auggie login on that device.',
+      'Maru uses Auggie on {device}. After you add it, select Sign in and paste the JSON response, or select Use an API key and paste the session JSON from a signed-in machine.',
     icon: null,
     storage: 'agent',
-    signIn: 'on-device',
-    codePaste: null,
+    signIn: 'code-paste',
+    codePaste: {
+      placeholder: 'Paste the JSON response',
+      hint: 'Sign in to Auggie in your browser, then paste the entire JSON response it shows.',
+      acceptsUrl: false,
+      acceptsJson: true,
+    },
     apiKey: {
       placeholder: 'Paste session JSON',
-      hint: 'Paste the session JSON that auggie token print shows for Auggie on {device}. Sent directly to the server and never stored by Maru.',
+      hint: 'Paste the session JSON from a signed-in machine for Auggie on {device}. Sent directly to the server and never stored by Maru.',
     },
-    onDeviceCommand: 'auggie login',
+    onDeviceCommand: 'auggie auth login',
     reportsStatus: true,
     order: 5,
   },
@@ -191,11 +200,33 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
       placeholder: 'Paste the code or landing-page URL',
       hint: 'Sign in to Antigravity in your browser, then paste the authorization code or landing-page URL.',
       acceptsUrl: true,
+      acceptsJson: false,
     },
     apiKey: null,
     onDeviceCommand: 'agy acp --login',
     reportsStatus: false,
     order: 7,
+  },
+  cursor: {
+    id: 'cursor',
+    label: 'Cursor CLI',
+    signedInLabel: 'Cursor CLI',
+    subtitle: 'Cursor CLI (cursor-agent)',
+    addLabel: 'Cursor CLI',
+    addPlaceholder: 'Cursor CLI',
+    addNote:
+      'Maru uses the Cursor CLI on {device}. After you add it, select Sign in or Use an API key.',
+    icon: null,
+    storage: 'agent',
+    signIn: 'device-link',
+    codePaste: null,
+    apiKey: {
+      placeholder: 'Paste API key',
+      hint: 'Paste a Cursor API key for the Cursor CLI on {device}. Sent directly to the server and never stored by Maru.',
+    },
+    onDeviceCommand: 'cursor-agent login',
+    reportsStatus: true,
+    order: 8,
   },
 }
 
@@ -304,7 +335,7 @@ export type SignInPhase =
   | { readonly phase: 'preparing' }
   | { readonly phase: 'downloading' }
   | { readonly phase: 'waiting-for-code'; readonly url: string }
-  | { readonly phase: 'waiting-for-browser'; readonly url: string; readonly code: string }
+  | { readonly phase: 'waiting-for-browser'; readonly url: string; readonly code?: string }
   | { readonly phase: 'on-device'; readonly message: string; readonly command?: string }
   | { readonly phase: 'verifying' }
   | { readonly phase: 'done' }
@@ -341,7 +372,7 @@ export function signInRowView(phase: SignInPhase | null): SignInRowView {
         text: 'Waiting for the browser…',
         panel: 'device-code',
         url: phase.url,
-        code: phase.code,
+        code: phase.code ?? null,
         message: null,
       }
     case 'on-device':
@@ -439,15 +470,34 @@ export const SUBSCRIPTIONS_CHANNELS = {
 
 export const CLAUDE_SIGN_IN_CODE = /^[A-Za-z0-9_#.~-]{8,512}$/
 export const PASTE_SIGN_IN_CODE = /^[!-~]{8,2048}$/
+export const SIGN_IN_CODE_MAX = 4096
 
 export function isClaudeSignInCode(code: string): boolean {
   return CLAUDE_SIGN_IN_CODE.test(code)
 }
 
+function signInJsonOf(code: string): Record<string, unknown> | null {
+  if (code.length > SIGN_IN_CODE_MAX) return null
+  try {
+    const parsed: unknown = JSON.parse(code)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function signInJsonSecrets(code: string): string[] {
+  return Object.values(signInJsonOf(code) ?? {})
+    .filter((value): value is string => typeof value === 'string' && value.length >= 8)
+    .sort((a, b) => b.length - a.length)
+}
+
 export function isSignInCodeFor(engine: SubscriptionEngine, code: string): boolean {
-  return subscriptionEngineSpec(engine).codePaste?.acceptsUrl
-    ? PASTE_SIGN_IN_CODE.test(code)
-    : CLAUDE_SIGN_IN_CODE.test(code)
+  const paste = subscriptionEngineSpec(engine).codePaste
+  if (paste?.acceptsJson) return signInJsonOf(code) !== null
+  return paste?.acceptsUrl ? PASTE_SIGN_IN_CODE.test(code) : CLAUDE_SIGN_IN_CODE.test(code)
 }
 
 export const CHATGPT_USAGE_URL = 'https://chatgpt.com/#settings/Usage'

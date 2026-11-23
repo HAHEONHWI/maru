@@ -10,6 +10,7 @@ import {
   groupSubscriptions,
   isSignInCodeFor,
   needsBackupAccount,
+  signInJsonSecrets,
   statusPresentation,
   subscriptionAriaLabel,
   type ServerAccountEntry,
@@ -302,10 +303,11 @@ describe('signInRowView', () => {
       { phase: 'downloading' },
       { phase: 'waiting-for-code', url: 'https://example.com/code' },
       { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' },
+      { phase: 'waiting-for-browser', url: 'https://example.com/link' },
       {
         phase: 'on-device',
-        message: 'Run auggie login on that device.',
-        command: 'auggie login',
+        message: 'Run auggie auth login on that device.',
+        command: 'auggie auth login',
       },
       { phase: 'verifying' },
       { phase: 'done' },
@@ -330,11 +332,18 @@ describe('signInRowView', () => {
         message: null,
       },
       {
+        text: 'Waiting for the browser…',
+        panel: 'device-code',
+        url: 'https://example.com/link',
+        code: null,
+        message: null,
+      },
+      {
         text: 'Sign in on that device',
         panel: 'on-device',
         url: null,
-        code: 'auggie login',
-        message: 'Run auggie login on that device.',
+        code: 'auggie auth login',
+        message: 'Run auggie auth login on that device.',
       },
       { text: 'Checking…', panel: null, url: null, code: null, message: null },
       { text: 'Signed in', panel: null, url: null, code: null, message: null },
@@ -366,9 +375,17 @@ describe('signInRowView', () => {
     expect(SUBSCRIPTION_ENGINES.auggie).toMatchObject({
       label: 'Auggie',
       storage: 'agent',
-      signIn: 'on-device',
-      onDeviceCommand: 'auggie login',
+      signIn: 'code-paste',
+      onDeviceCommand: 'auggie auth login',
     })
+    expect(SUBSCRIPTION_ENGINES.auggie.codePaste).toMatchObject({
+      acceptsUrl: false,
+      acceptsJson: true,
+    })
+    expect(SUBSCRIPTION_ENGINES.auggie.addNote).not.toContain('token print')
+    expect(SUBSCRIPTION_ENGINES.auggie.apiKey?.hint).toContain(
+      'the session JSON from a signed-in machine',
+    )
     const acpEntries: ServerAccountEntry[] = (['copilot', 'kiro', 'auggie'] as const).map(
       (engine) => {
         const account: SubscriptionAccount = {
@@ -446,5 +463,58 @@ describe('signInRowView', () => {
     expect(isSignInCodeFor('antigravity', 'not a code with spaces')).toBe(false)
     expect(isSignInCodeFor('claude', longLandingUrl)).toBe(false)
     expect(isSignInCodeFor('claude', 'good-code#fake-state')).toBe(true)
+  })
+
+  it('takes a pasted JSON object as the Auggie sign-in code and names its values as secrets', () => {
+    const reply = {
+      code: 'synthetic-auggie-code-1234',
+      state: 's'.repeat(1800),
+      tenant_url: 'https://tenant.example.com/',
+      ok: true,
+    }
+    const pretty = JSON.stringify(reply, null, 2)
+    expect(JSON.stringify(reply).length).toBeGreaterThan(1900)
+    expect(isSignInCodeFor('auggie', JSON.stringify(reply))).toBe(true)
+    expect(isSignInCodeFor('auggie', pretty)).toBe(true)
+    expect(isSignInCodeFor('auggie', pretty.replace(/\n/g, ' '))).toBe(true)
+    expect(isSignInCodeFor('auggie', 'synthetic-auggie-code-1234')).toBe(false)
+    expect(isSignInCodeFor('auggie', '["synthetic-auggie-code-1234"]')).toBe(false)
+    expect(isSignInCodeFor('auggie', '{"code":"synthetic-auggie-code-1234"')).toBe(false)
+    expect(isSignInCodeFor('auggie', JSON.stringify({ state: 's'.repeat(4096) }))).toBe(false)
+    expect(isSignInCodeFor('claude', JSON.stringify(reply))).toBe(false)
+    expect(isSignInCodeFor('antigravity', pretty)).toBe(false)
+    expect(signInJsonSecrets(pretty)).toEqual([reply.state, reply.tenant_url, reply.code])
+    expect(signInJsonSecrets('not json')).toEqual([])
+  })
+
+  it('defines the Cursor CLI as a link-only device sign-in with an API key route', () => {
+    expect(SUBSCRIPTION_ENGINES.cursor).toMatchObject({
+      label: 'Cursor CLI',
+      storage: 'agent',
+      signIn: 'device-link',
+      codePaste: null,
+      reportsStatus: true,
+      onDeviceCommand: 'cursor-agent login',
+    })
+    expect(SUBSCRIPTION_ENGINES.cursor.apiKey?.hint).toContain('Cursor API key')
+    const grouped = groupSubscriptions([
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: {
+          kind: 'subscription',
+          id: 'primary',
+          label: 'Cursor CLI',
+          engine: 'cursor',
+          status: 'signed-out',
+          skipUntil: null,
+          error: null,
+        },
+      },
+    ])
+    expect(grouped.map((g) => [g.provider, g.statusLabel])).toEqual([['cursor', 'Signed out']])
+    expect(grouped[0]?.devices[0]?.action).toBe('sign-in')
+    expect(grouped[0]?.devices[0]?.canUseApiKey).toBe(true)
+    expect(needsBackupAccount(grouped)).toBe(false)
   })
 })

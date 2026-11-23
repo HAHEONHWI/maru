@@ -62,7 +62,7 @@ const FAKE_DEVICE_ENGINES: Readonly<
       readonly label: string
       readonly bin: string
       readonly url: string
-      readonly userCode: string
+      readonly userCode: string | null
     }
   >
 > = {
@@ -90,7 +90,18 @@ const FAKE_DEVICE_ENGINES: Readonly<
     url: 'https://accounts.x.ai/oauth2/device?user_code=ABCD-1234',
     userCode: 'ABCD-1234',
   },
+  cursor: {
+    label: 'Cursor CLI',
+    bin: 'cursor-agent',
+    url: 'https://cursor.com/loginDeepControl?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli',
+    userCode: null,
+  },
 }
+
+const FAKE_PASTE_ENGINES = {
+  antigravity: { label: 'Antigravity', command: 'agy acp --login' },
+  auggie: { label: 'Auggie', command: 'auggie auth login --headless --json' },
+} as const
 
 function fakeDeviceEngineMeta(engine: string) {
   return (
@@ -351,6 +362,9 @@ export class FakeMaruServer {
   readonly engineEmitAgent = new Map<string, boolean>()
   antigravitySignInUrl = `https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-antigravity-client.apps.googleusercontent.com&code_challenge=${'a'.repeat(43)}&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.example.test%2Foauth%2Fcallback&response_type=code&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile')}&state=${'s'.repeat(260)}`
   antigravitySignInCode = '4/0test-antigravity-auth-code-12345'
+  auggieSignInUrl =
+    'https://auth.augmentcode.com/authorize?response_type=code&client_id=auggie-cli-json-paste&code_challenge=test-challenge&code_challenge_method=S256&state=test-state'
+  auggieSignInCode = 'test-auggie-auth-code-12345'
   #signInSeq = 0
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
@@ -1693,24 +1707,22 @@ export class FakeMaruServer {
         if (engine !== undefined && engine !== 'claude') {
           const override = this.engineSignInErrors.get(engine)
           if (override) return fail(override.code, override.message)
-          if (engine === 'auggie') {
-            return fail(
-              'unavailable',
-              `Auggie has no sign-in that Maru Server can run; run auggie login on that device, or paste the session JSON that auggie token print shows with maru account signin ${request.params.id} --engine auggie --api-key`,
-            )
-          }
           const device = this.#devices.get(request.params.id)
           if (!device) return fail('not_found', `no device ${request.params.id}`)
-          if (engine === 'antigravity') {
+          if (engine === 'antigravity' || engine === 'auggie') {
+            const paste = FAKE_PASTE_ENGINES[engine]
             if (device.kind !== 'primary') {
               return fail(
                 'unavailable',
-                `Antigravity signs in through Maru Server on the primary only; run agy acp --login on ${device.name}`,
+                `${paste.label} signs in through Maru Server on the primary only; run ${paste.command} on ${device.name}`,
               )
             }
             this.#signInSeq += 1
             const signIn = `sgn-test-${String(this.#signInSeq)}`
-            const session = { url: this.antigravitySignInUrl, signIn }
+            const session = {
+              url: engine === 'auggie' ? this.auggieSignInUrl : this.antigravitySignInUrl,
+              signIn,
+            }
             this.engineSignIns.set(`${engine}:${device.id}`, session)
             this.emitSignIn({ signIn, account: device.id, engine, phase: 'preparing' })
             this.emitSignIn({
@@ -1731,6 +1743,19 @@ export class FakeMaruServer {
           }
           this.#signInSeq += 1
           const signIn = `sgn-test-${String(this.#signInSeq)}`
+          if (meta.userCode === null) {
+            const session = { url: meta.url, signIn }
+            this.engineSignIns.set(`${engine}:${device.id}`, session)
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'preparing' })
+            this.emitSignIn({
+              signIn,
+              account: device.id,
+              engine,
+              phase: 'waiting-for-browser',
+              url: session.url,
+            })
+            return { ok: true, result: session }
+          }
           const session =
             engine === 'codex'
               ? { url: this.codexVerificationUrl, userCode: this.codexUserCode }
@@ -1766,13 +1791,14 @@ export class FakeMaruServer {
       }
       case 'account.signIn.code': {
         const engine = request.params.engine
-        if (engine === 'antigravity') {
+        if (engine === 'antigravity' || engine === 'auggie') {
+          const paste = FAKE_PASTE_ENGINES[engine]
           const device = this.#devices.get(request.params.id)
           if (!device) return fail('not_found', `no device ${request.params.id}`)
           if (device.kind !== 'primary') {
             return fail(
               'unavailable',
-              `Antigravity signs in through Maru Server on the primary only; run agy acp --login on ${device.name}`,
+              `${paste.label} signs in through Maru Server on the primary only; run ${paste.command} on ${device.name}`,
             )
           }
           const key = `${engine}:${device.id}`
@@ -1782,9 +1808,36 @@ export class FakeMaruServer {
               ok: true,
               result: {
                 outcome: 'failed',
-                error: 'no Antigravity sign-in is open for this device; start again',
+                error: `no ${paste.label} sign-in is open for this device; start again`,
               },
             }
+          }
+          if (engine === 'auggie') {
+            let reply: unknown = null
+            try {
+              reply = JSON.parse(request.params.code)
+            } catch {
+              reply = null
+            }
+            if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) {
+              return {
+                ok: true,
+                result: {
+                  outcome: 'failed',
+                  error: 'that is not the sign-in JSON; copy the entire JSON response',
+                },
+              }
+            }
+            const signIn = open.signIn ?? 'sgn-test-auggie'
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'verifying' })
+            this.engineSignIns.delete(key)
+            if ((reply as { code?: unknown }).code === this.auggieSignInCode) {
+              this.emitSignIn({ signIn, account: device.id, engine, phase: 'done' })
+              return { ok: true, result: { outcome: 'ok' } }
+            }
+            const error = 'Authentication failed: the code [redacted] was not accepted'
+            this.emitSignIn({ signIn, account: device.id, engine, phase: 'failed', reason: error })
+            return { ok: true, result: { outcome: 'failed', error } }
           }
           const raw = request.params.code.trim()
           if (!/^[!-~]{8,2048}$/.test(raw)) {
@@ -1808,7 +1861,7 @@ export class FakeMaruServer {
           return { ok: true, result: { outcome: 'failed', error } }
         }
         if (engine !== undefined && engine !== 'claude') {
-          const label = engine === 'auggie' ? 'Auggie' : fakeDeviceEngineMeta(engine).label
+          const label = fakeDeviceEngineMeta(engine).label
           return fail(
             'invalid_params',
             `the ${label} device sign-in takes no code; wait for it with account.signIn.wait`,
@@ -1842,13 +1895,10 @@ export class FakeMaruServer {
         if (engine === 'claude') {
           return fail('invalid_params', 'a Claude Code sign-in finishes with account.signIn.code')
         }
-        if (engine === 'antigravity') {
-          return fail('invalid_params', 'the Antigravity sign-in finishes with account.signIn.code')
-        }
-        if (engine === 'auggie') {
+        if (engine === 'antigravity' || engine === 'auggie') {
           return fail(
-            'unavailable',
-            `Auggie has no sign-in that Maru Server can run; run auggie login on that device, or paste the session JSON that auggie token print shows with maru account signin ${request.params.id} --engine auggie --api-key`,
+            'invalid_params',
+            `the ${FAKE_PASTE_ENGINES[engine].label} sign-in finishes with account.signIn.code`,
           )
         }
         const device = this.#devices.get(request.params.id)
@@ -1881,16 +1931,16 @@ export class FakeMaruServer {
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(device.id)
           if (shouldEmit) this.setAgent(device.id, engine, true)
-          if (engine === 'grok') {
-            const signIn = open.signIn ?? 'sgn-test-grok'
+          if (engine === 'grok' || engine === 'cursor') {
+            const signIn = open.signIn ?? `sgn-test-${engine}`
             this.emitSignIn({ signIn, account: device.id, engine, phase: 'verifying' })
             this.emitSignIn({ signIn, account: device.id, engine, phase: 'done' })
           }
         } else if (next.outcome === 'failed') {
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(device.id)
-          if (engine === 'grok') {
-            const signIn = open.signIn ?? 'sgn-test-grok'
+          if (engine === 'grok' || engine === 'cursor') {
+            const signIn = open.signIn ?? `sgn-test-${engine}`
             this.emitSignIn({
               signIn,
               account: device.id,
@@ -1907,7 +1957,7 @@ export class FakeMaruServer {
         if (engine === 'claude') {
           return fail(
             'invalid_params',
-            'only Codex, GitHub Copilot, Auggie, Kiro and Grok Build sign in with a key',
+            'only Codex, Cursor CLI, GitHub Copilot, Auggie, Kiro and Grok Build sign in with a key',
           )
         }
         if (engine === 'antigravity') {
@@ -1919,12 +1969,13 @@ export class FakeMaruServer {
         const device = this.#devices.get(request.params.id)
         if (!device) return fail('not_found', `no device ${request.params.id}`)
         const meta = fakeDeviceEngineMeta(engine)
-        const label = engine === 'auggie' ? 'Auggie' : meta.label
-        const bin = engine === 'auggie' ? 'auggie' : meta.bin
+        const label = engine === 'auggie' ? FAKE_PASTE_ENGINES.auggie.label : meta.label
+        const command =
+          engine === 'auggie' ? FAKE_PASTE_ENGINES.auggie.command : `${meta.bin} login`
         if (device.kind !== 'primary') {
           return fail(
             'unavailable',
-            `${label} signs in through Maru Server on the primary only; run ${bin} login on ${device.name}`,
+            `${label} signs in through Maru Server on the primary only; run ${command} on ${device.name}`,
           )
         }
         if (engine === 'auggie') {
@@ -1933,13 +1984,13 @@ export class FakeMaruServer {
             if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
               return fail(
                 'invalid_params',
-                'the Auggie token is the session JSON that auggie token print shows',
+                'the Auggie token is the session JSON from a signed-in machine',
               )
             }
           } catch {
             return fail(
               'invalid_params',
-              'the Auggie token is the session JSON that auggie token print shows',
+              'the Auggie token is the session JSON from a signed-in machine',
             )
           }
         }
@@ -1960,18 +2011,12 @@ export class FakeMaruServer {
       }
       case 'account.signIn.cancel': {
         const engine = request.params.engine
-        if (engine === 'auggie') {
-          return fail(
-            'unavailable',
-            `Auggie has no sign-in that Maru Server can run; run auggie login on that device, or paste the session JSON that auggie token print shows with maru account signin ${request.params.id} --engine auggie --api-key`,
-          )
-        }
         if (engine !== undefined && engine !== 'claude') {
           const key = `${engine}:${request.params.id}`
           const open = this.engineSignIns.get(key)
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(request.params.id)
-          if (open?.signIn && (engine === 'grok' || engine === 'antigravity')) {
+          if (open?.signIn) {
             this.emitSignIn({
               signIn: open.signIn,
               account: request.params.id,
