@@ -37,7 +37,10 @@ describe('artifactResponse', () => {
     expect(body.match(/class="line"/g)).toHaveLength(3)
     expect(body.match(/class="no">\d+</g)).toHaveLength(3)
     expect(body).toContain('class="no">3<')
-    expect(response.headers.get('content-security-policy')).toContain("form-action 'none'")
+    const csp = response.headers.get('content-security-policy') ?? ''
+    expect(csp).toContain("default-src 'none'")
+    expect(csp).not.toContain('script')
+    expect(csp).toContain("form-action 'none'")
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(response.headers.get('cache-control')).toBe('no-store')
   })

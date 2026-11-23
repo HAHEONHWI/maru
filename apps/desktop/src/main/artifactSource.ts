@@ -13,9 +13,10 @@ export function escapeArtifactText(text: string): string {
   return text.replace(/[&<>"']/g, (char) => ESCAPES[char] ?? char)
 }
 
+/** The page's own title, so the pane keeps its name in Source; empty when it has none, so the pane says "Page". */
 export function artifactSourceTitle(html: string): string {
   const raw = TITLE.exec(html)?.[1]?.replace(/\s+/g, ' ').trim() ?? ''
-  return raw.slice(0, TITLE_MAX) || 'Source'
+  return raw.slice(0, TITLE_MAX)
 }
 
 /**
@@ -30,14 +31,13 @@ export function artifactSourcePage(html: string): string {
         `<div class="line"><span class="no">${index + 1}</span><span class="code">${escapeArtifactText(line)}</span></div>`,
     )
     .join('')
-  const title = escapeArtifactText(artifactSourceTitle(html))
+  const title = artifactSourceTitle(html)
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title>
-<style>
+${title ? `<title>${escapeArtifactText(title)}</title>\n` : ''}<style>
   :root { color-scheme: light dark; }
   body { margin: 0; background: Canvas; color: CanvasText; }
   .source { margin: 0; padding: 16px 0; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }

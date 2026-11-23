@@ -37,6 +37,10 @@ export function registerArtifactScheme(protocol: {
   ])
 }
 
+/** The source page is fixed markup with one inline style sheet: no script and no request may run in it. */
+const ARTIFACT_SOURCE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+
 export async function artifactResponse(
   url: string,
   deps: Pick<ArtifactDeps, 'resolve' | 'read'>,
@@ -49,11 +53,12 @@ export async function artifactResponse(
   const path = await deps.resolve(id)
   if (!path) return new Response('This page could not be loaded.', { status: 404 })
   const bytes = new Uint8Array(await (deps.read ?? readFile)(path))
-  const body = pathname === '/source' ? artifactSourcePage(new TextDecoder().decode(bytes)) : bytes
+  const source = pathname === '/source'
+  const body = source ? artifactSourcePage(new TextDecoder().decode(bytes)) : bytes
   return new Response(body, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': artifactContentSecurityPolicy(),
+      'content-security-policy': source ? ARTIFACT_SOURCE_CSP : artifactContentSecurityPolicy(),
       'x-content-type-options': 'nosniff',
       'cache-control': 'no-store',
     },
