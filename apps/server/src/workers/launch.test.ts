@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
@@ -390,6 +390,25 @@ describe("automatic placement from real data", () => {
 });
 
 describe("controls and the watcher", () => {
+  it("answers Claude Code's trust question for the Worker's folder and keeps it running", async () => {
+    const world = await bootTmuxWorld();
+    const bin = (world.runEnv["PATH"] ?? "").split(delimiter)[0] ?? "";
+    writeFileSync(join(bin, "claude"), TRUST_SCRIPT, { mode: 0o755 });
+    await record(world, "wrk-trust", "claude");
+    await launchWorker(world.services, "wrk-trust", { device: world.primary, folder: world.work });
+    const log = join(world.work, "trust.log");
+    const answer = await until(
+      async () => {
+        await checkWorker(world.services, "wrk-trust");
+        return existsSync(log) ? readFileSync(log, "utf8") : "";
+      },
+      (text) => text !== "",
+      "the trust answer",
+    );
+    expect(answer).toContain("[B");
+    expect(await checkWorker(world.services, "wrk-trust")).toMatchObject({ status: "running", progress: null });
+  }, 60_000);
+
   it("places a start by its pins and never moves a pin that cannot run the job", async () => {
     const world = await bootTmuxWorld();
     const socket = world.daemon.socketPath;
@@ -534,6 +553,14 @@ async function ready(world: TmuxWorld, worker: Worker): Promise<void> {
   const dir = join(world.dataDir, "runs", worker.tmux.slice("maru-runs:".length));
   await until(() => (existsSync(join(dir, "tty.log")) ? readFileSync(join(dir, "tty.log"), "utf8") : ""), (log) => log.includes("ready"), "the agent to be ready");
 }
+
+const TRUST_SCRIPT = `#!/bin/sh
+printf ' Quick safety check: Is this a project you created or one you trust?\\n ❯ No, exit\\n   Yes, I trust this folder\\n Enter to confirm\\n'
+IFS= read -r answer
+printf '%s\\n' "$answer" > trust.log
+printf '\\033[2J\\033[Hready\\n'
+while IFS= read -r line; do :; done
+`;
 
 async function record(world: TmuxWorld, id: string, engine: string): Promise<Worker> {
   return callMethod(world.daemon.socketPath, "worker.start", {
