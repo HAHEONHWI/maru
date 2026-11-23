@@ -61,6 +61,7 @@ Rows are written in the same transaction that stores the result:
 - **Correction rows** come from `conversation.send`. A user message counts as a correction when all of these hold:
   1. The conversation's previous turn ended with status `done` and has an `assistant` message.
   2. The first line of the message, trimmed and lowercased, starts with one of these phrases: `no,` `no.` `no ` `nope` `wrong` `that's wrong` `that is wrong` `that's not` `that is not` `not what i` `you didn't` `you did not` `i said` `i told you` `actually,` `instead,` `redo` `try again` `아니` `틀렸` `잘못` `그게 아니` `다시 해` `말고`.
+  3. It does not start with `no problem`, `no worries`, `no thanks`, or `no rush`.
 
   The row's `turn_id` is the previous turn (the one being corrected), so a correction and a failure in the same turn count as one occurrence. Nothing else counts; there is no model call to decide it.
 
@@ -73,7 +74,7 @@ Evidence is listed with `skill.evidence.list` (`maru skill evidence`) by convers
 - evidence from the last 7 days across all bots (newest first, at most 200 rows), each with the first 300 characters of the user message that started its turn;
 - the current catalog: every skill's name, origin, and description, and the full `SKILL.md` of each loop-made skill.
 
-It asks one model, chosen as the first chain entry of the loop's bot: the `bot` setting, or else the oldest bot that has a model. The request goes through the provider layer like the permission review (`apps/server/src/permissions/review.ts`): a `ModelRequest` with a system prompt and one user message, **no tools**, a token cap, and the provider's own fetch. The run has no connectors and no network of its own, and it does not read files.
+It asks one model, chosen as the first chain entry of the loop's bot: the `bot` setting, or else the oldest bot that has a model. The request goes through the provider layer like the permission review (`apps/server/src/permissions/review.ts`): a `ModelRequest` with a system prompt and one user message, **no tools**, a token cap, and the provider's own fetch. No tool runner is passed either, so an agent-engine account cannot reach Maru's tools from this call. The run has no connectors and no network of its own, and it does not read files.
 
 The model must answer with one JSON object and nothing else (one surrounding code fence is tolerated):
 
@@ -170,7 +171,7 @@ A bot's turn token cannot call any of the new methods: the bot gate (`apps/serve
 
 ## Test plan
 
-Unit tests with fixture evidence and a scripted fake model (`apps/server/src/skills/loop.test.ts`, `skills.test.ts`, `routines/scheduler.test.ts`, the migration test, and the protocol samples):
+Unit tests with fixture evidence and a scripted fake model (`apps/server/src/skills/loop.test.ts`, which also covers the scheduler job and the bot gate; `skills.test.ts` for the write path; `cli/skill.test.ts`; the migration test; and the protocol samples):
 
 - Two occurrences in two turns give a create proposal that waits; one occurrence is rejected; two rows from one turn are rejected.
 - One grounded occurrence gives an update that applies and makes version 2; an update without a load of the target is rejected.

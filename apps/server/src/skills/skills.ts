@@ -1,8 +1,25 @@
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  readlinkSync,
+  renameSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorCode } from "../daemon/errors.js";
-import { DIRECTORY_MODE } from "../daemon/paths.js";
+import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
 const FRONT_BYTES = 8192;
@@ -131,7 +148,7 @@ export function skillDescription(file: string): string {
   }
 }
 
-function descriptionFrom(raw: string): string {
+export function descriptionFrom(raw: string): string {
   if (!raw.startsWith("---")) return "";
   const newline = raw.indexOf("\n");
   if (newline < 0) return "";
@@ -152,4 +169,117 @@ function descriptionFrom(raw: string): string {
     return value.replace(/\s+/g, " ").slice(0, DESCRIPTION_MAX);
   }
   return "";
+}
+
+/** What is at `skills/<name>` (spec 0036 §Activation). */
+export type SkillFileState =
+  | { readonly kind: "none" }
+  | { readonly kind: "link" }
+  | { readonly kind: "other" }
+  | { readonly kind: "file"; readonly content: string; readonly hash: string };
+
+/** The newest version the loop recorded for a skill, when it is not a retire. */
+export interface OwnedVersion {
+  readonly version: number;
+  readonly hash: string;
+}
+
+export type SkillChange =
+  | { readonly kind: "create"; readonly name: string; readonly content: string }
+  | { readonly kind: "update"; readonly name: string; readonly content: string; readonly baseHash: string }
+  | { readonly kind: "retire"; readonly name: string; readonly baseHash: string };
+
+export type SkillWriteRefusal = "name" | "link" | "not-owned" | "changed" | "exists" | "missing";
+
+export type SkillWriteResult =
+  | { readonly ok: true; readonly hash: string; readonly version: number }
+  | { readonly ok: false; readonly reason: SkillWriteRefusal };
+
+export function skillHash(content: string): string {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+export function skillFileState(dataDir: string, name: string): SkillFileState {
+  if (!SKILL_NAME.test(name)) return { kind: "other" };
+  const folder = join(skillsRoot(dataDir), name);
+  let info;
+  try {
+    info = lstatSync(folder);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return { kind: "none" };
+    throw error;
+  }
+  if (info.isSymbolicLink()) return { kind: "link" };
+  if (!info.isDirectory()) return { kind: "other" };
+  const file = join(folder, "SKILL.md");
+  let fileInfo;
+  try {
+    fileInfo = lstatSync(file);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return { kind: "other" };
+    throw error;
+  }
+  if (fileInfo.isSymbolicLink()) return { kind: "link" };
+  if (!fileInfo.isFile()) return { kind: "other" };
+  const content = readFileSync(file, "utf8");
+  return { kind: "file", content, hash: skillHash(content) };
+}
+
+/** Whether the file on disk is still the version the loop wrote last. */
+export function isLoopMade(state: SkillFileState, owned: OwnedVersion | null): boolean {
+  return owned !== null && state.kind === "file" && state.hash === owned.hash;
+}
+
+/**
+ * The only write path for skills. It never writes through a link (every
+ * shipped skill is one), never touches a skill the loop did not make, and
+ * keeps every version in `<dataDir>/skill-versions/<name>/`.
+ * `owned` is the newest non-retire version the loop recorded, `version` the
+ * number the new version gets.
+ */
+export function applySkillChange(
+  dataDir: string,
+  change: SkillChange,
+  owned: OwnedVersion | null,
+  version: number,
+): SkillWriteResult {
+  if (!SKILL_NAME.test(change.name) || change.name.length > 32) return { ok: false, reason: "name" };
+  if (lstatOrNull(skillsRoot(dataDir))?.isSymbolicLink() === true) return { ok: false, reason: "link" };
+  const state = skillFileState(dataDir, change.name);
+  if (state.kind === "link") return { ok: false, reason: "link" };
+  const folder = join(skillsRoot(dataDir), change.name);
+  const versions = join(dataDir, "skill-versions", change.name);
+  if (change.kind === "create") {
+    if (state.kind !== "none") return { ok: false, reason: "exists" };
+    mkdirSync(versions, { recursive: true, mode: DIRECTORY_MODE });
+    writeFileSync(join(versions, `${String(version)}.md`), change.content, { mode: FILE_MODE });
+    mkdirSync(folder, { recursive: true, mode: DIRECTORY_MODE });
+    writeAtomic(join(folder, "SKILL.md"), change.content);
+    return { ok: true, hash: skillHash(change.content), version };
+  }
+  if (state.kind === "none") return { ok: false, reason: "missing" };
+  if (!isLoopMade(state, owned) || state.kind !== "file") return { ok: false, reason: "not-owned" };
+  if (state.hash !== change.baseHash) return { ok: false, reason: "changed" };
+  mkdirSync(versions, { recursive: true, mode: DIRECTORY_MODE });
+  if (change.kind === "retire") {
+    renameSync(folder, join(versions, `retired-${String(version)}`));
+    return { ok: true, hash: state.hash, version };
+  }
+  writeFileSync(join(versions, `${String(version)}.md`), change.content, { mode: FILE_MODE });
+  writeAtomic(join(folder, "SKILL.md"), change.content);
+  return { ok: true, hash: skillHash(change.content), version };
+}
+
+function writeAtomic(file: string, content: string): void {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, content, { mode: FILE_MODE });
+  renameSync(temporary, file);
+}
+
+function lstatOrNull(path: string): ReturnType<typeof lstatSync> | null {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
 }
