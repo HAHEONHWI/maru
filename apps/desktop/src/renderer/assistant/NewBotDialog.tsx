@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AVATAR_COLOR_COUNT,
   AVATAR_IDS,
@@ -8,6 +8,7 @@ import {
   DISPLAY_NAME_MAX,
   type AvatarId,
 } from '../../shared/agent-appearance'
+import type { BotTemplateView } from '../../shared/bot-templates'
 import { agentAppearanceStore } from './agentAppearance'
 import { AvatarPreview } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
@@ -15,13 +16,14 @@ import { IconButton } from './ui'
 
 type Props = {
   onClose(): void
+  initialTemplate?: string
 }
 
 function isDismissControl(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[data-dismiss]') !== null
 }
 
-export function NewBotDialog({ onClose }: Props) {
+export function NewBotDialog({ onClose, initialTemplate }: Props) {
   const { store } = useAssistant()
   const container = usePortalContainer()
   const nameRef = useRef<HTMLInputElement>(null)
@@ -30,6 +32,32 @@ export function NewBotDialog({ onClose }: Props) {
   const [avatarId, setAvatarId] = useState<AvatarId>(AVATAR_IDS[0])
   const [colorSlot, setColorSlot] = useState(1)
   const [busy, setBusy] = useState(false)
+  const [templates, setTemplates] = useState<readonly BotTemplateView[]>([])
+  const [templateId, setTemplateId] = useState<string | null>(null)
+  const nameTypedRef = useRef(false)
+
+  useEffect(() => {
+    let live = true
+    void store.botTemplates().then((list) => {
+      if (!live) return
+      setTemplates(list)
+      const first = list.find((template) => template.id === initialTemplate)
+      if (!first) return
+      setTemplateId(first.id)
+      if (!nameTypedRef.current) setName(first.name)
+    })
+    return () => {
+      live = false
+    }
+  }, [store, initialTemplate])
+
+  const template = templates.find((entry) => entry.id === templateId) ?? null
+
+  const pickTemplate = (next: BotTemplateView | null) => {
+    setTemplateId(next?.id ?? null)
+    if (nameTypedRef.current) return
+    setName(next?.name ?? '')
+  }
 
   const canSubmit = name.trim().length > 0 && !busy
 
@@ -40,7 +68,10 @@ export function NewBotDialog({ onClose }: Props) {
     setBusy(true)
     const appearance = { avatarId, colorSlot }
     onClose()
-    void store.createAgent({ name: trimmedName }).then(async (result) => {
+    const input = template
+      ? { name: trimmedName, title: template.role, template: template.id }
+      : { name: trimmedName }
+    void store.createAgent(input).then(async (result) => {
       if (!result.ok) return
       await agentAppearanceStore.set(result.agentId, appearance)
       store.dispatch({ type: 'select-agent', agentId: result.agentId })
@@ -98,9 +129,52 @@ export function NewBotDialog({ onClose }: Props) {
                     maxLength={DISPLAY_NAME_MAX}
                     placeholder="Name your bot"
                     disabled={busy}
-                    onChange={(event) => setName(event.target.value)}
+                    onChange={(event) => {
+                      nameTypedRef.current = event.target.value !== ''
+                      setName(event.target.value)
+                    }}
                   />
                 </label>
+
+                {templates.length > 0 ? (
+                  <div className="new-bot-start">
+                    <fieldset
+                      className="new-bot-templates"
+                      role="radiogroup"
+                      aria-label="Start from"
+                      disabled={busy}
+                    >
+                      <button
+                        type="button"
+                        className="new-bot-template"
+                        role="radio"
+                        aria-checked={template === null}
+                        data-selected={template === null || undefined}
+                        onClick={() => pickTemplate(null)}
+                      >
+                        Blank
+                      </button>
+                      {templates.map((entry) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          className="new-bot-template"
+                          role="radio"
+                          aria-checked={template?.id === entry.id}
+                          data-selected={template?.id === entry.id || undefined}
+                          onClick={() => pickTemplate(entry)}
+                        >
+                          {entry.name}
+                        </button>
+                      ))}
+                    </fieldset>
+                    <p className="new-bot-template-note">
+                      {template
+                        ? template.description
+                        : 'Starts with no instructions. Add them later in the bot’s files.'}
+                    </p>
+                  </div>
+                ) : null}
 
                 <fieldset
                   className="new-bot-shapes"

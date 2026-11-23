@@ -416,8 +416,27 @@ export const METHOD_SAMPLES: MethodSamples = {
         permission: "full",
         confirm: "full-access",
       },
+      { id: "bot-new", name: "New Bot", template: "assistant" },
+      { id: "bot-new", name: "New Bot", instructions: "# New Bot\n\nBe brief." },
     ],
     result: [sampleBot],
+  },
+  "bot.templates": {
+    params: [{}],
+    result: [
+      {
+        templates: [
+          {
+            id: "assistant",
+            name: "Assistant",
+            role: "Personal assistant",
+            description: "Answers questions and keeps track of what you ask for.",
+            instructions: "# {{name}}\n\nBe brief.",
+            starter: "What can you do for me?",
+          },
+        ],
+      },
+    ],
   },
   "bot.update": {
     params: [{ id: "bot-test", key: "k-1", name: "Renamed", effort: null, allowlist: [], device: "dev-1" }],

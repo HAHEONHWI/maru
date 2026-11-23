@@ -418,7 +418,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Area | Methods | Events |
 | --- | --- | --- |
 | Connect | `hello` (protocol version, device signature, last `seq`) | `challenge`, `reset` |
-| Bots | `bot.list / create / update / delete` (name, appearance, fallback chain, effort, permission mode, allowlist, device), `bot.message`, `bot.files.list / read / write / delete` | `bot` |
+| Bots | `bot.list / create / update / delete` (name, appearance, fallback chain, effort, permission mode, allowlist, device), `bot.templates` and the `template` and `instructions` of `bot.create` (spec [0032](0032-get-started-and-bot-templates.md)), `bot.message`, `bot.files.list / read / write / delete` | `bot` |
 | Profile | `profile.read / write` (the shared `profile.md`, outside every bot folder) | — |
 | Conversations | `conversation.read` (the newest page, or the page before a `seq`), `conversation.send`, `conversation.post` (`maru send`), `conversation.stop`, `conversation.retry`, `conversation.edit`, `conversation.queue.list / edit / remove / move / sendNow` (the queued user turns), `conversation.settings` (model, effort, permission), `conversation.markRead`, `message.react`, `team.create / update / delete` | `conversation`, `conversation.queue`, `message`, `message.delta`, `turn`, `read`, `reaction` |
 | Workers | `worker.list / start / steer / stop / rerun / dismiss`; `worker.start` takes an optional `adapter` (`cursor-cloud` or `github`) whose watch command the daemon runs while the Worker is live; `adapter.key.set` seals or removes an adapter's API key | `worker` |

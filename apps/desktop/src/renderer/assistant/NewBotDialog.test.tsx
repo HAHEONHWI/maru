@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
+import { SAMPLE_BOT_TEMPLATES } from '../../shared/bot-templates'
 import { NO_OVERRIDES } from '../../shared/session-settings'
 import { agentAppearanceStore } from './agentAppearance'
 import { AssistantContext } from './context'
@@ -66,7 +67,7 @@ function stubApi(overrides: Partial<AssistantApi> = {}): AssistantApi {
   }
 }
 
-function renderDialog(api: AssistantApi, onClose = vi.fn()) {
+function renderDialog(api: AssistantApi, onClose = vi.fn(), initialTemplate?: string) {
   const store = createAssistantStore(api)
   store.start()
   render(
@@ -83,7 +84,7 @@ function renderDialog(api: AssistantApi, onClose = vi.fn()) {
       }}
     >
       <UiProvider container={document.body}>
-        <NewBotDialog onClose={onClose} />
+        <NewBotDialog onClose={onClose} initialTemplate={initialTemplate} />
       </UiProvider>
     </AssistantContext.Provider>,
   )
@@ -135,6 +136,58 @@ describe('NewBotDialog', () => {
     await vi.waitFor(() =>
       expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'analyst' }),
     )
+  })
+
+  it('starts a server bot from a template and keeps a typed name', async () => {
+    const paired = { ...index, serverPaired: true }
+    const api = stubApi({
+      snapshot: vi.fn(async () => ({ index: paired, runs: [], subagents: [] })),
+      botTemplates: vi.fn(async () => [...SAMPLE_BOT_TEMPLATES]),
+      createAgent: vi.fn(async (input) => ({ ok: true as const, agentId: input.id ?? 'new' })),
+    })
+    const { store } = renderDialog(api)
+    await vi.waitFor(() => expect(store.getState().index.serverPaired).toBe(true))
+    vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+
+    const blank = await screen.findByRole('radio', { name: 'Blank' })
+    expect(blank.getAttribute('aria-checked')).toBe('true')
+    const name = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }))
+    expect(name.value).toBe('Coder')
+    expect(screen.getByText(SAMPLE_BOT_TEMPLATES[1]?.description ?? '')).toBeTruthy()
+
+    fireEvent.change(name, { target: { value: 'Patch' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Researcher' }))
+    expect(name.value).toBe('Patch')
+    fireEvent.click(createButton())
+
+    await vi.waitFor(() =>
+      expect(api.createAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Patch', title: 'Research', template: 'researcher' }),
+      ),
+    )
+  })
+
+  it('opens on the template it was asked for, and shows no picker without templates', async () => {
+    const paired = { ...index, serverPaired: true }
+    const api = stubApi({
+      snapshot: vi.fn(async () => ({ index: paired, runs: [], subagents: [] })),
+      botTemplates: vi.fn(async () => [...SAMPLE_BOT_TEMPLATES]),
+    })
+    renderDialog(api, vi.fn(), 'assistant')
+
+    const picked = await screen.findByRole('radio', { name: 'Assistant' })
+    await vi.waitFor(() => expect(picked.getAttribute('aria-checked')).toBe('true'))
+    expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe(
+      'Assistant',
+    )
+    expect(createButton().disabled).toBe(false)
+
+    cleanup()
+    renderDialog(stubApi())
+    await Promise.resolve()
+    expect(screen.queryByRole('radiogroup', { name: 'Start from' })).toBeNull()
   })
 
   it('keeps Create disabled until a name is entered, and Enter creates', async () => {

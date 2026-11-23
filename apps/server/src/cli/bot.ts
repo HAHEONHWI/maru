@@ -14,10 +14,12 @@ export type BotFields = {
   readonly confirm?: "full-access";
   readonly allowlist?: readonly string[];
   readonly device?: string | null;
+  readonly template?: string;
 };
 
 export type BotArgs =
   | { readonly action: "ls" }
+  | { readonly action: "templates" }
   | { readonly action: "add"; readonly id: string; readonly name: string; readonly fields: BotFields }
   | { readonly action: "set"; readonly id: string; readonly fields: BotFields }
   | { readonly action: "rm"; readonly id: string }
@@ -31,8 +33,9 @@ export const BOT_USAGE = `  bot ls                               list bots
   bot add <id> <name> [--emoji <text>] [--color <#rrggbb>] [--avatar <id>]
                [--role <text>] [--chain <account> <model>] [--effort <level> | --no-effort]
                [--permission <mode>] [--confirm full-access] [--allow <text>]
-               [--device <id> | --no-device]
-  bot set <id> [--name <name>] [same flags as add]
+               [--device <id> | --no-device] [--template <id>]
+  bot templates                        list the starter templates for bot add
+  bot set <id> [--name <name>] [same flags as add, except --template]
   bot rm <id>                          archive a bot
   bot message <bot> <text>             message another bot
   bot file ls <bot> [--dir <path>]     list files in a bot folder
@@ -45,6 +48,10 @@ export function parseBotArgs(argv: readonly string[]): BotArgs {
   const [action, ...rest] = argv;
   if (action === "ls") {
     if (rest.length > 0) throw new UsageError("bot ls takes no arguments");
+    return { action };
+  }
+  if (action === "templates") {
+    if (rest.length > 0) throw new UsageError("bot templates takes no arguments");
     return { action };
   }
   if (action === "rm") return { action, id: one(rest, "usage: maru bot rm <id>") };
@@ -65,7 +72,7 @@ export function parseBotArgs(argv: readonly string[]): BotArgs {
   }
   if (action === "message") return parseMessage(rest);
   if (action === "file") return parseFile(rest);
-  throw new UsageError("usage: maru bot ls | add | set | rm | message | file");
+  throw new UsageError("usage: maru bot ls | add | templates | set | rm | message | file");
 }
 
 export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -76,6 +83,10 @@ export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.Pro
       return bots
         .map((bot) => `${bot.id}  ${bot.name}  ${bot.permission ?? "-"}  ${bot.appearance.emoji ?? "-"}\n`)
         .join("");
+    }
+    case "templates": {
+      const { templates } = await callMethod(socketPath, "bot.templates", {}, undefined, env);
+      return templates.map((template) => `${template.id}  ${template.role}  ${template.description}\n`).join("");
     }
     case "add": {
       const bot = await callMethod(
@@ -174,6 +185,7 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
   let allow: string | undefined;
   let device: string | undefined;
   let clearDevice = false;
+  let template: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -280,6 +292,14 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
       clearDevice = true;
       continue;
     }
+    if (token === "--template" || token.startsWith("--template=")) {
+      if (allowName) throw new UsageError("unknown option --template");
+      if (template !== undefined) throw new UsageError("--template was given twice");
+      const read = readValue(argv, index, "--template");
+      template = read.value;
+      index = read.index;
+      continue;
+    }
     throw new UsageError(`unknown option ${token}`);
   }
   const appearance = {
@@ -298,6 +318,7 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
     ...(confirm === undefined ? {} : { confirm }),
     ...(allow === undefined ? {} : { allowlist: [allow] }),
     ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
+    ...(template === undefined ? {} : { template }),
   };
 }
 
