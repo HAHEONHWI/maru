@@ -43,6 +43,10 @@ import {
   routine,
   routineRun,
   schedule,
+  hook,
+  hookEvents,
+  hookSecret,
+  HOOK_KINDS,
   WORKER_FINISH_STATUSES,
   WORKER_KINDS,
   WORKER_STATUSES,
@@ -261,6 +265,26 @@ export const METHODS = {
   "routine.run": {
     params: object({ id, key }),
     result: routineRun,
+  },
+
+  "hook.list": {
+    params: object({}, { bot: id }),
+    result: object({ hooks: array(hook) }),
+  },
+  "hook.create": {
+    params: object(
+      { id, bot: id, name: label, kind: oneOf(HOOK_KINDS), prompt: text },
+      { events: hookEvents, enabled: boolean, secret: hookSecret },
+    ),
+    result: object({ hook, path: string({ min: 1, max: 256 }), secret: nullable(string({ min: 1, max: 256 })) }),
+  },
+  "hook.update": {
+    params: object({ id, key }, { name: label, prompt: text, enabled: boolean, events: hookEvents }),
+    result: hook,
+  },
+  "hook.delete": {
+    params: object({ id, key }),
+    result: empty,
   },
 
   "worker.list": {

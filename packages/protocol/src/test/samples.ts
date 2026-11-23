@@ -10,6 +10,7 @@ import type {
   Conversation,
   Device,
   ClientPrefs,
+  Hook,
   Message,
   Run,
   ModelList,
@@ -366,6 +367,31 @@ const sampleRoutineWithRun = {
   lastRun: { at, result: "ok" },
 } satisfies Routine;
 
+const sampleHook = {
+  id: "hook-1",
+  bot: "bot-test",
+  name: "Pull requests",
+  kind: "github",
+  enabled: true,
+  events: ["pull_request.opened", "issue_comment.created"],
+  prompt: "Review the pull request",
+  createdAt: at,
+  lastDeliveryAt: null,
+  deliveries: 0,
+  dropped: 0,
+} satisfies Hook;
+
+const sampleHookWithRun = {
+  ...sampleHook,
+  id: "hook-2",
+  kind: "slack",
+  events: [],
+  lastDeliveryAt: at,
+  deliveries: 3,
+  dropped: 1,
+  lastRun: { at, result: "quiet" },
+} satisfies Hook;
+
 const sampleWorker = {
   id: "worker-1",
   bot: "bot-test",
@@ -648,6 +674,37 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "routine-1", key: "k-r4" }],
     result: [{ id: "run-1", routine: "routine-1", status: "running", card: null, startedAt: at, endedAt: null }],
   },
+  "hook.list": {
+    params: [{}, { bot: "bot-test" }],
+    result: [{ hooks: [sampleHook, sampleHookWithRun] }],
+  },
+  "hook.create": {
+    params: [
+      { id: "hook-1", bot: "bot-test", name: "Pull requests", kind: "github", prompt: "Review the pull request" },
+      {
+        id: "hook-2",
+        bot: "bot-test",
+        name: "Mentions",
+        kind: "slack",
+        prompt: "Read the mention",
+        events: ["app_mention", "message.im"],
+        enabled: false,
+        secret: "0123456789abcdef0123456789abcdef",
+      },
+    ],
+    result: [
+      { hook: sampleHook, path: "/hooks/hook-1", secret: "a".repeat(64) },
+      { hook: sampleHookWithRun, path: "/hooks/hook-2", secret: null },
+    ],
+  },
+  "hook.update": {
+    params: [
+      { id: "hook-1", key: "k-h1", name: "Reviews" },
+      { id: "hook-1", key: "k-h2", enabled: false, prompt: "Read the comment", events: ["issue_comment"] },
+    ],
+    result: [sampleHook],
+  },
+  "hook.delete": { params: [{ id: "hook-1", key: "k-h3" }], result: [{}] },
   "worker.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
     result: [{ workers: [sampleWorker] }],
@@ -1037,6 +1094,11 @@ export const EVENT_SAMPLES: EventSamples = {
   ],
   "routine.run": [
     { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
+  ],
+  hook: [
+    { change: "upsert", hook: sampleHook },
+    { change: "upsert", hook: sampleHookWithRun },
+    { change: "delete", id: "hook-1" },
   ],
   worker: [sampleWorker],
   prefs: [
