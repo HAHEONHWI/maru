@@ -238,7 +238,7 @@ The daemon listens on loopback only (spec 0027 §2.10). An outside service reach
      - service: http_status:404
    ```
 
-   `maru.example.com` keeps its Access application, so the app, `/pair`, `/media`, and the WebSocket stay behind Access and the device signature. A request for any other path on `hooks.example.com` matches no rule with a service and gets the tunnel's `404`.
+   `maru.example.com` keeps its Access application, so the app, `/pair`, `/media`, and the WebSocket stay behind Access and the device signature. A request for any other path on `hooks.example.com` matches neither of the first two rules, falls to the last one, and gets the tunnel's `404`.
 3. Add one WAF rule on the hooks hostname that allows only `POST`, and a rate-limit rule. Where the sender publishes its address ranges, allow only those.
 4. Give the sender the URL `https://hooks.example.com/hooks/<id>` and the secret.
 
