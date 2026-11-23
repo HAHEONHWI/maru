@@ -128,6 +128,7 @@ export function BrowserView({
   const mountRef = useRef<HTMLDivElement | null>(null)
   const addressRef = useRef<HTMLInputElement | null>(null)
   const loadStateRef = useRef<LoadState>('idle')
+  const artifactGuestRef = useRef(false)
   const editingRef = useRef(false)
   const listId = useId()
 
@@ -174,10 +175,12 @@ export function BrowserView({
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
+    // A pane keeps the session it was attached with; spec 0035 allows an artifact in no other.
+    artifactGuestRef.current = isArtifactUrl(src ?? '')
     const guest = attachGuest(
       paneId,
       mount,
-      isArtifactUrl(src ?? '') ? ARTIFACT_PARTITION : undefined,
+      artifactGuestRef.current ? ARTIFACT_PARTITION : undefined,
     )
     webviewRef.current = guest
     try {
@@ -215,7 +218,12 @@ export function BrowserView({
   useEffect(() => {
     if (src === srcRef.current) return
     srcRef.current = src
-    if (src) navigateTo(src)
+    if (!src) return
+    const artifactSrc = isArtifactUrl(src)
+    // The artifact session holds artifacts only, and no other session may hold one.
+    if (artifactSrc !== artifactGuestRef.current) return
+    if (artifactSrc) loadArtifact(src)
+    else navigateTo(src)
     // External src updates from the pane host.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
@@ -396,6 +404,26 @@ export function BrowserView({
       webviewRef.current?.loadURL(next)
     } catch {
       // An unattached guest picks the URL up from src.
+    }
+  }
+
+  /** Show another artifact page in the artifact guest, which never takes an http(s) address. */
+  function loadArtifact(raw: string): void {
+    const guest = webviewRef.current
+    // The pane's ref follows the guest, so the address it just reached comes back here as src.
+    if (!guest || raw === url) return
+    setLoadState('loading')
+    setProgress(18)
+    setUrl(raw)
+    setTitle('')
+    setLocalTrail([])
+    setEditing(false)
+    setHistoryMenu(null)
+    onUrlChange?.(raw)
+    try {
+      guest.loadURL(raw)
+    } catch {
+      guest.src = raw
     }
   }
 

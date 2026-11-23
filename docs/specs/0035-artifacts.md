@@ -42,7 +42,7 @@ An attachment the app can show itself is an artifact: an HTML page (`text/html`,
 - **In the message** it is a card with the file's name and **Open**. An HTML card reads "Page"; a Markdown card reads "Document". The file chip's Save stays in the card's menu, and it saves the file as the bot sent it.
 - **Open** puts the artifact in a pane beside the conversation, as a link opens a browser pane (spec 0013). Opening it again focuses the pane that already shows it.
 - **An SVG drawing** keeps its thumbnail in the message, since a drawing is a picture, and its menu gains Open, which shows the drawing large in a pane.
-- **A new version** is a new message with a new file. Nothing is replaced, so an older card still opens the older version.
+- **A new version** is a new message with a new file. Nothing is replaced, so an older card still opens the older version. Within one conversation, files from the same sender with the same file name are versions of one artifact, oldest first: the card reads "Version 2 of 3", the newest adds "· Latest", and a card with no siblings shows no version text. **Open** on a version while a pane shows another version of the same artifact shows the chosen version in that pane instead of opening a second one; a version that is already shown focuses its pane. Versions are worked out in the desktop app from the messages it has loaded for the conversation, so there is no protocol or server change.
 
 ### The three addresses
 
