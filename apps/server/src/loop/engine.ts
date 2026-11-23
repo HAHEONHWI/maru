@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry, Params, Result } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
+import { recordAccountUsage } from "../accounts/usage.js";
 import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
 import { approveToolCall } from "../approvals/tool.js";
@@ -629,6 +630,9 @@ async function collect(
     iterator = provider.stream(request, account, {
       fetch: host.fetch,
       ...(agent === undefined ? {} : { cwd: agent.cwd, runTool: agent.runTool }),
+      onUsage: (windows) => {
+        if (recordAccountUsage(host.db, account.id, windows, host.now().toISOString())) host.hub.flush();
+      },
     })[Symbol.asyncIterator]();
     for (;;) {
       if (isAborted(turnSignal)) throw new Cancelled();

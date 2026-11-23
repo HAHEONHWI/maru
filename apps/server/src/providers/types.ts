@@ -1,4 +1,4 @@
-import type { ModelInfo } from "@chaeyn/maru-protocol";
+import type { ModelInfo, UsageWindow } from "@chaeyn/maru-protocol";
 import type { ModelEvent, Stop, ToolCall, Wire } from "./reduce.js";
 
 export type { ModelEvent, Stop, ToolCall, Wire };
@@ -77,6 +77,8 @@ export type ProviderCallOptions = {
   readonly fetch?: FetchLike;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly cwd?: string;
+  /** Plan windows the vendor reported with this call (spec 0034). Never called with an empty list. */
+  readonly onUsage?: (windows: readonly UsageWindow[]) => void;
 };
 
 export type FailureAction = "retry" | "skip" | "compact" | "stop";
