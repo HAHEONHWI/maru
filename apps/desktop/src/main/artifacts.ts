@@ -8,6 +8,7 @@ import {
   artifactRequestAllowed,
   isArtifactUrl,
 } from '../shared/artifacts'
+import { artifactSourcePage } from './artifactSource'
 import { BROWSER_CHANNELS, isHttpUrl } from '../shared/browser'
 
 export type ArtifactDeps = {
@@ -41,11 +42,15 @@ export async function artifactResponse(
   deps: Pick<ArtifactDeps, 'resolve' | 'read'>,
 ): Promise<Response> {
   const id = artifactMediaId(url)
-  if (!id || new URL(url).pathname !== '/') return new Response('Not found', { status: 404 })
+  const pathname = new URL(url).pathname
+  if (!id || (pathname !== '/' && pathname !== '/source')) {
+    return new Response('Not found', { status: 404 })
+  }
   const path = await deps.resolve(id)
   if (!path) return new Response('This page could not be loaded.', { status: 404 })
-  const bytes = await (deps.read ?? readFile)(path)
-  return new Response(new Uint8Array(bytes), {
+  const bytes = new Uint8Array(await (deps.read ?? readFile)(path))
+  const body = pathname === '/source' ? artifactSourcePage(new TextDecoder().decode(bytes)) : bytes
+  return new Response(body, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': artifactContentSecurityPolicy(),

@@ -4,6 +4,7 @@ import {
   artifactMediaId,
   artifactPageName,
   artifactRequestAllowed,
+  artifactSourceUrl,
   artifactUrl,
   isArtifactFile,
   isArtifactUrl,
@@ -14,6 +15,9 @@ const ID = 'a'.repeat(64)
 describe('artifact URLs', () => {
   it('names one media id and nothing else', () => {
     expect(artifactUrl(ID)).toBe(`maru-artifact://${ID}/`)
+    expect(artifactSourceUrl(ID)).toBe(`maru-artifact://${ID}/source`)
+    expect(artifactMediaId(artifactSourceUrl(ID))).toBe(ID)
+    expect(isArtifactUrl(artifactSourceUrl(ID))).toBe(true)
     expect(artifactMediaId(artifactUrl(ID))).toBe(ID)
     expect(isArtifactUrl(`maru-artifact://${ID}/index.html`)).toBe(true)
     expect(isArtifactUrl('maru-artifact://short/')).toBe(false)

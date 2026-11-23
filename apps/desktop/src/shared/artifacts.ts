@@ -20,6 +20,10 @@ export function artifactUrl(mediaId: string): string {
   return `${ARTIFACT_SCHEME}://${mediaId}/`
 }
 
+export function artifactSourceUrl(mediaId: string): string {
+  return `${ARTIFACT_SCHEME}://${mediaId}/source`
+}
+
 /** The media id an artifact URL names, or null for any other URL. */
 export function artifactMediaId(raw: string): string | null {
   let url: URL

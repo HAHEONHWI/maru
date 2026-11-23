@@ -1,6 +1,6 @@
 import type { Session, WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { ARTIFACT_PARTITION, artifactUrl } from '../shared/artifacts'
+import { ARTIFACT_PARTITION, artifactSourceUrl, artifactUrl } from '../shared/artifacts'
 import { BROWSER_CHANNELS } from '../shared/browser'
 import { artifactResponse, configureArtifacts } from './artifacts'
 
@@ -20,6 +20,25 @@ describe('artifactResponse', () => {
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(response.headers.get('content-security-policy')).toContain("form-action 'none'")
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
+  it('serves the file as escaped source with line numbers, and nothing in it runs', async () => {
+    const page = '<h1 id="a">A & B</h1>\n<script>alert(1)</script>\n'
+    const sourceDeps = {
+      resolve: vi.fn(async (id: string) => (id === ID ? '/cache/page.html' : null)),
+      read: vi.fn(async () => new TextEncoder().encode(page)),
+    }
+    const response = await artifactResponse(artifactSourceUrl(ID), sourceDeps)
+    const body = await response.text()
+    expect(response.status).toBe(200)
+    expect(body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(body).toContain('A &amp; B')
+    expect(body).not.toContain('<script>')
+    expect(body.match(/class="line"/g)).toHaveLength(3)
+    expect(body).toContain('>3<\/span>')
+    expect(response.headers.get('content-security-policy')).toContain("form-action 'none'")
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
   it('answers 404 for another path, another scheme, and a page that cannot be fetched', async () => {
