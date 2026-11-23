@@ -3,7 +3,8 @@ import type { Agent } from "@chaeyn/maru-protocol";
 import { readPrimary } from "../devices/devices.js";
 import { ENGINES, WORKER_ENGINES, detectEngine, engineRunner, readSignIn } from "../engines/worker.js";
 import type { Runner, WorkerEngine } from "../engines/worker.js";
-import { applyAgentReport, type AgentReport } from "./agents.js";
+import { workerEngineName } from "../engines/followers.js";
+import { applyAgentReport, listAgentsFor, type AgentReport } from "./agents.js";
 
 export interface DetectHost {
   readonly db: DatabaseSync;
@@ -39,6 +40,19 @@ export function refreshOwnAgents(host: DetectHost, run: Runner = engineRunner(ho
 export async function agentsReady(host: DetectHost): Promise<void> {
   const current = running.get(host.db) ?? (detected.has(host.db) ? undefined : refreshOwnAgents(host));
   await current?.catch(() => undefined);
+}
+
+/**
+ * Looks once more when the primary has no row for an engine a job asks for. A
+ * version check that timed out when the daemon started would otherwise leave an
+ * installed CLI "not installed" until the next restart.
+ */
+export async function recheckMissingAgent(host: DetectHost, engine: string | null | undefined): Promise<void> {
+  const name = workerEngineName(engine ?? null);
+  const own = readPrimary(host.db);
+  if (name === null || own === null) return;
+  if (listAgentsFor(host.db, { device: own }).some((agent) => agent.name === name)) return;
+  await refreshOwnAgents(host).catch(() => undefined);
 }
 
 async function detectOwn(host: DetectHost, run: Runner): Promise<Agent[]> {

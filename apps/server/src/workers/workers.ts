@@ -28,7 +28,7 @@ const dismissKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const COLUMNS = `id, bot_id, conversation_id, turn_id, kind, engine, prompt, status, title, progress, activity,
   stop_requested, seen, device_id, folder, placement_reason, tmux_target, transcript_conversation_id,
-  capabilities, links, started_at, updated_at`;
+  capabilities, links, started_at, updated_at, model`;
 
 const ENDED = new Set(["done", "failed", "cancelled"]);
 export const FINISHED_WORKER_STATUSES: ReadonlySet<string> = new Set(["done", "failed", "cancelled", "stale"]);
@@ -254,8 +254,8 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     `INSERT INTO workers (
       id, bot_id, conversation_id, turn_id, kind, engine, prompt, status, title, progress, activity,
       stop_requested, seen, device_id, folder, placement_reason, tmux_target, transcript_conversation_id,
-      capabilities, links, inbox, started_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', ?, ?)`,
+      capabilities, links, inbox, started_at, updated_at, model
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', ?, ?, ?)`,
   ).run(
     params.id,
     owner.botId,
@@ -271,6 +271,7 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     linksJson(params.links ?? null),
     now,
     now,
+    params.model ?? null,
   );
   const worker = readRequired(db, params.id);
   writeStartedStep(db, worker, owner.turnId, now);
@@ -508,6 +509,7 @@ function toWorker(row: Row): Worker {
     links: jsonOrNull(row, "links"),
     startedAt: text(row, "started_at"),
     updatedAt: text(row, "updated_at"),
+    ...(textOrNull(row, "model") === null ? {} : { model: textOrNull(row, "model") }),
   });
 }
 

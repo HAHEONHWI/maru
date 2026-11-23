@@ -729,6 +729,7 @@ export const METHOD_SAMPLES: MethodSamples = {
   "worker.start": {
     params: [
       { id: "worker-1", title: "Review", kind: "cloud-agent", prompt: "Review the change" },
+      { id: "worker-3", title: "Review", kind: "local-agent", prompt: "Review the change", engine: "codex", model: "model-a" },
       {
         id: "worker-2",
         title: "Review",

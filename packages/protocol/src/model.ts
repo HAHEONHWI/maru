@@ -802,7 +802,15 @@ export const workerAdapter = tagged("name", {
 });
 export type WorkerAdapter = Infer<typeof workerAdapter>;
 
-export const worker = object({
+export const workerModel = string({
+  min: 1,
+  max: 200,
+  pattern: /^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/,
+  message: "must be a model id of letters, digits, and . _ : / @ -",
+});
+
+export const worker = object(
+  {
   id,
   bot: id,
   conversation: id,
@@ -825,7 +833,9 @@ export const worker = object({
   links: nullable(workerLinks),
   startedAt: timestamp,
   updatedAt: timestamp,
-});
+  },
+  { model: workerModel },
+);
 export type Worker = Infer<typeof worker>;
 
 export const MAX_PINNED_BOTS = 200;
