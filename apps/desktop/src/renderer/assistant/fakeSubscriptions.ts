@@ -490,6 +490,12 @@ export function createFakeSubscriptions(
       if (!server) return { ok: false, error: 'Server not found.' }
       const label = input.label.trim()
       if (!label) return { ok: false, error: 'Enter a label for this account.' }
+      if (label === 'error') {
+        return {
+          ok: false,
+          error: `Maru Server refused this account: an account named ${input.id} already exists on ${server.deviceName}. Remove it first, or use another label.`,
+        }
+      }
       if (input.kind === 'chatgpt')
         return waitForBrowser({ serverId: server.serverId, accountId: input.id })
       if (input.kind === 'subscription') {

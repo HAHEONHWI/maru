@@ -433,7 +433,10 @@ html:lang(ko)
 }
 
 .menu-scroll {
-  max-height: var(--menu-max-height);
+  max-height: min(
+    var(--menu-max-height),
+    var(--radix-dropdown-menu-content-available-height, 100vh)
+  );
   overflow-y: auto;
 }
 
@@ -6457,6 +6460,15 @@ p.subscription-add-note {
 
 .subscription-feedback > .status-line {
   margin: 0;
+}
+
+.subscription-add-actions + .subscription-feedback {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.settings-group > .settings-group + .subscription-account-list,
+.settings-group > .settings-group + .settings-card {
+  margin-top: var(--space-3);
 }
 
 .subscription-advice {
