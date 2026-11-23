@@ -4,6 +4,7 @@ import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog }
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
+import { BOT_TEMPLATES, botStart } from "../bots/templates.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { runRoutine } from "../routines/scheduler.js";
 import {
@@ -111,10 +112,12 @@ function atSeq<T extends object>(db: DatabaseSync, read: () => T): T & { eventSe
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.list": ({ db }) => atSeq(db, () => listBots(db)),
   "bot.create": async ({ db, now, dataDir }, _caller, params) => {
-    const bot = createBot(db, params, now().toISOString());
-    await provisionBotFolder(dataDir, bot.id, bot.name);
+    const start = botStart(params);
+    const bot = createBot(db, start.params, now().toISOString());
+    await provisionBotFolder(dataDir, bot.id, bot.name, start.instructions);
     return bot;
   },
+  "bot.templates": () => ({ templates: [...BOT_TEMPLATES] }),
   "bot.update": ({ db, now }, _caller, params) => updateBot(db, params, now().toISOString()),
   "bot.delete": async ({ db, now, dataDir }, _caller, params) => {
     if (deletedWithKey(db, params.key, params.id)) return {};

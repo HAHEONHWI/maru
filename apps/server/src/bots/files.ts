@@ -113,13 +113,14 @@ export async function deleteBotFile(dataDir: string, botId: string, path: string
   await unlink(located.absolute);
 }
 
-export async function provisionBotFolder(dataDir: string, botId: string, name: string): Promise<void> {
+export async function provisionBotFolder(dataDir: string, botId: string, name: string, text?: string): Promise<void> {
   const root = botFolder(dataDir, botId);
   await ensureTree(root, root);
   const instructions = join(root, "instructions.md");
   if (!existsSync(instructions)) {
     const safeName = name.replace(/\r?\n/g, " ");
-    await writeFile(instructions, `# ${safeName}\n`, { encoding: "utf8", mode: FILE_MODE });
+    const body = text === undefined || text.trim() === "" ? `# ${safeName}\n` : text.endsWith("\n") ? text : `${text}\n`;
+    await writeFile(instructions, body, { encoding: "utf8", mode: FILE_MODE });
     await chmod(instructions, FILE_MODE);
   }
   const facts = join(root, "memory", "facts.md");

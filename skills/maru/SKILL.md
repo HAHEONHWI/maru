@@ -17,7 +17,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 ## Bots
 
 - `maru bot ls` lists bots.
-- `maru bot add` adds a bot.
+- `maru bot add` adds a bot. `--template <id>` starts it from a starter template; `maru bot templates` lists them.
 - `maru bot set` changes a bot's name, appearance, fallback chain, effort, permission mode, or device.
 - `maru bot rm` removes a bot.
 - `maru bot message <bot> <text>` messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.

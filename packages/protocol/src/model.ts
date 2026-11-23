@@ -417,6 +417,16 @@ export type Run = Infer<typeof run>;
 export const botFile = object({ path: filePath, size: count, modifiedAt: timestamp });
 export type BotFile = Infer<typeof botFile>;
 
+export const botTemplate = object({
+  id: slug,
+  name: label,
+  role: label,
+  description: label,
+  instructions: text,
+  starter: label,
+});
+export type BotTemplate = Infer<typeof botTemplate>;
+
 export const NOTICE_KINDS = ["reply", "failed", "worker", "input", "approval"] as const;
 
 export const CONNECTOR_AUTHS = ["oauth", "key", "none", "local"] as const;

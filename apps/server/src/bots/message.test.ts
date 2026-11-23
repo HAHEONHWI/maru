@@ -43,7 +43,7 @@ describe("bot message args", () => {
     expect(() => parseBotArgs(["message"])).toThrow(new UsageError("usage: maru bot message <bot> <text>"));
     expect(() => parseBotArgs(["message", "bot-2"])).toThrow(new UsageError("usage: maru bot message <bot> <text>"));
     expect(() => parseBotArgs(["message", "bot-2", "--file", "x"])).toThrow(new UsageError("unknown option --file"));
-    expect(() => parseBotArgs(["nope"])).toThrow(new UsageError("usage: maru bot ls | add | set | rm | message | file"));
+    expect(() => parseBotArgs(["nope"])).toThrow(new UsageError("usage: maru bot ls | add | templates | set | rm | message | file"));
   });
 });
 

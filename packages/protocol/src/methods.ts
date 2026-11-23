@@ -10,6 +10,7 @@ import {
   botAppearance,
   botFile,
   botGroups,
+  botTemplate,
   appearanceFields,
   chain,
   chainEntry,
@@ -106,8 +107,12 @@ export const METHODS = {
     result: object({ bots: array(bot), conversations: array(conversation) }, watermark),
   },
   "bot.create": {
-    params: object({ id, name: label }, { conversation: id, ...botSettings }),
+    params: object({ id, name: label }, { conversation: id, template: slug, instructions: text, ...botSettings }),
     result: bot,
+  },
+  "bot.templates": {
+    params: empty,
+    result: object({ templates: array(botTemplate) }),
   },
   "bot.update": {
     params: object({ id, key }, { name: label, ...botSettings }),
