@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { DraftSubject } from "../approvals/draft.js";
@@ -14,7 +15,7 @@ import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import type { FetchLike, ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
-import { maruOnly } from "../permissions/maru-command.js";
+import { runsFree } from "../permissions/free-command.js";
 import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
@@ -202,7 +203,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   const secret = touchesSecrets(secrets, folder, parsed.action);
   const decision = secret
     ? "deny"
-    : parsed.action.kind === "shell" && maruOnly(parsed.action.command)
+    : parsed.action.kind === "shell" && runsFree(parsed.action.command, { cwd: folder, home: homedir(), secrets })
       ? "allow"
       : decide(readResolvedMode(env.db, call.conversationId), requestFor(parsed.action, folder), {
           allowlist: bot.allowlist,

@@ -106,6 +106,12 @@ describe("runTool", () => {
     expect(plain.status).not.toBe("denied");
     const filtered = await callTool(fixture, "shell", { command: "maru worker start --help 2>&1 | head -40" });
     expect(filtered.status).not.toBe("denied");
+    writeFileSync(join(fixture.folder, "notes.md"), "one\ntwo\n");
+    const read = await callTool(fixture, "shell", { command: "ls . 2>&1; cat notes.md | head -1" });
+    expect(read).toMatchObject({ status: "done" });
+    expect(read.text).toContain("one");
+    const sealed = await callTool(fixture, "shell", { command: "cd ../.. && cat secrets.enc" });
+    expect(sealed).toMatchObject({ status: "denied", summary: "Not allowed" });
     const written = await callTool(fixture, "shell", { command: "maru worker ls > ran" });
     expect(written).toMatchObject({ status: "denied", summary: "Not allowed" });
     const lookalike = await callTool(fixture, "shell", { command: "./maru send hi" });
