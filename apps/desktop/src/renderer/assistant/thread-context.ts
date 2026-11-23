@@ -1,10 +1,13 @@
 import { createContext } from 'react'
 import type { Message, RunFailure } from '../../shared/assistant'
 import type { GroupMemberName } from '../../shared/groupRouting'
+import type { ArtifactVersions } from './artifactVersions'
 import type { MessageTargets } from './messages'
 import type { SessionReactions } from './reactions'
 
 export const EMPTY_MENTION_MEMBERS: readonly GroupMemberName[] = []
+
+export const EMPTY_ARTIFACT_VERSIONS: ArtifactVersions = new Map()
 
 export type MessageActions = {
   senderName(message: Message): string
@@ -22,6 +25,7 @@ export type MessageActions = {
 export type ThreadServices = {
   actions: MessageActions | null
   mentionMembers: readonly GroupMemberName[]
+  artifactVersions: ArtifactVersions
   has(messageId: string): boolean
   jumpTo(messageId: string): void
   announce(text: string): void
@@ -30,6 +34,7 @@ export type ThreadServices = {
 export const ThreadContext = createContext<ThreadServices>({
   actions: null,
   mentionMembers: EMPTY_MENTION_MEMBERS,
+  artifactVersions: EMPTY_ARTIFACT_VERSIONS,
   has: () => false,
   jumpTo: () => undefined,
   announce: () => undefined,

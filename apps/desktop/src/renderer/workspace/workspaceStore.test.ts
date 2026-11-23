@@ -19,6 +19,7 @@ import {
   hydrateWorkspace,
   markPaneClosedFromPopout,
   moveFocusedPane,
+  openArtifactVersion,
   openSessionInPane,
   openUrlInPane,
   replacePaneSession,
@@ -445,6 +446,48 @@ describe('openUrlInPane', () => {
       kind: 'browser',
       ref: null,
     })
+  })
+})
+
+describe('openArtifactVersion', () => {
+  const one = `maru-artifact://${'1'.repeat(64)}/`
+  const three = `maru-artifact://${'3'.repeat(64)}/`
+
+  it('shows a sibling version in the pane that already shows another version', () => {
+    openArtifactVersion(one, [three])
+    const before = listPanes(getWorkspaceState().tree)
+    expect(before.filter((pane) => pane.kind === 'browser')).toHaveLength(1)
+
+    openArtifactVersion(three, [one])
+    const state = getWorkspaceState()
+    const browsers = listPanes(state.tree).filter((pane) => pane.kind === 'browser')
+    expect(listPanes(state.tree)).toHaveLength(before.length)
+    expect(browsers).toHaveLength(1)
+    expect(browsers[0]?.ref).toBe(three)
+    expect(state.focusedPaneId).toBe(browsers[0]?.id)
+  })
+
+  it('focuses a pane that already shows the chosen version', () => {
+    openArtifactVersion(one, [three])
+    const shown = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'browser')
+    if (!shown) throw new Error('expected browser pane')
+    const other = splitFocusedPane('row')
+    if (!other) throw new Error('expected new pane')
+
+    openArtifactVersion(one, [three])
+    const state = getWorkspaceState()
+    expect(state.focusedPaneId).toBe(shown.id)
+    expect(listPanes(state.tree).filter((pane) => pane.kind === 'browser')).toHaveLength(1)
+  })
+
+  it('opens a new pane when no version of the artifact is shown', () => {
+    openArtifactVersion(one, [three])
+    const before = listPanes(getWorkspaceState().tree).length
+    const unrelated = `maru-artifact://${'4'.repeat(64)}/`
+    openArtifactVersion(unrelated, [])
+    const browsers = listPanes(getWorkspaceState().tree).filter((pane) => pane.kind === 'browser')
+    expect(listPanes(getWorkspaceState().tree)).toHaveLength(before + 1)
+    expect(browsers.some((pane) => pane.ref === unrelated)).toBe(true)
   })
 })
 

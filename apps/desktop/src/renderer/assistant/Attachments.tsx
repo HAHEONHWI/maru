@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useState, type Dispatch, type SetStateAction, useContext } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { artifactUrl, isArtifactFile } from '../../shared/artifacts'
 import { isHttpUrl } from '../../shared/browser'
@@ -8,7 +8,8 @@ import {
   parseServerMediaRef,
   THUMB_MAX_EDGE,
 } from '../../shared/local-files'
-import { openUrlInPane } from '../workspace/workspaceStore'
+import { openArtifactVersion } from '../workspace/workspaceStore'
+import type { ArtifactVersion } from './artifactVersions'
 import {
   downscaleImageUrl,
   fileKindIcon,
@@ -25,6 +26,7 @@ import { ImageActionMenu } from './ImageActionMenu'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
 import { Hint, IconButton } from './ui'
+import { ThreadContext } from './thread-context'
 import { useImageCopy } from './useImageCopy'
 
 async function openAttachment(attachment: AttachmentInfo): Promise<void> {
@@ -51,9 +53,21 @@ type ChipProps = {
 }
 
 /** A page a bot made: one HTML file. Open runs it in a pane beside the conversation (spec 0035). */
-function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; mediaId: string }) {
+function ArtifactCard({
+  attachment,
+  mediaId,
+  version,
+}: {
+  attachment: AttachmentInfo
+  mediaId: string
+  version?: ArtifactVersion
+}) {
   const localPath = localPathOf(attachment)
   const title = attachment.name.replace(/\.html?$/i, '') || attachment.name
+  const versionText =
+    version && version.total > 1
+      ? `Version ${String(version.index)} of ${String(version.total)}${version.isLatest ? ' · Latest' : ''}`
+      : null
 
   return (
     <li className="artifact-card">
@@ -63,6 +77,7 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
       <span className="artifact-card-text">
         <span className="artifact-card-title">{title}</span>
         <span className="artifact-card-meta">
+          {versionText && <>{versionText} · </>}
           Page{attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
         </span>
       </span>
@@ -85,7 +100,7 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
         className="text-button"
         data-variant="primary"
         aria-label={`Open ${title}`}
-        onClick={() => openUrlInPane(artifactUrl(mediaId))}
+        onClick={() => openArtifactVersion(artifactUrl(mediaId), version?.siblingUrls ?? [])}
       >
         Open
       </button>
@@ -433,6 +448,7 @@ export function AttachmentList({
   onRemove,
   placement = 'inline',
 }: ListProps) {
+  const { artifactVersions } = useContext(ThreadContext)
   const [lightbox, setLightbox] = useState<{ open: boolean; index: number }>({
     open: false,
     index: 0,
@@ -490,8 +506,9 @@ export function AttachmentList({
   return (
     <>
       <ul className={listClass} data-layout={messageLayout} aria-label={label}>
-        {attachments.map((attachment, index) =>
-          isPreviewable(attachment) ? (
+        {attachments.map((attachment, index) => {
+          const mediaId = artifactMediaOf(attachment)
+          return isPreviewable(attachment) ? (
             <ImageThumb
               key={`${attachment.name}-${index}`}
               attachment={attachment}
@@ -504,11 +521,12 @@ export function AttachmentList({
               actions={placement === 'above-bubble'}
               layout={messageLayout}
             />
-          ) : !removable && artifactMediaOf(attachment) ? (
+          ) : !removable && mediaId ? (
             <ArtifactCard
               key={`${attachment.name}-${index}`}
               attachment={attachment}
-              mediaId={artifactMediaOf(attachment) ?? ''}
+              mediaId={mediaId}
+              version={artifactVersions.get(mediaId)}
             />
           ) : (
             <AttachmentChip
@@ -517,8 +535,8 @@ export function AttachmentList({
               removable={removable}
               onRemove={onRemove ? () => onRemove(index) : undefined}
             />
-          ),
-        )}
+          )
+        })}
       </ul>
       <ImageLightbox
         images={gallery}

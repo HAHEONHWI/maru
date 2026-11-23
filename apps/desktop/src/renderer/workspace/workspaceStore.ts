@@ -400,6 +400,32 @@ function resolveOpenUrl(raw: string): string | null {
   return result.url
 }
 
+export function openArtifactVersion(raw: string, siblingUrls: readonly string[]): void {
+  const url = resolveOpenUrl(raw)
+  if (!url) return
+
+  const shown = findPaneByRef(state.tree, url, 'browser')
+  if (shown) {
+    focusPane(shown.id)
+    return
+  }
+
+  for (const sibling of siblingUrls) {
+    const pane = findPaneByRef(state.tree, sibling, 'browser')
+    if (!pane) continue
+    const tree = updatePane(state.tree, pane.id, { ref: url })
+    setState({
+      ...state,
+      tree,
+      focusedPaneId: pane.id,
+      maximizedPaneId: state.maximizedPaneId ? pane.id : null,
+    })
+    return
+  }
+
+  openUrlInPane(url)
+}
+
 export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void {
   const url = resolveOpenUrl(raw)
   if (!url) return

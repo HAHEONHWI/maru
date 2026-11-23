@@ -41,7 +41,7 @@ An attachment whose type is `text/html` is an artifact. One file holds the whole
 
 - **In the message** it is a card with the page's name and **Open**. The file chip's Save stays in the card's menu.
 - **Open** puts the page in a pane beside the conversation, as a link opens a browser pane (spec 0013). Opening it again focuses the pane that already shows it.
-- **A new version** is a new message with a new file. Nothing is replaced, so an older card still opens the older page.
+- **A new version** is a new message with a new file. Nothing is replaced, so an older card still opens the older page. Within one conversation, files from the same sender with the same file name are versions of one artifact, oldest first: the card reads "Version 2 of 3", the newest adds "· Latest", and a card with no siblings shows no version text. **Open** on a version while a pane shows another version of the same artifact shows the chosen version in that pane instead of opening a second one; a version that is already shown focuses its pane. Versions are worked out in the desktop app from the messages it has loaded for the conversation, so there is no protocol or server change.
 
 ### Where the page runs
 
