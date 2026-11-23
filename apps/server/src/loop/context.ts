@@ -33,6 +33,7 @@ export const MARU_COMMANDS_TEXT = [
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
   "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers.",
   "maru routine ls, add, edit, rm, and run manage routines.",
+  "maru hook ls, set, and rm manage hooks, which wake a bot on an event from an outside service. Only the user runs maru hook add.",
   "maru device, maru agent, maru account, and maru model manage devices, agent CLIs, accounts, and models.",
   "maru settings get and maru settings set read and change account defaults.",
   "maru import and maru backup import and back up this account.",

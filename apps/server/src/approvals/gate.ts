@@ -31,6 +31,8 @@ const ROUTINE_METHODS: ReadonlySet<string> = new Set([
   "routine.run",
 ]);
 
+const HOOK_METHODS: ReadonlySet<string> = new Set(["hook.list", "hook.create", "hook.update", "hook.delete"]);
+
 const WORKER_METHODS: ReadonlySet<string> = new Set([
   "worker.list",
   "worker.start",
@@ -78,6 +80,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
     method === "connector.propose" ||
     BOT_READS.has(method) ||
     ROUTINE_METHODS.has(method) ||
+    HOOK_METHODS.has(method) ||
     WORKER_METHODS.has(method)
   ) {
     return;

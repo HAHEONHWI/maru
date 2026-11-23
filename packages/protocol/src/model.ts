@@ -683,6 +683,43 @@ export const routineRun = object({
 });
 export type RoutineRun = Infer<typeof routineRun>;
 
+export const HOOK_KINDS = ["generic", "github", "slack"] as const;
+
+export const hookEvent = string({
+  min: 1,
+  max: 100,
+  pattern: /^[A-Za-z0-9][A-Za-z0-9._:-]*$/,
+  message: "must be an event name: letters, digits, and . _ : -",
+});
+
+export const hookEvents = array(hookEvent, { max: 32 });
+
+/** A signing secret the sending service issued. It is a param only and is never returned. */
+export const hookSecret = string({
+  min: 16,
+  max: 256,
+  pattern: /^[\x21-\x7e]+$/,
+  message: "must be 16 to 256 printable characters with no spaces",
+});
+
+export const hook = object(
+  {
+    id,
+    bot: id,
+    name: label,
+    kind: oneOf(HOOK_KINDS),
+    enabled: boolean,
+    events: hookEvents,
+    prompt: text,
+    createdAt: timestamp,
+    lastDeliveryAt: nullable(timestamp),
+    deliveries: count,
+    dropped: count,
+  },
+  { lastRun: object({ at: timestamp, result: oneOf(["ok", "failed", "quiet"]) }) },
+);
+export type Hook = Infer<typeof hook>;
+
 export const WORKER_KINDS = ["terminal", "local-agent", "cloud-agent", "ci", "pr", "other"] as const;
 export const WORKER_STATUSES = [
   "queued",
