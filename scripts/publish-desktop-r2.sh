@@ -8,6 +8,11 @@ if [ -z "${TAG}" ] || { [ "${PLATFORM}" != "mac" ] && [ "${PLATFORM}" != "linux"
   printf 'usage: %s <tag> <mac|linux> [latest|nightly|beta]\n' "$0" >&2
   exit 2
 fi
+# The installer asks for desktop/v<version>/, so a bare version from a channel build gets the same v.
+case "${TAG}" in
+  v*) ;;
+  *) TAG="v${TAG}" ;;
+esac
 case "${CHANNEL}" in
   latest | nightly | beta) ;;
   *)
@@ -44,9 +49,11 @@ upload() {
   local name
   name="$(basename "${src}")"
   aws s3 cp "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
-  aws s3 cp "${src}" "${BUCKET}/${FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
+  # A channel folder is overwritten by every build, and the CDN would keep serving the old installer
+  # next to the new checksum for hours. no-cache makes it ask the bucket each time.
+  aws s3 cp "${src}" "${BUCKET}/${FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
   if [ -n "${COMPAT_FEED_PREFIX}" ]; then
-    aws s3 cp "${src}" "${BUCKET}/${COMPAT_FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
+    aws s3 cp "${src}" "${BUCKET}/${COMPAT_FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
   fi
 }
 

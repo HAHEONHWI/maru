@@ -130,6 +130,11 @@ Tagged release (`desktop-build`):
 - mac: zip, DMG, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps
 - linux: AppImage, stable `Maru-linux-x86_64.AppImage` + `.sha256`, `latest-linux.yml`, blockmaps
 - Objects under `desktop/<tag>/` and overwrite `desktop/latest/`
+- `<tag>` always starts with `v` (`desktop/v0.7.0-beta.2/`), also for a channel build whose
+  version has none, because the installer asks for `desktop/v<version>/`
+- Objects in a channel folder (`desktop/latest/`, `desktop/beta/`, `desktop/nightly/`,
+  `desktop/dev/`) are uploaded with `Cache-Control: no-cache`. Each build overwrites them, and a
+  cached installer next to a fresh `.sha256` fails the installer's checksum
 - Stable and Beta keep the Linux job: it runs on a GitHub-hosted runner, not
   the self-hosted Mac, and only on rare tag or manual runs
 
