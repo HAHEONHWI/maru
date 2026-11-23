@@ -174,8 +174,22 @@ describe("approvals", () => {
     const postedFile = again.messages.find((message) => message.kind === "assistant" && message.post === "file");
     if (postedFile?.kind !== "assistant") throw new Error("missing file post");
     expect(postedFile.text).toBe("notes");
+    expect(postedFile.attachments).toMatchObject([{ name: "note.txt", type: "text/plain", size: 10 }]);
     const afterFile = await callMethod(daemon.socketPath, "bot.list", {});
     expect(afterFile.conversations.find((item) => item.id === conversationA)?.unread).toBe(1);
+    writeFileSync(join(folder, "report.html"), "<!doctype html><title>Report</title><p>hi</p>");
+    const report = await run(["send", "--file", "report.html"], { env, home: daemon.home });
+    expect(report.exitCode).toBe(0);
+    const reportPost = readPage(daemon.dataDir, conversationA).messages.find(
+      (message) => message.kind === "assistant" && message.text === "report.html",
+    );
+    if (reportPost?.kind !== "assistant") throw new Error("missing report post");
+    expect(reportPost.attachments).toMatchObject([{ name: "report.html", type: "text/html", size: 45 }]);
+    const media = reportPost.attachments[0]?.media ?? "";
+    expect(readFileSync(join(daemon.dataDir, "media", media.slice(0, 2), media), "utf8")).toContain("<title>Report</title>");
+    mkdirSync(join(folder, "sub"));
+    const folderPost = await run(["send", "--file", "sub"], { env, home: daemon.home });
+    expect(folderPost.exitCode).not.toBe(0);
 
     const missing = await run(["send", "hi"], { env: { MARU_HOME: daemon.dataDir }, home: daemon.home });
     expect(missing.exitCode).toBe(1);

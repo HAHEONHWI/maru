@@ -12,6 +12,8 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 ## Posting
 
 - `maru send [--file <path>] [--progress | --quiet] <text>` posts in the current conversation. `--progress` marks a progress row. `--quiet` ends a routine run without a chat row.
+- `--file` delivers a file from your folder: the user gets the file itself, as an image preview or a file they can open and save. The limit is 100 MB.
+- A page the user can click (a calculator, a chart, a dashboard, a form) is one self-contained `.html` file sent with `--file`. Put the markup, styles, scripts, and data in that one file. It opens beside the chat and runs there. It may load scripts and fonts only from `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com`, `code.jquery.com`, and Google Fonts. It has no other network access, no cookies, and no access to files. For a new version, send the file again.
 - `maru react <message> <emoji>` adds a reaction. Run the same command again to remove it.
 
 ## Bots

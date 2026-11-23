@@ -16,10 +16,30 @@ const EXTENSION_TYPES: Readonly<Record<string, string>> = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  svg: "image/svg+xml",
   txt: "text/plain",
+  log: "text/plain",
   md: "text/markdown",
+  html: "text/html",
+  htm: "text/html",
+  css: "text/css",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  js: "text/javascript",
+  mjs: "text/javascript",
   json: "application/json",
+  xml: "application/xml",
+  yaml: "application/yaml",
+  yml: "application/yaml",
   pdf: "application/pdf",
+  zip: "application/zip",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
 };
 
 export async function sendBotFile(input: {
@@ -112,7 +132,8 @@ async function secretsRealPath(dataDir: string): Promise<string> {
   }
 }
 
-function typeForName(name: string): string {
+/** The media type a file name's extension stands for, or a plain byte stream. */
+export function typeForName(name: string): string {
   const dot = name.lastIndexOf(".");
   const ext = dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
   return EXTENSION_TYPES[ext] ?? "application/octet-stream";
