@@ -92,6 +92,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
       name: trimmedName,
       ...(template ? { title: template.role, template: template.id } : {}),
       ...(model ? { model } : {}),
+      greet: true,
     }
     void store.createAgent(input).then(async (result) => {
       if (!result.ok) return

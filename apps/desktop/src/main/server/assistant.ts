@@ -60,6 +60,7 @@ export type CreateServerBotInput = {
   template?: string | null
   instructions?: string | null
   chain?: { account: string; model: string } | null
+  greet?: boolean
 }
 
 export type ServerAssistant = {
@@ -725,6 +726,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           ...(input.template ? { template: input.template } : {}),
           ...(input.chain ? { chain: [input.chain] } : {}),
           ...(input.instructions ? { instructions: input.instructions } : {}),
+          ...(input.greet === true ? { greet: true } : {}),
         })
         return { ok: true, agentId: bot.id }
       } catch (error) {

@@ -351,6 +351,8 @@ export type CreateAgentInput = {
   instructions?: string | null
   emoji?: string | null
   template?: string | null
+  /** Spec 0037: the new bot says hello first. */
+  greet?: boolean
 }
 
 export type CreateAgentResult = { ok: true; agentId: string } | { ok: false; error: string }
