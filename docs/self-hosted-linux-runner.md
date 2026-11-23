@@ -35,19 +35,24 @@ are declared in `.github/actionlint.yaml`.
 
 ## Host requirements
 
-The current host is a shared Ubuntu 20.04 container (20 cores).
+The runner lives in a Docker container on the maintainer's server, built from
+GitHub's own runner image. The container has a generic hostname and its own DNS
+settings, so a job log shows nothing about the machine underneath: no host
+name, no search domain. Nothing of the host is mounted into it.
 
 - Node comes from `actions/setup-node` (Node 24) via the repo's
   `.github/actions/setup-npm` composite. No global Node is needed.
-- The host's g++ (9) cannot build `node-pty`, so `check` calls `setup-npm`
-  with `ignore-scripts: "true"`: `npm ci --ignore-scripts`, then only Bun's
-  postinstall (`node node_modules/bun/install.js`, which copies the prebuilt
-  binary). No native addons are built and the Electron binary is not
-  downloaded. `node_modules` is cached under a separate `noscripts` key.
+- `check` calls `setup-npm` with `ignore-scripts: "true"`:
+  `npm ci --ignore-scripts`, then only Bun's postinstall
+  (`node node_modules/bun/install.js`, which copies the prebuilt binary). No
+  native addons are built and the Electron binary is not downloaded.
+  `node_modules` is cached under a separate `noscripts` key.
 - `shellcheck` and `actionlint` are installed at the pinned versions into
   `~/.local/bin` by `bash scripts/cloud-agent-setup.sh --tools-only`
   (idempotent; needs `curl`, `tar`, `xz`).
 - `git`, `bash`, and `tmux` (some tests drive tmux) on `PATH`.
+- `make` and `g++`: the installer tests check that the build tools the server
+  install needs are present.
 
 ## Tests that need node-pty
 
@@ -62,27 +67,78 @@ MARU_TMUX_IT=1 npx vitest run apps/desktop/src/main/runs/live-tmux.test.ts
 
 ## Register the runner
 
-1. In the GitHub repo: **Settings → Actions → Runners → New self-hosted
-   runner**, choose Linux x64, and follow the download / config commands.
-2. When `config.sh` asks for labels, add `maru-ci-linux`.
-3. Run it under a dedicated OS user and keep it running across logouts
-   (`./svc.sh install && ./svc.sh start` where systemd exists, otherwise a
-   `tmux` session that restarts `./run.sh`).
-4. Confirm the runner shows **Idle** with the `maru-ci-linux` label.
+The image adds what `check` needs to GitHub's runner image. Pin the tag to the
+runner version you want to start from; the runner updates itself afterwards.
+
+```dockerfile
+FROM ghcr.io/actions/actions-runner:<version>
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tmux xz-utils ca-certificates make g++ \
+ && rm -rf /var/lib/apt/lists/*
+ENV LANG=C.UTF-8
+COPY --chmod=755 entrypoint.sh /usr/local/bin/maru-runner-entrypoint
+USER runner
+WORKDIR /home/runner
+ENTRYPOINT ["/usr/local/bin/maru-runner-entrypoint"]
+```
+
+`entrypoint.sh` waits for the one-time registration, then runs the runner:
+
+```sh
+#!/bin/sh
+cd /home/runner || exit 1
+while [ ! -f .runner ]; do sleep 2; done
+exec ./run.sh
+```
+
+1. Build the image and start the container. Give it a generic hostname, public
+   DNS servers with an empty search list, a share of the machine, and no extra
+   privileges:
+
+   ```bash
+   docker build -t maru-ci-runner .
+   docker run -d --name maru-ci-runner --hostname maru-ci \
+     --restart unless-stopped --cpus 6 --memory 8g --pids-limit 8192 \
+     --security-opt no-new-privileges \
+     --dns 1.1.1.1 --dns 8.8.8.8 --dns-search . \
+     maru-ci-runner
+   ```
+
+2. Register it once, with a registration token from **Settings → Actions →
+   Runners → New self-hosted runner** (or
+   `gh api -X POST repos/<owner>/<repo>/actions/runners/registration-token`).
+   Give the runner a generic name too; the name shows in every job log:
+
+   ```bash
+   docker exec -e RUNNER_TOKEN=<token> maru-ci-runner sh -c \
+     './config.sh --unattended --url https://github.com/<owner>/<repo> \
+        --token "$RUNNER_TOKEN" --name maru-ci-linux-1 --labels maru-ci-linux --work _work'
+   ```
+
+   The registration is stored in the container, so a restart of the container
+   or of the machine goes straight back to work. Removing the container means
+   registering again.
+3. Confirm the runner shows **Idle** with the `maru-ci-linux` label.
+
+Do not put the machine's name, address, or domain in the runner name, in a
+label, in this repository, or in an issue or pull request.
 
 ## Security
 
 - Only trusted events (`push` to `main` and tags, `workflow_dispatch`) run on
   this runner. Do **not** add `pull_request` or `pull_request_target`.
-- The host is shared. The runner user should not have access to other users'
-  data or to deploy credentials; `check` needs no secrets.
+- The host is shared. The runner runs as the image's unprivileged `runner`
+  user inside the container, with no host folder and no Docker socket mounted,
+  so a job cannot reach other users' data or deploy credentials; `check` needs
+  no secrets.
 - Cache (`actions/cache`) is build acceleration only, never secret.
 
 ## Remove the runner
 
 ```bash
-./svc.sh stop && ./svc.sh uninstall   # if installed as a service
-./config.sh remove --token <removal-token-from-github-ui>
+docker exec -e RUNNER_TOKEN=<removal-token> maru-ci-runner sh -c './config.sh remove --token "$RUNNER_TOKEN"'
+docker rm -f maru-ci-runner
 ```
 
 While no `maru-ci-linux` runner is online, `check` waits in the queue.
