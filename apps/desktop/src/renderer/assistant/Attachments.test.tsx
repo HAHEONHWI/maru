@@ -501,7 +501,9 @@ describe('a Markdown attachment', () => {
     expect(screen.getByText('release-notes')).toBeTruthy()
     expect(screen.getByText(/^Document/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open release-notes' }))
-    expect(open).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/markdown`)
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/markdown`, {
+      name: 'release-notes',
+    })
     open.mockRestore()
   })
 })
@@ -531,7 +533,7 @@ describe('an SVG attachment', () => {
     renderList([drawing], 'above-bubble')
     expect(await screen.findByRole('img', { name: 'chart.svg' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open drawing' }))
-    expect(open).toHaveBeenCalledWith(`maru-artifact://${'c'.repeat(64)}/svg`)
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'c'.repeat(64)}/svg`, { name: 'chart' })
     open.mockRestore()
   })
 })

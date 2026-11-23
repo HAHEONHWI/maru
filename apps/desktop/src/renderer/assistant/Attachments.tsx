@@ -229,6 +229,10 @@ function ImageThumb({
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
   const drawingUrl = drawingUrlOf(attachment)
+  const openDrawing = (): void => {
+    if (!drawingUrl) return
+    openUrlInPane(drawingUrl, { name: attachment.name.replace(/\.svg$/i, '') || attachment.name })
+  }
   const sourceKey = preview?.src ?? null
   const resolveKey = `${sourceKey ?? ''}|${localPath ?? ''}`
   const maxEdge = actions ? MESSAGE_IMAGE_MAX_EDGE : THUMB_MAX_EDGE
@@ -404,7 +408,7 @@ function ImageThumb({
                 icon="image"
                 iconSize={13}
                 className="icon-button attachment-thumb-action attachment-thumb-action-direct"
-                onClick={() => openUrlInPane(drawingUrl)}
+                onClick={openDrawing}
               />
             )}
             <IconButton
@@ -445,7 +449,7 @@ function ImageThumb({
             if (!next) setAnchor(null)
           }}
           anchor={anchor}
-          onOpenInPane={drawingUrl ? () => openUrlInPane(drawingUrl) : null}
+          onOpenInPane={drawingUrl ? openDrawing : null}
         />
       )}
     </li>

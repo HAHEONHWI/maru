@@ -50,8 +50,26 @@ export function artifactUrl(mediaId: string, path: string = ARTIFACT_PAGE_PATH):
   return `${ARTIFACT_SCHEME}://${mediaId}${path}`
 }
 
-export function artifactSourceUrl(mediaId: string): string {
-  return artifactUrl(mediaId, ARTIFACT_SOURCE_PATH)
+/** The address of an artifact's source. It carries the view it came from, so the pane can go back to it. */
+export function artifactSourceUrl(mediaId: string, view: string = ARTIFACT_PAGE_PATH): string {
+  const source = artifactUrl(mediaId, ARTIFACT_SOURCE_PATH)
+  return view === ARTIFACT_PAGE_PATH ? source : `${source}?view=${encodeURIComponent(view)}`
+}
+
+/**
+ * The path that shows the artifact itself: where the address is, or for a source address, the view it
+ * came from. A Markdown or SVG file must never be shown at the plain page path, which would run it as HTML.
+ */
+export function artifactViewPath(raw: string): string {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return ARTIFACT_PAGE_PATH
+  }
+  const path =
+    url.pathname === ARTIFACT_SOURCE_PATH ? (url.searchParams.get('view') ?? '') : url.pathname
+  return path !== ARTIFACT_SOURCE_PATH && ARTIFACT_PATHS.includes(path) ? path : ARTIFACT_PAGE_PATH
 }
 
 export function isArtifactMediaId(raw: unknown): raw is string {

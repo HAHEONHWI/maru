@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { artifactMediaId, artifactSourceUrl, artifactUrl } from '../../shared/artifacts'
+import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_SOURCE_PATH,
+  ARTIFACT_SVG_PATH,
+  artifactMediaId,
+  artifactSourceUrl,
+  artifactUrl,
+  artifactViewPath,
+} from '../../shared/artifacts'
 import { serverMediaRef } from '../../shared/local-files'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
@@ -18,7 +26,7 @@ const NAME_MAX = 80
 
 function modeOf(url: string): Mode {
   try {
-    return new URL(url).pathname === '/source' ? 'source' : 'preview'
+    return new URL(url).pathname === ARTIFACT_SOURCE_PATH ? 'source' : 'preview'
   } catch {
     return 'preview'
   }
@@ -28,12 +36,17 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function artifactSaveName(title: string): string {
+const SAVE_EXTENSIONS: Readonly<Record<string, string>> = {
+  [ARTIFACT_MARKDOWN_PATH]: 'md',
+  [ARTIFACT_SVG_PATH]: 'svg',
+}
+
+function artifactSaveName(title: string, view: string): string {
   const cleaned = title
     .replace(/[\\/:*?"<>|\0]/g, '')
     .trim()
     .slice(0, NAME_MAX)
-  return `${cleaned || 'page'}.html`
+  return `${cleaned || 'page'}.${SAVE_EXTENSIONS[view] ?? 'html'}`
 }
 
 /**
@@ -66,11 +79,12 @@ export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsPro
 
   if (!mediaIdOfUrl) return null
   const mediaId = mediaIdOfUrl
+  const view = artifactViewPath(url)
 
   function switchTo(next: Mode): void {
     if (next === mode) return
     setStatus(null)
-    onNavigate(next === 'source' ? artifactSourceUrl(mediaId) : artifactUrl(mediaId))
+    onNavigate(next === 'source' ? artifactSourceUrl(mediaId, view) : artifactUrl(mediaId, view))
   }
 
   async function copy(): Promise<void> {
@@ -99,7 +113,7 @@ export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsPro
     try {
       const result = await window.maru?.localFiles?.save(
         serverMediaRef(mediaId),
-        artifactSaveName(title),
+        artifactSaveName(title, view),
       )
       if (result && !result.ok) setStatus({ kind: 'error', text: result.error })
     } catch (error) {

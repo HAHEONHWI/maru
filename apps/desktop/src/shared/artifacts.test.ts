@@ -10,6 +10,7 @@ import {
   artifactRequestAllowed,
   artifactSourceUrl,
   artifactTabName,
+  artifactViewPath,
   artifactUrl,
   isArtifactFile,
   isArtifactUrl,
@@ -77,6 +78,26 @@ describe('artifactTabName', () => {
     expect(artifactTabName('', url)).toBe('Page')
     expect(artifactTabName(url, url, url)).toBe('Page')
     expect(artifactTabName('', url, `${ID}/`)).toBe('Page')
+  })
+})
+
+describe('artifactViewPath', () => {
+  it('is the path the address is at', () => {
+    expect(artifactViewPath(`maru-artifact://${ID}/`)).toBe('/')
+    expect(artifactViewPath(`maru-artifact://${ID}/markdown`)).toBe('/markdown')
+    expect(artifactViewPath(`maru-artifact://${ID}/svg`)).toBe('/svg')
+  })
+
+  it('is the view a source address came from', () => {
+    expect(artifactViewPath(artifactSourceUrl(ID))).toBe('/')
+    expect(artifactViewPath(artifactSourceUrl(ID, '/markdown'))).toBe('/markdown')
+    expect(artifactSourceUrl(ID, '/svg')).toBe(`maru-artifact://${ID}/source?view=%2Fsvg`)
+  })
+
+  it('falls back to the page for a view the app does not answer', () => {
+    expect(artifactViewPath(`maru-artifact://${ID}/source?view=%2Fsource`)).toBe('/')
+    expect(artifactViewPath(`maru-artifact://${ID}/source?view=%2Fetc`)).toBe('/')
+    expect(artifactViewPath('not a url')).toBe('/')
   })
 })
 

@@ -80,6 +80,35 @@ describe('ArtifactControls', () => {
     expect(again.onNavigate).toHaveBeenCalledWith(PREVIEW)
   })
 
+  it('goes back from the source of a Markdown document to the document, never to the raw file', () => {
+    stubBridge()
+    const markdown = `maru-artifact://${ID}/markdown`
+    const first = renderControls({ url: markdown })
+    fireEvent.click(screen.getByLabelText('Source'))
+    expect(first.onNavigate).toHaveBeenCalledWith(`${SOURCE}?view=%2Fmarkdown`)
+
+    cleanup()
+    const second = renderControls({ url: `${SOURCE}?view=%2Fmarkdown` })
+    fireEvent.click(screen.getByLabelText('Preview'))
+    expect(second.onNavigate).toHaveBeenCalledWith(markdown)
+  })
+
+  it('saves a Markdown document and a drawing under their own extensions', async () => {
+    const bridge = stubBridge()
+    renderControls({ url: `maru-artifact://${ID}/markdown`, title: 'Notes' })
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Save…'))
+    })
+    expect(bridge.localFiles.save).toHaveBeenLastCalledWith(`media://${ID}`, 'Notes.md')
+
+    cleanup()
+    renderControls({ url: `${SOURCE}?view=%2Fsvg`, title: 'Logo' })
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Save…'))
+    })
+    expect(bridge.localFiles.save).toHaveBeenLastCalledWith(`media://${ID}`, 'Logo.svg')
+  })
+
   it('copies the stored text and says Copied for a moment', async () => {
     vi.useFakeTimers()
     const bridge = stubBridge()
