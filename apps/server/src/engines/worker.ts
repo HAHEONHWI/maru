@@ -19,7 +19,15 @@ export interface WorkerEngine extends EngineBinary {
   readonly signInArgs: readonly string[] | null;
   readonly signInField?: string;
   readonly transcript: "jsonl" | "live" | "none";
+  readonly modelFlag?: string;
+  readonly prompts?: readonly EnginePrompt[];
   readonly modes: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
+}
+
+/** A screen the CLI stops on until a person answers, and what to tell that person. */
+export interface EnginePrompt {
+  readonly pattern: RegExp;
+  readonly reason: string;
 }
 
 const ACP_WORKER_ENGINES = Object.fromEntries(
@@ -36,6 +44,17 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     versionArgs: ["--version"],
     signInArgs: ["auth", "status"],
     transcript: "jsonl",
+    modelFlag: "--model",
+    prompts: [
+      {
+        pattern: /Is this a project you created or one you trust|Yes, I trust this folder/,
+        reason: "Claude Code asks whether to trust this folder. Open the terminal and answer it.",
+      },
+      {
+        pattern: /Do you want to (proceed|make this edit|create|overwrite|allow)/,
+        reason: "Claude Code asks for permission. Open the terminal and answer it.",
+      },
+    ],
     modes: {
       "read-only": ["--permission-mode", "plan"],
       guarded: ["--permission-mode", "default"],
@@ -51,6 +70,21 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     versionArgs: ["--version"],
     signInArgs: ["login", "status"],
     transcript: "jsonl",
+    modelFlag: "--model",
+    prompts: [
+      {
+        pattern: /The '[^'\n]{1,200}' model is not supported[^\n]*/,
+        reason: "Codex cannot use its default model with this account. Stop this Worker and start it again with a model, or change the model in Codex's own settings.",
+      },
+      {
+        pattern: /Do you trust the contents of this directory/,
+        reason: "Codex asks whether to trust this folder. Open the terminal and answer it.",
+      },
+      {
+        pattern: /Would you like to run the following command|Allow command\?/,
+        reason: "Codex asks for permission. Open the terminal and answer it.",
+      },
+    ],
     modes: {
       "read-only": ["--sandbox", "read-only"],
       workspace: ["--sandbox", "workspace-write"],
@@ -176,4 +210,17 @@ export function signInFieldOf(stdout: string, name: string): "signed-in" | "sign
   if (value === true) return "signed-in";
   if (value === false) return "signed-out";
   return "unknown";
+}
+
+export function modelArgs(engine: WorkerEngine, model: string | null | undefined): readonly string[] {
+  if (model === null || model === undefined || engine.modelFlag === undefined) return [];
+  return [engine.modelFlag, model];
+}
+
+/** The reason of the first prompt the screen shows, or null when the CLI is not waiting on a person. */
+export function screenPrompt(engine: WorkerEngine, screen: string): string | null {
+  for (const prompt of engine.prompts ?? []) {
+    if (prompt.pattern.test(screen)) return prompt.reason;
+  }
+  return null;
 }

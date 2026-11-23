@@ -25,11 +25,11 @@ import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../dev
 import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
 import { agentProblem } from "../agents/agents.js";
-import { agentsReady } from "../agents/detect.js";
+import { agentsReady, recheckMissingAgent } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
 import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
-import { ENGINES } from "../engines/worker.js";
+import { ENGINES, modelArgs, screenPrompt, type WorkerEngine } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
@@ -66,6 +66,9 @@ const LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun", "te
 const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
+const SCREEN_INTERVAL_MS = 6_000;
+const SCREEN_LINES = 40;
+const NO_MODEL_ON_JOINED = "A model can be chosen only for a Worker on the primary or an ssh device.";
 const STOP_POLL_MS = 100;
 const TERMINAL_GONE = "the worker's terminal is gone";
 const HOME_FOLDER = "~";
@@ -87,6 +90,7 @@ const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const rerunKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const stopping = new WeakMap<DatabaseSync, Set<string>>();
 const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
+const screens = new WeakMap<DatabaseSync, Map<string, { at: number; reason: string | null }>>();
 
 export interface LocalCapacity {
   readonly freeMemory: number;
@@ -152,7 +156,11 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   if (launching && fresh && params.device !== undefined && readDevice(host.db, params.device) === null) {
     throw new MethodError("not_found", `no device ${params.device}`);
   }
-  if (launching && fresh) await agentsReady(host);
+  if (fresh && params.model !== undefined) assertTakesModel(params.engine);
+  if (launching && fresh) {
+    await agentsReady(host);
+    await recheckMissingAgent(host, params.engine);
+  }
   const worker = startWorker(host, caller, params);
   if (!launching || !fresh) return worker;
   const settings = readSettings(host.db);
@@ -177,6 +185,19 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     const failed = settleWorker(host, worker.id, { status: "failed", progress: problemOf(error).slice(0, PROGRESS_MAX), capabilities: [] });
     host.hub.flush();
     return failed;
+  }
+}
+
+function engineOf(engine: string | null | undefined): WorkerEngine | null {
+  const name = workerEngineName(engine ?? null);
+  return name === null ? null : ENGINES[name];
+}
+
+function assertTakesModel(engine: string | undefined): void {
+  const known = engineOf(engine);
+  if (known === null) throw new MethodError("invalid_params", "a model needs an engine");
+  if (known.modelFlag === undefined) {
+    throw new MethodError("invalid_params", `${known.label} takes no model from Maru; choose it in ${known.label}'s own settings`);
   }
 }
 
@@ -287,11 +308,23 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
-  if (device.kind === "joined") return launchOnJoined(host, worker, engine, device, place, agentProblem(host.db, device, worker.engine));
+  if (device.kind === "joined") {
+    const problem = worker.model === undefined ? agentProblem(host.db, device, worker.engine) : NO_MODEL_ON_JOINED;
+    return launchOnJoined(host, worker, engine, device, place, problem);
+  }
   const local = device.kind === "primary" ? await locateLocalEngine(worker.engine, host.runEnv) : {};
   const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
-  const input = { engine, folder: place.folder, prompt: worker.prompt, notify: false, ...(local.bin === undefined ? {} : { bin: local.bin }) };
+  const known = engineOf(worker.engine);
+  const args = known === null ? [] : modelArgs(known, worker.model);
+  const input = {
+    engine,
+    folder: place.folder,
+    prompt: worker.prompt,
+    notify: false,
+    ...(local.bin === undefined ? {} : { bin: local.bin }),
+    ...(args.length === 0 ? {} : { args }),
+  };
   const outcome = problem !== null ? ({ ok: false, reason: problem } as const) : await launch(opened.source, opened.place, input, host.now());
   const settled = settleWorker(host, id, {
     device: device.id,
@@ -570,11 +603,50 @@ async function watchOne(host: WorkerHost, id: string): Promise<void> {
     const worker = await checkWorker(host, id);
     if (worker === null) return;
     if (worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
+    await watchScreen(host, worker);
     await followWorkerTranscript(host, worker, () => localRun(host, worker));
     if (!worker.capabilities.includes("terminal")) forgetTranscript(host.db, id);
   } catch {
     return;
   }
+}
+
+/**
+ * A CLI that stops on a question (trust this folder, allow this command) or on
+ * an error it cannot leave (a model the account may not use) keeps its window
+ * open, so the run still looks alive. The screen says so; the Worker then needs
+ * input with the reason, and runs again once the screen moves on.
+ */
+async function watchScreen(host: WorkerHost, worker: Worker): Promise<void> {
+  const engine = engineOf(worker.engine);
+  if (engine?.prompts === undefined || worker.tmux === null) return;
+  const seen = screensOf(host.db);
+  const last = seen.get(worker.id);
+  const asked = worker.status === "needs-input" && last?.reason !== null && last?.reason === worker.progress;
+  if (worker.status !== "running" && !asked) {
+    seen.delete(worker.id);
+    return;
+  }
+  const now = host.now().getTime();
+  if (last !== undefined && now - last.at < SCREEN_INTERVAL_MS) return;
+  const run = openRun(host, worker);
+  if (run === null) return;
+  const shown = await run.source.tmux(["capture-pane", "-p", "-J", "-t", windowArg(run.target)]);
+  if (!shown.ok) return;
+  const prompt = screenPrompt(engine, shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n"));
+  const reason = prompt !== null && asked && (await readRunFact(host, worker))?.turnEnded === true ? null : prompt;
+  seen.set(worker.id, { at: now, reason });
+  if (reason !== null && worker.status === "running") settleWorker(host, worker.id, { status: "needs-input", progress: reason });
+  if (reason === null && asked) settleWorker(host, worker.id, { status: "running", progress: null });
+}
+
+function screensOf(db: DatabaseSync): Map<string, { at: number; reason: string | null }> {
+  let map = screens.get(db);
+  if (map === undefined) {
+    map = new Map();
+    screens.set(db, map);
+  }
+  return map;
 }
 
 async function localRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
