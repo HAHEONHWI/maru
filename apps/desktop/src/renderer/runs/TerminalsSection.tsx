@@ -1,8 +1,11 @@
 import { useId } from 'react'
 import type { SessionKey } from '../../shared/runs'
 import { locationLabel } from './format'
-import { LocationBadge } from './RunsSection'
 import { useRuns } from './useRuns'
+
+export function LocationBadge({ label }: { label: string }) {
+  return <span className="runs-badge runs-location">{label}</span>
+}
 
 export function TerminalsSection({ onOpen }: { onOpen: (key: SessionKey) => void }) {
   const headingId = useId()

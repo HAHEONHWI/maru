@@ -133,23 +133,6 @@
   color: var(--text-weak, GrayText);
 }
 
-.runs-state-dot {
-  flex-shrink: 0;
-  width: var(--size-dot, 7px);
-  height: var(--size-dot, 7px);
-  border-radius: var(--radius-full, 999px);
-  background: var(--status-idle, #6a6a6a);
-}
-
-.runs-state-dot[data-state='running'] {
-  background: var(--status-working, #3fbf7f);
-}
-
-.runs-state-dot[data-state='failed'],
-.runs-state-dot[data-state='interrupted'] {
-  background: var(--status-error, #ef6461);
-}
-
 .runs-terminal {
   display: flex;
   flex-direction: column;
@@ -313,10 +296,6 @@
   transform: translate(-50%, -50%);
 }
 
-.runs-dialog[data-size='wide'] {
-  --runs-dialog-width: var(--palette-width, 600px);
-}
-
 .runs-dialog-title {
   margin: 0;
   font-size: var(--text-lg, 16px);
@@ -333,16 +312,6 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2, 8px);
-}
-
-.runs-problem {
-  margin: 0;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border: var(--hairline, 1px) solid var(--danger, #ef6461);
-  border-radius: var(--radius-md, 8px);
-  font-size: var(--text-sm, 12px);
-  line-height: var(--leading, 1.55);
-  color: var(--danger, #ef6461);
 }
 
 .runs-badges {
@@ -509,12 +478,6 @@ textarea.runs-settings-field {
 
 .runs-field-input {
   width: 100%;
-}
-
-.runs-field-hint {
-  margin: 0;
-  font-size: var(--text-sm, 12px);
-  color: var(--text-muted, GrayText);
 }
 
 .runs-segmented {

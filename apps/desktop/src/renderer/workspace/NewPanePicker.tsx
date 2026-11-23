@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
-import { requestNewRun } from '../runs/launchRequests'
 import { openNewTerminal } from '../runs/newTerminal'
 import { closeWorkspacePane, fillNewPaneAsBrowser, fillNewPaneAsChat } from './workspaceStore'
 
 const OPTIONS: ReadonlyArray<{
-  id: 'chat' | 'terminal' | 'run' | 'url'
+  id: 'chat' | 'terminal' | 'url'
   label: string
   hint: string
   icon: IconName
 }> = [
   { id: 'chat', label: 'Chat', hint: 'Empty chat pane', icon: 'chat' },
   { id: 'terminal', label: 'New terminal', hint: 'Open a shell', icon: 'terminal' },
-  { id: 'run', label: 'Open run', hint: 'Start or pick a run', icon: 'bolt' },
   { id: 'url', label: 'Open URL', hint: 'Browse in a pane', icon: 'globe' },
 ]
 
@@ -67,10 +65,6 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
     }
     if (id === 'url') {
       fillNewPaneAsBrowser(paneId)
-      return
-    }
-    if (id === 'run') {
-      requestNewRun({ intoPaneId: paneId })
       return
     }
     setBusy(true)

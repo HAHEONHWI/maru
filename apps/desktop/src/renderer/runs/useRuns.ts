@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import type { RunsListing, SessionKey } from '../../shared/runs'
 
 const POLL_MS_LOCAL = 30_000
@@ -105,13 +105,4 @@ function subscribe(listener: () => void): () => void {
 
 export function useRuns(): RunsSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot)
-}
-
-export function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs)
-    return () => clearInterval(timer)
-  }, [intervalMs])
-  return now
 }

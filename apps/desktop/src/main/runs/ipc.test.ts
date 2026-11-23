@@ -592,51 +592,6 @@ describe('runs IPC', () => {
     expect(t.remembered).toEqual([])
   })
 
-  it('launches a run with the launch script and answers its key', async () => {
-    const t = setup(root, auditFile, { shell: () => 'K 20261116-0900-fix-the-tests\n' })
-    const result = await t.invoke(RUNS_CHANNEL.launch, {
-      location: 'local',
-      engine: 'claude-code',
-      folder: '~/code/app',
-      prompt: 'Fix the tests',
-    })
-
-    expect(result).toEqual({ ok: true, key: 'run/local/20261116-0900-fix-the-tests' })
-    const script = t.scripts.at(-1) ?? ''
-    expect(script).toContain('Fix the tests')
-    expect(script).toContain('engine=claude-code')
-    expect(script).toContain('maru-runs')
-    expect(t.remembered).toEqual([['local', '~/code/app']])
-    await vi.waitFor(async () =>
-      expect((await auditLines()).map((l) => [l.action, l.key, l.detail])).toEqual([
-        ['launch', 'run/local/20261116-0900-fix-the-tests', { engine: 'claude-code' }],
-      ]),
-    )
-  })
-
-  it('reports a missing CLI from the launch script in words', async () => {
-    const t = setup(root, auditFile, { shell: () => 'E no-engine\n' })
-    expect(
-      await t.invoke(RUNS_CHANNEL.launch, {
-        location: 'local',
-        engine: 'cursor',
-        folder: '~',
-        prompt: 'Look around',
-      }),
-    ).toEqual({ ok: false, reason: 'Cursor CLI is not installed on This Mac.' })
-    await expect(
-      t.invoke(RUNS_CHANNEL.launch, { location: 'local', engine: 'vim', folder: '~', prompt: 'x' }),
-    ).rejects.toThrow()
-    expect(
-      await t.invoke(RUNS_CHANNEL.launch, {
-        location: 'local',
-        engine: 'cursor',
-        folder: '~',
-        prompt: '   ',
-      }),
-    ).toMatchObject({ ok: false })
-  })
-
   it('reports which agent CLIs and tmux a location has', async () => {
     const t = setup(root, auditFile, { shell: () => 'tmux\nengine claude-code\n' })
     expect(await t.invoke(RUNS_CHANNEL.capabilities, 'local')).toEqual({

@@ -1,11 +1,8 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
-import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import type { Agent } from '../../shared/assistant'
 import {
   isSshHost,
   LOCAL_LOCATION,
-  parseBotId,
   parseLocationId,
   parseWorkspacesSettings,
   PLACE_DEFAULTS,
@@ -147,7 +144,6 @@ function RemoteHost({
 export function WorkspacesSettings() {
   const [draft, setDraft] = useState<Settings | null>(null)
   const [localLabel, setLocalLabel] = useState('This computer')
-  const [bots, setBots] = useState<readonly Agent[]>([])
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
   const ids = {
     session: useId(),
@@ -164,14 +160,6 @@ export function WorkspacesSettings() {
       )
       setStatus({ kind: 'editing', fromEnv: view.fromEnv })
     })
-    void window.maru?.assistant?.snapshot().then(
-      (snap) => {
-        if (live) setBots(snap.index.agents)
-      },
-      () => {
-        if (live) setBots([])
-      },
-    )
     return () => {
       live = false
     }
@@ -210,18 +198,6 @@ export function WorkspacesSettings() {
       .map((remote) => remote.host.trim())
       .filter(isSshHost)
       .map((host) => ({ id: sshLocation(host), label: host })),
-  ]
-
-  const botValue = draft.defaultNotifyBotId ?? ''
-  const botChoices = [
-    { id: '', label: 'No default bot' },
-    ...bots.map((bot) => ({
-      id: bot.id,
-      label: bot.isDefault ? `${bot.name} (default)` : bot.name,
-    })),
-    ...(draft.defaultNotifyBotId && !bots.some((bot) => bot.id === draft.defaultNotifyBotId)
-      ? [{ id: draft.defaultNotifyBotId, label: draft.defaultNotifyBotId }]
-      : []),
   ]
 
   async function save(settings: Settings) {
@@ -297,9 +273,9 @@ export function WorkspacesSettings() {
         </div>
       </section>
       <section className="settings-group">
-        <h4 className="settings-group-title">New terminals and runs</h4>
+        <h4 className="settings-group-title">New terminals</h4>
         <div className="settings-card">
-          <Row label="Default location" description="Preselected in New terminal and New run.">
+          <Row label="Default location" description="Preselected in New terminal.">
             {locationControlKind(choices.map((choice) => choice.label)) === 'segmented' ? (
               <RadioGroup.Root
                 className="segmented"
@@ -336,38 +312,6 @@ export function WorkspacesSettings() {
                 }}
               />
             )}
-          </Row>
-          <Row
-            label="Notify bot when a run finishes"
-            description="Sends one event to the owning bot’s session. On by default."
-          >
-            <Switch.Root
-              className="switch"
-              checked={draft.notifyRunComplete}
-              onCheckedChange={(notifyRunComplete) => edit({ ...draft, notifyRunComplete })}
-              aria-label="Notify bot when a run finishes"
-            >
-              <Switch.Thumb className="switch-thumb" />
-            </Switch.Root>
-          </Row>
-          <Row
-            label="Default bot"
-            description="Owns hand-started runs. The bot’s main session receives the completion event."
-          >
-            <ChoiceMenu
-              name="Default bot"
-              text={botChoices.find((choice) => choice.id === botValue)?.label ?? 'No default bot'}
-              availability={
-                draft.notifyRunComplete
-                  ? { ok: true }
-                  : { ok: false, reason: 'Turn on run notifications to pick a bot.' }
-              }
-              items={botChoices}
-              value={botValue}
-              align="end"
-              side="bottom"
-              onSelect={(raw) => edit({ ...draft, defaultNotifyBotId: parseBotId(raw) })}
-            />
           </Row>
         </div>
         <div className="runs-settings-actions">

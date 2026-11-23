@@ -11,21 +11,17 @@ import { broadcastToWindows } from '../broadcast'
 import {
   INPUT_MAX_BYTES,
   LOCAL_LOCATION,
-  PROMPT_MAX_CHARS,
   RUNS_CHANNEL,
   SCROLL_MAX_LINES,
   TERMINAL_SESSION,
   TERMINAL_SIZE,
-  mainSessionForBot,
   parseAbsolutePath,
-  parseGatewaySessionKey,
   parseLocationId,
   parseSessionKey,
   parseWorkspacesSettings,
   sessionKey,
   sshLocation,
   type AttachResult,
-  type LaunchResult,
   type LocatedRun,
   type LocationCapabilities,
   type LocationId,
@@ -33,7 +29,6 @@ import {
   type OpenTerminalResult,
   type PlaceSettings,
   type RunControl,
-  type RunEngine,
   type RunSummary,
   type RunsListing,
   type SaveSettingsResult,
@@ -49,9 +44,7 @@ import {
   createAttachments,
   createPlainTerminals,
   createStopper,
-  ENGINES,
   expandHome,
-  launch,
   listTerminals,
   newTerminalId,
   openTerminalScript,
@@ -127,10 +120,6 @@ interface Registry {
 function placeOf(settings: WorkspacesSettings, location: LocationId): PlaceSettings | null {
   if (location === LOCAL_LOCATION) return settings.local
   return settings.remotes.find((remote) => sshLocation(remote.host) === location) ?? null
-}
-
-function parseEngine(raw: unknown): RunEngine | null {
-  return typeof raw === 'string' && Object.hasOwn(ENGINES, raw) ? (raw as RunEngine) : null
 }
 
 function parseCells(raw: unknown): number | null {
@@ -535,47 +524,6 @@ export function registerRunsIpc({
     if (!source) return { ok: true }
     await source.tmux(['kill-window', '-t', `=${TERMINAL_SESSION}:=${ref.id}`])
     return { ok: true }
-  })
-
-  handle(RUNS_CHANNEL.launch, async (raw): Promise<LaunchResult> => {
-    const input = (raw ?? {}) as Record<string, unknown>
-    const location = requireLocation(input.location)
-    const engine = parseEngine(input.engine)
-    if (!engine) throw new Error('Invalid engine')
-    const folder = parseAbsolutePath(input.folder)
-    if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
-    const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
-    if (prompt === '') return { ok: false, reason: 'Write what the run should do.' }
-    if (prompt.length > PROMPT_MAX_CHARS) return { ok: false, reason: 'The prompt is too long.' }
-    if (
-      input.ownerSession !== undefined &&
-      input.ownerSession !== null &&
-      !parseGatewaySessionKey(input.ownerSession)
-    ) {
-      return { ok: false, reason: 'That bot session key is not valid.' }
-    }
-    try {
-      const { settings } = await registry
-      const source = await sourceFor(location)
-      const place = placeOf(settings, location)
-      if (!place) return { ok: false, reason: 'That location is no longer configured.' }
-      const ownerSession =
-        input.ownerSession === null
-          ? null
-          : (parseGatewaySessionKey(input.ownerSession) ??
-            (settings.defaultNotifyBotId ? mainSessionForBot(settings.defaultNotifyBotId) : null))
-      const notify = typeof input.notify === 'boolean' ? input.notify : settings.notifyRunComplete
-      const outcome = await launch(source, place, { engine, folder, prompt, ownerSession, notify })
-      if (!outcome.ok) return outcome
-      const key = sessionKey({ kind: 'run', location, id: outcome.id })
-      void deps.settings
-        .remember(location, folder)
-        .catch((error: unknown) => console.error('runs:', error))
-      void deps.audit({ action: 'launch', key, detail: { engine } })
-      return { ok: true, key }
-    } catch (error) {
-      return { ok: false, reason: problemOf(error, 'Could not start the run.') }
-    }
   })
 
   onWithEvent(RUNS_CHANNEL.detach, (event, rawKey) => {

@@ -3,8 +3,7 @@ import * as Switch from '@radix-ui/react-switch'
 import type { JobStatus, JobView } from '../../shared/jobs'
 import type { SessionKey } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
-import { NewRunDialog, NewTerminalButton } from '../runs/LaunchDialogs'
-import { RunsSection } from '../runs/RunsSection'
+import { NewTerminalButton } from '../runs/LaunchDialogs'
 import { TerminalsSection } from '../runs/TerminalsSection'
 import { botConnection, serverOfflineSummary } from './connection'
 import { useAssistant } from './context'
@@ -151,12 +150,7 @@ export function JobsPanel({
             New Worker
           </button>
         ) : null}
-        {window.maru?.runs && (
-          <>
-            <NewTerminalButton />
-            <NewRunDialog />
-          </>
-        )}
+        {window.maru?.runs && <NewTerminalButton />}
       </div>
 
       <section className="rail-card" aria-labelledby="rail-jobs">
@@ -229,12 +223,7 @@ export function JobsPanel({
         />
       ) : null}
 
-      {window.maru?.runs && (
-        <>
-          <TerminalsSection onOpen={openInPane} />
-          <RunsSection onOpen={openInPane} />
-        </>
-      )}
+      {window.maru?.runs && <TerminalsSection onOpen={openInPane} />}
     </div>
   )
 }
