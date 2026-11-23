@@ -915,15 +915,16 @@ export type SkillEvidence = Infer<typeof skillEvidence>;
 export const skillCheck = object({ name: slug, ok: boolean, message: text });
 export type SkillCheck = Infer<typeof skillCheck>;
 
+/** `skill` and `retire` keep the name the model gave, so the format check can reject a bad one. */
 export const skillProposal = object({
   id,
   run: id,
   action: oneOf(SKILL_PROPOSAL_ACTIONS),
-  skill: slug,
+  skill: label,
   content: nullable(text),
-  retire: nullable(slug),
+  retire: nullable(label),
   retireReason: nullable(text),
-  evidence: array(id, { max: 200 }),
+  evidence: array(label, { max: 50 }),
   occurrences: count,
   reasoning: text,
   checks: array(skillCheck, { max: 32 }),
