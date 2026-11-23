@@ -21,7 +21,7 @@ This spec adds two small things:
 - I create my first bot in one click and it already knows what kind of bot it is.
 - I already use Maru, update the app, and never see the steps.
 - I skip the steps and can bring them back from Settings → Setup check.
-- From a terminal, `maru bot add helper Helper --template assistant` gives the same bot the app would make.
+- From a terminal, `maru bot add helper Helper --template assistant --chain <account> <model>` gives the same bot the app would make, and `maru account add <id> --engine claude --label <label>` adds the Claude subscription the app's Account screen adds.
 
 ## Scope / non-goals
 
@@ -65,6 +65,8 @@ A template adds nothing the user could not type. It writes one file in the bot f
 
 Under the name field the dialog shows a "Start from" row: Blank, then one chip per template the server returned. Choosing a template fills the name with the template's name unless the user already typed one, and shows the template's description. Create sends `template` and the role title. A server that does not know `bot.templates` returns no templates and the row is hidden.
 
+A **Model** row follows. A bot with no fallback chain cannot answer ("this bot has no model"), and the server has no default model, so the dialog asks once. The menu lists every model of the server's accounts. It starts on the model the newest bot uses, or on the only usable model; otherwise it reads "Pick a model" and Create waits for a choice. Create sends the choice as a one-entry chain. With no model account the row is hidden and the bot starts with no model, as `maru bot add` without `--chain` does.
+
 ### Get started (desktop)
 
 The steps replace the empty state of the chat area while no bot is open:
@@ -101,6 +103,7 @@ Two things in that app were looked at and left out. It reads subscription usage 
 - Protocol: samples and the settings parity list include `bot.templates`.
 - Desktop: the template picker (name fill, typed name kept, hidden without templates); the step model (order, details, completion); the stored record (new install, already paired, damaged record, close once, reopen); the steps component per server state; the chat area shows the steps, returns to the empty state after Skip, and closes the flow when all three are done.
 - UI audit: `first-run` (account step), `first-run-offline` (server step), `first-run-bot` (bot step), and `new-bot` with the template row.
+- End to end: `npm run e2e:get-started` starts a real Maru Server and the real app in temporary folders with a local test model. It pairs through the Connection form, adds an account with `maru`, creates the first bot from the dialog, sends a message, and checks the reply, the instructions on disk, the model request, the stored record, and a restart. The first run of this script found the missing model on a bot created in the app.
 
 ## Open questions
 

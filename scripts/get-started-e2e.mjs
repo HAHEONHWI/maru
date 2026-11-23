@@ -1,0 +1,568 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { launch } from "./bench-desktop.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const maruBin = path.join(root, "apps", "server", "dist", "cli", "bin.js");
+const rendererIndex = path.join(
+  root,
+  "apps",
+  "desktop",
+  "out",
+  "renderer",
+  "index.html",
+);
+
+const REPLY = "Hello from the model the test runs.";
+const QUESTION = "What can you do for me?";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** @param {string[]} argv */
+export function parseArgs(argv) {
+  const options = { shots: null, keep: false };
+  for (let at = 0; at < argv.length; at += 1) {
+    const arg = argv[at];
+    if (arg === "--keep") options.keep = true;
+    else if (arg === "--shots") {
+      const dir = argv[++at];
+      if (!dir) throw new Error("--shots needs a folder");
+      options.shots = path.resolve(dir);
+    } else throw new Error(`unknown option ${arg}`);
+  }
+  return options;
+}
+
+function sse(frames) {
+  return frames
+    .map(
+      ([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
+    )
+    .join("");
+}
+
+function replyFrames(text) {
+  return [
+    [
+      "message_start",
+      {
+        type: "message_start",
+        message: {
+          id: "msg_e2e_0001",
+          type: "message",
+          role: "assistant",
+          model: "test-model",
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 24, output_tokens: 1 },
+        },
+      },
+    ],
+    [
+      "content_block_start",
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      },
+    ],
+    [
+      "content_block_delta",
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text },
+      },
+    ],
+    ["content_block_stop", { type: "content_block_stop", index: 0 }],
+    [
+      "message_delta",
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 9 },
+      },
+    ],
+    ["message_stop", { type: "message_stop" }],
+  ];
+}
+
+/** A model endpoint that answers every turn with one line and keeps what it was sent. */
+export async function startModel() {
+  const requests = [];
+  const server = createHttpServer((req, res) => {
+    const url = req.url ?? "";
+    if (req.method === "GET" && url.startsWith("/v1/models")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          data: [{ id: "test-model", display_name: "Test model" }],
+          has_more: false,
+        }),
+      );
+      return;
+    }
+    if (req.method === "POST" && url.startsWith("/v1/messages")) {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => {
+        requests.push(Buffer.concat(chunks).toString("utf8"));
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+        });
+        res.end(sse(replyFrames(REPLY)));
+      });
+      return;
+    }
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: { type: "not_found_error", message: "no such route" },
+      }),
+    );
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address();
+  return {
+    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    requests,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+function serverEnv(world) {
+  return {
+    PATH: process.env.PATH ?? "",
+    HOME: world.serverHome,
+    MARU_HOME: world.dataDir,
+    CREDENTIALS_DIRECTORY: world.credentials,
+    TMPDIR: process.env.TMPDIR ?? "/tmp",
+    LANG: "en_US.UTF-8",
+  };
+}
+
+function maru(world, args, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [maruBin, ...args], {
+      env: serverEnv(world),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += String(chunk)));
+    child.stderr.on("data", (chunk) => (stderr += String(chunk)));
+    const timer = setTimeout(() => child.kill("SIGKILL"), 30_000);
+    child.once("error", reject);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout);
+      else
+        reject(
+          new Error(
+            `maru ${args.join(" ")} exited ${String(code)}: ${`${stderr}${stdout}`.trim()}`,
+          ),
+        );
+    });
+    child.stdin.end(input ?? "");
+  });
+}
+
+async function startDaemon(world) {
+  const port = await freePort();
+  const child = spawn(
+    process.execPath,
+    [maruBin, "serve", "--port", String(port)],
+    {
+      env: serverEnv(world),
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += String(chunk)));
+  child.stderr.on("data", (chunk) => (output += String(chunk)));
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null)
+      throw new Error(`maru serve exited:\n${output}`);
+    if (output.includes('"event":"listening"')) {
+      return {
+        url: `ws://127.0.0.1:${String(port)}`,
+        close: async () => {
+          if (child.exitCode !== null) return;
+          child.kill("SIGTERM");
+          await Promise.race([
+            new Promise((resolve) => child.once("exit", resolve)),
+            sleep(5000).then(() => child.kill("SIGKILL")),
+          ]);
+        },
+      };
+    }
+    await sleep(50);
+  }
+  child.kill("SIGKILL");
+  throw new Error(`maru serve did not start listening:\n${output}`);
+}
+
+function steps() {
+  return [...document.querySelectorAll(".get-started-step")].map((step) => ({
+    state: step.dataset.state,
+    text: step.textContent,
+    buttons: [...step.querySelectorAll("button")].map((button) =>
+      button.textContent.trim(),
+    ),
+  }));
+}
+
+function clickButton(label) {
+  const button = [...document.querySelectorAll("button")].find(
+    (element) =>
+      element.textContent.trim() === label ||
+      element.getAttribute("aria-label") === label,
+  );
+  if (!button || button.disabled) return false;
+  button.click();
+  return true;
+}
+
+function typeInto(label, value) {
+  const field = document.querySelector(`[aria-label="${label}"]`);
+  if (!field) return false;
+  const proto =
+    field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value").set.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+
+function pageText() {
+  return document.body.innerText;
+}
+
+function dialogOpen() {
+  return document.querySelector('[role="dialog"]') !== null;
+}
+
+function newBotState() {
+  const name = document.querySelector(".new-bot-dialog input.new-bot-name");
+  const picked = document.querySelector(
+    '.new-bot-template[aria-checked="true"]',
+  );
+  return name
+    ? { name: name.value, template: picked?.textContent.trim() ?? null }
+    : null;
+}
+
+async function until(what, read, test, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    last = await read();
+    if (test(last)) return last;
+    await sleep(100);
+  }
+  throw new Error(`${what}: timed out; last: ${JSON.stringify(last)}`);
+}
+
+async function press(cdp, key, code, keyCode) {
+  for (const type of ["keyDown", "keyUp"]) {
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+    });
+  }
+}
+
+const states = (list) => list.map((step) => step.state);
+
+function check(log, label, ok, detail = "") {
+  log.push({ label, ok });
+  const mark = ok ? "ok  " : "FAIL";
+  console.log(`${mark} ${label}${detail ? ` (${detail})` : ""}`);
+  if (!ok) throw new Error(`failed: ${label}${detail ? `: ${detail}` : ""}`);
+}
+
+async function shot(cdp, options, name) {
+  if (!options.shots) return;
+  mkdirSync(options.shots, { recursive: true });
+  const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+  writeFileSync(
+    path.join(options.shots, `${name}.png`),
+    Buffer.from(data, "base64"),
+  );
+}
+
+async function firstRun(world, options, log, model, daemon) {
+  const app = await launch({ fake: false, home: world.appHome });
+  const { cdp } = app;
+  try {
+    const first = await until(
+      "Get started appears",
+      () => cdp.evaluate(steps),
+      (list) => list.length === 3,
+    );
+    check(
+      log,
+      "a new install opens on the server step",
+      states(first).join() === "current,waiting,waiting",
+      states(first).join(),
+    );
+    check(
+      log,
+      "the server step offers install and pairing",
+      first[0].buttons.join() === "Install on this computer,Pair with a server",
+      first[0].buttons.join(),
+    );
+    await shot(cdp, options, "1-server-step");
+
+    await cdp.evaluate(clickButton, "Pair with a server");
+    await until(
+      "Connection settings open",
+      () => cdp.evaluate(typeInto, "Maru Server address", daemon.url),
+      Boolean,
+    );
+    const code = /^code:\s*(\S+)/m.exec(
+      await maru(world, ["device", "pair", "e2e-desktop"]),
+    )?.[1];
+    if (!code) throw new Error("maru device pair printed no code");
+    await cdp.evaluate(typeInto, "Pairing code", code);
+    await until(
+      "Pair is clickable",
+      () => cdp.evaluate(clickButton, "Pair"),
+      Boolean,
+    );
+    await until(
+      "the app pairs",
+      () => cdp.evaluate(pageText),
+      (text) => text.includes("Every bot in the sidebar runs on this server."),
+    );
+    await shot(cdp, options, "2-paired");
+    await press(cdp, "Escape", "Escape", 27);
+    await until(
+      "settings close",
+      () => cdp.evaluate(dialogOpen),
+      (open) => !open,
+    );
+
+    const paired = await until(
+      "the server step ticks off",
+      () => cdp.evaluate(steps),
+      (list) => list[0]?.state === "done",
+    );
+    check(
+      log,
+      "pairing moves Get started to the account step",
+      states(paired).join() === "done,current,waiting",
+      states(paired).join(),
+    );
+    await shot(cdp, options, "3-account-step");
+
+    await maru(
+      world,
+      [
+        "account",
+        "add",
+        "acct-test",
+        "--provider",
+        "anthropic",
+        "--label",
+        "Test model",
+        "--base-url",
+        model.baseUrl,
+      ],
+      "sk-test-0000000000000000\n",
+    );
+    await maru(world, ["account", "test", "acct-test"]);
+    const withAccount = await until(
+      "the account step ticks off with no click in the app",
+      () => cdp.evaluate(steps),
+      (list) => list[1]?.state === "done",
+    );
+    check(
+      log,
+      "an account added with maru ticks the account step by itself",
+      states(withAccount).join() === "done,done,current",
+      states(withAccount).join(),
+    );
+    await shot(cdp, options, "4-bot-step");
+
+    await cdp.evaluate(clickButton, "Create your first bot");
+    const dialog = await until(
+      "New bot opens on the assistant template",
+      () => cdp.evaluate(newBotState),
+      (state) => state?.template === "Assistant" && state.name === "Assistant",
+    );
+    check(
+      log,
+      "New bot opens with the Assistant template and its name",
+      dialog.template === "Assistant",
+    );
+    await shot(cdp, options, "5-new-bot");
+    await cdp.evaluate(clickButton, "Create");
+    await until(
+      "the bot's chat opens",
+      () => cdp.evaluate(typeInto, "Message Assistant", QUESTION),
+      Boolean,
+    );
+    check(log, "Create opens the new bot's chat", true);
+
+    const bots = (await maru(world, ["bot", "ls"])).trim().split("\n");
+    check(log, "the server has one bot", bots.length === 1, bots.join(" | "));
+    const botId = bots[0].split(/\s+/)[0];
+    const instructions = await maru(world, [
+      "bot",
+      "file",
+      "read",
+      botId,
+      "instructions.md",
+    ]);
+    check(
+      log,
+      "the bot folder holds the template's instructions under the bot's name",
+      instructions.startsWith("# Assistant\n") &&
+        instructions.includes("You are the user's personal assistant."),
+    );
+
+    await until(
+      "Send is clickable",
+      () => cdp.evaluate(clickButton, "Send"),
+      Boolean,
+    );
+    await until(
+      "the reply arrives in the chat",
+      () => cdp.evaluate(pageText),
+      (text) => text.includes(REPLY),
+      30_000,
+    );
+    check(log, "a message gets the model's reply in the app", true);
+    const sent = model.requests.at(-1) ?? "";
+    check(
+      log,
+      "the model request carries the template's instructions and the question",
+      sent.includes("You are the user's personal assistant.") &&
+        sent.includes(QUESTION),
+    );
+    await shot(cdp, options, "6-first-reply");
+
+    const record = await until(
+      "the flow is stored as completed",
+      () =>
+        JSON.parse(
+          readFileSync(path.join(app.userData, "setup-check.json"), "utf8"),
+        ).getStarted,
+      (stored) => stored?.outcome === "completed",
+    );
+    check(
+      log,
+      "setup-check.json records the flow as completed",
+      typeof record.closedAt === "number",
+    );
+  } finally {
+    await app.close();
+  }
+}
+
+async function secondRun(world, options, log) {
+  const app = await launch({ fake: false, home: world.appHome });
+  const { cdp } = app;
+  try {
+    await until(
+      "the sidebar lists the bot after a restart",
+      () => cdp.evaluate(pageText),
+      (text) => text.includes("Assistant"),
+    );
+    await sleep(1500);
+    const list = await cdp.evaluate(steps);
+    check(
+      log,
+      "Get started stays away after a restart",
+      list.length === 0,
+      String(list.length),
+    );
+    await shot(cdp, options, "7-after-restart");
+  } finally {
+    await app.close();
+  }
+}
+
+export async function run(options) {
+  for (const [file, hint] of [
+    [maruBin, "npm run build -w @chaeyn/maru-server"],
+    [rendererIndex, "npm run build -w @chaeyn/maru-desktop"],
+  ]) {
+    if (!existsSync(file)) throw new Error(`${file} is missing; run ${hint}`);
+  }
+  const base = mkdtempSync(path.join(tmpdir(), "maru-gs-"));
+  const world = {
+    base,
+    serverHome: path.join(base, "server-home"),
+    dataDir: path.join(base, "data"),
+    credentials: path.join(base, "cred"),
+    appHome: path.join(base, "app-home"),
+  };
+  for (const dir of [world.serverHome, world.credentials, world.appHome])
+    mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(world.credentials, "maru-sealing-key"),
+    Buffer.alloc(32, 7),
+  );
+  const log = [];
+  const model = await startModel();
+  let daemon = null;
+  try {
+    daemon = await startDaemon(world);
+    await firstRun(world, options, log, model, daemon);
+    await secondRun(world, options, log);
+  } finally {
+    await daemon?.close();
+    await model.close();
+    if (options.keep) console.log(`kept ${base}`);
+    else rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+  }
+  return log;
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  const log = await run(options);
+  console.log(`\nget-started e2e passed: ${String(log.length)} checks`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

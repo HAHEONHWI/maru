@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { runDoctor } from "../cli/doctor.js";
 import { AGENT_WIRE_ENGINES, claudeDoctorDetail, readClaudeSignIn } from "./index.js";
-import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION } from "./claude.js";
+import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION, CLAUDE_ENGINE, claudeSessionFields } from "./claude.js";
 
 describe("claude engine", () => {
   it("lists only Claude on this wire", () => {
     expect(AGENT_WIRE_ENGINES).toEqual(["claude"]);
+  });
+
+  it("opens a session with Maru's tools only and none of the user's own Claude Code set-up", () => {
+    const { options } = claudeSessionFields()._meta.claudeCode;
+    expect(options.tools).toEqual([]);
+    expect(options.allowedTools).toEqual(["mcp__maru"]);
+    expect(options.settingSources).toEqual([]);
+    expect(options.strictMcpConfig).toBe(true);
+    expect(options.persistSession).toBe(false);
+    expect(CLAUDE_ENGINE.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
   });
 
   it("drops the email from a sign-in payload", () => {

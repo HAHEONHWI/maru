@@ -1,7 +1,7 @@
 import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectMaruServer } from './client'
-import { createServerControls, parseModelRef, withServerChains } from './controls'
+import { createServerControls, newBotModels, parseModelRef, withServerChains } from './controls'
 import { FakeMaruServer, SONNET, testApiAccount as apiAccount } from './fake-server'
 
 const KEY = 'agent:scout:main'
@@ -46,6 +46,66 @@ async function setup() {
     server.requests.flatMap((request) => (request.method === method ? [request.params] : []))
   return { server, client, controls, sent }
 }
+
+describe('models for a new bot', () => {
+  const option = (ref: string, unavailable: string | null = null) => ({
+    ref,
+    name: ref,
+    unavailable,
+    thinkingLevels: [],
+    thinkingDefault: null,
+  })
+  const bot = (id: string, createdAt: string, chain: { account: string; model: string }[]) => ({
+    id,
+    name: id,
+    appearance: {},
+    orchestrator: false,
+    chain,
+    effort: null,
+    permission: null,
+    allowlist: [],
+    device: null,
+    createdAt,
+  })
+
+  it('suggests the only usable model, and none when there is a choice', () => {
+    expect(newBotModels([option('work/a')], []).suggested).toBe('work/a')
+    expect(newBotModels([option('work/a'), option('work/b', 'Work key: signed out')], [])).toEqual({
+      options: [
+        { ref: 'work/a', name: 'work/a', unavailable: null },
+        { ref: 'work/b', name: 'work/b', unavailable: 'Work key: signed out' },
+      ],
+      suggested: 'work/a',
+    })
+    expect(newBotModels([option('work/a'), option('work/b')], []).suggested).toBeNull()
+    expect(newBotModels([], []).suggested).toBeNull()
+  })
+
+  it('suggests the model the newest bot uses when it can still be used', () => {
+    const models = [option('work/a'), option('work/b'), option('gone/c', 'Gone: signed out')]
+    const bots = [
+      bot('old', '2026-01-01T00:00:00.000Z', [{ account: 'work', model: 'a' }]),
+      bot('new', '2026-01-03T00:00:00.000Z', [{ account: 'gone', model: 'c' }]),
+      bot('mid', '2026-01-02T00:00:00.000Z', [{ account: 'work', model: 'b' }]),
+    ]
+    expect(newBotModels(models, bots).suggested).toBe('work/b')
+  })
+
+  it("lists the server's models with no bot named", async () => {
+    const h = await setup()
+    expect(await h.controls.newBotModels()).toEqual({
+      options: [
+        {
+          ref: 'work/claude-sonnet',
+          name: 'Claude Sonnet',
+          group: 'Anthropic API key · Work key',
+          unavailable: null,
+        },
+      ],
+      suggested: 'work/claude-sonnet',
+    })
+  })
+})
 
 describe('Maru Server chat controls', () => {
   it('lists each account’s models with their efforts and the bot’s defaults', async () => {
