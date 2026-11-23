@@ -66,6 +66,12 @@ import {
   settingValues,
   settings,
   SIGN_IN_ENGINES,
+  skillEvidence,
+  skillInfo,
+  skillLoop,
+  skillProposal,
+  skillRun,
+  SKILL_PROPOSAL_STATUSES,
   slug,
   text,
   timestamp,
@@ -437,7 +443,35 @@ export const METHODS = {
   },
   "skill.list": {
     params: empty,
-    result: object({ skills: array(object({ name: slug, description: text })) }),
+    result: object({ skills: array(skillInfo) }),
+  },
+  "skill.evidence.list": {
+    params: object({}, { conversation: id, bot: id, turn: id, limit: integer({ min: 1, max: 200 }) }),
+    result: object({ evidence: array(skillEvidence) }),
+  },
+  "skill.reflect": {
+    params: object({ key }, { bot: id }),
+    result: skillRun,
+  },
+  "skill.proposal.list": {
+    params: object({}, { status: oneOf(SKILL_PROPOSAL_STATUSES), limit: integer({ min: 1, max: 200 }) }),
+    result: object({ proposals: array(skillProposal) }),
+  },
+  "skill.proposal.approve": {
+    params: object({ id, key }),
+    result: skillProposal,
+  },
+  "skill.proposal.reject": {
+    params: object({ id, key }),
+    result: skillProposal,
+  },
+  "skill.loop.get": {
+    params: empty,
+    result: skillLoop,
+  },
+  "skill.loop.set": {
+    params: object({ key }, { enabled: boolean, judge: integer({ min: 0, max: 100 }), bot: nullable(id) }),
+    result: skillLoop,
   },
 
   "settings.get": {

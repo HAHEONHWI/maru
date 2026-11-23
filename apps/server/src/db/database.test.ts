@@ -89,6 +89,9 @@ describe("migrate from an empty file", () => {
       expect(names.has("device_cursors")).toBe(true);
       expect(names.has("hooks")).toBe(true);
       expect(names.has("hook_runs")).toBe(true);
+      expect(names.has("skill_evidence")).toBe(true);
+      expect(names.has("skill_proposals")).toBe(true);
+      expect(names.has("skill_versions")).toBe(true);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -120,8 +123,9 @@ describe("migrate from an empty file", () => {
         { version: 24, name: "device_cursors" },
         { version: 25, name: "hooks" },
         { version: 26, name: "worker_model" },
+        { version: 27, name: "skill_loop" },
       ]);
-      expect(SCHEMA_VERSION).toBe(26);
+      expect(SCHEMA_VERSION).toBe(27);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -216,6 +220,7 @@ describe("migrate from an empty file", () => {
         { version: 24, name: "device_cursors" },
         { version: 25, name: "hooks" },
         { version: 26, name: "worker_model" },
+        { version: 27, name: "skill_loop" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -347,6 +352,7 @@ describe("migrate from an empty file", () => {
         { version: 24, name: "device_cursors" },
         { version: 25, name: "hooks" },
         { version: 26, name: "worker_model" },
+        { version: 27, name: "skill_loop" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

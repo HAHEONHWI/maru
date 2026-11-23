@@ -23,6 +23,7 @@ import { PairingCodes } from "../devices/pairing.js";
 import { startDailyJob } from "../daily/daily.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
+import { skillLoopJob } from "../skills/loop.js";
 import { startHooks } from "../hooks/runs.js";
 import { createWorkerWatcher } from "../workers/launch.js";
 import { pullWorkerEvents } from "../workers/joined-events.js";
@@ -296,7 +297,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     options.ready?.(services);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
-    const stopScheduler = startScheduler(services);
+    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(services)]);
     const stopHooks = startHooks(services);
     const stopDaily = startDailyJob(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);

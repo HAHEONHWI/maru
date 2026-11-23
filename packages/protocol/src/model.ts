@@ -879,3 +879,80 @@ export const clientPrefs = object({
   appearance: array(botAppearance, { max: MAX_APPEARANCE_OVERRIDES }),
 });
 export type ClientPrefs = Infer<typeof clientPrefs>;
+
+/** Skill improvement loop (spec 0036). */
+export const SKILL_ORIGINS = ["shipped", "user", "auto"] as const;
+export const SKILL_EVIDENCE_KINDS = ["skill-load", "tool-failed", "tool-denied", "correction"] as const;
+export const SKILL_PROPOSAL_ACTIONS = ["create", "update", "retire"] as const;
+export const SKILL_PROPOSAL_STATUSES = ["rejected", "waiting", "verified", "applied", "declined", "stale"] as const;
+export const SKILL_RUN_STATUSES = ["running", "done", "abstained", "error"] as const;
+
+export const skillInfo = object(
+  { name: slug, description: text },
+  {
+    origin: oneOf(SKILL_ORIGINS),
+    version: nullable(integer({ min: 1 })),
+    proposal: nullable(id),
+    changedAt: nullable(timestamp),
+  },
+);
+export type SkillInfo = Infer<typeof skillInfo>;
+
+export const skillEvidence = object({
+  id,
+  turn: id,
+  conversation: id,
+  bot: id,
+  message: nullable(id),
+  kind: oneOf(SKILL_EVIDENCE_KINDS),
+  skill: nullable(slug),
+  tool: nullable(label),
+  detail: text,
+  createdAt: timestamp,
+});
+export type SkillEvidence = Infer<typeof skillEvidence>;
+
+export const skillCheck = object({ name: slug, ok: boolean, message: text });
+export type SkillCheck = Infer<typeof skillCheck>;
+
+/** `skill` and `retire` keep the name the model gave, so the format check can reject a bad one. */
+export const skillProposal = object({
+  id,
+  run: id,
+  action: oneOf(SKILL_PROPOSAL_ACTIONS),
+  skill: label,
+  content: nullable(text),
+  retire: nullable(label),
+  retireReason: nullable(text),
+  evidence: array(label, { max: 50 }),
+  occurrences: count,
+  reasoning: text,
+  checks: array(skillCheck, { max: 32 }),
+  judge: nullable(object({ verdict: oneOf(["cleared", "not-cleared"] as const), reason: text })),
+  status: oneOf(SKILL_PROPOSAL_STATUSES),
+  createdAt: timestamp,
+  decidedBy: nullable(label),
+  decidedAt: nullable(timestamp),
+});
+export type SkillProposal = Infer<typeof skillProposal>;
+
+export const skillRun = object({
+  id,
+  bot: nullable(id),
+  trigger: oneOf(["schedule", "manual"] as const),
+  status: oneOf(SKILL_RUN_STATUSES),
+  note: nullable(text),
+  proposals: array(skillProposal, { max: 16 }),
+  startedAt: timestamp,
+  endedAt: nullable(timestamp),
+});
+export type SkillRun = Infer<typeof skillRun>;
+
+export const skillLoop = object({
+  enabled: boolean,
+  judge: integer({ min: 0, max: 100 }),
+  bot: nullable(id),
+  lastRunAt: nullable(timestamp),
+  nextRunAt: nullable(timestamp),
+});
+export type SkillLoop = Infer<typeof skillLoop>;

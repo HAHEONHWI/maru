@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { composeSystem } from "../loop/context.js";
 import { readTurnSources } from "../bots/files.js";
 import type { StoredToolCall } from "../loop/engine.js";
 import { runTool } from "../tools/run.js";
-import { ensureShippedSkills, listSkills, readSkill, shippedSkillsRoot } from "./skills.js";
+import { applySkillChange, ensureShippedSkills, listSkills, readSkill, shippedSkillsRoot } from "./skills.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const dirs: string[] = [];
@@ -144,5 +144,45 @@ describe("skills", () => {
     ensureShippedSkills(dataDir);
     expect(() => lstatSync(join(dataDir, "skills", "no-longer-shipped"))).toThrow();
     expect(lstatSync(join(dataDir, "skills", "own-link")).isSymbolicLink()).toBe(true);
+  });
+});
+
+function skillFile(name: string, steps = "Steps.\n"): string {
+  return `---\nname: ${name}\ndescription: Use when testing.\n---\n${steps}`;
+}
+
+describe("skill write path", () => {
+  it("refuses links, user skills, and changed files", () => {
+    const f = { dataDir: tempDir() };
+    mkdirSync(join(f.dataDir, "skills", "mine"), { recursive: true });
+    writeFileSync(join(f.dataDir, "skills", "mine", "SKILL.md"), skillFile("mine"));
+    const target = tempDir();
+    writeFileSync(join(target, "SKILL.md"), skillFile("linked"));
+    symlinkSync(target, join(f.dataDir, "skills", "linked"));
+
+    expect(applySkillChange(f.dataDir, { kind: "update", name: "linked", content: "x", baseHash: "" }, { version: 1, hash: "" }, 2)).toEqual({
+      ok: false,
+      reason: "link",
+    });
+    expect(applySkillChange(f.dataDir, { kind: "update", name: "mine", content: "x", baseHash: "" }, null, 1)).toEqual({
+      ok: false,
+      reason: "not-owned",
+    });
+    expect(applySkillChange(f.dataDir, { kind: "create", name: "mine", content: "x" }, null, 1)).toEqual({ ok: false, reason: "exists" });
+    const made = applySkillChange(f.dataDir, { kind: "create", name: "fresh", content: skillFile("fresh") }, null, 1);
+    if (!made.ok) throw new Error("create failed");
+    expect(
+      applySkillChange(f.dataDir, { kind: "update", name: "fresh", content: "y", baseHash: "other" }, { version: 1, hash: made.hash }, 2),
+    ).toEqual({ ok: false, reason: "changed" });
+    const updated = applySkillChange(
+      f.dataDir,
+      { kind: "update", name: "fresh", content: skillFile("fresh", "v2\n"), baseHash: made.hash },
+      { version: 1, hash: made.hash },
+      2,
+    );
+    expect(updated.ok).toBe(true);
+    expect(readFileSync(join(f.dataDir, "skill-versions", "fresh", "1.md"), "utf8")).toBe(skillFile("fresh"));
+    expect(readFileSync(join(f.dataDir, "skill-versions", "fresh", "2.md"), "utf8")).toBe(skillFile("fresh", "v2\n"));
+    expect(readFileSync(join(target, "SKILL.md"), "utf8")).toBe(skillFile("linked"));
   });
 });

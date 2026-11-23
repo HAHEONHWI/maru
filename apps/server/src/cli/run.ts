@@ -273,7 +273,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: await runProfile(parsed.profile, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "skill") {
-      return { exitCode: 0, stdout: await runSkill(dataPaths(dataDir).socketPath, env), stderr: "" };
+      return { exitCode: 0, stdout: await runSkill(parsed.skill, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "approval") {
       return { exitCode: 0, stdout: await runApproval(parsed.approval, dataPaths(dataDir).socketPath, env), stderr: "" };

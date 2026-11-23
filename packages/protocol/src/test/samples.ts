@@ -19,6 +19,10 @@ import type {
   PluginRecord,
   Routine,
   Settings,
+  SkillEvidence,
+  SkillLoop,
+  SkillProposal,
+  SkillRun,
   Worker,
   Turn,
 } from "../model.js";
@@ -383,6 +387,57 @@ const sampleRoutineWithRun = {
   id: "routine-2",
   lastRun: { at, result: "ok" },
 } satisfies Routine;
+
+const sampleSkillEvidence = {
+  id: "ev-1",
+  turn: "turn-1",
+  conversation: "conv-main",
+  bot: "bot-test",
+  message: "msg-step",
+  kind: "skill-load",
+  skill: "release-notes",
+  tool: "read",
+  detail: "read skill:release-notes",
+  createdAt: at,
+} satisfies SkillEvidence;
+
+const sampleSkillProposal = {
+  id: "prop-1",
+  run: "skrun-1",
+  action: "create",
+  skill: "release-notes",
+  content: "---\nname: release-notes\ndescription: Use when writing release notes.\n---\nSteps.\n",
+  retire: null,
+  retireReason: null,
+  evidence: ["ev-1", "ev-2"],
+  occurrences: 2,
+  reasoning: "The user asked for the same steps twice.",
+  checks: [{ name: "format", ok: true, message: "" }],
+  judge: { verdict: "cleared", reason: "The evidence supports it." },
+  status: "waiting",
+  createdAt: at,
+  decidedBy: null,
+  decidedAt: null,
+} satisfies SkillProposal;
+
+const sampleSkillRun = {
+  id: "skrun-1",
+  bot: "bot-test",
+  trigger: "manual",
+  status: "done",
+  note: null,
+  proposals: [sampleSkillProposal],
+  startedAt: at,
+  endedAt: at,
+} satisfies SkillRun;
+
+const sampleSkillLoop = {
+  enabled: false,
+  judge: 100,
+  bot: null,
+  lastRunAt: null,
+  nextRunAt: null,
+} satisfies SkillLoop;
 
 const sampleHook = {
   id: "hook-1",
@@ -856,7 +911,34 @@ export const METHOD_SAMPLES: MethodSamples = {
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
   "skill.list": {
     params: [{}],
-    result: [{ skills: [{ name: "maru", description: "Commands a bot can run." }] }],
+    result: [
+      { skills: [{ name: "maru", description: "Commands a bot can run." }] },
+      {
+        skills: [
+          { name: "maru", description: "Commands a bot can run.", origin: "shipped", version: null, proposal: null, changedAt: null },
+          { name: "release-notes", description: "Use when writing release notes.", origin: "auto", version: 2, proposal: "prop-1", changedAt: at },
+        ],
+      },
+    ],
+  },
+  "skill.evidence.list": {
+    params: [{}, { conversation: "conv-main", limit: 50 }, { bot: "bot-test", turn: "turn-1" }],
+    result: [{ evidence: [sampleSkillEvidence] }],
+  },
+  "skill.reflect": {
+    params: [{ key: "k-sk1" }, { key: "k-sk2", bot: "bot-test" }],
+    result: [sampleSkillRun, { ...sampleSkillRun, status: "abstained", proposals: [] }],
+  },
+  "skill.proposal.list": {
+    params: [{}, { status: "waiting", limit: 20 }],
+    result: [{ proposals: [sampleSkillProposal] }],
+  },
+  "skill.proposal.approve": { params: [{ id: "prop-1", key: "k-sk3" }], result: [{ ...sampleSkillProposal, status: "applied", decidedBy: "local", decidedAt: at }] },
+  "skill.proposal.reject": { params: [{ id: "prop-1", key: "k-sk4" }], result: [{ ...sampleSkillProposal, status: "declined", decidedBy: "local", decidedAt: at }] },
+  "skill.loop.get": { params: [{}], result: [sampleSkillLoop] },
+  "skill.loop.set": {
+    params: [{ key: "k-sk5", enabled: true }, { key: "k-sk6", judge: 50, bot: null }],
+    result: [{ ...sampleSkillLoop, enabled: true, nextRunAt: at }],
   },
   "settings.get": { params: [{}], result: [sampleSettings] },
   "settings.update": {
