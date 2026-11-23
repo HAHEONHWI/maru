@@ -12,11 +12,13 @@ export function ImageActionMenu({
   open,
   onOpenChange,
   anchor,
+  onOpenInPane,
 }: {
   image: PreviewImage
   open: boolean
   onOpenChange(open: boolean): void
   anchor: MenuAnchor | null
+  onOpenInPane?: (() => void) | null
 }) {
   const container = usePortalContainer()
   const openTarget = previewOpenTarget(image)
@@ -48,6 +50,18 @@ export function ImageActionMenu({
             <Icon name="download" />
             <span className="menu-item-title">Save image as…</span>
           </DropdownMenu.Item>
+          {onOpenInPane && (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => {
+                onOpenChange(false)
+                onOpenInPane()
+              }}
+            >
+              <Icon name="globe" />
+              <span className="menu-item-title">Open drawing</span>
+            </DropdownMenu.Item>
+          )}
           {openTarget && (
             <DropdownMenu.Item
               className="menu-item"

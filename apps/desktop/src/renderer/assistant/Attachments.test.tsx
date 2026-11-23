@@ -484,3 +484,54 @@ describe('an HTML attachment', () => {
     expect(screen.getByText('budget.html')).toBeTruthy()
   })
 })
+
+describe('a Markdown attachment', () => {
+  it('draws a document card that opens the rendered page', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openUrlInPane').mockImplementation(() => undefined)
+    const notes: AttachmentInfo = {
+      name: 'release-notes.md',
+      mimeType: 'text/markdown',
+      size: 1024,
+      ref: serverMediaRef('a'.repeat(64)),
+    }
+
+    renderList([notes])
+    expect(screen.getByText('release-notes')).toBeTruthy()
+    expect(screen.getByText(/^Document/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open release-notes' }))
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/markdown`)
+    open.mockRestore()
+  })
+})
+
+describe('an SVG attachment', () => {
+  it('keeps its preview and opens the drawing beside the conversation', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openUrlInPane').mockImplementation(() => undefined)
+    const thumbnail = vi.fn(async () => ({
+      ok: true as const,
+      url: 'data:image/svg+xml;base64,PHN2Zy8+',
+      width: 144,
+      height: 144,
+    }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
+    })
+    const drawing: AttachmentInfo = {
+      name: 'chart.svg',
+      mimeType: 'image/svg+xml',
+      size: 512,
+      ref: serverMediaRef('c'.repeat(64)),
+    }
+
+    renderList([drawing], 'above-bubble')
+    expect(await screen.findByRole('img', { name: 'chart.svg' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open drawing' }))
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'c'.repeat(64)}/svg`)
+    open.mockRestore()
+  })
+})

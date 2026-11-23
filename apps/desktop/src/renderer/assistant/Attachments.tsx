@@ -1,6 +1,14 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
-import { artifactUrl, isArtifactFile } from '../../shared/artifacts'
+import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PAGE_PATH,
+  ARTIFACT_SVG_PATH,
+  artifactKindOf,
+  artifactUrl,
+  type ArtifactKind,
+  isArtifactFile,
+} from '../../shared/artifacts'
 import { isHttpUrl } from '../../shared/browser'
 import {
   isRemoteMedia,
@@ -20,7 +28,7 @@ import {
   type PreviewImage,
 } from './attachmentModel'
 import { formatBytes } from './format'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { ImageActionMenu } from './ImageActionMenu'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
@@ -50,20 +58,30 @@ type ChipProps = {
   onRemove?: () => void
 }
 
-/** A page a bot made: one HTML file. Open runs it in a pane beside the conversation (spec 0035). */
+/** Each kind opens at its own address, so an SVG never reaches the page address that serves HTML. */
+const CARD_KINDS = {
+  html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'Page' },
+  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Document' },
+  svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'Drawing' },
+} as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: string }>
+
+/** A file a bot made that opens in a pane: an HTML page, a Markdown document, or an SVG drawing. */
 function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; mediaId: string }) {
   const localPath = localPathOf(attachment)
-  const title = attachment.name.replace(/\.html?$/i, '') || attachment.name
+  const card = CARD_KINDS[artifactKindOf(attachment) ?? 'html']
+  const title = attachment.name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || attachment.name
+  const url = artifactUrl(mediaId, card.path)
 
   return (
     <li className="artifact-card">
       <span className="artifact-card-icon" aria-hidden>
-        <Icon name="globe" size={16} />
+        <Icon name={card.icon} size={16} />
       </span>
       <span className="artifact-card-text">
         <span className="artifact-card-title">{title}</span>
         <span className="artifact-card-meta">
-          Page{attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
+          {card.label}
+          {attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
         </span>
       </span>
       {isRemoteMedia(localPath) && (
@@ -85,7 +103,7 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
         className="text-button"
         data-variant="primary"
         aria-label={`Open ${title}`}
-        onClick={() => openUrlInPane(artifactUrl(mediaId), { name: title })}
+        onClick={() => openUrlInPane(url, { name: title })}
       >
         Open
       </button>
@@ -96,6 +114,13 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
 function artifactMediaOf(attachment: AttachmentInfo): string | null {
   if (!isArtifactFile(attachment)) return null
   return parseServerMediaRef(attachment.ref)
+}
+
+/** The pane an attachment opens in when it is a drawing: its preview stays, and Open shows it large. */
+function drawingUrlOf(attachment: AttachmentInfo): string | null {
+  const mediaId = artifactMediaOf(attachment)
+  if (!mediaId || artifactKindOf(attachment) !== 'svg') return null
+  return artifactUrl(mediaId, ARTIFACT_SVG_PATH)
 }
 
 function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) {
@@ -203,6 +228,7 @@ function ImageThumb({
 }: ThumbProps) {
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
+  const drawingUrl = drawingUrlOf(attachment)
   const sourceKey = preview?.src ?? null
   const resolveKey = `${sourceKey ?? ''}|${localPath ?? ''}`
   const maxEdge = actions ? MESSAGE_IMAGE_MAX_EDGE : THUMB_MAX_EDGE
@@ -372,6 +398,15 @@ function ImageThumb({
                 }}
               />
             )}
+            {drawingUrl && (
+              <IconButton
+                label="Open drawing"
+                icon="image"
+                iconSize={13}
+                className="icon-button attachment-thumb-action attachment-thumb-action-direct"
+                onClick={() => openUrlInPane(drawingUrl)}
+              />
+            )}
             <IconButton
               label="More actions"
               icon="more"
@@ -410,6 +445,7 @@ function ImageThumb({
             if (!next) setAnchor(null)
           }}
           anchor={anchor}
+          onOpenInPane={drawingUrl ? () => openUrlInPane(drawingUrl) : null}
         />
       )}
     </li>

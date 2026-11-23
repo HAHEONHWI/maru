@@ -1,31 +1,95 @@
 import type { Session, WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { ARTIFACT_PARTITION, artifactUrl } from '../shared/artifacts'
+import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PARTITION,
+  ARTIFACT_SVG_PATH,
+  artifactUrl,
+} from '../shared/artifacts'
 import { BROWSER_CHANNELS } from '../shared/browser'
 import { artifactResponse, configureArtifacts } from './artifacts'
 
 const ID = 'b'.repeat(64)
 const PAGE = '<!doctype html><title>Page</title>'
 
-describe('artifactResponse', () => {
-  const deps = {
-    resolve: vi.fn(async (id: string) => (id === ID ? '/cache/page.html' : null)),
-    read: vi.fn(async () => new TextEncoder().encode(PAGE)),
+function depsFor(bytes: Uint8Array) {
+  return {
+    resolve: vi.fn(async (id: string) => (id === ID ? '/cache/file' : null)),
+    read: vi.fn(async () => bytes),
   }
+}
 
+const encode = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+describe('artifactResponse', () => {
   it('serves the stored page as HTML under the artifact policy', async () => {
-    const response = await artifactResponse(artifactUrl(ID), deps)
+    const response = await artifactResponse(artifactUrl(ID), depsFor(encode(PAGE)))
     expect(response.status).toBe(200)
     expect(await response.text()).toBe(PAGE)
     expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(response.headers.get('content-security-policy')).toContain("form-action 'none'")
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('renders Markdown with headings and GFM tables in a fixed page', async () => {
+    const markdown = '# Report\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n'
+    const response = await artifactResponse(
+      artifactUrl(ID, ARTIFACT_MARKDOWN_PATH),
+      depsFor(encode(markdown)),
+    )
+    const body = await response.text()
+    expect(response.status).toBe(200)
+    expect(body).toContain('<h1>Report</h1>')
+    expect(body).toContain('<table>')
+    expect(body).toContain('<td>1</td>')
+    expect(body.startsWith('<!doctype html>')).toBe(true)
+    expect(body).not.toMatch(/<link\b|<script\b[^>]*src=/i)
+  })
+
+  it('shows raw HTML in Markdown as text and runs none of it', async () => {
+    const markdown = '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n'
+    const response = await artifactResponse(
+      artifactUrl(ID, ARTIFACT_MARKDOWN_PATH),
+      depsFor(encode(markdown)),
+    )
+    const body = await response.text()
+    expect(body).not.toContain('<script')
+    expect(body).not.toContain('<img')
+    expect(body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(body).toContain('&lt;img src=x onerror=alert(1)&gt;')
+  })
+
+  it('shows an SVG through an img with a data URL and never inlines its markup', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    const response = await artifactResponse(
+      artifactUrl(ID, ARTIFACT_SVG_PATH),
+      depsFor(encode(svg)),
+    )
+    const body = await response.text()
+    expect(response.status).toBe(200)
+    expect(body).toContain('<img src="data:image/svg+xml;base64,')
+    expect(body).not.toContain('<script')
+    expect(body).not.toContain('<svg')
+    expect(body).toContain(Buffer.from(svg).toString('base64'))
   })
 
   it('answers 404 for another path, another scheme, and a page that cannot be fetched', async () => {
+    const deps = depsFor(encode(PAGE))
     expect((await artifactResponse(`maru-artifact://${ID}/other.js`, deps)).status).toBe(404)
+    expect((await artifactResponse(`maru-artifact://${ID}/anything-else`, deps)).status).toBe(404)
     expect((await artifactResponse(`https://${ID}/`, deps)).status).toBe(404)
     expect((await artifactResponse(artifactUrl('c'.repeat(64)), deps)).status).toBe(404)
+  })
+
+  it('keeps the artifact policy and nosniff on every answer it serves', async () => {
+    const deps = depsFor(encode(PAGE))
+    for (const path of ['/', ARTIFACT_MARKDOWN_PATH, ARTIFACT_SVG_PATH]) {
+      const response = await artifactResponse(artifactUrl(ID, path), deps)
+      expect(response.headers.get('content-security-policy')).toContain("object-src 'none'")
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(response.headers.get('cache-control')).toBe('no-store')
+    }
   })
 })
 

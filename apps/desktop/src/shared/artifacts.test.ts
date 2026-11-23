@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PAGE_PATH,
+  ARTIFACT_SVG_PATH,
   artifactContentSecurityPolicy,
+  artifactKindOf,
   artifactMediaId,
   artifactPageName,
   artifactRequestAllowed,
@@ -20,6 +24,21 @@ describe('artifact URLs', () => {
     expect(isArtifactUrl('maru-artifact://short/')).toBe(false)
     expect(isArtifactUrl(`https://${ID}/`)).toBe(false)
     expect(isArtifactUrl('not a url')).toBe(false)
+  })
+
+  it('reaches each of the three pages', () => {
+    expect(ARTIFACT_PAGE_PATH).toBe('/')
+    expect(artifactUrl(ID, ARTIFACT_PAGE_PATH)).toBe(`maru-artifact://${ID}/`)
+    expect(artifactUrl(ID, ARTIFACT_MARKDOWN_PATH)).toBe(`maru-artifact://${ID}/markdown`)
+    expect(artifactUrl(ID, ARTIFACT_SVG_PATH)).toBe(`maru-artifact://${ID}/svg`)
+  })
+
+  it('reads the media id back from every page address', () => {
+    expect(artifactMediaId(`maru-artifact://${ID}/`)).toBe(ID)
+    expect(artifactMediaId(`maru-artifact://${ID}/markdown`)).toBe(ID)
+    expect(artifactMediaId(`maru-artifact://${ID}/svg`)).toBe(ID)
+    expect(artifactMediaId(`maru-artifact://${ID}/svg#top`)).toBe(ID)
+    expect(artifactMediaId(`maru-artifact://${'A'.repeat(64)}/`)).toBeNull()
   })
 })
 
@@ -57,13 +76,48 @@ describe('artifactTabName', () => {
   })
 })
 
+describe('artifactKindOf', () => {
+  it('reads a Markdown document from its type or its extension', () => {
+    expect(artifactKindOf({ name: 'notes.md', mimeType: 'text/markdown' })).toBe('markdown')
+    expect(artifactKindOf({ name: 'notes', mimeType: 'text/markdown; charset=utf-8' })).toBe(
+      'markdown',
+    )
+    expect(artifactKindOf({ name: 'notes.md', mimeType: 'application/octet-stream' })).toBe(
+      'markdown',
+    )
+    expect(artifactKindOf({ name: 'notes.markdown', mimeType: 'application/octet-stream' })).toBe(
+      'markdown',
+    )
+  })
+
+  it('reads a drawing from its type or its extension', () => {
+    expect(artifactKindOf({ name: 'chart.svg', mimeType: 'image/svg+xml' })).toBe('svg')
+    expect(artifactKindOf({ name: 'chart', mimeType: 'image/svg+xml; charset=utf-8' })).toBe('svg')
+    expect(artifactKindOf({ name: 'chart.svg', mimeType: 'application/octet-stream' })).toBe('svg')
+  })
+
+  it('reads an HTML page from its type or its extension', () => {
+    expect(artifactKindOf({ name: 'report.html', mimeType: 'text/html' })).toBe('html')
+    expect(artifactKindOf({ name: 'page.HTM', mimeType: 'application/octet-stream' })).toBe('html')
+  })
+
+  it('is null for a file the app does not draw itself', () => {
+    expect(artifactKindOf({ name: 'photo.png', mimeType: 'image/png' })).toBeNull()
+    expect(artifactKindOf({ name: 'bundle.zip', mimeType: 'application/zip' })).toBeNull()
+    expect(artifactKindOf({ name: 'notes.md', mimeType: 'text/plain' })).toBeNull()
+    expect(artifactKindOf({ name: 'photo.html.png', mimeType: 'image/png' })).toBeNull()
+  })
+})
+
 describe('isArtifactFile', () => {
-  it('is an HTML file', () => {
+  it('is a file the app shows in a pane of its own', () => {
     expect(isArtifactFile({ name: 'report.html', mimeType: 'text/html' })).toBe(true)
     expect(isArtifactFile({ name: 'report', mimeType: 'text/html; charset=utf-8' })).toBe(true)
     expect(isArtifactFile({ name: 'page.HTM', mimeType: 'application/octet-stream' })).toBe(true)
-    expect(isArtifactFile({ name: 'notes.md', mimeType: 'text/markdown' })).toBe(false)
+    expect(isArtifactFile({ name: 'notes.md', mimeType: 'text/markdown' })).toBe(true)
+    expect(isArtifactFile({ name: 'chart.svg', mimeType: 'image/svg+xml' })).toBe(true)
     expect(isArtifactFile({ name: 'photo.html.png', mimeType: 'image/png' })).toBe(false)
+    expect(isArtifactFile({ name: 'bundle.zip', mimeType: 'application/zip' })).toBe(false)
   })
 })
 
@@ -71,6 +125,7 @@ describe('artifactRequestAllowed', () => {
   it('allows the page itself, inline data, and the listed hosts over https', () => {
     expect(artifactRequestAllowed(artifactUrl(ID))).toBe(true)
     expect(artifactRequestAllowed('data:text/css,body{}')).toBe(true)
+    expect(artifactRequestAllowed(`maru-artifact://${ID}/svg`)).toBe(true)
     expect(artifactRequestAllowed('blob:maru-artifact://x/1')).toBe(true)
     expect(artifactRequestAllowed('https://cdn.jsdelivr.net/npm/chart.js')).toBe(true)
     expect(artifactRequestAllowed('https://fonts.gstatic.com/s/inter.woff2')).toBe(true)
