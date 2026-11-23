@@ -1,4 +1,4 @@
-import { parseSaveModelChainInput } from '../../shared/model-chains'
+import { isModelRef, parseSaveModelChainInput } from '../../shared/model-chains'
 import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
@@ -8,7 +8,7 @@ import { isBotTemplateId } from '../../shared/bot-templates'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
 import type { ServerMedia } from '../server/media'
-import { createServerControls } from '../server/controls'
+import { createServerControls, parseModelRef } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerRoutines } from '../server/routines'
 import { createServerWorkers } from '../server/workers'
@@ -198,6 +198,7 @@ export function startAssistant(
       title: typeof value.title === 'string' ? value.title : null,
       emoji: typeof value.emoji === 'string' ? value.emoji : null,
       template: isBotTemplateId(value.template) ? value.template : null,
+      chain: isModelRef(value.model) ? parseModelRef(value.model) : null,
       instructions:
         typeof value.instructions === 'string' && value.instructions.trim() !== ''
           ? value.instructions
@@ -205,6 +206,7 @@ export function startAssistant(
     })
   })
   ipcMain.handle(ASSISTANT_CHANNELS.botTemplates, () => chat.botTemplates())
+  ipcMain.handle(ASSISTANT_CHANNELS.newBotModels, () => controls.newBotModels())
   ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) =>
     typeof agentId === 'string' && agentId !== ''
       ? chat.deleteBot(agentId)

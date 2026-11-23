@@ -1,7 +1,9 @@
-import type {
-  ModelChainsView,
-  SaveModelChainInput,
-  SaveModelChainResult,
+import {
+  NO_NEW_BOT_MODELS,
+  type ModelChainsView,
+  type NewBotModels,
+  type SaveModelChainInput,
+  type SaveModelChainResult,
 } from '../../shared/model-chains'
 import {
   firstUnreadAfterSeq,
@@ -1195,6 +1197,7 @@ export type AssistantStore = {
   deleteRoutine(id: string): Promise<RoutineActionResult>
   createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
   botTemplates(): Promise<BotTemplateView[]>
+  newBotModels(): Promise<NewBotModels>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createTeam(input: SaveTeamInput): Promise<TeamResult>
   updateTeam(input: SaveTeamInput): Promise<TeamResult>
@@ -1836,6 +1839,10 @@ export function createAssistantStore(
     async botTemplates() {
       if (!api.botTemplates) return []
       return api.botTemplates().catch(() => [])
+    },
+    async newBotModels() {
+      if (!api.newBotModels) return NO_NEW_BOT_MODELS
+      return api.newBotModels().catch(() => NO_NEW_BOT_MODELS)
     },
     async deleteAgent(agentId) {
       const agent = state.index.agents.find((row) => row.id === agentId)

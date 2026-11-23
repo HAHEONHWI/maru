@@ -9,6 +9,7 @@ export const CLAUDE_SESSION_OPTIONS = {
   tools: [] as readonly string[],
   allowedTools: ["mcp__maru"],
   settingSources: [] as readonly string[],
+  strictMcpConfig: true,
   persistSession: false,
 } as const;
 
@@ -16,7 +17,7 @@ export const CLAUDE_ENGINE = {
   id: "claude",
   adapter: { package: CLAUDE_ADAPTER_PACKAGE, version: CLAUDE_ADAPTER_VERSION },
   protocol: 1,
-  env: { CLAUDE_AGENT_ACP_PROTOCOL: "v1" },
+  env: { CLAUDE_AGENT_ACP_PROTOCOL: "v1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
   signInMethod: "auth/status",
   toolPrefix: "mcp__maru__",
   mcpServerName: "maru",
