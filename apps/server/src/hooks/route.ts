@@ -36,8 +36,9 @@ export async function postHook(req: IncomingMessage, res: ServerResponse, host: 
 export function liveHook(host: HookHost, pathname: string): Hook | null {
   const id = hookIdOf(pathname);
   if (id === null) return null;
-  const hook = readHook(host.db, id);
-  return hook !== null && hook.enabled ? hook : null;
+  const row = host.db.prepare("SELECT enabled FROM hooks WHERE id = ?").get(id);
+  if (row === undefined || row["enabled"] !== 1) return null;
+  return readHook(host.db, id);
 }
 
 export async function receiveHook(host: HookHost, hook: Hook, headers: HookHeaders, body: Buffer): Promise<HookReply> {
