@@ -124,10 +124,11 @@ my-bot/
 
 - **Create**: on request in chat, or the skill improvement loop (spec [0036](0036-skill-improvement-loop.md)) proposes a skill when the same
   reusable behavior shows up in **two independent occurrences** (two different turns, counted across all bots that share the catalog).
-  It is saved only after approval (`maru skill proposal approve <id>`). The loop is off until the user turns it on.
-- **Update by the loop**: when the loop is on, a verified update to a skill the loop made applies by itself after one grounded occurrence
-  (a turn that loaded the skill). The loop never edits or retires shipped skills (links from the repo's `skills/`) or skills the user wrote,
-  and a loop-made skill the user edits by hand becomes the user's. Retiring a loop-made skill waits for approval like a create.
+  The loop is on by default and needs no approval: a create that passes the fixed checks and the judge is saved at once, and the bot tells the
+  user in one short sentence, in the conversation the evidence came from, that it made a skill and what it is for. `maru skill loop off` stops it.
+- **Update and retire by the loop**: a verified update to a skill the loop made applies by itself after one grounded occurrence
+  (a turn that loaded the skill), and a verified retire of a loop-made skill applies the same way; both are silent. The loop never edits or retires
+  shipped skills (links from the repo's `skills/`) or skills the user wrote, and a loop-made skill the user edits by hand becomes the user's.
 - **Cap**: at most 10 loop-made skills. At the cap a new one must retire a loop-made skill and say why the new one is more useful.
 - **Format**: only the standard front matter (`name`, `description`) is required. The description is how a skill is picked, so it must
   say when to use the skill.
