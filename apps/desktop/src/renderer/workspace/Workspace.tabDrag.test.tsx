@@ -377,4 +377,29 @@ describe('tab strip drag', () => {
     expect(screen.getByTestId('pane-term-a').querySelector('header')).toBeNull()
     expect(screen.getByTestId('pane-chat-1').querySelector('header.pane-header')).not.toBeNull()
   })
+
+  it('maximizes a tab together with its group, so the strip with Restore pane stays', () => {
+    oneGroup()
+    renderWorkspace()
+    const group = () =>
+      document.querySelector<HTMLElement>(".workspace-tabs[data-tabs-id='tabs-1']")
+    expect(group()?.hasAttribute('data-maximized')).toBe(false)
+
+    act(() => store.setMaximizedPane('term-a'))
+    expect(group()?.hasAttribute('data-maximized')).toBe(true)
+    expect(group()?.querySelector('.workspace-tab-strip')).not.toBeNull()
+    expect(
+      group()
+        ?.querySelector(".workspace-slot[data-pane-id='term-a']")
+        ?.hasAttribute('data-maximized'),
+    ).toBe(true)
+    expect(
+      document
+        .querySelector(".workspace-slot[data-pane-id='chat-1']")
+        ?.hasAttribute('data-concealed'),
+    ).toBe(true)
+
+    act(() => store.setMaximizedPane(null))
+    expect(group()?.hasAttribute('data-maximized')).toBe(false)
+  })
 })

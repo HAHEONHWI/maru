@@ -53,6 +53,11 @@ export const STATES = [
     enter: ["terminal-tab"],
   },
   {
+    id: "workspace-terminal-maximized",
+    scenario: "default",
+    enter: ["terminal-maximized"],
+  },
+  {
     id: "new-bot",
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
@@ -671,6 +676,33 @@ export async function enterState(action, arg, mac) {
           .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
       "three tabs with the merged header",
     );
+  }
+  if (action === "terminal-maximized") {
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent.trim() === "New terminal")
+      ?.click();
+    const maximize = await wait(
+      () =>
+        document.querySelector(
+          ".workspace-tabs .pane-header-merged button[aria-label^='Maximize pane']",
+        ),
+      "a terminal tab with Maximize pane",
+    );
+    maximize.click();
+    return wait(() => {
+      const workspace = document.querySelector(".workspace")?.getBoundingClientRect();
+      const group = document.querySelector(".workspace-tabs[data-maximized]");
+      const strip = group?.querySelector(".workspace-tab-strip")?.getBoundingClientRect();
+      const box = group?.getBoundingClientRect();
+      if (!workspace || !box || !strip) return false;
+      const fills =
+        Math.abs(box.width - workspace.width) < 2 && Math.abs(box.height - workspace.height) < 2;
+      return (
+        fills &&
+        strip.height > 0 &&
+        Boolean(group.querySelector("button[aria-label^='Restore pane']"))
+      );
+    }, "the maximized terminal group fills the workspace and keeps Restore pane");
   }
   if (action === "terminal-tab") {
     chord("t", "KeyT");
