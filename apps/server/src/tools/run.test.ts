@@ -104,6 +104,12 @@ describe("runTool", () => {
     mkdirSync(fixture.folder, { recursive: true });
     const plain = await callTool(fixture, "shell", { command: "maru send hi" });
     expect(plain.status).not.toBe("denied");
+    const filtered = await callTool(fixture, "shell", { command: "maru worker start --help 2>&1 | head -40" });
+    expect(filtered.status).not.toBe("denied");
+    const written = await callTool(fixture, "shell", { command: "maru worker ls > ran" });
+    expect(written).toMatchObject({ status: "denied", summary: "Not allowed" });
+    const lookalike = await callTool(fixture, "shell", { command: "./maru send hi" });
+    expect(lookalike).toMatchObject({ status: "denied", summary: "Not allowed" });
     const substituted = await callTool(fixture, "shell", { command: "maru send $(touch ran)" });
     expect(substituted).toMatchObject({ status: "denied", summary: "Not allowed" });
     const backticks = await callTool(fixture, "shell", { command: "maru send `touch ran`" });
