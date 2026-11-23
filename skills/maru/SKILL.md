@@ -26,7 +26,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 `maru worker` takes `start`, `update`, `finish`, `inbox`, `ls`, `steer`, `stop`, and `rerun`.
 
-- `maru worker start [--device <device>] [--engine <engine>]` starts a worker. The owner is the bot whose turn started it.
+- `maru worker start [--device <device>] [--engine <engine>] [--model <id>]` starts a worker. The owner is the bot whose turn started it. `--model` picks the model for `claude` and `codex`; without it the CLI uses its own default. A worker that shows `needs-input` with a reason about its terminal is waiting on a question only a person can answer there.
 - `--device` pins this job to one device; a pin that cannot run the job leaves the worker as `needs-input` with the reason and is never moved. `maru device pin ls`, `set`, and `clear` read and change the standing pins of a bot or a workspace folder.
 - `maru worker steer`, `stop`, and `rerun` control a worker the engine can honour.
 - `maru worker inbox` is how an external adapter receives steer, stop, and rerun requests.
