@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UiProvider } from '../assistant/ui'
@@ -8,6 +8,8 @@ import { resetGuestRegistry } from './guestRegistry'
 
 beforeEach(() => {
   resetGuestRegistry()
+  // jsdom reports no window focus; the app window has it unless a test says otherwise.
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   const original = document.createElement.bind(document)
   vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
     if (tag === 'webview') {
@@ -38,6 +40,8 @@ afterEach(() => {
   resetGuestRegistry()
   vi.restoreAllMocks()
 })
+
+const HISTORY = [{ url: 'https://example.com/', title: 'Example', lastVisit: 2, visitCount: 3 }]
 
 function renderView(ui: ReactElement) {
   return render(<UiProvider container={document.body}>{ui}</UiProvider>)
@@ -102,6 +106,133 @@ describe('BrowserView', () => {
     )
     expect(screen.getByText('report.pdf')).toBeTruthy()
     expect(screen.getByText('50%')).toBeTruthy()
+  })
+
+  it('closes the suggestions on Escape and restores the shown address', () => {
+    renderView(<BrowserView paneId="pane-esc" src="https://example.com/a" history={HISTORY} />)
+    const address = screen.getByLabelText<HTMLInputElement>('Address')
+    act(() => address.focus())
+    expect(screen.getByRole('listbox')).toBeTruthy()
+    expect(address.value).toBe('https://example.com/a')
+    fireEvent.change(address, { target: { value: 'something else' } })
+    fireEvent.keyDown(address, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(address.value).toBe('example.com')
+    expect(address.dataset.editing).toBe('false')
+    expect(document.activeElement).not.toBe(address)
+  })
+
+  it('closes the suggestions when focus leaves the address', () => {
+    renderView(<BrowserView paneId="pane-blur" src="https://example.com/a" history={HISTORY} />)
+    const address = screen.getByLabelText<HTMLInputElement>('Address')
+    act(() => address.focus())
+    fireEvent.change(address, { target: { value: 'exa' } })
+    expect(screen.getByRole('listbox')).toBeTruthy()
+    act(() => address.blur())
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(address.value).toBe('example.com')
+    act(() => address.focus())
+    expect(address.value).toBe('https://example.com/a')
+  })
+
+  it('keeps a typed address while the window is in the background', () => {
+    renderView(<BrowserView paneId="pane-away" src="https://example.com/a" history={HISTORY} />)
+    const address = screen.getByLabelText<HTMLInputElement>('Address')
+    act(() => address.focus())
+    fireEvent.change(address, { target: { value: 'half typed' } })
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    act(() => address.blur())
+    expect(screen.queryByRole('listbox')).toBeNull()
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    act(() => address.focus())
+    expect(address.value).toBe('half typed')
+  })
+
+  it('does not leave a refused address stuck in the field', () => {
+    const loadURL = vi.fn()
+    renderView(<BrowserView paneId="pane-refuse" src="https://example.com/a" />)
+    const guest = document.querySelector('.browser-view-guest') as HTMLElement
+    Object.assign(guest, { loadURL })
+    const address = screen.getByLabelText<HTMLInputElement>('Address')
+    act(() => address.focus())
+    fireEvent.change(address, { target: { value: '' } })
+    fireEvent.keyDown(address, { key: 'Enter' })
+    expect(loadURL).not.toHaveBeenCalled()
+    fireEvent.change(address, { target: { value: 'ftp://example.com/file' } })
+    // The only row is a search, so Enter searches instead of refusing.
+    fireEvent.keyDown(address, { key: 'Enter' })
+    expect(loadURL).toHaveBeenCalledWith(
+      'https://www.google.com/search?q=ftp%3A%2F%2Fexample.com%2Ffile',
+    )
+    expect(screen.queryByRole('listbox')).toBeNull()
+    act(() => address.focus())
+    fireEvent.change(address, { target: { value: 'javascript:void 0' } })
+    act(() => address.blur())
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(address.dataset.editing).toBe('false')
+  })
+
+  it('focuses the address on ⌘L in a web page', () => {
+    renderView(<BrowserView paneId="pane-cmdl" src="https://example.com/a" history={HISTORY} />)
+    const region = screen.getByRole('region')
+    fireEvent.keyDown(region, { key: 'l', ctrlKey: true })
+    const address = screen.getByLabelText<HTMLInputElement>('Address')
+    expect(document.activeElement).toBe(address)
+    expect(address.dataset.editing).toBe('true')
+  })
+
+  describe('an artifact pane', () => {
+    const PAGE = `maru-artifact://${'a'.repeat(64)}/#result`
+
+    it('shows the page name as plain text, with no address to edit', () => {
+      const { container } = renderView(
+        <BrowserView paneId="pane-art" src={PAGE} history={HISTORY} asideLabel="Open in Safari" />,
+      )
+      expect(screen.queryByLabelText('Address')).toBeNull()
+      expect(screen.queryByRole('combobox')).toBeNull()
+      expect(screen.queryByLabelText('Open in Safari')).toBeNull()
+      expect(screen.getByLabelText('Back')).toBeTruthy()
+      expect(screen.getByLabelText('Forward')).toBeTruthy()
+      expect(screen.getByLabelText('Stop')).toBeTruthy()
+      const name = container.querySelector('.browser-view-page-name') as HTMLElement
+      expect(name.textContent).toBe('Page')
+      fireEvent.click(name)
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(container.textContent).not.toContain('maru-artifact:')
+    })
+
+    it('shows the page title once the page has one', () => {
+      const { container } = renderView(<BrowserView paneId="pane-art-title" src={PAGE} />)
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      Object.assign(guest, { getURL: () => PAGE, getTitle: () => 'Quarterly chart' })
+      act(() => {
+        fireEvent(guest, new Event('page-title-updated'))
+      })
+      expect(container.querySelector('.browser-view-page-name')?.textContent).toBe(
+        'Quarterly chart',
+      )
+      expect(screen.getByRole('region').getAttribute('aria-label')).toBe('Quarterly chart')
+    })
+
+    it('ignores ⌘L', () => {
+      const shortcuts: ((shortcut: string) => void)[] = []
+      Object.assign(window, {
+        maru: {
+          browser: { onAppShortcut: (fn: (s: string) => void) => (shortcuts.push(fn), () => {}) },
+        },
+      })
+      try {
+        const { container } = renderView(<BrowserView paneId="pane-art-l" src={PAGE} active />)
+        fireEvent.keyDown(screen.getByRole('region'), { key: 'l', ctrlKey: true })
+        act(() => shortcuts.forEach((fn) => fn('address')))
+        expect(shortcuts.length).toBeGreaterThan(0)
+        expect(screen.queryByRole('combobox')).toBeNull()
+        expect(screen.queryByRole('listbox')).toBeNull()
+        expect(container.querySelector('input')).toBeNull()
+      } finally {
+        Reflect.deleteProperty(window, 'maru')
+      }
+    })
   })
 
   it('shows Dock back and hides Maximize when popped out', () => {

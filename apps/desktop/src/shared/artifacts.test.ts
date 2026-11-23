@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   artifactContentSecurityPolicy,
   artifactMediaId,
+  artifactPageName,
   artifactRequestAllowed,
   artifactUrl,
   isArtifactFile,
@@ -18,6 +19,21 @@ describe('artifact URLs', () => {
     expect(isArtifactUrl('maru-artifact://short/')).toBe(false)
     expect(isArtifactUrl(`https://${ID}/`)).toBe(false)
     expect(isArtifactUrl('not a url')).toBe(false)
+  })
+})
+
+describe('artifactPageName', () => {
+  const url = `maru-artifact://${ID}/#result`
+
+  it('is the page title', () => {
+    expect(artifactPageName('  Sales report ', url)).toBe('Sales report')
+  })
+
+  it('is "Page" when the page has no title of its own', () => {
+    expect(artifactPageName('', url)).toBe('Page')
+    expect(artifactPageName(url, url)).toBe('Page')
+    expect(artifactPageName(`maru-artifact://${ID}/`, url)).toBe('Page')
+    expect(artifactPageName(`${ID}/`, url)).toBe('Page')
   })
 })
 
