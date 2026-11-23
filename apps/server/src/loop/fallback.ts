@@ -248,11 +248,41 @@ export function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Work the turn is doing between two stream events, such as a tool call an agent CLI is waiting on. The stream is
+ * silent then because the turn is busy, not because the model stopped answering.
+ */
+export interface StreamWork {
+  /** How long the idle timer still has to wait: all of `idleMs` while work is under way, less after it ended. */
+  readonly remaining: (idleMs: number) => number;
+}
+
+export function trackStreamWork(now: () => number = Date.now): StreamWork & { readonly run: <T>(work: () => Promise<T>) => Promise<T> } {
+  let running = 0;
+  let endedAt: number | null = null;
+  return {
+    remaining: (idleMs) => {
+      if (running > 0) return idleMs;
+      return endedAt === null ? 0 : Math.max(0, endedAt + idleMs - now());
+    },
+    run: async (work) => {
+      running += 1;
+      try {
+        return await work();
+      } finally {
+        running -= 1;
+        endedAt = now();
+      }
+    },
+  };
+}
+
 export async function nextStreamEvent(
   iterator: AsyncIterator<ModelEvent>,
   turnSignal: AbortSignal,
   attempt: AbortController,
   idleMs: number,
+  work?: StreamWork,
 ): Promise<StreamRead> {
   if (turnSignal.aborted) throw new Cancelled();
   const pending = iterator.next();
@@ -284,12 +314,20 @@ export async function nextStreamEvent(
         });
         return;
       }
-      timer = setTimeout(() => {
-        attempt.abort();
-        finish(() => {
-          resolve({ kind: "idle", failure: idleFailure(idleMs) });
-        });
-      }, idleMs);
+      const arm = (ms: number): void => {
+        timer = setTimeout(() => {
+          const remaining = work?.remaining(idleMs) ?? 0;
+          if (remaining > 0) {
+            arm(remaining);
+            return;
+          }
+          attempt.abort();
+          finish(() => {
+            resolve({ kind: "idle", failure: idleFailure(idleMs) });
+          });
+        }, ms);
+      };
+      arm(idleMs);
       void pending.then(
         (value) => {
           finish(() => {

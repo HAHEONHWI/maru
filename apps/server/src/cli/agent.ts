@@ -5,16 +5,18 @@ import type { AgentReport } from "../agents/agents.js";
 import { UsageError } from "../daemon/errors.js";
 import { engineRunner } from "../engines/worker.js";
 import { callMethod } from "./client.js";
+import { deviceIdFor } from "./device-ref.js";
 
 export type AgentArgs =
   | { readonly action: "ls"; readonly device?: string; readonly refresh: boolean }
   | { readonly action: "report" }
   | { readonly action: "connect" | "disconnect"; readonly device: string; readonly name: string };
 
-const LS_USAGE = "usage: maru agent ls [--device <id>] [--refresh]";
+const LS_USAGE = "usage: maru agent ls [--device <id or name>] [--refresh]";
 const DETECT_TIMEOUT_MS = 30_000;
 
-export const AGENT_USAGE = `  agent ls [--device <id>] [--refresh]  list the agent CLIs each device reports
+export const AGENT_USAGE = `  agent ls [--device <id or name>] [--refresh]
+                                       list the agent CLIs of each device; --refresh looks again, ssh devices too
   agent report                         detect this device's agent CLIs and report them to the primary
   agent connect <device> <name>        enable an agent as a Worker engine on that device
   agent disconnect <device> <name>     stop using an agent as a Worker engine on that device
@@ -39,7 +41,8 @@ export function parseAgentArgs(argv: readonly string[]): AgentArgs {
 
 export async function runAgent(args: AgentArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
   if (args.action === "ls") {
-    const params = { ...(args.device === undefined ? {} : { device: args.device }), ...(args.refresh ? { refresh: true } : {}) };
+    const device = args.device === undefined ? undefined : await deviceIdFor(socketPath, env, args.device);
+    const params = { ...(device === undefined ? {} : { device }), ...(args.refresh ? { refresh: true } : {}) };
     const { agents } = await callMethod(socketPath, "agent.list", params, DETECT_TIMEOUT_MS, env);
     return formatAgents(agents);
   }

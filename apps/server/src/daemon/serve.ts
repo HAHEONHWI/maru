@@ -18,6 +18,7 @@ import { ensureShippedSkills } from "../skills/skills.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { startCapacitySweep } from "../devices/capacity.js";
+import { refreshSshAgents } from "../agents/ssh.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startDailyJob } from "../daily/daily.js";
@@ -304,6 +305,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     watcher.start();
     const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
     const stopCapacity = startCapacitySweep(services);
+    void refreshSshAgents(services);
     return {
       paths,
       host,

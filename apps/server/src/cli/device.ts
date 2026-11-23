@@ -3,6 +3,7 @@ import type { Device, Pin } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { describeCapacity, readLocalCapacity } from "../devices/capacity.js";
 import { callMethod } from "./client.js";
+import { deviceIdFor } from "./device-ref.js";
 
 export type DeviceArgs =
   | { readonly action: "pair"; readonly name: string; readonly kind: "client" | "joined" }
@@ -160,7 +161,7 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
       const pin = await callMethod(
         socketPath,
         "pin.set",
-        { scope: args.scope, target: args.target, device: args.device, key: randomUUID() },
+        { scope: args.scope, target: args.target, device: await deviceIdFor(socketPath, env, args.device), key: randomUUID() },
         undefined,
         env,
       );

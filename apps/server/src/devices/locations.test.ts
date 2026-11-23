@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { run } from "../cli/run.js";
 import { callMethod } from "../cli/client.js";
 import { openDatabase } from "../db/database.js";
@@ -112,7 +112,10 @@ exit 0
       if (!(error instanceof DaemonError)) throw error;
       expect(error.code).toBe("invalid_params");
     }
-    expect(probeCount(argvFile)).toBe(2);
+    // The second call is the probe of the add; the third is the look at the new device's agent CLIs, which this stub does not answer.
+    await vi.waitFor(() => {
+      expect(probeCount(argvFile)).toBe(3);
+    });
     expect(argvText(argvFile)).not.toContain("accept-new");
     expect(count(dataDir, "SELECT count(*) AS n FROM events WHERE type = 'device'")).toBe(2);
   });

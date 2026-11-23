@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ADAPTER_NAMES, type Worker, type WorkerAdapter, type WorkerLinks } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
+import { deviceIdFor } from "./device-ref.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
 
@@ -52,7 +53,7 @@ export type WorkerArgs =
 export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
   worker start --title <title> --kind <kind> --prompt <text>
                                        [--id <id>] [--bot <id>] [--conversation <id>]
-                                       [--engine <name>] [--model <id>] [--folder <path>] [--device <id>]
+                                       [--engine <name>] [--model <id>] [--folder <path>] [--device <id or name>]
                                        [--status <status>]
                                        [--url <url>] [--pr <url>] [--log <path>]
                                        [--adapter cursor-cloud|github] [--adapter-arg <key=value>]…
@@ -120,6 +121,7 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
       return { exitCode: 0, stdout: formatWorkers(listed.workers), stderr: "" };
     }
     case "start": {
+      const device = args.device === undefined ? undefined : await deviceIdFor(socketPath, env, args.device);
       const started = await callMethod(
         socketPath,
         "worker.start",
@@ -133,7 +135,7 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
           ...(args.engine === undefined ? {} : { engine: args.engine }),
           ...(args.model === undefined ? {} : { model: args.model }),
           ...(args.folder === undefined ? {} : { folder: args.folder }),
-          ...(args.device === undefined ? {} : { device: args.device }),
+          ...(device === undefined ? {} : { device }),
           ...(args.status === undefined ? {} : { status: args.status }),
           ...(args.links === undefined ? {} : { links: args.links }),
           ...(args.adapter === undefined ? {} : { adapter: args.adapter }),
