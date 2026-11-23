@@ -3,6 +3,7 @@ import { isPlainObject } from "@chaeyn/maru-protocol";
 import { classifyResponses } from "./classify.js";
 import { joinUrl, listModels, providerCall, redactSecret, streamBuilt, streamWire } from "./http.js";
 import { buildRequest, type BuiltRequest } from "./request.js";
+import { planUsageFromHeaders } from "./usage.js";
 import { ProviderError, isHttpAccount, type FetchLike, type HttpAccount, type ModelCatalog, type ModelRequest, type Provider, type ProviderAccount } from "./types.js";
 
 /** Fields the ChatGPT plan preview rejects. The API-key body still sends `max_output_tokens`. */
@@ -76,7 +77,12 @@ export const responsesProvider: Provider = {
   stream: (request, account, options) => {
     const http = requireHttp(account);
     const fetchImpl = providerCall("responses", options);
-    if (http.plan === true) return streamBuilt("responses", request, http, buildPlanRequest(request), fetchImpl);
+    if (http.plan === true) {
+      return streamBuilt("responses", request, http, buildPlanRequest(request), fetchImpl, (headers) => {
+        const windows = planUsageFromHeaders(headers, new Date());
+        if (windows.length > 0) options?.onUsage?.(windows);
+      });
+    }
     return streamWire("responses", request, http, fetchImpl);
   },
   classify: classifyResponses,
