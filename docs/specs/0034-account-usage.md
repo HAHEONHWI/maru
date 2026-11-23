@@ -164,7 +164,8 @@ Compatibility: the field is optional, so a client reads accounts from a server t
 - The units of `utilization` and `resetsAt` in `SDKRateLimitInfo`. The SDK types and its documentation page give no unit. The adapter's own test fixture uses `0.9` and `1700000000`, which is what Maru assumes.
 - How often Claude Code sends a `rate_limit_event`. The SDK says "when rate limit info changes", so an account may show one window, or none, for a long time.
 - Which window a `rejected` event with no `rateLimitType` refers to. Maru ignores it.
-- Real header and event values. Nothing was run against a live account.
+- Real header values of a ChatGPT account. None was run against a live account.
+- One live Claude subscription turn was run (2026-11-23, a signed-in Claude Code, one short turn on a small model with most of the plan unused). `maru account ls` showed no usage afterwards: either no `rate_limit_event` came, or it carried no `utilization`. A Claude account is therefore expected to show a figure only when Claude Code reports one, which may be only near a limit.
 
 ## Open questions
 
@@ -172,3 +173,4 @@ Compatibility: the field is optional, so a client reads accounts from a server t
 2. Should the snapshot survive a restart? It would need a table, and a stored figure can be wrong by the time it is shown.
 3. Should the extra-usage state of a Claude plan (`overageStatus`, `isUsingOverage`) be shown as words next to the windows?
 4. Should a Worker engine's `/usage` text be offered as a button that opens the Worker's terminal, where the CLI itself prints it?
+5. The Agent SDK has an experimental `get_usage` control request that returns the plan's utilization windows on demand. It is the CLI's own report, so it fits the rule above, but the SDK marks it unstable and the adapter does not offer it over ACP. Use it once it is stable?
