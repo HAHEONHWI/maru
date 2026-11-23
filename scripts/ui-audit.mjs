@@ -306,6 +306,41 @@ export const STATES = [
     enter: ["subscriptions-settings", "add-chatgpt"],
   },
   {
+    id: "subscriptions-add-api-key",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-api-key"],
+  },
+  {
+    id: "subscriptions-add-compatible",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-compatible"],
+  },
+  {
+    id: "subscriptions-add-kind-menu",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-kind-menu"],
+  },
+  {
+    id: "subscriptions-add-claude",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-kind:Claude subscription"],
+  },
+  {
+    id: "subscriptions-add-auggie",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-kind:Auggie"],
+  },
+  {
+    id: "subscriptions-add-antigravity",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-kind:Antigravity"],
+  },
+  {
+    id: "subscriptions-add-error",
+    scenario: "default",
+    enter: ["subscriptions-settings", "add-error"],
+  },
+  {
     id: "composer-model-menu-server",
     scenario: "server",
     enter: ["server-model-menu"],
@@ -1164,6 +1199,63 @@ export async function enterState(action, arg, mac) {
           ),
         "Sign in with ChatGPT",
       );
+    }
+    if (typeof arg === "string" && arg.startsWith("add-") && arg !== "add-chatgpt") {
+      press(document.querySelector(".subscriptions-settings-header"), "Add subscription");
+      const menuButton = (name) =>
+        wait(() => document.querySelector(`button[aria-label^='${name}']`), `${name} menu`);
+      const open = async (name) => {
+        const button = await menuButton(name);
+        button.scrollIntoView({ block: "center" });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        await wait(() => document.querySelector("[role='menuitemradio']"), `${name} items`);
+      };
+      const pick = async (name, label) => {
+        await open(name);
+        const item = await wait(
+          () =>
+            [...document.querySelectorAll("[role='menuitemradio']")].find(
+              (el) => el.textContent.trim() === label,
+            ),
+          `${label} item`,
+        );
+        item.click();
+        await wait(() => !document.querySelector("[role='menuitemradio']"), "menu closed");
+      };
+      const type = (label, value) => {
+        const field = document.querySelector(`input[aria-label='${label}']`);
+        if (!field) throw new Error(`no ${label} field`);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
+          field,
+          value,
+        );
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      await menuButton("Subscription kind");
+      if (arg === "add-kind-menu") {
+        await open("Subscription kind");
+        return true;
+      }
+      if (arg.startsWith("add-kind:")) await pick("Subscription kind", arg.slice(9));
+      if (arg === "add-compatible") {
+        await pick("API key provider", "OpenAI-compatible");
+        type("Subscription label", "team-research-backup@example.com (shared, read-only budget)");
+        type("Subscription API key", "sk-test-0000000000000000000000000000000000000000");
+        type(
+          "Subscription base URL",
+          "https://models.internal.example.com/gateway/openai-compatible/v1/deployments/research",
+        );
+      }
+      if (arg === "add-error") {
+        type("Subscription label", "error");
+        type("Subscription API key", "sk-test-000000000000");
+        press(document.querySelector(".subscription-add-actions"), "Save");
+        await wait(
+          () => document.querySelector(".subscription-feedback .status-line[data-tone='error']"),
+          "add error line",
+        );
+      }
     }
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
