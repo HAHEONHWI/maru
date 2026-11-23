@@ -6,7 +6,8 @@ import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, upd
 import { deliverBotMessage } from "../bots/message.js";
 import { BOT_TEMPLATES, botStart } from "../bots/templates.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
-import { runRoutine } from "../routines/scheduler.js";
+import { noteSchedule, runRoutine } from "../routines/scheduler.js";
+import { cancelWake, createWake, greetNewBot, listWakes } from "../wakes/wakes.js";
 import { botHookSecrets, createHook, deleteHook, listHooksFor, updateHook } from "../hooks/hooks.js";
 import {
   dismissWorker,
@@ -112,16 +113,19 @@ function atSeq<T extends object>(db: DatabaseSync, read: () => T): T & { eventSe
 
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.list": ({ db }) => atSeq(db, () => listBots(db)),
-  "bot.create": async ({ db, now, dataDir }, _caller, params) => {
+  "bot.create": async (services, _caller, params) => {
+    const { db, now, dataDir } = services;
     const start = botStart(params);
     const bot = createBot(db, start.params, now().toISOString());
     await provisionBotFolder(dataDir, bot.id, bot.name, start.instructions);
+    if (params.greet === true) greetNewBot(services, bot.id);
     return bot;
   },
   "bot.templates": () => ({ templates: [...BOT_TEMPLATES] }),
   "bot.update": async ({ db, hub, now }, _caller, params) => {
     const bot = updateBot(db, params, now().toISOString());
     if (params.permission !== undefined || params.allowlist !== undefined) await allowCleared(db, hub, now().toISOString());
+    if (params.checkIn !== undefined) noteSchedule(db);
     return bot;
   },
   "bot.delete": async (services, caller, params) => {
@@ -280,6 +284,17 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "hook.update": ({ db, now }, caller, params) => updateHook(db, caller, params, now()),
   "hook.delete": async ({ db, secrets, now }, caller, params) => {
     await deleteHook({ db, secrets }, caller, params, now());
+    return {};
+  },
+  "wake.list": ({ db }, caller, params) => listWakes(db, caller, params.bot),
+  "wake.create": ({ db, now }, caller, params) => {
+    const wake = createWake(db, caller, params, now());
+    noteSchedule(db);
+    return wake;
+  },
+  "wake.cancel": ({ db }, caller, params) => {
+    cancelWake(db, caller, params);
+    noteSchedule(db);
     return {};
   },
   "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),

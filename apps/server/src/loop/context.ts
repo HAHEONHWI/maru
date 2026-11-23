@@ -27,13 +27,14 @@ export interface TurnSources {
 export const MARU_COMMANDS_TEXT = [
   "A bot runs maru through the shell tool. The per-turn token is in the environment. Do not print it.",
   "",
-  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user.",
+  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user. --quiet ends a routine run, a check-in, or a follow-up that has nothing to say, with no reply.",
   "To show the user something they can click, write one self-contained .html file (markup, styles, scripts, and data in the one file) and send it with maru send --file. It opens beside the chat as a page. It may load scripts and fonts only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com, code.jquery.com, and Google Fonts, and has no other network access.",
   "maru react <message> <emoji> adds or removes a reaction.",
   "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
   "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers.",
   "maru routine ls, add, edit, rm, and run manage routines.",
+  "maru later --in <minutes> <note> (or --at <ISO time>) brings you back to this conversation then, with the chat history and your note. Use it when you said you would check on something later. maru later ls and maru later rm <id> list and cancel. Due 1 minute to 30 days ahead; at most 10 waiting.",
   "maru hook ls, set, and rm manage hooks, which wake a bot on an event from an outside service. Only the user runs maru hook add.",
   "maru device, maru agent, maru account, and maru model manage devices, agent CLIs, accounts, and models.",
   "maru settings get and maru settings set read and change account defaults.",
@@ -190,7 +191,7 @@ export function contextFor(
   routinePrompt: string | null,
 ): ModelContent[] {
   if (
-    (turn.trigger === "connect" || turn.trigger === "worker" || turn.trigger === "bot") &&
+    (turn.trigger === "connect" || turn.trigger === "worker" || turn.trigger === "bot" || turn.trigger === "wake") &&
     routinePrompt !== null &&
     routinePrompt.length > 0
   ) {

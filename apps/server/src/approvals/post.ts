@@ -69,7 +69,8 @@ function quiet(
     throw new MethodError("conflict", "that message id belongs to another conversation");
   }
   const turn = services.db.prepare("SELECT trigger FROM turns WHERE id = ?").get(caller.turnId);
-  if (turn !== undefined && text(turn, "trigger") === "routine") {
+  const trigger = turn === undefined ? null : text(turn, "trigger");
+  if (trigger === "routine" || trigger === "wake") {
     hushRoutineTurn(services, caller.turnId);
     return { message: null };
   }

@@ -13,10 +13,12 @@ import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { finishHookTurn } from "../hooks/runs.js";
 import { setRoutineFinisher, startTurn, type LoopHost } from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
+import { fireDueWakes, nextWakeAt, skipMissedCheckIns } from "../wakes/wakes.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { nextRun } from "./schedule.js";
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const KEY_LIMIT = 256;
 
 interface Timer {
@@ -72,6 +74,7 @@ export function startScheduler(host: LoopHost, later?: Later): () => void {
   };
   sessions.set(host.db, session);
   reconcileOrphans(host.db, host.now().toISOString());
+  skipMissedCheckIns(host.db, host.now());
   catchUp(session);
   arm(session);
   host.hub.flush();
@@ -169,6 +172,7 @@ function catchUp(session: Session): void {
     if (late >= HOUR_MS) skipRoutine(session, row, nowIso);
     else fireDue(session, row, now, nowIso);
   }
+  fireDueWakes(session.host);
 }
 
 function arm(session: Session): void {
@@ -183,8 +187,12 @@ function arm(session: Session): void {
        ORDER BY next_run_at, id LIMIT 1`,
     )
     .get(nowIso);
-  if (row === undefined) return;
-  const wait = Math.max(0, Date.parse(text(row, "next_run_at")) - session.host.now().getTime());
+  const routineAt = row === undefined ? null : text(row, "next_run_at");
+  const wakeAt = nextWakeAt(session.host.db, nowIso);
+  const dueAt = routineAt === null ? wakeAt : wakeAt === null || routineAt <= wakeAt ? routineAt : wakeAt;
+  if (dueAt === null) return;
+  // setTimeout cannot wait past about 24 days, and a follow-up may be 30 days out.
+  const wait = Math.min(DAY_MS, Math.max(0, Date.parse(dueAt) - session.host.now().getTime()));
   const handle = session.later(wait, () => {
     session.timer = null;
     if (session.stopped) return;

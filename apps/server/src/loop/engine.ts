@@ -289,13 +289,13 @@ export function startTurn(
   host: LoopHost,
   input: {
     readonly conversationId: string;
-    readonly trigger: "worker" | "bot" | "routine" | "retry" | "connect";
+    readonly trigger: "worker" | "bot" | "routine" | "retry" | "connect" | "wake";
     readonly routineId?: string;
     readonly prompt?: string;
   },
 ): { readonly turn: string } {
-  if (input.trigger === "connect" && (input.prompt === undefined || input.prompt.length === 0)) {
-    throw new MethodError("invalid_params", "a connect turn needs a prompt");
+  if ((input.trigger === "connect" || input.trigger === "wake") && (input.prompt === undefined || input.prompt.length === 0)) {
+    throw new MethodError("invalid_params", `a ${input.trigger} turn needs a prompt`);
   }
   if (input.trigger === "routine") {
     if (input.prompt === undefined || input.prompt.length === 0) {
@@ -897,6 +897,7 @@ function replyToSender(host: LoopHost, turnId: string): void {
   botTurnEnded(host, turnId, body);
 }
 
+/** Ends a routine or wake turn that has nothing to say: no reply row, no unread (spec 0037). */
 export function hushRoutineTurn(host: LoopHost, turnId: string): void {
   endTurn(host, turnId, { state: "done", hush: true });
   controllerFor(host.db, turnId)?.abort();
@@ -959,6 +960,7 @@ function writeEndRow(
     routineFinisher(db, now, { turnId, outcome: "quiet", card: null });
     return;
   }
+  if (trigger === "wake" && options.hush === true) return;
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
@@ -1404,7 +1406,8 @@ function triggerFrom(value: string): TurnTrigger {
     value === "bot" ||
     value === "routine" ||
     value === "retry" ||
-    value === "connect"
+    value === "connect" ||
+    value === "wake"
   ) {
     return value;
   }
