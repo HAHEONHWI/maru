@@ -22,7 +22,9 @@ import {
 import { writeClipboardText } from '../clipboard'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
+import { formatUsageWindow } from './format'
 import { ProviderRingAvatar } from './ProviderRingAvatar'
+import { formatStamp } from './timeline'
 import { Group, Row } from './ui'
 import { useSubscriptions } from './useSubscriptions'
 
@@ -131,6 +133,12 @@ function planText(device: SubscriptionDeviceState, view: SignInRowView | null, n
   }
   if (device.planShared === true) return 'Plan shared'
   return null
+}
+
+function retryText(device: SubscriptionDeviceState, now: number): string | null {
+  if (device.signingIn || device.skipUntil === null) return null
+  const at = Date.parse(device.skipUntil)
+  return Number.isFinite(at) && at > now ? `Tries again ${formatStamp(at, now)}` : null
 }
 
 function SignInPanel({
@@ -465,6 +473,10 @@ function DeviceRow({
     device.error.trim() !== '' &&
     device.error.trim().toLowerCase() !== device.statusLabel.toLowerCase()
   const plan = planText(device, view, now)
+  const retry = retryText(device, now)
+  const usageWindows = device.signingIn
+    ? []
+    : device.usageWindows.filter((window) => window.resetsAt === null || window.resetsAt > now)
   const showUsage = device.usageUrl !== null && device.planShared === true && !device.signingIn
   const showKeyPanel = keyOpen && !device.signingIn && device.canUseApiKey
 
@@ -477,7 +489,18 @@ function DeviceRow({
           <span>{device.statusLabel}</span>
           {plan && <span className="subscription-device-error">· {plan}</span>}
           {showError && <span className="subscription-device-error">· {device.error}</span>}
+          {retry && <span className="subscription-device-error">· {retry}</span>}
         </span>
+        {usageWindows.length > 0 && (
+          <ul className="subscription-usage-list" aria-label={`Usage on ${device.deviceName}`}>
+            {usageWindows.map((window) => (
+              <li key={window.id} className="subscription-usage-row">
+                <span className="subscription-usage-label">{window.label}</span>
+                <span>{formatUsageWindow(window.usedPercent, window.resetsAt, now)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {device.planShared === false && !device.signingIn && (
           <span className="subscription-device-hint">
             Sign in again and allow Maru to use your plan, or add an API key.

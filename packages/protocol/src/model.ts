@@ -305,11 +305,34 @@ const accountCommon = {
   error: nullable(text),
 };
 
+export const MAX_USAGE_WINDOWS = 8;
+
+/** One allowance window of a plan, as the vendor reported it (spec 0034). */
+export const usageWindow = object({
+  id: slug,
+  label,
+  usedPercent: number({ min: 0, max: 100 }),
+  resetsAt: nullable(timestamp),
+});
+export type UsageWindow = Infer<typeof usageWindow>;
+
+export const accountUsage = object({
+  windows: array(usageWindow, { min: 1, max: MAX_USAGE_WINDOWS }),
+  updatedAt: timestamp,
+});
+export type AccountUsage = Infer<typeof accountUsage>;
+
+/** Absent or null means the usage is not known. Optional for older senders. */
+const accountOptional = { usage: nullable(accountUsage) };
+
 /** An account as clients see it: never the secret. */
 export const account = tagged("kind", {
-  "api-key": object({ ...accountCommon, status: oneOf(API_KEY_STATUSES), provider: oneOf(HTTP_PROVIDERS), baseUrl: nullable(url) }),
-  subscription: object({ ...accountCommon, status: oneOf(SUBSCRIPTION_STATUSES), engine: oneOf(AGENT_ENGINES) }),
-  chatgpt: object({ ...accountCommon, status: oneOf(CHATGPT_STATUSES), clientId: string({ min: 1, max: 256 }) }),
+  "api-key": object(
+    { ...accountCommon, status: oneOf(API_KEY_STATUSES), provider: oneOf(HTTP_PROVIDERS), baseUrl: nullable(url) },
+    accountOptional,
+  ),
+  subscription: object({ ...accountCommon, status: oneOf(SUBSCRIPTION_STATUSES), engine: oneOf(AGENT_ENGINES) }, accountOptional),
+  chatgpt: object({ ...accountCommon, status: oneOf(CHATGPT_STATUSES), clientId: string({ min: 1, max: 256 }) }, accountOptional),
 });
 export type Account = Infer<typeof account>;
 

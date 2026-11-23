@@ -8,6 +8,7 @@ export { ANTHROPIC_VERSION, credentialHeaders, redactSecret, streamHeaders } fro
 export { buildRequest, DEFAULT_MAX_TOKENS, WIRE_PATH } from "./request.js";
 export { liveReduce, reduce, reduceWire, errorSignal } from "./reduce.js";
 export { readSse, parseSse, SseParser } from "./sse.js";
+export { planUsageFromHeaders } from "./usage.js";
 export { agentProvider } from "./agent/index.js";
 export { classifyAgent } from "./agent/classify.js";
 export { chatProvider } from "./chat.js";

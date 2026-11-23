@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { METHODS, pairRequest, pairResponse } from "./methods.js";
-import { chain, conversation, id, MAX_CHAIN_ENTRIES, message, slug, timestamp } from "./model.js";
+import { account, chain, conversation, id, MAX_CHAIN_ENTRIES, MAX_USAGE_WINDOWS, message, slug, timestamp } from "./model.js";
 import { jsonValue, object, parse, string } from "./schema.js";
 
 describe("field rules", () => {
@@ -146,6 +146,31 @@ describe("field rules", () => {
       ok: false,
       issues: [{ path: "kind", message: "must be one of api-key, subscription, chatgpt" }],
     });
+  });
+
+  it("reads an account with usage, with null usage, and with none", () => {
+    const base = { kind: "chatgpt", id: "a", label: "A", status: "signed-in", skipUntil: null, error: null, clientId: "oaiapp_example" };
+    const window = { id: "primary", label: "5-hour limit", usedPercent: 42, resetsAt: "2026-01-02T03:04:05Z" };
+    const updatedAt = "2026-01-02T03:00:00Z";
+    expect(parse(account, base).ok).toBe(true);
+    expect(parse(account, { ...base, usage: null }).ok).toBe(true);
+    expect(parse(account, { ...base, usage: { windows: [window, { ...window, id: "secondary", resetsAt: null }], updatedAt } }).ok).toBe(true);
+    expect(parse(account, { kind: "api-key", id: "k", label: "K", status: "ok", skipUntil: null, error: null, provider: "openai", baseUrl: null, usage: null }).ok).toBe(true);
+    expect(parse(account, { kind: "subscription", id: "s", label: "S", status: "signed-in", skipUntil: null, error: null, engine: "claude", usage: { windows: [window], updatedAt } }).ok).toBe(true);
+  });
+
+  it("refuses usage with no window, too many windows, a percent out of range, or a bad reset time", () => {
+    const base = { kind: "chatgpt", id: "a", label: "A", status: "signed-in", skipUntil: null, error: null, clientId: "oaiapp_example" };
+    const window = { id: "primary", label: "5-hour limit", usedPercent: 42, resetsAt: null };
+    const updatedAt = "2026-01-02T03:00:00Z";
+    const many = Array.from({ length: MAX_USAGE_WINDOWS + 1 }, (_unused, index) => ({ ...window, id: `w-${String(index)}` }));
+    expect(parse(account, { ...base, usage: { windows: [], updatedAt } }).ok).toBe(false);
+    expect(parse(account, { ...base, usage: { windows: many, updatedAt } }).ok).toBe(false);
+    expect(parse(account, { ...base, usage: { windows: [{ ...window, usedPercent: 101 }], updatedAt } }).ok).toBe(false);
+    expect(parse(account, { ...base, usage: { windows: [{ ...window, usedPercent: -1 }], updatedAt } }).ok).toBe(false);
+    expect(parse(account, { ...base, usage: { windows: [{ ...window, resetsAt: "soon" }], updatedAt } }).ok).toBe(false);
+    expect(parse(account, { ...base, usage: { windows: [{ ...window, id: "Five Hour" }], updatedAt } }).ok).toBe(false);
+    expect(parse(account, { ...base, usage: { windows: [window] } }).ok).toBe(false);
   });
 });
 

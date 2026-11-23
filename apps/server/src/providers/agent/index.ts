@@ -119,6 +119,7 @@ async function* streamAgent(
     request,
     ...(signal === undefined ? {} : { signal }),
     ...(callOptions?.runTool === undefined ? {} : { runTool: callOptions.runTool }),
+    ...(callOptions?.onUsage === undefined ? {} : { onUsage: callOptions.onUsage }),
     onActivity: () => {
       queue.push({ type: "usage", input: 0, output: 0 });
       poke();

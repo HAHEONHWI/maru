@@ -57,6 +57,7 @@ export async function* streamBuilt(
   account: HttpAccount,
   built: BuiltRequest,
   fetchImpl: FetchLike = fetch,
+  onResponse?: (headers: Headers) => void,
 ): AsyncGenerator<ModelEvent> {
   let response: Response;
   try {
@@ -70,6 +71,7 @@ export async function* streamBuilt(
     if (isCancelled(error, request.signal)) throw new Cancelled();
     throw networkError(wire, error, account.apiKey);
   }
+  onResponse?.(response.headers);
   if (!response.ok) throw await httpError(wire, response, account.apiKey);
   if (response.body === null) {
     throw new ProviderError(wire, "the provider returned an empty body", response.status, {}, null);

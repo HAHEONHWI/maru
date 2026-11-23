@@ -275,6 +275,13 @@ export type ServerAccountEntry = {
   readonly usage?: number | null
 }
 
+export type SubscriptionUsageWindow = {
+  readonly id: string
+  readonly label: string
+  readonly usedPercent: number
+  readonly resetsAt: number | null
+}
+
 export type SubscriptionDeviceState = {
   readonly serverId: string
   readonly deviceName: string
@@ -285,6 +292,7 @@ export type SubscriptionDeviceState = {
   readonly error: string | null
   readonly skipUntil: string | null
   readonly usage: number | null
+  readonly usageWindows: readonly SubscriptionUsageWindow[]
   readonly action: 'sign-in' | 'sign-out' | 'remove' | null
   readonly engine: SubscriptionEngine | null
   readonly canTest: boolean
@@ -307,6 +315,7 @@ export type SubscriptionAccountGroup = {
   readonly tone: SubscriptionRingTone
   readonly statusLabel: string
   readonly usage: number | null
+  readonly usageResetsAt: number | null
   readonly devices: readonly SubscriptionDeviceState[]
 }
 
@@ -554,6 +563,35 @@ export function clampUsage(value: number | null | undefined): number | null {
   return value
 }
 
+export function usageWindowsOf(
+  account: Pick<SubscriptionAccount, 'usage'>,
+  now: number,
+): SubscriptionUsageWindow[] {
+  const windows: SubscriptionUsageWindow[] = []
+  for (const window of account.usage?.windows ?? []) {
+    if (!Number.isFinite(window.usedPercent)) continue
+    const resetsAt = window.resetsAt === null ? null : Date.parse(window.resetsAt)
+    if (resetsAt !== null && (!Number.isFinite(resetsAt) || resetsAt <= now)) continue
+    windows.push({
+      id: window.id,
+      label: window.label,
+      usedPercent: Math.min(100, Math.max(0, window.usedPercent)),
+      resetsAt,
+    })
+  }
+  return windows
+}
+
+export function fullestUsageWindow(
+  windows: readonly SubscriptionUsageWindow[],
+): SubscriptionUsageWindow | null {
+  let fullest: SubscriptionUsageWindow | null = null
+  for (const window of windows) {
+    if (fullest === null || window.usedPercent > fullest.usedPercent) fullest = window
+  }
+  return fullest
+}
+
 export function providerOfAccount(account: SubscriptionAccount): SubscriptionProvider {
   if (account.kind === 'chatgpt') return 'chatgpt'
   if (account.kind === 'subscription') return account.engine
@@ -693,6 +731,16 @@ function aggregateUsage(devices: readonly SubscriptionDeviceState[]): number | n
   return peak
 }
 
+function aggregateUsageReset(
+  devices: readonly SubscriptionDeviceState[],
+  usage: number | null,
+): number | null {
+  if (usage === null) return null
+  const device = devices.find((candidate) => candidate.usage === usage)
+  const fullest = device ? fullestUsageWindow(device.usageWindows) : null
+  return fullest !== null && fullest.usedPercent / 100 === usage ? fullest.resetsAt : null
+}
+
 function planSharedOf(account: SubscriptionAccount): boolean | null {
   if (account.kind !== 'chatgpt') return null
   if (account.status === 'plan-sharing-not-granted') return false
@@ -710,6 +758,7 @@ export function groupSubscriptions(
   entries: readonly ServerAccountEntry[],
   signingIn: readonly SignInProgress[] = [],
   notices: readonly SignInNotice[] = [],
+  now: number = Date.now(),
 ): SubscriptionAccountGroup[] {
   const buckets = new Map<
     string,
@@ -745,6 +794,8 @@ export function groupSubscriptions(
     const presentation = pending
       ? { tone: 'muted' as const, label: 'Signing in…' }
       : statusPresentation(account)
+    const usageWindows = usageWindowsOf(account, now)
+    const fullest = fullestUsageWindow(usageWindows)
     const deviceState: SubscriptionDeviceState = {
       serverId: entry.serverId,
       deviceName: entry.deviceName,
@@ -754,7 +805,8 @@ export function groupSubscriptions(
       statusLabel: presentation.label,
       error: account.error,
       skipUntil: account.skipUntil,
-      usage: clampUsage(entry.usage),
+      usage: clampUsage(entry.usage ?? (fullest === null ? null : fullest.usedPercent / 100)),
+      usageWindows,
       action: deviceActionOf(account),
       engine,
       canTest: account.kind === 'api-key',
@@ -804,6 +856,7 @@ export function groupSubscriptions(
           a.accountId.localeCompare(b.accountId),
       )
       const tone = aggregateTone(devices)
+      const usage = aggregateUsage(devices)
       return {
         key,
         kind: group.kind,
@@ -814,7 +867,8 @@ export function groupSubscriptions(
         perDevice: group.perDevice,
         tone,
         statusLabel: aggregateStatusLabel(devices, tone),
-        usage: aggregateUsage(devices),
+        usage,
+        usageResetsAt: aggregateUsageReset(devices, usage),
         devices,
       }
     })
@@ -831,11 +885,12 @@ export function buildSubscriptionsSnapshot(
   entries: readonly ServerAccountEntry[],
   signingIn: readonly SignInProgress[] = [],
   notices: readonly SignInNotice[] = [],
+  now: number = Date.now(),
 ): SubscriptionsSnapshot {
   return {
     servers: [...servers],
     entries: [...entries],
-    accounts: groupSubscriptions(entries, signingIn, notices),
+    accounts: groupSubscriptions(entries, signingIn, notices, now),
     signingIn: [...signingIn],
     notices: [...notices],
   }

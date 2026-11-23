@@ -55,6 +55,17 @@ export function formatNextRun(timestamp: number | null, now: number): string {
   return timestamp === null ? 'Not scheduled' : formatStamp(timestamp, now)
 }
 
+export function formatUsageWindow(
+  usedPercent: number,
+  resetsAt: number | null,
+  now: number,
+): string {
+  const used = `${Math.round(usedPercent)}% used`
+  return resetsAt === null || resetsAt <= now
+    ? used
+    : `${used} · resets ${formatStamp(resetsAt, now)}`
+}
+
 export function colorSlot(id: string, count: number): number {
   let hash = 0
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0

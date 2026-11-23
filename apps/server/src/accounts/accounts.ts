@@ -17,6 +17,7 @@ import { agentProvider, closeAgentProcess, subscriptionSignIn } from "../provide
 import { AgentError } from "../providers/agent/error.js";
 import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, startClaudeLogin } from "./claude-login.js";
 import { SILENT_PROGRESS, type SignInProgress } from "./sign-in.js";
+import { clearAccountUsage, readAccountUsage } from "./usage.js";
 import {
   Cancelled,
   DEFAULT_BASE_URL,
@@ -59,13 +60,13 @@ export function listAccounts(db: DatabaseSync): { accounts: Account[] } {
   const accounts = db
     .prepare(`SELECT ${COLUMNS} FROM accounts ORDER BY label, id`)
     .all()
-    .map((row) => toAccount(row));
+    .map((row) => toAccount(db, row));
   return { accounts };
 }
 
 export function readAccount(db: DatabaseSync, id: string): Account | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`).get(id);
-  return row === undefined ? null : toAccount(row);
+  return row === undefined ? null : toAccount(db, row);
 }
 
 export async function providerAccountFor(
@@ -155,6 +156,7 @@ export async function removeAccount(
   } catch (error) {
     rethrowSeal(error);
   }
+  clearAccountUsage(db, id);
   if (existing === null) return {};
   withTransaction(db, () => {
     db.prepare("DELETE FROM models WHERE account_id = ?").run(id);
@@ -451,27 +453,29 @@ function readRow(db: DatabaseSync, id: string): StoredAccount | undefined {
   };
 }
 
-function toAccount(row: Row): Account {
+function toAccount(db: DatabaseSync, row: Row): Account {
   const id = text(row, "id");
   const label = text(row, "label");
   const skipUntil = timeOrNull(textOrNull(row, "skip_until"), id);
   const error = textOrNull(row, "error");
   const stored = text(row, "status");
   const kind = text(row, "kind");
+  const usage = readAccountUsage(db, id, new Date());
+  const known = usage === null ? {} : { usage };
   if (kind === "agent") {
     const provider = text(row, "provider");
     if (provider !== "claude" && provider !== "codex") throw new Error(`stored account ${id} has an unknown engine`);
-    return { kind: "subscription", id, label, status: subscriptionStatus(stored, id), skipUntil, error, engine: provider };
+    return { kind: "subscription", id, label, status: subscriptionStatus(stored, id), skipUntil, error, engine: provider, ...known };
   }
   if (kind === "chatgpt") {
     const clientId = textOrNull(row, "client_id");
     if (clientId === null || clientId.length === 0) throw new Error(`stored account ${id} has no client id`);
-    return { kind: "chatgpt", id, label, status: chatgptStatus(stored, skipUntil, id), skipUntil, error, clientId };
+    return { kind: "chatgpt", id, label, status: chatgptStatus(stored, skipUntil, id), skipUntil, error, clientId, ...known };
   }
   if (kind !== "api-key") throw new Error(`stored account ${id} has an unknown kind`);
   const provider = HTTP_PROVIDERS.find((item) => item === text(row, "provider"));
   if (provider === undefined) throw new Error(`stored account ${id} has an unknown provider`);
-  return { kind: "api-key", id, label, status: apiKeyStatus(stored, id), skipUntil, error, provider, baseUrl: textOrNull(row, "base_url") };
+  return { kind: "api-key", id, label, status: apiKeyStatus(stored, id), skipUntil, error, provider, baseUrl: textOrNull(row, "base_url"), ...known };
 }
 
 function apiKeyStatus(value: string, id: string): "ok" | "needs-sign-in" | "unusable" | "unknown" {
@@ -579,6 +583,7 @@ async function signOutChatGpt(db: DatabaseSync, secrets: SecretStore, id: string
   } catch (error) {
     rethrowSeal(error);
   }
+  clearAccountUsage(db, id);
   withTransaction(db, () => {
     const row = readRow(db, id);
     if (row === undefined || row.kind !== "chatgpt") return;

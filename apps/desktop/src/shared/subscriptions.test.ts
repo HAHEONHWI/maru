@@ -5,6 +5,7 @@ import {
   accountKindLabel,
   deviceActionOf,
   formatElapsed,
+  fullestUsageWindow,
   signInRowView,
   type SignInPhase,
   groupSubscriptions,
@@ -13,6 +14,7 @@ import {
   signInJsonSecrets,
   statusPresentation,
   subscriptionAriaLabel,
+  usageWindowsOf,
   type ServerAccountEntry,
   type SubscriptionAccount,
 } from './subscriptions'
@@ -183,6 +185,127 @@ describe('groupSubscriptions', () => {
     expect(first?.usage).toBe(0.75)
     expect(first?.devices).toHaveLength(2)
     expect(first ? subscriptionAriaLabel(first) : '').toContain('75% used')
+  })
+
+  it('maps the usage snapshot into windows and lets the fullest one drive the ring', () => {
+    const now = Date.parse('2026-01-02T03:04:05.000Z')
+    const hour = '2026-01-02T04:04:05.000Z'
+    const week = '2026-01-08T03:04:05.000Z'
+    const withUsage = (id: string, windows: NonNullable<Account['usage']>['windows']): Account => ({
+      ...chatgpt(id, 'Personal', 'signed-in'),
+      usage: { windows, updatedAt: '2026-01-02T03:00:00.000Z' },
+    })
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        identity: 'sub-user-42',
+        account: withUsage('plan-1', [
+          { id: 'primary', label: '5-hour limit', usedPercent: 42.4, resetsAt: hour },
+          { id: 'secondary', label: 'Weekly limit', usedPercent: 12, resetsAt: week },
+        ]),
+      },
+      {
+        serverId: 'home',
+        deviceName: 'Home server',
+        identity: 'sub-user-42',
+        account: withUsage('plan-2', [
+          { id: 'primary', label: '5-hour limit', usedPercent: 8, resetsAt: null },
+          { id: 'secondary', label: 'Weekly limit', usedPercent: 81, resetsAt: week },
+        ]),
+      },
+    ]
+
+    const [group] = groupSubscriptions(entries, [], [], now)
+    const mac = group?.devices.find((device) => device.serverId === 'mac')
+    const home = group?.devices.find((device) => device.serverId === 'home')
+    expect(mac?.usage).toBeCloseTo(0.424)
+    expect(mac?.usageWindows).toEqual([
+      { id: 'primary', label: '5-hour limit', usedPercent: 42.4, resetsAt: Date.parse(hour) },
+      { id: 'secondary', label: 'Weekly limit', usedPercent: 12, resetsAt: Date.parse(week) },
+    ])
+    expect(home?.usage).toBeCloseTo(0.81)
+    expect(home?.usageWindows.map((window) => window.resetsAt)).toEqual([null, Date.parse(week)])
+    expect(group?.usage).toBeCloseTo(0.81)
+    expect(group?.usageResetsAt).toBe(Date.parse(week))
+    expect(group ? subscriptionAriaLabel(group) : '').toContain('81% used')
+  })
+
+  it('drops a window whose reset has passed and shows no usage when none is left', () => {
+    const now = Date.parse('2026-01-02T03:04:05.000Z')
+    const past = '2026-01-02T03:04:05.000Z'
+    const later = '2026-01-02T05:00:00.000Z'
+    const usage = (windows: NonNullable<Account['usage']>['windows']) => ({
+      windows,
+      updatedAt: '2026-01-02T03:00:00.000Z',
+    })
+    expect(
+      usageWindowsOf(
+        {
+          usage: usage([
+            { id: 'primary', label: '5-hour limit', usedPercent: 97, resetsAt: past },
+            { id: 'secondary', label: 'Weekly limit', usedPercent: 140, resetsAt: later },
+            { id: 'other', label: 'Daily limit', usedPercent: -4, resetsAt: null },
+          ]),
+        },
+        now,
+      ),
+    ).toEqual([
+      { id: 'secondary', label: 'Weekly limit', usedPercent: 100, resetsAt: Date.parse(later) },
+      { id: 'other', label: 'Daily limit', usedPercent: 0, resetsAt: null },
+    ])
+    expect(usageWindowsOf({ usage: null }, now)).toEqual([])
+    expect(usageWindowsOf({}, now)).toEqual([])
+    expect(fullestUsageWindow([])).toBeNull()
+
+    const expired: ServerAccountEntry = {
+      serverId: 'mac',
+      deviceName: 'This Mac',
+      account: {
+        ...chatgpt('plan-1', 'Personal', 'signed-in'),
+        usage: usage([{ id: 'primary', label: '5-hour limit', usedPercent: 97, resetsAt: past }]),
+      },
+    }
+    const [group] = groupSubscriptions([expired], [], [], now)
+    expect(group?.usage).toBeNull()
+    expect(group?.usageResetsAt).toBeNull()
+    expect(group?.devices[0]?.usageWindows).toEqual([])
+
+    const [unknown] = groupSubscriptions(
+      [{ serverId: 'mac', deviceName: 'This Mac', account: claude('c-1', 'Claude', 'signed-in') }],
+      [],
+      [],
+      now,
+    )
+    expect(unknown?.usage).toBeNull()
+    expect(unknown?.devices[0]?.usageWindows).toEqual([])
+  })
+
+  it('lets a value set on the entry win over the snapshot', () => {
+    const now = Date.parse('2026-01-02T03:04:05.000Z')
+    const entry: ServerAccountEntry = {
+      serverId: 'mac',
+      deviceName: 'This Mac',
+      usage: 0.25,
+      account: {
+        ...chatgpt('plan-1', 'Personal', 'signed-in'),
+        usage: {
+          windows: [
+            {
+              id: 'primary',
+              label: '5-hour limit',
+              usedPercent: 90,
+              resetsAt: '2026-01-02T05:00:00.000Z',
+            },
+          ],
+          updatedAt: '2026-01-02T03:00:00.000Z',
+        },
+      },
+    }
+    const [group] = groupSubscriptions([entry], [], [], now)
+    expect(group?.usage).toBe(0.25)
+    expect(group?.usageResetsAt).toBeNull()
+    expect(group?.devices[0]?.usageWindows).toHaveLength(1)
   })
 
   it('maps API key statuses and keeps different providers distinct', () => {

@@ -129,6 +129,47 @@ describe("agent wire", () => {
     expect(processAlive(pid)).toBe(true);
   });
 
+  it("keeps the plan window Claude Code reports with a turn", async () => {
+    const fixture = await harness({});
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    const info = { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.9, resetsAt: reset };
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: `MARU_FAKE_RATE_LIMIT ${JSON.stringify(info)}`,
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    expect(readAccount(fixture.db, "acct-claude")).toMatchObject({
+      kind: "subscription",
+      usage: {
+        windows: [{ id: "five-hour", label: "5-hour limit", usedPercent: 90, resetsAt: new Date(reset * 1000).toISOString() }],
+        updatedAt: NOW,
+      },
+    });
+    expect(readAccount(fixture.db, "acct-backup")).not.toHaveProperty("usage");
+  });
+
+  it("keeps the window a refused turn names and moves to the next entry", async () => {
+    const fixture = await harness({
+      chain: [
+        { account: "acct-claude", model: "synthetic-claude" },
+        { account: "acct-backup", model: "backup-model" },
+      ],
+    });
+    const reset = Math.floor(Date.now() / 1000) + 2 * 24 * 3600;
+    const info = { status: "rejected", rateLimitType: "seven_day", resetsAt: reset };
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: `MARU_FAKE_RATE_REJECT ${JSON.stringify(info)}`,
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("from the next model");
+    expect(readAccount(fixture.db, "acct-claude")?.usage?.windows).toEqual([
+      { id: "seven-day", label: "Weekly limit", usedPercent: 100, resetsAt: new Date(reset * 1000).toISOString() },
+    ]);
+  });
+
   it("ends the turn as an error when the CLI stays quiet", async () => {
     const fixture = await harness({ idleMs: 60_000, streamIdleMs: 150, wait: () => Promise.resolve() });
     const sent = sendConversation(fixture.host, {

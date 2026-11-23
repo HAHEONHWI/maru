@@ -184,6 +184,23 @@ export const sampleAccounts: readonly Account[] = [
     skipUntil: null,
     error: null,
     clientId: "oaiapp_example",
+    usage: {
+      windows: [
+        { id: "primary", label: "5-hour limit", usedPercent: 42.5, resetsAt: at },
+        { id: "secondary", label: "Weekly limit", usedPercent: 100, resetsAt: null },
+      ],
+      updatedAt: at,
+    },
+  },
+  {
+    kind: "subscription",
+    id: "acct-sub-unknown",
+    label: "Test subscription",
+    engine: "claude",
+    status: "signed-in",
+    skipUntil: null,
+    error: null,
+    usage: null,
   },
 ];
 

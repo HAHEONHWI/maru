@@ -9,10 +9,12 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => 
 
 class RpcError extends Error {
   readonly code: number;
-  constructor(code: number, message: string) {
+  readonly data: unknown;
+  constructor(code: number, message: string, data?: unknown) {
     super(message);
     this.name = "RpcError";
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -87,7 +89,8 @@ class Peer {
         (error: unknown) => {
           const code = error instanceof RpcError ? error.code : -32603;
           const text = error instanceof Error ? error.message : "the request failed";
-          this.write({ jsonrpc: "2.0", id, error: { code, message: text } });
+          const data = error instanceof RpcError && error.data !== undefined ? { data: error.data } : {};
+          this.write({ jsonrpc: "2.0", id, error: { code, message: text, ...data } });
         },
       );
       return;
@@ -264,6 +267,17 @@ async function prompt(params: unknown): Promise<unknown> {
     say(sessionId, "done");
     return { stopReason: "end_turn" };
   }
+  const rejected = jsonAfter(said, "MARU_FAKE_RATE_REJECT");
+  if (rejected !== undefined) {
+    throw new RpcError(-32603, "You've hit your usage limit", { errorKind: "rate_limit", rateLimit: rejected });
+  }
+  const limit = jsonAfter(said, "MARU_FAKE_RATE_LIMIT");
+  if (limit !== undefined) {
+    client.notify("session/update", {
+      sessionId,
+      update: { sessionUpdate: "usage_update", used: 5, size: 200_000, _meta: { "_claude/rateLimit": limit } },
+    });
+  }
   const jobs = markers(said);
   let saidWorking = false;
   for (const job of jobs) {
@@ -278,6 +292,17 @@ async function prompt(params: unknown): Promise<unknown> {
   if (said.includes("MARU_FAKE_FAIL")) throw new RpcError(-32000, "Authentication required");
   say(sessionId, jobs.length === 0 ? "ok" : "done");
   return { stopReason: "end_turn", usage: { inputTokens: 4, outputTokens: 1 } };
+}
+
+function jsonAfter(said: string, marker: string): unknown {
+  const start = said.indexOf(`${marker} `);
+  if (start === -1) return undefined;
+  const line = said.slice(start + marker.length + 1).split("\n", 1)[0] ?? "";
+  try {
+    return JSON.parse(line) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 function pause(): Promise<void> {

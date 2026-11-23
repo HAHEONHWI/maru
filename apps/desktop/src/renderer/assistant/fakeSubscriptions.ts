@@ -29,7 +29,10 @@ const FAKE_SERVERS: readonly ConnectedServerSummary[] = [
   },
 ]
 
+const HOUR_MS = 60 * 60 * 1000
+
 function initialEntries(): ServerAccountEntry[] {
+  const now = Date.now()
   return [
     {
       serverId: 'local',
@@ -42,6 +45,23 @@ function initialEntries(): ServerAccountEntry[] {
         skipUntil: null,
         error: null,
         clientId: 'oaiapp_synthetic_mac',
+        usage: {
+          windows: [
+            {
+              id: 'primary',
+              label: '5-hour limit',
+              usedPercent: 42,
+              resetsAt: new Date(now + 2 * HOUR_MS).toISOString(),
+            },
+            {
+              id: 'secondary',
+              label: 'Weekly limit',
+              usedPercent: 18,
+              resetsAt: new Date(now + 4 * 24 * HOUR_MS).toISOString(),
+            },
+          ],
+          updatedAt: new Date(now).toISOString(),
+        },
       },
     },
     {

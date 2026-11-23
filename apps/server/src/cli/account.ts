@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
-import type { Account, SignInPhase } from "@chaeyn/maru-protocol";
+import type { Account, SignInPhase, UsageWindow } from "@chaeyn/maru-protocol";
 import { AGENT_ENGINES, HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
 import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
@@ -570,15 +570,37 @@ function addedDetail(account: Account): string {
   return account.clientId;
 }
 
-function formatAccounts(accounts: readonly Account[]): string {
+export function formatAccounts(accounts: readonly Account[], now: Date = new Date()): string {
   if (accounts.length === 0) return "no accounts\n";
   return accounts
     .map((account) => {
       const kind = describeAccount(account);
+      const usage = usagePhrase(account, now);
+      const used = usage === null ? "" : `  ${usage}`;
       const problem = account.error === null ? "" : `  ${account.error}`;
-      return `${account.id}  ${account.kind}  ${kind}  ${account.label}  ${statusPhrase(account)}${problem}\n`;
+      return `${account.id}  ${account.kind}  ${kind}  ${account.label}  ${statusPhrase(account)}${used}${problem}\n`;
     })
     .join("");
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The fullest window that has not reset, with its reset in this computer's time zone. */
+export function usagePhrase(account: Account, now: Date): string | null {
+  let fullest: UsageWindow | null = null;
+  for (const window of account.usage?.windows ?? []) {
+    if (window.resetsAt !== null && Date.parse(window.resetsAt) <= now.getTime()) continue;
+    if (fullest === null || window.usedPercent > fullest.usedPercent) fullest = window;
+  }
+  if (fullest === null) return null;
+  const used = `used ${String(Math.round(fullest.usedPercent))}%`;
+  return fullest.resetsAt === null ? used : `${used} · resets ${clockPhrase(new Date(fullest.resetsAt), now)}`;
+}
+
+function clockPhrase(at: Date, now: Date): string {
+  const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
+  return sameDay ? clock : `${MONTHS[at.getMonth()] ?? ""} ${String(at.getDate())} ${clock}`;
 }
 
 const STATUS_PHRASE: Readonly<Record<string, string>> = {
