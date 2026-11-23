@@ -53,6 +53,8 @@ The page is loaded from `maru-artifact://<media id>/<file name>` in a browser pa
 - Requests to anything else are refused, except `https:` requests to these hosts, which is where a self-contained page gets its libraries and fonts: `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com`, `code.jquery.com`, `fonts.googleapis.com`, `fonts.gstatic.com`. `data:` and `blob:` URLs work.
 - A link to an `http:` or `https:` page does not load in the artifact's pane. It opens in a browser pane, in the browser pane's session.
 - The page asks for no permission (camera, microphone, location, notifications): every request is refused.
+- A page that sets no background gets the web's default canvas (white unless the page opts into a dark scheme), not the app's surface.
+- The pane's tab and address read "Page", not the `maru-artifact:` address.
 
 ### What a bot is told
 
@@ -68,9 +70,9 @@ The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send -
 
 - Server: a file post stores media, binds it to the conversation, and the rendered message has one attachment with the name, type, and size. A file outside the bot folder, a folder, and the sealed store are refused as before.
 - Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane.
-- UI audit: a state with an artifact card, and one with the page open in a pane.
+- End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused.
 
 ## Open questions
 
 1. A page made of several files. A folder could become one artifact with a file list, each file stored as media.
-2. Whether the pane should show the artifact's name in place of the `maru-artifact:` address.
+2. Whether the pane should show the artifact's file name in place of "Page", and drop the address row.

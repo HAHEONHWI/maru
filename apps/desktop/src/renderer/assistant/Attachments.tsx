@@ -1,7 +1,14 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
+import { artifactUrl, isArtifactFile } from '../../shared/artifacts'
 import { isHttpUrl } from '../../shared/browser'
-import { isRemoteMedia, MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
+import {
+  isRemoteMedia,
+  MESSAGE_IMAGE_MAX_EDGE,
+  parseServerMediaRef,
+  THUMB_MAX_EDGE,
+} from '../../shared/local-files'
+import { openUrlInPane } from '../workspace/workspaceStore'
 import {
   downscaleImageUrl,
   fileKindIcon,
@@ -41,6 +48,54 @@ type ChipProps = {
   attachment: AttachmentInfo
   removable?: boolean
   onRemove?: () => void
+}
+
+/** A page a bot made: one HTML file. Open runs it in a pane beside the conversation (spec 0035). */
+function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; mediaId: string }) {
+  const localPath = localPathOf(attachment)
+  const title = attachment.name.replace(/\.html?$/i, '') || attachment.name
+
+  return (
+    <li className="artifact-card">
+      <span className="artifact-card-icon" aria-hidden>
+        <Icon name="globe" size={16} />
+      </span>
+      <span className="artifact-card-text">
+        <span className="artifact-card-title">{title}</span>
+        <span className="artifact-card-meta">
+          Page{attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
+        </span>
+      </span>
+      {isRemoteMedia(localPath) && (
+        <Hint label="Save as…">
+          <button
+            type="button"
+            className="attachment-chip-more"
+            aria-label={`Save ${attachment.name}`}
+            onClick={() => {
+              void window.maru?.localFiles?.save(localPath, attachment.name)
+            }}
+          >
+            <Icon name="download" size={12} />
+          </button>
+        </Hint>
+      )}
+      <button
+        type="button"
+        className="text-button"
+        data-variant="primary"
+        aria-label={`Open ${title}`}
+        onClick={() => openUrlInPane(artifactUrl(mediaId))}
+      >
+        Open
+      </button>
+    </li>
+  )
+}
+
+function artifactMediaOf(attachment: AttachmentInfo): string | null {
+  if (!isArtifactFile(attachment)) return null
+  return parseServerMediaRef(attachment.ref)
 }
 
 function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) {
@@ -448,6 +503,12 @@ export function AttachmentList({
               setResolved={setResolved}
               actions={placement === 'above-bubble'}
               layout={messageLayout}
+            />
+          ) : !removable && artifactMediaOf(attachment) ? (
+            <ArtifactCard
+              key={`${attachment.name}-${index}`}
+              attachment={attachment}
+              mediaId={artifactMediaOf(attachment) ?? ''}
             />
           ) : (
             <AttachmentChip

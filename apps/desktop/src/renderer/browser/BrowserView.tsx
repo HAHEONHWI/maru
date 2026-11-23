@@ -12,6 +12,7 @@ import {
   type BrowserDownloadEvent,
   type BrowserHistoryEntry,
 } from '../../shared/browser'
+import { ARTIFACT_PARTITION, isArtifactUrl } from '../../shared/artifacts'
 import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
@@ -137,7 +138,11 @@ export function BrowserView({
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
-    const guest = attachGuest(paneId, mount)
+    const guest = attachGuest(
+      paneId,
+      mount,
+      isArtifactUrl(src ?? '') ? ARTIFACT_PARTITION : undefined,
+    )
     webviewRef.current = guest
     try {
       onGuestReady?.(guest.getWebContentsId())

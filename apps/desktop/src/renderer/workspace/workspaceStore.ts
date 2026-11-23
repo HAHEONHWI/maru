@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isArtifactUrl } from '../../shared/artifacts'
 import { clampBrowserZoom } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
 import type { PaneDockTarget, PaneWindowsApi } from '../../shared/pane-windows'
@@ -393,6 +394,7 @@ export function openSessionInPane(key: SessionKey, opts?: { intoPaneId?: string 
 }
 
 function resolveOpenUrl(raw: string): string | null {
+  if (isArtifactUrl(raw)) return raw
   const result = normalizeAddress(raw)
   if (result.kind === 'refuse') return null
   return result.url
@@ -423,7 +425,9 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   if (
     focused &&
     (focused.kind === 'new' ||
-      (focused.kind === 'browser' && (focused.ref === null || focused.ref === '')))
+      (focused.kind === 'browser' &&
+        (focused.ref === null || focused.ref === '') &&
+        !isArtifactUrl(url)))
   ) {
     const tree = updatePane(state.tree, focused.id, { kind: 'browser', ref: url })
     setState({ ...state, tree, focusedPaneId: focused.id, maximizedPaneId: null })

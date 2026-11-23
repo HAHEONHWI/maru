@@ -1,3 +1,4 @@
+import { ARTIFACT_PARTITION } from '../../shared/artifacts'
 import { describe, expect, it, vi } from 'vitest'
 import { BROWSER_PARTITION } from '../../shared/browser'
 import { isBrowserPermissionAllowed } from './permissions'
@@ -27,6 +28,9 @@ describe('hardenWillAttach', () => {
     const params: Record<string, unknown> = { partition: 'persist:other' }
     hardenWillAttach({} as never, prefs as never, params)
     expect(params['partition']).toBe(BROWSER_PARTITION)
+    const artifact: Record<string, unknown> = { partition: ARTIFACT_PARTITION }
+    hardenWillAttach({} as never, { ...prefs } as never, artifact)
+    expect(artifact['partition']).toBe(ARTIFACT_PARTITION)
     expect(prefs.preload).toBeUndefined()
     expect(prefs.preloadURL).toBeUndefined()
     expect(prefs.nodeIntegration).toBe(false)

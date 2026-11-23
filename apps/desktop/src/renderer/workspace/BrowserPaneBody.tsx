@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { type BrowserDownloadEvent } from '../../shared/browser'
+import { isArtifactUrl } from '../../shared/artifacts'
 import { normalizeAddress } from '../../shared/browser-address'
 import { useBrowserChrome } from '../browser/browserChromeStore'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
@@ -22,6 +23,7 @@ import {
 
 function resolvePaneUrl(ref: string | null): string {
   if (!ref) return ''
+  if (isArtifactUrl(ref)) return ref
   const result = normalizeAddress(ref)
   if (result.kind !== 'refuse') return result.url
   try {
@@ -136,7 +138,7 @@ export function BrowserPaneBody({
     setDownloads((rows) => rows.filter((row) => row.id !== id))
   }, [])
 
-  const pageTitle = resolvePaneUrl(pane.ref) || 'Browser'
+  const pageTitle = isArtifactUrl(pane.ref ?? '') ? 'Page' : resolvePaneUrl(pane.ref) || 'Browser'
   const suspended = activity === 'suspended'
   const chrome = usePaneChrome(pane, pageTitle)
   const { platform } = useAssistant()

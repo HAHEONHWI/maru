@@ -28,6 +28,15 @@ const rendererIndex = path.join(
 
 const REPLY = "Hello from the model the test runs.";
 const QUESTION = "What can you do for me?";
+const ARTIFACT_PAGE = [
+  "<!doctype html>",
+  "<title>loading</title>",
+  "<h1>Budget</h1>",
+  "<script>",
+  "fetch('https://example.com/').then(() => 'open', () => 'blocked')",
+  "  .then((network) => { document.title = 'artifact ' + (1 + 1) + ' ' + network })",
+  "</script>",
+].join("\n");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -101,9 +110,60 @@ function replyFrames(text) {
   ];
 }
 
-/** A model endpoint that answers every turn with one line and keeps what it was sent. */
+function toolFrames(name, input) {
+  return [
+    [
+      "message_start",
+      {
+        type: "message_start",
+        message: {
+          id: "msg_e2e_tool",
+          type: "message",
+          role: "assistant",
+          model: "test-model",
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 24, output_tokens: 1 },
+        },
+      },
+    ],
+    [
+      "content_block_start",
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "tool_use", id: "toolu_e2e_0001", name, input: {} },
+      },
+    ],
+    [
+      "content_block_delta",
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+      },
+    ],
+    ["content_block_stop", { type: "content_block_stop", index: 0 }],
+    [
+      "message_delta",
+      {
+        type: "message_delta",
+        delta: { stop_reason: "tool_use", stop_sequence: null },
+        usage: { output_tokens: 9 },
+      },
+    ],
+    ["message_stop", { type: "message_stop" }],
+  ];
+}
+
+/**
+ * A model endpoint that answers every turn with one line and keeps what it was sent.
+ * A call queued with useTool is answered once with that tool call instead.
+ */
 export async function startModel() {
   const requests = [];
+  const queued = [];
   const server = createHttpServer((req, res) => {
     const url = req.url ?? "";
     if (req.method === "GET" && url.startsWith("/v1/models")) {
@@ -125,7 +185,7 @@ export async function startModel() {
           "content-type": "text/event-stream",
           "cache-control": "no-cache",
         });
-        res.end(sse(replyFrames(REPLY)));
+        res.end(sse(queued.shift() ?? replyFrames(REPLY)));
       });
       return;
     }
@@ -144,6 +204,7 @@ export async function startModel() {
   return {
     baseUrl: `http://127.0.0.1:${String(port)}/v1`,
     requests,
+    useTool: (name, input) => queued.push(toolFrames(name, input)),
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
@@ -475,6 +536,50 @@ async function firstRun(world, options, log, model, daemon) {
         sent.includes(QUESTION),
     );
     await shot(cdp, options, "6-first-reply");
+
+    await maru(world, ["bot", "file", "write", botId, "page.html", "--text", ARTIFACT_PAGE]);
+    model.useTool("shell", { command: "maru send --file page.html 'Here is the page.'" });
+    await cdp.evaluate(typeInto, "Message Assistant", "Make me a page");
+    await until("Send is clickable again", () => cdp.evaluate(clickButton, "Send"), Boolean);
+    await until(
+      "the page arrives as a card",
+      () => cdp.evaluate(() => document.querySelector(".artifact-card")?.textContent ?? ""),
+      (text) => text.includes("page") && text.includes("Open"),
+      30_000,
+    );
+    check(log, "a file the bot sends arrives as a page card", true);
+    await shot(cdp, options, "7-artifact-card");
+    await cdp.evaluate(clickButton, "Open page");
+    const guest = await until(
+      "the page runs in a pane",
+      () =>
+        cdp.evaluate(() => {
+          const view = document.querySelector("webview");
+          if (!view) return null;
+          let title = "";
+          try {
+            title = view.getTitle();
+          } catch {
+            title = "";
+          }
+          return { src: view.getAttribute("src") ?? view.src, partition: view.getAttribute("partition"), title };
+        }),
+      (state) => state !== null && state.title.startsWith("artifact "),
+      30_000,
+    );
+    check(
+      log,
+      "Open runs the page beside the chat in the artifact session",
+      guest.partition === "persist:maru-artifacts" && String(guest.src).startsWith("maru-artifact://"),
+      JSON.stringify(guest),
+    );
+    check(
+      log,
+      "the page's script ran, and its request to another site was refused",
+      guest.title === "artifact 2 blocked",
+      guest.title,
+    );
+    await shot(cdp, options, "8-artifact-open");
 
     const record = await until(
       "the flow is stored as completed",

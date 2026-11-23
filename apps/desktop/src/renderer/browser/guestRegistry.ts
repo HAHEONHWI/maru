@@ -24,10 +24,10 @@ type GuestRecord = {
 
 const guests = new Map<string, GuestRecord>()
 
-function createGuestElement(): BrowserGuestElement {
+function createGuestElement(partition: string): BrowserGuestElement {
   const element = document.createElement('webview') as BrowserGuestElement
   element.className = 'browser-view-guest'
-  element.setAttribute('partition', BROWSER_PARTITION)
+  element.setAttribute('partition', partition)
   element.style.display = 'flex'
   element.style.flex = '1'
   element.style.width = '100%'
@@ -36,16 +36,21 @@ function createGuestElement(): BrowserGuestElement {
   return element
 }
 
-export function acquireGuest(paneId: string): BrowserGuestElement {
+/** A guest keeps the session it was made with. A pane that shows an artifact asks for the artifact session. */
+export function acquireGuest(paneId: string, partition = BROWSER_PARTITION): BrowserGuestElement {
   const existing = guests.get(paneId)
   if (existing) return existing.element
-  const element = createGuestElement()
+  const element = createGuestElement(partition)
   guests.set(paneId, { element, container: null })
   return element
 }
 
-export function attachGuest(paneId: string, container: HTMLElement): BrowserGuestElement {
-  const guest = acquireGuest(paneId)
+export function attachGuest(
+  paneId: string,
+  container: HTMLElement,
+  partition = BROWSER_PARTITION,
+): BrowserGuestElement {
+  const guest = acquireGuest(paneId, partition)
   const record = guests.get(paneId)
   if (!record) return guest
   if (record.container === container && guest.parentElement === container) return guest

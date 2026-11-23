@@ -7,6 +7,7 @@ import {
   nativeImage,
   net,
   powerMonitor,
+  protocol,
   safeStorage,
   screen,
   session,
@@ -57,6 +58,8 @@ import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
 import { createServerMedia } from './server/media'
+import { configureArtifacts, registerArtifactScheme } from './artifacts'
+import { serverMediaRef } from '../shared/local-files'
 import { createMaruServerService, type MaruServerService } from './server/service'
 import { diagnosticsReport } from './diagnostics'
 import { createDockBadge } from './dock-badge'
@@ -83,6 +86,7 @@ import {
 } from './updater'
 
 app.setName(APP_NAME)
+registerArtifactScheme(protocol)
 const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
 
@@ -528,6 +532,18 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
+  const artifacts = configureArtifacts({
+    session,
+    resolve: async (mediaId) => {
+      const result = await serverMedia.resolve(serverMediaRef(mediaId))
+      return result.ok ? result.path : null
+    },
+    sendToHost: (host, channel, payload) => {
+      if (!host.isDestroyed()) host.send(channel, payload)
+    },
+  })
+  app.on('web-contents-created', artifacts.onWebContentsCreated)
+  app.on('will-quit', artifacts.dispose)
   const serverMedia = createServerMedia({
     cacheDir: join(userData, 'server-media-cache'),
     target: () => maruServer.paired(),
