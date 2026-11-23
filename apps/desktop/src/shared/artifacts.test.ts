@@ -4,6 +4,7 @@ import {
   artifactMediaId,
   artifactPageName,
   artifactRequestAllowed,
+  artifactTabName,
   artifactUrl,
   isArtifactFile,
   isArtifactUrl,
@@ -34,6 +35,25 @@ describe('artifactPageName', () => {
     expect(artifactPageName(url, url)).toBe('Page')
     expect(artifactPageName(`maru-artifact://${ID}/`, url)).toBe('Page')
     expect(artifactPageName(`${ID}/`, url)).toBe('Page')
+  })
+})
+
+describe('artifactTabName', () => {
+  const url = `maru-artifact://${ID}/`
+
+  it('is the page title', () => {
+    expect(artifactTabName('Budget', url)).toBe('Budget')
+  })
+
+  it('is the name the page was opened with when it has no title', () => {
+    expect(artifactTabName('', url, 'report')).toBe('report')
+    expect(artifactTabName(url, url, 'report')).toBe('report')
+  })
+
+  it('is "Page" when neither the page nor the file names it', () => {
+    expect(artifactTabName('', url)).toBe('Page')
+    expect(artifactTabName(url, url, url)).toBe('Page')
+    expect(artifactTabName('', url, `${ID}/`)).toBe('Page')
   })
 })
 

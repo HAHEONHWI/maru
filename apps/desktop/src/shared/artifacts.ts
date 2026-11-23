@@ -48,6 +48,16 @@ export function artifactPageName(title: string, url: string): string {
   return name
 }
 
+/**
+ * What an artifact's tab shows: the page's own title, else the name it was opened with, else "Page".
+ * The address and the media id never name a tab, whether they arrive as the title or as the name.
+ */
+export function artifactTabName(title: string, url: string, openedName = ''): string {
+  const page = artifactPageName(title, url)
+  if (page !== 'Page') return page
+  return artifactPageName(openedName, url)
+}
+
 /** An attachment that is a page: one HTML file. */
 export function isArtifactFile(file: {
   readonly name: string

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_LOCATION, sessionKey, sshLocation, type RunId } from '../../shared/runs'
+import { artifactUrl } from '../../shared/artifacts'
 import {
   createDefaultWorkspaceLayout,
   type WorkspaceLayoutApi,
@@ -32,7 +33,7 @@ import {
   toggleMaximize,
   toggleMaximizeFocused,
 } from './workspaceStore'
-import { paneAccessibleName } from './paneLabel'
+import { paneAccessibleName, paneTabTitle } from './paneLabel'
 
 beforeEach(() => {
   resetWorkspaceState()
@@ -434,6 +435,14 @@ describe('openUrlInPane', () => {
     const browsers = listPanes(getWorkspaceState().tree).filter((pane) => pane.kind === 'browser')
     expect(browsers).toHaveLength(2)
     expect(browsers.some((pane) => pane.ref === 'https://example.com/popup')).toBe(true)
+  })
+
+  it('names an artifact tab after the file the card opened', () => {
+    openUrlInPane(artifactUrl('c'.repeat(64)), { name: 'report' })
+    const browser = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'browser')
+    expect(browser).toBeTruthy()
+    if (!browser) throw new Error('expected browser')
+    expect(paneTabTitle(browser)).toBe('report')
   })
 
   it('turns Open URL on a new pane into an empty browser', () => {

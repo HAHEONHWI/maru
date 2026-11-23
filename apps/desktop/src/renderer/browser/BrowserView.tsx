@@ -13,6 +13,7 @@ import {
   type BrowserHistoryEntry,
 } from '../../shared/browser'
 import { ARTIFACT_PARTITION, artifactPageName, isArtifactUrl } from '../../shared/artifacts'
+import { useArtifactPageTitle } from '../workspace/useArtifactTabNames'
 import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
@@ -138,6 +139,7 @@ export function BrowserView({
   // An artifact page has no address to edit: the pane shows the page's name instead (spec 0035).
   const artifact = isArtifactUrl(url || src)
   const pageName = artifact ? artifactPageName(title, url || src) : ''
+  useArtifactPageTitle(paneId, artifact ? title : '')
   const addressEditing = editing && addressFocused && !artifact
   const suggestions = addressEditing ? rankSuggestions(draft, history) : []
 

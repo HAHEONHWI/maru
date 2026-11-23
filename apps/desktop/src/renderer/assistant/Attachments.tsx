@@ -85,7 +85,7 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
         className="text-button"
         data-variant="primary"
         aria-label={`Open ${title}`}
-        onClick={() => openUrlInPane(artifactUrl(mediaId))}
+        onClick={() => openUrlInPane(artifactUrl(mediaId), { name: title })}
       >
         Open
       </button>
