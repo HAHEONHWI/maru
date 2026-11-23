@@ -36,6 +36,18 @@ export function isArtifactUrl(raw: string): boolean {
   return artifactMediaId(raw) !== null
 }
 
+/**
+ * What an artifact pane shows in place of its address: the page's own title, or "Page" when it has none.
+ * A guest without a `<title>` reports its URL as the title, which never names the page.
+ */
+export function artifactPageName(title: string, url: string): string {
+  const name = title.trim()
+  if (!name || name === url || name.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`)) return 'Page'
+  const id = artifactMediaId(url)
+  if (id && name.toLowerCase().startsWith(id)) return 'Page'
+  return name
+}
+
 /** An attachment that is a page: one HTML file. */
 export function isArtifactFile(file: {
   readonly name: string

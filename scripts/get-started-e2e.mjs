@@ -613,6 +613,31 @@ async function firstRun(world, options, log, model, daemon) {
       guest.title === "artifact 2 blocked",
       guest.title,
     );
+    const header = await until(
+      "the pane shows the page's title",
+      () =>
+        cdp.evaluate(() => {
+          const view = document.querySelector('webview[partition="persist:maru-artifacts"]')?.closest(".browser-view");
+          const name = view?.querySelector(".browser-view-page-name");
+          if (!view || !name) return null;
+          name.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+          name.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          return {
+            name: name.textContent ?? "",
+            fields: view.querySelectorAll("input, [role='combobox']").length,
+            suggestions: view.querySelectorAll("[role='listbox']").length,
+            text: view.querySelector(".browser-view-header")?.textContent ?? "",
+          };
+        }),
+      (state) => state !== null && state.name === "artifact 2 blocked",
+      10_000,
+    );
+    check(
+      log,
+      "the artifact pane names the page as plain text, with no address to edit",
+      header.fields === 0 && header.suggestions === 0 && !header.text.includes("maru-artifact:"),
+      JSON.stringify(header),
+    );
     await shot(cdp, options, "8-artifact-open");
 
     const record = await until(
