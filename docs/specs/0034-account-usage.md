@@ -134,9 +134,9 @@ Compatibility: the field is optional, so a client reads accounts from a server t
 ### Desktop
 
 - `groupSubscriptions` maps the snapshot into the existing `usage` slot of each device entry: the fullest live window, as a fraction. `aggregateUsage` already takes the fullest device for the ring.
-- Each device row in the account card lists its windows under the status: label, a thin meter, the percent, and "resets Today 2:00 PM" in the computer's time zone (`formatStamp`). A window whose reset time has passed is not listed.
-- A device whose account is skipped until a later time (`skipUntil`) adds "· Tries again Today 6:00 PM" after its state. This is the time Maru tries the account again, not the vendor's reset time.
-- The sidebar ring and its tooltip are unchanged in shape: the tooltip summary already reads "Signed in · 42% used", and now also names the reset of the fullest window.
+- Each device row in the account card lists its windows under the state as plain text: the label, then "42% used · resets Today 2:00 PM" in the computer's time zone (`formatStamp`, the helper the chat timeline and routines use). There is no meter and no new colour. A window whose reset time has passed is not listed, by the app's own clock.
+- A device whose account is skipped until a later time (`skipUntil`) adds "· Tries again Today 6:00 PM" after its state. This is the time Maru tries the account again, not the vendor's reset time. It is what the app can say for a ChatGPT account that hit `usage-limit-reached` and carries no windows.
+- The sidebar ring is unchanged in shape. Its tooltip summary read "Signed in · 42% used" already and now adds the reset of the fullest window.
 - Fake mode (`?fakeSubscriptions`) gives one ChatGPT account two windows.
 
 ## Security and approvals
