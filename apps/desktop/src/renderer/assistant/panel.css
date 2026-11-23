@@ -4587,6 +4587,18 @@ html:lang(ko) .composer-input {
   text-align: center;
 }
 
+.new-bot-model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.new-bot-model-label {
+  color: var(--text-weak);
+  font-size: var(--text-sm);
+}
+
 .new-bot-shapes,
 .new-bot-colors {
   margin: 0;

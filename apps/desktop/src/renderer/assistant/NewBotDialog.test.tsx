@@ -190,6 +190,48 @@ describe('NewBotDialog', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Start from' })).toBeNull()
   })
 
+  it('creates with the suggested model, and waits for a choice when there is none', async () => {
+    const api = stubApi({
+      newBotModels: vi.fn(async () => ({
+        options: [
+          { ref: 'work/model-a', name: 'Model A', unavailable: null },
+          { ref: 'work/model-b', name: 'Model B', unavailable: null },
+        ],
+        suggested: 'work/model-b',
+      })),
+    })
+    renderDialog(api)
+    vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+
+    expect(
+      await screen.findByRole('button', { name: 'Model for the new bot: Model B' }),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Scribe' } })
+    fireEvent.click(createButton())
+    await vi.waitFor(() =>
+      expect(api.createAgent).toHaveBeenCalledWith({ name: 'Scribe', model: 'work/model-b' }),
+    )
+
+    cleanup()
+    const open = stubApi({
+      newBotModels: vi.fn(async () => ({
+        options: [
+          { ref: 'work/model-a', name: 'Model A', unavailable: null },
+          { ref: 'work/model-b', name: 'Model B', unavailable: null },
+        ],
+        suggested: null,
+      })),
+    })
+    renderDialog(open)
+    expect(
+      await screen.findByRole('button', { name: 'Model for the new bot: Pick a model' }),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Scribe' } })
+    expect(createButton().disabled).toBe(true)
+    fireEvent.submit(screen.getByRole('textbox', { name: 'Name' }))
+    expect(open.createAgent).not.toHaveBeenCalled()
+  })
+
   it('keeps Create disabled until a name is entered, and Enter creates', async () => {
     const api = stubApi()
     const { store, onClose } = renderDialog(api)
