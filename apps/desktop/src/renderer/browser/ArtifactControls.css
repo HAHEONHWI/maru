@@ -1,0 +1,37 @@
+.browser-view-address-wrap:has(> .artifact-controls) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.browser-view-address-wrap:has(> .artifact-controls) .browser-view-page-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.artifact-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.artifact-controls-switch {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.artifact-controls-note {
+  max-width: 18em;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-controls-note[data-kind='error'] {
+  max-width: 8em;
+  color: var(--danger);
+}

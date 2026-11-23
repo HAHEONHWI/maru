@@ -22,9 +22,40 @@ export const ARTIFACT_PAGE_PATH = '/'
 export const ARTIFACT_MARKDOWN_PATH = '/markdown'
 /** The same bytes, wrapped in a fixed page as a drawing. */
 export const ARTIFACT_SVG_PATH = '/svg'
+/** The same bytes as escaped text with line numbers, where nothing in the file runs. */
+export const ARTIFACT_SOURCE_PATH = '/source'
+
+/** Every path the app answers for an artifact. Any other path is not found. */
+export const ARTIFACT_PATHS: readonly string[] = [
+  ARTIFACT_PAGE_PATH,
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_SVG_PATH,
+  ARTIFACT_SOURCE_PATH,
+]
+
+/** The largest file whose text the pane copies or lists. */
+export const ARTIFACT_TEXT_MAX_BYTES = 5 * 1024 * 1024
+
+export const ARTIFACT_IPC_CHANNELS = {
+  readText: 'artifacts:read-text',
+} as const
+
+export type ArtifactTextResult = { ok: true; text: string } | { ok: false; error: string }
+
+export type ArtifactApi = {
+  readText(mediaId: string): Promise<ArtifactTextResult>
+}
 
 export function artifactUrl(mediaId: string, path: string = ARTIFACT_PAGE_PATH): string {
   return `${ARTIFACT_SCHEME}://${mediaId}${path}`
+}
+
+export function artifactSourceUrl(mediaId: string): string {
+  return artifactUrl(mediaId, ARTIFACT_SOURCE_PATH)
+}
+
+export function isArtifactMediaId(raw: unknown): raw is string {
+  return typeof raw === 'string' && MEDIA_ID.test(raw)
 }
 
 /** The media id an artifact URL names, or null for any other URL. */

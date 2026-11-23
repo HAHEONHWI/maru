@@ -18,6 +18,7 @@ import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
+import { ArtifactControls } from './ArtifactControls'
 import { attachGuest, detachGuest, type BrowserGuestElement } from './guestRegistry'
 import './BrowserView.css'
 
@@ -338,6 +339,17 @@ export function BrowserView({
     return true
   }
 
+  function changeView(next: string): void {
+    setUrl(next)
+    setLoadState('loading')
+    setProgress(18)
+    try {
+      webviewRef.current?.loadURL(next)
+    } catch {
+      // An unattached guest picks the URL up from src.
+    }
+  }
+
   function submitAddress(event?: FormEvent): void {
     event?.preventDefault()
     const chosen = suggestions[activeSuggestion]
@@ -555,6 +567,7 @@ export function BrowserView({
             <span className="browser-view-page-name" title={pageName}>
               {pageName}
             </span>
+            <ArtifactControls url={url || src} title={pageName} onNavigate={changeView} />
           </div>
         ) : (
           <form className="browser-view-address-wrap" onSubmit={submitAddress}>

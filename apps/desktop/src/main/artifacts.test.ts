@@ -4,6 +4,7 @@ import {
   ARTIFACT_MARKDOWN_PATH,
   ARTIFACT_PARTITION,
   ARTIFACT_SVG_PATH,
+  artifactSourceUrl,
   artifactUrl,
 } from '../shared/artifacts'
 import { BROWSER_CHANNELS } from '../shared/browser'
@@ -72,6 +73,29 @@ describe('artifactResponse', () => {
     expect(body).not.toContain('<script')
     expect(body).not.toContain('<svg')
     expect(body).toContain(Buffer.from(svg).toString('base64'))
+  })
+
+  it('serves the file as escaped source with line numbers, and nothing in it runs', async () => {
+    const page = '<h1 id="a">A & B</h1>\n<script>alert(1)</script>\n'
+    const sourceDeps = {
+      resolve: vi.fn(async (id: string) => (id === ID ? '/cache/page.html' : null)),
+      read: vi.fn(async () => new TextEncoder().encode(page)),
+    }
+    const response = await artifactResponse(artifactSourceUrl(ID), sourceDeps)
+    const body = await response.text()
+    expect(response.status).toBe(200)
+    expect(body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(body).toContain('A &amp; B')
+    expect(body).not.toContain('<script>')
+    expect(body.match(/class="line"/g)).toHaveLength(3)
+    expect(body.match(/class="no">\d+</g)).toHaveLength(3)
+    expect(body).toContain('class="no">3<')
+    const csp = response.headers.get('content-security-policy') ?? ''
+    expect(csp).toContain("default-src 'none'")
+    expect(csp).not.toContain('script')
+    expect(csp).toContain("form-action 'none'")
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
   it('answers 404 for another path, another scheme, and a page that cannot be fetched', async () => {

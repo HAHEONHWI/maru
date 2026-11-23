@@ -2,15 +2,17 @@ import { readFile } from 'node:fs/promises'
 import type { Event, Session, WebContents } from 'electron'
 import {
   ARTIFACT_MARKDOWN_PATH,
-  ARTIFACT_PAGE_PATH,
   ARTIFACT_PARTITION,
+  ARTIFACT_PATHS,
   ARTIFACT_SCHEME,
+  ARTIFACT_SOURCE_PATH,
   ARTIFACT_SVG_PATH,
   artifactContentSecurityPolicy,
   artifactMediaId,
   artifactRequestAllowed,
   isArtifactUrl,
 } from '../shared/artifacts'
+import { artifactSourcePage } from './artifactSource'
 import { BROWSER_CHANNELS, isHttpUrl } from '../shared/browser'
 import { markdownPage, svgPage } from './artifact-pages'
 
@@ -40,18 +42,25 @@ export function registerArtifactScheme(protocol: {
   ])
 }
 
-function responseHeaders(contentType: string): Record<string, string> {
+/** The source page is fixed markup with one inline style sheet: no script and no request may run in it. */
+const ARTIFACT_SOURCE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+
+function responseHeaders(
+  contentType: string,
+  policy = artifactContentSecurityPolicy(),
+): Record<string, string> {
   return {
     'content-type': contentType,
-    'content-security-policy': artifactContentSecurityPolicy(),
+    'content-security-policy': policy,
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
   }
 }
 
-function htmlResponse(body: string | Uint8Array): Response {
+function htmlResponse(body: string | Uint8Array, policy?: string): Response {
   return new Response(typeof body === 'string' ? body : new Uint8Array(body), {
-    headers: responseHeaders('text/html; charset=utf-8'),
+    headers: responseHeaders('text/html; charset=utf-8', policy),
   })
 }
 
@@ -69,11 +78,13 @@ export async function artifactResponse(
   const id = artifactMediaId(url)
   if (!id) return notFound()
   const path = new URL(url).pathname
-  if (path !== ARTIFACT_PAGE_PATH && path !== ARTIFACT_MARKDOWN_PATH && path !== ARTIFACT_SVG_PATH)
-    return notFound()
+  if (!ARTIFACT_PATHS.includes(path)) return notFound()
   const file = await deps.resolve(id)
   if (!file) return notFound('This page could not be loaded.')
   const bytes = await (deps.read ?? readFile)(file)
+  if (path === ARTIFACT_SOURCE_PATH) {
+    return htmlResponse(artifactSourcePage(new TextDecoder().decode(bytes)), ARTIFACT_SOURCE_CSP)
+  }
   if (path === ARTIFACT_MARKDOWN_PATH) return htmlResponse(markdownPage(bytes))
   if (path === ARTIFACT_SVG_PATH) return htmlResponse(svgPage(bytes))
   return htmlResponse(bytes)
