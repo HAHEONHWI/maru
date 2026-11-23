@@ -37,9 +37,13 @@ export async function approveToolCall(
     signal: call.signal,
     ...(assessed.binding === undefined ? {} : { binding: assessed.binding }),
   };
+  const recheck = async (): Promise<boolean> => {
+    const again = await assessInstalled(call);
+    return again !== null && again.kind !== "stored" && again.decision === "allow";
+  };
   const answer =
     assessed.draft === undefined
-      ? await requestApproval(common)
+      ? await requestApproval({ ...common, recheck })
       : await requestApproval({ ...common, kind: "draft", preview: buildDraftPreview(assessed.draft) });
   if (call.signal.aborted) throw new Cancelled();
   if (answer === "allow") return execute({ ...call, granted: true });
