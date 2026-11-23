@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import type { Account, UsageWindow } from "@chaeyn/maru-protocol";
+import { formatAccounts, usagePhrase } from "./account.js";
+
+const NOW = new Date(2026, 0, 2, 9, 30);
+const TODAY_14 = new Date(2026, 0, 2, 14, 0).toISOString();
+const LATER = new Date(2026, 0, 5, 8, 5).toISOString();
+const EARLIER = new Date(2026, 0, 2, 9, 0).toISOString();
+
+function plan(windows: readonly UsageWindow[] | null | undefined): Account {
+  return {
+    kind: "chatgpt",
+    id: "plan",
+    label: "Test plan",
+    status: "signed-in",
+    skipUntil: null,
+    error: null,
+    clientId: "oaiapp_example",
+    ...(windows === undefined ? {} : { usage: windows === null ? null : { windows, updatedAt: NOW.toISOString() } }),
+  };
+}
+
+function window(id: string, usedPercent: number, resetsAt: string | null): UsageWindow {
+  return { id, label: id, usedPercent, resetsAt };
+}
+
+describe("maru account ls usage", () => {
+  it("prints the fullest window with its reset in this computer's time zone", () => {
+    expect(usagePhrase(plan([window("primary", 41.6, TODAY_14), window("secondary", 12, LATER)]), NOW)).toBe("used 42% · resets 14:00");
+    expect(usagePhrase(plan([window("primary", 5, TODAY_14), window("secondary", 88, LATER)]), NOW)).toBe("used 88% · resets Jan 5 08:05");
+    expect(usagePhrase(plan([window("primary", 100, null)]), NOW)).toBe("used 100%");
+  });
+
+  it("prints nothing when the usage is not known or every window has reset", () => {
+    expect(usagePhrase(plan(undefined), NOW)).toBeNull();
+    expect(usagePhrase(plan(null), NOW)).toBeNull();
+    expect(usagePhrase(plan([window("primary", 90, EARLIER)]), NOW)).toBeNull();
+    expect(usagePhrase(plan([window("primary", 90, EARLIER), window("secondary", 10, LATER)]), NOW)).toBe("used 10% · resets Jan 5 08:05");
+  });
+
+  it("puts the usage after the status and before the error", () => {
+    const limited: Account = { ...plan([window("primary", 100, TODAY_14)]), status: "usage-limit-reached", error: "limit" };
+    const key: Account = { kind: "api-key", id: "key", label: "Key", status: "ok", skipUntil: null, error: null, provider: "openai", baseUrl: null };
+    expect(formatAccounts([plan([window("primary", 42, TODAY_14)]), limited, plan(undefined), key], NOW)).toBe(
+      [
+        "plan  chatgpt  oaiapp_example  Test plan  signed in  used 42% · resets 14:00",
+        "plan  chatgpt  oaiapp_example  Test plan  usage limit reached  used 100% · resets 14:00  limit",
+        "plan  chatgpt  oaiapp_example  Test plan  signed in",
+        "key  api-key  openai  Key  ok",
+        "",
+      ].join("\n"),
+    );
+    expect(formatAccounts([], NOW)).toBe("no accounts\n");
+  });
+});
