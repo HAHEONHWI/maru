@@ -214,6 +214,28 @@ describe('BrowserView', () => {
       expect(screen.getByRole('region').getAttribute('aria-label')).toBe('Quarterly chart')
     })
 
+    it('offers Preview, Source, Copy, and Save', () => {
+      renderView(<BrowserView paneId="pane-art-controls" src={PAGE} />)
+      expect(screen.getByLabelText('Preview').getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByLabelText('Source')).toBeTruthy()
+      expect(screen.getByLabelText('Copy source')).toBeTruthy()
+      expect(screen.getByLabelText('Save…')).toBeTruthy()
+    })
+
+    it('switches to the source page in the guest without changing the pane', () => {
+      const loadURL = vi.fn()
+      const onUrlChange = vi.fn()
+      const { container } = renderView(
+        <BrowserView paneId="pane-art-switch" src={PAGE} onUrlChange={onUrlChange} />,
+      )
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      Object.assign(guest, { loadURL })
+      fireEvent.click(screen.getByLabelText('Source'))
+      expect(loadURL).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/source`)
+      expect(onUrlChange).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Source').getAttribute('aria-pressed')).toBe('true')
+    })
+
     it('ignores ⌘L', () => {
       const shortcuts: ((shortcut: string) => void)[] = []
       Object.assign(window, {
@@ -233,6 +255,14 @@ describe('BrowserView', () => {
         Reflect.deleteProperty(window, 'maru')
       }
     })
+  })
+
+  it('has none of the artifact controls on a web page', () => {
+    renderView(<BrowserView paneId="pane-web" src="https://example.com/" />)
+    expect(screen.queryByLabelText('Preview')).toBeNull()
+    expect(screen.queryByLabelText('Source')).toBeNull()
+    expect(screen.queryByLabelText('Copy source')).toBeNull()
+    expect(screen.queryByLabelText('Save…')).toBeNull()
   })
 
   it('shows Dock back and hides Maximize when popped out', () => {
