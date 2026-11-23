@@ -153,11 +153,14 @@ export function listEvidence(db: DatabaseSync, params: Params<"skill.evidence.li
     .map(toEvidence);
 }
 
-export function evidenceSince(db: DatabaseSync, since: string, limit: number): SkillEvidence[] {
-  return db
-    .prepare("SELECT * FROM skill_evidence WHERE created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
-    .all(since, limit)
-    .map(toEvidence);
+export function evidenceSince(db: DatabaseSync, since: string, limit: number, bot?: string): SkillEvidence[] {
+  const rows =
+    bot === undefined
+      ? db.prepare("SELECT * FROM skill_evidence WHERE created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT ?").all(since, limit)
+      : db
+          .prepare("SELECT * FROM skill_evidence WHERE created_at >= ? AND bot_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
+          .all(since, bot, limit);
+  return rows.map(toEvidence);
 }
 
 export function evidenceByIds(db: DatabaseSync, ids: readonly string[]): Map<string, SkillEvidence> {

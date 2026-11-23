@@ -68,6 +68,7 @@ import { readSettings, updateSettings } from "../settings/settings.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
 import { approveProposal, listProposals, readLoop, reflectNow, rejectProposal, setLoop, listSkillLibrary } from "../skills/loop.js";
+import { skillLoopHost } from "../skills/host.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
@@ -235,7 +236,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
   "skill.list": ({ db, dataDir }) => ({ skills: listSkillLibrary(db, dataDir) }),
   "skill.evidence.list": ({ db }, _caller, params) => ({ evidence: listEvidence(db, params) }),
-  "skill.reflect": (services, _caller, params) => reflectNow(services, params),
+  "skill.reflect": (services, _caller, params) => reflectNow(skillLoopHost(services), params),
   "skill.proposal.list": ({ db }, _caller, params) => ({ proposals: listProposals(db, params) }),
   "skill.proposal.approve": (services, caller, params) => approveProposal(services, params, actorOf(caller)),
   "skill.proposal.reject": (services, caller, params) => rejectProposal(services, params, actorOf(caller)),

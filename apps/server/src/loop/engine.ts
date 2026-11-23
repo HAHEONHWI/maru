@@ -182,6 +182,22 @@ export function onBotTurnEnded(next: BotTurnEnded): void {
   botTurnEnded = next;
 }
 
+type TurnEndListener = (turnId: string, conversationId: string) => void;
+
+const turnEndListeners = new WeakMap<DatabaseSync, TurnEndListener>();
+
+/**
+ * Hear every turn of `db` that ends through the agent loop. The listener runs
+ * after the turn row is written and must return at once (spec 0036). Returns
+ * a function that removes it.
+ */
+export function onTurnEnded(db: DatabaseSync, listener: TurnEndListener): () => void {
+  turnEndListeners.set(db, listener);
+  return () => {
+    if (turnEndListeners.get(db) === listener) turnEndListeners.delete(db);
+  };
+}
+
 const controllers = new WeakMap<DatabaseSync, Map<string, AbortController>>();
 const stopKeys = new WeakMap<DatabaseSync, Set<string>>();
 const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -895,6 +911,11 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
   if (ended === null) return;
   host.hub.flush();
   if (claim) claimNext(host, ended.conversationId);
+  try {
+    turnEndListeners.get(host.db)?.(turnId, ended.conversationId);
+  } catch {
+    // A listener never fails a turn.
+  }
 }
 
 function replyToSender(host: LoopHost, turnId: string): void {

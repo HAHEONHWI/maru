@@ -22,10 +22,11 @@ export const SKILL_USAGE = `  skill ls                             list skills w
   skill proposal ls [--status <status>]
                                        list skill proposals
   skill proposal show <id>             print one proposal with its checks and content
-  skill proposal approve <id>          apply a waiting or verified proposal
-  skill proposal reject <id>           decline a proposal
+  skill proposal approve <id>          apply a proposal left waiting or verified (from an older
+                                       version, or a run made while the loop was off)
+  skill proposal reject <id>           decline a proposal left waiting or verified
   skill loop [on|off] [--judge <0-100>] [--bot <id>|none]
-                                       show or change the skill improvement loop
+                                       show or change the skill improvement loop (on by default)
 `;
 
 const RUN_TIMEOUT_MS = 600_000;
