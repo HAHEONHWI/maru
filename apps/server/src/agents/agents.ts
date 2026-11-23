@@ -41,7 +41,7 @@ export function applyAgentReport(db: DatabaseSync, device: string, report: reado
         `INSERT INTO agents (device_id, name, version, signed_in, connected, checked_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (device_id, name) DO UPDATE SET
            version = excluded.version, signed_in = excluded.signed_in, checked_at = excluded.checked_at`,
-      ).run(device, entry.name, entry.version, flagOrNull(entry.signedIn), owner.kind === "primary" ? 1 : 0, now);
+      ).run(device, entry.name, entry.version, flagOrNull(entry.signedIn), owner.kind === "primary" || owner.kind === "ssh" ? 1 : 0, now);
     }
     const after = listAgents(db, device);
     if (!sameFacts(before, after)) appendEvent(db, { type: "agent", ref: AGENTS_REF, createdAt: now });
@@ -63,11 +63,11 @@ export function disconnectAgent(db: DatabaseSync, params: Params<"agent.disconne
 export function agentProblem(db: DatabaseSync, device: Device, engine: string | null): string | null {
   const acp = acpEngineEntry(engine);
   if (acp !== null && device.kind !== "primary") return `${acp.label} runs Workers on the primary only, not on the device ${device.name}`;
-  if (device.kind === "ssh") return null;
   const name = workerEngineName(engine);
   if (name === null) return null;
   const agent = readAgent(db, device.id, name);
-  if (agent === null) return `the agent ${name} is not installed on the device ${device.name}`;
+  // An ssh device is looked at from time to time, so a missing row may only be old: the launch itself reports a CLI that is not there.
+  if (agent === null) return device.kind === "ssh" ? null : `the agent ${name} is not installed on the device ${device.name}`;
   if (agent.connected) return null;
   return `the agent ${name} is not connected on the device ${device.name}`;
 }

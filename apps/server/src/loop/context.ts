@@ -32,7 +32,7 @@ export const MARU_COMMANDS_TEXT = [
   "maru react <message> <emoji> adds or removes a reaction.",
   "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
-  "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers.",
+  "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers. maru worker start --device <name or id> runs the job on that device (maru device ls); start it directly, without checking the machine over ssh first.",
   "maru routine ls, add, edit, rm, and run manage routines.",
   "maru later --in <minutes> <note> (or --at <ISO time>) brings you back to this conversation then, with the chat history and your note. Use it when you said you would check on something later. maru later ls and maru later rm <id> list and cancel. Due 1 minute to 30 days ahead; at most 10 waiting.",
   "maru hook ls, set, and rm manage hooks, which wake a bot on an event from an outside service. Only the user runs maru hook add.",

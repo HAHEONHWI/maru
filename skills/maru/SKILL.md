@@ -29,6 +29,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 `maru worker` takes `start`, `update`, `finish`, `inbox`, `ls`, `steer`, `stop`, and `rerun`.
 
 - `maru worker start [--device <device>] [--engine <engine>] [--model <id>]` starts a worker. The owner is the bot whose turn started it. `--model` picks the model for `claude` and `codex`; without it the CLI uses its own default. A worker that shows `needs-input` with a reason about its terminal is waiting on a question only a person can answer there.
+- To run a job on another machine, name it: `maru worker start --device <name or id> --engine <engine> --folder <folder on that device> …`. `maru device ls` lists the devices and `maru agent ls` lists the agent CLIs each one has, ssh devices included. Start the worker directly: do not check the machine with your own `ssh` command first. If the engine is missing there, the start fails and says so.
 - `--device` pins this job to one device; a pin that cannot run the job leaves the worker as `needs-input` with the reason and is never moved. `maru device pin ls`, `set`, and `clear` read and change the standing pins of a bot or a workspace folder.
 - `maru worker steer`, `stop`, and `rerun` control a worker the engine can honour.
 - `maru worker inbox` is how an external adapter receives steer, stop, and rerun requests.
@@ -57,7 +58,7 @@ A hook wakes a bot when an outside service (GitHub, Slack, or a script) posts a 
 ## Devices, agents, accounts, and models
 
 - `maru device` takes `ls`, `add`, `pair`, `pin`, and `revoke`.
-- `maru agent` takes `ls`, `connect`, and `disconnect`.
+- `maru agent` takes `ls`, `connect`, and `disconnect`. `maru agent ls --refresh` looks again at the primary and at every ssh device.
 - `maru account` takes `ls`, `add`, `rm`, `test`, and `signin`.
 - `maru model` takes `ls` and `refresh`.
 
