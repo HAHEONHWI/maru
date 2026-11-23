@@ -146,6 +146,7 @@ For the human in M2. Agents cannot read or drive it, and nothing in it is sent t
 - A page's request for a new window (`target=_blank`, `window.open`) opens the URL in a new browser pane split to the right of that pane. The page never gets a real popup window, so sign-in flows that need `window.opener` may fail; "Open in Aside" is the way out.
 - Downloads save to the system Downloads folder. A download row under the pane header shows the file name, progress, and Show in Finder (Show in folder elsewhere) for the pane that started it, until dismissed.
 - Zoom: ⌘+, ⌘−, ⌘0 while the page has focus. 50% to 300% in 10% steps, kept with the pane and restored.
+- The same keys zoom every other pane (2026-11-23). The pane that holds the focus changes and no other: a chat pane scales its content, and a terminal or run pane changes its font size, so its columns and rows follow. The value is kept with the pane like a browser pane's. With the focus in no pane (the sidebar, the right rail, a dialog, or nothing), the keys zoom the whole window instead, in the same steps and range, and the window opens at that size the next time. A popped-out window does not take these keys yet.
 
 ### Keyboard while a page has focus
 
@@ -175,7 +176,7 @@ Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shi
 | Pop out / dock back focused pane | ⌘⇧O | Ctrl+Shift+O |
 | Close the current tab or focused pane (docks back in a popped-out window) | ⌘W | Ctrl+Shift+W |
 | Browser: address, reload, back, forward | ⌘L, ⌘R, ⌘[, ⌘] | Ctrl+Shift+L / R / [ / ] |
-| Browser: zoom in, out, reset | ⌘+, ⌘−, ⌘0 | Ctrl+Shift+= / − / 0 |
+| Zoom in, out, reset: the focused pane, or the whole window when no pane has the focus | ⌘+, ⌘−, ⌘0 | Ctrl+Shift+= / − / 0 |
 | Focus sidebar / workspace / rail | F6 cycles regions | F6 |
 | Next window | ⌘\` (system) | system |
 

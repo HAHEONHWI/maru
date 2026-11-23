@@ -10,6 +10,7 @@ import {
   paneAriaKeyshortcuts,
   type PaneKeyAction,
 } from './workspaceKeys'
+import { applyZoom, matchZoomKey, restoreWindowZoom } from './zoom'
 import {
   closeTabOrPane,
   cycleTab,
@@ -107,7 +108,14 @@ export function useWorkspaceKeyboard(): string {
   const { platform } = useAssistant()
 
   useEffect(() => {
+    restoreWindowZoom()
     const onKeyDown = (event: KeyboardEvent) => {
+      const zoom = matchZoomKey(event, platform)
+      if (zoom && applyZoom(zoom, document.activeElement)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
       if (isShortcutBlockedTarget(event.target)) return
       const action = matchPaneKey(event, platform)
       if (!action) return

@@ -1,5 +1,5 @@
 import { AGENT_SHORTCUT_COUNT } from './assistant/context'
-import { matchPaneKey } from './workspace/workspaceKeys'
+import { matchPaneKey, matchZoomKey } from './workspace/workspaceKeys'
 
 type KeyFields = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>
 
@@ -48,6 +48,7 @@ export function matchGlobalAppShortcut(
  */
 export function terminalDefersToApp(event: KeyFields, platform: string): boolean {
   if (matchPaneKey(event, platform)) return true
+  if (matchZoomKey(event, platform)) return true
   if (matchGlobalAppShortcut(event, platform)) return true
   return isMac(platform) && event.metaKey && !event.ctrlKey
 }

@@ -58,6 +58,11 @@ export const STATES = [
     enter: ["terminal-maximized"],
   },
   {
+    id: "workspace-pane-zoomed",
+    scenario: "default",
+    enter: ["pane-zoomed"],
+  },
+  {
     id: "new-bot",
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
@@ -675,6 +680,23 @@ export async function enterState(action, arg, mac) {
         document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]")
           .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
       "three tabs with the merged header",
+    );
+  }
+  if (action === "pane-zoomed") {
+    const field = await wait(
+      () => document.querySelector(".workspace-slot textarea, .workspace-slot [contenteditable]"),
+      "a field in the chat pane",
+    );
+    field.focus();
+    chord("=", "Equal");
+    chord("=", "Equal");
+    chord("=", "Equal");
+    return wait(
+      () =>
+        [...document.querySelectorAll(".workspace-pane-body")].some(
+          (body) => body.style.zoom === "1.3",
+        ),
+      "the chat pane at 130%",
     );
   }
   if (action === "terminal-maximized") {
@@ -1916,7 +1938,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
         let enterError = null;
         if (state.enter) {
           try {
-            await cdp.evaluate(enterState, ...state.enter, mac);
+            await cdp.evaluate(enterState, state.enter[0], state.enter[1] ?? null, mac);
           } catch (error) {
             enterError = String(error.message || error);
           }
