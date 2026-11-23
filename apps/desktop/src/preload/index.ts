@@ -18,6 +18,11 @@ import {
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
 import {
+  ARTIFACT_IPC_CHANNELS,
+  type ArtifactApi,
+  type ArtifactTextResult,
+} from '../shared/artifacts'
+import {
   CLIENT_PREFS_CHANNELS,
   type ClientPrefsApi,
   type ClientPrefsSnapshot,
@@ -376,6 +381,11 @@ const clipboardApi: ClipboardApi = {
   writeImage: (source) => ipcRenderer.invoke(CLIPBOARD_CHANNELS.writeImage, source),
 }
 
+const artifacts: ArtifactApi = {
+  readText: (mediaId) =>
+    ipcRenderer.invoke(ARTIFACT_IPC_CHANNELS.readText, mediaId) as Promise<ArtifactTextResult>,
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -405,6 +415,7 @@ const bridge: MaruBridge = {
     set: (factor) => webFrame.setZoomFactor(factor),
   },
   localFiles,
+  artifacts,
   updater,
   notifications,
   clipboard: clipboardApi,

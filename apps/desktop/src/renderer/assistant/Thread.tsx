@@ -16,6 +16,7 @@ import { flushSync } from 'react-dom'
 import type { Run, RunAttempt, RunFailure } from '../../shared/assistant'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import { useResolvedAppearance } from './agentAppearance'
+import { artifactVersionsOf } from './artifactVersions'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
 import { ConnectCard } from './ConnectCard'
@@ -619,11 +620,18 @@ export function Thread({
   const ids = useStable(nextIds, reuseList)
   const tabStop = activeId && ids.includes(activeId) ? activeId : (ids.at(-1) ?? null)
 
+  const artifactVersions = useMemo(
+    () =>
+      artifactVersionsOf(items.flatMap((item) => (item.kind === 'bubble' ? [item.message] : []))),
+    [items],
+  )
+
   const services = useMemo<ThreadServices>(() => {
     const known = new Set(ids)
     return {
       actions,
       mentionMembers,
+      artifactVersions,
       has: (id) => known.has(id),
       announce: setAnnouncement,
       jumpTo(id) {
@@ -644,7 +652,7 @@ export function Thread({
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
     }
-  }, [actions, mentionMembers, ids, mountAll, applyStick])
+  }, [actions, mentionMembers, artifactVersions, ids, mountAll, applyStick])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement

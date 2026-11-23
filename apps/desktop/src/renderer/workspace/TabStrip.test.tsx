@@ -9,6 +9,7 @@ import { createAssistantStore } from '../assistant/store'
 import { UiProvider } from '../assistant/ui'
 import type { SessionPaneApi } from '../runs/SessionTerminal'
 import { PaneBody } from './PaneBodies'
+import { setArtifactOpenedName, setArtifactPageTitle } from './artifactTabNames'
 import {
   createPane,
   createTabGroup,
@@ -177,6 +178,42 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+describe('an artifact tab', () => {
+  const ID = 'e'.repeat(64)
+  const URL = `maru-artifact://${ID}/`
+
+  function renderStrip() {
+    const tree = createTabGroup([createPane('browser', URL, 'browser-1')], 'browser-1', 'tabs-1')
+    hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'browser-1' }, null)
+    render(
+      <AssistantContext.Provider
+        value={{
+          store: createAssistantStore(api),
+          platform: 'linux',
+          versions: null,
+          hasApprovals: false,
+          connection: null,
+          memory: null,
+          workers: null,
+          workspaceLayout: null,
+        }}
+      >
+        <UiProvider container={null}>
+          <TabStrip group={tree} focused />
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+  }
+
+  it('names itself after the file it was opened from, then after the page title', () => {
+    setArtifactOpenedName('browser-1', 'report')
+    renderStrip()
+    expect(tabNames()).toEqual(['report'])
+    act(() => setArtifactPageTitle('browser-1', 'Budget'))
+    expect(tabNames()).toEqual(['Budget'])
+  })
 })
 
 describe('tab strip', () => {

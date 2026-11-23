@@ -4,9 +4,22 @@ import path from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
+import { artifactUrl } from '../../shared/artifacts'
 import { MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
+import type { ArtifactVersions } from './artifactVersions'
 import { AttachmentList } from './Attachments'
+import { artifactOriginKey } from './artifactOrigins'
+import { EMPTY_ARTIFACT_VERSIONS, ThreadContext } from './thread-context'
 import { UiProvider } from './ui'
+
+const EMPTY_THREAD_SERVICES = {
+  actions: null,
+  mentionMembers: [],
+  artifactVersions: EMPTY_ARTIFACT_VERSIONS,
+  has: () => false,
+  jumpTo: () => undefined,
+  announce: () => undefined,
+}
 
 const panelCss = readFileSync(path.resolve(__dirname, 'panel.css'), 'utf8')
 const tokensCss = readFileSync(path.resolve(__dirname, 'tokens.css'), 'utf8')
@@ -455,7 +468,7 @@ describe('an HTML attachment', () => {
   it('draws a page card in a message and opens it beside the conversation', async () => {
     const { serverMediaRef } = await import('../../shared/local-files')
     const store = await import('../workspace/workspaceStore')
-    const open = vi.spyOn(store, 'openUrlInPane').mockImplementation(() => undefined)
+    const open = vi.spyOn(store, 'openArtifactVersion').mockImplementation(() => undefined)
     const attachment = { ...page, ref: serverMediaRef('d'.repeat(64)) }
     render(
       <UiProvider container={null}>
@@ -465,8 +478,69 @@ describe('an HTML attachment', () => {
     expect(screen.getByText('budget')).toBeTruthy()
     expect(screen.getByText(/^Page/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open budget' }))
-    expect(open).toHaveBeenCalledWith(`maru-artifact://${'d'.repeat(64)}/`)
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'d'.repeat(64)}/`, [], { name: 'budget' })
     open.mockRestore()
+  })
+
+  it('records which conversation opened the page, so its errors can go back there', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openArtifactVersion').mockImplementation(() => undefined)
+    const { ArtifactOriginContext } = await import('./artifactOrigins')
+    const attachment = { ...page, ref: serverMediaRef('d'.repeat(64)) }
+    render(
+      <UiProvider container={null}>
+        <ArtifactOriginContext.Provider value="chat:agent:research:main">
+          <AttachmentList attachments={[attachment]} label="Attachments" />
+        </ArtifactOriginContext.Provider>
+      </UiProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open budget' }))
+    expect(artifactOriginKey(`maru-artifact://${'d'.repeat(64)}/`)).toBe('chat:agent:research:main')
+    open.mockRestore()
+  })
+
+  it('shows the version of a page and opens a sibling version in the same pane', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openArtifactVersion').mockImplementation(() => undefined)
+    const ids = ['1', '2', '3'].map((digit) => digit.repeat(64))
+    const attachments = ids.map((id) => ({
+      ...page,
+      name: 'page.html',
+      ref: serverMediaRef(id),
+    }))
+    const first = artifactUrl(ids[0] ?? '')
+    const third = artifactUrl(ids[2] ?? '')
+    const versions: ArtifactVersions = new Map([
+      [ids[0] ?? '', { index: 1, total: 3, isLatest: false, siblingUrls: [third] }],
+      [ids[1] ?? '', { index: 2, total: 3, isLatest: false, siblingUrls: [first, third] }],
+      [ids[2] ?? '', { index: 3, total: 3, isLatest: true, siblingUrls: [first] }],
+    ])
+
+    render(
+      <UiProvider container={null}>
+        <ThreadContext.Provider value={{ ...EMPTY_THREAD_SERVICES, artifactVersions: versions }}>
+          <AttachmentList attachments={attachments.slice(0, 1)} label="Attachments" />
+          <AttachmentList attachments={attachments.slice(2)} label="Attachments" />
+        </ThreadContext.Provider>
+      </UiProvider>,
+    )
+    expect(screen.getByText('Version 1 of 3 · Page · 2 KB')).toBeTruthy()
+    expect(screen.getByText('Version 3 of 3 · Latest · Page · 2 KB')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open page' })[1] as HTMLElement)
+    expect(open).toHaveBeenCalledWith(third, [first], { name: 'page' })
+    open.mockRestore()
+  })
+
+  it('shows no version text for a single page', () => {
+    const attachment = { ...page, ref: `maru-media:${'d'.repeat(64)}` }
+    render(
+      <UiProvider container={null}>
+        <AttachmentList attachments={[attachment]} label="Attachments" />
+      </UiProvider>,
+    )
+    expect(screen.queryByText(/Version /)).toBeNull()
   })
 
   it('stays a plain file in the composer, and when the file is not on a Maru Server', () => {
@@ -482,5 +556,58 @@ describe('an HTML attachment', () => {
     )
     expect(screen.queryByRole('button', { name: 'Open budget' })).toBeNull()
     expect(screen.getByText('budget.html')).toBeTruthy()
+  })
+})
+
+describe('a Markdown attachment', () => {
+  it('draws a document card that opens the rendered page', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openArtifactVersion').mockImplementation(() => undefined)
+    const notes: AttachmentInfo = {
+      name: 'release-notes.md',
+      mimeType: 'text/markdown',
+      size: 1024,
+      ref: serverMediaRef('a'.repeat(64)),
+    }
+
+    renderList([notes])
+    expect(screen.getByText('release-notes')).toBeTruthy()
+    expect(screen.getByText(/^Document/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open release-notes' }))
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/markdown`, [], {
+      name: 'release-notes',
+    })
+    open.mockRestore()
+  })
+})
+
+describe('an SVG attachment', () => {
+  it('keeps its preview and opens the drawing beside the conversation', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openUrlInPane').mockImplementation(() => undefined)
+    const thumbnail = vi.fn(async () => ({
+      ok: true as const,
+      url: 'data:image/svg+xml;base64,PHN2Zy8+',
+      width: 144,
+      height: 144,
+    }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
+    })
+    const drawing: AttachmentInfo = {
+      name: 'chart.svg',
+      mimeType: 'image/svg+xml',
+      size: 512,
+      ref: serverMediaRef('c'.repeat(64)),
+    }
+
+    renderList([drawing], 'above-bubble')
+    expect(await screen.findByRole('img', { name: 'chart.svg' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open drawing' }))
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'c'.repeat(64)}/svg`, { name: 'chart' })
+    open.mockRestore()
   })
 })

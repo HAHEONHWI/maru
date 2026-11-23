@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ARTIFACT_PARTITION } from '../../shared/artifacts'
 import { UiProvider } from '../assistant/ui'
 import { BrowserView } from './BrowserView'
 import { resetGuestRegistry } from './guestRegistry'
@@ -42,6 +43,8 @@ afterEach(() => {
 })
 
 const HISTORY = [{ url: 'https://example.com/', title: 'Example', lastVisit: 2, visitCount: 3 }]
+
+const ARTIFACT_PAGE = `maru-artifact://${'a'.repeat(64)}/#result`
 
 function renderView(ui: ReactElement) {
   return render(<UiProvider container={document.body}>{ui}</UiProvider>)
@@ -184,9 +187,49 @@ describe('BrowserView', () => {
   describe('an artifact pane', () => {
     const PAGE = `maru-artifact://${'a'.repeat(64)}/#result`
 
+    it('loads the chosen version into the artifact guest when src changes', () => {
+      const first = `maru-artifact://${'1'.repeat(64)}/`
+      const third = `maru-artifact://${'3'.repeat(64)}/`
+      const view = (src: string) => (
+        <UiProvider container={document.body}>
+          <BrowserView paneId="pane-version" src={src} />
+        </UiProvider>
+      )
+      const { container, rerender } = render(view(first))
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      expect(guest.getAttribute('partition')).toBe(ARTIFACT_PARTITION)
+      const loadURL = vi.fn()
+      Object.assign(guest, { loadURL })
+
+      rerender(view(third))
+      expect(loadURL).toHaveBeenCalledWith(third)
+    })
+
+    it('never loads an artifact into a guest attached as a browser page', () => {
+      const page = `maru-artifact://${'1'.repeat(64)}/`
+      const view = (src: string) => (
+        <UiProvider container={document.body}>
+          <BrowserView paneId="pane-version-browser" src={src} />
+        </UiProvider>
+      )
+      const { container, rerender } = render(view('https://example.com/'))
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      expect(guest.getAttribute('partition')).not.toBe(ARTIFACT_PARTITION)
+      const loadURL = vi.fn()
+      Object.assign(guest, { loadURL })
+
+      rerender(view(page))
+      expect(loadURL).not.toHaveBeenCalled()
+    })
+
     it('shows the page name as plain text, with no address to edit', () => {
       const { container } = renderView(
-        <BrowserView paneId="pane-art" src={PAGE} history={HISTORY} asideLabel="Open in Safari" />,
+        <BrowserView
+          paneId="pane-art"
+          src={ARTIFACT_PAGE}
+          history={HISTORY}
+          asideLabel="Open in Safari"
+        />,
       )
       expect(screen.queryByLabelText('Address')).toBeNull()
       expect(screen.queryByRole('combobox')).toBeNull()
@@ -202,9 +245,9 @@ describe('BrowserView', () => {
     })
 
     it('shows the page title once the page has one', () => {
-      const { container } = renderView(<BrowserView paneId="pane-art-title" src={PAGE} />)
+      const { container } = renderView(<BrowserView paneId="pane-art-title" src={ARTIFACT_PAGE} />)
       const guest = container.querySelector('.browser-view-guest') as HTMLElement
-      Object.assign(guest, { getURL: () => PAGE, getTitle: () => 'Quarterly chart' })
+      Object.assign(guest, { getURL: () => ARTIFACT_PAGE, getTitle: () => 'Quarterly chart' })
       act(() => {
         fireEvent(guest, new Event('page-title-updated'))
       })
@@ -212,6 +255,28 @@ describe('BrowserView', () => {
         'Quarterly chart',
       )
       expect(screen.getByRole('region').getAttribute('aria-label')).toBe('Quarterly chart')
+    })
+
+    it('offers Preview, Source, Copy, and Save', () => {
+      renderView(<BrowserView paneId="pane-art-controls" src={PAGE} />)
+      expect(screen.getByLabelText('Preview').getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByLabelText('Source')).toBeTruthy()
+      expect(screen.getByLabelText('Copy source')).toBeTruthy()
+      expect(screen.getByLabelText('Save…')).toBeTruthy()
+    })
+
+    it('switches to the source page in the guest without changing the pane', () => {
+      const loadURL = vi.fn()
+      const onUrlChange = vi.fn()
+      const { container } = renderView(
+        <BrowserView paneId="pane-art-switch" src={PAGE} onUrlChange={onUrlChange} />,
+      )
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      Object.assign(guest, { loadURL })
+      fireEvent.click(screen.getByLabelText('Source'))
+      expect(loadURL).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/source`)
+      expect(onUrlChange).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Source').getAttribute('aria-pressed')).toBe('true')
     })
 
     it('ignores ⌘L', () => {
@@ -222,7 +287,9 @@ describe('BrowserView', () => {
         },
       })
       try {
-        const { container } = renderView(<BrowserView paneId="pane-art-l" src={PAGE} active />)
+        const { container } = renderView(
+          <BrowserView paneId="pane-art-l" src={ARTIFACT_PAGE} active />,
+        )
         fireEvent.keyDown(screen.getByRole('region'), { key: 'l', ctrlKey: true })
         act(() => shortcuts.forEach((fn) => fn('address')))
         expect(shortcuts.length).toBeGreaterThan(0)
@@ -233,6 +300,113 @@ describe('BrowserView', () => {
         Reflect.deleteProperty(window, 'maru')
       }
     })
+  })
+
+  it('has none of the artifact controls on a web page', () => {
+    renderView(<BrowserView paneId="pane-web" src="https://example.com/" />)
+    expect(screen.queryByLabelText('Preview')).toBeNull()
+    expect(screen.queryByLabelText('Source')).toBeNull()
+    expect(screen.queryByLabelText('Copy source')).toBeNull()
+    expect(screen.queryByLabelText('Save…')).toBeNull()
+  })
+
+  it('shows the errors a page reports and hides them on a reload', () => {
+    const { container } = renderView(<BrowserView paneId="pane-err" src={ARTIFACT_PAGE} />)
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement
+    const report = (level: number, message: string) => {
+      const event = new Event('console-message')
+      Object.assign(event, { level, message })
+      act(() => {
+        fireEvent(guest, event)
+      })
+    }
+
+    report(2, 'Uncaught Error: warning level')
+    expect(screen.queryByText(/This page reported/)).toBeNull()
+
+    report(3, 'Uncaught Error: boom')
+    expect(screen.getByText('This page reported 1 error')).toBeTruthy()
+    expect(screen.queryByText('Uncaught Error: boom')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(screen.getByText('Uncaught Error: boom')).toBeTruthy()
+
+    act(() => {
+      fireEvent(guest, new Event('did-start-loading'))
+    })
+    expect(screen.queryByText(/This page reported/)).toBeNull()
+  })
+
+  it('records nothing for a web page that logs an error', () => {
+    const { container } = renderView(
+      <BrowserView paneId="pane-web-err" src="https://example.com/" />,
+    )
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement
+    const event = new Event('console-message')
+    Object.assign(event, { level: 3, message: 'Uncaught Error: boom' })
+    act(() => {
+      fireEvent(guest, event)
+    })
+    expect(screen.queryByText(/This page reported/)).toBeNull()
+  })
+
+  it('does not count a main frame load the page aborted itself', () => {
+    const { container } = renderView(<BrowserView paneId="pane-abort" src={ARTIFACT_PAGE} />)
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement
+    const event = new Event('did-fail-load')
+    Object.assign(event, {
+      isMainFrame: true,
+      errorCode: -3,
+      errorDescription: 'ERR_ABORTED',
+    })
+    act(() => {
+      fireEvent(guest, event)
+    })
+    expect(screen.queryByText(/This page reported/)).toBeNull()
+  })
+
+  it('asks the bot to fix it with the page name and the error text', () => {
+    const onAskFix = vi.fn()
+    const { container } = renderView(
+      <BrowserView paneId="pane-ask" src={ARTIFACT_PAGE} onAskFix={onAskFix} />,
+    )
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement
+    const event = new Event('console-message')
+    Object.assign(event, { level: 3, message: 'Uncaught Error: boom' })
+    act(() => {
+      fireEvent(guest, event)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask the bot to fix it' }))
+    expect(onAskFix).toHaveBeenCalledTimes(1)
+    const report = onAskFix.mock.calls[0]?.[0] as string
+    expect(report).toContain('Page')
+    expect(report).toContain('boom')
+  })
+
+  it('disables Ask the bot to fix it when no conversation can take the report', () => {
+    const onAskFix = vi.fn()
+    const { container } = renderView(
+      <BrowserView
+        paneId="pane-ask-off"
+        src={ARTIFACT_PAGE}
+        onAskFix={onAskFix}
+        askFixUnavailableReason="Open a conversation first."
+      />,
+    )
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement
+    const event = new Event('console-message')
+    Object.assign(event, { level: 3, message: 'Uncaught Error: boom' })
+    act(() => {
+      fireEvent(guest, event)
+    })
+
+    const button = screen.getByRole('button', {
+      name: 'Ask the bot to fix it. Open a conversation first.',
+    })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button)
+    expect(onAskFix).not.toHaveBeenCalled()
   })
 
   it('shows Dock back and hides Maximize when popped out', () => {

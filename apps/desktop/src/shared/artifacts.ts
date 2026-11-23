@@ -16,8 +16,64 @@ export const ARTIFACT_HOSTS: readonly string[] = [
 
 const MEDIA_ID = /^[0-9a-f]{64}$/
 
-export function artifactUrl(mediaId: string): string {
-  return `${ARTIFACT_SCHEME}://${mediaId}/`
+/** The stored HTML file as it was sent. */
+export const ARTIFACT_PAGE_PATH = '/'
+/** The same bytes, wrapped in a fixed page as a Markdown document. */
+export const ARTIFACT_MARKDOWN_PATH = '/markdown'
+/** The same bytes, wrapped in a fixed page as a drawing. */
+export const ARTIFACT_SVG_PATH = '/svg'
+/** The same bytes as escaped text with line numbers, where nothing in the file runs. */
+export const ARTIFACT_SOURCE_PATH = '/source'
+
+/** Every path the app answers for an artifact. Any other path is not found. */
+export const ARTIFACT_PATHS: readonly string[] = [
+  ARTIFACT_PAGE_PATH,
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_SVG_PATH,
+  ARTIFACT_SOURCE_PATH,
+]
+
+/** The largest file whose text the pane copies or lists. */
+export const ARTIFACT_TEXT_MAX_BYTES = 5 * 1024 * 1024
+
+export const ARTIFACT_IPC_CHANNELS = {
+  readText: 'artifacts:read-text',
+} as const
+
+export type ArtifactTextResult = { ok: true; text: string } | { ok: false; error: string }
+
+export type ArtifactApi = {
+  readText(mediaId: string): Promise<ArtifactTextResult>
+}
+
+export function artifactUrl(mediaId: string, path: string = ARTIFACT_PAGE_PATH): string {
+  return `${ARTIFACT_SCHEME}://${mediaId}${path}`
+}
+
+/** The address of an artifact's source. It carries the view it came from, so the pane can go back to it. */
+export function artifactSourceUrl(mediaId: string, view: string = ARTIFACT_PAGE_PATH): string {
+  const source = artifactUrl(mediaId, ARTIFACT_SOURCE_PATH)
+  return view === ARTIFACT_PAGE_PATH ? source : `${source}?view=${encodeURIComponent(view)}`
+}
+
+/**
+ * The path that shows the artifact itself: where the address is, or for a source address, the view it
+ * came from. A Markdown or SVG file must never be shown at the plain page path, which would run it as HTML.
+ */
+export function artifactViewPath(raw: string): string {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return ARTIFACT_PAGE_PATH
+  }
+  const path =
+    url.pathname === ARTIFACT_SOURCE_PATH ? (url.searchParams.get('view') ?? '') : url.pathname
+  return path !== ARTIFACT_SOURCE_PATH && ARTIFACT_PATHS.includes(path) ? path : ARTIFACT_PAGE_PATH
+}
+
+export function isArtifactMediaId(raw: unknown): raw is string {
+  return typeof raw === 'string' && MEDIA_ID.test(raw)
 }
 
 /** The media id an artifact URL names, or null for any other URL. */
@@ -48,15 +104,42 @@ export function artifactPageName(title: string, url: string): string {
   return name
 }
 
-/** An attachment that is a page: one HTML file. */
+/**
+ * What an artifact's tab shows: the page's own title, else the name it was opened with, else "Page".
+ * The address and the media id never name a tab, whether they arrive as the title or as the name.
+ */
+export function artifactTabName(title: string, url: string, openedName = ''): string {
+  const page = artifactPageName(title, url)
+  if (page !== 'Page') return page
+  return artifactPageName(openedName, url)
+}
+
+/** The kinds of file the app shows as an artifact, each in a pane of its own. */
+export type ArtifactKind = 'html' | 'markdown' | 'svg'
+
+/**
+ * How a file is shown as an artifact: HTML as its own page, Markdown as a document, an SVG drawing as an
+ * image. Null for any other file, which keeps the file chip.
+ */
+export function artifactKindOf(file: {
+  readonly name: string
+  readonly mimeType: string
+}): ArtifactKind | null {
+  const type = file.mimeType.split(';')[0]?.trim().toLowerCase()
+  const octet = type === 'application/octet-stream'
+  if (type === 'text/html' || (octet && /\.html?$/i.test(file.name))) return 'html'
+  if (type === 'text/markdown' || (octet && /\.(?:md|markdown)$/i.test(file.name)))
+    return 'markdown'
+  if (type === 'image/svg+xml' || (octet && /\.svg$/i.test(file.name))) return 'svg'
+  return null
+}
+
+/** An attachment the app shows as an artifact rather than a file chip. */
 export function isArtifactFile(file: {
   readonly name: string
   readonly mimeType: string
 }): boolean {
-  const type = file.mimeType.split(';')[0]?.trim().toLowerCase()
-  return (
-    type === 'text/html' || (type === 'application/octet-stream' && /\.html?$/i.test(file.name))
-  )
+  return artifactKindOf(file) !== null
 }
 
 /** Whether a page in the artifact session may make this request. */

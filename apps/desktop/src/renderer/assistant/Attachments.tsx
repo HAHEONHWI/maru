@@ -1,6 +1,14 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useState, type Dispatch, type SetStateAction, useContext } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
-import { artifactUrl, isArtifactFile } from '../../shared/artifacts'
+import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PAGE_PATH,
+  ARTIFACT_SVG_PATH,
+  artifactKindOf,
+  artifactUrl,
+  type ArtifactKind,
+  isArtifactFile,
+} from '../../shared/artifacts'
 import { isHttpUrl } from '../../shared/browser'
 import {
   isRemoteMedia,
@@ -8,7 +16,9 @@ import {
   parseServerMediaRef,
   THUMB_MAX_EDGE,
 } from '../../shared/local-files'
-import { openUrlInPane } from '../workspace/workspaceStore'
+import { openArtifactVersion, openUrlInPane } from '../workspace/workspaceStore'
+import { recordArtifactOrigin, useArtifactOriginKey } from './artifactOrigins'
+import type { ArtifactVersion } from './artifactVersions'
 import {
   downscaleImageUrl,
   fileKindIcon,
@@ -20,11 +30,12 @@ import {
   type PreviewImage,
 } from './attachmentModel'
 import { formatBytes } from './format'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { ImageActionMenu } from './ImageActionMenu'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
 import { Hint, IconButton } from './ui'
+import { ThreadContext } from './thread-context'
 import { useImageCopy } from './useImageCopy'
 
 async function openAttachment(attachment: AttachmentInfo): Promise<void> {
@@ -50,20 +61,44 @@ type ChipProps = {
   onRemove?: () => void
 }
 
-/** A page a bot made: one HTML file. Open runs it in a pane beside the conversation (spec 0035). */
-function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; mediaId: string }) {
+/** Each kind opens at its own address, so an SVG never reaches the page address that serves HTML. */
+const CARD_KINDS = {
+  html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'Page' },
+  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Document' },
+  svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'Drawing' },
+} as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: string }>
+
+/** A file a bot made that opens in a pane: an HTML page, a Markdown document, or an SVG drawing. */
+function ArtifactCard({
+  attachment,
+  mediaId,
+  version,
+}: {
+  attachment: AttachmentInfo
+  mediaId: string
+  version?: ArtifactVersion
+}) {
   const localPath = localPathOf(attachment)
-  const title = attachment.name.replace(/\.html?$/i, '') || attachment.name
+  const card = CARD_KINDS[artifactKindOf(attachment) ?? 'html']
+  const title = attachment.name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || attachment.name
+  const url = artifactUrl(mediaId, card.path)
+  const originKey = useArtifactOriginKey()
+  const versionText =
+    version && version.total > 1
+      ? `Version ${String(version.index)} of ${String(version.total)}${version.isLatest ? ' · Latest' : ''}`
+      : null
 
   return (
     <li className="artifact-card">
       <span className="artifact-card-icon" aria-hidden>
-        <Icon name="globe" size={16} />
+        <Icon name={card.icon} size={16} />
       </span>
       <span className="artifact-card-text">
         <span className="artifact-card-title">{title}</span>
         <span className="artifact-card-meta">
-          Page{attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
+          {versionText && <>{versionText} · </>}
+          {card.label}
+          {attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
         </span>
       </span>
       {isRemoteMedia(localPath) && (
@@ -85,7 +120,10 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
         className="text-button"
         data-variant="primary"
         aria-label={`Open ${title}`}
-        onClick={() => openUrlInPane(artifactUrl(mediaId))}
+        onClick={() => {
+          recordArtifactOrigin(url, originKey)
+          openArtifactVersion(url, version?.siblingUrls ?? [], { name: title })
+        }}
       >
         Open
       </button>
@@ -96,6 +134,13 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
 function artifactMediaOf(attachment: AttachmentInfo): string | null {
   if (!isArtifactFile(attachment)) return null
   return parseServerMediaRef(attachment.ref)
+}
+
+/** The pane an attachment opens in when it is a drawing: its preview stays, and Open shows it large. */
+function drawingUrlOf(attachment: AttachmentInfo): string | null {
+  const mediaId = artifactMediaOf(attachment)
+  if (!mediaId || artifactKindOf(attachment) !== 'svg') return null
+  return artifactUrl(mediaId, ARTIFACT_SVG_PATH)
 }
 
 function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) {
@@ -203,6 +248,11 @@ function ImageThumb({
 }: ThumbProps) {
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
+  const drawingUrl = drawingUrlOf(attachment)
+  const openDrawing = (): void => {
+    if (!drawingUrl) return
+    openUrlInPane(drawingUrl, { name: attachment.name.replace(/\.svg$/i, '') || attachment.name })
+  }
   const sourceKey = preview?.src ?? null
   const resolveKey = `${sourceKey ?? ''}|${localPath ?? ''}`
   const maxEdge = actions ? MESSAGE_IMAGE_MAX_EDGE : THUMB_MAX_EDGE
@@ -372,6 +422,15 @@ function ImageThumb({
                 }}
               />
             )}
+            {drawingUrl && (
+              <IconButton
+                label="Open drawing"
+                icon="image"
+                iconSize={13}
+                className="icon-button attachment-thumb-action attachment-thumb-action-direct"
+                onClick={openDrawing}
+              />
+            )}
             <IconButton
               label="More actions"
               icon="more"
@@ -410,6 +469,7 @@ function ImageThumb({
             if (!next) setAnchor(null)
           }}
           anchor={anchor}
+          onOpenInPane={drawingUrl ? openDrawing : null}
         />
       )}
     </li>
@@ -433,6 +493,7 @@ export function AttachmentList({
   onRemove,
   placement = 'inline',
 }: ListProps) {
+  const { artifactVersions } = useContext(ThreadContext)
   const [lightbox, setLightbox] = useState<{ open: boolean; index: number }>({
     open: false,
     index: 0,
@@ -490,8 +551,9 @@ export function AttachmentList({
   return (
     <>
       <ul className={listClass} data-layout={messageLayout} aria-label={label}>
-        {attachments.map((attachment, index) =>
-          isPreviewable(attachment) ? (
+        {attachments.map((attachment, index) => {
+          const mediaId = artifactMediaOf(attachment)
+          return isPreviewable(attachment) ? (
             <ImageThumb
               key={`${attachment.name}-${index}`}
               attachment={attachment}
@@ -504,11 +566,12 @@ export function AttachmentList({
               actions={placement === 'above-bubble'}
               layout={messageLayout}
             />
-          ) : !removable && artifactMediaOf(attachment) ? (
+          ) : !removable && mediaId ? (
             <ArtifactCard
               key={`${attachment.name}-${index}`}
               attachment={attachment}
-              mediaId={artifactMediaOf(attachment) ?? ''}
+              mediaId={mediaId}
+              version={artifactVersions.get(mediaId)}
             />
           ) : (
             <AttachmentChip
@@ -517,8 +580,8 @@ export function AttachmentList({
               removable={removable}
               onRemove={onRemove ? () => onRemove(index) : undefined}
             />
-          ),
-        )}
+          )
+        })}
       </ul>
       <ImageLightbox
         images={gallery}

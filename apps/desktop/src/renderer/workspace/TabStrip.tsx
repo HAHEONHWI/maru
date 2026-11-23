@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from
 import { Icon } from '../assistant/icons'
 import { IconButton } from '../assistant/ui'
 import { useRuns } from '../runs/useRuns'
+import { useArtifactTabNames } from './useArtifactTabNames'
 import { focusPaneContent } from './focusPaneContent'
 import { tabStripSlotRef } from './paneChrome'
 import { KIND_ICON, paneTabTitle, tabElementId, tabPanelId } from './paneLabel'
@@ -40,6 +41,7 @@ function focusTabButton(paneId: string | undefined): void {
 export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean }) {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const { listing } = useRuns()
+  useArtifactTabNames()
   const drag = useTabDrag()
   const slotRef = useMemo(() => tabStripSlotRef(group.id), [group.id])
 

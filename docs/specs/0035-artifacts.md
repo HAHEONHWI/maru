@@ -18,12 +18,12 @@ A bot can hand over a file, and it can hand over a small interactive page. The f
 
 ## Scope
 
-| In | Out |
-| --- | --- |
-| `maru send --file` attaches the file to the message | A page made of several files (a folder with assets) |
-| An HTML attachment is an artifact: a card in the message, opened in a pane | Editing a page in place, or by selecting part of it |
-| The page runs in its own session with a fixed list of script hosts | A list of all artifacts, sharing, publishing |
-| Other attachments keep the file chip | Storage, model calls, or connectors from inside a page |
+| In                                                                                           | Out                                                      |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `maru send --file` attaches the file to the message                                          | A page made of several files (a folder with assets)      |
+| An HTML, Markdown, or SVG attachment is an artifact: a card in the message, opened in a pane | Editing an artifact in place, or by selecting part of it |
+| The page runs in its own session with a fixed list of script hosts                           | A list of all artifacts, sharing, publishing             |
+| Other attachments keep the file chip                                                         | Storage, model calls, or connectors from inside a page   |
 
 ## Design
 
@@ -37,43 +37,74 @@ A client draws the attachment as it draws a user's: an image as a preview, anyth
 
 ### An artifact
 
-An attachment whose type is `text/html` is an artifact. One file holds the whole page: markup, styles, scripts, and data.
+An attachment the app can show itself is an artifact: an HTML page (`text/html`, or a `.html`/`.htm` file name), a Markdown document (`text/markdown`, or `.md`/`.markdown`), or an SVG drawing (`image/svg+xml`, or `.svg`). One file holds the whole artifact.
 
-- **In the message** it is a card with the page's name and **Open**. The file chip's Save stays in the card's menu.
-- **Open** puts the page in a pane beside the conversation, as a link opens a browser pane (spec 0013). Opening it again focuses the pane that already shows it.
-- **A new version** is a new message with a new file. Nothing is replaced, so an older card still opens the older page.
+- **In the message** it is a card with the file's name and **Open**. An HTML card reads "Page"; a Markdown card reads "Document". The file chip's Save stays in the card's menu, and it saves the file as the bot sent it.
+- **Open** puts the artifact in a pane beside the conversation, as a link opens a browser pane (spec 0013). Opening it again focuses the pane that already shows it.
+- **An SVG drawing** keeps its thumbnail in the message, since a drawing is a picture, and its menu gains Open, which shows the drawing large in a pane.
+- **A new version** is a new message with a new file. Nothing is replaced, so an older card still opens the older version. Within one conversation, files from the same sender with the same file name are versions of one artifact, oldest first: the card reads "Version 2 of 3", the newest adds "· Latest", and a card with no siblings shows no version text. **Open** on a version while a pane shows another version of the same artifact shows the chosen version in that pane instead of opening a second one; a version that is already shown focuses its pane. Versions are worked out in the desktop app from the messages it has loaded for the conversation, so there is no protocol or server change.
+
+### The three addresses
+
+The app answers one of three addresses for a media id. Each is `text/html`, and each carries the same headers: the policy, `nosniff`, and `no-store`.
+
+- `maru-artifact://<media id>/` is the stored file exactly as the bot wrote it. An HTML artifact is read here.
+- `maru-artifact://<media id>/markdown` is a fixed page the app makes: the stored bytes read as UTF-8 and rendered as Markdown, a GFM table included.
+- `maru-artifact://<media id>/svg` is a fixed page the app makes: the drawing alone in an `<img>` whose source is the stored bytes as a `data:` URL.
+
+In both fixed pages the app supplies the frame, and the file supplies only its content: the style is inline, so the page needs no network at all.
 
 ### Where the page runs
 
-The page is loaded from `maru-artifact://<media id>/<file name>` in a browser pane whose guest uses a session of its own (`persist:maru-artifacts`), not the browser pane's session.
+The artifact is loaded from one of the addresses above, in a browser pane whose guest uses a session of its own (`persist:maru-artifacts`), not the browser pane's session.
 
-- The session has no cookies or sign-ins from the user's browsing, and each artifact is its own origin, so one page cannot read another page's storage.
+- The session has no cookies or sign-ins from the user's browsing, and each artifact is its own origin, so one artifact cannot read another's storage.
 - The guest has no Node, no preload from the app, and a sandboxed renderer, like every browser pane guest.
-- The app answers `maru-artifact:` requests from the media cache. A path other than the artifact's own file is `404`.
+- The app answers `maru-artifact:` requests from the media cache. A path other than `/`, `/markdown`, or `/svg` is `404`.
 - Requests to anything else are refused, except `https:` requests to these hosts, which is where a self-contained page gets its libraries and fonts: `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com`, `code.jquery.com`, `fonts.googleapis.com`, `fonts.gstatic.com`. `data:` and `blob:` URLs work.
 - A link to an `http:` or `https:` page does not load in the artifact's pane. It opens in a browser pane, in the browser pane's session.
 - The page asks for no permission (camera, microphone, location, notifications): every request is refused.
 - A page that sets no background gets the web's default canvas (white unless the page opts into a dark scheme), not the app's surface.
-- The pane never shows the `maru-artifact:` address. Its tab reads "Page". Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
+- The pane never shows the `maru-artifact:` address. Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
+- The tab reads the page's own `<title>` once the page sets one. Before that, and for a page without a title, it reads the name of the file it was opened from without the `.html` extension (`report.html` gives "report"). A page opened without a file name reads "Page". The tab never shows the address or the media id, even when the page reports one of them as its title.
 - Typing a web address into the artifact's pane is not supported. A link in the page opens in a browser pane, as above.
+
+### Preview, Source, Copy, and Save
+
+To the right of the page's name, the artifact pane has four icon buttons with labels for screen readers. A browser pane that shows a web page has none of them.
+
+- **Preview** and **Source** switch the pane between the running page (`/`) and its source (`/source`). The pane keeps the page's name in both.
+- **Source** is a page the app serves at `maru-artifact://<media id>/source`: the stored bytes, HTML-escaped, one line per row with its number, in a monospace font, inside fixed markup. The text can be selected and searched. Its content security policy allows no script and no request (`default-src 'none'`, an inline style sheet only), so nothing in the file runs there. Editing and syntax highlighting are out of scope.
+- **Copy** asks the main process for the file's text (`artifacts:read-text`, which takes a media id and answers the text, or an error for a file over 5 MB or one that cannot be found), puts it on the clipboard, and shows "Copied" for a moment. An error shows next to the buttons.
+- **Save…** saves the stored file through the same path as the file chip's Save, named after the page's title.
 
 ### What a bot is told
 
 The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send --file` delivers a file, and that one self-contained `.html` file opens beside the chat as a page the user can use, with the list of hosts it may load scripts from.
 
+### Page errors
+
+A user can hand a broken page back to the bot that made it.
+
+- **What is collected:** uncaught exceptions, unhandled promise rejections, console messages at the error level, and a failed load of the page itself. A console message below the error level is ignored, and so is a load the page aborted itself (`ERR_ABORTED`). Failed requests inside the page are not collected, and neither is anything from a browser pane that is not an artifact.
+- **Caps:** at most 20 errors, newest kept, 500 characters each. A report to the bot carries at most 5 of them and 2000 characters.
+- **Cleared on reload:** a new page load starts an empty list, so the bar describes what the current page reported.
+- **Shown as plain text only:** the bar names the count, and **Show** lists the messages as text. Page output is never drawn as markup.
+- **Ask the bot to fix it** fills the composer of the conversation the page was opened from, and never sends. A page opened in an earlier run of the app has no such conversation, so the button is disabled and says why. A draft the user already typed is kept, with the report after it.
+
 ## Security
 
 - A page is code a model wrote. It gets nothing the browser pane would not give a random web page, and less: no user cookies, and no network beyond the listed hosts.
-- The file's bytes are served as stored. The app does not rewrite the page.
+- The file's bytes are stored as they were sent, and Save saves them as they were sent. The app does not rewrite an HTML artifact. A Markdown or SVG artifact is read from those same bytes and drawn inside a fixed page the app makes: raw HTML in the Markdown is shown as text, and a script inside an SVG does not run, because the drawing is loaded as an image and never inlined into the page.
 - An HTML file a user attaches to their own message is drawn the same way and runs under the same rules.
 
 ## Test plan
 
 - Server: a file post stores media, binds it to the conversation, and the rendered message has one attachment with the name, type, and size. A file outside the bot folder, a folder, and the sealed store are refused as before.
-- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane.
+- Desktop: an HTML, Markdown, or SVG attachment draws a card and Open asks for a pane at the matching address with the file's name; another type draws a chip. The `/markdown` page renders a heading and a GFM table and shows raw HTML as text, the `/svg` page holds the drawing in an `img` and no script, a path outside the three is `404`, and every answer carries the policy. The `/source` response escapes the file, numbers its lines, and allows no script; `artifacts:read-text` refuses a file over 5 MB; the pane's controls switch, copy, and save, and a web page's pane has none of them. The request filter allows the artifact's own addresses and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane. An artifact that logs an error shows the bar, Show lists the message, a reload clears it, and a browser pane does not; Ask the bot to fix it fills the origin conversation's composer without sending, keeping a draft that was already there. An artifact tab reads the page's `<title>`, else the file name, else "Page", and never the address or the media id.
 - End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused.
 
 ## Open questions
 
 1. A page made of several files. A folder could become one artifact with a file list, each file stored as media.
-2. Whether the tab should show the page's title too, and whether the pane should drop the address row, leaving Back, Forward, and Reload beside the tab.
+2. Whether the pane should drop the address row, leaving Back, Forward, and Reload beside the tab.

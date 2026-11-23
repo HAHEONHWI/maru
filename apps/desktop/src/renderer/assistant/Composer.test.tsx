@@ -118,6 +118,38 @@ describe('Composer', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
+  it('fills the draft from a handle, keeping what the user already typed', () => {
+    const { onSend, input, handle } = renderComposer()
+    setComposerValue(input, 'why is this broken?')
+
+    act(() => handle.current?.setText('The page "Page" reported 1 error.\n1. boom'))
+
+    expect(input.value).toBe('why is this broken?\n\nThe page "Page" reported 1 error.\n1. boom')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('keeps what was typed after the handle was taken', () => {
+    const { onSend, input, handle } = renderComposer()
+    const taken = handle.current
+    setComposerValue(input, 'typed later')
+
+    act(() => taken?.setText('The page "Page" reported 1 error.'))
+
+    expect(input.value).toBe('typed later\n\nThe page "Page" reported 1 error.')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('fills an empty draft with the report alone and focuses the textarea', () => {
+    const { onSend, input, handle } = renderComposer()
+    setComposerValue(input, '   ')
+
+    act(() => handle.current?.setText('The page "Page" reported 1 error.'))
+
+    expect(input.value).toBe('The page "Page" reported 1 error.')
+    expect(document.activeElement).toBe(input)
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
   it('rejects files over 20 MB with an inline error and keeps the rest', () => {
     const { onSend } = renderComposer()
     const tooLarge = fileOfSize('scan.pdf', MAX_ATTACHMENT_BYTES + 1)
