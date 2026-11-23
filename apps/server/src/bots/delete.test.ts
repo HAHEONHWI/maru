@@ -19,6 +19,40 @@ afterEach(() => {
 });
 
 describe("deleteBot", () => {
+  it("removes a bot that has Workers, and keeps another bot's Worker", () => {
+    const db = openDatabase(tempDatabaseFile());
+    dbs.push(db);
+    migrate(db);
+    createBot(db, { id: "bot-a", name: "A" }, NOW);
+    createBot(db, { id: "bot-b", name: "B" }, NOW);
+    const conversations = listBots(db).conversations;
+    const convA = conversations.find((conversation) => conversation.bot === "bot-a");
+    const convB = conversations.find((conversation) => conversation.bot === "bot-b");
+    if (convA === undefined || convB === undefined) throw new Error("no conversation");
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts)
+       VALUES ('turn-a', ?, 'user', 'done', ?, '[]')`,
+    ).run(convA.id, NOW);
+    const insert = db.prepare(
+      `INSERT INTO workers (
+        id, bot_id, conversation_id, turn_id, kind, prompt, status, title, transcript_conversation_id,
+        capabilities, started_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'terminal', 'prompt', ?, 'Title', ?, '[]', ?, ?)`,
+    );
+    insert.run("worker-done", "bot-a", convA.id, "turn-a", "done", null, NOW, NOW);
+    insert.run("worker-running", "bot-a", convA.id, "turn-a", "running", null, NOW, NOW);
+    insert.run("worker-b", "bot-b", convB.id, null, "done", convA.id, NOW, NOW);
+
+    deleteBot(db, "bot-a", NOW);
+
+    expect(listBots(db).bots.map((bot) => bot.id)).toEqual(["bot-b"]);
+    expect(db.prepare("SELECT id FROM workers ORDER BY id").all().map((row) => text(row, "id"))).toEqual(["worker-b"]);
+    const kept = db.prepare("SELECT transcript_conversation_id FROM workers WHERE id = 'worker-b'").get();
+    if (kept === undefined) throw new Error("the other bot's Worker was removed");
+    expect(textOrNull(kept, "transcript_conversation_id")).toBeNull();
+    expect(db.prepare("SELECT id FROM conversations WHERE id = ?").get(convA.id)).toBeUndefined();
+  });
+
   it("keeps an archived bots row, removes the conversation and the folder, and a second delete is not_found", async () => {
     const database = tempDatabaseFile();
     const dataDir = join(database, "..");
