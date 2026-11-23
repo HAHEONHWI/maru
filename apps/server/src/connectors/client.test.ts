@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -308,6 +308,26 @@ describe("stdio lifetime", () => {
     expect((await testConnection(db, secrets, client, "idle-1", T0)).outcome).toBe("ok");
     const second = await waitForPid(pidDir);
     expect(second).not.toBe(first);
+  }, 60_000);
+
+  it("starts a child with a relative cwd inside the data directory", async () => {
+    const dataDir = scratch();
+    const pluginDir = join(dataDir, "plugins", "notes");
+    const pidDir = join(dataDir, "pids");
+    const proof = join(dataDir, "cwd.txt");
+    mkdirSync(pluginDir, { recursive: true });
+    mkdirSync(pidDir);
+    const script = join(dataDir, "serve.mjs");
+    writeFileSync(script, `${serveScript(pidDir)}writeFileSync(${JSON.stringify(proof)}, process.cwd());\n`);
+    const db = open();
+    const secrets = memorySecrets();
+    const client = createMcpClient({ dataDir });
+    closers.push(() => client.close?.() ?? Promise.resolve());
+    const connector = stdioTarget("desk", [script]);
+    addConnector(db, { ...connector, target: { ...connector.target, cwd: "plugins/notes" } }, T0);
+    await addConnection(db, secrets, { id: "cwd-1", connector: "desk", label: "work" }, T0);
+    expect((await testConnection(db, secrets, client, "cwd-1", T0)).outcome).toBe("ok");
+    expect(readFileSync(proof, "utf8")).toBe(realpathSync(pluginDir));
   }, 60_000);
 
   it("gives the child the connection env and drops loader overrides", async () => {

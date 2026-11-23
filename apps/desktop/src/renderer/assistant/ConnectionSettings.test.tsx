@@ -38,6 +38,10 @@ function maruServerApi(initial: MaruServerView = { url: null, status: { kind: 'o
       set({ url: null, status: { kind: 'off' } })
       return current
     }),
+    move: vi.fn(async (url: string) => {
+      set({ url, status: { kind: 'connecting' } })
+      return { ok: true as const, view: current }
+    }),
     onChange: vi.fn((next: (view: MaruServerView) => void) => {
       listener = next
       return () => {
@@ -151,6 +155,22 @@ describe('Connection settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     expect(await screen.findByRole('textbox', { name: 'Maru Server address' })).toBeTruthy()
     expect(maruServer.remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('points the paired server at a new address without pairing again', async () => {
+    const maruServer = maruServerApi({ url: URL, status: { kind: 'connected' } })
+    render(<ConnectionSettings api={{ maruServer }} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change address' }))
+    const address = screen.getByRole('textbox', { name: 'New server address' })
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.change(address, { target: { value: 'not an address' } })
+    expect(save.disabled).toBe(true)
+    fireEvent.change(address, { target: { value: 'wss://new.example.com' } })
+    fireEvent.click(save)
+    expect(await screen.findByText('wss://new.example.com')).toBeTruthy()
+    expect(maruServer.move).toHaveBeenCalledWith('wss://new.example.com')
+    expect(maruServer.pair).not.toHaveBeenCalled()
   })
 
   it('shows why the server refused this device', async () => {

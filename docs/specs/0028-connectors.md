@@ -40,7 +40,7 @@ Three tables, created by the task that first writes them. They replace `mcp_serv
 - `connectors.default connection` is set to the first connection added. `connection.update` with `default: true` moves it. Removing the default connection makes the oldest remaining one the default; removing the last one clears it. Each change sends a `connector` event.
 - `connectors.id` is unique. A custom connector takes its id from the user. A label is unique inside its connector. Both match `[a-z0-9-]{1,32}`.
 - A plugin's skills are copied to `skills/<name>/` in the data directory (0027 §3.1) and listed in `plugins`, so removing the plugin removes them. A name already taken by a user's skill refuses the install.
-- Plugin folders live in `<data dir>/plugins/<id>/`. They are part of `maru backup`. `secrets.enc` is not, so a restore asks for every sign-in again.
+- Plugin folders live in `<data dir>/plugins/<id>/`. They are part of `maru backup`. `secrets.enc` is not, so a restore asks for every sign-in again. A connector's working folder inside the data directory is stored relative to it, so a restore under another home directory still starts it (0027 §2.9).
 
 ## 3. Plugins and the catalog
 

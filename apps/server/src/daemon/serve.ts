@@ -237,6 +237,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     options.mcp ??
     createMcpClient({
       env: options.env ?? process.env,
+      dataDir: paths.root,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       onToolsChanged(session, tools) {
         const live = holder.services;

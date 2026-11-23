@@ -890,6 +890,14 @@ WHERE key = 'skill_loop' AND json_valid(value) AND json_type(value) = 'object'
 ALTER TABLE skill_proposals ADD COLUMN notice_turn_id TEXT;
 `;
 
+/** A plugin connector's folder under `<data>/plugins/<plugin>` becomes relative to the data directory (#665). */
+const PLUGIN_CWD_SQL = `
+UPDATE connectors
+SET cwd = substr(cwd, instr(cwd || '/', '/plugins/' || plugin_id || '/') + 1)
+WHERE plugin_id IS NOT NULL AND cwd LIKE '/%'
+  AND instr(cwd || '/', '/plugins/' || plugin_id || '/') > 0;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1039,6 +1047,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 29,
     name: "skill_loop_on",
     sql: SKILL_LOOP_ON_SQL,
+  },
+  {
+    version: 30,
+    name: "plugin_cwd",
+    sql: PLUGIN_CWD_SQL,
   },
 ];
 

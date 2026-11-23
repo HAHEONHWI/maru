@@ -77,7 +77,7 @@ describe("plugins", () => {
       transport: "stdio",
       command: script,
       args: [marker],
-      cwd: join(data, "plugins", "notes"),
+      cwd: "plugins/notes",
     });
     expect(readFileSync(join(data, "skills", "notes", "SKILL.md"), "utf8")).toContain("Search notes.");
     expect(listSkills(data)).toEqual([{ name: "notes", description: "Search notes." }]);

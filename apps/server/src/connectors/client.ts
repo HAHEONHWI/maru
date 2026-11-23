@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { Client, InsufficientScopeError, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError, UrlElicitationRequiredError } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { ConnectorTarget } from "@chaeyn/maru-protocol";
@@ -76,12 +77,15 @@ export function childEnv(
 
 export function createMcpClient(options?: {
   env?: NodeJS.ProcessEnv;
+  /** A relative stdio `cwd` is a folder inside the data directory. */
+  dataDir?: string;
   clock?: McpClock;
   fetch?: typeof fetch;
   onToolsChanged?: (session: string, tools: readonly McpToolList[]) => void;
   negotiation?: "auto" | "legacy";
 }): McpClient {
   const daemonEnv = options?.env ?? process.env;
+  const dataDir = options?.dataDir ?? process.cwd();
   const clock = options?.clock ?? systemClock;
   const fetchImpl = options?.fetch;
   const onToolsChanged = options?.onToolsChanged;
@@ -249,7 +253,7 @@ export function createMcpClient(options?: {
       env: childEnv(daemonEnv, env),
       // The SDK default is inherit, which would log a secret a child prints.
       stderr: "pipe",
-      ...(target.cwd === null ? {} : { cwd: target.cwd }),
+      ...(target.cwd === null ? {} : { cwd: resolve(dataDir, target.cwd) }),
     });
     discardStderr(transport);
     const live = { client, transport };

@@ -32,6 +32,7 @@ export function createFakeConnection(state: FakeConnectionState): ConnectionApi 
       get: async () => view,
       pair: async ({ url }) => ({ ok: true, view: set({ url, status: { kind: 'connected' } }) }),
       remove: async () => set({ url: null, status: { kind: 'off' } }),
+      move: async (url) => ({ ok: true, view: set({ url, status: { kind: 'connected' } }) }),
       onChange: (listener) => {
         listeners.add(listener)
         return () => {

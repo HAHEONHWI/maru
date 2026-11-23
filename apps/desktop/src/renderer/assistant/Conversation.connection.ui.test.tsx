@@ -295,6 +295,7 @@ describe('Conversation after creating a bot', () => {
       maruServer: {
         get: async () => current,
         pair: async () => ({ ok: true, view: current }),
+        move: async () => ({ ok: true, view: current }),
         remove: async () => {
           current = { url: null, status: { kind: 'off' } }
           for (const listener of listeners) listener(current)

@@ -8,7 +8,7 @@ import { registerConnectionIpc } from './ipc'
 
 type Handler = (event: { sender: unknown }, ...args: unknown[]) => unknown
 
-async function setup() {
+async function setup(initialServer: string | null = null) {
   const handlers = new Map<string, Handler>()
   const ipc = {
     handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
@@ -28,7 +28,7 @@ async function setup() {
     file: { read: () => deviceText, write: (next) => (deviceText = next) },
     secrets,
   })
-  let serverText: string | null = null
+  let serverText: string | null = initialServer
   const pairRequests: string[] = []
   const maruServer = createMaruServerService({
     file: { read: () => serverText, write: (next) => (serverText = next) },
@@ -45,14 +45,19 @@ async function setup() {
   const fromWindow = { sender: webContents }
   const invoke = (channel: string, ...args: unknown[]) =>
     Promise.resolve(handlers.get(channel)?.(fromWindow, ...args))
-  return { handlers, invoke, dispose, serverText: () => serverText, pairRequests }
+  return { handlers, invoke, dispose, serverText: () => serverText, pairRequests, maruServer }
 }
 
 describe('connection IPC', () => {
   it('serves only the Maru Server channels', async () => {
     const h = await setup()
     expect([...h.handlers.keys()].sort()).toEqual(
-      [MARU_SERVER_CHANNELS.get, MARU_SERVER_CHANNELS.pair, MARU_SERVER_CHANNELS.remove].sort(),
+      [
+        MARU_SERVER_CHANNELS.get,
+        MARU_SERVER_CHANNELS.pair,
+        MARU_SERVER_CHANNELS.remove,
+        MARU_SERVER_CHANNELS.move,
+      ].sort(),
     )
   })
 
@@ -73,6 +78,34 @@ describe('connection IPC', () => {
     ).toMatchObject({ ok: false, error: expect.stringContaining('unknown, used, or expired') })
     expect(h.pairRequests).toEqual(['https://maru.example.com/pair'])
     expect(h.serverText()).toBeNull()
+  })
+
+  it('moves a paired server to a new address and keeps its device', async () => {
+    const before = await setup()
+    expect(await before.invoke(MARU_SERVER_CHANNELS.move, 'ws://127.0.0.1:10')).toEqual({
+      ok: false,
+      error: 'Pair a Maru Server first.',
+    })
+    const device = 'dev-test-0001'
+    const h = await setup(
+      JSON.stringify({ version: 1, server: { url: 'ws://127.0.0.1:9', device } }),
+    )
+    expect(
+      await h.handlers.get(MARU_SERVER_CHANNELS.move)?.({ sender: {} }, 'ws://127.0.0.1:10'),
+    ).toEqual({ ok: false, error: 'Unknown sender.' })
+    expect(await h.invoke(MARU_SERVER_CHANNELS.move, 'ftp://127.0.0.1:10')).toMatchObject({
+      ok: false,
+    })
+    expect(await h.invoke(MARU_SERVER_CHANNELS.move, ' ws://127.0.0.1:10 ')).toMatchObject({
+      ok: true,
+      view: { url: 'ws://127.0.0.1:10' },
+    })
+    expect(JSON.parse(h.serverText() ?? 'null')).toEqual({
+      version: 1,
+      server: { url: 'ws://127.0.0.1:10', device },
+    })
+    expect(h.pairRequests).toEqual([])
+    h.maruServer.stop()
   })
 
   it('removes its handlers on dispose', async () => {
