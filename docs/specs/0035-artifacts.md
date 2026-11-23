@@ -57,6 +57,15 @@ The page is loaded from `maru-artifact://<media id>/<file name>` in a browser pa
 - The pane never shows the `maru-artifact:` address. Its tab reads "Page". Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
 - Typing a web address into the artifact's pane is not supported. A link in the page opens in a browser pane, as above.
 
+### Preview, Source, Copy, and Save
+
+To the right of the page's name, the artifact pane has four icon buttons with labels for screen readers. A browser pane that shows a web page has none of them.
+
+- **Preview** and **Source** switch the pane between the running page (`/`) and its source (`/source`). The pane keeps the page's name in both.
+- **Source** is a page the app serves at `maru-artifact://<media id>/source`: the stored bytes, HTML-escaped, one line per row with its number, in a monospace font, inside fixed markup. The text can be selected and searched. Its content security policy allows no script and no request (`default-src 'none'`, an inline style sheet only), so nothing in the file runs there. Editing and syntax highlighting are out of scope.
+- **Copy** asks the main process for the file's text (`artifacts:read-text`, which takes a media id and answers the text, or an error for a file over 5 MB or one that cannot be found), puts it on the clipboard, and shows "Copied" for a moment. An error shows next to the buttons.
+- **Save…** saves the stored file through the same path as the file chip's Save, named after the page's title.
+
 ### What a bot is told
 
 The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send --file` delivers a file, and that one self-contained `.html` file opens beside the chat as a page the user can use, with the list of hosts it may load scripts from.
@@ -70,7 +79,7 @@ The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send -
 ## Test plan
 
 - Server: a file post stores media, binds it to the conversation, and the rendered message has one attachment with the name, type, and size. A file outside the bot folder, a folder, and the sealed store are refused as before.
-- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane.
+- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The `/source` response escapes the file, numbers its lines, and allows no script; `artifacts:read-text` refuses a file over 5 MB; the pane's controls switch, copy, and save, and a web page's pane has none of them. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane.
 - End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused.
 
 ## Open questions
