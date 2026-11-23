@@ -46,6 +46,9 @@ import {
   hook,
   hookEvents,
   hookSecret,
+  checkInMinutes,
+  wake,
+  wakeNote,
   HOOK_KINDS,
   WORKER_FINISH_STATUSES,
   WORKER_KINDS,
@@ -112,7 +115,10 @@ export const METHODS = {
     result: object({ bots: array(bot), conversations: array(conversation) }, watermark),
   },
   "bot.create": {
-    params: object({ id, name: label }, { conversation: id, template: slug, instructions: text, ...botSettings }),
+    params: object(
+      { id, name: label },
+      { conversation: id, template: slug, instructions: text, ...botSettings, greet: boolean },
+    ),
     result: bot,
   },
   "bot.templates": {
@@ -120,7 +126,7 @@ export const METHODS = {
     result: object({ templates: array(botTemplate) }),
   },
   "bot.update": {
-    params: object({ id, key }, { name: label, ...botSettings }),
+    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes) }),
     result: bot,
   },
   "bot.delete": {
@@ -284,6 +290,19 @@ export const METHODS = {
     result: hook,
   },
   "hook.delete": {
+    params: object({ id, key }),
+    result: empty,
+  },
+
+  "wake.list": {
+    params: object({}, { bot: id }),
+    result: object({ wakes: array(wake, { max: 1000 }) }),
+  },
+  "wake.create": {
+    params: object({ id, note: wakeNote }, { bot: id, at: timestamp, inMinutes: integer({ min: 1, max: 43_200 }) }),
+    result: wake,
+  },
+  "wake.cancel": {
     params: object({ id, key }),
     result: empty,
   },

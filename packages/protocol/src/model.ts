@@ -75,6 +75,9 @@ export type Appearance = Infer<typeof appearance>;
 
 export const allowlist = array(string({ min: 1, max: 500 }), { max: 500 });
 
+/** Minutes between a bot's check-ins (spec 0037). */
+export const checkInMinutes = integer({ min: 15, max: 1440 });
+
 export const bot = object({
   id,
   name: label,
@@ -86,7 +89,7 @@ export const bot = object({
   allowlist,
   device: nullable(id),
   createdAt: timestamp,
-});
+}, { checkIn: nullable(checkInMinutes) });
 export type Bot = Infer<typeof bot>;
 
 export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
@@ -200,7 +203,7 @@ export const message = tagged("kind", {
 });
 export type Message = Infer<typeof message>;
 
-export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry", "connect"] as const;
+export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry", "connect", "wake"] as const;
 export const TURN_STATES = ["queued", "running", "done", "error", "stopped", "interrupted"] as const;
 
 export const attempt = object({
@@ -742,6 +745,24 @@ export const hook = object(
   { lastRun: object({ at: timestamp, result: oneOf(["ok", "failed", "quiet"]) }) },
 );
 export type Hook = Infer<typeof hook>;
+
+export const WAKE_KINDS = ["follow-up", "check-in", "greeting"] as const;
+export const WAKE_STATES = ["waiting", "fired", "cancelled"] as const;
+export const wakeNote = string({ min: 1, max: 1000 });
+
+/** A turn the bot starts by itself: a follow-up, a check-in, or a greeting (spec 0037). */
+export const wake = object({
+  id,
+  bot: id,
+  conversation: id,
+  kind: oneOf(WAKE_KINDS),
+  dueAt: timestamp,
+  note: nullable(wakeNote),
+  state: oneOf(WAKE_STATES),
+  turn: nullable(id),
+  createdAt: timestamp,
+});
+export type Wake = Infer<typeof wake>;
 
 export const WORKER_KINDS = ["terminal", "local-agent", "cloud-agent", "ci", "pr", "other"] as const;
 export const WORKER_STATUSES = [
