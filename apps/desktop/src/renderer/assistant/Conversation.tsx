@@ -486,9 +486,12 @@ export function Conversation({
       : `new:${view?.kind === 'agent' ? view.agentId : view?.kind === 'group' ? view.groupId : ''}`
 
   useEffect(() => {
-    const handle = composer.current
-    if (!handle) return
-    return composerFill.bind(`chat:${conversationId}`, handle)
+    if (!composer.current) return
+    // Read the handle at fill time: the composer replaces it on every render, so a handle
+    // captured here would append to the draft as it was when the conversation opened.
+    return composerFill.bind(`chat:${conversationId}`, {
+      setText: (report) => composer.current?.setText(report),
+    })
   }, [conversationId])
 
   const botCount = selectAgents(state).length

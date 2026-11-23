@@ -198,7 +198,9 @@ export function Composer({
     addFiles,
     focus: () => input.current?.focus(),
     setText: (next: string) => {
-      setText(text.trim() ? `${text}\n\n${next}` : next)
+      // The textarea, not `text`: a caller may hold a handle from an earlier render.
+      const current = input.current?.value ?? text
+      setText(current.trim() ? `${current}\n\n${next}` : next)
       setFill((count) => count + 1)
     },
   }))

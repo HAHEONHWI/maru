@@ -128,6 +128,17 @@ describe('Composer', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
+  it('keeps what was typed after the handle was taken', () => {
+    const { onSend, input, handle } = renderComposer()
+    const taken = handle.current
+    setComposerValue(input, 'typed later')
+
+    act(() => taken?.setText('The page "Page" reported 1 error.'))
+
+    expect(input.value).toBe('typed later\n\nThe page "Page" reported 1 error.')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
   it('fills an empty draft with the report alone and focuses the textarea', () => {
     const { onSend, input, handle } = renderComposer()
     setComposerValue(input, '   ')
