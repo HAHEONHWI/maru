@@ -60,7 +60,7 @@ Rows are written in the same transaction that stores the result:
 - **Tool rows** come from the agent loop (`apps/server/src/loop/engine.ts`, after a tool step's result is stored). A `read` call whose `path` is `skill:<name>` and that succeeded is a `skill-load`. Any call with status `failed` is `tool-failed`; status `denied` is `tool-denied`. The detail is the stored summary.
 - **Correction rows** come from `conversation.send`. A user message counts as a correction when all of these hold:
   1. The conversation's previous turn ended with status `done` and has an `assistant` message.
-  2. The first line of the message, trimmed and lowercased, starts with one of these phrases: `no,` `no.` `no ` `nope` `wrong` `that's wrong` `that is wrong` `that's not` `that is not` `not what i` `you didn't` `you did not` `i said` `i told you` `actually,` `instead,` `redo` `try again` `아니` `틀렸` `잘못` `그게 아니` `다시 해` `말고`.
+  2. The first line of the message, trimmed and lowercased, starts with one of these phrases: `no,` `no.` `no` followed by a space, `nope` `wrong` `that's wrong` `that is wrong` `that's not` `that is not` `not what i` `you didn't` `you did not` `i said` `i told you` `actually,` `instead,` `redo` `try again` `아니` `틀렸` `잘못` `그게 아니` `다시 해` `말고`.
   3. It does not start with `no problem`, `no worries`, `no thanks`, or `no rush`.
 
   The row's `turn_id` is the previous turn (the one being corrected), so a correction and a failure in the same turn count as one occurrence. Nothing else counts; there is no model call to decide it.
