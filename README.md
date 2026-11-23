@@ -59,6 +59,8 @@ Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppI
 
 In the app, **Settings → Setup check** lists required and optional tools for this computer and each runs location, with Install or Copy command for anything missing.
 
+On a new install the chat area shows **Get started**: connect Maru Server, connect a model account, and create your first bot from a starter template. The steps tick off by themselves and can be skipped ([spec 0032](docs/specs/0032-get-started-and-bot-templates.md)).
+
 ## Development
 
 Requires Node.js 24 or later (see `.nvmrc` and `packageManager` in `package.json`).

@@ -71,12 +71,14 @@ test("every state has a unique id and a known scenario", () => {
         "signin-codex-failed",
         "first-run",
         "first-run-offline",
+        "first-run-bot",
       ].includes(state.scenario),
       state.id,
     );
   for (const [id, scenario] of [
     ["first-run", "first-run"],
     ["first-run-offline", "first-run-offline"],
+    ["first-run-bot", "first-run-bot"],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
     assert.equal(state?.scenario, scenario, id);

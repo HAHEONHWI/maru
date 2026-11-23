@@ -1,3 +1,4 @@
+import type { GetStartedOutcome, GetStartedPrefs } from './get-started'
 import type { LocationId } from './runs'
 import type { PackageManager, SetupProbeResult, SetupToolRow, ToolId } from './required-tools'
 
@@ -9,6 +10,9 @@ export const SETUP_CHANNELS = {
   serverInstall: 'setup:server-install',
   serverCancel: 'setup:server-cancel',
   serverProgress: 'setup:server-progress',
+  getStarted: 'setup:get-started',
+  closeGetStarted: 'setup:close-get-started',
+  reopenGetStarted: 'setup:reopen-get-started',
 } as const
 
 export interface SetupServerView {
@@ -67,6 +71,9 @@ export interface SetupApi extends SetupServerApi {
   install(input: SetupInstallInput): Promise<SetupInstallResult>
   dismiss(): Promise<void>
   copy(text: string): Promise<void>
+  getStarted?(): Promise<GetStartedPrefs>
+  closeGetStarted?(outcome: GetStartedOutcome): Promise<GetStartedPrefs>
+  reopenGetStarted?(): Promise<GetStartedPrefs>
 }
 
 export function toSetupToolRowView(row: SetupToolRow): SetupToolRowView {

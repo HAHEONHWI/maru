@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
+import {
+  closedGetStarted,
+  GET_STARTED_OPEN,
+  type GetStartedOutcome,
+  type GetStartedPrefs,
+} from '../../shared/get-started'
+import {
+  buildSubscriptionsSnapshot,
+  type ServerAccountEntry,
+  type SubscriptionsApi,
+} from '../../shared/subscriptions'
+import { Conversation } from './Conversation'
+import { AssistantContext } from './context'
+import { createAssistantStore } from './store'
+import { UiProvider } from './ui'
+
+const EMPTY: AssistantIndex = { server: { kind: 'off' }, agents: [], sessions: [], routines: [] }
+
+const READY: AssistantIndex = {
+  server: { kind: 'connected' },
+  serverPaired: true,
+  agents: [
+    {
+      id: 'bot-1',
+      name: 'Test Bot',
+      emoji: null,
+      title: null,
+      isDefault: true,
+      status: 'idle',
+      unread: 0,
+      activity: null,
+    },
+  ],
+  sessions: [],
+  routines: [],
+}
+
+const KEY_ACCOUNT: ServerAccountEntry = {
+  serverId: 'server-1',
+  deviceName: 'test-box',
+  account: {
+    id: 'acct-key',
+    kind: 'api-key',
+    provider: 'openai',
+    label: 'Test key',
+    baseUrl: null,
+    status: 'ok',
+    error: null,
+    skipUntil: null,
+  } as ServerAccountEntry['account'],
+}
+
+function stubApi(index: AssistantIndex): AssistantApi {
+  return {
+    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
+    openSession: vi.fn(async () => []),
+    readSession: vi.fn(async () => []),
+    send: vi.fn(async () => ({ ok: true as const, runId: 'r' })),
+    abort: vi.fn(async () => undefined),
+    controls: vi.fn(async () => {
+      throw new Error('unused')
+    }),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
+    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
+    runRoutine: vi.fn(async () => ({ ok: true as const })),
+    openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'none' })),
+    deleteAgent: vi.fn(async () => ({ ok: true as const })),
+    subscribe: vi.fn(() => () => undefined),
+  }
+}
+
+function stubSetup(initial: GetStartedPrefs) {
+  let prefs = initial
+  const closeGetStarted = vi.fn(async (outcome: GetStartedOutcome) => {
+    prefs = closedGetStarted(outcome, 7)
+    return prefs
+  })
+  const setup = {
+    getStarted: vi.fn(async () => prefs),
+    closeGetStarted,
+    reopenGetStarted: vi.fn(async () => {
+      prefs = GET_STARTED_OPEN
+      return prefs
+    }),
+  }
+  const runs = {
+    list: async () => {
+      throw new Error('no runs in this test')
+    },
+    onChanged: () => () => undefined,
+  }
+  ;(window as unknown as { maru?: unknown }).maru = { setup, runs }
+  return setup
+}
+
+function stubSubscriptions(entries: readonly ServerAccountEntry[]): SubscriptionsApi {
+  const snapshot = buildSubscriptionsSnapshot([], entries)
+  return {
+    snapshot: vi.fn(async () => snapshot),
+    onChange: vi.fn(() => () => undefined),
+  } as unknown as SubscriptionsApi
+}
+
+function renderConversation(index: AssistantIndex, subscriptions: SubscriptionsApi) {
+  const store = createAssistantStore(stubApi(index))
+  store.start()
+  render(
+    <AssistantContext.Provider
+      value={{
+        store,
+        platform: 'darwin',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+        workers: null,
+        workspaceLayout: null,
+        subscriptions,
+      }}
+    >
+      <UiProvider container={document.body}>
+        <Conversation onOpenConnection={vi.fn()} />
+      </UiProvider>
+    </AssistantContext.Provider>,
+  )
+  return store
+}
+
+describe('Conversation with Get started', () => {
+  afterEach(() => {
+    cleanup()
+    delete (window as unknown as { maru?: unknown }).maru
+  })
+
+  it('shows the steps on a new install and goes back to the empty state after Skip', async () => {
+    const setup = stubSetup(GET_STARTED_OPEN)
+    renderConversation(EMPTY, stubSubscriptions([]))
+
+    expect(await screen.findByRole('heading', { name: 'Get started' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Install on this computer' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }))
+    await waitFor(() => expect(setup.closeGetStarted).toHaveBeenCalledWith('dismissed'))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Get started' })).toBeNull())
+    expect(screen.getByText('Maru Server is not paired on this device.')).toBeTruthy()
+  })
+
+  it('stays out of the way once it was closed', async () => {
+    const setup = stubSetup(closedGetStarted('dismissed', 3))
+    renderConversation(EMPTY, stubSubscriptions([]))
+
+    await waitFor(() => expect(setup.getStarted).toHaveBeenCalled())
+    expect(await screen.findByText('Maru Server is not paired on this device.')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Get started' })).toBeNull()
+  })
+
+  it('closes itself as completed when server, account, and bot are all there', async () => {
+    const setup = stubSetup(GET_STARTED_OPEN)
+    const store = renderConversation(READY, stubSubscriptions([KEY_ACCOUNT]))
+
+    await waitFor(() => expect(store.getState().index.agents).toHaveLength(1))
+    await waitFor(() => expect(setup.closeGetStarted).toHaveBeenCalledWith('completed'))
+    expect(screen.queryByRole('heading', { name: 'Get started' })).toBeNull()
+  })
+})

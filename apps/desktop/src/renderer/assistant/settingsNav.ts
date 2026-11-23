@@ -14,3 +14,20 @@ export function bindSettingsNav(next: Listener): () => void {
 export function requestOpenSettings(section: SettingsSection): void {
   listener?.(section)
 }
+
+type NewBotListener = (template?: string) => void
+
+let newBotListener: NewBotListener | null = null
+
+export function bindNewBotNav(next: NewBotListener): () => void {
+  newBotListener = next
+  return () => {
+    if (newBotListener === next) newBotListener = null
+  }
+}
+
+export function requestNewBot(template?: string): boolean {
+  if (!newBotListener) return false
+  newBotListener(template)
+  return true
+}
