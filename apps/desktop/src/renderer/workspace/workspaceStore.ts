@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { isArtifactUrl } from '../../shared/artifacts'
+import { artifactMediaId, isArtifactUrl } from '../../shared/artifacts'
 import { clampBrowserZoom } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
 import type { PaneDockTarget, PaneWindowsApi } from '../../shared/pane-windows'
@@ -404,21 +404,33 @@ export function openArtifactVersion(raw: string, siblingUrls: readonly string[])
   const url = resolveOpenUrl(raw)
   if (!url) return
 
-  const shown = findPaneByRef(state.tree, url, 'browser')
+  const mediaId = artifactMediaId(url)
+  const browsers = listPanes(state.tree).filter((pane) => pane.kind === 'browser')
+
+  // A pane's ref follows the guest: it may be the same page with a hash or a path added.
+  const shown = mediaId
+    ? browsers.find((pane) => pane.ref && artifactMediaId(pane.ref) === mediaId)
+    : null
   if (shown) {
     focusPane(shown.id)
     return
   }
 
-  for (const sibling of siblingUrls) {
-    const pane = findPaneByRef(state.tree, sibling, 'browser')
-    if (!pane) continue
-    const tree = updatePane(state.tree, pane.id, { ref: url })
+  const siblingIds = new Set(
+    siblingUrls.map(artifactMediaId).filter((id): id is string => id !== null),
+  )
+  const siblingPane =
+    siblingIds.size === 0
+      ? null
+      : (browsers.find((pane) => pane.ref && siblingIds.has(artifactMediaId(pane.ref) ?? '')) ??
+        null)
+  if (siblingPane) {
+    const tree = updatePane(state.tree, siblingPane.id, { ref: url })
     setState({
       ...state,
       tree,
-      focusedPaneId: pane.id,
-      maximizedPaneId: state.maximizedPaneId ? pane.id : null,
+      focusedPaneId: siblingPane.id,
+      maximizedPaneId: state.maximizedPaneId ? siblingPane.id : null,
     })
     return
   }

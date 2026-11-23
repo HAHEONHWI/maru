@@ -32,6 +32,7 @@ import {
   startWorkspacePersistence,
   toggleMaximize,
   toggleMaximizeFocused,
+  updateBrowserPaneUrl,
 } from './workspaceStore'
 import { paneAccessibleName } from './paneLabel'
 
@@ -488,6 +489,36 @@ describe('openArtifactVersion', () => {
     const browsers = listPanes(getWorkspaceState().tree).filter((pane) => pane.kind === 'browser')
     expect(listPanes(getWorkspaceState().tree)).toHaveLength(before + 1)
     expect(browsers.some((pane) => pane.ref === unrelated)).toBe(true)
+  })
+
+  it('reuses a pane whose ref gained a hash or a path', () => {
+    openArtifactVersion(one, [three])
+    const shown = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'browser')
+    if (!shown) throw new Error('expected browser pane')
+    updateBrowserPaneUrl(shown.id, `${one}#result`)
+    const before = listPanes(getWorkspaceState().tree).length
+
+    openArtifactVersion(three, [`${one}#result`])
+    const state = getWorkspaceState()
+    const browsers = listPanes(state.tree).filter((pane) => pane.kind === 'browser')
+    expect(listPanes(state.tree)).toHaveLength(before)
+    expect(browsers).toHaveLength(1)
+    expect(browsers[0]?.id).toBe(shown.id)
+    expect(browsers[0]?.ref).toBe(three)
+    expect(state.focusedPaneId).toBe(shown.id)
+  })
+
+  it('focuses the pane already showing the chosen version after it moved to a path', () => {
+    openArtifactVersion(one, [three])
+    const shown = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'browser')
+    if (!shown) throw new Error('expected browser pane')
+    updateBrowserPaneUrl(shown.id, `${one}page.html`)
+    splitFocusedPane('row')
+
+    openArtifactVersion(one, [three])
+    const state = getWorkspaceState()
+    expect(state.focusedPaneId).toBe(shown.id)
+    expect(listPanes(state.tree).filter((pane) => pane.kind === 'browser')).toHaveLength(1)
   })
 })
 

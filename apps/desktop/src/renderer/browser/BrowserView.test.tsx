@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ARTIFACT_PARTITION } from '../../shared/artifacts'
 import { UiProvider } from '../assistant/ui'
 import { BrowserView } from './BrowserView'
 import { resetGuestRegistry } from './guestRegistry'
@@ -183,6 +184,41 @@ describe('BrowserView', () => {
 
   describe('an artifact pane', () => {
     const PAGE = `maru-artifact://${'a'.repeat(64)}/#result`
+
+    it('loads the chosen version into the artifact guest when src changes', () => {
+      const first = `maru-artifact://${'1'.repeat(64)}/`
+      const third = `maru-artifact://${'3'.repeat(64)}/`
+      const view = (src: string) => (
+        <UiProvider container={document.body}>
+          <BrowserView paneId="pane-version" src={src} />
+        </UiProvider>
+      )
+      const { container, rerender } = render(view(first))
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      expect(guest.getAttribute('partition')).toBe(ARTIFACT_PARTITION)
+      const loadURL = vi.fn()
+      Object.assign(guest, { loadURL })
+
+      rerender(view(third))
+      expect(loadURL).toHaveBeenCalledWith(third)
+    })
+
+    it('never loads an artifact into a guest attached as a browser page', () => {
+      const page = `maru-artifact://${'1'.repeat(64)}/`
+      const view = (src: string) => (
+        <UiProvider container={document.body}>
+          <BrowserView paneId="pane-version-browser" src={src} />
+        </UiProvider>
+      )
+      const { container, rerender } = render(view('https://example.com/'))
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement
+      expect(guest.getAttribute('partition')).not.toBe(ARTIFACT_PARTITION)
+      const loadURL = vi.fn()
+      Object.assign(guest, { loadURL })
+
+      rerender(view(page))
+      expect(loadURL).not.toHaveBeenCalled()
+    })
 
     it('shows the page name as plain text, with no address to edit', () => {
       const { container } = renderView(
