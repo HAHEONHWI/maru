@@ -4,7 +4,7 @@ import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import type { SshScriptResult } from "../devices/ssh.js";
 import { ENGINES } from "../engines/worker.js";
-import { agentProblem, disconnectAgent, listAgents } from "./agents.js";
+import { agentProblem, listAgents } from "./agents.js";
 import { agentCheckScript, parseAgentCheck, refreshSshAgents, sshEngineRunner, type SshAgentsHost } from "./ssh.js";
 import { readDevice } from "../devices/devices.js";
 
@@ -102,16 +102,14 @@ describe("refreshSshAgents", () => {
 });
 
 describe("agentProblem on an ssh device", () => {
-  it("lets a job start when the agent was never seen, and stops it when the user disconnected the agent", async () => {
+  it("lets a job start whether or not the agent was seen there", async () => {
     const host = hostOf();
     addSsh(host.db, "dev-ssh", "Test box", "test-box");
     const device = readDevice(host.db, "dev-ssh");
     if (device === null) throw new Error("no device");
     expect(agentProblem(host.db, device, "claude")).toBeNull();
     await refreshSshAgents(host, undefined, scripted({ claude: "2.1.0 (Test CLI)" }));
-    expect(agentProblem(host.db, device, "claude")).toBeNull();
-    disconnectAgent(host.db, { device: "dev-ssh", name: "claude", key: "key-1" }, NOW);
-    expect(agentProblem(host.db, device, "claude")).toBe("the agent claude is not connected on the device Test box");
+    expect(agentProblem(host.db, device, "codex")).toBeNull();
   });
 });
 
