@@ -721,6 +721,38 @@ CREATE TABLE device_cursors (
 );
 `;
 
+const HOOKS_SQL = `
+CREATE TABLE hooks (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('generic', 'github', 'slack')),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  events TEXT NOT NULL CHECK (json_valid(events)),
+  prompt TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_delivery_at TEXT,
+  deliveries INTEGER NOT NULL DEFAULT 0,
+  dropped INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX hooks_bot ON hooks (bot_id);
+
+CREATE TABLE hook_runs (
+  id TEXT PRIMARY KEY,
+  hook_id TEXT NOT NULL REFERENCES hooks (id) ON DELETE CASCADE,
+  event TEXT NOT NULL,
+  delivery TEXT,
+  event_text TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'error', 'quiet')),
+  turn_id TEXT,
+  card_message_id TEXT,
+  received_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX hook_runs_hook ON hook_runs (hook_id, received_at);
+CREATE INDEX hook_runs_turn ON hook_runs (turn_id);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -844,6 +876,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 24,
     name: "device_cursors",
     sql: DEVICE_CURSORS_SQL,
+  },
+  {
+    version: 25,
+    name: "hooks",
+    sql: HOOKS_SQL,
   },
 ];
 

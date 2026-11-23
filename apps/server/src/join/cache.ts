@@ -462,6 +462,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "plugin":
     case "routine":
     case "routine.run":
+    case "hook":
     case "run":
     case "worker":
     case "prefs":
