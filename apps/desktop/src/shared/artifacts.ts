@@ -16,8 +16,15 @@ export const ARTIFACT_HOSTS: readonly string[] = [
 
 const MEDIA_ID = /^[0-9a-f]{64}$/
 
-export function artifactUrl(mediaId: string): string {
-  return `${ARTIFACT_SCHEME}://${mediaId}/`
+/** The stored HTML file as it was sent. */
+export const ARTIFACT_PAGE_PATH = '/'
+/** The same bytes, wrapped in a fixed page as a Markdown document. */
+export const ARTIFACT_MARKDOWN_PATH = '/markdown'
+/** The same bytes, wrapped in a fixed page as a drawing. */
+export const ARTIFACT_SVG_PATH = '/svg'
+
+export function artifactUrl(mediaId: string, path: string = ARTIFACT_PAGE_PATH): string {
+  return `${ARTIFACT_SCHEME}://${mediaId}${path}`
 }
 
 /** The media id an artifact URL names, or null for any other URL. */
@@ -48,15 +55,32 @@ export function artifactPageName(title: string, url: string): string {
   return name
 }
 
-/** An attachment that is a page: one HTML file. */
+/** The kinds of file the app shows as an artifact, each in a pane of its own. */
+export type ArtifactKind = 'html' | 'markdown' | 'svg'
+
+/**
+ * How a file is shown as an artifact: HTML as its own page, Markdown as a document, an SVG drawing as an
+ * image. Null for any other file, which keeps the file chip.
+ */
+export function artifactKindOf(file: {
+  readonly name: string
+  readonly mimeType: string
+}): ArtifactKind | null {
+  const type = file.mimeType.split(';')[0]?.trim().toLowerCase()
+  const octet = type === 'application/octet-stream'
+  if (type === 'text/html' || (octet && /\.html?$/i.test(file.name))) return 'html'
+  if (type === 'text/markdown' || (octet && /\.(?:md|markdown)$/i.test(file.name)))
+    return 'markdown'
+  if (type === 'image/svg+xml' || (octet && /\.svg$/i.test(file.name))) return 'svg'
+  return null
+}
+
+/** An attachment the app shows as an artifact rather than a file chip. */
 export function isArtifactFile(file: {
   readonly name: string
   readonly mimeType: string
 }): boolean {
-  const type = file.mimeType.split(';')[0]?.trim().toLowerCase()
-  return (
-    type === 'text/html' || (type === 'application/octet-stream' && /\.html?$/i.test(file.name))
-  )
+  return artifactKindOf(file) !== null
 }
 
 /** Whether a page in the artifact session may make this request. */

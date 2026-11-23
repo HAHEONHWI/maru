@@ -1,14 +1,18 @@
 import { readFile } from 'node:fs/promises'
 import type { Event, Session, WebContents } from 'electron'
 import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PAGE_PATH,
   ARTIFACT_PARTITION,
   ARTIFACT_SCHEME,
+  ARTIFACT_SVG_PATH,
   artifactContentSecurityPolicy,
   artifactMediaId,
   artifactRequestAllowed,
   isArtifactUrl,
 } from '../shared/artifacts'
 import { BROWSER_CHANNELS, isHttpUrl } from '../shared/browser'
+import { markdownPage, svgPage } from './artifact-pages'
 
 export type ArtifactDeps = {
   session: Pick<typeof import('electron').session, 'fromPartition'>
@@ -36,23 +40,43 @@ export function registerArtifactScheme(protocol: {
   ])
 }
 
+function responseHeaders(contentType: string): Record<string, string> {
+  return {
+    'content-type': contentType,
+    'content-security-policy': artifactContentSecurityPolicy(),
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+  }
+}
+
+function htmlResponse(body: string | Uint8Array): Response {
+  return new Response(typeof body === 'string' ? body : new Uint8Array(body), {
+    headers: responseHeaders('text/html; charset=utf-8'),
+  })
+}
+
+function notFound(message = 'Not found'): Response {
+  return new Response(message, {
+    status: 404,
+    headers: responseHeaders('text/plain; charset=utf-8'),
+  })
+}
+
 export async function artifactResponse(
   url: string,
   deps: Pick<ArtifactDeps, 'resolve' | 'read'>,
 ): Promise<Response> {
   const id = artifactMediaId(url)
-  if (!id || new URL(url).pathname !== '/') return new Response('Not found', { status: 404 })
-  const path = await deps.resolve(id)
-  if (!path) return new Response('This page could not be loaded.', { status: 404 })
-  const bytes = await (deps.read ?? readFile)(path)
-  return new Response(new Uint8Array(bytes), {
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': artifactContentSecurityPolicy(),
-      'x-content-type-options': 'nosniff',
-      'cache-control': 'no-store',
-    },
-  })
+  if (!id) return notFound()
+  const path = new URL(url).pathname
+  if (path !== ARTIFACT_PAGE_PATH && path !== ARTIFACT_MARKDOWN_PATH && path !== ARTIFACT_SVG_PATH)
+    return notFound()
+  const file = await deps.resolve(id)
+  if (!file) return notFound('This page could not be loaded.')
+  const bytes = await (deps.read ?? readFile)(file)
+  if (path === ARTIFACT_MARKDOWN_PATH) return htmlResponse(markdownPage(bytes))
+  if (path === ARTIFACT_SVG_PATH) return htmlResponse(svgPage(bytes))
+  return htmlResponse(bytes)
 }
 
 /**
