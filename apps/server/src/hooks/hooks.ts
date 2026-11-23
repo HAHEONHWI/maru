@@ -128,12 +128,19 @@ export async function deleteHook(store: HookStore, caller: Caller, params: Param
   remember(state.deleteKeys, params.key, params.id);
 }
 
-export async function deleteBotHookSecrets(store: HookStore, botId: string): Promise<void> {
+/**
+ * Refuses while the store is locked. The returned call deletes the secrets, and runs once the bot's rows are gone,
+ * so a delete that fails leaves every hook with its secret.
+ */
+export function botHookSecrets(store: HookStore, botId: string): () => Promise<void> {
   const ids = store.db
     .prepare("SELECT id FROM hooks WHERE bot_id = ? ORDER BY id")
     .all(botId)
     .map((row) => text(row, "id"));
-  if (ids.length > 0) await forgetSecrets(store, ids);
+  if (ids.length > 0 && store.secrets.locked()) throw lockedError(store.secrets);
+  return async () => {
+    if (ids.length > 0) await forgetSecrets(store, ids);
+  };
 }
 
 export async function readHookSecret(store: HookStore, id: string): Promise<string | null> {

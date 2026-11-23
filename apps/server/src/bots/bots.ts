@@ -142,8 +142,16 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
     for (const conversationId of depleted) {
       if (!conversations.includes(conversationId)) conversations.push(conversationId);
     }
+    db.prepare("DELETE FROM workers WHERE bot_id = ?").run(id);
     if (conversations.length > 0) {
       const marks = conversations.map(() => "?").join(", ");
+      db.prepare(`DELETE FROM workers WHERE conversation_id IN (${marks})`).run(...conversations);
+      db.prepare(`UPDATE workers SET transcript_conversation_id = NULL WHERE transcript_conversation_id IN (${marks})`).run(
+        ...conversations,
+      );
+      db.prepare(
+        `UPDATE workers SET turn_id = NULL WHERE turn_id IN (SELECT id FROM turns WHERE conversation_id IN (${marks}))`,
+      ).run(...conversations);
       db.prepare(`UPDATE messages SET replaced_by = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
       db.prepare(
         `UPDATE messages SET replaced_by = NULL WHERE replaced_by IN (SELECT id FROM messages WHERE conversation_id IN (${marks}))`,

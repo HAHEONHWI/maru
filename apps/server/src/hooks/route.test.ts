@@ -16,7 +16,7 @@ import { startScheduler } from "../routines/scheduler.js";
 import { hookSecretId } from "../secrets/names.js";
 import type { SecretStore } from "../secrets/store.js";
 import { createTicketStore } from "../terminal/tickets.js";
-import { createHook, deleteBotHookSecrets, deleteHook, listHooksFor, readHook, updateHook } from "./hooks.js";
+import { botHookSecrets, createHook, deleteHook, listHooksFor, readHook, updateHook } from "./hooks.js";
 import { RATE_LIMIT } from "./limits.js";
 import { HOOK_BODY_LIMIT, liveHook, receiveHook, type HookReply } from "./route.js";
 import { startHooks } from "./runs.js";
@@ -152,8 +152,10 @@ describe("hook methods", () => {
       code: "not_found",
     });
 
-    await deleteBotHookSecrets(world.host, "bot-1");
+    const forget = botHookSecrets(world.host, "bot-1");
     deleteBot(world.db, "bot-1", NOW);
+    expect(world.sealed.has(hookSecretId("hook-2"))).toBe(true);
+    await forget();
     expect(world.sealed.has(hookSecretId("hook-2"))).toBe(false);
     expect(readHook(world.db, "hook-2")).toBeNull();
     expect(count(world.db, "SELECT count(*) AS n FROM hooks")).toBe(0);

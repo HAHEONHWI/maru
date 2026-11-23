@@ -7,7 +7,7 @@ import { deliverBotMessage } from "../bots/message.js";
 import { BOT_TEMPLATES, botStart } from "../bots/templates.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { runRoutine } from "../routines/scheduler.js";
-import { createHook, deleteBotHookSecrets, deleteHook, listHooksFor, updateHook } from "../hooks/hooks.js";
+import { botHookSecrets, createHook, deleteHook, listHooksFor, updateHook } from "../hooks/hooks.js";
 import {
   dismissWorker,
   finishWorker,
@@ -16,7 +16,7 @@ import {
   readWorkerInbox,
   updateWorker,
 } from "../workers/workers.js";
-import { rerunWorkerNow, startWorkerNow, steerWorkerNow, stopWorkerNow } from "../workers/launch.js";
+import { rerunWorkerNow, startWorkerNow, steerWorkerNow, stopBotWorkers, stopWorkerNow } from "../workers/launch.js";
 import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
@@ -120,11 +120,14 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "bot.templates": () => ({ templates: [...BOT_TEMPLATES] }),
   "bot.update": ({ db, now }, _caller, params) => updateBot(db, params, now().toISOString()),
-  "bot.delete": async ({ db, secrets, now, dataDir }, _caller, params) => {
+  "bot.delete": async (services, caller, params) => {
+    const { db, secrets, now, dataDir } = services;
     if (deletedWithKey(db, params.key, params.id)) return {};
-    await deleteBotHookSecrets({ db, secrets }, params.id);
-    await removeBotFolder(dataDir, params.id);
+    const forgetHookSecrets = botHookSecrets({ db, secrets }, params.id);
+    await stopBotWorkers(services, caller, params.id);
     deleteBot(db, params.id, now().toISOString(), params.key);
+    await forgetHookSecrets();
+    await removeBotFolder(dataDir, params.id);
     return {};
   },
   "bot.message": (services, caller, params) =>

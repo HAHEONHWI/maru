@@ -21,6 +21,7 @@ import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { readBot } from "../bots/bots.js";
+import { text } from "../db/rows.js";
 import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../devices/capacity.js";
 import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
@@ -463,6 +464,22 @@ export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"
   stopWorker(host, caller, params);
   const worker = readWorker(host.db, params.id);
   if (worker !== null && worker.tmux !== null && worker.stopRequested) beginStop(host, worker.id);
+}
+
+/** Ends the bot's unfinished Workers before its rows go. A Worker that cannot be stopped is still removed with the bot. */
+export async function stopBotWorkers(host: WorkerHost, caller: Caller, botId: string): Promise<void> {
+  const ids = host.db
+    .prepare("SELECT id, status FROM workers WHERE bot_id = ? ORDER BY id")
+    .all(botId)
+    .filter((row) => !FINISHED_WORKER_STATUSES.has(text(row, "status")))
+    .map((row) => text(row, "id"));
+  for (const id of ids) {
+    try {
+      await stopWorkerNow(host, caller, { id, key: `bot-delete:${id}` });
+    } catch {
+      continue;
+    }
+  }
 }
 
 async function stopJoinedWorker(
