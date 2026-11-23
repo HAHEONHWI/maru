@@ -134,8 +134,14 @@ function TabGroupView({
   maximizedPaneId: string | null
 }): ReactNode {
   const focused = group.tabs.some((tab) => tab.id === focusedPaneId)
+  const maximized = group.tabs.some((tab) => tab.id === maximizedPaneId)
   return (
-    <div className="workspace-tabs" data-tabs-id={group.id} data-focused={focused || undefined}>
+    <div
+      className="workspace-tabs"
+      data-tabs-id={group.id}
+      data-focused={focused || undefined}
+      data-maximized={maximized || undefined}
+    >
       <TabStrip group={group} focused={focused} />
       <div className="workspace-tabs-body">
         {group.tabs.map((tab) => (

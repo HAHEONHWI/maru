@@ -90,7 +90,8 @@
   position: relative;
 }
 
-.workspace[data-maximized] .workspace-slot[data-maximized] {
+.workspace[data-maximized] .workspace-slot[data-maximized],
+.workspace[data-maximized] .workspace-tabs[data-maximized] {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -98,6 +99,13 @@
   min-height: 0;
   width: auto;
   height: auto;
+}
+
+/* A tab group fills the workspace as a whole, so the tab strip with Restore pane stays above its pane. */
+.workspace[data-maximized] .workspace-tabs[data-maximized] .workspace-slot[data-maximized] {
+  position: relative;
+  inset: auto;
+  z-index: auto;
 }
 
 .workspace[data-maximized] .workspace-slot[data-concealed] {
