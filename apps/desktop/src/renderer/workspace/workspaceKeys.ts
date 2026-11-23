@@ -18,6 +18,24 @@ function isMac(platform: string): boolean {
   return platform === 'darwin'
 }
 
+export type ZoomStep = 'in' | 'out' | 'reset'
+
+/** ⌘+, ⌘−, ⌘0 on macOS. Ctrl+Shift+=, −, 0 elsewhere, as the browser pane already uses. */
+export function matchZoomKey(event: KeyFields, platform: string): ZoomStep | null {
+  if (event.altKey) return null
+  if (
+    isMac(platform)
+      ? !event.metaKey || event.ctrlKey
+      : !event.ctrlKey || !event.shiftKey || event.metaKey
+  ) {
+    return null
+  }
+  if (event.key === '=' || event.key === '+' || event.code === 'Equal') return 'in'
+  if (event.key === '-' || event.key === '_' || event.code === 'Minus') return 'out'
+  if (event.key === '0' || event.key === ')' || event.code === 'Digit0') return 'reset'
+  return null
+}
+
 function arrowDirection(key: string): 'left' | 'right' | 'up' | 'down' | null {
   switch (key) {
     case 'ArrowLeft':

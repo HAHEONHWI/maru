@@ -1,9 +1,10 @@
 import type { FitAddon, Terminal } from 'ghostty-web'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TERMINAL_SCROLLBACK_LINES, type PaneActivity } from '../../../shared/pane-activity'
 import { SCROLL_MAX_LINES } from '../../../shared/runs'
 import type { LinkMenuAnchor } from '../../links/LinkMenu'
 import { useTerminalAppearance, type TerminalAppearance } from './appearance'
+import { useTerminalZoom } from './zoomContext'
 import {
   findMatches,
   findStatus,
@@ -112,7 +113,15 @@ export function useGhosttyTerminal(
   const [matches, setMatches] = useState<readonly FindMatch[]>([])
   const [activeIndex, setActiveIndex] = useState(-1)
   const [linkMenuRequest, setLinkMenuRequest] = useState<TerminalLinkMenuRequest | null>(null)
-  const appearance = useTerminalAppearance()
+  const baseAppearance = useTerminalAppearance()
+  const zoom = useTerminalZoom()
+  const appearance = useMemo(
+    () =>
+      zoom === 1
+        ? baseAppearance
+        : { ...baseAppearance, fontSize: Math.round(baseAppearance.fontSize * zoom * 10) / 10 },
+    [baseAppearance, zoom],
+  )
 
   const openFind = useCallback(() => setFindOpen(true), [])
   const closeLinkMenu = useCallback(() => setLinkMenuRequest(null), [])

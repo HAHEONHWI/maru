@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron'
 import {
   AGENT_APPEARANCE_CHANNELS,
   type AgentAppearanceApi,
@@ -400,6 +400,10 @@ const bridge: MaruBridge = {
   paneWindows,
   browser,
   appMenu,
+  zoom: {
+    get: () => webFrame.getZoomFactor(),
+    set: (factor) => webFrame.setZoomFactor(factor),
+  },
   localFiles,
   updater,
   notifications,

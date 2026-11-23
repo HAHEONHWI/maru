@@ -57,6 +57,7 @@ export type WorkspaceState = {
 type Listener = () => void
 
 const listeners = new Set<Listener>()
+const zoomListeners = new Set<Listener>()
 const SAVE_DEBOUNCE_MS = 300
 
 function defaultState(): WorkspaceState {
@@ -218,6 +219,22 @@ export function setPaneZoom(paneId: string, factor: number): void {
   if (paneZooms[paneId] === percent) return
   paneZooms = { ...paneZooms, [paneId]: percent }
   scheduleSave()
+  for (const listener of zoomListeners) listener()
+}
+
+function subscribePaneZoom(listener: Listener): () => void {
+  zoomListeners.add(listener)
+  return () => {
+    zoomListeners.delete(listener)
+  }
+}
+
+export function usePaneZoom(paneId: string): number {
+  return useSyncExternalStore(
+    subscribePaneZoom,
+    () => getPaneZoom(paneId),
+    () => getPaneZoom(paneId),
+  )
 }
 
 export function subscribeWorkspace(listener: Listener): () => void {

@@ -3,9 +3,11 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalTransport } from './transport'
 import { useGhosttyTerminal } from './useGhosttyTerminal'
+import { TerminalZoomContext } from './zoomContext'
 
 let keyHandler: ((event: KeyboardEvent) => boolean) | null = null
 const openSpy = vi.fn()
+const optionsSpy = vi.fn()
 const attachKeyHandlerSpy = vi.fn((fn: (event: KeyboardEvent) => boolean) => {
   keyHandler = fn
 })
@@ -16,6 +18,9 @@ vi.mock('ghostty-web', () => ({
     fit() {}
   },
   Terminal: class {
+    constructor(options: unknown) {
+      optionsSpy(options)
+    }
     cols = 80
     rows = 24
     options = { disableStdin: false }
@@ -87,6 +92,7 @@ function makeTransport(attach: TerminalTransport['attach']): TerminalTransport {
 beforeEach(() => {
   keyHandler = null
   openSpy.mockClear()
+  optionsSpy.mockClear()
   attachKeyHandlerSpy.mockClear()
   vi.stubGlobal(
     'ResizeObserver',
@@ -151,5 +157,26 @@ describe('useGhosttyTerminal app shortcut deferral', () => {
     expect(
       keyHandler?.(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', ctrlKey: true })),
     ).toBe(false)
+  })
+})
+
+describe('useGhosttyTerminal zoom', () => {
+  it("scales the font size by the pane's zoom and lets the zoom keys reach the app", async () => {
+    render(
+      <TerminalZoomContext.Provider value={1.5}>
+        <Host transport={makeTransport(async () => ({ kind: 'error', reason: 'failed' }))} />
+      </TerminalZoomContext.Provider>,
+    )
+    await vi.waitFor(() => expect(optionsSpy).toHaveBeenCalled())
+    expect(optionsSpy.mock.calls.at(-1)?.[0]).toMatchObject({ fontSize: 19.5 })
+
+    await vi.waitFor(() => expect(keyHandler).not.toBeNull())
+    const zoomOut = new KeyboardEvent('keydown', {
+      key: '-',
+      code: 'Minus',
+      ctrlKey: true,
+      shiftKey: true,
+    })
+    expect(keyHandler?.(zoomOut)).toBe(true)
   })
 })

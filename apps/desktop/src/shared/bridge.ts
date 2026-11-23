@@ -47,6 +47,8 @@ export interface MaruBridge {
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
   readonly appMenu: AppMenuApi
+  /** The zoom of the whole window, as a factor where 1 is the normal size. */
+  readonly zoom: { get(): number; set(factor: number): void }
   readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi

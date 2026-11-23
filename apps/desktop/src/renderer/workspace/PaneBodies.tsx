@@ -40,7 +40,9 @@ import {
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
+  usePaneZoom,
 } from './workspaceStore'
+import { TerminalZoomContext } from '../runs/terminal/zoomContext'
 
 export { PaneWindowProvider } from './paneWindowContext'
 
@@ -251,6 +253,9 @@ function PaneShell({
   const shortcuts = paneShortcutLabels(platform)
   const { poppedOut, windowId } = usePaneWindowMode()
   const chrome = usePaneChrome(pane, title)
+  const zoom = usePaneZoom(pane.id)
+  const terminal = pane.kind === 'terminal' || pane.kind === 'run'
+  const scaled = !terminal && pane.kind !== 'browser' && zoom !== 1
 
   useEffect(() => {
     return subscribeCloseRequest(() => {
@@ -291,7 +296,11 @@ function PaneShell({
         onMaximize={() => toggleMaximize(pane.id)}
         onClose={onClose}
       />
-      <div className="workspace-pane-body">{children}</div>
+      <div className="workspace-pane-body" style={scaled ? { zoom } : undefined}>
+        <TerminalZoomContext.Provider value={terminal ? zoom : 1}>
+          {children}
+        </TerminalZoomContext.Provider>
+      </div>
     </section>
   )
 }
