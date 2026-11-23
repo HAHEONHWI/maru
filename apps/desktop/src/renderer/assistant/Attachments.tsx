@@ -2,9 +2,11 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import {
   ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PAGE_PATH,
   ARTIFACT_SVG_PATH,
   artifactKindOf,
   artifactUrl,
+  type ArtifactKind,
   isArtifactFile,
 } from '../../shared/artifacts'
 import { isHttpUrl } from '../../shared/browser'
@@ -26,7 +28,7 @@ import {
   type PreviewImage,
 } from './attachmentModel'
 import { formatBytes } from './format'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { ImageActionMenu } from './ImageActionMenu'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
@@ -56,23 +58,29 @@ type ChipProps = {
   onRemove?: () => void
 }
 
+/** Each kind opens at its own address, so an SVG never reaches the page address that serves HTML. */
+const CARD_KINDS = {
+  html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'Page' },
+  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Document' },
+  svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'Drawing' },
+} as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: string }>
+
 /** A file a bot made that opens in a pane: an HTML page, a Markdown document, or an SVG drawing. */
 function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; mediaId: string }) {
   const localPath = localPathOf(attachment)
-  const kind = artifactKindOf(attachment)
-  const document = kind === 'markdown'
-  const title = attachment.name.replace(/\.(?:html?|md|markdown)$/i, '') || attachment.name
-  const url = document ? artifactUrl(mediaId, ARTIFACT_MARKDOWN_PATH) : artifactUrl(mediaId)
+  const card = CARD_KINDS[artifactKindOf(attachment) ?? 'html']
+  const title = attachment.name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || attachment.name
+  const url = artifactUrl(mediaId, card.path)
 
   return (
     <li className="artifact-card">
       <span className="artifact-card-icon" aria-hidden>
-        <Icon name={document ? 'fileText' : 'globe'} size={16} />
+        <Icon name={card.icon} size={16} />
       </span>
       <span className="artifact-card-text">
         <span className="artifact-card-title">{title}</span>
         <span className="artifact-card-meta">
-          {document ? 'Document' : 'Page'}
+          {card.label}
           {attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
         </span>
       </span>
