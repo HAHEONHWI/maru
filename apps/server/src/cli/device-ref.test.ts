@@ -36,6 +36,9 @@ describe("deviceIdFor", () => {
     expect(await deviceIdFor(daemon.socketPath, env, "dev-build")).toBe("dev-build");
     expect(await deviceIdFor(daemon.socketPath, env, "build box")).toBe("dev-build");
     expect(await deviceIdFor(daemon.socketPath, env, "nowhere")).toBe("nowhere");
+    db.prepare("UPDATE devices SET name = 'Desk' WHERE kind = 'primary'").run();
+    const primary = db.prepare("SELECT id FROM devices WHERE kind = 'primary'").get();
+    expect(await deviceIdFor(daemon.socketPath, env, "Primary")).toBe(primary?.["id"]);
     await expect(deviceIdFor(daemon.socketPath, env, "Twin")).rejects.toThrow("more than one device is named Twin");
 
     const listed = await run(["agent", "ls", "--device", "Build box"], { env, home, platform: "linux" });
