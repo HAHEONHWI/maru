@@ -6,11 +6,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLAUDE_ENGINE, ENGINES, claudeSessionFields } from "../../engines/index.js";
 import { notInstalledText, resolveEngine, withBinDir } from "../../engines/resolve.js";
+import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
+import { CLAUDE_RATE_LIMIT_META, claudeUsageFromRateLimit } from "./usage.js";
 
 const SOCKET_MODE = 0o600;
 
@@ -51,6 +53,7 @@ export type AgentSession = AgentCommand & {
   readonly request: ModelRequest;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly onActivity: () => void;
+  readonly onUsage?: (windows: readonly UsageWindow[]) => void;
 };
 
 type ToolHandler = (call: AgentToolCall) => Promise<AgentToolResult>;
@@ -67,6 +70,7 @@ type Entry = {
   usage: AgentUsage | null;
   runTool: ToolHandler | undefined;
   onActivity: () => void;
+  onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
   idleMs: number;
   idle: ReturnType<typeof setTimeout> | undefined;
   abortTimers: ReturnType<typeof setTimeout>[];
@@ -174,6 +178,7 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
     entry.idleMs = input.idleMs;
     entry.runTool = input.runTool;
     entry.onActivity = input.onActivity;
+    entry.onUsage = input.onUsage;
     entry.limited = false;
     entry.pendingText = "";
     entry.usage = null;
@@ -195,12 +200,14 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
       return { stopReason, text: reply, usage, limited: hitLimit() };
     } catch (error) {
       if (hitLimit()) throw new AgentError(STEP_LIMIT_FAILURE, null, null);
+      if (error instanceof RpcError) reportRateLimit(entry, field(error.data, "rateLimit"));
       throw toAgentError(error);
     } finally {
       unlisten();
       clearAbortTimers(entry);
       entry.runTool = undefined;
       entry.onActivity = () => undefined;
+      entry.onUsage = undefined;
       entry.sessionId = null;
       await finish(entry, input.signal);
     }
@@ -268,6 +275,7 @@ async function startEntry(
     usage: null,
     runTool: undefined,
     onActivity: () => undefined,
+    onUsage: undefined,
     idleMs,
     idle: undefined,
     abortTimers: [],
@@ -387,8 +395,15 @@ function onNotify(entry: Entry, method: string, params: unknown): void {
   if (kind === "usage_update") {
     const usage = readUsage(update);
     if (usage !== null) entry.usage = usage;
+    reportRateLimit(entry, field(update, "_meta", CLAUDE_RATE_LIMIT_META));
     entry.onActivity();
   }
+}
+
+function reportRateLimit(entry: Entry, info: unknown): void {
+  if (info === undefined || entry.onUsage === undefined) return;
+  const windows = claudeUsageFromRateLimit(info, new Date());
+  if (windows.length > 0) entry.onUsage(windows);
 }
 
 function answerPermission(method: string, params: unknown): Promise<unknown> {
