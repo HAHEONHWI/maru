@@ -17,6 +17,8 @@ import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
+import { ArtifactOriginContext } from './artifactOrigins'
+import { composerFill } from './composerFill'
 import { useChatControls } from './useChatControls'
 import {
   botConnection,
@@ -483,6 +485,15 @@ export function Conversation({
       ? view.session.key
       : `new:${view?.kind === 'agent' ? view.agentId : view?.kind === 'group' ? view.groupId : ''}`
 
+  useEffect(() => {
+    if (!composer.current) return
+    // Read the handle at fill time: the composer replaces it on every render, so a handle
+    // captured here would append to the draft as it was when the conversation opened.
+    return composerFill.bind(`chat:${conversationId}`, {
+      setText: (report) => composer.current?.setText(report),
+    })
+  }, [conversationId])
+
   const botCount = selectAgents(state).length
   const hasBots = botCount > 0
   const openAccount = onOpenAccount ?? (() => requestOpenSettings('account'))
@@ -592,7 +603,9 @@ export function Conversation({
     >
       <div className="conversation-main">
         {view ? <ServerBanner status={link.status} onOpenConnection={onOpenConnection} /> : null}
-        {body}
+        <ArtifactOriginContext.Provider value={`chat:${conversationId}`}>
+          {body}
+        </ArtifactOriginContext.Provider>
         {showComposer && (
           <div className="composer-dock">
             {openKey && <ApprovalDock sessionKey={openKey} botName={agent?.name ?? null} />}

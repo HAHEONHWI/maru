@@ -17,6 +17,7 @@ import {
   THUMB_MAX_EDGE,
 } from '../../shared/local-files'
 import { openUrlInPane } from '../workspace/workspaceStore'
+import { recordArtifactOrigin, useArtifactOriginKey } from './artifactOrigins'
 import {
   downscaleImageUrl,
   fileKindIcon,
@@ -71,6 +72,7 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
   const card = CARD_KINDS[artifactKindOf(attachment) ?? 'html']
   const title = attachment.name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || attachment.name
   const url = artifactUrl(mediaId, card.path)
+  const originKey = useArtifactOriginKey()
 
   return (
     <li className="artifact-card">
@@ -103,7 +105,10 @@ function ArtifactCard({ attachment, mediaId }: { attachment: AttachmentInfo; med
         className="text-button"
         data-variant="primary"
         aria-label={`Open ${title}`}
-        onClick={() => openUrlInPane(url, { name: title })}
+        onClick={() => {
+          recordArtifactOrigin(url, originKey)
+          openUrlInPane(url, { name: title })
+        }}
       >
         Open
       </button>
