@@ -6310,6 +6310,27 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   color: var(--text-muted);
 }
 
+.subscription-usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.subscription-usage-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0) var(--space-2);
+}
+
+.subscription-usage-label {
+  color: var(--text-body);
+}
+
 .subscription-empty-card {
   display: flex;
   flex-direction: column;

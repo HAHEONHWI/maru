@@ -18,6 +18,7 @@ import { SIDEBAR_WIDTH } from './panelWidths'
 import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
 import { SubscriptionsSettings } from './SubscriptionsSettings'
+import { formatStamp } from './timeline'
 import { UiProvider } from './ui'
 
 const panelCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'panel.css'), 'utf8')
@@ -364,6 +365,101 @@ describe('Subscriptions UI', () => {
     await vi.waitFor(() => {
       expect(activeHarness.signIn).toHaveBeenCalledWith({ serverId: 'gpu', accountId: 'plan-gpu' })
     })
+  })
+
+  it('lists each usage window with its reset time on the account card and in the rail tooltip', async () => {
+    const started = Date.now()
+    const reset = new Date(started + 2 * 60 * 60 * 1000)
+    const week = new Date(started + 3 * 24 * 60 * 60 * 1000)
+    const passed = new Date(started - 60_000)
+    const retry = new Date(started + 10 * 60 * 1000)
+    const harness = createHarnessApi([
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: {
+          kind: 'chatgpt',
+          id: 'plan-mac',
+          label: 'alex@example.com',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+          clientId: 'oaiapp_mac',
+          usage: {
+            windows: [
+              {
+                id: 'primary',
+                label: '5-hour limit',
+                usedPercent: 41.6,
+                resetsAt: reset.toISOString(),
+              },
+              {
+                id: 'secondary',
+                label: 'Weekly limit',
+                usedPercent: 12,
+                resetsAt: week.toISOString(),
+              },
+              {
+                id: 'old',
+                label: 'Daily limit',
+                usedPercent: 99,
+                resetsAt: passed.toISOString(),
+              },
+              { id: 'undated', label: 'Primary limit', usedPercent: 3, resetsAt: null },
+            ],
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      },
+      {
+        serverId: 'gpu',
+        deviceName: 'GPU server',
+        account: {
+          kind: 'subscription',
+          id: 'claude-gpu',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: retry.toISOString(),
+          error: null,
+        },
+      },
+    ])
+    await mountWithSubscriptions(harness.api, <SubscriptionsSettings />)
+    const list = await screen.findByRole('list', { name: 'Usage on This Mac' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `5-hour limit42% used \u00b7 resets ${formatStamp(reset.getTime(), started)}`,
+      `Weekly limit12% used \u00b7 resets ${formatStamp(week.getTime(), started)}`,
+      'Primary limit3% used',
+    ])
+    expect(screen.getByText(/Signed in \u00b7 42% used/)).toBeTruthy()
+    expect(screen.queryByText(/Daily limit/)).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Usage on GPU server' })).toBeNull()
+    expect(
+      screen.getByText(`\u00b7 Tries again ${formatStamp(retry.getTime(), started)}`),
+    ).toBeTruthy()
+    cleanup()
+
+    await mountWithSubscriptions(
+      harness.api,
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onNewBot={() => undefined}
+        onOpenSettings={() => undefined}
+        width={272}
+        widthMin={SIDEBAR_WIDTH.min}
+        widthMax={SIDEBAR_WIDTH.max}
+        onWidthChange={() => undefined}
+        onWidthReset={() => undefined}
+        onCollapseToRail={() => undefined}
+        onResizeDragChange={() => undefined}
+      />,
+    )
+    const railRegion = await screen.findByRole('region', { name: 'Subscriptions' })
+    const ring = await within(railRegion).findByRole('button', { name: /42% used/ })
+    expect(ring.querySelector('[data-ring-mode="usage"]')).toBeTruthy()
   })
 
   it('keeps forced-colors outlines for subscription rings in panel.css', () => {

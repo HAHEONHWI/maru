@@ -1,10 +1,12 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
+import { useState } from 'react'
 import {
   formatUsagePercent,
   subscriptionAriaLabel,
   type SubscriptionAccountGroup,
 } from '../../shared/subscriptions'
 import { usePortalContainer } from './context'
+import { formatUsageWindow } from './format'
 import { Icon } from './icons'
 import { ProviderRingAvatar } from './ProviderRingAvatar'
 import type { RosterLayout } from './rosterLayout'
@@ -13,7 +15,11 @@ import { useSubscriptions } from './useSubscriptions'
 const RAIL_MAX_VISIBLE = 3
 
 function SubscriptionTooltip({ group }: { group: SubscriptionAccountGroup }) {
-  const usage = formatUsagePercent(group.usage)
+  const [now] = useState(() => Date.now())
+  const usage =
+    group.usage === null || group.usageResetsAt === null
+      ? formatUsagePercent(group.usage)
+      : formatUsageWindow(group.usage * 100, group.usageResetsAt, now)
   const showProvider =
     group.label.toLowerCase() !== group.providerLabel.toLowerCase() &&
     !group.label.toLowerCase().includes(group.providerLabel.toLowerCase())
