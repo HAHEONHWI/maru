@@ -30,6 +30,55 @@ export const ANTIGRAVITY_LOGIN_URL =
 export const ANTIGRAVITY_CODE = "4/0Atest-authorization-code-0123456789";
 export const ANTIGRAVITY_LANDING_URL = `https://example.com/callback?state=test-state&code=${encodeURIComponent(ANTIGRAVITY_CODE)}&scope=test-scope`;
 
+export const AUGGIE_LOGIN_URL =
+  "https://auth.augmentcode.com/authorize?response_type=code&client_id=auggie-cli-json-paste&code_challenge=test-challenge&code_challenge_method=S256&state=test-state";
+export const AUGGIE_CODE = "test-auggie-code-0123456789";
+export const AUGGIE_REPLY = { code: AUGGIE_CODE, state: "test-state", tenant_url: "https://tenant.example.com/" };
+
+const PASTE_READER = `process.stdout.write(text);
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  for (const character of chunk) {
+    if (character === "\\r" || character === "\\n") return finish(line);
+    line += character;
+  }
+});
+process.stdin.on("end", () => finish(""));
+`;
+
+const JSON_PASTE_LOGIN = `import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const text = [
+  "Using manual authentication flow.",
+  "  ${AUGGIE_LOGIN_URL}",
+  "Copy the entire JSON response and paste it below.",
+  "",
+].join("\\r\\n");
+const code = ${JSON.stringify(AUGGIE_CODE)};
+let line = "";
+let ended = false;
+const finish = (value) => {
+  if (ended) return;
+  ended = true;
+  process.stdin.pause();
+  writeFileSync(join(process.env.MARU_FAKE_DIR, "pasted"), value);
+  process.stdout.write(value + "\\r\\n");
+  let reply = null;
+  try {
+    reply = JSON.parse(value);
+  } catch {
+    reply = null;
+  }
+  if (reply === null || typeof reply !== "object") {
+    process.stdout.write("Authentication failed: the response was not JSON\\r\\n");
+    process.exit(1);
+  }
+  if (reply.code === code) process.exit(0);
+  process.stdout.write("Authentication failed: the code " + reply.code + " was not accepted\\r\\n");
+  process.exit(1);
+};
+${PASTE_READER}`;
+
 const PASTE_LOGIN = `const text = [
   "Open this link in a browser to log in with Google:",
   "  ${ANTIGRAVITY_LOGIN_URL}",
@@ -52,16 +101,7 @@ const finish = (value) => {
   process.stdout.write("login failed: the authorization code " + value + " was not accepted\\r\\n");
   process.exit(1);
 };
-process.stdout.write(text);
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
-  for (const character of chunk) {
-    if (character === "\\r" || character === "\\n") return finish(line);
-    line += character;
-  }
-});
-process.stdin.on("end", () => finish(""));
-`;
+${PASTE_READER}`;
 
 const COPILOT_DEVICE_OUTPUT = [
   "\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam",
@@ -148,7 +188,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang", engine: 
   for (const dir of [fakeDir, marks, work, bin]) mkdirSync(dir, { recursive: true });
   const agent = join(fakeDir, "fake-acp-agent.mjs");
   writeFileSync(agent, FAKE_ACP_AGENT);
-  writeFileSync(join(fakeDir, "fake-paste-login.mjs"), PASTE_LOGIN);
+  writeFileSync(join(fakeDir, "fake-paste-login.mjs"), entry.signIn.pasteCodeFormat === "json" ? JSON_PASTE_LOGIN : PASTE_LOGIN);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
     writeFileSync(join(bin, command), fakeCli(engine, agent));

@@ -5,6 +5,7 @@ export interface AcpSignIn {
   readonly deviceUserCode?: boolean;
   readonly deviceEnv?: Readonly<Record<string, string>>;
   readonly pasteCodeArgs?: readonly string[];
+  readonly pasteCodeFormat?: "json";
   readonly tokenEnv: string | null;
   readonly tokenSource?: string;
   readonly tokenFormat?: "json";
@@ -43,8 +44,10 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     versionArgs: ["--version"],
     signIn: {
       deviceArgs: null,
+      pasteCodeArgs: ["auth", "login", "--headless", "--json"],
+      pasteCodeFormat: "json",
       tokenEnv: "AUGMENT_SESSION_AUTH",
-      tokenSource: "the session JSON that auggie token print shows",
+      tokenSource: "the session JSON from a signed-in machine",
       tokenFormat: "json",
     },
   },
@@ -54,7 +57,7 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     command: ["kiro-cli", "acp"],
     installDirs: ["/Applications/Kiro CLI.app/Contents/MacOS"],
     versionArgs: ["--version"],
-    signIn: { deviceArgs: ["login", "--use-device-flow"], tokenEnv: "KIRO_API_KEY" },
+    signIn: { deviceArgs: ["login", "--license", "free", "--use-device-flow"], tokenEnv: "KIRO_API_KEY" },
   },
   grok: {
     name: "grok",
