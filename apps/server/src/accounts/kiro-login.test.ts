@@ -54,11 +54,11 @@ describe("Kiro sign-in driven by Maru Server", () => {
     expect(deviceCodeIn("Open https://auth.example.com/device?user_code=WXYZ\r\n")).toBeNull();
   });
 
-  it("runs kiro-cli login --use-device-flow and sends the phases in order", async () => {
+  it("runs kiro-cli login --license free --use-device-flow and sends the phases in order", async () => {
     const world = await bootCopilotWorld(true, "approve", "kiro");
     const started = await callMethod(world.daemon.socketPath, "account.signIn", { id: world.primary, engine: "kiro" }, 30_000);
     expect(started).toEqual({ url: KIRO_DEVICE_URL, userCode: KIRO_USER_CODE, signIn: expect.stringMatching(/^sgn-/) as unknown });
-    expect(world.record.spawned[0]).toMatchObject({ file: join(world.box, "bin", "kiro-cli"), args: ["login", "--use-device-flow"] });
+    expect(world.record.spawned[0]).toMatchObject({ file: join(world.box, "bin", "kiro-cli"), args: ["login", "--license", "free", "--use-device-flow"] });
     const finished = await callMethod(world.daemon.socketPath, "account.signIn.wait", { id: world.primary, engine: "kiro" }, 60_000);
     expect(finished).toEqual({ outcome: "ok" });
     expect(phases(world)).toEqual([

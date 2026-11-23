@@ -197,7 +197,9 @@ function SignInPanel({
       {view.panel === 'device-code' && verificationUrl ? (
         <>
           <span className="subscription-device-hint">
-            Open the sign-in page and enter this code. Maru finishes when the browser is done.
+            {view.code
+              ? 'Open the sign-in page and enter this code. Maru finishes when the browser is done.'
+              : 'Open this link and finish signing in. Maru finishes when the browser is done.'}
           </span>
           <div className="subscription-device-field">
             <span className="subscription-device-field-label">Verification URL</span>

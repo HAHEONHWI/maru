@@ -51,8 +51,12 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        seal a GitHub token read from the terminal for Copilot Workers
   account signin <device> --engine copilot --cancel
                                        end an open GitHub Copilot sign-in
+  account signin <device> --engine auggie
+                                       sign in Auggie on the primary: open the link, paste the JSON it shows
   account signin <device> --engine auggie --api-key
-                                       seal the session JSON from auggie token print for Auggie Workers
+                                       seal the session JSON from a signed-in machine for Auggie Workers
+  account signin <device> --engine auggie --cancel
+                                       end an open Auggie sign-in
   account signin <device> --engine kiro
                                        sign in Kiro on the primary: show the page and the code, wait
   account signin <device> --engine kiro --api-key
@@ -390,15 +394,18 @@ async function signInEngine(
 
 async function signInPastedCode(id: string, name: string, engine: DeviceEngine, socketPath: string, options: RunOptions): Promise<CliResult> {
   const label = ENGINES[engine].label;
+  const json = acpEngineEntry(engine)?.signIn.pasteCodeFormat === "json";
   writePhase(options, "preparing");
   const { url } = await callMethod(socketPath, "account.signIn", { id, engine }, SIGN_IN_TIMEOUT_MS, options.env);
   writePhase(options, "waiting-for-code");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
-  writePrompt(options, `${opened ? "Opened" : "Open"} this link on any device, sign in with Google, then paste the authorization code or the full URL of the page you land on:\n${url}\n`);
+  const asked = json ? "sign in, then paste the entire JSON response it shows" : "sign in with Google, then paste the authorization code or the full URL of the page you land on";
+  writePrompt(options, `${opened ? "Opened" : "Open"} this link on any device, ${asked}:\n${url}\n`);
   const abort = new AbortController();
   try {
-    const code = await unlessAborted(Promise.resolve(options.readPaste ? options.readPaste() : readRedirectLine(options, abort.signal)), options.signal);
+    const read = json ? readPastedJson : readRedirectLine;
+    const code = await unlessAborted(Promise.resolve(options.readPaste ? options.readPaste() : read(options, abort.signal)), options.signal);
     if (code === null || code.trim().length === 0) {
       await callMethod(socketPath, "account.signIn.cancel", { id, engine }, undefined, options.env);
       return code === null
@@ -495,6 +502,37 @@ export async function readRedirectLine(options: RunOptions, signal: AbortSignal)
   } finally {
     signal.removeEventListener("abort", onAbort);
     lines.close();
+  }
+}
+
+async function readPastedJson(options: RunOptions, signal: AbortSignal): Promise<string> {
+  if (options.stdinText !== undefined) return options.stdinText.trim();
+  const lines = createInterface({ input: process.stdin, terminal: false });
+  const onAbort = (): void => {
+    lines.close();
+  };
+  if (signal.aborted) lines.close();
+  else signal.addEventListener("abort", onAbort, { once: true });
+  let text = "";
+  try {
+    for await (const line of lines) {
+      if (line.trim().length === 0) break;
+      text = `${text}${line}\n`;
+      if (isJson(text)) break;
+    }
+    return text.trim();
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    lines.close();
+  }
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
   }
 }
 

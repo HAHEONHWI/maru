@@ -210,11 +210,11 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 
 | Recipe | What the server runs | What the user does | Engines |
 | --- | --- | --- | --- |
-| Device code | the login command; scrape URL and user code | opens the URL on any device, enters the code; the server waits for the command to exit 0 | Copilot (`copilot login --device-code`), Kiro (`kiro-cli login --use-device-flow`), Grok (`grok login --device-auth`) |
-| Pasted code | the login command; scrape URL | opens the URL, pastes the code back through `account.signIn.code` | Antigravity (`agy acp --login`), Claude (existing) |
+| Device code | the login command; scrape URL and user code | opens the URL on any device, enters the code; the server waits for the command to exit 0 | Copilot (`copilot login --device-code`), Kiro (`kiro-cli login --license free --use-device-flow`), Grok (`grok login --device-auth`) |
+| Pasted code | the login command; scrape URL | opens the URL, pastes the code back through `account.signIn.code` | Antigravity (`agy acp --login`), Auggie (`auggie auth login --headless --json`, where the code is a JSON reply), Claude (existing) |
 | Token in env | nothing; the server seals the value and passes it in the engine `env` | creates the token in the vendor console and enters it | Copilot (`COPILOT_GITHUB_TOKEN`), Kiro (`KIRO_API_KEY`), Auggie (`AUGMENT_SESSION_AUTH`), Cursor (`CURSOR_API_KEY`), Mistral (`MISTRAL_API_KEY`) |
 
-Kimi's `/login` lives inside its TUI and Auggie's `--headless` flow is not described. For these, use ACP terminal auth: the agent advertises a terminal auth method, and Maru opens it in a terminal pane on that device (plan task 5.9d already opens a terminal pane for sign-in). Prefer the vendor's own CLI sign-in in every case. Maru never reads the CLI's credential files.
+Kimi's `/login` lives inside its TUI, and Auggie's `--headless` flow was not described when this was written ([spec 0030](0030-headless-signin-and-memory.md) later measured it as a pasted JSON reply). For a login that lives inside a TUI, use ACP terminal auth: the agent advertises a terminal auth method, and Maru opens it in a terminal pane on that device (plan task 5.9d already opens a terminal pane for sign-in). Prefer the vendor's own CLI sign-in in every case. Maru never reads the CLI's credential files.
 
 **`maru` command.** The sign-in belongs to a CLI on a device, not to a model account. Proposed: `maru agent signin <engine> [--device <id>]` runs the recipe and prints the URL and code; `maru agent signin <engine> --token` reads a token from stdin for the env recipe; `maru agent signout <engine>` runs the vendor's logout or drops the sealed token. `maru agent ls` shows the state.
 

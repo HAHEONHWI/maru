@@ -61,18 +61,22 @@ function engineOf(engine: SignInEngine): WorkerEngine {
 }
 
 function pasteCodeRecipe(engine: SignInEngine | undefined): DeviceCodeRecipe | null {
-  const args = acpEngineEntry(engine)?.signIn.pasteCodeArgs;
-  return args === undefined || engine === undefined ? null : { engine: engineOf(engine), args };
+  const signIn = acpEngineEntry(engine)?.signIn;
+  if (signIn?.pasteCodeArgs === undefined || engine === undefined) return null;
+  return {
+    engine: engineOf(engine),
+    args: signIn.pasteCodeArgs,
+    ...(signIn.pasteCodeFormat === undefined ? {} : { paste: signIn.pasteCodeFormat }),
+  };
 }
 
-function deviceRecipe(engine: SignInEngine, id: string): DeviceCodeRecipe {
+function deviceRecipe(engine: SignInEngine): DeviceCodeRecipe {
   if (engine === "codex") return CODEX_DEVICE_CODE;
   const pasted = pasteCodeRecipe(engine);
   if (pasted !== null) return pasted;
   const entry = acpEngineEntry(engine);
   const args = entry?.signIn.deviceArgs ?? null;
   if (entry !== null && args !== null) return acpDeviceRecipe(entry, engineOf(engine), args);
-  if (entry?.signIn.tokenSource !== undefined) throw new MethodError("unavailable", noDeviceSignInText(entry, id));
   throw new MethodError("invalid_params", `${engineOf(engine).label} has no device-code sign-in`);
 }
 
@@ -83,10 +87,6 @@ function acpDeviceRecipe(entry: AcpEngineEntry, engine: WorkerEngine, args: read
     ...(entry.signIn.deviceUserCode === undefined ? {} : { userCode: entry.signIn.deviceUserCode }),
     ...(entry.signIn.deviceEnv === undefined ? {} : { env: entry.signIn.deviceEnv }),
   };
-}
-
-function noDeviceSignInText(entry: AcpEngineEntry, id: string): string {
-  return `${entry.label} has no sign-in that Maru Server can run; run ${entry.command[0] ?? entry.name} login on that device, or paste ${entry.signIn.tokenSource ?? "the token"} with maru account signin ${id} --engine ${entry.name} --api-key`;
 }
 
 function requirePrimaryDevice(services: SignInServices, id: string, engine: WorkerEngine): void {
@@ -123,7 +123,7 @@ export async function signIn(services: SignInServices, params: Params<"account.s
   if (params.engine === undefined || isAccountEngine(params.engine)) {
     return signInAccount(services.db, params.id, services.runEnv, progressFor(services, params.id, "claude"));
   }
-  const recipe = deviceRecipe(params.engine, params.id);
+  const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
   const host = signInHost(services, params.id, params.engine);
   if (pasteCodeRecipe(params.engine) !== null) return startPasteCodeLogin(host, recipe, params.id);
@@ -148,7 +148,7 @@ export async function signInWait(services: SignInServices, params: Params<"accou
   }
   const pasted = pasteCodeRecipe(params.engine);
   if (pasted !== null) throw new MethodError("invalid_params", `the ${pasted.engine.label} sign-in finishes with account.signIn.code`);
-  const recipe = deviceRecipe(params.engine, params.id);
+  const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
   return noteOutcome(services, await waitDeviceCodeLogin(recipe, params.id));
 }
@@ -156,7 +156,7 @@ export async function signInWait(services: SignInServices, params: Params<"accou
 export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
   const tokenEnv = acpEngineEntry(params.engine)?.signIn.tokenEnv ?? null;
   const pasted = pasteCodeRecipe(params.engine);
-  if (pasted !== null) {
+  if (pasted !== null && tokenEnv === null) {
     throw new MethodError("invalid_params", `${pasted.engine.label} takes no key in Maru Server; start its sign-in with account.signIn and paste the code with account.signIn.code`);
   }
   if (params.engine !== "codex" && tokenEnv === null) {
@@ -199,7 +199,7 @@ async function sealEngineToken(services: SignInServices, engine: WorkerEngine, t
 
 export function signInCancel(services: SignInServices, params: Params<"account.signIn.cancel">): Record<string, never> {
   if (params.engine === undefined || isAccountEngine(params.engine)) return cancelSignInAccount(services.db, params.id);
-  const recipe = deviceRecipe(params.engine, params.id);
+  const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
   cancelDeviceCodeLogin(recipe, params.id);
   return {};

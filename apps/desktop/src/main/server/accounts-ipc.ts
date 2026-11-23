@@ -1,6 +1,7 @@
 import { HTTP_PROVIDERS } from '@chaeyn/maru-protocol'
 import type { BrowserWindow, IpcMain } from 'electron'
 import {
+  SIGN_IN_CODE_MAX,
   SUBSCRIPTIONS_CHANNELS,
   isSubscriptionEngine,
   type AddSubscriptionInput,
@@ -40,7 +41,7 @@ function parseCodeInput(raw: unknown): SubscriptionCodeInput | null {
   const input = parseActionInput(raw)
   if (!input) return null
   const code = (raw as Record<string, unknown>).code
-  if (typeof code !== 'string' || code.length > 2048) return null
+  if (typeof code !== 'string' || code.length > SIGN_IN_CODE_MAX) return null
   return { ...input, code }
 }
 

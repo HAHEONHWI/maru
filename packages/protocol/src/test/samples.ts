@@ -732,7 +732,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
   },
   "account.signIn": {
-    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "cursor" }],
+    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "auggie" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "cursor" }],
     result: [
       { url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
       { url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
@@ -746,7 +746,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
   },
   "account.signIn.code": {
-    params: [{ id: "acct-claude", code: "test-code#test-state" }, { id: "acct-claude", engine: "claude", code: "test-code#test-state" }, { id: "dev-primary", engine: "antigravity", code: "https://example.com/landing?code=test-code&state=test-state" }],
+    params: [{ id: "acct-claude", code: "test-code#test-state" }, { id: "acct-claude", engine: "claude", code: "test-code#test-state" }, { id: "dev-primary", engine: "antigravity", code: "https://example.com/landing?code=test-code&state=test-state" }, { id: "dev-primary", engine: "auggie", code: '{\n  "code": "test-code",\n  "state": "test-state",\n  "tenant_url": "https://tenant.example.com/"\n}' }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "That code wasn't accepted." }],
   },
   "account.signIn.wait": {
@@ -757,7 +757,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "dev-primary", engine: "codex", apiKey: "test-api-key" }, { id: "dev-primary", engine: "copilot", apiKey: "test-token" }, { id: "dev-primary", engine: "auggie", apiKey: '{"accessToken":"test-token","tenantURL":"https://tenant.example.com/"}' }, { id: "dev-primary", engine: "kiro", apiKey: "test-kiro-key" }, { id: "dev-primary", engine: "grok", apiKey: "test-xai-key" }, { id: "dev-primary", engine: "cursor", apiKey: "test-cursor-key" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "Codex rejected the key" }],
   },
-  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "cursor" }], result: [{}] },
+  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "auggie" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "cursor" }], result: [{}] },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
   "skill.list": {

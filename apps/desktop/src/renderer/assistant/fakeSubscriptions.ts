@@ -165,6 +165,19 @@ function initialEntries(): ServerAccountEntry[] {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Cursor CLI',
+        engine: 'cursor',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
         kind: 'chatgpt',
         id: 'chatgpt-work',
         label: 'team@example.com',
@@ -203,15 +216,21 @@ export function fakeSignInOf(value: string | null): FakeSignIn {
 }
 
 const FAKE_DEVICE_CODES: Readonly<
-  Partial<Record<SubscriptionEngine, { readonly url: string; readonly code: string }>>
+  Partial<Record<SubscriptionEngine, { readonly url: string; readonly code?: string }>>
 > = {
   codex: { url: 'https://auth.openai.com/codex/device', code: 'WXYZ-2345' },
   copilot: { url: 'https://auth.example.com/login/device', code: 'ABCD-1234' },
   kiro: { url: 'https://auth.example.com/device?user_code=WXYZ-5678', code: 'WXYZ-5678' },
   grok: { url: 'https://accounts.x.ai/oauth2/device?user_code=ABCD-1234', code: 'ABCD-1234' },
+  cursor: {
+    url: 'https://cursor.com/loginDeepControl?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli',
+  },
 }
 
 const FAKE_ANTIGRAVITY_URL = `https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-antigravity-client.apps.googleusercontent.com&code_challenge=${'a'.repeat(43)}&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.example.test%2Foauth%2Fcallback&response_type=code&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile')}&state=${'s'.repeat(260)}`
+
+const FAKE_AUGGIE_URL =
+  'https://auth.augmentcode.com/authorize?response_type=code&client_id=auggie-cli-json-paste&code_challenge=test-challenge&code_challenge_method=S256&state=test-state'
 
 function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignInPhase {
   if (signIn === 'preparing') return { phase: 'preparing' }
@@ -219,20 +238,27 @@ function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignI
     const spec = subscriptionEngineSpec(engine)
     return {
       phase: 'on-device',
-      message: `${spec.label} has no sign-in that Maru Server can run; run ${spec.onDeviceCommand ?? `${spec.id} login`} on that device, or paste the session JSON that auggie token print shows.`,
+      message: `${spec.label} has no sign-in that Maru Server can run; run ${spec.onDeviceCommand ?? `${spec.id} login`} on that device.`,
       ...(spec.onDeviceCommand ? { command: spec.onDeviceCommand } : {}),
     }
   }
   const deviceCode = engine ? FAKE_DEVICE_CODES[engine] : undefined
   if (deviceCode) {
-    return { phase: 'waiting-for-browser', url: deviceCode.url, code: deviceCode.code }
+    return {
+      phase: 'waiting-for-browser',
+      url: deviceCode.url,
+      ...(deviceCode.code ? { code: deviceCode.code } : {}),
+    }
   }
   if (
     engine &&
     isAgentStorageEngine(engine) &&
     subscriptionEngineSpec(engine).signIn === 'code-paste'
   ) {
-    return { phase: 'waiting-for-code', url: FAKE_ANTIGRAVITY_URL }
+    return {
+      phase: 'waiting-for-code',
+      url: engine === 'auggie' ? FAKE_AUGGIE_URL : FAKE_ANTIGRAVITY_URL,
+    }
   }
   if (signIn === 'device-code') {
     return { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' }

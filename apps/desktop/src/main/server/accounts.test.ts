@@ -231,4 +231,72 @@ describe('signInPhaseOf', () => {
       code: 'WXYZ-2345',
     })
   })
+
+  it('waits for the browser with no code for a link-only device sign-in', () => {
+    expect(signInPhaseOf({ url: 'https://example.com/link' }, 'device-link')).toEqual({
+      phase: 'waiting-for-browser',
+      url: 'https://example.com/link',
+    })
+    expect(signInPhaseOf({ url: 'https://example.com/code' }, 'code-paste')).toEqual({
+      phase: 'waiting-for-code',
+      url: 'https://example.com/code',
+    })
+    expect(signInPhaseOf({ url: 'https://example.com/code' }, 'device-code')).toEqual({
+      phase: 'waiting-for-code',
+      url: 'https://example.com/code',
+    })
+  })
+})
+
+describe('Auggie pasted JSON in the accounts service', () => {
+  it('redacts the values of the pasted JSON from an error the server returns', async () => {
+    const code = 'test-auggie-echo-canary-13579'
+    const sentCodes: unknown[] = []
+    const call = (method: string, params: unknown): Promise<unknown> => {
+      if (method === 'account.list') return Promise.resolve({ accounts: [] })
+      if (method === 'agent.list') return Promise.resolve({ agents: [] })
+      if (method === 'device.list') {
+        return Promise.resolve({
+          devices: [{ id: 'dev-primary', name: 'This Mac', kind: 'primary', revoked: false }],
+        })
+      }
+      if (method === 'account.signIn') {
+        return Promise.resolve({ url: 'https://auth.example.com/authorize', signIn: 'sgn-test-1' })
+      }
+      if (method === 'account.signIn.code') {
+        sentCodes.push(params)
+        return Promise.resolve({
+          outcome: 'failed',
+          error: `Authentication failed: the code ${code} was not accepted`,
+        })
+      }
+      return Promise.resolve({})
+    }
+    const source: ServerAccountSource = {
+      serverId: 'mac',
+      url: () => 'ws://127.0.0.1:4777',
+      isConnected: () => true,
+      call: call as ServerAccountSource['call'],
+      onEvent: () => () => undefined,
+      onStatusChange: () => () => undefined,
+    }
+    const service = createServerAccountsService({ sources: [source], platform: 'darwin' })
+    try {
+      const input = { serverId: 'mac', accountId: 'dev-primary', engine: 'auggie' as const }
+      await vi.waitFor(async () => expect((await service.signIn(input)).ok).toBe(true))
+      await vi.waitFor(() =>
+        expect(service.snapshot().signingIn[0]?.phase?.phase).toBe('waiting-for-code'),
+      )
+      const pasted = JSON.stringify({ code, state: 'test-state' }, null, 2)
+      const result = await service.submitCode({ ...input, code: pasted })
+      expect(result).toEqual({
+        ok: false,
+        error: 'Authentication failed: the code [redacted] was not accepted',
+      })
+      expect(sentCodes).toEqual([{ id: 'dev-primary', engine: 'auggie', code: pasted }])
+      expect(JSON.stringify(service.snapshot())).not.toContain(code)
+    } finally {
+      service.stop()
+    }
+  })
 })

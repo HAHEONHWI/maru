@@ -30,6 +30,9 @@ const DEVICE_URL = /https:\/\/[^\s"'<>]+?(?=[.,;:)]?\s)/;
 const USER_CODE = /(?<![A-Za-z0-9-])[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})+(?=[.,;:)]?\s)/;
 const URL_USER_CODE = /[?&]user_code=([A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+)(?![A-Za-z0-9-])/;
 const PASTED_CODE = /^[!-~]{8,2048}$/;
+const PASTED_JSON_MAX = 4096;
+const PASTED_JSON_SECRET_MIN = 8;
+const NOT_PRINTABLE = /[^ -~]/g;
 const REDACTED = "[redacted]";
 
 export interface DeviceCodeRecipe {
@@ -37,6 +40,7 @@ export interface DeviceCodeRecipe {
   readonly args: readonly string[];
   readonly userCode?: boolean;
   readonly env?: Readonly<Record<string, string>>;
+  readonly paste?: "json";
 }
 
 export interface DeviceCodeHost {
@@ -201,8 +205,8 @@ export async function finishPasteCodeLogin(
     closeSignIn(recipeKey(recipe, deviceId));
     return signInFailed(`no ${label} sign-in is open for this device; start again`);
   }
-  const pasted = code.trim();
-  if (!PASTED_CODE.test(pasted)) return signInFailed("that is not a sign-in code");
+  const pasted = pastedLine(recipe, code);
+  if (pasted === null) return signInFailed(recipe.paste === "json" ? "that is not the sign-in JSON; copy the entire JSON response" : "that is not a sign-in code");
   const before = session.output.length;
   session.progress.emit("verifying");
   session.handle.write(`${pasted}\r`);
@@ -214,20 +218,53 @@ export async function finishPasteCodeLogin(
     session.progress.emit("done");
     return { outcome: "ok" };
   }
-  const detail = redact(exited ? lastOutputLine(session.output.slice(before)) : `${label} did not answer in time`, pasted);
+  const detail = redact(exited ? lastOutputLine(session.output.slice(before)) : `${label} did not answer in time`, pastedSecrets(recipe, pasted));
   const outcome = failedWith(session.progress, detail.length > 0 ? detail : `the ${label} sign-in failed`);
   releaseSignIn(session);
   return outcome;
 }
 
-function redact(text: string, pasted: string): string {
-  return pastedSecrets(pasted).reduce((clean, secret) => clean.split(secret).join(REDACTED), text);
+function pastedLine(recipe: DeviceCodeRecipe, code: string): string | null {
+  if (recipe.paste === "json") return jsonLine(code);
+  const pasted = code.trim();
+  return PASTED_CODE.test(pasted) ? pasted : null;
 }
 
-function pastedSecrets(pasted: string): readonly string[] {
+function jsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function jsonLine(text: string): string | null {
+  const parsed = jsonObject(text);
+  if (parsed === null) return null;
+  const line = JSON.stringify(parsed).replace(NOT_PRINTABLE, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return line.length > PASTED_JSON_MAX ? null : line;
+}
+
+function redact(text: string, secrets: readonly string[]): string {
+  return secrets.reduce((clean, secret) => clean.split(secret).join(REDACTED), text);
+}
+
+function pastedSecrets(recipe: DeviceCodeRecipe, pasted: string): readonly string[] {
+  if (recipe.paste === "json") return [pasted, ...jsonSecrets(pasted)];
   if (!URL.canParse(pasted)) return [pasted];
   const code = new URL(pasted).searchParams.get("code");
   return code === null || code.length === 0 ? [pasted] : [pasted, code, encodeURIComponent(code)];
+}
+
+function jsonSecrets(line: string): readonly string[] {
+  return Object.values(jsonObject(line) ?? {})
+    .filter((value): value is string => typeof value === "string" && value.length >= PASTED_JSON_SECRET_MIN)
+    .sort((a, b) => b.length - a.length);
 }
 
 export function cancelDeviceCodeLogin(recipe: DeviceCodeRecipe, deviceId: string): void {
