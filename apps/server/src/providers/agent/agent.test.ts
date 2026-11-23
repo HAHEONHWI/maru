@@ -181,6 +181,20 @@ describe("agent wire", () => {
     await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
   });
 
+  it("does not call the CLI quiet while a tool call of the turn is still running", async () => {
+    const fixture = await harness({ permission: "full", idleMs: 60_000, streamIdleMs: 300, wait: () => Promise.resolve() });
+    mkdirSync(botFolder(fixture.dataDir, "bot-1"), { recursive: true });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_SHELL sleep 1.2",
+    });
+    expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.message.kind === "step");
+    expect(steps.map((row) => row.step?.status)).toEqual(["done"]);
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
+  });
+
   it("ends a step-limit cancel as an error and does not mark the turn stopped", async () => {
     const fixture = await harness({ permission: "full" });
     const sent = sendConversation(fixture.host, {

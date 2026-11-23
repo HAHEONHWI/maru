@@ -48,6 +48,7 @@ import { addSshDevice, listDevices, readDevice, renameDevice, revokeDevice } fro
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
 import { agentsReady, refreshOwnAgents } from "../agents/detect.js";
+import { refreshSshAgents } from "../agents/ssh.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
 import type { TicketStore } from "../terminal/tickets.js";
 import { openTerminal } from "../terminal/open.js";
@@ -171,6 +172,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "device.add": async (services, _caller, params) => {
     if (params.kind === "ssh") {
       const device = await addSshDevice(services.db, params, services.now().toISOString(), services.dataDir, services.runEnv);
+      void refreshSshAgents(services, device.id);
       return { kind: "ssh", device };
     }
     const pending = services.pairing.issue(params.name, params.kind, params.key);
@@ -193,7 +195,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "pin.set": ({ db, now }, _caller, params) => setPin(db, params, now().toISOString()),
   "pin.clear": ({ db, now }, _caller, params) => clearPin(db, params, now().toISOString()),
   "agent.list": async (services, _caller, params) => {
-    if (params.refresh === true) await refreshOwnAgents(services);
+    if (params.refresh === true) await Promise.all([refreshOwnAgents(services), refreshSshAgents(services, params.device)]);
     else await agentsReady(services);
     return atSeq(services.db, () => ({ agents: listAgentsFor(services.db, params) }));
   },

@@ -57,6 +57,8 @@ import {
   entrySkipReason,
   errorRowText,
   nextStreamEvent,
+  trackStreamWork,
+  type StreamWork,
   persistSkip,
   STREAM_IDLE_MS,
   switchRowText,
@@ -655,7 +657,7 @@ async function collect(
     })[Symbol.asyncIterator]();
     for (;;) {
       if (isAborted(turnSignal)) throw new Cancelled();
-      const read = await nextStreamEvent(iterator, turnSignal, attempt, host.streamIdleMs ?? STREAM_IDLE_MS);
+      const read = await nextStreamEvent(iterator, turnSignal, attempt, host.streamIdleMs ?? STREAM_IDLE_MS, agent?.work);
       if (read.kind === "idle") return read;
       const next = read.result;
       if (next.done === true) {
@@ -694,27 +696,31 @@ function agentCall(
   host: LoopHost,
   active: ActiveTurn,
   signal: AbortSignal,
-): { readonly cwd: string; readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult> } {
+): { readonly cwd: string; readonly work: StreamWork; readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult> } {
   const dataDir = host.dataDir;
   if (dataDir === undefined) throw new Error("an agent turn needs a data directory");
   const cwd = botFolder(dataDir, active.botId);
   const batch = randomUUID();
   const budget: ToolBudget = { n: 0 };
+  const work = trackStreamWork();
   return {
     cwd,
+    work,
     runTool: (call) =>
-      runAgentTool({
-        host,
-        botId: active.botId,
-        conversationId: active.conversationId,
-        turnId: active.id,
-        batch,
-        signal,
-        limit: STEP_LIMIT,
-        budget,
-        call,
-        execute: executeTool,
-      }),
+      work.run(() =>
+        runAgentTool({
+          host,
+          botId: active.botId,
+          conversationId: active.conversationId,
+          turnId: active.id,
+          batch,
+          signal,
+          limit: STEP_LIMIT,
+          budget,
+          call,
+          execute: executeTool,
+        }),
+      ),
   };
 }
 

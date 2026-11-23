@@ -1,0 +1,96 @@
+import type { DatabaseSync } from "node:sqlite";
+import { shellQuote } from "@chaeyn/maru-runner";
+import { text } from "../db/rows.js";
+import { runSshScript, type SshScriptResult } from "../devices/ssh.js";
+import type { RunResult, Runner } from "../engines/worker.js";
+import { applyAgentReport } from "./agents.js";
+import { detectAgents } from "./detect.js";
+
+export type SshScript = (host: string, script: string) => Promise<SshScriptResult>;
+
+export interface SshAgentsHost {
+  readonly db: DatabaseSync;
+  readonly hub: { flush(): void };
+  readonly now: () => Date;
+  readonly dataDir: string;
+  readonly runEnv: NodeJS.ProcessEnv;
+}
+
+class SshUnanswered extends Error {}
+
+const MARK = "maru-agent";
+const NOT_FOUND = 127;
+/** The same places a Worker launched over ssh looks for an agent CLI. */
+const PATH_PRELUDE = 'PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin"; export PATH\n';
+
+const refreshing = new WeakMap<DatabaseSync, Map<string, Promise<void>>>();
+
+export function agentCheckScript(bin: string, args: readonly string[]): string {
+  const command = [bin, ...args].map(shellQuote).join(" ");
+  return `${PATH_PRELUDE}command -v ${shellQuote(bin)} >/dev/null 2>&1 || { echo '${MARK} ${String(NOT_FOUND)}'; exit 0; }
+out=$(${command} 2>/dev/null </dev/null); code=$?
+printf '%s\\n' "$out"
+echo "${MARK} $code"
+`;
+}
+
+export function parseAgentCheck(stdout: string, bin: string): RunResult | null {
+  const lines = stdout.split("\n");
+  while (lines.length > 0 && lines.at(-1) === "") lines.pop();
+  const match = /^maru-agent (\d{1,3})$/.exec(lines.pop() ?? "");
+  if (match === null) return null;
+  const code = Number(match[1]);
+  if (code === NOT_FOUND) return { code: null, stdout: "", checked: [`${bin} on the ssh host`] };
+  return { code, stdout: lines.join("\n") };
+}
+
+/** Runs an agent CLI on an ssh host, one command at a time. A host that does not answer throws. */
+export function sshEngineRunner(host: string, run: SshScript): Runner {
+  let last: Promise<unknown> = Promise.resolve();
+  let unanswered: SshUnanswered | null = null;
+  return (engine, args) => {
+    const next = last.then(async () => {
+      if (unanswered !== null) throw unanswered;
+      const result = await run(host, agentCheckScript(engine.bin, args));
+      const parsed = result.ok ? parseAgentCheck(result.stdout, engine.bin) : null;
+      if (parsed === null) {
+        unanswered = new SshUnanswered(result.ok ? "the ssh host gave no answer" : result.problem);
+        throw unanswered;
+      }
+      return parsed;
+    });
+    last = next.catch(() => undefined);
+    return next;
+  };
+}
+
+/**
+ * Reads which agent CLIs each ssh device has, so `agent.list` shows them. A device that does not answer keeps the
+ * agents it had.
+ */
+export async function refreshSshAgents(host: SshAgentsHost, only?: string, run?: SshScript): Promise<void> {
+  const script = run ?? ((alias: string, body: string) => runSshScript(alias, host.dataDir, host.runEnv, body));
+  const rows = host.db.prepare("SELECT id, ssh_alias FROM devices WHERE kind = 'ssh' AND revoked_at IS NULL").all();
+  const wanted = rows.filter((row) => only === undefined || text(row, "id") === only);
+  await Promise.all(wanted.map((row) => refreshOne(host, text(row, "id"), text(row, "ssh_alias"), script)));
+}
+
+function refreshOne(host: SshAgentsHost, id: string, alias: string, run: SshScript): Promise<void> {
+  const current = refreshing.get(host.db) ?? new Map<string, Promise<void>>();
+  refreshing.set(host.db, current);
+  const running = current.get(id);
+  if (running !== undefined) return running;
+  const next = detectAgents(sshEngineRunner(alias, run))
+    .then((report) => {
+      const still = host.db.prepare("SELECT id FROM devices WHERE id = ? AND kind = 'ssh' AND revoked_at IS NULL").get(id);
+      if (still === undefined) return;
+      applyAgentReport(host.db, id, report, host.now().toISOString(), true);
+      host.hub.flush();
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      current.delete(id);
+    });
+  current.set(id, next);
+  return next;
+}
