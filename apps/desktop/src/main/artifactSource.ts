@@ -1,5 +1,3 @@
-import { artifactContentSecurityPolicy } from '../shared/artifacts'
-
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
