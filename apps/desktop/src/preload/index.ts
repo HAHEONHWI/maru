@@ -140,6 +140,7 @@ const assistant: AssistantApi = {
   editRoutine: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.editRoutine, input),
   deleteRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteRoutine, id),
   createAgent: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createAgent, input),
+  botTemplates: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.botTemplates),
   deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
   createTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createTeam, input),
   updateTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.updateTeam, input),

@@ -32,6 +32,7 @@ import {
   type SessionHistory,
   type Subagent,
 } from '../../shared/assistant'
+import type { BotTemplateView } from '../../shared/bot-templates'
 import { asSessionHistory, prependOlderMessages } from './olderHistory'
 import {
   hasLeadingMidTurnReplies,
@@ -1193,6 +1194,7 @@ export type AssistantStore = {
   editRoutine(input: RoutineEditInput): Promise<RoutineActionResult>
   deleteRoutine(id: string): Promise<RoutineActionResult>
   createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
+  botTemplates(): Promise<BotTemplateView[]>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createTeam(input: SaveTeamInput): Promise<TeamResult>
   updateTeam(input: SaveTeamInput): Promise<TeamResult>
@@ -1830,6 +1832,10 @@ export function createAssistantStore(
       }
       if (!ok || !createdId) return { ok: false as const, error }
       return { ok: true as const, agentId: createdId }
+    },
+    async botTemplates() {
+      if (!api.botTemplates) return []
+      return api.botTemplates().catch(() => [])
     },
     async deleteAgent(agentId) {
       const agent = state.index.agents.find((row) => row.id === agentId)

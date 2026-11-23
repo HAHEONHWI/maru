@@ -4,6 +4,7 @@ import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
 import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
+import { isBotTemplateId } from '../../shared/bot-templates'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
 import type { ServerMedia } from '../server/media'
@@ -196,8 +197,14 @@ export function startAssistant(
       name: value.name,
       title: typeof value.title === 'string' ? value.title : null,
       emoji: typeof value.emoji === 'string' ? value.emoji : null,
+      template: isBotTemplateId(value.template) ? value.template : null,
+      instructions:
+        typeof value.instructions === 'string' && value.instructions.trim() !== ''
+          ? value.instructions
+          : null,
     })
   })
+  ipcMain.handle(ASSISTANT_CHANNELS.botTemplates, () => chat.botTemplates())
   ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) =>
     typeof agentId === 'string' && agentId !== ''
       ? chat.deleteBot(agentId)

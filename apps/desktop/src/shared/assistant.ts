@@ -1,3 +1,4 @@
+import type { BotTemplateView } from './bot-templates'
 import type { ModelChainsView, SaveModelChainInput, SaveModelChainResult } from './model-chains'
 import type { MaruServerStatus } from './connection'
 import type { RoutineScheduleKind } from './routine-schedule'
@@ -344,6 +345,7 @@ export type CreateAgentInput = {
   model?: string | null
   instructions?: string | null
   emoji?: string | null
+  template?: string | null
 }
 
 export type CreateAgentResult = { ok: true; agentId: string } | { ok: false; error: string }
@@ -371,6 +373,7 @@ export interface AssistantApi {
   editRoutine?(input: RoutineEditInput): Promise<RoutineActionResult>
   deleteRoutine?(id: string): Promise<RoutineActionResult>
   createAgent?(input: CreateAgentInput): Promise<CreateAgentResult>
+  botTemplates?(): Promise<BotTemplateView[]>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createTeam?(input: SaveTeamInput): Promise<TeamResult>
   updateTeam?(input: SaveTeamInput): Promise<TeamResult>
@@ -401,6 +404,7 @@ export const ASSISTANT_CHANNELS = {
   editRoutine: 'assistant:edit-routine',
   deleteRoutine: 'assistant:delete-routine',
   createAgent: 'assistant:create-agent',
+  botTemplates: 'assistant:bot-templates',
   deleteAgent: 'assistant:delete-agent',
   createTeam: 'assistant:create-team',
   updateTeam: 'assistant:update-team',

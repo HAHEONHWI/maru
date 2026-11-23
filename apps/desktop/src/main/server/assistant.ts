@@ -30,6 +30,7 @@ import {
   type SendResult,
   type SessionHistory,
 } from '../../shared/assistant'
+import type { BotTemplateView } from '../../shared/bot-templates'
 import { serverMediaRef } from '../../shared/local-files'
 import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { MaruServerCallError, type ServerRoster } from './client'
@@ -56,6 +57,8 @@ export type CreateServerBotInput = {
   name: string
   emoji?: string | null
   title?: string | null
+  template?: string | null
+  instructions?: string | null
 }
 
 export type ServerAssistant = {
@@ -69,6 +72,7 @@ export type ServerAssistant = {
   react(input: ReactInput): Promise<ReactResult>
   reactions(sessionKey: string): Record<string, ReactionSummary[]>
   createBot(input: CreateServerBotInput): Promise<CreateAgentResult>
+  botTemplates(): Promise<BotTemplateView[]>
   deleteBot(botId: string): Promise<DeleteAgentResult>
   runs(): Run[]
   isChat(sessionKey: string): boolean
@@ -710,10 +714,26 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           name: input.name,
           conversation: newId(),
           appearance,
+          ...(input.template ? { template: input.template } : {}),
+          ...(input.instructions ? { instructions: input.instructions } : {}),
         })
         return { ok: true, agentId: bot.id }
       } catch (error) {
         return { ok: false, error: errorText(error) }
+      }
+    },
+    async botTemplates() {
+      try {
+        const { templates } = await deps.call('bot.templates', {})
+        return templates.map(({ id, name, role, description, starter }) => ({
+          id,
+          name,
+          role,
+          description,
+          starter,
+        }))
+      } catch {
+        return []
       }
     },
     async deleteBot(botId) {
