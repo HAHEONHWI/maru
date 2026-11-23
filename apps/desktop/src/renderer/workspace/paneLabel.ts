@@ -1,5 +1,6 @@
 import { isArtifactUrl } from '../../shared/artifacts'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
+import { artifactPaneTitle } from './artifactTabNames'
 import type { IconName } from '../assistant/icons'
 import type { PaneKind, PaneNode } from './splitTree'
 
@@ -24,7 +25,6 @@ export function paneAccessibleName(
 }
 
 function hostOf(url: string): string | null {
-  if (isArtifactUrl(url)) return 'Page'
   try {
     return new URL(url).host || null
   } catch {
@@ -33,7 +33,10 @@ function hostOf(url: string): string | null {
 }
 
 export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null): string {
-  if (pane.kind === 'browser') return (pane.ref && hostOf(pane.ref)) || 'New tab'
+  if (pane.kind === 'browser') {
+    if (pane.ref && isArtifactUrl(pane.ref)) return artifactPaneTitle(pane)
+    return (pane.ref && hostOf(pane.ref)) || 'New tab'
+  }
   if (pane.kind === 'new') return 'New tab'
   if (pane.kind === 'terminal' || pane.kind === 'run') {
     const ref = parseSessionKey(pane.ref)

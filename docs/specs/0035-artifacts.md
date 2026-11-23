@@ -54,7 +54,8 @@ The page is loaded from `maru-artifact://<media id>/<file name>` in a browser pa
 - A link to an `http:` or `https:` page does not load in the artifact's pane. It opens in a browser pane, in the browser pane's session.
 - The page asks for no permission (camera, microphone, location, notifications): every request is refused.
 - A page that sets no background gets the web's default canvas (white unless the page opts into a dark scheme), not the app's surface.
-- The pane never shows the `maru-artifact:` address. Its tab reads "Page". Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
+- The pane never shows the `maru-artifact:` address. Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
+- The tab reads the page's own `<title>` once the page sets one. Before that, and for a page without a title, it reads the name of the file it was opened from without the `.html` extension (`report.html` gives "report"). A page opened without a file name reads "Page". The tab never shows the address or the media id, even when the page reports one of them as its title.
 - Typing a web address into the artifact's pane is not supported. A link in the page opens in a browser pane, as above.
 
 ### What a bot is told
@@ -70,10 +71,10 @@ The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send -
 ## Test plan
 
 - Server: a file post stores media, binds it to the conversation, and the rendered message has one attachment with the name, type, and size. A file outside the bot folder, a folder, and the sealed store are refused as before.
-- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane.
+- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL with the file's name. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane. An artifact tab reads the page's `<title>`, else the file name, else "Page", and never the address or the media id.
 - End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused.
 
 ## Open questions
 
 1. A page made of several files. A folder could become one artifact with a file list, each file stored as media.
-2. Whether the tab should show the page's title too, and whether the pane should drop the address row, leaving Back, Forward, and Reload beside the tab.
+2. Whether the pane should drop the address row, leaving Back, Forward, and Reload beside the tab.

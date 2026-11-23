@@ -6,6 +6,11 @@ import type { PaneDockTarget, PaneWindowsApi } from '../../shared/pane-windows'
 import { parseSessionKey, type SessionKey } from '../../shared/runs'
 import { destroyGuest, transferGuests } from '../browser/guestRegistry'
 import {
+  forgetArtifactName,
+  resetArtifactTabNames,
+  setArtifactOpenedName,
+} from './artifactTabNames'
+import {
   describeLayoutNotice,
   type PoppedOutWindowV1,
   type WindowBounds,
@@ -206,6 +211,7 @@ export function resetWorkspaceState(): void {
   paneWindowsApi = null
   paneZooms = {}
   poppedOutEntries = []
+  resetArtifactTabNames()
   state = defaultState()
   emit()
 }
@@ -400,12 +406,13 @@ function resolveOpenUrl(raw: string): string | null {
   return result.url
 }
 
-export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void {
+export function openUrlInPane(raw: string, opts?: { fromPaneId?: string; name?: string }): void {
   const url = resolveOpenUrl(raw)
   if (!url) return
 
   const existing = findPaneByRef(state.tree, url, 'browser')
   if (existing && !opts?.fromPaneId) {
+    rememberOpenedName(existing.id, opts?.name)
     setState({
       ...state,
       focusedPaneId: existing.id,
@@ -417,7 +424,9 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   if (opts?.fromPaneId && findPane(state.tree, opts.fromPaneId)) {
     const group = findTabGroup(state.tree, opts.fromPaneId)
     const index = group ? group.tabs.findIndex((tab) => tab.id === opts.fromPaneId) + 1 : undefined
-    setState(withTab(state, createPane('browser', url), { groupId: group?.id, index }))
+    const pane = createPane('browser', url)
+    rememberOpenedName(pane.id, opts.name)
+    setState(withTab(state, pane, { groupId: group?.id, index }))
     return
   }
 
@@ -429,12 +438,19 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
         (focused.ref === null || focused.ref === '') &&
         !isArtifactUrl(url)))
   ) {
+    rememberOpenedName(focused.id, opts?.name)
     const tree = updatePane(state.tree, focused.id, { kind: 'browser', ref: url })
     setState({ ...state, tree, focusedPaneId: focused.id, maximizedPaneId: null })
     return
   }
 
-  setState(withTab(state, createPane('browser', url)))
+  const pane = createPane('browser', url)
+  rememberOpenedName(pane.id, opts?.name)
+  setState(withTab(state, pane))
+}
+
+function rememberOpenedName(paneId: string, name: string | undefined): void {
+  if (name) setArtifactOpenedName(paneId, name)
 }
 
 export function resetLayout(): void {
@@ -496,6 +512,7 @@ export function replacePaneSession(paneId: string, key: SessionKey): void {
 export function closeWorkspacePane(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (pane?.kind === 'browser') destroyGuest(paneId)
+  forgetArtifactName(paneId)
   if (paneId in paneZooms) {
     const restZooms: Record<string, number> = {}
     for (const [id, value] of Object.entries(paneZooms)) {

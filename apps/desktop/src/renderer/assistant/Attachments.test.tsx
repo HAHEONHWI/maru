@@ -465,7 +465,7 @@ describe('an HTML attachment', () => {
     expect(screen.getByText('budget')).toBeTruthy()
     expect(screen.getByText(/^Page/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open budget' }))
-    expect(open).toHaveBeenCalledWith(`maru-artifact://${'d'.repeat(64)}/`)
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'d'.repeat(64)}/`, { name: 'budget' })
     open.mockRestore()
   })
 
