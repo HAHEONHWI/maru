@@ -61,6 +61,16 @@ The page is loaded from `maru-artifact://<media id>/<file name>` in a browser pa
 
 The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send --file` delivers a file, and that one self-contained `.html` file opens beside the chat as a page the user can use, with the list of hosts it may load scripts from.
 
+### Page errors
+
+A user can hand a broken page back to the bot that made it.
+
+- **What is collected:** uncaught exceptions, unhandled promise rejections, console messages at the error level, and a failed load of the page itself. A console message below the error level is ignored, and so is a load the page aborted itself (`ERR_ABORTED`). Failed requests inside the page are not collected, and neither is anything from a browser pane that is not an artifact.
+- **Caps:** at most 20 errors, newest kept, 500 characters each. A report to the bot carries at most 5 of them and 2000 characters.
+- **Cleared on reload:** a new page load starts an empty list, so the bar describes what the current page reported.
+- **Shown as plain text only:** the bar names the count, and **Show** lists the messages as text. Page output is never drawn as markup.
+- **Ask the bot to fix it** fills the composer of the conversation the page was opened from, and never sends. A page opened in an earlier run of the app has no such conversation, so the button is disabled and says why. A draft the user already typed is kept, with the report after it.
+
 ## Security
 
 - A page is code a model wrote. It gets nothing the browser pane would not give a random web page, and less: no user cookies, and no network beyond the listed hosts.
@@ -70,7 +80,7 @@ The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send -
 ## Test plan
 
 - Server: a file post stores media, binds it to the conversation, and the rendered message has one attachment with the name, type, and size. A file outside the bot folder, a folder, and the sealed store are refused as before.
-- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane.
+- Desktop: an HTML attachment draws a card and Open asks for a pane at the artifact URL; another type draws a chip. The request filter allows the artifact's own file and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane. An artifact that logs an error shows the bar, Show lists the message, a reload clears it, and a browser pane does not; Ask the bot to fix it fills the origin conversation's composer without sending, keeping a draft that was already there.
 - End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused.
 
 ## Open questions
