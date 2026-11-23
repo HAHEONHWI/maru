@@ -27,7 +27,8 @@ export interface TurnSources {
 export const MARU_COMMANDS_TEXT = [
   "A bot runs maru through the shell tool. The per-turn token is in the environment. Do not print it.",
   "",
-  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation.",
+  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user.",
+  "To show the user something they can click, write one self-contained .html file (markup, styles, scripts, and data in the one file) and send it with maru send --file. It opens beside the chat as a page. It may load scripts and fonts only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com, code.jquery.com, and Google Fonts, and has no other network access.",
   "maru react <message> <emoji> adds or removes a reaction.",
   "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
