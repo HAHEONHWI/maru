@@ -10,6 +10,7 @@ import {
 } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
+import { finishHookTurn } from "../hooks/runs.js";
 import { setRoutineFinisher, startTurn, type LoopHost } from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
@@ -61,6 +62,7 @@ export function startScheduler(host: LoopHost, later?: Later): () => void {
   }
   setRoutineFinisher((db, nowIso, end) => {
     finishRoutineTurn(db, nowIso, end);
+    finishHookTurn(db, nowIso, end);
   });
   const session: Session = {
     host,

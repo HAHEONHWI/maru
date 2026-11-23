@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
 import { callerFromToken, TURN_TOKEN_HEADER } from "../approvals/token.js";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
+import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
 import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
@@ -69,6 +70,10 @@ async function respond(
     await getMedia(req, res, mediaContext(services));
     return;
   }
+  if (listener === "tcp" && req.method === "POST" && (pathnameOf(req.url) ?? "").startsWith(HOOK_ROUTE_PREFIX)) {
+    await postHook(req, res, services, pathnameOf(req.url) ?? "");
+    return;
+  }
   if (route === "POST /unlock") {
     if (listener !== "unix" || unlock === undefined) {
       sendError(res, 404, "not_found", "unlock is only accepted on the Unix socket");
@@ -79,7 +84,7 @@ async function respond(
   }
   const routes = listener === "unix"
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
-    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>";
+    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, POST /hooks/<id>";
   sendError(res, 404, "not_found", `only ${routes}`);
 }
 

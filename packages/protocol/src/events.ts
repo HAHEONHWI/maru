@@ -25,6 +25,7 @@ import {
   queuedItem,
   routine,
   routineRun,
+  hook,
   run,
   seq,
   worker as workerRecord,
@@ -92,6 +93,10 @@ export const EVENTS = {
     delete: object({ id }),
   }),
   "routine.run": routineRun,
+  hook: tagged("change", {
+    upsert: object({ hook }),
+    delete: object({ id }),
+  }),
   run,
   prefs: tagged("change", {
     pins: object({ pins: pinnedBots }),

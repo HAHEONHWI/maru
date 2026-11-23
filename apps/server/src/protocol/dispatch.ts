@@ -7,6 +7,7 @@ import { deliverBotMessage } from "../bots/message.js";
 import { BOT_TEMPLATES, botStart } from "../bots/templates.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { runRoutine } from "../routines/scheduler.js";
+import { createHook, deleteBotHookSecrets, deleteHook, listHooksFor, updateHook } from "../hooks/hooks.js";
 import {
   dismissWorker,
   finishWorker,
@@ -119,8 +120,9 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "bot.templates": () => ({ templates: [...BOT_TEMPLATES] }),
   "bot.update": ({ db, now }, _caller, params) => updateBot(db, params, now().toISOString()),
-  "bot.delete": async ({ db, now, dataDir }, _caller, params) => {
+  "bot.delete": async ({ db, secrets, now, dataDir }, _caller, params) => {
     if (deletedWithKey(db, params.key, params.id)) return {};
+    await deleteBotHookSecrets({ db, secrets }, params.id);
     await removeBotFolder(dataDir, params.id);
     deleteBot(db, params.id, now().toISOString(), params.key);
     return {};
@@ -258,6 +260,13 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return {};
   },
   "routine.run": (services, caller, params) => runRoutine(services, caller, params),
+  "hook.list": ({ db }, caller, params) => listHooksFor(db, caller, params.bot),
+  "hook.create": ({ db, secrets, now }, caller, params) => createHook({ db, secrets }, caller, params, now()),
+  "hook.update": ({ db, now }, caller, params) => updateHook(db, caller, params, now()),
+  "hook.delete": async ({ db, secrets, now }, caller, params) => {
+    await deleteHook({ db, secrets }, caller, params, now());
+    return {};
+  },
   "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
   "worker.start": async (services, caller, params) => {
     const worker = await startWorkerNow(services, caller, params);

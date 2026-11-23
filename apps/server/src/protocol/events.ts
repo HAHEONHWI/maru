@@ -11,6 +11,7 @@ import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
 import { readRoutine } from "../routines/routines.js";
 import { readRoutineRun } from "../routines/scheduler.js";
+import { readHook } from "../hooks/hooks.js";
 import { readWorker, workerNotice } from "../workers/workers.js";
 import { readDevice } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
@@ -156,6 +157,11 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
     case "routine.run": {
       const run = readRoutineRun(db, ref);
       return run === null ? null : { event: "routine.run", seq: event.seq, data: run };
+    }
+    case "hook": {
+      const hook = readHook(db, ref);
+      const data = hook === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, hook };
+      return { event: "hook", seq: event.seq, data };
     }
     case "worker": {
       const worker = readWorker(db, ref);
