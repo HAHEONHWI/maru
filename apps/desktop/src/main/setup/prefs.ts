@@ -1,11 +1,17 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import {
+  GET_STARTED_UNSEEN,
+  normalizeGetStarted,
+  type GetStartedPrefs,
+} from '../../shared/get-started'
 
 export interface SetupPrefs {
   readonly dismissedAt: number | null
+  readonly getStarted: GetStartedPrefs
 }
 
-const DEFAULTS: SetupPrefs = { dismissedAt: null }
+const DEFAULTS: SetupPrefs = { dismissedAt: null, getStarted: GET_STARTED_UNSEEN }
 
 export interface SetupPrefsStore {
   load(): SetupPrefs
@@ -22,6 +28,7 @@ export function createSetupPrefsStore(file: string): SetupPrefsStore {
             typeof raw.dismissedAt === 'number' && Number.isFinite(raw.dismissedAt)
               ? raw.dismissedAt
               : null,
+          getStarted: normalizeGetStarted(raw.getStarted),
         }
       } catch {
         return { ...DEFAULTS }

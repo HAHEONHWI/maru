@@ -19,7 +19,7 @@ const SETTINGS: WorkspacesSettings = {
   ...NOTIFY_DEFAULTS,
 }
 
-function setup() {
+function setup(pairedServer: string | null = null) {
   const root = mkdtempSync(join(tmpdir(), 'maru-setup-'))
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
   const ipcMain = {
@@ -49,7 +49,7 @@ function setup() {
       env: process.env,
       installScript: null,
       deviceName: 'Maru (desktop)',
-      pairedServer: () => null,
+      pairedServer: () => pairedServer,
       pair: async () => ({ ok: false, error: 'not in tests' }),
     },
   })
@@ -80,6 +80,47 @@ describe('setup ipc', () => {
 
       await t.invoke(SETUP_CHANNELS.dismiss)
       expect(t.prefs.load().dismissedAt).not.toBeNull()
+    } finally {
+      t.dispose()
+      rmSync(t.root, { recursive: true, force: true })
+    }
+  })
+
+  it('opens Get started on a new install and keeps how it was closed', async () => {
+    const t = setup()
+    try {
+      expect(await t.invoke(SETUP_CHANNELS.getStarted)).toEqual({
+        flowVersion: 1,
+        closedAt: null,
+        outcome: null,
+      })
+      await expect(t.invoke(SETUP_CHANNELS.closeGetStarted, 'later')).rejects.toThrow(
+        'Unknown outcome.',
+      )
+      const closed = (await t.invoke(SETUP_CHANNELS.closeGetStarted, 'dismissed')) as {
+        closedAt: number | null
+        outcome: string | null
+      }
+      expect(closed.outcome).toBe('dismissed')
+      expect(closed.closedAt).not.toBeNull()
+      expect(await t.invoke(SETUP_CHANNELS.closeGetStarted, 'completed')).toEqual(closed)
+
+      await t.invoke(SETUP_CHANNELS.dismiss)
+      expect(t.prefs.load().getStarted).toEqual(closed)
+
+      expect(await t.invoke(SETUP_CHANNELS.reopenGetStarted)).toMatchObject({ closedAt: null })
+      expect(t.prefs.load().dismissedAt).not.toBeNull()
+    } finally {
+      t.dispose()
+      rmSync(t.root, { recursive: true, force: true })
+    }
+  })
+
+  it('never opens Get started on an install that is already paired', async () => {
+    const t = setup('ws://127.0.0.1:8787')
+    try {
+      expect(await t.invoke(SETUP_CHANNELS.getStarted)).toMatchObject({ outcome: 'completed' })
+      expect(t.prefs.load().getStarted.closedAt).not.toBeNull()
     } finally {
       t.dispose()
       rmSync(t.root, { recursive: true, force: true })

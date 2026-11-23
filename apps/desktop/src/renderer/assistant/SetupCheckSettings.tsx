@@ -10,6 +10,7 @@ import type {
 } from '../../shared/setup'
 import { usePortalContainer } from './context'
 import { createFakeServerInstall, fakeServerInstallMode } from './fakeServerInstall'
+import { getStartedApi, reopenGetStarted } from './getStartedPrefs'
 
 type Status =
   | { kind: 'loading' }
@@ -455,6 +456,11 @@ export function SetupCheckSettings() {
         </div>
       ) : null}
       <div className="setup-check-footer">
+        {getStartedApi() ? (
+          <button type="button" className="runs-button" onClick={() => void reopenGetStarted()}>
+            Show Get started
+          </button>
+        ) : null}
         <button type="button" className="runs-button" onClick={() => void load()}>
           Recheck
         </button>

@@ -31,7 +31,7 @@ import { agentAppearanceStore } from './agentAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
-import { bindSettingsNav } from './settingsNav'
+import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
@@ -50,7 +50,7 @@ const SettingsModal = lazy(() =>
 type Overlay =
   | { kind: 'none' }
   | { kind: 'palette' }
-  | { kind: 'new-bot' }
+  | { kind: 'new-bot'; template?: string }
   | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
 
@@ -203,6 +203,7 @@ function Panel() {
   const openSettings = (section: SettingsSection) => setOverlay({ kind: 'settings', section })
 
   useEffect(() => bindSettingsNav(openSettings), [])
+  useEffect(() => bindNewBotNav((template) => setOverlay({ kind: 'new-bot', template })), [])
 
   useEffect(() => {
     let live = true
@@ -281,7 +282,9 @@ function Panel() {
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onOpenSettings={openSettings} />
         )}
-        {overlay.kind === 'new-bot' && <NewBotDialog onClose={close} />}
+        {overlay.kind === 'new-bot' && (
+          <NewBotDialog onClose={close} initialTemplate={overlay.template} />
+        )}
         {botInfoAgent && (
           <BotInfo agent={botInfoAgent} onClose={close} onOpenSettings={openSettings} />
         )}

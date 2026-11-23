@@ -20,6 +20,13 @@ import {
 } from '../../shared/runs'
 import type { MaruServerPairInput, MaruServerPairResult } from '../../shared/connection'
 import {
+  closedGetStarted,
+  firstGetStarted,
+  GET_STARTED_FLOW_VERSION,
+  GET_STARTED_OPEN,
+  isGetStartedOutcome,
+} from '../../shared/get-started'
+import {
   SETUP_CHANNELS,
   toSetupToolRowView,
   type ServerInstallOutcome,
@@ -40,7 +47,7 @@ import {
   type SshConnection,
   type WorkspacesStore,
 } from '@chaeyn/maru-runner'
-import type { SetupPrefsStore } from './prefs'
+import type { SetupPrefs, SetupPrefsStore } from './prefs'
 import {
   installMaruServer,
   localInstallRun,
@@ -267,8 +274,29 @@ export function registerSetupIpc({
   })
 
   handle(SETUP_CHANNELS.dismiss, () => {
-    deps.prefs.save({ dismissedAt: Date.now() })
+    deps.prefs.save({ ...deps.prefs.load(), dismissedAt: Date.now() })
   })
+
+  function getStartedPrefs(): SetupPrefs {
+    const prefs = deps.prefs.load()
+    if (prefs.getStarted.flowVersion === GET_STARTED_FLOW_VERSION) return prefs
+    const getStarted = firstGetStarted(deps.pairedServer() !== null, Date.now())
+    return deps.prefs.save({ ...prefs, getStarted })
+  }
+
+  handle(SETUP_CHANNELS.getStarted, () => getStartedPrefs().getStarted)
+
+  handle(SETUP_CHANNELS.closeGetStarted, (raw) => {
+    if (!isGetStartedOutcome(raw)) throw new Error('Unknown outcome.')
+    const prefs = getStartedPrefs()
+    if (prefs.getStarted.closedAt !== null) return prefs.getStarted
+    return deps.prefs.save({ ...prefs, getStarted: closedGetStarted(raw, Date.now()) }).getStarted
+  })
+
+  handle(
+    SETUP_CHANNELS.reopenGetStarted,
+    () => deps.prefs.save({ ...deps.prefs.load(), getStarted: GET_STARTED_OPEN }).getStarted,
+  )
 
   handle(SETUP_CHANNELS.copy, (raw) => {
     if (typeof raw !== 'string' || raw.length === 0 || raw.length > COPY_MAX_CHARS) {

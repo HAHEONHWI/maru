@@ -427,6 +427,7 @@ export const STATES = [
   },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
+  { id: "first-run-bot", scenario: "first-run-bot", enter: null },
 ];
 
 const SCENARIOS = {
@@ -451,6 +452,11 @@ const SCENARIOS = {
     messages: 0,
     empty: true,
     query: { fakeEmpty: "1", fakeConnection: "off", fakeSubscriptions: "empty" },
+  },
+  "first-run-bot": {
+    messages: 0,
+    empty: true,
+    query: { fakeEmpty: "1", fakeConnection: "connected" },
   },
 };
 

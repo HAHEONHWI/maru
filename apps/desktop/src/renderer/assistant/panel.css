@@ -3255,6 +3255,78 @@ html:lang(ko) .composer-input {
   max-width: var(--dialog-width);
 }
 
+.get-started-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, calc(1.5 * var(--dialog-width)));
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.get-started-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+
+.get-started-step[data-state='current'] {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+}
+
+.get-started-step[data-state='waiting'] {
+  color: var(--text-weak);
+}
+
+.get-started-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.get-started-step[data-state='done'] .get-started-mark {
+  background: var(--success);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+.get-started-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-0);
+  min-width: 0;
+}
+
+.get-started-title {
+  font-weight: var(--weight-medium);
+}
+
+.get-started-detail {
+  color: var(--text-weak);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.get-started-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .conversation-empty-server {
   display: flex;
   flex-wrap: wrap;

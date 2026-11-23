@@ -60,7 +60,11 @@ import {
   type ComposeIntent,
   type SendOptions,
 } from './store'
-import { requestOpenSettings } from './settingsNav'
+import { GetStarted } from './GetStarted'
+import { closeGetStarted, useGetStartedPrefs } from './getStartedPrefs'
+import { requestNewBot, requestOpenSettings } from './settingsNav'
+import { useSubscriptions } from './useSubscriptions'
+import { getStartedComplete, getStartedShown, getStartedSteps } from '../../shared/get-started'
 import { Thread } from './Thread'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
@@ -478,10 +482,44 @@ export function Conversation({
       ? view.session.key
       : `new:${view?.kind === 'agent' ? view.agentId : view?.kind === 'group' ? view.groupId : ''}`
 
-  const hasBots = selectAgents(state).length > 0
+  const botCount = selectAgents(state).length
+  const hasBots = botCount > 0
   const openAccount = onOpenAccount ?? (() => requestOpenSettings('account'))
+  const getStartedPrefs = useGetStartedPrefs()
+  const { snapshot: subscriptions, loading: subscriptionsLoading } = useSubscriptions()
+  const getStartedOpen = getStartedShown(getStartedPrefs)
+  const steps = useMemo(
+    () =>
+      getStartedSteps({
+        server: link.status,
+        accounts: subscriptions.accounts.map((group) => ({
+          label: group.providerLabel,
+          tone: group.tone,
+        })),
+        bots: botCount,
+      }),
+    [link.status, subscriptions.accounts, botCount],
+  )
+  const stepsDone = getStartedComplete(steps)
+  useEffect(() => {
+    if (getStartedOpen && stepsDone && !subscriptionsLoading) void closeGetStarted('completed')
+  }, [getStartedOpen, stepsDone, subscriptionsLoading])
   let body
-  if (!view) {
+  if (!view && getStartedOpen && !stepsDone) {
+    body = (
+      <GetStarted
+        steps={steps}
+        status={link.status}
+        onInstallServer={() => requestOpenSettings('setup')}
+        onOpenConnection={onOpenConnection}
+        onOpenAccount={openAccount}
+        onNewBot={() => {
+          if (!requestNewBot('assistant')) onNewBot?.()
+        }}
+        onSkip={() => void closeGetStarted('dismissed')}
+      />
+    )
+  } else if (!view) {
     body = (
       <ServerEmptyState
         status={link.status}
