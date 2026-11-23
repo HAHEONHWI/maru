@@ -20,6 +20,7 @@ import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
+import { hookNameOf, hookTurnPrompt } from "../hooks/turn.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
 import { bindAttachments } from "../media/store.js";
@@ -1129,7 +1130,7 @@ function loadActive(host: LoopHost, turnId: string): ActiveTurn | null {
     botId: conversation.botId,
     trigger: triggerFrom(text(row, "trigger")),
     routineId: textOrNull(row, "routine_id"),
-    prompt: textOrNull(row, "prompt"),
+    prompt: hookTurnPrompt(host.db, turnId, textOrNull(row, "prompt")),
     entry: null,
     accountLabel: null,
   };
@@ -1274,7 +1275,7 @@ function botOf(db: DatabaseSync, conversationId: string): string | null {
 function routineNameOf(db: DatabaseSync, routineId: string | null): string | null {
   if (routineId === null) return null;
   const row = db.prepare("SELECT name FROM routines WHERE id = ?").get(routineId);
-  return row === undefined ? null : text(row, "name");
+  return row === undefined ? hookNameOf(db, routineId) : text(row, "name");
 }
 
 function attemptsFor(options: EndOptions, row: Row): Attempt[] {
