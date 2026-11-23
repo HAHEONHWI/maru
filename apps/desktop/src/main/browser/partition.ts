@@ -8,6 +8,7 @@ import {
   type BrowserDownloadEvent,
   type BrowserDownloadState,
 } from '../../shared/browser'
+import { ARTIFACT_PARTITION } from '../../shared/artifacts'
 import { isBrowserPermissionAllowed } from './permissions'
 import { matchBrowserAppShortcut } from './shortcuts'
 import {
@@ -135,7 +136,8 @@ export function hardenWillAttach(
   params: Record<string, unknown>,
   chromeCompatPreloadPath?: string,
 ): void {
-  params['partition'] = BROWSER_PARTITION
+  params['partition'] =
+    params['partition'] === ARTIFACT_PARTITION ? ARTIFACT_PARTITION : BROWSER_PARTITION
   delete (webPreferences as { preloadURL?: string }).preloadURL
   if (chromeCompatPreloadPath) {
     webPreferences.preload = chromeCompatPreloadPath

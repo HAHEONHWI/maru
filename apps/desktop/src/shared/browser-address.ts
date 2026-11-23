@@ -1,3 +1,4 @@
+import { ARTIFACT_SCHEME } from './artifacts'
 import { BROWSER_INPUT_MAX } from './browser'
 
 export type NormalizeAddressResult =
@@ -60,6 +61,7 @@ function readScheme(input: string): string | null {
 export function displayHost(url: string): string {
   try {
     const parsed = new URL(url)
+    if (parsed.protocol === `${ARTIFACT_SCHEME}:`) return 'Page'
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return url
     return parsed.host || url
   } catch {

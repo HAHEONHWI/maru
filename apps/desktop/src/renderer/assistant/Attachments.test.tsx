@@ -443,3 +443,44 @@ describe('AttachmentList', () => {
     expect(reveal).toHaveBeenCalledWith('/tmp/desk.png')
   })
 })
+
+describe('an HTML attachment', () => {
+  const page: AttachmentInfo = {
+    name: 'budget.html',
+    mimeType: 'text/html',
+    size: 2048,
+    ref: `maru-media:${'d'.repeat(64)}`,
+  }
+
+  it('draws a page card in a message and opens it beside the conversation', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const store = await import('../workspace/workspaceStore')
+    const open = vi.spyOn(store, 'openUrlInPane').mockImplementation(() => undefined)
+    const attachment = { ...page, ref: serverMediaRef('d'.repeat(64)) }
+    render(
+      <UiProvider container={null}>
+        <AttachmentList attachments={[attachment]} label="Attachments" />
+      </UiProvider>,
+    )
+    expect(screen.getByText('budget')).toBeTruthy()
+    expect(screen.getByText(/^Page/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open budget' }))
+    expect(open).toHaveBeenCalledWith(`maru-artifact://${'d'.repeat(64)}/`)
+    open.mockRestore()
+  })
+
+  it('stays a plain file in the composer, and when the file is not on a Maru Server', () => {
+    render(
+      <UiProvider container={null}>
+        <AttachmentList
+          attachments={[{ ...page, ref: undefined }]}
+          label="Attachments"
+          removable
+          onRemove={() => undefined}
+        />
+      </UiProvider>,
+    )
+    expect(screen.queryByRole('button', { name: 'Open budget' })).toBeNull()
+    expect(screen.getByText('budget.html')).toBeTruthy()
+  })
+})

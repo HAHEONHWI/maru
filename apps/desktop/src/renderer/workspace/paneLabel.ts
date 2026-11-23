@@ -1,3 +1,4 @@
+import { isArtifactUrl } from '../../shared/artifacts'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
 import type { IconName } from '../assistant/icons'
 import type { PaneKind, PaneNode } from './splitTree'
@@ -23,6 +24,7 @@ export function paneAccessibleName(
 }
 
 function hostOf(url: string): string | null {
+  if (isArtifactUrl(url)) return 'Page'
   try {
     return new URL(url).host || null
   } catch {
