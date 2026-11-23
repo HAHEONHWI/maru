@@ -46,6 +46,7 @@ import {
 import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
 import { connectionLines } from "../tools/connector.js";
+import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { composeSystem, contextFor, withSummary } from "./context.js";
@@ -247,6 +248,7 @@ function storeUserSend(
   appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
   if (queued) appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
+  recordCorrection(host.db, { conversationId, newTurnId: turnId, messageId, text: params.text, now: nowIso(host) });
   return { messageId, turnId, launches: queued ? [] : [turnId], interrupted };
 }
 
@@ -815,6 +817,17 @@ async function runTools(
     withTransaction(host.db, () => {
       updateStep(host.db, step.id, next);
       appendEvent(host.db, { type: "message", ref: step.id, createdAt: nowIso(host) });
+      recordToolEvidence(host.db, {
+        turnId: active.id,
+        conversationId: active.conversationId,
+        botId: active.botId,
+        messageId: step.id,
+        tool: step.data.tool,
+        arguments: step.data.arguments,
+        status: outcome.status,
+        summary: next.summary,
+        now: nowIso(host),
+      });
       if (connect !== undefined && active.trigger !== "routine") {
         writeConnectCard(
           host.db,

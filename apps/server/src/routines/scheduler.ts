@@ -28,9 +28,17 @@ interface Timer {
 
 type Later = (ms: number, run: () => void) => Timer;
 
+/** A system job that is not a routine, such as the skill loop run (spec 0036). `run` must move `next` forward. */
+export interface SchedulerJob {
+  readonly name: string;
+  next(): Date | null;
+  run(): void;
+}
+
 interface Session {
   readonly host: LoopHost;
   readonly later: Later;
+  readonly jobs: readonly SchedulerJob[];
   timer: Timer | null;
   stopped: boolean;
 }
@@ -55,7 +63,7 @@ interface RoutineEnd {
 const sessions = new WeakMap<DatabaseSync, Session>();
 const runKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
-export function startScheduler(host: LoopHost, later?: Later): () => void {
+export function startScheduler(host: LoopHost, later?: Later, jobs: readonly SchedulerJob[] = []): () => void {
   const existing = sessions.get(host.db);
   if (existing !== undefined && !existing.stopped) {
     return () => {
@@ -69,6 +77,7 @@ export function startScheduler(host: LoopHost, later?: Later): () => void {
   const session: Session = {
     host,
     later: later ?? defaultLater,
+    jobs,
     timer: null,
     stopped: false,
   };
@@ -173,6 +182,10 @@ function catchUp(session: Session): void {
     else fireDue(session, row, now, nowIso);
   }
   fireDueWakes(session.host);
+  for (const job of session.jobs) {
+    const due = job.next();
+    if (due !== null && due.getTime() <= now.getTime()) job.run();
+  }
 }
 
 function arm(session: Session): void {
@@ -187,12 +200,16 @@ function arm(session: Session): void {
        ORDER BY next_run_at, id LIMIT 1`,
     )
     .get(nowIso);
-  const routineAt = row === undefined ? null : text(row, "next_run_at");
+  const times = row === undefined ? [] : [Date.parse(text(row, "next_run_at"))];
   const wakeAt = nextWakeAt(session.host.db, nowIso);
-  const dueAt = routineAt === null ? wakeAt : wakeAt === null || routineAt <= wakeAt ? routineAt : wakeAt;
-  if (dueAt === null) return;
+  if (wakeAt !== null) times.push(Date.parse(wakeAt));
+  for (const job of session.jobs) {
+    const due = job.next();
+    if (due !== null) times.push(due.getTime());
+  }
+  if (times.length === 0) return;
   // setTimeout cannot wait past about 24 days, and a follow-up may be 30 days out.
-  const wait = Math.min(DAY_MS, Math.max(0, Date.parse(dueAt) - session.host.now().getTime()));
+  const wait = Math.min(DAY_MS, Math.max(0, Math.min(...times) - session.host.now().getTime()));
   const handle = session.later(wait, () => {
     session.timer = null;
     if (session.stopped) return;

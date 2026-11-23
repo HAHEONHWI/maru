@@ -815,6 +815,68 @@ ALTER TABLE bots ADD COLUMN check_in_minutes INTEGER CHECK (
 ALTER TABLE bots ADD COLUMN check_in_next_at TEXT;
 `;
 
+const SKILL_LOOP_SQL = `
+CREATE TABLE skill_evidence (
+  id TEXT PRIMARY KEY,
+  turn_id TEXT NOT NULL REFERENCES turns (id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL,
+  message_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('skill-load', 'tool-failed', 'tool-denied', 'correction')),
+  skill TEXT,
+  tool TEXT,
+  detail TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX skill_evidence_conversation ON skill_evidence (conversation_id, created_at);
+CREATE INDEX skill_evidence_bot ON skill_evidence (bot_id, created_at);
+CREATE INDEX skill_evidence_turn ON skill_evidence (turn_id);
+CREATE INDEX skill_evidence_time ON skill_evidence (created_at);
+
+CREATE TABLE skill_runs (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT,
+  trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'manual')),
+  status TEXT NOT NULL CHECK (status IN ('running', 'done', 'abstained', 'error')),
+  note TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+
+CREATE TABLE skill_proposals (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES skill_runs (id),
+  action TEXT NOT NULL CHECK (action IN ('create', 'update', 'retire')),
+  skill TEXT NOT NULL,
+  content TEXT,
+  base_hash TEXT,
+  retire TEXT,
+  retire_base_hash TEXT,
+  retire_reason TEXT,
+  evidence TEXT NOT NULL CHECK (json_valid(evidence)),
+  occurrences INTEGER NOT NULL CHECK (occurrences >= 0),
+  reasoning TEXT NOT NULL,
+  checks TEXT NOT NULL CHECK (json_valid(checks)),
+  judge TEXT CHECK (judge IS NULL OR json_valid(judge)),
+  status TEXT NOT NULL CHECK (status IN ('rejected', 'waiting', 'verified', 'applied', 'declined', 'stale')),
+  created_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT
+);
+CREATE INDEX skill_proposals_run ON skill_proposals (run_id);
+CREATE INDEX skill_proposals_skill ON skill_proposals (skill, status);
+
+CREATE TABLE skill_versions (
+  skill TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version > 0),
+  proposal_id TEXT REFERENCES skill_proposals (id),
+  action TEXT NOT NULL CHECK (action IN ('create', 'update', 'retire')),
+  hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (skill, version)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -951,6 +1013,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 27,
+    name: "skill_loop",
+    sql: SKILL_LOOP_SQL,
+  },
+  {
+    version: 28,
     name: "wakes",
     sql: WAKES_SQL,
     foreignKeys: "off",

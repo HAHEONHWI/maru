@@ -66,7 +66,8 @@ import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
-import { listSkills } from "../skills/skills.js";
+import { listEvidence } from "../skills/evidence.js";
+import { approveProposal, listProposals, readLoop, reflectNow, rejectProposal, setLoop, listSkillLibrary } from "../skills/loop.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
@@ -232,7 +233,18 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return atSeq(db, () => listModelAccounts(db, at, params.account));
   },
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
-  "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
+  "skill.list": ({ db, dataDir }) => ({ skills: listSkillLibrary(db, dataDir) }),
+  "skill.evidence.list": ({ db }, _caller, params) => ({ evidence: listEvidence(db, params) }),
+  "skill.reflect": (services, _caller, params) => reflectNow(services, params),
+  "skill.proposal.list": ({ db }, _caller, params) => ({ proposals: listProposals(db, params) }),
+  "skill.proposal.approve": (services, caller, params) => approveProposal(services, params, actorOf(caller)),
+  "skill.proposal.reject": (services, caller, params) => rejectProposal(services, params, actorOf(caller)),
+  "skill.loop.get": ({ db }) => readLoop(db),
+  "skill.loop.set": ({ db, now }, _caller, params) => {
+    const loop = setLoop(db, params, now().toISOString());
+    noteSchedule(db);
+    return loop;
+  },
   "settings.get": ({ db }) => atSeq(db, () => readSettings(db)),
   "settings.update": async ({ db, hub, now }, _caller, params) => {
     const settings = updateSettings(db, params, now().toISOString());

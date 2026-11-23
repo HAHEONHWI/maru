@@ -3,8 +3,9 @@
 - Status: draft
 - Milestone: M1 (Grok import conversion), public alpha (sharing)
 - Decision: [ADR 0004](../adr/0004-skills-first-and-maru-bots.md)
-- Related: specs [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0027](0027-maru-server.md)
+- Related: specs [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0027](0027-maru-server.md)·[0036](0036-skill-improvement-loop.md)
 - Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
+- Updated 2026-11-23 for the skill improvement loop (spec [0036](0036-skill-improvement-loop.md)): two occurrences, provenance, and the cap.
 
 > Note: this spec describes the earlier OpenClaw Gateway integration. Maru Server replaced it ([ADR 0013](../adr/0013-replace-openclaw-with-maru-server.md)); see [spec 0027](0027-maru-server.md) for the current design.
 
@@ -121,13 +122,21 @@ my-bot/
 
 ### Skill lifecycle
 
-- **Create**: on request in chat, or Maru proposes a skill when the same procedure has been repeated three or more times.
-  It is saved only after approval.
+- **Create**: on request in chat, or the skill improvement loop (spec [0036](0036-skill-improvement-loop.md)) proposes a skill when the same
+  reusable behavior shows up in **two independent occurrences** (two different turns, counted across all bots that share the catalog).
+  It is saved only after approval (`maru skill proposal approve <id>`). The loop is off until the user turns it on.
+- **Update by the loop**: when the loop is on, a verified update to a skill the loop made applies by itself after one grounded occurrence
+  (a turn that loaded the skill). The loop never edits or retires shipped skills (links from the repo's `skills/`) or skills the user wrote,
+  and a loop-made skill the user edits by hand becomes the user's. Retiring a loop-made skill waits for approval like a create.
+- **Cap**: at most 10 loop-made skills. At the cap a new one must retire a loop-made skill and say why the new one is more useful.
 - **Format**: only the standard front matter (`name`, `description`) is required. The description is how a skill is picked, so it must
   say when to use the skill.
-- **Storage**: kept as versions in Git on the server. A skill shared by several bots has one copy in the shared skills folder and is divided with
+- **Storage**: account-wide in `<dataDir>/skills`. Each change the loop makes is a new version; earlier versions stay in
+  `<dataDir>/skill-versions/<name>/` (files, not Git). A skill shared by several bots has one copy in the shared skills folder and is divided with
   per-agent allowlists (spec 0004 step 6).
-- **Library screen**: shows the source (created by the user / imported / third party), the use count, and the last use date. It proposes
+- **Provenance**: each skill has an origin, `shipped`, `user`, or `auto` (made by the loop). A loop-made skill also records its version,
+  the proposal that produced the current version, and when it changed. `maru skill ls` shows them; the library screen is not built yet.
+- **Library screen**: shows the source (created by the user / imported / third party / made by the loop), the use count, and the last use date. It proposes
   cleaning up skills unused for more than 30 days.
 
 ## Security and approvals
