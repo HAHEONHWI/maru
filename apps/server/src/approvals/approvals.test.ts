@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { beginTurnToken, endTurnToken, TURN_TOKEN_ENV } from "./token.js";
-import { createBot, listBots } from "../bots/bots.js";
+import { createBot, listBots, updateConversationSettings } from "../bots/bots.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { readConversationPage } from "../conversations/messages.js";
@@ -22,7 +22,7 @@ import { Hub, type Subscriber } from "../protocol/hub.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
 import type { SecretStore } from "../secrets/store.js";
 import { installToolRunner } from "../tools/run.js";
-import { resolveApproval, expireDue } from "./store.js";
+import { allowCleared, resolveApproval, expireDue } from "./store.js";
 
 const turns: string[] = [];
 const dbs: DatabaseSync[] = [];
@@ -58,6 +58,35 @@ describe("approvals", () => {
     });
     expect(existsSync(denied)).toBe(false);
     expect(states(fixture.left).filter((state) => state === "denied").length).toBeGreaterThan(0);
+  });
+
+  it("runs a waiting call when the conversation switches to Full access, and leaves it waiting otherwise", async () => {
+    const fixture = openLoop();
+    const effect = join(fixture.folder, "effect.txt");
+    const now = (): string => new Date().toISOString();
+
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: randomUUID(),
+      text: `printf x >> ${effect}`,
+    });
+    const id = await pendingId(fixture.db, sent.turn);
+    expect(await allowCleared(fixture.db, fixture.host.hub, now())).toBe(0);
+    expect(existsSync(effect)).toBe(false);
+
+    updateConversationSettings(
+      fixture.db,
+      { conversation: fixture.conversationId, key: randomUUID(), permission: "full", confirm: "full-access" },
+      now(),
+    );
+    expect(await allowCleared(fixture.db, fixture.host.hub, now())).toBe(1);
+    await settled(fixture.db, sent.turn);
+
+    expect(readFileSync(effect, "utf8")).toBe("x");
+    const row = fixture.db.prepare("SELECT status, decided_by FROM approvals WHERE id = ?").get(id);
+    expect(row).toMatchObject({ status: "allow-once", decided_by: null });
+    expect(actions(fixture.db)).toEqual(expect.arrayContaining(["tool.ask", "tool.allow"]));
+    expect(await allowCleared(fixture.db, fixture.host.hub, now())).toBe(0);
   });
 
   it("expires an unanswered approval as deny and does not run the tool", async () => {

@@ -34,7 +34,7 @@ import {
   type McpClient,
 } from "../connectors/connectors.js";
 import { gateBot, noteBotChange } from "../approvals/gate.js";
-import { listApprovals, resolveApproval } from "../approvals/store.js";
+import { allowCleared, listApprovals, resolveApproval } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
@@ -119,7 +119,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return bot;
   },
   "bot.templates": () => ({ templates: [...BOT_TEMPLATES] }),
-  "bot.update": ({ db, now }, _caller, params) => updateBot(db, params, now().toISOString()),
+  "bot.update": async ({ db, hub, now }, _caller, params) => {
+    const bot = updateBot(db, params, now().toISOString());
+    if (params.permission !== undefined || params.allowlist !== undefined) await allowCleared(db, hub, now().toISOString());
+    return bot;
+  },
   "bot.delete": async (services, caller, params) => {
     const { db, secrets, now, dataDir } = services;
     if (deletedWithKey(db, params.key, params.id)) return {};
@@ -226,7 +230,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
   "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
   "settings.get": ({ db }) => atSeq(db, () => readSettings(db)),
-  "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
+  "settings.update": async ({ db, hub, now }, _caller, params) => {
+    const settings = updateSettings(db, params, now().toISOString());
+    if (params.permission !== undefined) await allowCleared(db, hub, now().toISOString());
+    return settings;
+  },
   "prefs.get": ({ db }) => atSeq(db, () => readPrefs(db)),
   "prefs.pins.set": ({ db, now }, _caller, params) => setPins(db, params, now().toISOString()),
   "prefs.groups.set": ({ db, now }, _caller, params) => setGroups(db, params, now().toISOString()),
@@ -246,7 +254,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.queue.remove": ({ db, now }, _caller, params) => removeQueued(db, params, now().toISOString()),
   "conversation.queue.move": ({ db, now }, _caller, params) => moveQueued(db, params, now().toISOString()),
   "conversation.queue.sendNow": (services, _caller, params) => sendQueuedNow(services, params),
-  "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
+  "conversation.settings": async ({ db, hub, now }, _caller, params) => {
+    const conversation = updateConversationSettings(db, params, now().toISOString());
+    if (params.permission !== undefined) await allowCleared(db, hub, now().toISOString());
+    return conversation;
+  },
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
   "team.create": ({ db, now }, _caller, params) => createTeam(db, params, now().toISOString()),
   "team.update": ({ db, now }, _caller, params) => updateTeam(db, params, now().toISOString()),

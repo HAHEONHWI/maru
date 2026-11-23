@@ -85,7 +85,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 ## Security and approvals
 
-- Full access requires a confirmation that says the bot can change any file and run any command without asking, that pending approvals are canceled, and that switching back does not undo its work. The confirmation is a protocol field, so the `maru` CLI asks the same way.
+- Full access requires a confirmation that says the bot can change any file and run any command without asking, that a command waiting for approval runs, and that switching back does not undo its work. The confirmation is a protocol field, so the `maru` CLI asks the same way.
 - The server enforces the mode; there are no scopes to mirror.
 - The server validates every `conversation.settings` call. It accepts only the three fields and the four permission modes.
 

@@ -28,6 +28,8 @@ interface ApprovalRequestBase {
   readonly actor: string;
   readonly signal?: AbortSignal;
   readonly binding?: string;
+  /** True when the call would now be allowed without asking, for example after a switch to Full access. */
+  readonly recheck?: () => Promise<boolean>;
 }
 
 export type ApprovalRequest = ApprovalRequestBase &
@@ -40,6 +42,7 @@ interface Settler {
 }
 
 const waiters = new Map<string, Settler>();
+const rechecks = new Map<string, () => Promise<boolean>>();
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
@@ -60,6 +63,7 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
     if (settled) return;
     settled = true;
     waiters.delete(id);
+    rechecks.delete(id);
     run();
   };
   const settler: Settler = {
@@ -80,6 +84,7 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
     },
   };
   waiters.set(id, settler);
+  if (input.recheck !== undefined) rechecks.set(id, input.recheck);
 
   const onStop = (): void => {
     conclude(input.db, input.hub, id, "deny", input.botId, new Date().toISOString(), `bot:${input.botId}`, "tool.deny");
@@ -129,6 +134,7 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
     stopListening();
     signal?.removeEventListener("abort", onAbort);
     waiters.delete(id);
+    rechecks.delete(id);
     throw error;
   }
 
@@ -185,6 +191,18 @@ export function expireDue(db: DatabaseSync, hub: Hub, now: string): number {
     const botId = text(row, "bot_id");
     const tool = text(row, "tool");
     if (conclude(db, hub, id, "deny", null, now, `bot:${botId}`, "tool.expire", `${id} ${tool}`)) count += 1;
+  }
+  return count;
+}
+
+/** Allows each pending approval whose call the settings no longer stop, and lets that call run. */
+export async function allowCleared(db: DatabaseSync, hub: Hub, now: string): Promise<number> {
+  let count = 0;
+  for (const [id, recheck] of [...rechecks]) {
+    const row = readRow(db, id);
+    if (row === null || text(row, "status") !== "pending") continue;
+    const cleared = await recheck().catch(() => false);
+    if (cleared && conclude(db, hub, id, "allow-once", null, now, `bot:${text(row, "bot_id")}`, "tool.allow")) count += 1;
   }
   return count;
 }
