@@ -27,6 +27,8 @@ const rendererIndex = path.join(
 );
 
 const REPLY = "Hello from the model the test runs.";
+const GREETING = "Hi, I am your new assistant. What do you need?";
+const GREETING_PROMPT = "The user just created you and has not written yet.";
 const QUESTION = "What can you do for me?";
 const ARTIFACT_PAGE = [
   "<!doctype html>",
@@ -159,7 +161,7 @@ function toolFrames(name, input) {
 
 /**
  * A model endpoint that answers every turn with one line and keeps what it was sent.
- * A call queued with useTool is answered once with that tool call instead.
+ * A call queued with useTool or say is answered once with that tool call or text instead.
  */
 export async function startModel() {
   const requests = [];
@@ -205,6 +207,7 @@ export async function startModel() {
     baseUrl: `http://127.0.0.1:${String(port)}/v1`,
     requests,
     useTool: (name, input) => queued.push(toolFrames(name, input)),
+    say: (text) => queued.push(replyFrames(text)),
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
@@ -491,6 +494,8 @@ async function firstRun(world, options, log, model, daemon) {
       dialog.template === "Assistant",
     );
     await shot(cdp, options, "5-new-bot");
+    const beforeCreate = model.requests.length;
+    model.say(GREETING);
     await cdp.evaluate(clickButton, "Create");
     await until(
       "the bot's chat opens",
@@ -498,6 +503,28 @@ async function firstRun(world, options, log, model, daemon) {
       Boolean,
     );
     check(log, "Create opens the new bot's chat", true);
+
+    const greeted = await until(
+      "the greeting arrives before anyone writes",
+      () => cdp.evaluate(pageText),
+      (text) => text.includes(GREETING),
+      30_000,
+    );
+    check(
+      log,
+      "the new bot says hello first, before the question is sent",
+      !greeted.includes(QUESTION),
+    );
+    const greetingRequest = model.requests[beforeCreate] ?? "";
+    check(
+      log,
+      "the first model request is the greeting, with the bot's instructions",
+      model.requests.length === beforeCreate + 1 &&
+        greetingRequest.includes(GREETING_PROMPT) &&
+        greetingRequest.includes("You are the user's personal assistant."),
+      String(model.requests.length - beforeCreate),
+    );
+    await shot(cdp, options, "5b-greeting");
 
     const bots = (await maru(world, ["bot", "ls"])).trim().split("\n");
     check(log, "the server has one bot", bots.length === 1, bots.join(" | "));
@@ -528,12 +555,19 @@ async function firstRun(world, options, log, model, daemon) {
       30_000,
     );
     check(log, "a message gets the model's reply in the app", true);
+    const chat = await cdp.evaluate(pageText);
+    check(
+      log,
+      "the greeting stays the bot's first message, above the question",
+      chat.indexOf(GREETING) !== -1 && chat.indexOf(GREETING) < chat.indexOf(QUESTION),
+    );
     const sent = model.requests.at(-1) ?? "";
     check(
       log,
       "the model request carries the template's instructions and the question",
       sent.includes("You are the user's personal assistant.") &&
-        sent.includes(QUESTION),
+        sent.includes(QUESTION) &&
+        sent.includes(GREETING),
     );
     await shot(cdp, options, "6-first-reply");
 
