@@ -12,7 +12,7 @@ import {
   type BrowserDownloadEvent,
   type BrowserHistoryEntry,
 } from '../../shared/browser'
-import { ARTIFACT_PARTITION, isArtifactUrl } from '../../shared/artifacts'
+import { ARTIFACT_PARTITION, artifactPageName, isArtifactUrl } from '../../shared/artifacts'
 import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
@@ -108,7 +108,9 @@ export function BrowserView({
 
   const [url, setUrl] = useState(src)
   const [title, setTitle] = useState('')
-  const [editing, setEditing] = useState(!src)
+  // Editing lasts only while the field has focus, so the suggestion list can never outlive it.
+  const [editing, setEditing] = useState(false)
+  const [addressFocused, setAddressFocused] = useState(false)
   const [draft, setDraft] = useState(src)
   const [loadState, setLoadState] = useState<LoadState>(src ? 'loading' : 'idle')
   const [progress, setProgress] = useState(0)
@@ -133,7 +135,11 @@ export function BrowserView({
   editingRef.current = editing
   loadStateRef.current = loadState
 
-  const suggestions = editing ? rankSuggestions(draft, history) : []
+  // An artifact page has no address to edit: the pane shows the page's name instead (spec 0035).
+  const artifact = isArtifactUrl(url || src)
+  const pageName = artifact ? artifactPageName(title, url || src) : ''
+  const addressEditing = editing && addressFocused && !artifact
+  const suggestions = addressEditing ? rankSuggestions(draft, history) : []
 
   useEffect(() => {
     const mount = mountRef.current
@@ -277,7 +283,7 @@ export function BrowserView({
     if (!api?.onAppShortcut) return
     return api.onAppShortcut((shortcut) => {
       if (shortcut === 'address') {
-        beginEdit()
+        focusAddressRef.current()
         return
       }
       if (shortcut === 'reload') {
@@ -302,13 +308,14 @@ export function BrowserView({
       }
       if (shortcut === 'zoom-reset') changeZoom(1)
     })
-    // beginEdit / changeZoom close over latest state via refs below.
+    // focusAddress reads the latest render through its ref; changeZoom needs only zoomFactor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, zoomFactor])
 
-  function navigateTo(raw: string): void {
+  /** Whether the address loaded. A refused address leaves the field as it is. */
+  function navigateTo(raw: string): boolean {
     const result = normalizeAddress(raw)
-    if (result.kind === 'refuse') return
+    if (result.kind === 'refuse') return false
     const next = result.url
     setLoadState('loading')
     setProgress(18)
@@ -316,6 +323,7 @@ export function BrowserView({
     setDraft(displayHost(next))
     setEditing(false)
     setHistoryMenu(null)
+    leaveAddress(true)
     onUrlChange?.(next)
     const guest = webviewRef.current
     if (guest) {
@@ -325,33 +333,67 @@ export function BrowserView({
         guest.src = next
       }
     }
+    return true
   }
 
   function submitAddress(event?: FormEvent): void {
     event?.preventDefault()
     const chosen = suggestions[activeSuggestion]
-    if (chosen && editing) {
+    if (chosen && addressEditing) {
       applySuggestion(chosen)
       return
     }
+    // A draft that is no address and no search stays in the field; Esc or a click elsewhere leaves it.
     navigateTo(draft)
   }
 
   function applySuggestion(row: BrowserSuggestion): void {
-    navigateTo(row.url)
+    if (!navigateTo(row.url)) cancelEdit()
   }
 
+  /** The field took focus: show the full address, selected, with suggestions. */
   function beginEdit(): void {
-    setEditing(true)
-    setDraft(url || draft)
-    setActiveSuggestion(0)
+    if (artifact) return
+    setAddressFocused(true)
+    if (!editingRef.current) {
+      setEditing(true)
+      setDraft(url || draft)
+      setActiveSuggestion(0)
+    }
     requestAnimationFrame(() => addressRef.current?.select())
+  }
+
+  /** ⌘L. Edit mode follows the field's focus, so a guest that keeps focus leaves nothing open. */
+  function focusAddress(): void {
+    if (artifact) return
+    const input = addressRef.current
+    if (!input) return
+    input.focus()
+    if (document.activeElement === input) beginEdit()
+  }
+  const focusAddressRef = useRef(focusAddress)
+  focusAddressRef.current = focusAddress
+
+  function endEdit(): void {
+    setAddressFocused(false)
+    // Switching to another app blurs the field too; keep the draft for when the window comes back.
+    if (!document.hasFocus()) return
+    setEditing(false)
+    setDraft(url ? displayHost(url) : '')
   }
 
   function cancelEdit(): void {
     setEditing(false)
     setDraft(url ? displayHost(url) : '')
-    addressRef.current?.blur()
+    leaveAddress(Boolean(url))
+  }
+
+  /** Move focus out of the field, to the page when there is one. */
+  function leaveAddress(toPage: boolean): void {
+    const input = addressRef.current
+    if (!input || document.activeElement !== input) return
+    input.blur()
+    if (toPage) webviewRef.current?.focus()
   }
 
   function onAddressKey(event: ReactKeyboardEvent<HTMLInputElement>): void {
@@ -386,7 +428,7 @@ export function BrowserView({
     if (!mac && !event.shiftKey) {
       if (event.key.toLowerCase() === 'l') {
         event.preventDefault()
-        beginEdit()
+        focusAddress()
       }
       return
     }
@@ -395,7 +437,7 @@ export function BrowserView({
     const key = event.key.toLowerCase()
     if (key === 'l') {
       event.preventDefault()
-      beginEdit()
+      focusAddress()
       return
     }
     if (key === 'r') {
@@ -434,6 +476,8 @@ export function BrowserView({
     event: ReactMouseEvent<HTMLButtonElement>,
   ): void {
     event.preventDefault()
+    // An artifact's history holds only its own page, which the address list cannot load.
+    if (artifact) return
     const entries =
       side === 'back' ? [...localTrail].reverse().slice(1, 9) : [...localTrail].slice(-8)
     if (entries.length === 0) return
@@ -441,7 +485,7 @@ export function BrowserView({
     setHistoryMenu({ side, x: rect.left, y: rect.bottom + 4, entries })
   }
 
-  const showSuggestions = editing && suggestions.length > 0
+  const showSuggestions = addressEditing && suggestions.length > 0
   const activeDownload = downloads[0]
   const classes = ['browser-view', className].filter(Boolean).join(' ')
 
@@ -450,7 +494,7 @@ export function BrowserView({
     <div
       className={classes}
       role="region"
-      aria-label={title || url || 'Browser'}
+      aria-label={artifact ? pageName : title || url || 'Browser'}
       data-passthrough={pointerPassthrough ? 'true' : 'false'}
       data-focused={focused ? 'true' : 'false'}
       tabIndex={-1}
@@ -504,69 +548,80 @@ export function BrowserView({
           </Hint>
         </div>
 
-        <form className="browser-view-address-wrap" onSubmit={submitAddress}>
-          <input
-            ref={addressRef}
-            className="browser-view-address"
-            role="combobox"
-            data-editing={editing ? 'true' : 'false'}
-            value={editing ? draft : displayHost(url) || draft}
-            aria-label="Address"
-            aria-autocomplete="list"
-            aria-controls={showSuggestions ? listId : undefined}
-            aria-expanded={showSuggestions}
-            aria-activedescendant={
-              showSuggestions ? `${listId}-${suggestions[activeSuggestion]?.id ?? ''}` : undefined
-            }
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            onFocus={beginEdit}
-            onChange={(event) => {
-              setEditing(true)
-              setDraft(event.target.value)
-              setActiveSuggestion(0)
-            }}
-            onKeyDown={onAddressKey}
-          />
-          {showSuggestions && (
-            <ul className="browser-view-suggestions" id={listId} role="listbox">
-              {suggestions.map((row, index) => {
-                const label = suggestionLabel(row)
-                return (
-                  <li key={row.id} role="presentation">
-                    <button
-                      type="button"
-                      id={`${listId}-${row.id}`}
-                      className="browser-view-suggestion"
-                      role="option"
-                      aria-selected={index === activeSuggestion}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => applySuggestion(row)}
-                    >
-                      <span className="browser-view-suggestion-title">{label.title}</span>
-                      <span className="browser-view-suggestion-detail">{label.detail}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </form>
+        {artifact ? (
+          <div className="browser-view-address-wrap">
+            <span className="browser-view-page-name" title={pageName}>
+              {pageName}
+            </span>
+          </div>
+        ) : (
+          <form className="browser-view-address-wrap" onSubmit={submitAddress}>
+            <input
+              ref={addressRef}
+              className="browser-view-address"
+              role="combobox"
+              data-editing={addressEditing ? 'true' : 'false'}
+              value={addressEditing ? draft : displayHost(url) || draft}
+              aria-label="Address"
+              aria-autocomplete="list"
+              aria-controls={showSuggestions ? listId : undefined}
+              aria-expanded={showSuggestions}
+              aria-activedescendant={
+                showSuggestions ? `${listId}-${suggestions[activeSuggestion]?.id ?? ''}` : undefined
+              }
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              onFocus={beginEdit}
+              onBlur={endEdit}
+              onChange={(event) => {
+                setEditing(true)
+                setDraft(event.target.value)
+                setActiveSuggestion(0)
+              }}
+              onKeyDown={onAddressKey}
+            />
+            {showSuggestions && (
+              <ul className="browser-view-suggestions" id={listId} role="listbox">
+                {suggestions.map((row, index) => {
+                  const label = suggestionLabel(row)
+                  return (
+                    <li key={row.id} role="presentation">
+                      <button
+                        type="button"
+                        id={`${listId}-${row.id}`}
+                        className="browser-view-suggestion"
+                        role="option"
+                        aria-selected={index === activeSuggestion}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => applySuggestion(row)}
+                      >
+                        <span className="browser-view-suggestion-title">{label.title}</span>
+                        <span className="browser-view-suggestion-detail">{label.detail}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </form>
+        )}
 
         <div className="browser-view-actions">
-          <Hint label={asideLabel}>
-            <button
-              type="button"
-              className="icon-button"
-              data-size="sm"
-              aria-label={asideLabel}
-              disabled={!url}
-              onClick={() => url && onOpenInAside?.(url)}
-            >
-              <Icon name="share" size={16} />
-            </button>
-          </Hint>
+          {artifact ? null : (
+            <Hint label={asideLabel}>
+              <button
+                type="button"
+                className="icon-button"
+                data-size="sm"
+                aria-label={asideLabel}
+                disabled={!url}
+                onClick={() => url && onOpenInAside?.(url)}
+              >
+                <Icon name="share" size={16} />
+              </button>
+            </Hint>
+          )}
           {poppedOut ? (
             onDockBack ? (
               <Hint label="Dock back">
@@ -669,8 +724,14 @@ export function BrowserView({
         {loadState === 'failed' && (
           <div className="browser-view-state">
             <p>Could not load this page.</p>
-            {url ? <p className="browser-view-state-url">{url}</p> : null}
-            <button type="button" onClick={() => navigateTo(url || draft)}>
+            {url && !artifact ? <p className="browser-view-state-url">{url}</p> : null}
+            <button
+              type="button"
+              onClick={() => {
+                if (artifact) webviewRef.current?.reload()
+                else navigateTo(url || draft)
+              }}
+            >
               Retry
             </button>
           </div>

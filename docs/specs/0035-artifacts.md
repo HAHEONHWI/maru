@@ -54,7 +54,8 @@ The page is loaded from `maru-artifact://<media id>/<file name>` in a browser pa
 - A link to an `http:` or `https:` page does not load in the artifact's pane. It opens in a browser pane, in the browser pane's session.
 - The page asks for no permission (camera, microphone, location, notifications): every request is refused.
 - A page that sets no background gets the web's default canvas (white unless the page opts into a dark scheme), not the app's surface.
-- The pane's tab and address read "Page", not the `maru-artifact:` address.
+- The pane never shows the `maru-artifact:` address. Its tab reads "Page". Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
+- Typing a web address into the artifact's pane is not supported. A link in the page opens in a browser pane, as above.
 
 ### What a bot is told
 
@@ -75,4 +76,4 @@ The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send -
 ## Open questions
 
 1. A page made of several files. A folder could become one artifact with a file list, each file stored as media.
-2. Whether the pane should show the artifact's file name in place of "Page", and drop the address row.
+2. Whether the tab should show the page's title too, and whether the pane should drop the address row, leaving Back, Forward, and Reload beside the tab.
