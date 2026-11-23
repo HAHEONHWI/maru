@@ -20,6 +20,7 @@ export function startApprovals(
   mainWindow: () => BrowserWindow | null,
   dockBadge: DockBadge,
   source: ServerApprovalsSource,
+  sessionKeyOf?: (conversationId: string) => string | null,
 ): () => void {
   const shown = new Set<Notification>()
   const notify = (request: ApprovalRequest) => {
@@ -40,6 +41,7 @@ export function startApprovals(
   }
   const service = createServerApprovalsService({
     source,
+    sessionKeyOf,
     notify,
     log: (message) => console.error(`approvals: ${message}`),
   })

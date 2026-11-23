@@ -2,7 +2,7 @@ import { testDevice } from './test-device'
 import type { EventFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest } from '../../shared/approvals'
-import { createServerApprovalsService } from './approvals'
+import { createServerApprovalsService, toApprovalRequest } from './approvals'
 import { connectMaruServer } from './client'
 import { FakeMaruServer } from './fake-server'
 
@@ -60,6 +60,32 @@ async function setup(before?: (server: FakeMaruServer) => void) {
   await vi.waitFor(() => expect(approvals.snapshot().state).toBe('connected'))
   return { server, approvals, notified }
 }
+
+describe('toApprovalRequest', () => {
+  const approval = {
+    kind: 'ask' as const,
+    id: 'ap-1',
+    bot: 'scout',
+    conversation: 'team-1',
+    tool: 'shell',
+    summary: 'npm test',
+    detail: '',
+    expiresAt: new Date(0).toISOString(),
+    state: 'pending' as const,
+    decidedBy: null,
+    decidedAt: null,
+  }
+
+  it('carries the session key of the conversation the request waits in', () => {
+    const keys = (id: string) => (id === 'team-1' ? 'agent:lead:group-team-1' : null)
+    expect(toApprovalRequest(approval, keys).sessionKey).toBe('agent:lead:group-team-1')
+  })
+
+  it("falls back to the bot's main conversation while the conversation is not known", () => {
+    expect(toApprovalRequest(approval, () => null).sessionKey).toBe('agent:scout:main')
+    expect(toApprovalRequest(approval).sessionKey).toBe('agent:scout:main')
+  })
+})
 
 describe('Maru Server approvals', () => {
   it('lists the pending approvals on connect', async () => {

@@ -180,8 +180,8 @@ export function FullAccessDialog({
             </Dialog.Title>
             <Dialog.Description className="confirm-dialog-description">
               The agent can then read and change any file and run any command on {host} without
-              asking you. Pending approvals are canceled, and switching back does not undo what it
-              already did.
+              asking you. A command that is waiting for approval runs, and switching back does not
+              undo what it already did.
             </Dialog.Description>
             <div className="confirm-dialog-actions">
               <Dialog.Close asChild>

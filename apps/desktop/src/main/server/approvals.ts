@@ -31,6 +31,8 @@ export type ServerApprovalsService = {
 
 export type ServerApprovalsServiceDeps = {
   source: ServerApprovalsSource
+  /** The session key of a conversation, so a request shows in the conversation it waits in. */
+  sessionKeyOf?: (conversationId: string) => string | null
   notify?: (request: ApprovalRequest) => void
   newId?: () => string
   log?: (message: string) => void
@@ -38,12 +40,17 @@ export type ServerApprovalsServiceDeps = {
 
 type Ask = Extract<Approval, { kind: 'ask' }>
 
-export function toApprovalRequest(approval: Ask): ApprovalRequest {
+export function toApprovalRequest(
+  approval: Ask,
+  sessionKeyOf?: (conversationId: string) => string | null,
+): ApprovalRequest {
   return {
     id: approval.id,
     kind: 'plugin',
     agentId: approval.bot,
-    sessionKey: approval.conversation ? mainSessionKey(approval.bot) : null,
+    sessionKey: approval.conversation
+      ? (sessionKeyOf?.(approval.conversation) ?? mainSessionKey(approval.bot))
+      : null,
     action: approval.summary || approval.tool,
     detail: approval.detail || null,
     target: approval.tool,
@@ -71,7 +78,12 @@ export function createServerApprovalsService(
   const snapshot = (): ServerApprovalsSnapshot => {
     const state: ServerApprovalsState =
       source.url() === null ? 'off' : source.isConnected() ? 'connected' : 'offline'
-    return { state, pending: [...pending.values()].map(toApprovalRequest) }
+    return {
+      state,
+      pending: [...pending.values()].map((approval) =>
+        toApprovalRequest(approval, deps.sessionKeyOf),
+      ),
+    }
   }
 
   const emit = () => {
@@ -89,7 +101,7 @@ export function createServerApprovalsService(
     if (approval.state === 'pending') pending.set(approval.id, approval)
     else pending.delete(approval.id)
     if (announce && !known && approval.state === 'pending') {
-      deps.notify?.(toApprovalRequest(approval))
+      deps.notify?.(toApprovalRequest(approval, deps.sessionKeyOf))
     }
   }
 
