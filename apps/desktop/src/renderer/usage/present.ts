@@ -48,8 +48,13 @@ export function countdown(resetsAt: string | null, now: number): string | null {
   const hours = Math.floor(ms / HOUR)
   const mins = Math.floor((ms % HOUR) / MINUTE)
   if (ms < DAY_MS) return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`
-  const days = Math.floor(ms / DAY_MS)
-  const hrs = Math.floor((ms % DAY_MS) / HOUR)
+  let days = Math.floor(ms / DAY_MS)
+  // Round the leftover hour. Flooring it shows 6d 18h when 6d 19h remains.
+  let hrs = Math.round((ms % DAY_MS) / HOUR)
+  if (hrs === 24) {
+    days += 1
+    hrs = 0
+  }
   return hrs === 0 ? `${days}d` : `${days}d ${hrs}h`
 }
 

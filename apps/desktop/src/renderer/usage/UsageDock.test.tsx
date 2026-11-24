@@ -52,6 +52,7 @@ describe('UsageDock', () => {
     const fable = screen.getByRole('meter', { name: 'Fable' })
     expect(fable.getAttribute('aria-valuenow')).toBe('96')
     expect(fable.getAttribute('data-warn')).toBe('true')
+    expect(screen.getAllByRole('meter', { name: 'All models' })).toHaveLength(1)
     expect(screen.getByText(/Fable · weekly/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Usage details & history' }))
     expect(screen.getByRole('dialog').getAttribute('data-view')).toBe('detailed')

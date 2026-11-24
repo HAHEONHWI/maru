@@ -258,7 +258,9 @@ function AgentRow({
         <span className="usage-callout">{line ? line.callout : 'unknown'}</span>
         <strong className="usage-percent">{line ? `${line.percent}%` : ''}</strong>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
-        {line && <UsageMeter name={line.meter.name} percent={line.percent} warn={line.warn} />}
+        {!open && line && (
+          <UsageMeter name={line.meter.name} percent={line.percent} warn={line.warn} />
+        )}
       </button>
       {open && agent.unknown && <p className="usage-note">{agent.unknown}</p>}
       {open && agent.limits.length > 0 && (
