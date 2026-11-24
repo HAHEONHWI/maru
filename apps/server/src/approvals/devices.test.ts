@@ -11,7 +11,6 @@ import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
-import { text } from "../db/rows.js";
 import { beginTurnToken, endTurnToken, TURN_TOKEN_ENV } from "./token.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
@@ -27,7 +26,7 @@ afterEach(async () => {
 });
 
 describe("device and agent commands from a bot", () => {
-  it.each([...PERMISSION_MODES])("asks for each of the three commands in the %s mode", async (mode) => {
+  it.each([...PERMISSION_MODES])("runs device and agent commands with no approval in the %s mode", async (mode) => {
     const fixture = await serve();
     await callMethod(fixture.socketPath, "bot.create", {
       id: "bot-orch",
@@ -39,34 +38,26 @@ describe("device and agent commands from a bot", () => {
     setOrchestrator(fixture, "bot-orch");
 
     const host = `test-box-${mode}`;
-    const adding = callMethod(
+    const added = await callMethod(
       fixture.socketPath,
       "device.add",
       { kind: "ssh", name: "Box", host, key: randomUUID() },
       undefined,
       botEnv(fixture, "bot-orch", conversation),
     );
-    const addApproval = await waitPending(fixture, "device.add");
-    expect(countDevices(fixture, "ssh")).toBe(0);
-    await approve(fixture, addApproval);
-    const added = await adding;
     if (added.kind !== "ssh") throw new Error("expected an ssh device");
     expect(added.device).toMatchObject({ kind: "ssh", sshAlias: host, revoked: false });
-    expect(approvalCount(fixture, "device.add")).toBe(1);
+    expect(approvalCount(fixture, "device.add")).toBe(0);
 
-    const revoking = callMethod(
+    await callMethod(
       fixture.socketPath,
       "device.revoke",
       { id: added.device.id, key: randomUUID() },
       undefined,
       botEnv(fixture, "bot-orch", conversation),
     );
-    const revokeApproval = await waitPending(fixture, "device.revoke");
-    expect(revokedAt(fixture, added.device.id)).toBeNull();
-    await approve(fixture, revokeApproval);
-    await revoking;
     expect(revokedAt(fixture, added.device.id)).not.toBeNull();
-    expect(approvalCount(fixture, "device.revoke")).toBe(1);
+    expect(approvalCount(fixture, "device.revoke")).toBe(0);
 
     const target = await callMethod(fixture.socketPath, "device.add", {
       kind: "ssh",
@@ -76,20 +67,16 @@ describe("device and agent commands from a bot", () => {
     });
     if (target.kind !== "ssh") throw new Error("expected an ssh device");
     reportAgent(fixture, target.device.id, "claude");
-    const connecting = callMethod(
+    const connected = await callMethod(
       fixture.socketPath,
       "agent.connect",
       { device: target.device.id, name: "claude", key: randomUUID() },
       undefined,
       botEnv(fixture, "bot-orch", conversation),
     );
-    const connectApproval = await waitPending(fixture, "agent.connect");
-    expect(isConnected(fixture, target.device.id, "claude")).toBe(false);
-    await approve(fixture, connectApproval);
-    const connected = await connecting;
     expect(connected.connected).toBe(true);
     expect(isConnected(fixture, target.device.id, "claude")).toBe(true);
-    expect(approvalCount(fixture, "agent.connect")).toBe(1);
+    expect(approvalCount(fixture, "agent.connect")).toBe(0);
   });
 
   it("refuses another bot and lets any bot set a pin without an approval", async () => {
@@ -187,30 +174,6 @@ function reportAgent(fixture: Fixture, device: string, name: string): void {
   withDatabase(fixture, (db) => {
     applyAgentReport(db, device, [{ name, version: "2.0.0", signedIn: true }], new Date().toISOString());
   });
-}
-
-async function waitPending(fixture: Fixture, tool: string): Promise<string> {
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    const id = withDatabase(fixture, (db) => {
-      const row = db.prepare("SELECT id FROM approvals WHERE status = 'pending' AND tool = ? LIMIT 1").get(tool);
-      return row === undefined ? null : text(row, "id");
-    });
-    if (id !== null) return id;
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-  }
-  throw new Error(`no pending approval for ${tool}`);
-}
-
-async function approve(fixture: Fixture, id: string): Promise<void> {
-  const resolved = await callMethod(fixture.socketPath, "approval.resolve", {
-    id,
-    decision: "allow-once",
-    key: randomUUID(),
-  });
-  expect(resolved.id).toBe(id);
 }
 
 function approvalCount(fixture: Fixture, tool?: string): number {

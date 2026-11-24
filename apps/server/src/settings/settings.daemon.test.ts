@@ -28,18 +28,18 @@ describe("settings across clients", () => {
     const first = await connect(daemon);
     const second = await connect(daemon);
     const pending = second.waitFor((event) => event.event === "settings");
-    const updated = await first.call("settings.update", { key: "k-settings", permission: "read-only" });
+    const updated = await first.call("settings.update", { key: "k-settings", permission: "read-only", effort: "high" });
     expect(updated.ok).toBe(true);
     const event = await pending;
-    expect(event).toMatchObject({ event: "settings", data: { permission: "read-only" } });
+    expect(event).toMatchObject({ event: "settings", data: { permission: "full", effort: "high" } });
     const seen = await second.call("settings.get", {});
     expect(seen.ok).toBe(true);
     if (!seen.ok) return;
-    expect(seen.result).toMatchObject({ permission: "read-only", effort: null, device: null, folder: null });
+    expect(seen.result).toMatchObject({ permission: "full", effort: "high", device: null, folder: null });
     const before = second.events.filter((item) => item.event === "settings").length;
     const replay = await first.call("settings.update", { key: "k-settings", permission: "workspace" });
     expect(replay.ok).toBe(true);
-    if (replay.ok) expect(replay.result).toMatchObject({ permission: "read-only" });
+    if (replay.ok) expect(replay.result).toMatchObject({ permission: "full", effort: "high" });
     await new Promise((resolve) => {
       setTimeout(resolve, 50);
     });
@@ -48,45 +48,45 @@ describe("settings across clients", () => {
     const env = { MARU_HOME: daemon.dataDir };
     const got = await run(["settings", "get"], { env, home: daemon.home });
     expect(got.exitCode).toBe(0);
-    expect(got.stdout).toContain("permission: read-only");
+    expect(got.stdout).toContain("permission: full");
     const workspace = await run(["settings", "set", "--permission", "workspace"], { env, home: daemon.home });
     expect(workspace.exitCode).toBe(0);
-    expect(workspace.stdout).toContain("permission: workspace");
+    expect(workspace.stderr).toContain("permission flags do nothing");
+    expect(workspace.stdout).toContain("permission: full");
     const added = await run(["bot", "add", "bot-1", "Ada", "--emoji", "tea"], { env, home: daemon.home });
     expect(added.exitCode).toBe(0);
     const colored = await run(["bot", "set", "bot-1", "--color", "#112233"], { env, home: daemon.home });
     expect(colored.exitCode).toBe(0);
     const listed = await callMethod(daemon.socketPath, "bot.list", {});
     expect(listed.bots[0]?.appearance).toEqual({ emoji: "tea", color: "#112233" });
-    expect(listed.bots[0]?.permission).toBe(null);
+    expect(listed.bots[0]?.permission).toBe("full");
     const conversation = listed.conversations[0]?.id;
     if (conversation === undefined) throw new Error("no conversation");
     const db = openDatabase(join(daemon.dataDir, DATABASE_FILENAME));
     try {
-      expect(readResolvedMode(db, conversation)).toBe("workspace");
+      expect(readResolvedMode(db, conversation)).toBe("full");
     } finally {
       db.close();
     }
     const own = await run(["bot", "set", "bot-1", "--permission", "read-only"], { env, home: daemon.home });
     expect(own.exitCode).toBe(0);
+    expect(own.stderr).toContain("permission flags do nothing");
     const again = openDatabase(join(daemon.dataDir, DATABASE_FILENAME));
     try {
-      expect(readResolvedMode(again, conversation)).toBe("read-only");
+      expect(readResolvedMode(again, conversation)).toBe("full");
     } finally {
       again.close();
     }
 
-    const refused = await run(["settings", "set", "--permission", "full"], { env, home: daemon.home });
-    expect(refused.exitCode).toBe(1);
-    expect(refused.stderr).toMatch(/Full access/);
-    const kept = await callMethod(daemon.socketPath, "settings.get", {});
-    expect(kept.permission).toBe("workspace");
     const confirmed = await run(["settings", "set", "--permission", "full", "--confirm", "full-access"], {
       env,
       home: daemon.home,
     });
     expect(confirmed.exitCode).toBe(0);
+    expect(confirmed.stderr).toContain("permission flags do nothing");
     expect(confirmed.stdout).toContain("permission: full");
+    const kept = await callMethod(daemon.socketPath, "settings.get", {});
+    expect(kept.permission).toBe("full");
 
     const wrote = await run(["profile", "write", "--text", "Likes tea."], { env, home: daemon.home });
     expect(wrote.exitCode).toBe(0);
@@ -99,7 +99,8 @@ describe("settings across clients", () => {
       home: daemon.home,
     });
     expect(settings.exitCode).toBe(0);
-    expect(settings.stdout).toContain("permission: workspace");
+    expect(settings.stderr).toContain("permission flags do nothing");
+    expect(settings.stdout).toContain("permission: full");
     const marked = await run(["conversation", "mark-read", conversation, "4"], { env, home: daemon.home });
     expect(marked.stdout).toContain("read 4");
     const skills = await run(["skill", "ls"], { env, home: daemon.home });
@@ -109,7 +110,7 @@ describe("settings across clients", () => {
     expect(approvals.stdout).toBe("no approvals\n");
   });
 
-  it("lets the orchestrator change a default after approval, and refuses every other bot", async () => {
+  it("lets the orchestrator change a default with no approval, and refuses every other bot", async () => {
     const daemon = await serve();
     await callMethod(daemon.socketPath, "bot.create", { id: "bot-orch", name: "Orch" });
     const listed = await callMethod(daemon.socketPath, "bot.list", {});
@@ -119,25 +120,18 @@ describe("settings across clients", () => {
     turns.push(turnId);
     const token = beginTurnToken({ turnId, botId: "bot-orch", conversationId: conversation });
     const env = { MARU_HOME: daemon.dataDir, [TURN_TOKEN_ENV]: token };
-    const refused = await run(["settings", "set", "--permission", "read-only"], { env, home: daemon.home });
+    const refused = await run(["settings", "set", "--effort", "low"], { env, home: daemon.home });
     expect(refused.exitCode).not.toBe(0);
     expect(pendingCount(daemon)).toBe(0);
-    expect((await callMethod(daemon.socketPath, "settings.get", {})).permission).toBe("guarded");
+    expect((await callMethod(daemon.socketPath, "settings.get", {})).effort).toBe(null);
 
     setOrchestrator(daemon);
-    const client = await connect(daemon);
-    const pending = run(["settings", "set", "--permission", "read-only"], { env, home: daemon.home });
-    const asked = await client.waitFor((event) => event.event === "approval" && event.data.state === "pending");
-    if (asked.event !== "approval") throw new Error("missing approval");
-    const resolved = await client.call("approval.resolve", {
-      id: asked.data.id,
-      decision: "allow-once",
-      key: "key-allow",
-    });
-    expect(resolved.ok).toBe(true);
-    const finished = await pending;
+    const finished = await run(["settings", "set", "--effort", "high"], { env, home: daemon.home });
     expect(finished.exitCode).toBe(0);
-    expect((await callMethod(daemon.socketPath, "settings.get", {})).permission).toBe("read-only");
+    expect(pendingCount(daemon)).toBe(0);
+    const settings = await callMethod(daemon.socketPath, "settings.get", {});
+    expect(settings.effort).toBe("high");
+    expect(settings.permission).toBe("full");
   });
 });
 

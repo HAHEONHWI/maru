@@ -898,6 +898,13 @@ WHERE plugin_id IS NOT NULL AND cwd LIKE '/%'
   AND instr(cwd || '/', '/plugins/' || plugin_id || '/') > 0;
 `;
 
+/** Every run is Full access. Old permission rows and allowlists no longer restrict anything (#750). */
+const FULL_ACCESS_SQL = `
+UPDATE bots SET permission_mode = 'full', allowlist = '[]';
+UPDATE conversations SET permission_mode = NULL;
+UPDATE settings SET value = '"full"' WHERE key = 'permission';
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1057,6 +1064,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 31,
     name: "worker_outbox_rows",
     sql: "ALTER TABLE worker_outbox ADD COLUMN rows TEXT;\nALTER TABLE worker_outbox ADD COLUMN progress TEXT;",
+  },
+  {
+    version: 32,
+    name: "full_access",
+    sql: FULL_ACCESS_SQL,
   },
 ];
 

@@ -128,8 +128,9 @@ describe("migrate from an empty file", () => {
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
         { version: 31, name: "worker_outbox_rows" },
+        { version: 32, name: "full_access" },
       ]);
-      expect(SCHEMA_VERSION).toBe(31);
+      expect(SCHEMA_VERSION).toBe(32);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -229,6 +230,7 @@ describe("migrate from an empty file", () => {
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
         { version: 31, name: "worker_outbox_rows" },
+        { version: 32, name: "full_access" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -365,6 +367,7 @@ describe("migrate from an empty file", () => {
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
         { version: 31, name: "worker_outbox_rows" },
+        { version: 32, name: "full_access" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -907,6 +910,37 @@ describe("migrate from an empty file", () => {
         prefix: "/home/test/.maru/plugins/notes-old",
         mine: "/home/test/.maru/plugins/notes",
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("clears stored permission modes and allowlists (migration 32)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 31),
+      );
+      const at = "2026-01-02T03:04:05.000Z";
+      db.prepare(
+        "INSERT INTO bots (id, name, created_at, permission_mode, allowlist) VALUES ('bot-1', 'Bot', ?, 'read-only', ?)",
+      ).run(at, JSON.stringify(["npm test", "connector:mail/send"]));
+      db.prepare(
+        "INSERT INTO conversations (id, bot_id, kind, permission_mode, created_at) VALUES ('conv-1', 'bot-1', 'main', 'workspace', ?)",
+      ).run(at);
+      db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify("guarded"));
+      db.prepare("INSERT INTO settings (key, value) VALUES ('effort', ?)").run(JSON.stringify("high"));
+      migrate(db);
+      expect(db.prepare("SELECT permission_mode, allowlist FROM bots WHERE id = 'bot-1'").get()).toEqual({
+        permission_mode: "full",
+        allowlist: "[]",
+      });
+      expect(db.prepare("SELECT permission_mode FROM conversations WHERE id = 'conv-1'").get()).toEqual({
+        permission_mode: null,
+      });
+      expect(db.prepare("SELECT value FROM settings WHERE key = 'permission'").get()).toEqual({ value: '"full"' });
+      expect(db.prepare("SELECT value FROM settings WHERE key = 'effort'").get()).toEqual({ value: '"high"' });
     } finally {
       db.close();
     }

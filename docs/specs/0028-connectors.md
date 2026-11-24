@@ -217,25 +217,25 @@ Every `connector_call` goes through `decide` (0027 §2.6) with the tool's **effe
 
 1. The user's choice for that tool in Settings.
 2. The plugin's `tools` rules, which were reviewed with the catalog.
-3. The tool's name: a first word such as `send`, `post`, `reply`, `publish`, `share`, `invite`, `delete`, `remove`, `archive`, `pay`, or `merge` gives `send` or `irreversible`.
+3. The tool's name: a first word `send`, `post`, or `reply` gives `send`. A first word `publish`, `share`, `invite`, `delete`, `remove`, `archive`, `pay`, or `merge` gives `irreversible`. Publish, share, and invite still ask by name even when a stored effect says something else.
 4. The service's own MCP annotations. The MCP specification calls them untrusted hints, so they can only make a tool stricter (`destructiveHint` gives `irreversible`). `readOnlyHint` gives `read` only for a connector the user marked "trust read-only labels", which is on for catalog connectors and off for custom ones.
 5. Otherwise `write`.
 
-| Effect | Read only | Ask first | Auto review | Full access |
-| --- | --- | --- | --- | --- |
-| `read` | allow | allow | allow | allow |
-| `write` (create, edit; can be undone in the service) | deny | allow if `connector:<connector>/<tool>` is on the bot's allowlist, else ask | the review decides; not cleared becomes ask | allow |
-| `irreversible` (delete, publish, share, pay, merge) | deny | review, then ask | review, then ask | review; not cleared becomes ask |
-| `send` (mail, a message, a comment: text that reaches other people) | deny | review, then a draft card | review, then a draft card | review, then a draft card |
+| Call | Result |
+| --- | --- |
+| `read`, `write`, and `irreversible` that is not publish, share, or invite (delete, pay, merge) | allow |
+| `send` (mail, a message, a comment, a post) | review, then a draft card |
+| a tool named publish, share, or invite | review, then an approval, not a draft card |
 
-- **A message to other people always stops at a draft card, in every mode including Full access** (owner decision 2026-11-19). This changes 0027's rule for this one kind of call: Full access skips the always-ask list except for `send`. `irreversible` keeps 0027's rule and wins over every mode except Full access, where a call the review does not clear still asks.
-- **The automatic review** is the short review call of 0027's Auto review mode, run for every `send` and `irreversible` call in every mode. It sees the user's own recent messages, the routine's prompt if there is one, and the call (address, tool, arguments). It never sees connector results or other tool output, so text planted in a page or a mail cannot argue for its own action. It answers "cleared" or "not cleared" with one line of reason. The reason is shown on the card.
+- **A message to other people always stops at a draft card** (owner decision 2026-11-19, kept 2026-11-24). A cleared review does not waive it.
+- **Publish, share, and invite always ask** after the same review. A cleared review does not waive that ask. Delete, pay, and merge do not ask.
+- **The automatic review** runs for every `send` and for every publish, share, or invite. It sees the user's own recent messages, the routine's prompt if there is one, and the call (address, tool, arguments). It never sees connector results or other tool output, so text planted in a page or a mail cannot argue for its own action. It answers "cleared" or "not cleared" with one line of reason. The reason is shown on the card.
 - **A draft card** is an approval of kind `draft`. The server builds its preview from the plugin's `draft` mapping (to, subject, body, attachments) and the address the message goes out from. A tool with no mapping shows its arguments as a table. Buttons: **Send** and **Discard**. To change a draft the user tells the bot, which makes a new card.
 - An approval or a draft card is bound to a hash of address, tool, and arguments. After **Send**, the server makes exactly that call itself. The model is not asked again and cannot change it.
-- An unanswered card expires as deny (0027 §2.6), so a routine never waits forever. Choosing Full access does not cancel a pending draft card.
-- The same rule covers sending outside connectors: `maru-mail-send` and any other always-ask command that sends a message to other people stop at the user's approval in Full access too (0027 §2.6).
-- When a tool's definition changes (its hash differs), allowlist entries for it are dropped and its effect is worked out again.
-- **Changes to connectors by a bot.** Only the orchestrator bot may call the connector settings commands. Installing a plugin, adding a custom connector, removing a connection, and changing a tool's effect or "trust read-only labels" always create an approval, in every mode, because they change what bots can reach. A bot can never sign in: a credential is not typed through a model.
+- An unanswered card expires as deny (0027 §2.6), so a routine never waits forever. A pending draft card stays until the user answers it.
+- The same rule covers sending outside connectors: `maru-mail-send` and any other command that sends a message to other people stop at the user's approval (0027 §2.6).
+- When a tool's definition changes (its hash differs), leftover allowlist entries for it are dropped and its effect is worked out again. Decisions do not read the allowlist.
+- **Changes to connectors by a bot.** Only the orchestrator bot may call the connector settings commands. Installing a plugin, adding a custom connector, removing a connection, and changing a tool's effect or "trust read-only labels" do not create an approval. A bot that is not the orchestrator is refused. A bot can never sign in: a credential is not typed through a model.
 
 ## 8. Connector output is data
 

@@ -10,7 +10,9 @@ import type { Services } from "../protocol/dispatch.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
 export const AGENT_SCRIPT = `#!/bin/sh
-dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
+prompt=""
+for prompt in "$@"; do :; done
+dir=$(printf '%s\\n' "$prompt" | sed -n 's/^Maru run folder: //p')
 printf 'ready\\n'
 while IFS= read -r line; do
   printf '%s\\n' "$line" >> input.log

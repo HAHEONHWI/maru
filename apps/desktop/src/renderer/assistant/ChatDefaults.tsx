@@ -7,7 +7,7 @@ import {
   thinkingLevelsFor,
   type Availability,
 } from '../../shared/session-settings'
-import { ChoiceMenu, PermissionMenu } from './ChatControls'
+import { ChoiceMenu } from './ChatControls'
 import { useAssistant, useAssistantState } from './context'
 import { chatDefaultsStore } from './settings'
 import { Group, Row } from './ui'
@@ -59,22 +59,6 @@ export function ChatDefaults() {
 
   return (
     <Group title="New chats">
-      <Row
-        label="Permissions"
-        description="What a new chat may do. Change it per chat from the composer."
-      >
-        <PermissionMenu
-          name="Default permissions"
-          value={defaults.permissionMode}
-          agentDefault={null}
-          availability={{ ok: true }}
-          fullAccess={access.fullAccess}
-          subject="new chats"
-          align="end"
-          side="bottom"
-          onChange={(permissionMode) => update({ permissionMode })}
-        />
-      </Row>
       <Row label="Model" description="The model a new chat starts on.">
         <ChoiceMenu
           name="Default model"

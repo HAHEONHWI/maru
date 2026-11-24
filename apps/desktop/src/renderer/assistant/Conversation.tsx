@@ -15,7 +15,7 @@ import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRout
 import type { MaruServerApi, MaruServerStatus } from '../../shared/connection'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
-import { ModelControls, PermissionControl } from './ChatControls'
+import { ModelControls } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { ArtifactOriginContext } from './artifactOrigins'
 import { composerFill } from './composerFill'
@@ -253,7 +253,6 @@ function ChatComposer({
     <Composer
       {...props}
       placeholder={`Message ${name}`}
-      leading={agent && <PermissionControl model={controls} agentName={name} />}
       trailing={
         agent && (
           <ModelControls

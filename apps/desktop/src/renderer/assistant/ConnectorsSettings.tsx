@@ -1,17 +1,13 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Switch from '@radix-ui/react-switch'
 import { useId, useState, type FormEvent } from 'react'
 import {
   connectionAddress,
   isSlug,
-  SERVER_TOOL_EFFECTS,
-  TOOL_EFFECT_LABEL,
   type ServerConnection,
   type ServerConnector,
   type ServerConnectorResult,
   type ServerConnectorsApi,
-  type ServerToolEffect,
 } from '../../shared/server-connectors'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
@@ -83,52 +79,6 @@ function ConfirmDialog({
         </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
-  )
-}
-
-function EffectMenu({
-  tool,
-  disabled,
-  onChange,
-}: {
-  tool: ServerConnection['tools'][number]
-  disabled: boolean
-  onChange(effect: ServerToolEffect): void
-}) {
-  const container = usePortalContainer()
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        className="control-chip"
-        disabled={disabled}
-        aria-label={`Effect of ${tool.title}: ${TOOL_EFFECT_LABEL[tool.effect]}`}
-      >
-        {TOOL_EFFECT_LABEL[tool.effect]}
-        <Icon name="chevronDown" size={12} />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content className="menu" align="end" sideOffset={6} collisionPadding={8}>
-          <DropdownMenu.RadioGroup
-            value={tool.effect}
-            onValueChange={(value) => {
-              const effect = SERVER_TOOL_EFFECTS.find((item) => item === value)
-              if (effect && effect !== tool.effect) onChange(effect)
-            }}
-          >
-            {SERVER_TOOL_EFFECTS.map((effect) => (
-              <DropdownMenu.RadioItem key={effect} value={effect} className="menu-item choice-item">
-                <span className="choice-text">
-                  <span className="menu-item-title">{TOOL_EFFECT_LABEL[effect]}</span>
-                </span>
-                <DropdownMenu.ItemIndicator className="choice-check">
-                  <Icon name="check" size={14} />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.RadioItem>
-            ))}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
   )
 }
 
@@ -228,24 +178,6 @@ function ConnectionDetails({
                   <span className="connector-tool-description">{tool.description}</span>
                 )}
               </span>
-              <EffectMenu
-                tool={tool}
-                disabled={disabled}
-                onChange={(effect) =>
-                  void api
-                    .update({ id: connector.id, tool: { name: tool.name, effect } })
-                    .then((result) =>
-                      onNotice(
-                        result.ok
-                          ? {
-                              tone: 'ok',
-                              text: `${tool.title} is now ${TOOL_EFFECT_LABEL[effect]}.`,
-                            }
-                          : resultNotice(result),
-                      ),
-                    )
-                }
-              />
             </li>
           ))}
         </ul>

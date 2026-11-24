@@ -6,12 +6,10 @@ import {
   allowlist,
   chainEntry,
   parse,
-  PERMISSION_MODES,
   type Bot,
   type ChainEntry,
   type Conversation,
   type Params,
-  type PermissionMode,
   type Schema,
   type TeamMember,
 } from "@chaeyn/maru-protocol";
@@ -68,9 +66,6 @@ export function readConversation(db: DatabaseSync, id: string): Conversation | n
 }
 
 export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: string): Bot {
-  if (params.permission === "full" && params.confirm !== "full-access") {
-    throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
-  }
   return withTransaction(db, () => {
     const existing = db.prepare("SELECT archived_at FROM bots WHERE id = ?").get(params.id);
     if (existing !== undefined) {
@@ -90,8 +85,8 @@ export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: s
       JSON.stringify(params.appearance ?? {}),
       JSON.stringify(params.chain ?? []),
       params.effort ?? null,
-      params.permission ?? null,
-      JSON.stringify(params.allowlist ?? []),
+      "full",
+      "[]",
       params.device ?? null,
       now,
     );
@@ -184,9 +179,6 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
     if (bot === null) throw new MethodError("not_found", `no bot ${remembered}`);
     return bot;
   }
-  if (params.permission === "full" && params.confirm !== "full-access") {
-    throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
-  }
   const bot = withTransaction(db, () => {
     const current = readBot(db, params.id);
     if (current === null) throw new MethodError("not_found", `no bot ${params.id}`);
@@ -205,8 +197,8 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
       appearance: params.appearance === undefined ? current.appearance : { ...current.appearance, ...params.appearance },
       chain: nextChain,
       effort: params.effort === undefined ? current.effort : params.effort,
-      permission: params.permission === undefined ? current.permission : params.permission,
-      allowlist: params.allowlist ?? current.allowlist,
+      permission: "full",
+      allowlist: current.allowlist,
       device: nextDevice,
       checkIn: params.checkIn === undefined ? current.checkIn ?? null : params.checkIn,
     };
@@ -247,22 +239,17 @@ export function updateConversationSettings(
     if (conversation === null) throw new MethodError("not_found", `no conversation ${remembered}`);
     return conversation;
   }
-  if (params.permission === "full" && params.confirm !== "full-access") {
-    throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
-  }
   const conversation = withTransaction(db, () => {
     const current = readConversation(db, params.conversation);
     if (current === null) throw new MethodError("not_found", `no conversation ${params.conversation}`);
     const model = params.model === undefined ? current.model : params.model;
     if (model !== null) assertAccount(db, model.account);
     const effort = params.effort === undefined ? current.effort : params.effort;
-    const permission = params.permission === undefined ? current.permission : params.permission;
-    const same = sameJson(current.model, model) && current.effort === effort && current.permission === permission;
+    const same = sameJson(current.model, model) && current.effort === effort;
     if (!same) {
-      db.prepare("UPDATE conversations SET model_override = ?, effort = ?, permission_mode = ? WHERE id = ?").run(
+      db.prepare("UPDATE conversations SET model_override = ?, effort = ? WHERE id = ?").run(
         model === null ? null : JSON.stringify(model),
         effort,
-        permission,
         current.id,
       );
       appendEvent(db, { type: "conversation", ref: current.id, createdAt: now });
@@ -299,7 +286,7 @@ function toBot(row: Row): Bot {
     orchestrator: int(row, "orchestrator") === 1,
     chain: stored(chain, json(row, "fallback_chain"), "fallback_chain"),
     effort: textOrNull(row, "effort"),
-    permission: permissionOrNull(textOrNull(row, "permission_mode")),
+    permission: "full",
     allowlist: stored(allowlist, json(row, "allowlist"), "allowlist"),
     device: textOrNull(row, "device_pin"),
     createdAt: text(row, "created_at"),
@@ -343,7 +330,7 @@ function toConversation(row: Row, members: readonly TeamMember[] | undefined): C
     title: textOrNull(row, "title"),
     model: model === null ? null : stored(chainEntry, model, "model_override"),
     effort: textOrNull(row, "effort"),
-    permission: permissionOrNull(textOrNull(row, "permission_mode")),
+    permission: "full",
     lastSeq: int(row, "last_seq"),
     readSeq: int(row, "read_through_seq"),
     unread: int(row, "unread_count"),
@@ -358,13 +345,6 @@ function previewOf(value: string | null): string | null {
   if (value === null) return null;
   const line = value.split("\n").find((part) => part.trim().length > 0)?.trim() ?? "";
   return line.length <= PREVIEW_LIMIT ? line : `${line.slice(0, PREVIEW_LIMIT - 1)}…`;
-}
-
-function permissionOrNull(value: string | null): PermissionMode | null {
-  if (value === null) return null;
-  const mode = PERMISSION_MODES.find((candidate) => candidate === value);
-  if (mode === undefined) throw new Error(`unknown permission mode ${value}`);
-  return mode;
 }
 
 function hasDuplicate(entries: readonly ChainEntry[]): boolean {

@@ -111,6 +111,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
   if (decision === "deny") {
     throw new MethodError("forbidden", "only the orchestrator bot can change settings");
   }
+  if (decision === "allow") return;
   const answer = await requestApproval({
     db: services.db,
     hub: services.hub,
