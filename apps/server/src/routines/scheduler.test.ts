@@ -11,6 +11,7 @@ import { int, text, textOrNull } from "../db/rows.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { createTicketStore } from "../terminal/tickets.js";
+import { idleMoveLock } from "../primary/lock.test-util.js";
 import { sendConversation, type LoopHost } from "../loop/engine.js";
 import { Hub } from "../protocol/hub.js";
 import { renderEvent } from "../protocol/events.js";
@@ -24,7 +25,8 @@ import {
   type Stop,
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
-import { runRoutine, startScheduler } from "./scheduler.js";
+import { noteSchedule, runRoutine, startScheduler } from "./scheduler.js";
+import { createWake } from "../wakes/wakes.js";
 import { createRoutine, deleteRoutine, listRoutinesFor } from "./routines.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -86,6 +88,27 @@ describe("routine scheduler", () => {
     if (frame?.event !== "routine.run") throw new Error("missing routine.run");
     expect(frame.data.status).toBe("done");
     expect(frame.data.card).toBe(text(run, "card_message_id"));
+  });
+
+  it("fires no routine and no wake while the main device is moving, and catches up after", async () => {
+    const db = open();
+    seed(db);
+    insertRoutine(db, "routine-due", "check the calendar", { kind: "every", minutes: 30 }, NOW);
+    const clock = mutableClock(Date.parse(NOW));
+    const earlier = new Date(Date.parse(NOW) - 10 * 60_000);
+    createWake(db, { kind: "local" }, { id: "wake-1", bot: "bot-1", note: "look at the build", inMinutes: 5 }, earlier);
+    const timer = fakeLater();
+    const host = hostAt(db, clock, providerOf({ wire: "messages", stream: () => answer("Nothing due") }));
+    let moving = true;
+    stops.push(startScheduler(host, timer.later, [], () => moving));
+    timer.tick();
+    noteSchedule(db);
+    expect(countOf(db, "SELECT count(*) AS n FROM turns")).toBe(0);
+    moving = false;
+    noteSchedule(db);
+    expect(countOf(db, "SELECT count(*) AS n FROM turns WHERE trigger = 'routine'")).toBe(1);
+    expect(countOf(db, "SELECT count(*) AS n FROM turns WHERE trigger = 'wake'")).toBe(1);
+    for (const row of db.prepare("SELECT id FROM turns").all()) await settle(db, text(row, "id"));
   });
 
   it("runs a routine created while the scheduler is live", async () => {
@@ -225,7 +248,7 @@ describe("routine scheduler", () => {
         stream: async function* () {
           const turnId = routineTurn(db);
           await postConversation(
-            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now) },
+            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
             { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
             { id: "quiet-1", text: "", key: "quiet-key", post: "quiet", conversation: conversationId },
           );

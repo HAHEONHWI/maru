@@ -395,6 +395,16 @@ export const STATES = [
     enter: ["settings", "Connection"],
   },
   {
+    id: "settings-connection-change-address",
+    scenario: "server",
+    enter: ["connection-change", "address"],
+  },
+  {
+    id: "settings-connection-change-ssh",
+    scenario: "server",
+    enter: ["connection-change", "ssh"],
+  },
+  {
     id: "settings-connection-refused",
     scenario: "refused",
     enter: ["settings", "Connection"],
@@ -454,6 +464,12 @@ export const STATES = [
     scenario: "server",
     enter: ["draft-card"],
     reveal: `.draft-card[data-message-id='draft:fake-draft-${name}']`,
+  })),
+  ...["open", "picked", "text"].map((name) => ({
+    id: `choice-card-${name}`,
+    scenario: "server",
+    enter: ["draft-card"],
+    reveal: `.choice-card[data-message-id='choice:fake-${name}']`,
   })),
   {
     id: "worker-device-chip",
@@ -1554,6 +1570,34 @@ export async function enterState(action, arg, mac) {
       await settleDialog();
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "connection-change") {
+    await enterState("settings", "Connection", mac);
+    const change = await wait(
+      () =>
+        [...document.querySelectorAll(".modal button")].find(
+          (el) => el.textContent.trim() === "Change address",
+        ),
+      "Change address button",
+    );
+    change.click();
+    if (arg === "ssh") {
+      const ssh = await wait(
+        () =>
+          [...document.querySelectorAll(".modal [role='radio']")].find(
+            (el) => el.textContent.trim() === "Over ssh",
+          ),
+        "Over ssh choice",
+      );
+      ssh.click();
+      await wait(
+        () => document.querySelector("input[aria-label='ssh host']"),
+        "ssh host field",
+      );
+    }
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
     return true;
   }
   if (action === "setup-server") {

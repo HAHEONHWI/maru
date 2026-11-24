@@ -63,7 +63,10 @@ describe('connection IPC', () => {
 
   it('keeps Maru Server off until the app window pairs one', async () => {
     const h = await setup()
-    expect(await h.invoke(MARU_SERVER_CHANNELS.get)).toEqual({ url: null, status: { kind: 'off' } })
+    expect(await h.invoke(MARU_SERVER_CHANNELS.get)).toEqual({
+      reach: null,
+      status: { kind: 'off' },
+    })
     const stranger = await h.handlers.get(MARU_SERVER_CHANNELS.pair)?.(
       { sender: {} },
       { url: 'wss://maru.example.com', code: 'ABCDEF' },
@@ -80,30 +83,39 @@ describe('connection IPC', () => {
     expect(h.serverText()).toBeNull()
   })
 
-  it('moves a paired server to a new address and keeps its device', async () => {
+  it('checks a new reach before it saves it and keeps the device', async () => {
+    const address = (url: string) => ({ kind: 'address', url })
     const before = await setup()
-    expect(await before.invoke(MARU_SERVER_CHANNELS.move, 'ws://127.0.0.1:10')).toEqual({
+    expect(await before.invoke(MARU_SERVER_CHANNELS.move, address('ws://127.0.0.1:10'))).toEqual({
       ok: false,
       error: 'Pair a Maru Server first.',
     })
     const device = 'dev-test-0001'
-    const h = await setup(
-      JSON.stringify({ version: 1, server: { url: 'ws://127.0.0.1:9', device } }),
-    )
+    const saved = JSON.stringify({ version: 1, server: { url: 'ws://127.0.0.1:9', device } })
+    const h = await setup(saved)
+    expect(h.maruServer.view().reach).toEqual(address('ws://127.0.0.1:9'))
     expect(
-      await h.handlers.get(MARU_SERVER_CHANNELS.move)?.({ sender: {} }, 'ws://127.0.0.1:10'),
+      await h.handlers.get(MARU_SERVER_CHANNELS.move)?.(
+        { sender: {} },
+        address('ws://127.0.0.1:10'),
+      ),
     ).toEqual({ ok: false, error: 'Unknown sender.' })
-    expect(await h.invoke(MARU_SERVER_CHANNELS.move, 'ftp://127.0.0.1:10')).toMatchObject({
+    for (const bad of [
+      'ws://127.0.0.1:10',
+      address('ftp://127.0.0.1:10'),
+      { kind: 'ssh', host: '-oProxyCommand=x', port: 8787 },
+      { kind: 'ssh', host: 'test-box', port: 70000 },
+    ]) {
+      expect(await h.invoke(MARU_SERVER_CHANNELS.move, bad)).toEqual({
+        ok: false,
+        error: 'Enter a valid address or ssh host.',
+      })
+    }
+    expect(await h.invoke(MARU_SERVER_CHANNELS.move, address(' ws://127.0.0.1:10 '))).toEqual({
       ok: false,
+      error: expect.stringMatching(/^Could not reach ws:\/\/127\.0\.0\.1:10: /),
     })
-    expect(await h.invoke(MARU_SERVER_CHANNELS.move, ' ws://127.0.0.1:10 ')).toMatchObject({
-      ok: true,
-      view: { url: 'ws://127.0.0.1:10' },
-    })
-    expect(JSON.parse(h.serverText() ?? 'null')).toEqual({
-      version: 1,
-      server: { url: 'ws://127.0.0.1:10', device },
-    })
+    expect(h.serverText()).toBe(saved)
     expect(h.pairRequests).toEqual([])
     h.maruServer.stop()
   })

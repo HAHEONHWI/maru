@@ -68,3 +68,34 @@ export function createFakeTmux(windows: string[] = []) {
   const callsTo = (command: string) => state.calls.filter((call) => call[0] === command)
   return { tmux, state, callsTo }
 }
+
+const FAKE_SSH = `
+const { appendFileSync } = require('node:fs')
+const net = require('node:net')
+const args = process.argv.slice(2)
+if (process.env.FAKE_SSH_MODE === 'password') {
+  process.stderr.write('tester@test-box: Permission denied (publickey,password).\\n')
+  process.exit(255)
+}
+const [, local, , remote] = args[args.indexOf('-L') + 1].split(':')
+if (process.env.FAKE_SSH_PIDS) appendFileSync(process.env.FAKE_SSH_PIDS, process.pid + '\\n')
+net
+  .createServer((socket) => {
+    const upstream = net.connect(Number(remote), '127.0.0.1')
+    socket.pipe(upstream).pipe(socket)
+    socket.on('error', () => upstream.destroy())
+    upstream.on('error', () => socket.destroy())
+  })
+  .listen(Number(local), '127.0.0.1')
+`
+
+/**
+ * Writes an executable `ssh` stand-in that serves `-L 127.0.0.1:<local>:127.0.0.1:<remote>` by
+ * proxying to the remote port on this machine. `FAKE_SSH_MODE=password` makes it refuse like a
+ * host that only offers a password; `FAKE_SSH_PIDS` names a file that collects each start's pid.
+ */
+export async function writeFakeSsh(dir: string): Promise<string> {
+  const path = join(dir, 'ssh')
+  await writeFile(path, `#!${process.execPath}\n${FAKE_SSH}`, { mode: 0o755 })
+  return path
+}

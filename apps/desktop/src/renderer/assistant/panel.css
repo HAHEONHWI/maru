@@ -4933,6 +4933,10 @@ html:lang(ko) .composer-input {
   text-align: right;
 }
 
+.text-input.connection-port-input {
+  width: var(--hex-input-width);
+}
+
 .text-input.schedule-once-input {
   width: auto;
   max-width: 100%;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { id as protocolId, parse, type Bot, type Params } from '@chaeyn/maru-protocol'
 import { avatarColor, type AgentAppearanceMap } from '../../shared/agent-appearance'
 import type { LocalClientPrefs } from '../../shared/client-prefs'
+import { maruServerReachUrl } from '../../shared/connection'
 import type { BotGroup } from '../../shared/groups'
 import { isServerTeam } from '../../shared/teams'
 import type { SettingsFile } from '../connection/config'
@@ -46,7 +47,10 @@ export function maruServerHandoverSource(
   >,
 ): ServerHandoverSource {
   return {
-    url: () => service.view().url,
+    url: () => {
+      const reach = service.view().reach
+      return reach ? maruServerReachUrl(reach) : null
+    },
     serverKey: () => service.paired()?.device ?? null,
     isConnected: () => service.view().status.kind === 'connected',
     call: (method, params, answered) => service.call(method, params, answered),

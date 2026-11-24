@@ -1,5 +1,17 @@
+import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useState } from 'react'
-import { maruServerUrlError, type ConnectionApi, type MaruServerApi } from '../../shared/connection'
+import {
+  MARU_SERVER_PORT,
+  maruServerReachError,
+  maruServerReachLabel,
+  maruServerUrlError,
+  sameReach,
+  serverPortError,
+  sshHostError,
+  type ConnectionApi,
+  type MaruServerApi,
+  type MaruServerReach,
+} from '../../shared/connection'
 import { maruServerSummary, useMaruServerView, type Summary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { Group, Row } from './ui'
@@ -16,59 +28,150 @@ function StatusLine({ summary }: { summary: Summary }) {
   )
 }
 
-/** The server moved to another machine: this device stays paired, so only the address changes. */
-function MoveAddress({
+type ReachKind = MaruServerReach['kind']
+
+const REACH_KINDS: readonly { id: ReachKind; label: string }[] = [
+  { id: 'address', label: 'At an address' },
+  { id: 'ssh', label: 'Over ssh' },
+]
+
+type ReachDraft = { kind: ReachKind; url: string; host: string; port: string }
+
+function draftOf(reach: MaruServerReach): ReachDraft {
+  return reach.kind === 'address'
+    ? { kind: 'address', url: reach.url, host: '', port: String(MARU_SERVER_PORT) }
+    : { kind: 'ssh', url: '', host: reach.host, port: String(reach.port) }
+}
+
+function reachOf(draft: ReachDraft): MaruServerReach {
+  return draft.kind === 'address'
+    ? { kind: 'address', url: draft.url.trim() }
+    : { kind: 'ssh', host: draft.host.trim(), port: Number(draft.port.trim()) }
+}
+
+/**
+ * The server moved, or this app should reach it another way. The device stays paired, so only the
+ * reach changes, and the app checks it with a hello before it saves.
+ */
+function ChangeReach({
   api,
   current,
   onDone,
 }: {
   api: MaruServerApi
-  current: string
+  current: MaruServerReach
   onDone: () => void
 }) {
-  const [url, setUrl] = useState(current)
+  const [draft, setDraft] = useState(() => draftOf(current))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const urlError = maruServerUrlError(url.trim())
+  const reach = reachOf(draft)
+  const reachError = maruServerReachError(reach)
+  const edit = (change: Partial<ReachDraft>) => {
+    setDraft({ ...draft, ...change })
+    setError(null)
+  }
   const save = async () => {
     setBusy(true)
+    setError(null)
     try {
-      const moved = await api.move(url)
+      const moved = await api.move(reach)
       if (moved.ok) onDone()
       else setError(moved.error)
     } finally {
       setBusy(false)
     }
   }
+  const actions = (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        disabled={busy || reachError !== null || sameReach(reach, current)}
+        onClick={() => void save()}
+      >
+        {busy ? 'Checking…' : 'Save'}
+      </button>
+      <button type="button" className="text-button" disabled={busy} onClick={onDone}>
+        Cancel
+      </button>
+    </>
+  )
   return (
     <>
       <Row
-        label="New server address"
-        description="This device stays paired. Use it after the server moved to another machine."
+        label="Reach the server"
+        description="This device stays paired. Maru checks the new way before it saves it."
       >
-        <div className="inline-controls">
-          <input
-            className="text-input"
-            aria-label="New server address"
-            spellCheck={false}
-            autoComplete="off"
-            value={url}
-            aria-invalid={urlError !== null}
-            onChange={(event) => setUrl(event.target.value)}
-          />
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy || urlError !== null || url.trim() === current}
-            onClick={() => void save()}
-          >
-            Save
-          </button>
-          <button type="button" className="text-button" disabled={busy} onClick={onDone}>
-            Cancel
-          </button>
-        </div>
+        <RadioGroup.Root
+          className="segmented"
+          aria-label="How this app reaches the server"
+          orientation="horizontal"
+          value={draft.kind}
+          onValueChange={(value) => {
+            if (value === 'address' || value === 'ssh') edit({ kind: value })
+          }}
+        >
+          {REACH_KINDS.map((kind) => (
+            <RadioGroup.Item key={kind.id} value={kind.id} className="segment" disabled={busy}>
+              {kind.label}
+            </RadioGroup.Item>
+          ))}
+        </RadioGroup.Root>
       </Row>
+      {draft.kind === 'address' ? (
+        <Row label="New server address" description="A ws:// or wss:// address that reaches it.">
+          <div className="inline-controls">
+            <input
+              className="text-input"
+              aria-label="New server address"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="wss://maru.example.com"
+              value={draft.url}
+              aria-invalid={draft.url.trim() !== '' && reachError !== null}
+              onChange={(event) => edit({ url: event.target.value })}
+            />
+            {actions}
+          </div>
+        </Row>
+      ) : (
+        <>
+          <Row
+            label="ssh host"
+            description="A host or an alias from your ssh config. It must sign in with a key, not a password."
+          >
+            <input
+              className="text-input"
+              aria-label="ssh host"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="my-server"
+              value={draft.host}
+              aria-invalid={draft.host.trim() !== '' && sshHostError(draft.host.trim()) !== null}
+              onChange={(event) => edit({ host: event.target.value })}
+            />
+          </Row>
+          <Row
+            label="Server port"
+            description="Where Maru Server listens on loopback on that host."
+          >
+            <div className="inline-controls">
+              <input
+                className="text-input connection-port-input"
+                aria-label="Server port"
+                inputMode="numeric"
+                spellCheck={false}
+                autoComplete="off"
+                value={draft.port}
+                aria-invalid={serverPortError(Number(draft.port.trim())) !== null}
+                onChange={(event) => edit({ port: event.target.value })}
+              />
+              {actions}
+            </div>
+          </Row>
+        </>
+      )}
       {error && (
         <div role="status">
           <StatusLine summary={{ tone: 'error', text: error }} />
@@ -104,7 +207,7 @@ function MaruServer({ api }: { api: MaruServerApi }) {
     }
   }
 
-  if (view.url === null) {
+  if (view.reach === null) {
     return (
       <Group title="Maru Server">
         <Row label="Server address" description="Off. Pair a Maru Server to list its bots.">
@@ -154,16 +257,16 @@ function MaruServer({ api }: { api: MaruServerApi }) {
   if (moving) {
     return (
       <Group title="Maru Server">
-        <MoveAddress api={api} current={view.url} onDone={() => setMoving(false)} />
+        <ChangeReach api={api} current={view.reach} onDone={() => setMoving(false)} />
       </Group>
     )
   }
 
   return (
     <Group title="Maru Server">
-      <Row label="Server address" description="Every bot in the sidebar runs on this server.">
+      <Row label="Server" description="Every bot in the sidebar runs on this server.">
         <div className="inline-controls">
-          <span className="settings-value">{view.url}</span>
+          <span className="settings-value">{maruServerReachLabel(view.reach)}</span>
           <button type="button" className="text-button" onClick={() => setMoving(true)}>
             Change address
           </button>

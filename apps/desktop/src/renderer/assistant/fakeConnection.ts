@@ -1,14 +1,19 @@
-import type { ConnectionApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
+import type {
+  ConnectionApi,
+  MaruServerReach,
+  MaruServerStatus,
+  MaruServerView,
+} from '../../shared/connection'
 
 export type FakeConnectionState = 'off' | 'connected' | 'refused'
 
-const URL = 'wss://maru.example.com'
+const REACH: MaruServerReach = { kind: 'address', url: 'wss://maru.example.com' }
 
 function initialView(state: FakeConnectionState): MaruServerView {
-  if (state === 'connected') return { url: URL, status: { kind: 'connected' } }
+  if (state === 'connected') return { reach: REACH, status: { kind: 'connected' } }
   if (state === 'refused') {
     return {
-      url: URL,
+      reach: REACH,
       status: {
         kind: 'refused',
         code: 'revoked',
@@ -16,7 +21,7 @@ function initialView(state: FakeConnectionState): MaruServerView {
       },
     }
   }
-  return { url: null, status: { kind: 'off' } }
+  return { reach: null, status: { kind: 'off' } }
 }
 
 export function createFakeConnection(state: FakeConnectionState): ConnectionApi {
@@ -30,9 +35,12 @@ export function createFakeConnection(state: FakeConnectionState): ConnectionApi 
   return {
     maruServer: {
       get: async () => view,
-      pair: async ({ url }) => ({ ok: true, view: set({ url, status: { kind: 'connected' } }) }),
-      remove: async () => set({ url: null, status: { kind: 'off' } }),
-      move: async (url) => ({ ok: true, view: set({ url, status: { kind: 'connected' } }) }),
+      pair: async ({ url }) => ({
+        ok: true,
+        view: set({ reach: { kind: 'address', url }, status: { kind: 'connected' } }),
+      }),
+      remove: async () => set({ reach: null, status: { kind: 'off' } }),
+      move: async (reach) => ({ ok: true, view: set({ reach, status: { kind: 'connected' } }) }),
       onChange: (listener) => {
         listeners.add(listener)
         return () => {

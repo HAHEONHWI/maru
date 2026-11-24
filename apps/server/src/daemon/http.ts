@@ -13,6 +13,8 @@ const MAX_BODY_BYTES = 1_000_000;
 
 const MAX_UNLOCK_BYTES = 4096;
 
+const MOVE_RETRY_AFTER_S = 60;
+
 const unlockBody = object({
   passphrase: string({ min: 8, max: 256 }),
 });
@@ -59,6 +61,7 @@ async function respond(
     return;
   }
   if (listener === "tcp" && route === "POST /pair") {
+    if (refuseWhileMoving(res, services)) return;
     await pair(req, res, services);
     return;
   }
@@ -71,6 +74,7 @@ async function respond(
     return;
   }
   if (listener === "tcp" && req.method === "POST" && (pathnameOf(req.url) ?? "").startsWith(HOOK_ROUTE_PREFIX)) {
+    if (refuseWhileMoving(res, services)) return;
     await postHook(req, res, services, pathnameOf(req.url) ?? "");
     return;
   }
@@ -86,6 +90,15 @@ async function respond(
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
     : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, POST /hooks/<id>";
   sendError(res, 404, "not_found", `only ${routes}`);
+}
+
+/** While the main device is moving, a hook delivery or a pairing is refused, and the sender may try again later. */
+function refuseWhileMoving(res: ServerResponse, services: Services): boolean {
+  const refusal = services.move.refusal();
+  if (refusal === null) return false;
+  res.setHeader("retry-after", String(MOVE_RETRY_AFTER_S));
+  sendError(res, 503, "unavailable", refusal);
+  return true;
 }
 
 async function rpc(req: IncomingMessage, res: ServerResponse, services: Services): Promise<void> {
