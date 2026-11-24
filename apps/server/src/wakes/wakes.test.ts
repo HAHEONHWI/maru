@@ -16,6 +16,7 @@ import type { ModelEvent, ModelRequest, Provider, ProviderAccount } from "../pro
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import type { SecretStore } from "../secrets/store.js";
 import { createTicketStore } from "../terminal/tickets.js";
+import { idleMoveLock } from "../primary/lock.test-util.js";
 import { CHECK_IN_PROMPT, GREETING_PROMPT } from "./prompts.js";
 import { cancelWake, createWake, greetNewBot, listWakes } from "./wakes.js";
 
@@ -219,7 +220,7 @@ describe("check-ins", () => {
       async *[Symbol.asyncIterator]() {
         const turnId = text(must(db.prepare("SELECT id FROM turns WHERE trigger = 'wake'").get()), "id");
         await postConversation(
-          { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now) },
+          { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
           { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
           { id: "quiet-1", text: "", key: "quiet-key", post: "quiet", conversation: conversationId },
         );

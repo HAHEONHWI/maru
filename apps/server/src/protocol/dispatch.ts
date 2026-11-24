@@ -73,6 +73,8 @@ import { skillLoopHost } from "../skills/host.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
+import { checkMove } from "../primary/check.js";
+import type { MoveLock } from "../primary/lock.js";
 import { MethodError } from "./errors.js";
 import type { Hub } from "./hub.js";
 
@@ -87,6 +89,8 @@ export interface Services {
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
   readonly tickets: TicketStore;
+  /** The source's side of a move of the main device (spec 0038). */
+  readonly move: MoveLock;
   readonly mediaLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly loadProvider?: ProviderSource;
@@ -387,12 +391,16 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     installPlugin(db, dataDir, params, now().toISOString(), actorOf(caller)),
   "plugin.remove": ({ db, secrets, mcp, dataDir, now }, caller, params) =>
     removePlugin(db, secrets, dataDir, params.id, now().toISOString(), actorOf(caller), mcp),
+  "primary.check": ({ db, now, secrets, move }, _caller, params) =>
+    checkMove({ db, now, secretsLocked: secrets.locked(), moving: move.refusal() }, params),
+  "primary.status": ({ move }) => ({ move: move.current() }),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
   try {
     if (request.method === "hello") throw new MethodError("conflict", "hello is sent once, first");
     await gateBot(services, caller, request.method, request.params);
+    services.move.assertAllows(request.method);
     const handler: Handler<MethodName> | undefined = HANDLERS[request.method];
     if (handler === undefined) throw new MethodError("unavailable", `${request.method} is not available yet`);
     const result = await handler(services, caller, request.params);

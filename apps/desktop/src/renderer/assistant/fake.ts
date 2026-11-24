@@ -3,6 +3,7 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  ChoiceCard,
   ConnectCard,
   DraftCard,
   Message,
@@ -1073,6 +1074,31 @@ function seedServerThread(): Message[] {
       },
     ),
     ...seedDraftCards(deploysAt + 60 * SECOND),
+    ...seedChoiceCards(deploysAt + 5 * 60 * SECOND),
+  ]
+}
+
+const CHOICE_OPTIONS: ChoiceCard['options'] = [
+  { key: 'A', label: 'Merge #412 first' },
+  { key: 'B', label: 'Merge #415 first', description: 'It touches fewer files' },
+  { key: 'C', label: 'Wait for CI on both' },
+]
+
+function choiceCard(name: string, timestamp: number, answer: ChoiceCard['answer']): Message {
+  const choice: ChoiceCard = { question: '하나 골라 주세요', options: CHOICE_OPTIONS, answer }
+  return msg('assistant', choice.question, timestamp, { id: `choice:fake-${name}`, choice })
+}
+
+function seedChoiceCards(start: number): Message[] {
+  return [
+    msg('user', 'Which pull request should go in first?', start),
+    choiceCard('picked', start + SECOND, { by: 'option', key: 'B' }),
+    msg('user', 'Merge #415 first', start + 30 * SECOND),
+    msg('user', 'And the release branch after that?', start + 60 * SECOND),
+    choiceCard('text', start + 61 * SECOND, { by: 'text' }),
+    msg('user', 'Hold the release until Monday.', start + 90 * SECOND),
+    msg('user', 'One more: the hotfix order?', start + 120 * SECOND),
+    choiceCard('open', start + 121 * SECOND, null),
   ]
 }
 

@@ -167,15 +167,51 @@ export type ConnectionState = Infer<typeof connectionState>;
 
 export const CONNECT_REASONS = ["install", "sign-in", "permission"] as const;
 
+export const CHOICE_KEYS = ["A", "B", "C", "D", "E", "F"] as const;
+export const CHOICE_LABEL_MAX = 80;
+export const choiceKey = oneOf(CHOICE_KEYS);
+export type ChoiceKey = Infer<typeof choiceKey>;
+
+const choiceQuestion = string({ min: 1, max: 500 });
+const choiceLabel = string({ min: 1, max: CHOICE_LABEL_MAX });
+const choiceDescription = string({ min: 1, max: 200 });
+
+export const choiceOption = object({ key: choiceKey, label: choiceLabel }, { description: choiceDescription });
+export type ChoiceOption = Infer<typeof choiceOption>;
+
+/** How the person answered a choice card: a row, or a typed message instead (spec 0039). */
+export const choiceAnswer = tagged("by", {
+  option: object({ key: choiceKey }),
+  text: object({}),
+});
+export type ChoiceAnswer = Infer<typeof choiceAnswer>;
+
+/** A question with two to six options. The message's `text` carries a plain-text copy for older clients. */
+export const choice = object(
+  { question: choiceQuestion, options: array(choiceOption, { min: 2, max: 6 }) },
+  { answer: choiceAnswer },
+);
+export type Choice = Infer<typeof choice>;
+
+/** What `maru ask` sends: the server keys the options A, B, C, … in order. */
+export const choiceRequest = object({
+  question: choiceQuestion,
+  options: array(object({ label: choiceLabel }, { description: choiceDescription }), { min: 2, max: 6 }),
+});
+export type ChoiceRequest = Infer<typeof choiceRequest>;
+
 export const message = tagged("kind", {
   user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id }),
-  assistant: object({
-    ...messageCommon,
-    text,
-    post: oneOf(["reply", "progress", "file"]),
-    attachments: array(attachment, { max: 20 }),
-    model: nullable(chainEntry),
-  }),
+  assistant: object(
+    {
+      ...messageCommon,
+      text,
+      post: oneOf(["reply", "progress", "file"]),
+      attachments: array(attachment, { max: 20 }),
+      model: nullable(chainEntry),
+    },
+    { choice },
+  ),
   step: object(
     {
       ...messageCommon,
@@ -977,3 +1013,38 @@ export const skillLoop = object({
   nextRunAt: nullable(timestamp),
 });
 export type SkillLoop = Infer<typeof skillLoop>;
+
+/** How a process dials the main device (spec 0038, The reach record). */
+export const reach = tagged("kind", {
+  address: object({
+    url: string({ min: 1, max: 2048, pattern: /^wss?:\/\/\S+$/, message: "must be a ws or wss URL" }),
+  }),
+  ssh: object({ host: sshHost, port: integer({ min: 1, max: 65_535 }) }),
+});
+export type Reach = Infer<typeof reach>;
+
+export const MOVE_PHASES = ["locked", "carried", "handed-over", "cancelled", "reverted"] as const;
+export type MovePhase = (typeof MOVE_PHASES)[number];
+
+/** A move of the main device as `primary.status` and the `move` event show it (spec 0038, The move). */
+export const move = object({
+  id,
+  target: object({ device: id, name: label }),
+  reach,
+  phase: oneOf(MOVE_PHASES),
+  startedAt: timestamp,
+  handedOverAt: nullable(timestamp),
+  keepUntil: nullable(timestamp),
+  reason: nullable(text),
+});
+export type Move = Infer<typeof move>;
+
+/** One reason a move cannot start now, and which machine or link it is about. */
+export const moveBlocker = object({ on: oneOf(["source", "target", "reach"] as const), text });
+export type MoveBlocker = Infer<typeof moveBlocker>;
+
+const agentSide = nullable(object({ version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) }));
+
+/** One agent CLI on the source and on the target. `signInAfter` marks a sign-in that will not carry over. */
+export const moveSignIn = object({ name: slug, source: agentSide, target: agentSide, signInAfter: boolean });
+export type MoveSignIn = Infer<typeof moveSignIn>;

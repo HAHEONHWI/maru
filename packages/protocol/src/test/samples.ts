@@ -12,6 +12,7 @@ import type {
   ClientPrefs,
   Hook,
   Message,
+  Move,
   Run,
   ModelList,
   Pin,
@@ -29,6 +30,17 @@ import type {
 } from "../model.js";
 
 const at = "2026-01-02T03:04:05.000Z";
+
+const sampleMove: Move = {
+  id: "move-1",
+  target: { device: "dev-1", name: "test-box" },
+  reach: { kind: "ssh", host: "test-box", port: 8787 },
+  phase: "locked",
+  startedAt: at,
+  handedOverAt: null,
+  keepUntil: null,
+  reason: null,
+};
 
 export const sampleBot: Bot = {
   id: "bot-test",
@@ -120,6 +132,24 @@ export const sampleMessages: readonly Message[] = [
   },
   { ...messageBase, kind: "user", id: "msg-quote", seq: 5, text: "About that", attachments: [], replyTo: "msg-user" },
   { ...messageBase, kind: "assistant", id: "msg-reply", seq: 2, text: "Hi", post: "reply", attachments: [], model: null },
+  {
+    ...messageBase,
+    kind: "assistant",
+    id: "msg-choice",
+    seq: 6,
+    text: "Pick one\n\nA. Merge\nB. Wait — until CI is green",
+    post: "reply",
+    attachments: [],
+    model: null,
+    choice: {
+      question: "Pick one",
+      options: [
+        { key: "A", label: "Merge" },
+        { key: "B", label: "Wait", description: "until CI is green" },
+      ],
+      answer: { by: "option", key: "B" },
+    },
+  },
   {
     ...messageBase,
     kind: "step",
@@ -620,6 +650,13 @@ export const METHOD_SAMPLES: MethodSamples = {
       { id: "msg-post", text: "working", key: "k-post", post: "progress" },
       { id: "msg-file", text: "notes.txt", key: "k-file", post: "file", conversation: "conv-main", file: "notes.txt" },
       { id: "msg-quiet", text: "", key: "k-quiet", post: "quiet" },
+      {
+        id: "msg-ask",
+        text: "",
+        key: "k-ask",
+        post: "ask",
+        choice: { question: "Pick one", options: [{ label: "Merge" }, { label: "Wait", description: "until CI is green" }] },
+      },
     ],
     result: [{ message: "msg-post" }, { message: null }],
   },
@@ -1165,6 +1202,24 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
   },
   "plugin.remove": { params: [{ id: "notes", key: "k-28" }], result: [{}] },
+  "primary.check": {
+    params: [
+      { target: "dev-1", reach: { kind: "ssh", host: "test-box", port: 8787 } },
+      { target: "dev-1", reach: { kind: "address", url: "wss://maru.example.com" } },
+    ],
+    result: [
+      { blockers: [], notes: [], signIns: [] },
+      {
+        blockers: [{ on: "source", text: "A turn of Test is running." }],
+        notes: ["Laptop asks once before it switches to test-box."],
+        signIns: [
+          { name: "claude", source: { version: "2.0.0", signedIn: true }, target: { version: "2.0.0", signedIn: null }, signInAfter: true },
+          { name: "codex", source: null, target: null, signInAfter: false },
+        ],
+      },
+    ],
+  },
+  "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -1261,4 +1316,15 @@ export const EVENT_SAMPLES: EventSamples = {
   ],
   pin: [{ pins: [samplePin] }],
   agent: [{ agents: [sampleAgent] }, { agents: [] }],
+  move: [
+    sampleMove,
+    {
+      ...sampleMove,
+      reach: { kind: "address", url: "wss://maru.example.com" },
+      phase: "handed-over",
+      handedOverAt: at,
+      keepUntil: at,
+    },
+    { ...sampleMove, phase: "cancelled", reason: "Maru Server restarted during the move." },
+  ],
 };

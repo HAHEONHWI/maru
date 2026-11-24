@@ -107,6 +107,8 @@ export const SETTINGS_METHODS = [
   "run.start",
   "run.stop",
   "terminal.open",
+  "primary.check",
+  "primary.status",
 ] as const satisfies readonly MethodName[];
 
 export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
@@ -168,6 +170,7 @@ export const MARU_COMMANDS = [
   { command: "maru conversation read", method: "conversation.read" },
   { command: "maru conversation send", method: "conversation.send" },
   { command: "maru send", method: "conversation.post" },
+  { command: "maru ask", method: "conversation.post" },
   { command: "maru conversation stop", method: "conversation.stop" },
   { command: "maru conversation retry", method: "conversation.retry" },
   { command: "maru conversation edit", method: "conversation.edit" },
@@ -239,6 +242,8 @@ export const MARU_COMMANDS = [
   { command: "maru run start", method: "run.start" },
   { command: "maru run stop", method: "run.stop" },
   { command: "maru terminal open", method: "terminal.open" },
+  { command: "maru primary check", method: "primary.check" },
+  { command: "maru primary status", method: "primary.status" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

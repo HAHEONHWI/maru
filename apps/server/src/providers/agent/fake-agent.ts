@@ -5,7 +5,10 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { join } from "node:path";
 
-type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+};
 
 class RpcError extends Error {
   readonly code: number;
@@ -22,7 +25,10 @@ class Peer {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly output: Writable;
-  private readonly onRequest: (method: string, params: unknown) => Promise<unknown>;
+  private readonly onRequest: (
+    method: string,
+    params: unknown,
+  ) => Promise<unknown>;
   private readonly onNotify: (method: string, params: unknown) => void;
 
   constructor(
@@ -75,7 +81,8 @@ class Peer {
 
   private receive(message: unknown): void {
     if (!isRecord(message)) return;
-    const method = typeof message["method"] === "string" ? message["method"] : undefined;
+    const method =
+      typeof message["method"] === "string" ? message["method"] : undefined;
     const id = typeof message["id"] === "number" ? message["id"] : undefined;
     if (method !== undefined) {
       if (id === undefined) {
@@ -88,9 +95,17 @@ class Peer {
         },
         (error: unknown) => {
           const code = error instanceof RpcError ? error.code : -32603;
-          const text = error instanceof Error ? error.message : "the request failed";
-          const data = error instanceof RpcError && error.data !== undefined ? { data: error.data } : {};
-          this.write({ jsonrpc: "2.0", id, error: { code, message: text, ...data } });
+          const text =
+            error instanceof Error ? error.message : "the request failed";
+          const data =
+            error instanceof RpcError && error.data !== undefined
+              ? { data: error.data }
+              : {};
+          this.write({
+            jsonrpc: "2.0",
+            id,
+            error: { code, message: text, ...data },
+          });
         },
       );
       return;
@@ -104,8 +119,14 @@ class Peer {
       pending.resolve(message["result"]);
       return;
     }
-    const code = isRecord(error) && typeof error["code"] === "number" ? error["code"] : -32603;
-    const text = isRecord(error) && typeof error["message"] === "string" ? error["message"] : "error";
+    const code =
+      isRecord(error) && typeof error["code"] === "number"
+        ? error["code"]
+        : -32603;
+    const text =
+      isRecord(error) && typeof error["message"] === "string"
+        ? error["message"]
+        : "error";
     pending.reject(new RpcError(code, text));
   }
 }
@@ -113,7 +134,8 @@ class Peer {
 type Session = { mcp: Peer; child: ChildProcess; abort: AbortController };
 
 const fakeDir = process.env.MARU_FAKE_DIR;
-if (fakeDir !== undefined && fakeDir.length > 0) writeFileSync(join(fakeDir, "pid"), String(process.pid));
+if (fakeDir !== undefined && fakeDir.length > 0)
+  writeFileSync(join(fakeDir, "pid"), String(process.pid));
 
 const sessions = new Map<string, Session>();
 const children: ChildProcess[] = [];
@@ -134,13 +156,21 @@ const client = new Peer(
 function authStatus(): unknown {
   const state = authState();
   if (state !== "authenticated") return { state };
-  return { state: "authenticated", accounts: [{ _meta: { claudeCode: { kind: "account", plan: "synthetic" } } }] };
+  return {
+    state: "authenticated",
+    accounts: [
+      { _meta: { claudeCode: { kind: "account", plan: "synthetic" } } },
+    ],
+  };
 }
 
 function authState(): string {
   if (fakeDir === undefined || fakeDir.length === 0) return "authenticated";
   try {
-    const line = readFileSync(join(fakeDir, "auth"), "utf8").split(/\r?\n/, 1)[0]?.trim() ?? "";
+    const line =
+      readFileSync(join(fakeDir, "auth"), "utf8")
+        .split(/\r?\n/, 1)[0]
+        ?.trim() ?? "";
     return line.length > 0 ? line : "authenticated";
   } catch {
     return "authenticated";
@@ -155,7 +185,10 @@ async function handle(method: string, params: unknown): Promise<unknown> {
   if (method === "initialize") {
     return {
       protocolVersion: 1,
-      agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.108.1" },
+      agentInfo: {
+        name: "@agentclientprotocol/claude-agent-acp",
+        version: "0.108.1",
+      },
       agentCapabilities: {},
       authMethods: [],
     };
@@ -170,15 +203,21 @@ async function handle(method: string, params: unknown): Promise<unknown> {
 async function newSession(params: unknown): Promise<unknown> {
   const server = readList(params, "mcpServers")[0];
   const command = readText(server, "command");
-  if (command === undefined) throw new RpcError(-32602, "the fake agent needs one stdio MCP server");
-  const args = readList(server, "args").map((arg) => (typeof arg === "string" ? arg : ""));
+  if (command === undefined)
+    throw new RpcError(-32602, "the fake agent needs one stdio MCP server");
+  const args = readList(server, "args").map((arg) =>
+    typeof arg === "string" ? arg : "",
+  );
   const env: Record<string, string> = {};
   for (const entry of readList(server, "env")) {
     const name = readText(entry, "name");
     const value = readText(entry, "value");
     if (name !== undefined) env[name] = value ?? "";
   }
-  const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(command, args, {
+    env: { ...process.env, ...env },
+    stdio: ["pipe", "pipe", "ignore"],
+  });
   children.push(child);
   const stdin = child.stdin;
   const stdout = child.stdout;
@@ -188,7 +227,11 @@ async function newSession(params: unknown): Promise<unknown> {
     () => Promise.reject(new RpcError(-32601, "the fake does not serve mcp")),
     () => undefined,
   );
-  await mcp.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "0" } });
+  await mcp.request("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "fake", version: "0" },
+  });
   mcp.notify("notifications/initialized", {});
   const sessionId = `synthetic-session-${String(nextSession)}`;
   nextSession += 1;
@@ -210,11 +253,19 @@ async function newSession(params: unknown): Promise<unknown> {
 function say(sessionId: string, value: string): void {
   client.notify("session/update", {
     sessionId,
-    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } },
+    update: {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: value },
+    },
   });
 }
 
-async function callTool(session: Session, sessionId: string, name: string, args: Record<string, unknown>): Promise<void> {
+async function callTool(
+  session: Session,
+  sessionId: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<void> {
   say(sessionId, "working");
   await pause();
   await session.mcp.request("tools/call", { name, arguments: args });
@@ -230,10 +281,14 @@ async function prompt(params: unknown): Promise<unknown> {
   if (said.includes("MARU_FAKE_LIMIT")) {
     for (let n = 0; n < 21; n += 1) {
       if (session.abort.signal.aborted) break;
-      await session.mcp.request("tools/call", { name: "shell", arguments: { command: "printf x >> runs" } });
+      await session.mcp.request("tools/call", {
+        name: "shell",
+        arguments: { command: "printf x >> runs" },
+      });
     }
     if (session.abort.signal.aborted) {
-      if (fakeDir !== undefined) await writeFile(join(fakeDir, "cancel"), "cancel");
+      if (fakeDir !== undefined)
+        await writeFile(join(fakeDir, "cancel"), "cancel");
       return { stopReason: "cancelled" };
     }
     say(sessionId, "done");
@@ -246,12 +301,52 @@ async function prompt(params: unknown): Promise<unknown> {
         resolve();
         return;
       }
-      session.abort.signal.addEventListener("abort", () => {
-        resolve();
-      }, { once: true });
+      session.abort.signal.addEventListener(
+        "abort",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
     });
-    if (fakeDir !== undefined) await writeFile(join(fakeDir, "cancel"), "cancel");
+    if (fakeDir !== undefined)
+      await writeFile(join(fakeDir, "cancel"), "cancel");
     return { stopReason: "cancelled" };
+  }
+  const writing = /MARU_FAKE_SLOW_WRITE[ \t]+(\d+)/.exec(said);
+  if (writing !== null) {
+    // Claude Code announces a tool call, then is silent while the model writes its input.
+    client.notify("session/update", {
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "write-1",
+        title: "mcp__maru__write",
+        status: "pending",
+        rawInput: {},
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, Number(writing[1])));
+    await session.mcp.request("tools/call", {
+      name: "write",
+      arguments: { path: "slow.txt", content: "written" },
+    });
+    say(sessionId, "done");
+    return { stopReason: "end_turn" };
+  }
+  if (said.includes("MARU_FAKE_THINK")) {
+    for (let n = 0; n < 6; n += 1) {
+      client.notify("session/update", {
+        sessionId,
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "thinking " },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    say(sessionId, "done");
+    return { stopReason: "end_turn" };
   }
   if (said.includes("MARU_FAKE_PERMISSION")) {
     const answer = await client.request("session/request_permission", {
@@ -263,19 +358,30 @@ async function prompt(params: unknown): Promise<unknown> {
       ],
     });
     const optionId = readText(answer, "outcome", "optionId");
-    if (optionId === "allow") await callTool(session, sessionId, "shell", { command: "touch builtin-ran" });
+    if (optionId === "allow")
+      await callTool(session, sessionId, "shell", {
+        command: "touch builtin-ran",
+      });
     say(sessionId, "done");
     return { stopReason: "end_turn" };
   }
   const rejected = jsonAfter(said, "MARU_FAKE_RATE_REJECT");
   if (rejected !== undefined) {
-    throw new RpcError(-32603, "You've hit your usage limit", { errorKind: "rate_limit", rateLimit: rejected });
+    throw new RpcError(-32603, "You've hit your usage limit", {
+      errorKind: "rate_limit",
+      rateLimit: rejected,
+    });
   }
   const limit = jsonAfter(said, "MARU_FAKE_RATE_LIMIT");
   if (limit !== undefined) {
     client.notify("session/update", {
       sessionId,
-      update: { sessionUpdate: "usage_update", used: 5, size: 200_000, _meta: { "_claude/rateLimit": limit } },
+      update: {
+        sessionUpdate: "usage_update",
+        used: 5,
+        size: 200_000,
+        _meta: { "_claude/rateLimit": limit },
+      },
     });
   }
   const jobs = markers(said);
@@ -285,11 +391,16 @@ async function prompt(params: unknown): Promise<unknown> {
       say(sessionId, "working");
       saidWorking = true;
     }
-    const args = job.kind === "shell" ? { command: job.arg } : { path: job.arg };
+    const args =
+      job.kind === "shell" ? { command: job.arg } : { path: job.arg };
     await pause();
-    await session.mcp.request("tools/call", { name: job.kind === "shell" ? "shell" : "read", arguments: args });
+    await session.mcp.request("tools/call", {
+      name: job.kind === "shell" ? "shell" : "read",
+      arguments: args,
+    });
   }
-  if (said.includes("MARU_FAKE_FAIL")) throw new RpcError(-32000, "Authentication required");
+  if (said.includes("MARU_FAKE_FAIL"))
+    throw new RpcError(-32000, "Authentication required");
   say(sessionId, jobs.length === 0 ? "ok" : "done");
   return { stopReason: "end_turn", usage: { inputTokens: 4, outputTokens: 1 } };
 }
@@ -311,13 +422,21 @@ function pause(): Promise<void> {
   });
 }
 
-function markers(said: string): { readonly kind: "shell" | "read"; readonly arg: string; readonly index: number }[] {
+function markers(
+  said: string,
+): {
+  readonly kind: "shell" | "read";
+  readonly arg: string;
+  readonly index: number;
+}[] {
   const jobs: { kind: "shell" | "read"; arg: string; index: number }[] = [];
   for (const match of said.matchAll(/MARU_FAKE_SHELL[ \t]+([^\n]+)/g)) {
-    if (match[1] !== undefined) jobs.push({ kind: "shell", arg: match[1], index: match.index });
+    if (match[1] !== undefined)
+      jobs.push({ kind: "shell", arg: match[1], index: match.index });
   }
   for (const match of said.matchAll(/MARU_FAKE_READ[ \t]+([^\n]+)/g)) {
-    if (match[1] !== undefined) jobs.push({ kind: "read", arg: match[1], index: match.index });
+    if (match[1] !== undefined)
+      jobs.push({ kind: "read", arg: match[1], index: match.index });
   }
   jobs.sort((left, right) => left.index - right.index);
   return jobs;

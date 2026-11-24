@@ -1,6 +1,6 @@
 # 0038. Choose the main device and move it
 
-- Status: proposed. The reach record and the ssh port forward are built for the desktop app (#681). The rest is design only.
+- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). The rest is design only.
 - Milestone: public alpha (first run with no setup, PRODUCT.md §14)
 - Issue: #666
 - Related: spec [0027](0027-maru-server.md) (§2.9 devices, §2.10 remote access, §3.1 layout, §3.2 backup), spec [0032](0032-get-started-and-bot-templates.md) (Get started, open question 3), spec [0022](0022-required-tools-setup.md) (Maru Server install), #665 and its pull request #676 (relative connector folder, Change address), #678 (Workers that never started), the task list in [0038-main-device-plan.md](0038-main-device-plan.md)
@@ -145,7 +145,15 @@ The source daemon runs every step. The app or the CLI only starts the move and w
 - **Sign-in table.** One line per agent CLI, with the version and the sign-in state on the source and on the target, side by side. A CLI that is signed in on the source and not on the target is marked "Sign in on `<target>` after the move". An agent CLI's sign-in never moves, because Maru does not read a CLI's credentials (spec 0029).
 - Notes: the joined devices and apps that will not follow by themselves (below), and that each ssh device is reached from the target after the move.
 
-**Lock.** `primary.move { id, target, reach, withoutSecrets? }` runs the check again and writes the record with `locked`. From then on one gate refuses every method that is not on the list of read methods in `packages/protocol`, with `unavailable` and "The main device is moving to `<target>`." A method that is added later is refused by default. The scheduler fires no routine and no wake. `POST /hooks/<id>` answers 503 with `Retry-After`. `POST /pair` is refused. Reads, `primary.status`, and the `move` events keep working.
+**Lock.** `primary.move { id, target, reach, withoutSecrets? }` runs the check again and writes the record with `locked`. From then on one gate refuses every method that is not on the list of read methods in `packages/protocol`, with `unavailable` and "The main device is moving to `<target>`." A method that is added later is refused by default. The scheduler fires no routine and no wake. `POST /hooks/<id>` answers 503 with `Retry-After`. `POST /pair` answers 503 too. Reads, `primary.status`, and the `move` events keep working.
+
+As built in #683:
+
+- The read list is `READ_METHODS` in `packages/protocol/src/read-methods.ts`. The gate is `MoveLock` in `apps/server/src/primary/lock.ts`, checked in `dispatch` after the bot gate.
+- `Retry-After` is 60 seconds.
+- `primary.check` returns `blockers`, `notes`, and `signIns`. Each blocker is `{ on, text }`, with `on` one of `source`, `target`, or `reach`. A queued or running turn and a Worker are named by id. The sign-in table comes from the `agent` rows of the primary and of the target.
+- The target section has only what the source knows: the target is the primary, an app, or an offline joined device. The checks that run on the target, the reach check, and the secrets outcome come with the carry (#684).
+- `primary.move` is not a method yet, because a lock with no carry after it would only freeze the source for 30 minutes. The carry adds it on top of `MoveLock.lock`.
 
 **Carry.**
 
