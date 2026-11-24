@@ -24,6 +24,9 @@ WHERE media.created_at < ?
         WHERE json_extract(attachment.value, '$.media') = media.id
       )
   )
+  AND NOT EXISTS (
+    SELECT 1 FROM note_media WHERE note_media.media_id = media.id
+  )
 ORDER BY media.id`;
 
 export function pruneWorkers(db: DatabaseSync, now: Date, days = WORKER_RETENTION_DAYS): number {

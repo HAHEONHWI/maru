@@ -19,6 +19,13 @@ describe("maru note", () => {
       body: "-hidden",
     });
     expect(parseNoteArgs(["new"])).toEqual({ action: "new", kind: "page" });
+    expect(parseNoteArgs(["search", "--limit", "5", "--within", "note-1", "hello", "world"])).toEqual({
+      action: "search",
+      query: "hello world",
+      limit: 5,
+      within: "note-1",
+    });
+    expect(parseNoteArgs(["backlinks", "note-1"])).toEqual({ action: "backlinks", id: "note-1" });
   });
 
   it("rejects a missing id, a bad kind, and an unknown flag", () => {
@@ -29,6 +36,10 @@ describe("maru note", () => {
     expect(() => parseNoteArgs(["new", "--kind", "folder"])).toThrow(/maru note new/);
     expect(() => parseNoteArgs(["new", "--nope"])).toThrow(/unknown option/);
     expect(() => parseNoteArgs(["write", "note-1", "--body"])).toThrow(/--body/);
+    expect(() => parseNoteArgs(["search"])).toThrow(/maru note search/);
+    expect(() => parseNoteArgs(["search", "--limit", "0", "hello"])).toThrow(/maru note search/);
+    expect(() => parseNoteArgs(["search", "--nope", "hello"])).toThrow(/unknown option/);
+    expect(() => parseNoteArgs(["backlinks"])).toThrow(/maru note backlinks/);
   });
 
   it("places the first sibling at a0 and appends 0 after the last", () => {
