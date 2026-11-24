@@ -10,10 +10,31 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+// Node loads fake-server.ts itself. The desktop bundler resolves an
+// extensionless import to a .ts file; Node looks up that exact path and
+// misses fake-notes.ts (and whatever it imports, such as ./bytes).
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      !context.parentURL ||
+      path.extname(specifier) ||
+      !(specifier.startsWith("./") || specifier.startsWith("../"))
+    ) {
+      return nextResolve(specifier, context);
+    }
+    const candidate = path.resolve(
+      path.dirname(fileURLToPath(context.parentURL)),
+      `${specifier}.ts`,
+    );
+    if (!existsSync(candidate)) return nextResolve(specifier, context);
+    return nextResolve(`${specifier}.ts`, context);
+  },
+});
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = path.join(root, "apps", "desktop");
