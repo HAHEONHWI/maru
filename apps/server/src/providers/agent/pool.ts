@@ -4,8 +4,16 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_ENGINE, ENGINES, claudeSessionFields } from "../../engines/index.js";
-import { notInstalledText, resolveEngine, withBinDir } from "../../engines/resolve.js";
+import {
+  CLAUDE_ENGINE,
+  ENGINES,
+  claudeSessionFields,
+} from "../../engines/index.js";
+import {
+  notInstalledText,
+  resolveEngine,
+  withBinDir,
+} from "../../engines/resolve.js";
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
@@ -25,9 +33,25 @@ export function setAgentStatusTimeoutMs(next: number | null): void {
 }
 
 export function statusTimeoutText(ms: number): string {
-  const amount = ms >= 1_000 ? `${String(Math.round(ms / 1_000))}s` : `${String(ms)}ms`;
+  const amount =
+    ms >= 1_000 ? `${String(Math.round(ms / 1_000))}s` : `${String(ms)}ms`;
   return `the engine did not answer the status check in ${amount}`;
 }
+/**
+ * While the model writes a tool call's input, Claude Code sends nothing: the adapter announces the call
+ * when it starts and sends the input only when it is complete. A long file can take minutes. The turn
+ * hears from such a call this often, so the stream's idle timer does not end it.
+ */
+export const WRITING_BEAT_MS = 20_000;
+/** The longest one turn's tool input is written before the idle timer counts again. */
+export const WRITING_MAX_MS = 15 * 60_000;
+
+let writingBeatMs: number | null = null;
+
+export function setAgentWritingBeatMs(next: number | null): void {
+  writingBeatMs = next;
+}
+
 const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
 
@@ -71,6 +95,10 @@ type Entry = {
   runTool: ToolHandler | undefined;
   onActivity: () => void;
   onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
+  /** Tool calls whose input the model is still writing, by ACP tool call id. */
+  writing: Set<string>;
+  writingSince: number;
+  writingBeat: ReturnType<typeof setInterval> | undefined;
   idleMs: number;
   idle: ReturnType<typeof setTimeout> | undefined;
   abortTimers: ReturnType<typeof setTimeout>[];
@@ -83,7 +111,10 @@ type Entry = {
 const entries = new Map<string, Entry>();
 const gates = new Map<string, Promise<void>>();
 
-export function enqueue<T>(accountId: string, body: () => Promise<T>): Promise<T> {
+export function enqueue<T>(
+  accountId: string,
+  body: () => Promise<T>,
+): Promise<T> {
   const previous = gates.get(accountId) ?? Promise.resolve();
   const run = previous.then(body, body);
   const gate = run.then(
@@ -107,15 +138,21 @@ export async function closeAgentProcesses(): Promise<void> {
 export function permissionChoice(
   title: string,
   options: readonly { readonly optionId: string; readonly kind: string }[],
-): { readonly outcome: "selected"; readonly optionId: string } | { readonly outcome: "cancelled" } {
+):
+  | { readonly outcome: "selected"; readonly optionId: string }
+  | { readonly outcome: "cancelled" } {
   const allow = title.startsWith(CLAUDE_ENGINE.toolPrefix);
-  const wanted = allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
+  const wanted = allow
+    ? ["allow_once", "allow_always"]
+    : ["reject_once", "reject_always"];
   const match = options.find((option) => wanted.includes(option.kind));
   if (match === undefined) return { outcome: "cancelled" };
   return { outcome: "selected", optionId: match.optionId };
 }
 
-export function listAgentModels(input: AgentCommand): Promise<readonly string[]> {
+export function listAgentModels(
+  input: AgentCommand,
+): Promise<readonly string[]> {
   return enqueue(input.accountId, async () => {
     const entry = await getEntry(input);
     try {
@@ -133,7 +170,8 @@ export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
   const timer = setTimeout(() => {
     expired.abort();
   }, ms);
-  const timedOut = (): AgentError => new AgentError(statusTimeoutText(ms), null, "timeout");
+  const timedOut = (): AgentError =>
+    new AgentError(statusTimeoutText(ms), null, "timeout");
   const isExpired = (): boolean => expired.signal.aborted;
   const progress = { began: false };
   const work = enqueue(input.accountId, async () => {
@@ -147,9 +185,13 @@ export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
     }
   });
   const queued = new Promise<never>((_resolve, reject) => {
-    expired.signal.addEventListener("abort", () => {
-      if (!progress.began) reject(timedOut());
-    }, { once: true });
+    expired.signal.addEventListener(
+      "abort",
+      () => {
+        if (!progress.began) reject(timedOut());
+      },
+      { once: true },
+    );
   });
   work.catch(() => undefined);
   queued.catch(() => undefined);
@@ -158,7 +200,10 @@ export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
   });
 }
 
-async function askSignIn(input: AgentCommand, expired: AbortSignal): Promise<unknown> {
+async function askSignIn(
+  input: AgentCommand,
+  expired: AbortSignal,
+): Promise<unknown> {
   const entry = await getEntry(input, expired);
   const stop = (): void => {
     void stopEntry(entry);
@@ -185,7 +230,8 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
     const unlisten = watchAbort(entry, input.signal);
     const hitLimit = (): boolean => entry.limited;
     try {
-      if (input.signal?.aborted === true) throw new AgentError("cancelled", null, "cancelled");
+      if (input.signal?.aborted === true)
+        throw new AgentError("cancelled", null, "cancelled");
       const opened = await openSession(entry, input.cwd);
       await selectModel(entry, opened.raw, input.request.model);
       const result = await entry.peer.request("session/prompt", {
@@ -200,11 +246,13 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
       return { stopReason, text: reply, usage, limited: hitLimit() };
     } catch (error) {
       if (hitLimit()) throw new AgentError(STEP_LIMIT_FAILURE, null, null);
-      if (error instanceof RpcError) reportRateLimit(entry, field(error.data, "rateLimit"));
+      if (error instanceof RpcError)
+        reportRateLimit(entry, field(error.data, "rateLimit"));
       throw toAgentError(error);
     } finally {
       unlisten();
       clearAbortTimers(entry);
+      stopWriting(entry);
       entry.runTool = undefined;
       entry.onActivity = () => undefined;
       entry.onUsage = undefined;
@@ -214,16 +262,30 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
   });
 }
 
-async function getEntry(input: AgentCommand, starting?: AbortSignal): Promise<Entry> {
+async function getEntry(
+  input: AgentCommand,
+  starting?: AbortSignal,
+): Promise<Entry> {
   const key = commandKey(input.command, input.env);
   const current = entries.get(input.accountId);
-  if (current !== undefined && current.commandKey === key && alive(current) && !current.stopped) {
+  if (
+    current !== undefined &&
+    current.commandKey === key &&
+    alive(current) &&
+    !current.stopped
+  ) {
     clearIdle(current);
     current.idleMs = input.idleMs;
     return current;
   }
   if (current !== undefined) await stopEntry(current);
-  return startEntry(input.accountId, input.command, input.env, input.idleMs, starting);
+  return startEntry(
+    input.accountId,
+    input.command,
+    input.env,
+    input.idleMs,
+    starting,
+  );
 }
 
 async function startEntry(
@@ -234,10 +296,15 @@ async function startEntry(
   starting?: AbortSignal,
 ): Promise<Entry> {
   const bin = command[0];
-  if (bin === undefined) throw new AgentError("empty agent command", null, null);
+  if (bin === undefined)
+    throw new AgentError("empty agent command", null, null);
   const launch = await agentLaunch(bin, childEnv(env));
   const dir = await mkdtemp(join(tmpdir(), "maru-agent-"));
-  const child = spawn(launch.path, command.slice(1), { env: launch.env, stdio: ["pipe", "pipe", "ignore"], detached: true });
+  const child = spawn(launch.path, command.slice(1), {
+    env: launch.env,
+    stdio: ["pipe", "pipe", "ignore"],
+    detached: true,
+  });
   const stdin = child.stdin;
   const stdout = child.stdout;
   const holder: { entry: Entry | undefined } = { entry: undefined };
@@ -255,7 +322,8 @@ async function startEntry(
     const mcp = new Peer(socket, socket, {
       request: (method, params) => {
         const current = holder.entry;
-        if (current === undefined) return Promise.reject(new RpcError(-32603, "the agent is not ready"));
+        if (current === undefined)
+          return Promise.reject(new RpcError(-32603, "the agent is not ready"));
         return mcpRequest(current, method, params);
       },
     });
@@ -276,6 +344,9 @@ async function startEntry(
     runTool: undefined,
     onActivity: () => undefined,
     onUsage: undefined,
+    writing: new Set(),
+    writingSince: 0,
+    writingBeat: undefined,
     idleMs,
     idle: undefined,
     abortTimers: [],
@@ -297,18 +368,23 @@ async function startEntry(
   };
   starting?.addEventListener("abort", abandon, { once: true });
   try {
-    if (starting?.aborted === true) throw new AgentError("the agent start was abandoned", null, null);
+    if (starting?.aborted === true)
+      throw new AgentError("the agent start was abandoned", null, null);
     await listen(entry);
     await chmod(socketPath(entry), SOCKET_MODE);
     const initialized = await peer.request("initialize", {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+      },
       clientInfo: { name: "maru", version: "0.0.0" },
     });
     if (field(initialized, "protocolVersion") !== 1) {
       throw new AgentError("the agent protocol is not version 1", null, null);
     }
-    if (entry.stopped) throw new AgentError("the agent start was abandoned", null, null);
+    if (entry.stopped)
+      throw new AgentError("the agent start was abandoned", null, null);
     entries.set(accountId, entry);
     return entry;
   } catch (error) {
@@ -340,7 +416,10 @@ function listen(entry: Entry): Promise<void> {
   });
 }
 
-async function openSession(entry: Entry, cwd: string): Promise<{ readonly sessionId: string; readonly raw: unknown }> {
+async function openSession(
+  entry: Entry,
+  cwd: string,
+): Promise<{ readonly sessionId: string; readonly raw: unknown }> {
   clearIdle(entry);
   entry.pendingText = "";
   const result = await entry.peer.request("session/new", {
@@ -356,14 +435,21 @@ async function openSession(entry: Entry, cwd: string): Promise<{ readonly sessio
     ...claudeSessionFields(),
   });
   const sessionId = text(field(result, "sessionId"));
-  if (sessionId === undefined) throw new AgentError("session/new returned no session", null, null);
+  if (sessionId === undefined)
+    throw new AgentError("session/new returned no session", null, null);
   entry.sessionId = sessionId;
   return { sessionId, raw: result };
 }
 
-async function selectModel(entry: Entry, raw: unknown, model: string): Promise<void> {
+async function selectModel(
+  entry: Entry,
+  raw: unknown,
+  model: string,
+): Promise<void> {
   if (model.length === 0 || entry.sessionId === null) return;
-  const option = list(field(raw, "configOptions")).find((item) => text(field(item, "category")) === "model");
+  const option = list(field(raw, "configOptions")).find(
+    (item) => text(field(item, "category")) === "model",
+  );
   const configId = text(field(option, "id"));
   if (configId === undefined) return;
   try {
@@ -384,20 +470,57 @@ function onNotify(entry: Entry, method: string, params: unknown): void {
   if (sessionId === undefined || sessionId !== entry.sessionId) return;
   const update = field(params, "update");
   const kind = text(field(update, "sessionUpdate"));
+  // Every update of the session shows the agent at work: thinking, a tool call, a plan, as well as text.
+  entry.onActivity();
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
-    if (text(field(content, "type")) === "text") {
+    if (text(field(content, "type")) === "text")
       entry.pendingText += text(field(content, "text")) ?? "";
-      entry.onActivity();
-    }
     return;
   }
   if (kind === "usage_update") {
     const usage = readUsage(update);
     if (usage !== null) entry.usage = usage;
     reportRateLimit(entry, field(update, "_meta", CLAUDE_RATE_LIMIT_META));
-    entry.onActivity();
+    return;
   }
+  if (kind === "tool_call" || kind === "tool_call_update")
+    noteToolCall(entry, kind, update);
+}
+
+/** A tool call is being written from its `tool_call` until it runs (`tools/call`) or an update says it ended. */
+function noteToolCall(entry: Entry, kind: string, update: unknown): void {
+  const id = text(field(update, "toolCallId"));
+  if (id === undefined) return;
+  const status = text(field(update, "status"));
+  if (status === "completed" || status === "failed") {
+    entry.writing.delete(id);
+    if (entry.writing.size === 0) stopWriting(entry);
+    return;
+  }
+  if (kind === "tool_call") startWriting(entry, id);
+}
+
+function startWriting(entry: Entry, id: string): void {
+  entry.writing.add(id);
+  if (entry.writingBeat !== undefined) return;
+  entry.writingSince = Date.now();
+  const beat = setInterval(() => {
+    if (Date.now() - entry.writingSince > WRITING_MAX_MS) {
+      stopWriting(entry);
+      return;
+    }
+    entry.onActivity();
+  }, writingBeatMs ?? WRITING_BEAT_MS);
+  beat.unref();
+  entry.writingBeat = beat;
+}
+
+function stopWriting(entry: Entry): void {
+  entry.writing.clear();
+  if (entry.writingBeat === undefined) return;
+  clearInterval(entry.writingBeat);
+  entry.writingBeat = undefined;
 }
 
 function reportRateLimit(entry: Entry, info: unknown): void {
@@ -418,11 +541,18 @@ function answerPermission(method: string, params: unknown): Promise<unknown> {
     return [{ optionId, kind }];
   });
   const choice = permissionChoice(title, options);
-  if (choice.outcome === "cancelled") return Promise.resolve({ outcome: { outcome: "cancelled" } });
-  return Promise.resolve({ outcome: { outcome: "selected", optionId: choice.optionId } });
+  if (choice.outcome === "cancelled")
+    return Promise.resolve({ outcome: { outcome: "cancelled" } });
+  return Promise.resolve({
+    outcome: { outcome: "selected", optionId: choice.optionId },
+  });
 }
 
-function mcpRequest(entry: Entry, method: string, params: unknown): Promise<unknown> {
+function mcpRequest(
+  entry: Entry,
+  method: string,
+  params: unknown,
+): Promise<unknown> {
   if (method === "initialize") {
     const version = text(field(params, "protocolVersion")) ?? "2025-06-18";
     return Promise.resolve({
@@ -454,6 +584,8 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
     scheduleKill(entry);
     return toolContent("the step limit was reached", true);
   }
+  // The call's input is complete once it runs.
+  stopWriting(entry);
   entry.onActivity();
   const run = entry.runTool;
   if (run === undefined) return toolContent("tools are not available", true);
@@ -464,15 +596,25 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
       callId: text(field(params, "callId")) ?? "",
       narration,
     });
-    if (result.isError && result.text === "the step limit was reached") entry.limited = true;
+    if (result.isError && result.text === "the step limit was reached")
+      entry.limited = true;
     return toolContent(result.text, result.isError);
   } catch (error) {
-    const message = error instanceof Error && error.message.length > 0 ? error.message : "the tool failed";
+    const message =
+      error instanceof Error && error.message.length > 0
+        ? error.message
+        : "the tool failed";
     return toolContent(message, true);
   }
 }
 
-function toolContent(body: string, isError: boolean): { readonly content: readonly { readonly type: "text"; readonly text: string }[]; readonly isError: boolean } {
+function toolContent(
+  body: string,
+  isError: boolean,
+): {
+  readonly content: readonly { readonly type: "text"; readonly text: string }[];
+  readonly isError: boolean;
+} {
   return { content: [{ type: "text", text: body }], isError };
 }
 
@@ -496,10 +638,12 @@ function scheduleKill(entry: Entry): void {
   if (entry.abortTimers.length > 0) return;
   const generation = entry.generation;
   const term = setTimeout(() => {
-    if (entry.generation === generation && alive(entry)) entry.child.kill("SIGTERM");
+    if (entry.generation === generation && alive(entry))
+      entry.child.kill("SIGTERM");
   }, CANCEL_GRACE_MS);
   const kill = setTimeout(() => {
-    if (entry.generation === generation && alive(entry)) entry.child.kill("SIGKILL");
+    if (entry.generation === generation && alive(entry))
+      entry.child.kill("SIGKILL");
   }, CANCEL_GRACE_MS + KILL_AFTER_MS);
   entry.abortTimers.push(term, kill);
 }
@@ -510,7 +654,10 @@ function cancelSession(entry: Entry): void {
   entry.peer.notify("session/cancel", { sessionId });
 }
 
-async function finish(entry: Entry, signal: AbortSignal | undefined): Promise<void> {
+async function finish(
+  entry: Entry,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   if (signal?.aborted === true || entry.stopped || !alive(entry)) {
     await stopEntry(entry);
     return;
@@ -563,10 +710,12 @@ async function killAndRemove(entry: Entry): Promise<void> {
 }
 
 function killChild(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  if (child.exitCode !== null || child.signalCode !== null)
+    return Promise.resolve();
   return new Promise((resolve) => {
     const kill = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) signalGroup(child, "SIGKILL");
+      if (child.exitCode === null && child.signalCode === null)
+        signalGroup(child, "SIGKILL");
     }, KILL_AFTER_MS);
     child.once("exit", () => {
       clearTimeout(kill);
@@ -594,15 +743,26 @@ function alive(entry: Entry): boolean {
   return entry.child.exitCode === null && entry.child.signalCode === null;
 }
 
-async function agentLaunch(bin: string, env: NodeJS.ProcessEnv): Promise<{ readonly path: string; readonly env: NodeJS.ProcessEnv }> {
+async function agentLaunch(
+  bin: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ readonly path: string; readonly env: NodeJS.ProcessEnv }> {
   const adapter = await resolveEngine({ label: bin, bin }, env);
-  if (!adapter.found) throw new AgentError(notInstalledText({ label: bin }, adapter.checked), null, null);
+  if (!adapter.found)
+    throw new AgentError(
+      notInstalledText({ label: bin }, adapter.checked),
+      null,
+      null,
+    );
   const cli = await resolveEngine(ENGINES.claude, env);
   const withCli = cli.found ? withBinDir(env, cli.path) : env;
   return { path: adapter.path, env: withBinDir(withCli, adapter.path) };
 }
 
-function commandKey(command: readonly string[], env: Readonly<Record<string, string>>): string {
+function commandKey(
+  command: readonly string[],
+  env: Readonly<Record<string, string>>,
+): string {
   return `${command.join("\0")}\0${JSON.stringify(env)}`;
 }
 
@@ -631,7 +791,8 @@ function modelNames(raw: unknown): string[] {
     if (text(field(option, "category")) !== "model") continue;
     for (const choice of list(field(option, "options"))) {
       const value = text(field(choice, "value"));
-      if (value !== undefined && value.length > 0 && value.length <= 200) names.push(value);
+      if (value !== undefined && value.length > 0 && value.length <= 200)
+        names.push(value);
     }
   }
   return names;
@@ -646,7 +807,8 @@ function readUsage(value: unknown): AgentUsage | null {
 
 function toAgentError(error: unknown): Error {
   if (error instanceof AgentError) return error;
-  if (error instanceof RpcError) return new AgentError(error.message, error.code, null);
+  if (error instanceof RpcError)
+    return new AgentError(error.message, error.code, null);
   if (error instanceof Error) return error;
   return new AgentError("the agent request failed", null, null);
 }
