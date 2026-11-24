@@ -11,12 +11,13 @@ import { readBot } from "../bots/bots.js";
 import { json, text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { ACP_ENGINE_NAMES, acpAuthMethod, acpEngineEntry, engineAuthSettingKey, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { openSshAcpTransport } from "../engines/acp-transport.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
-import { requireWorkerDevice } from "./joined.js";
+import { requireWorkerDevice, type WorkerDevice } from "./joined.js";
 import { readSettings } from "../settings/settings.js";
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
@@ -64,8 +65,10 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
     ...(place.reason === undefined ? {} : { placement: place.reason }),
   };
   const env = await workerEnv(host, entry);
-  const missing = device.kind === "primary" ? await missingEngine(entry, env) : null;
-  const problem = missing ?? agentProblem(host.db, device, worker.engine) ?? folderProblem(host, place.folder);
+  const ssh = device.kind === "ssh";
+  const folder = ssh ? place.folder : expandHome(place.folder, homeOf(host));
+  const missing = ssh ? null : await missingEngine(entry, env);
+  const problem = missing ?? agentProblem(host.db, device, worker.engine) ?? (ssh ? null : folderProblem(host, place.folder));
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
   let agent: AcpWorker;
   const authMethod = acpAuthMethod(entry, {
@@ -73,12 +76,15 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
     device: settingString(host.db, engineAuthSettingKey(entry.name, device.id)),
   });
   try {
+    const transport =
+      device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, device, entry, place.folder, env)) : undefined;
     agent = await startAcpWorker(entry, {
-      folder: expandHome(place.folder, homeOf(host)),
+      folder,
       prompt: worker.prompt,
       mode: modeOf(host.db, worker.bot),
       env,
       ...(authMethod === undefined ? {} : { authMethod }),
+      ...(transport === undefined ? {} : { transport }),
     });
   } catch (error) {
     return settleFailed(host, worker.id, base, startProblem(entry, device.name, error));
@@ -214,6 +220,11 @@ function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null
       settleExit(host, worker, "stopped", null);
       return;
     }
+    const link = live.agent.linkFailure();
+    if (link !== null) {
+      settleExit(host, worker, "failed", link);
+      return;
+    }
     if (live.failure === null && code === 0) {
       settleExit(host, worker, "succeeded", null);
       return;
@@ -304,9 +315,52 @@ function expandHome(folder: string, home: string): string {
   return folder;
 }
 
+function sshTarget(
+  host: WorkerHost,
+  device: Extract<WorkerDevice, { kind: "ssh" }>,
+  entry: AcpEngineEntry,
+  folder: string,
+  env: NodeJS.ProcessEnv,
+): Parameters<typeof openSshAcpTransport>[0] {
+  return {
+    host: device.sshAlias,
+    deviceName: device.name,
+    socketDir: join(host.dataDir, "ssh"),
+    folder,
+    command: entry.command,
+    remoteEnv: remoteEnvOf(entry, env),
+    localEnv: host.runEnv,
+    label: entry.label,
+  };
+}
+
+function remoteEnvOf(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Record<string, string> {
+  const remote: Record<string, string> = {};
+  for (const [name, value] of Object.entries(entry.env ?? {})) remote[name] = value;
+  const token = entry.signIn.tokenEnv;
+  if (token === null) return remote;
+  const value = env[token];
+  if (value !== undefined) remote[token] = value;
+  return remote;
+}
+
 function startProblem(entry: AcpEngineEntry, deviceName: string, error: unknown): string {
-  if (!isAcpSignInNeeded(error)) return `${entry.label} did not start: ${problemOf(error)}`;
-  return `${entry.label} is not signed in on the device ${deviceName}; sign in with maru account signin ${deviceName} --engine ${entry.name}`;
+  if (isAcpSignInNeeded(error)) {
+    return `${entry.label} is not signed in on the device ${deviceName}; sign in with maru account signin ${deviceName} --engine ${entry.name}`;
+  }
+  const message = problemOf(error);
+  if (remoteStart(message)) return message;
+  return `${entry.label} did not start: ${message}`;
+}
+
+function remoteStart(message: string): boolean {
+  return (
+    message.startsWith("ssh ") ||
+    message.startsWith("the folder ") ||
+    message.startsWith("the ssh ") ||
+    message.startsWith("Could not start ssh") ||
+    message.includes(" is not installed on the device ")
+  );
 }
 
 function exitText(entry: AcpEngineEntry, code: number | null): string {

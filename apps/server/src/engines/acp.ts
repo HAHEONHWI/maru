@@ -1,6 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { Readable } from "node:stream";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
 import { field, list, Peer, RpcError, text } from "../providers/agent/jsonrpc.js";
+import { localAcpTransport, type AcpTransport } from "./acp-transport.js";
 import { clip } from "./transcript.js";
 import type { TranscriptRow } from "./transcript.js";
 import { notInstalledText, resolveEngine, withBinDir } from "./resolve.js";
@@ -8,7 +9,6 @@ import type { WorkerEngine } from "./worker.js";
 
 const SUMMARY_MAX = 200;
 const CANCEL_GRACE_MS = 200;
-const KILL_AFTER_MS = 1_000;
 const QUIET_MS = 50;
 const SIGN_IN_HOST = "accounts.google.com";
 const DEFAULT_MODES = { guarded: [] } as const;
@@ -63,6 +63,8 @@ export type AcpWorkerOptions = {
   readonly mode?: PermissionMode;
   readonly env?: NodeJS.ProcessEnv;
   readonly authMethod?: string;
+  /** When set, the session uses this process instead of spawning the CLI on the primary. */
+  readonly transport?: AcpTransport;
 };
 
 export type AcpUsage = {
@@ -84,6 +86,8 @@ export type AcpWorker = {
   readonly rows: readonly TranscriptRow[];
   readonly first: Promise<AcpTurn>;
   readonly exited: Promise<number | null>;
+  /** Why the link failed, when that is not the agent's own exit. Null for a normal exit. */
+  linkFailure(): string | null;
   steer(prompt: string): Promise<AcpTurn>;
   stop(): Promise<void>;
   onRows(listener: AcpRowsListener): () => void;
@@ -126,9 +130,7 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
 export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorkerOptions): Promise<AcpWorker> {
   const bin = config.command[0];
   if (bin === undefined || bin.length === 0) throw new Error("the acp engine needs a command");
-  const env = childEnv(options.env ?? process.env, config.env ?? {});
-  const located = await resolveEngine({ label: config.label, bin, installDirs: config.installDirs ?? [] }, env);
-  if (!located.found) throw new Error(notInstalledText(config, located.checked));
+  const transport = options.transport ?? (await localTransport(config, options, bin));
   const state: AcpState = {
     rows: [],
     openAssistant: -1,
@@ -146,24 +148,17 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     quiet: null,
     listeners: new Set(),
   };
-  const child = spawn(located.path, [...config.command.slice(1)], {
-    cwd: options.folder,
-    env: withBinDir(env, located.path),
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  const stdin = child.stdin;
-  const stdout = child.stdout;
   let rejectStartup: ((error: Error) => void) | null = null;
   const startupFailed = new Promise<never>((_, reject) => {
     rejectStartup = reject;
   });
   startupFailed.catch(() => undefined);
-  drainStderr(child, state, () => {
+  drainStderr(transport.stderr, state, () => {
     const reject = rejectStartup;
     rejectStartup = null;
     reject?.(signInNeeded("a Google sign-in is needed"));
   });
-  const peer = new Peer(stdout, stdin, {
+  const peer = new Peer(transport.stdout, transport.stdin, {
     notify: (method, params) => {
       onNotify(state, method, params);
     },
@@ -180,15 +175,10 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
   const exited = new Promise<number | null>((resolve) => {
     resolveExited = resolve;
   });
-  child.on("error", (error) => {
+  void transport.exited.then((code) => {
     state.dead = true;
-    peer.fail(error);
-    resolveExited(null);
-    state.attemptSettle?.();
-  });
-  child.on("exit", (code) => {
-    state.dead = true;
-    peer.fail(new Error("the acp agent exited"));
+    const reason = transport.failure();
+    peer.fail(reason === null ? new Error("the acp agent exited") : new Error(reason));
     resolveExited(code);
     state.attemptSettle?.();
   });
@@ -209,7 +199,10 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
   } catch (error) {
     rejectStartup = null;
     peer.fail(new Error("the acp worker did not start"));
-    await endChild(child);
+    await transport.stop();
+    if (isAcpSignInNeeded(error)) throw error;
+    const reason = transport.failure();
+    if (reason !== null) throw new Error(reason, { cause: error });
     throw error;
   }
   rejectStartup = null;
@@ -225,7 +218,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     cancel(state, peer);
     state.attemptSettle?.();
     await Promise.race([chain, delay(CANCEL_GRACE_MS)]);
-    await endChild(child);
+    await transport.stop();
   };  return {
     get sessionId(): string {
       return state.sessionId;
@@ -235,6 +228,9 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     },
     first,
     exited,
+    linkFailure(): string | null {
+      return transport.failure();
+    },
     steer,
     stop,
     onRows(listener: AcpRowsListener): () => void {
@@ -407,17 +403,15 @@ function publish(state: AcpState): void {
   for (const listener of state.listeners) listener(state.rows);
 }
 
-function endChild(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const kill = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    }, KILL_AFTER_MS);
-    child.once("exit", () => {
-      clearTimeout(kill);
-      resolve();
-    });
-    child.kill("SIGTERM");
+async function localTransport(config: AcpEngineConfig, options: AcpWorkerOptions, bin: string): Promise<AcpTransport> {
+  const env = childEnv(options.env ?? process.env, config.env ?? {});
+  const located = await resolveEngine({ label: config.label, bin, installDirs: config.installDirs ?? [] }, env);
+  if (!located.found) throw new Error(notInstalledText(config, located.checked));
+  return localAcpTransport({
+    command: located.path,
+    args: config.command.slice(1),
+    cwd: options.folder,
+    env: withBinDir(env, located.path),
   });
 }
 
@@ -454,8 +448,7 @@ function whole(value: unknown): number | null {
   return value;
 }
 
-function drainStderr(child: ChildProcess, state: AcpState, onSignIn: () => void): void {
-  const stderr = child.stderr;
+function drainStderr(stderr: Readable | null, state: AcpState, onSignIn: () => void): void {
   if (stderr === null) return;
   let tail = "";
   stderr.setEncoding("utf8");

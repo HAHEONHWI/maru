@@ -125,8 +125,9 @@ describe("GitHub Copilot Workers over ACP", () => {
     const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
     const primary = devices.find((device) => device.id === world.primary);
     if (primary === undefined) throw new Error("no primary");
-    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "copilot")).toBe(
-      "GitHub Copilot runs Workers on the primary only, not on the device test-box",
+    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "copilot")).toBeNull();
+    expect(agentProblem(world.services.db, { ...primary, kind: "joined", name: "test-box" }, "copilot")).toBe(
+      "GitHub Copilot runs Workers on the primary and ssh devices only, not on the device test-box",
     );
   }, 30_000);
 

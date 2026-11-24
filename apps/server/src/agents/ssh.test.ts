@@ -20,6 +20,8 @@ describe("agentCheckScript", () => {
   it("looks where a Worker over ssh looks and reports the exit code on the last line", () => {
     const script = agentCheckScript("claude", ["--version"]);
     expect(script).toContain("$HOME/.local/bin");
+    expect(script).toContain("$HOME/.grok/bin");
+    expect(script).toContain('"$HOME"/.nvm/versions/node/*/bin');
     expect(script).toContain("command -v claude >/dev/null");
     expect(script).toContain("out=$(claude --version 2>/dev/null </dev/null)");
     expect(script).toContain('echo "maru-agent $code"');

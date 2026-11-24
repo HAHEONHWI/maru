@@ -69,7 +69,9 @@ export function disconnectAgent(db: DatabaseSync, params: Params<"agent.disconne
 
 export function agentProblem(db: DatabaseSync, device: Device, engine: string | null): string | null {
   const acp = acpEngineEntry(engine);
-  if (acp !== null && device.kind !== "primary") return `${acp.label} runs Workers on the primary only, not on the device ${device.name}`;
+  if (acp !== null && device.kind !== "primary" && device.kind !== "ssh") {
+    return `${acp.label} runs Workers on the primary and ssh devices only, not on the device ${device.name}`;
+  }
   // What the primary read on an ssh device may be old, so it never stops a job: the launch itself reports a CLI that is not there.
   if (device.kind === "ssh") return null;
   const name = workerEngineName(engine);

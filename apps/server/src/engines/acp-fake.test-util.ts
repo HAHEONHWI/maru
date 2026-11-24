@@ -8,6 +8,7 @@ const mark = (name, value) => {
   if (marker.length === 0) return;
   writeFileSync(join(marker, name), value);
 };
+mark("pid", String(process.pid));
 const authMethod = process.env.ACP_FAKE_AUTH ?? "";
 const signedInFile = process.env.ACP_FAKE_SIGNED_IN ?? "";
 let authenticated = false;
