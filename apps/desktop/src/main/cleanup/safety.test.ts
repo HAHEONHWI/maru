@@ -20,6 +20,19 @@ async function tempDir(prefix: string): Promise<string> {
   return dir
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Either side of 2026-12-01. Ages are measured from the clock, not from today. */
+const SCAN_CLOCKS = [
+  Date.parse('2026-11-01T00:00:00.000Z'),
+  Date.parse('2026-12-15T00:00:00.000Z'),
+] as const
+
+async function setAge(path: string, now: number, days: number): Promise<void> {
+  const when = new Date(now - days * DAY_MS)
+  await utimes(path, when, when)
+}
+
 describe('refuseWorktree', () => {
   it('refuses a dirty worktree', async () => {
     const git: GitRunner = async (args) => {
@@ -76,9 +89,6 @@ describe('scanCleanup safety', () => {
     const worktree = join(repo, '.claude', 'worktrees', 'feature-a')
     await mkdir(worktree, { recursive: true })
     await writeFile(join(worktree, 'note.txt'), 'x')
-    // Old enough for the age rule on any day the test runs, so only the rule under test may refuse an item.
-    const longAgo = new Date('2026-11-01T00:00:00.000Z')
-    await utimes(worktree, longAgo, longAgo)
 
     const runsRoot = join(root, 'runs')
     const running = join(runsRoot, '20261116-0900-live-job')
@@ -90,8 +100,6 @@ describe('scanCleanup safety', () => {
     await writeFile(join(finished, 'started_at'), '2026-11-01T00:00:00.000Z\n')
     await writeFile(join(finished, 'ended_at'), '2026-11-01T01:00:00.000Z\n')
     await writeFile(join(finished, 'result.md'), 'done\n')
-    await utimes(finished, longAgo, longAgo)
-    const now = Date.parse('2026-12-01T00:00:00.000Z')
 
     const git: GitRunner = async (args, cwd) => {
       if (cwd !== worktree) return { ok: false, stdout: '' }
@@ -99,22 +107,31 @@ describe('scanCleanup safety', () => {
       return { ok: true, stdout: '' }
     }
 
-    const plan = await scanCleanup({
-      runsRoot,
-      worktreeRoots: [repo],
-      settings: { ...CLEANUP_DEFAULTS, maxAgeDays: 7 },
-      now: () => now,
-      git,
-      listTmuxWindows: async () => ['20261116-0900-live-job'],
-    })
+    let plan: Awaited<ReturnType<typeof scanCleanup>> | undefined
+    for (const now of SCAN_CLOCKS) {
+      await setAge(worktree, now, 30)
+      await setAge(running, now, 1)
+      await setAge(finished, now, 30)
+      plan = await scanCleanup({
+        runsRoot,
+        worktreeRoots: [repo],
+        settings: { ...CLEANUP_DEFAULTS, maxAgeDays: 7 },
+        now: () => now,
+        git,
+        listTmuxWindows: async () => ['20261116-0900-live-job'],
+      })
+      const dirty = plan.items.find((item) => item.path === worktree)
+      const liveRun = plan.items.find((item) => item.path === running)
+      const oldRun = plan.items.find((item) => item.path === finished)
+      expect(dirty?.refuse, new Date(now).toISOString()).toBe('dirty-worktree')
+      expect(liveRun?.refuse, new Date(now).toISOString()).toBe('running-run')
+      expect(oldRun?.refuse, new Date(now).toISOString()).toBeNull()
+    }
 
+    if (plan === undefined) throw new Error('no scan')
     const dirty = plan.items.find((item) => item.path === worktree)
     const liveRun = plan.items.find((item) => item.path === running)
     const oldRun = plan.items.find((item) => item.path === finished)
-
-    expect(dirty?.refuse).toBe('dirty-worktree')
-    expect(liveRun?.refuse).toBe('running-run')
-    expect(oldRun?.refuse).toBeNull()
     expect(dirty && liveRun && oldRun).toBeTruthy()
     if (!dirty || !liveRun || !oldRun) return
 
@@ -151,13 +168,19 @@ describe('scanCleanup safety', () => {
       return { ok: true, stdout: '' }
     }
 
-    const plan = await scanCleanup({
-      runsRoot: join(root, 'runs'),
-      worktreeRoots: [repo],
-      settings: { ...CLEANUP_DEFAULTS, maxAgeDays: 1 },
-      now: () => Date.parse('2026-12-01T00:00:00.000Z'),
-      git,
-    })
-    expect(plan.items.find((item) => item.path === worktree)?.refuse).toBe('unpushed-commits')
+    for (const now of SCAN_CLOCKS) {
+      await setAge(worktree, now, 10)
+      const plan = await scanCleanup({
+        runsRoot: join(root, 'runs'),
+        worktreeRoots: [repo],
+        settings: { ...CLEANUP_DEFAULTS, maxAgeDays: 1 },
+        now: () => now,
+        git,
+      })
+      expect(
+        plan.items.find((item) => item.path === worktree)?.refuse,
+        new Date(now).toISOString(),
+      ).toBe('unpushed-commits')
+    }
   })
 })

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { expect } from "vitest";
 import type { Move, MovePhase, Reach } from "@chaeyn/maru-protocol";
@@ -30,9 +31,49 @@ import {
 export const API_KEY = "test-api-key-0123456789abcdef";
 export const SSH_REACH = { kind: "ssh", host: "test-box", port: 8787 } as const;
 const running: RunningDaemon[] = [];
+const heldPorts: Server[] = [];
+
+function closeHeld(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+}
+
+/**
+ * Binds 127.0.0.1:0 and keeps the socket until `release`. A probe that binds
+ * and then closes lets another test take the same port before this one listens.
+ */
+export async function holdLoopbackPort(): Promise<{
+  readonly port: number;
+  readonly release: () => Promise<void>;
+}> {
+  const server = createServer();
+  heldPorts.push(server);
+  const port = await new Promise<number>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve(typeof address === "object" && address !== null ? address.port : 0);
+    });
+  });
+  let released = false;
+  return {
+    port,
+    release: async () => {
+      if (released) return;
+      released = true;
+      const at = heldPorts.indexOf(server);
+      if (at >= 0) heldPorts.splice(at, 1);
+      await closeHeld(server);
+    },
+  };
+}
 
 export async function stopDaemons(): Promise<void> {
   for (const daemon of running.splice(0)) await daemon.close();
+  for (const server of heldPorts.splice(0)) await closeHeld(server);
 }
 
 /** Closes one daemon that a test started, as a stopped service would. */
@@ -45,7 +86,10 @@ export async function stopDaemon(daemon: RunningDaemon): Promise<void> {
 /** Daemon options a test adds to the source. */
 export type SourceOptions = Partial<
   Pick<ServeOptions, "retire" | "dialReach" | "port">
->;
+> & {
+  /** Runs while a placeholder still owns `port`, just before the daemon binds it. */
+  readonly beforeListen?: () => Promise<void>;
+};
 
 /** A hand-over that never reaches the target, so the move stays `carried`. */
 export const NEVER_HANDED_OVER: SourceOptions = {
@@ -66,6 +110,8 @@ export interface TargetSide {
   readonly bundles: Buffer[];
   /** The port the held daemon listens on: 0 for any, or a fixed one that a move's address reaches. */
   readonly port: number;
+  /** Closes the placeholder that owns `port`, once, so the held daemon can bind it. */
+  releasePort?: () => Promise<void>;
 }
 
 /** How a test bends the target's side of the carry. */
@@ -172,6 +218,7 @@ export function localTarget(target: TargetSide, bend: Bend): CarryTarget {
             await stopDaemon(held.daemon);
           },
           start: async () => {
+            await target.releasePort?.();
             target.daemon = await serve(target.dataDir, target.home, {
               port: target.port,
             });
@@ -221,7 +268,7 @@ export async function serve(
   home: string,
   options: Partial<
     Pick<ServeOptions, "carryTargets" | "retire" | "dialReach" | "port">
-  > = {},
+  > & { readonly beforeListen?: () => Promise<void> } = {},
 ): Promise<Daemon> {
   const credentials = join(home, "credentials");
   mkdirSync(credentials, { recursive: true });
@@ -229,6 +276,8 @@ export async function serve(
   if (!existsSync(key))
     writeFileSync(key, randomBytes(KEY_BYTES), { mode: 0o600 });
   let services: Services | undefined;
+  const { beforeListen, ...daemonOptions } = options;
+  await beforeListen?.();
   const daemon = await startDaemon({
     dataDir,
     port: 0,
@@ -236,7 +285,7 @@ export async function serve(
     platform: "linux",
     env: { CREDENTIALS_DIRECTORY: credentials },
     stderr: () => undefined,
-    ...options,
+    ...daemonOptions,
     ready: (ready) => {
       services = ready;
     },
