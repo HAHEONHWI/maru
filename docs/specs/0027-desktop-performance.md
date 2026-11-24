@@ -51,8 +51,8 @@ The numbers depend on the machine. Compare runs on the same machine, before and 
 
 ### A long thread opens with its newest rows
 
-- Threads longer than 60 rows mount the newest 60 first (reaching back to the NEW divider when there is one) and the older rows in chunks between frames. Each chunk is sized to block the main thread for about 24 ms. `progressiveRows.ts` holds the arithmetic.
-- The view does not move while older rows mount: a thread that follows the bottom stays there, any other position is kept.
+- Threads longer than 60 rows mount the newest 60 first (reaching back to the NEW divider when there is one) and the older rows in chunks between frames. Each chunk is sized to block the main thread for about 24 ms. A chunk waits while the user is scrolling, including when the viewport is already at the top of the mounted rows, and runs once the scroll has been idle briefly, unless the thread is following the bottom. `progressiveRows.ts` holds the chunk arithmetic, and `scrollAnchor.ts` holds the wait.
+- The view does not move while older rows mount or when a row above the viewport changes height: a thread that follows the bottom stays there, and any other position keeps the row under the pointer where it was (the row at the middle of the viewport when nothing is pointing), including when `scrollTop` moved between the measurement and the correction. Holding that row measures that one row, so off-screen rows skipped with `content-visibility` stay skipped.
 - Anything that needs an older row mounts the rest at once: jumping to a quoted message, Home, and Arrow Up on the first mounted row.
 - After the last chunk the DOM is the same as mounting everything in one go.
 
