@@ -2,6 +2,7 @@ export * from "./attachments.js";
 export * from "./audit.js";
 export * from "./candidates.js";
 export * from "./discovery.js";
+export * from "./forward.js";
 export * from "./login-env.js";
 export * from "./model.js";
 export * from "./notify-complete.js";

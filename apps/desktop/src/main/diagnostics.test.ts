@@ -17,7 +17,7 @@ const input = (extra: Partial<DiagnosticsInput> = {}): DiagnosticsInput => ({
   hasCfAccess: true,
   device: { id: 'a1b2c3d4e5f6', persistent: true, unsavedReason: null },
   server: {
-    url: 'wss://maru.example.com',
+    reach: { kind: 'address', url: 'wss://maru.example.com' },
     status: { kind: 'reconnecting', retryInMs: 1000, reason: 'getaddrinfo ENOTFOUND' },
   },
   logTail: [`2026-11-15T12:00:00.000Z INFO  [connection] secret ${CF_SECRET}`],
@@ -45,7 +45,7 @@ describe('diagnosticsReport', () => {
   it('reports an unpaired device and why its identity is unsaved', () => {
     const text = diagnosticsReport(
       input({
-        server: { url: null, status: { kind: 'off' } },
+        server: { reach: null, status: { kind: 'off' } },
         device: {
           id: 'a1b2c3d4e5f6',
           persistent: false,
