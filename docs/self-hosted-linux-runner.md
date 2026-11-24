@@ -74,7 +74,14 @@ runner version you want to start from; the runner updates itself afterwards.
 FROM ghcr.io/actions/actions-runner:<version>
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tmux xz-utils ca-certificates make g++ \
+ && names="libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 libgtk-3-0 libx11-6 libx11-xcb1 libxcb1 libxext6 libxi6 libglib2.0-0 libdbus-1-3 libxss1 libxtst6" \
+ && pkgs="" \
+ && for name in $names; do \
+      if apt-cache show "$name" >/dev/null 2>&1; then pkgs="$pkgs $name"; \
+      elif apt-cache show "${name}t64" >/dev/null 2>&1; then pkgs="$pkgs ${name}t64"; \
+      else echo "no apt package for $name" >&2; exit 1; fi; \
+    done \
+ && apt-get install -y --no-install-recommends tmux xz-utils ca-certificates make g++ $pkgs \
  && rm -rf /var/lib/apt/lists/*
 ENV LANG=C.UTF-8
 COPY --chmod=755 entrypoint.sh /usr/local/bin/maru-runner-entrypoint
