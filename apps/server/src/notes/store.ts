@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame, Params, Result } from "@chaeyn/maru-protocol";
 import * as Y from "yjs";
+import { readBackupState } from "../backup/schedule.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub, Subscriber } from "../protocol/hub.js";
@@ -410,21 +411,7 @@ function insertUpdate(db: DatabaseSync, id: string, bytes: Uint8Array, origin: s
 }
 
 function readBackup(db: DatabaseSync): { at: string | null; notesSeq: number } {
-  const row = db
-    .prepare(
-      `SELECT finished, notes_seq FROM backups
-       WHERE finished IS NOT NULL AND error IS NULL
-       ORDER BY finished DESC
-       LIMIT 1`,
-    )
-    .get();
-  if (row === undefined) return { at: null, notesSeq: 0 };
-  const at = row.finished;
-  const notesSeq = row.notes_seq;
-  return {
-    at: typeof at === "string" ? at : null,
-    notesSeq: typeof notesSeq === "number" ? notesSeq : 0,
-  };
+  return readBackupState(db);
 }
 
 function recordParam(value: unknown, name: string): Record<string, unknown> {

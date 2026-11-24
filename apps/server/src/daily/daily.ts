@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "../db/rows.js";
+import { runDueBackup } from "../backup/schedule.js";
 import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
 import { compactPending } from "../notes/compact.js";
 import { cleanBotFolder } from "./memory.js";
@@ -49,13 +50,19 @@ export function nextDailyRun(now: Date): Date {
 }
 
 export async function runDailyJob(host: DailyHost, parts: DailyParts = DEFAULT_PARTS): Promise<DailyReport> {
-  return {
+  const report: DailyReport = {
     memory: await attempt(host, "memory", () => parts.memory(host)),
     workers: await attempt(host, "workers", () => parts.workers(host)),
     media: await attempt(host, "media", () => parts.media(host)),
     models: await attempt(host, "models", () => parts.models(host)),
     notes: await attempt(host, "notes", () => parts.notes(host)),
   };
+  try {
+    await runDueBackup(host);
+  } catch (error) {
+    if (host.logger !== undefined) host.logger.warn(`backup failed: ${messageOf(error)}`);
+  }
+  return report;
 }
 
 export function startDailyJob(host: DailyHost, later: Later = defaultLater): () => void {

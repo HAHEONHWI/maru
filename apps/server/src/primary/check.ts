@@ -7,6 +7,7 @@ import type {
   Params,
   Result,
 } from "@chaeyn/maru-protocol";
+import { hasBackupFolder } from "../backup/schedule.js";
 import { listAgents } from "../agents/agents.js";
 import { int, text } from "../db/rows.js";
 import { listDevices, readDevice } from "../devices/devices.js";
@@ -35,7 +36,7 @@ export function checkMove(
   const primary = devices.find((device) => device.kind === "primary");
   return {
     blockers: [...sourceBlockers(source), ...targetBlockers(target)],
-    notes: notes(devices, target),
+    notes: notes(source.db, devices, target),
     signIns: signIns(
       primary === undefined ? [] : listAgents(source.db, primary.id),
       listAgents(source.db, target.id),
@@ -120,8 +121,8 @@ function targetBlockers(target: Device): MoveBlocker[] {
   return [];
 }
 
-function notes(devices: readonly Device[], target: Device): string[] {
-  return devices.flatMap((device) => {
+function notes(db: DatabaseSync, devices: readonly Device[], target: Device): string[] {
+  const lines = devices.flatMap((device) => {
     if (device.id === target.id) return [];
     if (device.kind === "client")
       return [`${device.name} asks once before it switches to ${target.name}.`];
@@ -136,6 +137,8 @@ function notes(devices: readonly Device[], target: Device): string[] {
       ];
     return [];
   });
+  if (!hasBackupFolder(db)) return lines;
+  return [...lines, `Choose a backup folder on ${target.name}.`];
 }
 
 function signIns(

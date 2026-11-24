@@ -32,6 +32,7 @@ const NOTICE_KINDS: Record<NoticeFrame['data']['kind'], NoticeKind> = {
   worker: 'worker',
   input: 'needs-input',
   approval: 'approval',
+  backup: 'backup',
 }
 
 export function createServerUnread(deps: ServerUnreadDeps): ServerUnread {

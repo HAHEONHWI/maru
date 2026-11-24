@@ -91,6 +91,9 @@ import {
   NOTE_KINDS,
   noteRecord,
   yjsUpdate,
+  backupClock,
+  backupRun,
+  backupSchedule,
 } from "./model.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
@@ -829,6 +832,22 @@ export const METHODS = {
         }),
         { max: 10_000 },
       ),
+    }),
+  },
+  "backup.status": {
+    params: empty,
+    result: object({
+      schedule: nullable(backupSchedule),
+      /** Set when the folder is on the data directory's file system. */
+      warning: nullable(text),
+      run: nullable(backupRun),
+    }),
+  },
+  "backup.schedule": {
+    params: object({ key }, { folder: filePath, at: backupClock, keep: integer({ min: 1, max: 1000 }), off: onlyTrue }),
+    result: object({
+      schedule: nullable(backupSchedule),
+      warning: nullable(text),
     }),
   },
   "note.move": {

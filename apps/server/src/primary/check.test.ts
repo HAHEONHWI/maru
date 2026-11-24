@@ -7,6 +7,7 @@ import {
   tempDatabaseFile,
 } from "../db/temp-database.test-util.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
+import { setBackupSchedule } from "../backup/schedule.js";
 import { checkMove, type CheckSource, type MoveCheck } from "./check.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -115,6 +116,25 @@ describe("primary.check", () => {
       "Desk is offline and will not follow by itself. Run maru primary follow there.",
       "build-box is reached over ssh from test-box after the move.",
     ]);
+  });
+
+  it("notes a backup folder to choose on the target", async () => {
+    const { db } = world();
+    await setBackupSchedule(
+      {
+        db,
+        dataDir: "/home/test/data",
+        now: () => new Date(NOW),
+        hub: {
+          flush() {
+            return undefined;
+          },
+        },
+        deviceOf: () => Promise.resolve(1),
+      },
+      { key: "k-backup", folder: "/home/test/backups" },
+    );
+    expect(check(db).notes).toEqual(["Choose a backup folder on test-box."]);
   });
 
   it("lists each agent CLI on both sides and marks a sign-in that will not carry over", () => {
