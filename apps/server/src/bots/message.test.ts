@@ -13,6 +13,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
 import { setToolRunner, unavailableTool } from "../loop/engine.js";
+import { searchHistory } from "../tools/history.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
 
@@ -249,9 +250,70 @@ describe("bot messages", () => {
     expect(turnIds(world.db, world.conversationA, "bot")).toHaveLength(0);
     expect(world.captured.filter((request) => isBotPrompt(request))).toHaveLength(1);
   });
+
+  it("groups three rounds as one exchange and leaves the person's reply outside it", async () => {
+    const world = await boot("rounds");
+    const sentA = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversationA, id: "msg-a", text: "from a" }),
+    );
+    const tokenA = await untilToken(sentA.turn);
+    const sent = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "bot-2", text: "ask for the chart", key: "k-rounds" },
+      undefined,
+      tokenEnv(tokenA),
+    );
+    if (sent.turn === null) throw new Error("expected a turn");
+    await untilDone(world.db, sent.turn);
+    await untilBotMessages(world.db, world.conversationA, 1);
+    const releaseA = releases[0];
+    if (releaseA === undefined) throw new Error("no hold for the person's turn");
+    releaseA(reply("for the person"));
+    await untilExchangeSettled(world.db);
+
+    const pageA = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversationA }));
+    const pageB = ok<"conversation.read">(await world.b.call("conversation.read", { conversation: world.conversationB }));
+    const marked = [...pageA.messages, ...pageB.messages].flatMap((message) =>
+      message.exchange === undefined ? [] : [message.exchange.id],
+    );
+    expect(new Set(marked).size).toBe(1);
+    expect(marked.length).toBeGreaterThan(1);
+    const shared = marked[0];
+    expect(pageA.messages.some((message) => message.exchange?.id === shared)).toBe(true);
+    expect(pageB.messages.some((message) => message.exchange?.id === shared)).toBe(true);
+    expect(pageB.messages.find((message) => message.exchange)?.exchange?.bots).toEqual(["bot-1", "bot-2"]);
+
+    const user = pageA.messages.find((message) => message.kind === "user");
+    const person = pageA.messages.find((message) => message.kind === "assistant" && message.text === "for the person");
+    expect(user?.kind).toBe("user");
+    expect(user?.exchange).toBeUndefined();
+    if (person === undefined || person.kind !== "assistant") throw new Error("no reply to the person");
+    expect(person.exchange).toBeUndefined();
+
+    const texts = (page: Result<"conversation.read">) =>
+      page.messages.flatMap((message) => {
+        if (message.exchange === undefined) return [];
+        if (message.kind !== "event" && message.kind !== "assistant") return [];
+        return [message.text];
+      });
+    expect(texts(pageB).some((text) => text.includes("zephyrlength"))).toBe(true);
+    expect(texts(pageB).some((text) => text.includes("second round"))).toBe(true);
+    expect(texts(pageB).some((text) => text.includes("third round"))).toBe(true);
+    expect(texts(pageA).some((text) => text.includes("zephyrlength"))).toBe(true);
+    expect(texts(pageA).join("\n")).not.toContain("for the person");
+
+    expect(unreadOf(world.db, world.conversationA)).toBe(1);
+    expect(unreadOf(world.db, world.conversationB)).toBe(0);
+    const notices = world.db.prepare("SELECT ref FROM events WHERE type = 'notice'").all().map((row) => text(row, "ref"));
+    expect(notices).toEqual([person.id]);
+    const found = searchHistory(world.db, world.conversationB, "zephyrlength");
+    expect(found.status).toBe("done");
+    expect(found.text).toContain("zephyrlength");
+  });
 });
 
-type Mode = "hold" | "answer" | "quiet" | "drop";
+type Mode = "hold" | "answer" | "quiet" | "drop" | "rounds";
 
 interface World {
   readonly daemon: RunningDaemon;
@@ -269,14 +331,15 @@ async function boot(mode: Mode): Promise<World> {
   const captured: ModelRequest[] = [];
   const hideSenderMain: { id: string | null } = { id: null };
   const dbCell: { db: DatabaseSync | null } = { db: null };
+  // One provider for the daemon. A fresh one per turn would reset the scripted reply count.
+  const provider = providerFor(mode, captured, hideSenderMain, dbCell);
   const daemon = await startDaemon({
     dataDir,
     home,
     port: 0,
     platform: "linux",
     stderr: () => undefined,
-    loadProvider: () =>
-      Promise.resolve({ provider: providerFor(mode, captured, hideSenderMain, dbCell), account: account() }),
+    loadProvider: () => Promise.resolve({ provider, account: account() }),
   });
   running.push(daemon);
   const db = openDatabase(join(dataDir, DATABASE_FILENAME));
@@ -384,6 +447,38 @@ async function untilQueued(db: DatabaseSync, id: string, queued: number): Promis
   throw new Error(`turn ${id} stayed ${row === undefined ? "missing" : JSON.stringify(row)}`);
 }
 
+function unreadOf(db: DatabaseSync, conversationId: string): number {
+  const row = db.prepare("SELECT unread_count FROM conversations WHERE id = ?").get(conversationId);
+  if (row === undefined) throw new Error(`no conversation ${conversationId}`);
+  return int(row, "unread_count");
+}
+
+async function untilExchangeSettled(db: DatabaseSync): Promise<void> {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const busy = db.prepare("SELECT count(*) AS n FROM turns WHERE status = 'running' OR queued = 1").get();
+    const texts = db
+      .prepare("SELECT text FROM messages WHERE kind = 'assistant'")
+      .all()
+      .map((row) => text(row, "text"));
+    const done =
+      busy !== undefined &&
+      int(busy, "n") === 0 &&
+      texts.includes("zephyrlength") &&
+      texts.includes("second round") &&
+      texts.includes("third round") &&
+      texts.includes("for the person");
+    if (done) return;
+    await pause(10);
+  }
+  const turns = db.prepare("SELECT id, trigger, status, queued, error FROM turns").all();
+  const stored = db
+    .prepare("SELECT kind, text FROM messages WHERE kind = 'assistant' OR kind = 'event'")
+    .all()
+    .map((row) => `${text(row, "kind")}:${text(row, "text")}`);
+  throw new Error(`exchange did not settle: ${JSON.stringify(turns)} texts ${JSON.stringify(stored)}`);
+}
+
 async function untilBotMessages(db: DatabaseSync, conversationId: string, count: number): Promise<void> {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
@@ -459,6 +554,10 @@ function providerFor(
       seen += 1;
       if (mode === "drop" && hideSenderMain.id !== null) {
         dbCell.db?.prepare("UPDATE conversations SET kind = 'briefing' WHERE id = ?").run(hideSenderMain.id);
+      }
+      if (mode === "rounds") {
+        const script = ["zephyrlength", "second round", "third round"];
+        return events(reply(script[seen - 1] ?? ""));
       }
       return events(reply(mode === "quiet" || seen > 1 ? "" : "bring the chart"));
     },

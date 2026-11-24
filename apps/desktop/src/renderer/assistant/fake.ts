@@ -783,7 +783,30 @@ function seedTranscripts(): Record<string, Message[]> {
       },
       msg('assistant', 'NO_REPLY', at(0, 21, 1), { id: 'fake-eve-a' }),
     ],
+    'agent:writing:main': writingExchange(),
   }
+}
+
+const writingExchangeId = { id: 'ex-writing', bots: ['research', 'writing'] }
+
+function writingExchange(): Message[] {
+  const fromResearch = (text: string, timestamp: number): Message =>
+    msg('user', text, timestamp, {
+      exchange: writingExchangeId,
+      provenance: {
+        kind: 'inter_session',
+        sourceTool: 'bot.message',
+        sourceSessionKey: 'agent:research:main',
+      },
+    })
+  return [
+    msg('user', 'How is the launch note going?', at(0, 15, 0)),
+    fromResearch('Can you check the draft length?', at(0, 15, 2)),
+    msg('assistant', 'The draft is four pages.', at(0, 15, 3), { exchange: writingExchangeId }),
+    fromResearch('Please cut the second section.', at(0, 15, 4)),
+    msg('assistant', 'Cut. It is three pages now.', at(0, 15, 5), { exchange: writingExchangeId }),
+    msg('assistant', 'I shortened the draft with Research. It is three pages.', at(0, 15, 6)),
+  ]
 }
 
 const routines: Routine[] = [

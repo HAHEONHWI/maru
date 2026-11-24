@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { ExchangeRow } from './ExchangeRow'
+import type { ExchangeItem } from './exchangeFold'
+import { formatTime } from './timeline'
+
+afterEach(() => cleanup())
+
+const item: ExchangeItem = {
+  kind: 'exchange',
+  key: 'exchange-ex-1',
+  at: new Date(2026, 10, 17, 15, 2).getTime(),
+  label: 'Messages from Research ↔ Writing · 2',
+  lines: [
+    {
+      id: 'e1',
+      sender: 'Research',
+      text: 'Can you check the draft length?',
+      timestamp: new Date(2026, 10, 17, 15, 2).getTime(),
+    },
+    {
+      id: 'a1',
+      sender: 'Writing',
+      text: 'The draft is four pages.',
+      timestamp: new Date(2026, 10, 17, 15, 3).getTime(),
+    },
+  ],
+}
+
+describe('ExchangeRow', () => {
+  it('stays closed, then shows each message with its sender and time', () => {
+    render(<ExchangeRow item={item} />)
+
+    const toggle = screen.getByRole('button', { name: item.label })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('.exchange-row')?.getAttribute('data-state')).toBe('closed')
+    expect(screen.queryByText('Can you check the draft length?')).toBeNull()
+
+    fireEvent.click(toggle)
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('.exchange-row')?.getAttribute('data-state')).toBe('open')
+    const lines = [...document.querySelectorAll('.exchange-row-line')].map(
+      (line) => line.textContent,
+    )
+    expect(lines).toEqual([
+      `Research${formatTime(item.lines[0]?.timestamp ?? 0)}Can you check the draft length?`,
+      `Writing${formatTime(item.lines[1]?.timestamp ?? 0)}The draft is four pages.`,
+    ])
+  })
+})

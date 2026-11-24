@@ -167,6 +167,15 @@ test("every state has a unique id and a known scenario", () => {
     assert.deepEqual(state?.enter, enter);
     assert.equal(state?.reveal, reveal, id);
   }
+  for (const [id, arg] of [
+    ["exchange-closed", "closed"],
+    ["exchange-open", "open"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, "default", id);
+    assert.deepEqual(state?.enter, ["exchange", arg]);
+    assert.equal(state?.reveal, ".exchange-row", id);
+  }
 });
 
 test("group-live waits for the group activity row instead of data-streaming", async () => {

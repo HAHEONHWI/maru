@@ -21,6 +21,7 @@ import {
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+import { readExchange } from "../bots/exchange.js";
 import { choiceOf } from "./choice.js";
 import { recountUnread } from "./read.js";
 
@@ -279,7 +280,12 @@ function toMessage(row: Row): Message {
     default:
       throw new Error(`unknown message kind ${kind}`);
   }
-  return check(message, value, "message");
+  return check(message, withExchange(value, data), "message");
+}
+
+function withExchange(value: Message, data: Readonly<Record<string, unknown>>): Message {
+  const found = readExchange(data["exchange"]);
+  return found === null ? value : { ...value, exchange: found };
 }
 
 function toTurn(row: Row): Turn {

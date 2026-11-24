@@ -28,6 +28,8 @@ function itemTimestamp(item: ConversationItem): number | null {
       return item.run.startedAt
     case 'run-error':
       return item.at
+    case 'exchange':
+      return item.at
     case 'briefing-card':
       return item.run.at
     case 'day-stamp':

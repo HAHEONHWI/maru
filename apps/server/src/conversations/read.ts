@@ -12,6 +12,10 @@ SET unread_count = (
     AND messages.replaced_by IS NULL
     AND messages.seq > conversations.read_through_seq
     AND messages.kind IN ('assistant', 'card', 'file')
+    AND NOT (
+      messages.kind = 'assistant'
+      AND json_extract(messages.data, '$.exchange.id') IS NOT NULL
+    )
 )
 WHERE id = ?
 RETURNING unread_count

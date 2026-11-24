@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { readBot } from "../bots/bots.js";
+import { exchangeForDelivery } from "../bots/exchange.js";
 import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
@@ -48,6 +49,7 @@ export function deliverBotMessage(host: LoopHost, input: BotMessageInput): BotMe
     const messageId = randomUUID();
     const body = messageText(sender.name, input.text);
     const createdAt = host.now().toISOString();
+    const marked = exchangeForDelivery(host.db, input.key, sender.id, recipient.id);
     insertMessage(host.db, {
       id: messageId,
       conversationId,
@@ -55,7 +57,7 @@ export function deliverBotMessage(host: LoopHost, input: BotMessageInput): BotMe
       authorBotId: sender.id,
       turnId: null,
       text: body,
-      data: { type: "bot-message", from: sender.id, key: input.key },
+      data: { type: "bot-message", from: sender.id, key: input.key, exchange: marked },
       createdAt,
       unread: false,
     });

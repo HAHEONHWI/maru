@@ -602,6 +602,8 @@ export const STATES = [
   { id: "place-ssh-check", scenario: "place-checking", enter: ["place", "ssh"] },
   { id: "place-failed", scenario: "place-failed", enter: ["place", "local"] },
   { id: "first-run-bot", scenario: "first-run-bot", enter: null },
+  { id: "exchange-closed", scenario: "default", enter: ["exchange", "closed"], reveal: ".exchange-row" },
+  { id: "exchange-open", scenario: "default", enter: ["exchange", "open"], reveal: ".exchange-row" },
 ];
 
 const SCENARIOS = {
@@ -2172,6 +2174,25 @@ export async function enterState(action, arg, mac) {
         return true;
       });
     });
+  }
+  if (action === "exchange") {
+    const button = [...document.querySelectorAll(".sidebar button")].find((el) =>
+      (el.getAttribute("aria-label") || "").startsWith("Writing"),
+    );
+    if (!button) throw new Error("no Writing bot");
+    button.click();
+    const row = await wait(() => document.querySelector(".exchange-row"), "the exchange row");
+    if (arg === "open") {
+      const toggle = row.querySelector("button");
+      if (!toggle) throw new Error("no exchange disclosure");
+      toggle.click();
+      await wait(
+        () => document.querySelector(".exchange-row[data-state='open']"),
+        "the open exchange row",
+      );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
   }
   throw new Error(`unknown state action ${action}`);
 }

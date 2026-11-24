@@ -7,6 +7,7 @@ import { recordAccountUsage } from "../accounts/usage.js";
 import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
 import { approveToolCall } from "../approvals/tool.js";
+import { exchangeOnTurn } from "../bots/exchange.js";
 import { readTurnSources } from "../bots/files.js";
 import { answerOpenChoices } from "../conversations/choice.js";
 import { editMessage } from "../conversations/edit.js";
@@ -1098,6 +1099,7 @@ function writeEndRow(
   if (options.state === "done") {
     const messageId = options.answer?.messageId ?? randomUUID();
     const output = options.answer?.output;
+    const exchange = trigger === "bot" ? exchangeOnTurn(db, turnId) : null;
     const stored = insertMessage(db, {
       id: messageId,
       conversationId,
@@ -1110,12 +1112,13 @@ function writeEndRow(
         attachments: [],
         model: options.entry ?? null,
         ...(output !== undefined && output !== null && output.length > 0 ? { output } : {}),
+        ...(exchange === null ? {} : { exchange }),
       },
       createdAt: now,
-      unread: true,
+      unread: exchange === null,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
-    writeTurnNotice(db, conversationId, stored.id, now);
+    if (exchange === null) writeTurnNotice(db, conversationId, stored.id, now);
     return;
   }
   if (options.state === "error" && trigger === "routine") {

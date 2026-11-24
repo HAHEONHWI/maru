@@ -13,6 +13,7 @@ import {
 } from '../../shared/assistant'
 import { parseBotId } from '../../shared/runs'
 import { stripGroupPreamble, stripInterSessionHeader } from '../../shared/groupRouting'
+import type { ExchangeItem } from './exchangeFold'
 import type { BriefingFeedItem } from './briefingFeed'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
 
@@ -71,6 +72,7 @@ export type TimelineItem =
       writing?: boolean
     }
   | { kind: 'run-error'; key: string; at: number; failure: RunFailure; retry: boolean }
+  | ExchangeItem
   | BriefingFeedItem
 
 const STAMP_GAP_MS = 30 * 60 * 1000
