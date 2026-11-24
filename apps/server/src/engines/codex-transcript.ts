@@ -2,7 +2,7 @@ import { clip, splitLines } from "./transcript.js";
 import type { TranscriptFollower, TranscriptRow, TranscriptState } from "./transcript.js";
 
 const SUMMARY_MAX = 200;
-const HIDDEN_PREFIXES = ["<environment_context>", "<user_instructions>"] as const;
+const HIDDEN_PREFIXES = ["<environment_context>", "<user_instructions>", "<turn_aborted>"] as const;
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -47,33 +47,38 @@ function applyMessage(state: TranscriptState, payload: Fields): TranscriptState 
   return { ...state, rows: [...state.rows, { kind: "user", text }], turnEnded: false };
 }
 
-function applyCall(state: TranscriptState, payload: Fields): TranscriptState {
+function applyCall(state: TranscriptState, payload: Fields, source: "arguments" | "input"): TranscriptState {
   const id = payload["call_id"];
   const tool = payload["name"];
   if (typeof id !== "string" || typeof tool !== "string") return state;
-  const raw = payload["arguments"];
+  const raw = payload[source];
   const summary = clip(typeof raw === "string" ? raw : "", SUMMARY_MAX);
   return { ...state, rows: [...state.rows, { kind: "step", id, tool, summary, state: "running" }] };
 }
 
-function applyOutput(state: TranscriptState, payload: Fields): TranscriptState {
+function settleCall(state: TranscriptState, payload: Fields, failed: boolean): TranscriptState {
   const id = payload["call_id"];
   if (typeof id !== "string") return state;
   const index = state.rows.findIndex((row) => row.kind === "step" && row.id === id);
   const target = state.rows[index];
   if (target === undefined || target.kind !== "step") return state;
-  const output = payload["output"];
-  const failed = isRecord(output) && output["success"] === false;
   const rows: TranscriptRow[] = [...state.rows];
   rows[index] = { ...target, state: failed ? "error" : "done" };
   return { ...state, rows };
 }
 
+function applyOutput(state: TranscriptState, payload: Fields): TranscriptState {
+  const output = payload["output"];
+  return settleCall(state, payload, isRecord(output) && output["success"] === false);
+}
+
 function applyItem(state: TranscriptState, payload: Fields): TranscriptState {
   const type = payload["type"];
   if (type === "message") return applyMessage(state, payload);
-  if (type === "function_call") return applyCall(state, payload);
+  if (type === "function_call") return applyCall(state, payload, "arguments");
   if (type === "function_call_output") return applyOutput(state, payload);
+  if (type === "custom_tool_call") return applyCall(state, payload, "input");
+  if (type === "custom_tool_call_output") return settleCall(state, payload, false);
   return state;
 }
 
