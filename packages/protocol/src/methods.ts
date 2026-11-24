@@ -88,8 +88,11 @@ import {
   moveBlocker,
   moveSignIn,
   reach,
+  NOTE_KINDS,
+  noteRecord,
+  yjsUpdate,
 } from "./model.js";
-import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
+import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
 const watermark = { eventSeq: seq };
@@ -120,7 +123,7 @@ const botSettings = {
 export const METHODS = {
   hello: {
     params: object({ protocol: integer({ min: 1 }), device: id, signature: base64url, lastSeq: nullable(seq) }),
-    result: object({ device: id, eventSeq: seq }),
+    result: object({ device: id, eventSeq: seq }, { dataId: id }),
   },
 
   "bot.list": {
@@ -746,6 +749,38 @@ export const METHODS = {
       { bot: id, device: id, from: filePath, export: filePath, dryRun: boolean },
     ),
     result: object({ report: text, folder: filePath }),
+  },
+  "note.list": {
+    params: empty,
+    result: object({
+      notes: array(noteRecord, { max: 100_000 }),
+      eventSeq: seq,
+      dataId: id,
+      backup: object({ at: nullable(timestamp), notesSeq: seq }),
+    }),
+  },
+  "note.create": {
+    params: object(
+      { id, kind: oneOf(NOTE_KINDS), parent: nullable(id), position: string({ min: 1, max: 1024 }), key },
+      { title: string({ max: 10_000 }), body: text, props: jsonValue, schema: jsonValue },
+    ),
+    result: noteRecord,
+  },
+  "note.sync": {
+    params: object({ notes: array(object({ id, stateVector: yjsUpdate }), { max: 100 }) }),
+    result: object({ notes: array(object({ id, update: yjsUpdate, stateVector: yjsUpdate }), { max: 100 }) }),
+  },
+  "note.push": {
+    params: object({ id, update: yjsUpdate, key }),
+    result: object({ seq }),
+  },
+  "note.open": {
+    params: object({ id }),
+    result: empty,
+  },
+  "note.close": {
+    params: object({ id }),
+    result: empty,
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

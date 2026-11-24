@@ -14,9 +14,75 @@ function objectPaths(value: unknown, path: Path = []): Path[] {
   return [path, ...Object.entries(value).flatMap(([key, entry]) => objectPaths(entry, [...path, key]))];
 }
 
-function fieldPaths(value: unknown): Path[] {
-  return objectPaths(value).flatMap((path) => {
-    const target = get(value, path);
+function isSchema(value: unknown): value is Schema<unknown> {
+  if (typeof value !== "object" || value === null || !("check" in value)) return false;
+  return typeof value.check === "function";
+}
+
+function isSchemaRecord(value: unknown): value is Readonly<Record<string, Schema<unknown>>> {
+  return isPlainObject(value) && Object.values(value).every((entry) => isSchema(entry));
+}
+
+type ObjectFields = {
+  readonly required: Readonly<Record<string, Schema<unknown>>>;
+  readonly optional: Readonly<Record<string, Schema<unknown>>>;
+};
+
+function objectFields(schema: Schema<unknown>): ObjectFields | undefined {
+  if (!("required" in schema) || !("optional" in schema)) return undefined;
+  if (!isSchemaRecord(schema.required) || !isSchemaRecord(schema.optional)) return undefined;
+  return { required: schema.required, optional: schema.optional };
+}
+
+function unwrap(schema: Schema<unknown>): Schema<unknown> {
+  if (!("inner" in schema) || !isSchema(schema.inner)) return schema;
+  return unwrap(schema.inner);
+}
+
+/** Object paths that sit inside an open JSON value. Unknown keys there are valid. */
+function jsonRoots(schema: Schema<unknown>, sample: unknown, path: Path = []): Path[] {
+  const current = unwrap(schema);
+  if ("json" in current && current.json === true) return [path];
+  const fields = objectFields(current);
+  if (fields !== undefined && isPlainObject(sample)) {
+    return Object.keys(sample).flatMap((key) => {
+      const child = Object.hasOwn(fields.required, key) ? fields.required[key] : fields.optional[key];
+      return child === undefined ? [] : jsonRoots(child, sample[key], [...path, key]);
+    });
+  }
+  if ("item" in current && isSchema(current.item) && Array.isArray(sample)) {
+    const item = current.item;
+    return sample.flatMap((entry, index) => jsonRoots(item, entry, [...path, index]));
+  }
+  if (!("tag" in current) || typeof current.tag !== "string" || !("variants" in current) || !isPlainObject(current.variants)) {
+    return [];
+  }
+  if (!isPlainObject(sample)) return [];
+  const selected = sample[current.tag];
+  if (typeof selected !== "string" || !Object.hasOwn(current.variants, selected)) return [];
+  const variant = current.variants[selected];
+  const variantFields = isSchema(variant) ? objectFields(variant) : undefined;
+  if (variantFields === undefined) return [];
+  return Object.keys(sample).flatMap((key) => {
+    if (key === current.tag) return [];
+    const child = Object.hasOwn(variantFields.required, key) ? variantFields.required[key] : variantFields.optional[key];
+    return child === undefined ? [] : jsonRoots(child, sample[key], [...path, key]);
+  });
+}
+
+function isInside(path: Path, root: Path): boolean {
+  if (path.length < root.length) return false;
+  return root.every((key, index) => path[index] === key);
+}
+
+function closedObjectPaths(schema: Schema<unknown>, sample: unknown): Path[] {
+  const roots = jsonRoots(schema, sample);
+  return objectPaths(sample).filter((path) => !roots.some((root) => isInside(path, root)));
+}
+
+function fieldPaths(schema: Schema<unknown>, sample: unknown): Path[] {
+  return closedObjectPaths(schema, sample).flatMap((path) => {
+    const target = get(sample, path);
     return isPlainObject(target) ? Object.keys(target).map((key) => [...path, key]) : [];
   });
 }
@@ -86,7 +152,7 @@ describe("method and event registry", () => {
       for (const value of [null, [], "x", 1]) expect(parse(schema, value).ok).toBe(false);
     });
 
-    it.each(objectPaths(sample).map((path) => ({ path, at: format([...path, "zzUnknown"]) })))(
+    it.each(closedObjectPaths(schema, sample).map((path) => ({ path, at: format([...path, "zzUnknown"]) })))(
       "rejects an unknown field at $at",
       ({ path, at }) => {
         const result = parse(schema, withValue(sample, [...path, "zzUnknown"], 1));
@@ -95,7 +161,7 @@ describe("method and event registry", () => {
       },
     );
 
-    it.each(fieldPaths(sample).map((path) => ({ path, at: format(path) })))(
+    it.each(fieldPaths(schema, sample).map((path) => ({ path, at: format(path) })))(
       "rejects an invalid value at $at",
       ({ path, at }) => {
         const result = parse(schema, withValue(sample, path, NOT_ANY_SHAPE));

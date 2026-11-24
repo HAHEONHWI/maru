@@ -1,0 +1,108 @@
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import type { NoteRecord } from "@chaeyn/maru-protocol";
+import { int, text, textOrNull } from "../db/rows.js";
+
+export interface NoteRow {
+  readonly id: string;
+  readonly kind: "page" | "collection";
+  readonly parent: string | null;
+  readonly position: string;
+  readonly title: string;
+  readonly body: string;
+  readonly props: string;
+  readonly schema: string | null;
+  readonly views: string | null;
+  readonly ystate: Uint8Array;
+  readonly updateSeq: number;
+  readonly created: string;
+  readonly updated: string;
+  readonly updatedBy: string;
+  readonly trashedAt: string | null;
+  readonly derivedAt: string | null;
+}
+
+export interface StoredUpdate {
+  readonly seq: number;
+  readonly bytes: Uint8Array;
+}
+
+const SELECT_NOTE = `
+SELECT id, kind, parent, position, title, body, props, "schema" AS schema_json, views,
+  ystate, update_seq, created, updated, updated_by, trashed_at, derived_at
+FROM notes
+`;
+
+export function readNoteRow(db: DatabaseSync, id: string): NoteRow | null {
+  const row = db.prepare(`${SELECT_NOTE} WHERE id = ?`).get(id);
+  return row === undefined ? null : noteRow(row);
+}
+
+export function listNoteRows(db: DatabaseSync): NoteRow[] {
+  return db.prepare(`${SELECT_NOTE} ORDER BY parent, position, id`).all().map((row) => noteRow(row));
+}
+
+export function readNoteUpdates(db: DatabaseSync, id: string): StoredUpdate[] {
+  const rows = db
+    .prepare('SELECT seq, "update" AS update_bytes FROM note_updates WHERE note = ? ORDER BY seq')
+    .all(id);
+  return rows.map((row) => ({ seq: int(row, "seq"), bytes: bytes(row, "update_bytes") }));
+}
+
+export function countNoteUpdates(db: DatabaseSync, id: string): number {
+  const row = db.prepare("SELECT count(*) AS n FROM note_updates WHERE note = ?").get(id);
+  const n = row?.n;
+  if (typeof n !== "number") throw new Error("note update count failed");
+  return n;
+}
+
+export function toNoteRecord(row: NoteRow): NoteRecord {
+  return {
+    id: row.id,
+    kind: row.kind,
+    parent: row.parent,
+    position: row.position,
+    title: row.title,
+    props: jsonValue(row.props),
+    schema: row.schema === null ? null : jsonValue(row.schema),
+    views: row.views === null ? null : jsonValue(row.views),
+    updateSeq: row.updateSeq,
+    updated: row.updated,
+    trashedAt: row.trashedAt,
+  };
+}
+
+function noteRow(row: Record<string, SQLOutputValue>): NoteRow {
+  return {
+    id: text(row, "id"),
+    kind: kindOf(text(row, "kind")),
+    parent: textOrNull(row, "parent"),
+    position: text(row, "position"),
+    title: text(row, "title"),
+    body: text(row, "body"),
+    props: text(row, "props"),
+    schema: textOrNull(row, "schema_json"),
+    views: textOrNull(row, "views"),
+    ystate: bytes(row, "ystate"),
+    updateSeq: int(row, "update_seq"),
+    created: text(row, "created"),
+    updated: text(row, "updated"),
+    updatedBy: text(row, "updated_by"),
+    trashedAt: textOrNull(row, "trashed_at"),
+    derivedAt: textOrNull(row, "derived_at"),
+  };
+}
+
+function kindOf(value: string): "page" | "collection" {
+  if (value === "page" || value === "collection") return value;
+  throw new Error("note kind is not page or collection");
+}
+
+function bytes(row: Record<string, SQLOutputValue>, key: string): Uint8Array {
+  const value = row[key];
+  if (value instanceof Uint8Array) return new Uint8Array(value);
+  throw new Error(`expected ${key} to be bytes`);
+}
+
+function jsonValue(value: string): unknown {
+  return JSON.parse(value) as unknown;
+}

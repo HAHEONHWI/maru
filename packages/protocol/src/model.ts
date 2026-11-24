@@ -1079,3 +1079,32 @@ const agentSide = nullable(object({ version: string({ min: 1, max: 80 }), signed
 /** One agent CLI on the source and on the target. `signInAfter` marks a sign-in that will not carry over. */
 export const moveSignIn = object({ name: slug, source: agentSide, target: agentSide, signInAfter: boolean });
 export type MoveSignIn = Infer<typeof moveSignIn>;
+
+/** A Yjs update or state vector, base64url without padding. Empty is a fresh document. */
+export const yjsUpdate = string({
+  min: 0,
+  max: 2_000_000,
+  pattern: /^[A-Za-z0-9_-]*$/,
+  message: "must be base64url without padding",
+});
+
+export const NOTE_KINDS = ["page", "collection"] as const;
+
+/**
+ * The list row of a note (spec 0040 §3.1). The body stays in the Yjs document
+ * and is read with `note.sync`, so a stored event stays small.
+ */
+export const noteRecord = object({
+  id,
+  kind: oneOf(NOTE_KINDS),
+  parent: nullable(id),
+  position: string({ min: 1, max: 1024 }),
+  title: string({ max: 100_000 }),
+  props: jsonValue,
+  schema: nullable(jsonValue),
+  views: nullable(jsonValue),
+  updateSeq: seq,
+  updated: timestamp,
+  trashedAt: nullable(timestamp),
+});
+export type NoteRecord = Infer<typeof noteRecord>;
