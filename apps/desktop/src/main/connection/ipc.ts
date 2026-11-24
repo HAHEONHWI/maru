@@ -1,6 +1,10 @@
 import type { BrowserWindow, IpcMain } from 'electron'
 import { broadcastToWindows } from '../broadcast'
-import { MARU_SERVER_CHANNELS, type MaruServerPairResult } from '../../shared/connection'
+import {
+  MARU_SERVER_CHANNELS,
+  parseMaruServerReach,
+  type MaruServerPairResult,
+} from '../../shared/connection'
 import type { MaruServerService } from '../server/service'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -50,11 +54,15 @@ export function registerConnectionIpc({
       return maruServer.pair({ url, code })
     },
   )
-  ipc.handle(MARU_SERVER_CHANNELS.move, (event, url: unknown): MaruServerPairResult => {
-    if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
-    if (typeof url !== 'string') return { ok: false, error: 'Enter the new server address.' }
-    return maruServer.move(url)
-  })
+  ipc.handle(
+    MARU_SERVER_CHANNELS.move,
+    async (event, raw: unknown): Promise<MaruServerPairResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const reach = parseMaruServerReach(raw)
+      if (!reach) return { ok: false, error: 'Enter a valid address or ssh host.' }
+      return maruServer.move(reach)
+    },
+  )
   ipc.handle(MARU_SERVER_CHANNELS.remove, (event) =>
     fromWindow(event.sender) ? maruServer.remove() : maruServer.view(),
   )

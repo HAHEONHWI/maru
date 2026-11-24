@@ -37,7 +37,7 @@ export function botConnection(
   serverView?: MaruServerView | null,
 ): BotConnection {
   const status =
-    serverView && (serverView.url !== null || index.server === undefined)
+    serverView && (serverView.reach !== null || index.server === undefined)
       ? serverView.status
       : (index.server ?? { kind: 'off' })
   return { connected: status.kind === 'connected', status }

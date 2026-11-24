@@ -56,7 +56,7 @@ const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(tr
 describe('roster from Maru Server only', () => {
   it('is off by default and lists no bots', async () => {
     const { service } = await pairedService()
-    expect(service.view()).toEqual({ url: null, status: { kind: 'off' } })
+    expect(service.view()).toEqual({ reach: null, status: { kind: 'off' } })
     expect(serverIndex(service.roster())).toEqual({
       index: { agents: [], sessions: [], routines: [] },
       unread: 0,
@@ -70,8 +70,14 @@ describe('roster from Maru Server only', () => {
     server.setUnread('helper-main', 2)
 
     const paired = await service.pair({ url: server.url, code: server.issueCode() })
-    expect(paired).toMatchObject({ ok: true, view: { url: server.url } })
-    expect(JSON.parse(file() ?? '{}')).toMatchObject({ version: 1, server: { url: server.url } })
+    expect(paired).toMatchObject({
+      ok: true,
+      view: { reach: { kind: 'address', url: server.url } },
+    })
+    expect(JSON.parse(file() ?? '{}')).toMatchObject({
+      version: 2,
+      server: { reach: { kind: 'address', url: server.url }, previous: null },
+    })
     await until(() => service.view().status.kind === 'connected')
     await until(() => service.roster().bots.length === 2)
 
@@ -145,7 +151,7 @@ describe('roster from Maru Server only', () => {
     server.deleteBot('helper')
     await until(() => service.roster().bots.length === 0)
 
-    expect(service.remove()).toEqual({ url: null, status: { kind: 'off' } })
+    expect(service.remove()).toEqual({ reach: null, status: { kind: 'off' } })
     expect(rosters.at(-1)).toEqual([])
     expect(serverIndex(service.roster()).index.agents).toEqual([])
   })
@@ -160,8 +166,8 @@ describe('roster from Maru Server only', () => {
       ok: false,
       error: expect.stringContaining('unknown, used, or expired'),
     })
-    expect(service.view().url).toBeNull()
-    expect(JSON.parse(file() ?? '{}')).toEqual({ version: 1, server: null })
+    expect(service.view().reach).toBeNull()
+    expect(JSON.parse(file() ?? '{}')).toEqual({ version: 2, server: null })
   })
 
   it('reconnects to a saved server on start', async () => {
@@ -172,7 +178,10 @@ describe('roster from Maru Server only', () => {
     h.service.stop()
 
     const next = h.restart()
-    expect(next.view()).toMatchObject({ url: h.server.url, status: { kind: 'connecting' } })
+    expect(next.view()).toMatchObject({
+      reach: { kind: 'address', url: h.server.url },
+      status: { kind: 'connecting' },
+    })
     await until(() => next.roster().bots.length === 1)
     expect(h.server.hellos.map((hello) => hello.lastSeq)).toEqual([null, null])
   })

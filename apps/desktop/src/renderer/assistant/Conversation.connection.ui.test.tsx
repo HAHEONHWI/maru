@@ -297,7 +297,7 @@ describe('Conversation after creating a bot', () => {
         pair: async () => ({ ok: true, view: current }),
         move: async () => ({ ok: true, view: current }),
         remove: async () => {
-          current = { url: null, status: { kind: 'off' } }
+          current = { reach: null, status: { kind: 'off' } }
           for (const listener of listeners) listener(current)
           return current
         },
@@ -316,7 +316,7 @@ describe('Conversation after creating a bot', () => {
 
   it('enables Send right after creating a bot even before index refreshes and disables when disconnected', async () => {
     const conn = connectionStub({
-      url: 'ws://127.0.0.1:8787',
+      reach: { kind: 'address', url: 'ws://127.0.0.1:8787' },
       status: { kind: 'connected' },
     })
     const staleIndex: AssistantIndex = {
@@ -353,7 +353,7 @@ describe('Conversation after creating a bot', () => {
     })
 
     conn.set({
-      url: 'ws://127.0.0.1:8787',
+      reach: { kind: 'address', url: 'ws://127.0.0.1:8787' },
       status: { kind: 'reconnecting', retryInMs: 2000, reason: 'socket closed' },
     })
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Offline text' } })
