@@ -348,7 +348,8 @@ describe("agent wire", () => {
     const rows = listStoredMessages(fixture.db, fixture.conversationId);
     const steps = rows.filter((row) => row.message.kind === "step");
     expect(steps.map((row) => [row.message.id, row.step?.narration, row.step?.status])).toEqual([[draft, "Reading it", "done"]]);
-    expect(rows.filter((row) => row.message.kind === "assistant").map((row) => row.message.text)).toEqual(["done"]);
+    expect(rows.filter((row) => row.message.kind === "assistant")).toHaveLength(1);
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
   });
 
   it("keeps a turn while the model thinks", async () => {
