@@ -1924,16 +1924,17 @@ html:lang(ko)
   color: var(--text-weak);
 }
 
+.work-live-step > .step-title,
+.step-row > .step-title {
+  flex: 1;
+}
+
 .work-live-detail {
   min-width: 0;
   overflow: hidden;
   color: var(--text-weak);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.work-live-step > .status-mark {
-  margin-left: auto;
 }
 
 .step-list,
@@ -1975,10 +1976,6 @@ html:lang(ko)
 
 .step-row[data-state='open'] > .icon:nth-child(3) {
   rotate: 180deg;
-}
-
-.step-row > .status-mark {
-  margin-left: auto;
 }
 
 .step-detail {

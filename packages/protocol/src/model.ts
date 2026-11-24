@@ -294,7 +294,7 @@ export const message = tagged("kind", {
       summary: text,
       narration: nullable(text),
     },
-    { worker: id, exchange },
+    { worker: id, exchange, arguments: text, result: text },
   ),
   event: object({ ...messageCommon, type: label, text }, { exchange }),
   card: object(

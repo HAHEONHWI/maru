@@ -78,7 +78,8 @@
   animation: motion-message-in var(--duration) var(--easing-emphasized);
 }
 
-.work[data-run='running'] .work-toggle > span:first-child {
+.work[data-run='running'] .work-toggle > span:first-child,
+.work[data-run='running'] .work-live-thinking .step-title {
   background-image: linear-gradient(
     90deg,
     var(--text-muted) 0%,
@@ -219,7 +220,8 @@
     transition: none !important;
   }
 
-  .work[data-run='running'] .work-toggle > span:first-child {
+  .work[data-run='running'] .work-toggle > span:first-child,
+  .work[data-run='running'] .work-live-thinking .step-title {
     background-image: none;
     background-clip: border-box;
     color: var(--text-muted);

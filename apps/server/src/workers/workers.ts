@@ -371,7 +371,7 @@ function writeStartedStep(db: DatabaseSync, worker: Worker, turnId: string | nul
       summary: "Started Worker",
       narration: null,
       callId: randomUUID(),
-      arguments: "{}",
+      arguments: JSON.stringify({ title: worker.title }),
       batch: randomUUID(),
       result: worker.id,
       worker: worker.id,

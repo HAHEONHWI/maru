@@ -80,19 +80,18 @@ describe('workerTimeline', () => {
     expect(read(items)).toEqual(['user: Fix it, please.', 'assistant: Done.'])
   })
 
-  it('shows the running step and Thinking… while a live Worker has not replied last', () => {
+  it('shows only the running step while a live Worker has not replied last', () => {
     const items = workerTimeline(
       worker({ transcript: [tool('Read login.test.ts', 'done'), tool('Bash npm test')] }),
     )
     expect(read(items)).toEqual([
       'user: Fix the flaky login test.',
       'Working: Read login.test.ts (done), Bash npm test (running)',
-      'Thinking…',
     ])
   })
 
-  it('thinks right after the prompt, and stops once a live Worker has replied', () => {
-    expect(read(workerTimeline(worker()))).toEqual(['user: Fix the flaky login test.', 'Thinking…'])
+  it('shows an empty Working line right after the prompt, and stops once a live Worker has replied', () => {
+    expect(read(workerTimeline(worker()))).toEqual(['user: Fix the flaky login test.', 'Working: '])
     const replied = workerTimeline(
       worker({ transcript: [tool('Bash npm test'), { kind: 'assistant', text: 'Tests pass.' }] }),
     )

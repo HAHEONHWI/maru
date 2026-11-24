@@ -548,7 +548,7 @@ export function buildTimeline(input: {
     } else if (!isHiddenBubble(entry)) pushMessage(entry)
   })
   pushUnits(entries.length)
-  if (input.draft) {
+  if (input.draft && input.draft.draft.trim() !== '') {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }
   return items

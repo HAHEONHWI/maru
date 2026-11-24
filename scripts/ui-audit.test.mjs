@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  SCENARIOS,
   STATES,
   SIZES,
   enterState,
@@ -84,6 +85,7 @@ test("every state has a unique id and a known scenario", () => {
         "devices-moved-far",
         "import-conflict",
         "usage-unknown",
+        "work-steps",
       ].includes(state.scenario),
       state.id,
     );
@@ -165,6 +167,18 @@ test("every state has a unique id and a known scenario", () => {
     const state = STATES.find((candidate) => candidate.id === id);
     assert.equal(state?.scenario, "server", id);
     assert.deepEqual(state?.enter, enter);
+    assert.equal(state?.reveal, reveal, id);
+  }
+  assert.equal(SCENARIOS["work-steps"]?.query?.fakeWork, "1");
+  for (const [id, arg, reveal] of [
+    ["work-running-search", "search", ".work[data-run='running']"],
+    ["work-running-thinking", "thinking", ".work-live-thinking"],
+    ["work-finished", "finished", ".work[data-run='done']"],
+    ["work-finished-open", "open", ".step-list"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, "work-steps", id);
+    assert.deepEqual(state?.enter, ["work-steps", arg]);
     assert.equal(state?.reveal, reveal, id);
   }
   for (const [id, arg] of [

@@ -56,23 +56,18 @@ export function workerTimeline(worker: WorkerView): TimelineItem[] {
     items.push({ kind: 'bubble', key: message.id, message, delivery: { state: 'delivered' } })
   })
   flushTools(true)
-  if (live && turns.at(-1)?.kind !== 'assistant') {
-    items.push({
-      kind: 'streaming-run',
-      key: `${worker.id}:thinking`,
-      run: {
-        runId: `${worker.id}:thinking`,
-        sessionKey: worker.id,
-        agentId: worker.agentId ?? '',
-        state: 'running',
-        startedAt: at,
-        endedAt: null,
-        progress: null,
-        draft: '',
-        error: null,
-        steps: [],
-      },
-    })
+  const trailing = items.at(-1)
+  const toolStillRunning = trailing?.kind === 'work' && trailing.work.state === 'running'
+  if (live && turns.at(-1)?.kind !== 'assistant' && !toolStillRunning) {
+    const work: Work = {
+      state: 'running',
+      startedAt: at,
+      endedAt: null,
+      untimed: true,
+      steps: [],
+      subagents: [],
+    }
+    items.push({ kind: 'work', key: `${worker.id}:thinking`, work })
   }
   return items
 }

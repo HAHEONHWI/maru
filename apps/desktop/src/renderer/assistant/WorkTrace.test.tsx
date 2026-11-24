@@ -126,8 +126,9 @@ describe('WorkTrace', () => {
       output: null,
     }
     const { rerender } = render(<WorkTrace work={work({ steps: [step, secondStep] })} />)
-    expect(screen.getByText('Read plan.md')).toBeTruthy()
+    expect(screen.getByText('Reading plan.md')).toBeTruthy()
     expect(screen.queryByText('Exec ls notes')).toBeNull()
+    expect(document.querySelector('.status-mark')).toBeNull()
 
     const thirdStep: RunStep = {
       id: 'call-3',
@@ -147,7 +148,7 @@ describe('WorkTrace', () => {
       />,
     )
     expect(screen.getByText('Web search benchmarks')).toBeTruthy()
-    expect(screen.queryByText('Read plan.md')).toBeNull()
+    expect(screen.queryByText('Reading plan.md')).toBeNull()
     expect(screen.queryByText('Exec ls notes')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Working' }))
@@ -156,8 +157,11 @@ describe('WorkTrace', () => {
     expect(screen.queryByText('plan.md')).toBeNull()
 
     fireEvent.click(row)
+    expect(screen.getByText('Arguments')).toBeTruthy()
+    expect(screen.getByText('Result')).toBeTruthy()
     expect(screen.getByText('ls notes')).toBeTruthy()
     expect(screen.getByText('plan.md')).toBeTruthy()
+    expect(document.querySelector('.status-mark')).toBeNull()
   })
 
   it("lists the bot's background exec and its process polls as its own steps", () => {
@@ -185,7 +189,7 @@ describe('WorkTrace', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 13s' }))
     expect(screen.getByRole('button', { name: /Exec sleep 25/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Process poll p1/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Checking a running command/ })).toBeTruthy()
   })
 
   it('folds a finished trace until it is opened', () => {
@@ -195,5 +199,33 @@ describe('WorkTrace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 9s' }))
     fireEvent.click(screen.getByRole('button', { name: /Exec ls notes/ }))
     expect(screen.getByText('plan.md')).toBeTruthy()
+    expect(document.querySelector('.status-mark')).toBeNull()
+  })
+
+  it('shows one live search line and hides raw output', () => {
+    const searching: RunStep = {
+      id: 'call-search',
+      tool: 'search',
+      title: '1 PNG image data, 640 x 480',
+      status: 'running',
+      startedAt: START + 2_000,
+      endedAt: null,
+      input: '{"query":"venue notes"}',
+      output: null,
+    }
+    render(<WorkTrace work={work({ steps: [{ ...step, status: 'done' }, searching] })} />)
+    const live = screen.getByTestId('work-live-step')
+    expect(live.textContent).toContain('Searching "venue notes"')
+    expect(screen.queryByText(/PNG image data/)).toBeNull()
+    expect(screen.queryByText('Exec ls notes')).toBeNull()
+    expect(screen.queryByTestId('work-live-thinking')).toBeNull()
+    expect(document.querySelector('.status-mark')).toBeNull()
+  })
+
+  it('shows Thinking while a run is live and no tool is running', () => {
+    render(<WorkTrace work={work({ steps: [step] })} />)
+    expect(screen.getByTestId('work-live-thinking').textContent).toBe('Thinking')
+    expect(screen.queryByText('Exec ls notes')).toBeNull()
+    expect(screen.queryByTestId('work-live-step')).toBeNull()
   })
 })
