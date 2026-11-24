@@ -112,6 +112,10 @@ exec ./run.sh
      maru-ci-runner
    ```
 
+   `no-new-privileges` keeps a job from using sudo, so a running job cannot
+   install the Electron libraries above later. `TabStrip.layout.test.ts` skips
+   when `ldd` reports a missing library. Rebuild this image to run that test.
+
 2. Register it once, with a registration token from **Settings → Actions →
    Runners → New self-hosted runner** (or
    `gh api -X POST repos/<owner>/<repo>/actions/runners/registration-token`).
