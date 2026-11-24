@@ -25,6 +25,7 @@ import {
   type AgentRecord,
   type AgentSource,
 } from "./registry.js";
+import { writeImportSessions } from "./sessions.js";
 import { writePlannedSkills } from "./skills.js";
 import {
   copyRegularFile,
@@ -166,6 +167,8 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
       dataDir: input.dataDir,
       deviceId: input.deviceId,
       folder,
+      db: input.db,
+      now: input.now,
     });
     tickRead(1);
     const counts = fillCounts(input.source.kinds, plan.counts);
@@ -173,6 +176,16 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
     if (!input.dryRun) {
       await writePlannedCopies(input.dataDir, plan.copies ?? []);
       writePlannedSkills(input.dataDir, plan.skillWrites ?? []);
+      const botId = input.botId;
+      if (botId !== null) {
+        writeImportSessions({
+          db: input.db,
+          botId,
+          deviceId: input.deviceId,
+          now: input.now,
+          sessions: plan.sessions ?? [],
+        });
+      }
       await commitImport(input, folder, counts, plan, report);
     }
     return { report, folder };
