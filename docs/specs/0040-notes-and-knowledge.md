@@ -1,13 +1,15 @@
-# 0040. Notes and knowledge, and the migration from Notion and the vault
+# 0040. Document artifacts, and the migration from Notion and the vault
 
 - Status: draft (design for review)
 - Milestone: M3 (Notes and knowledge + migration)
-- Issue: none (docs PR)
-- Related: [PRODUCT.md](../PRODUCT.md) §3, §4, §5, §6, §8, §9 (M3 row), §12 questions 2 and 3; spec [0027](0027-maru-server.md) (§2.1 process, §2.4 protocol, §2.8 media, §2.11 storage decision, §3.1 layout, §3.2 tables and backup); spec [0028](0028-connectors.md) (connectors, plugins, connector output is data); spec [0038](0038-main-device.md) (the move); spec [0013](0013-m2-workspace-shell.md) (panes and tab groups); spec [0023](0023-optimistic-mutations.md) (client-made ids and keys); ADR [0016](../adr/0016-notes-in-maru-server.md); the task list in [0040-notes-and-knowledge-plan.md](0040-notes-and-knowledge-plan.md)
+- Issue: [#802](https://github.com/chaeyn/maru/issues/802)
+- Related: [PRODUCT.md](../PRODUCT.md) §3, §4, §5, §6, §8, §9 (M3 row), §12 questions 2 and 3; spec [0035](0035-artifacts.md) (file artifacts, the card, the list); spec [0027](0027-maru-server.md) (§2.1 process, §2.4 protocol, §2.8 media, §2.11 storage decision, §3.1 layout, §3.2 tables and backup); spec [0028](0028-connectors.md) (connectors, plugins, connector output is data); spec [0038](0038-main-device.md) (the move); spec [0013](0013-m2-workspace-shell.md) (panes and tab groups); spec [0023](0023-optimistic-mutations.md) (client-made ids and keys); ADR [0016](../adr/0016-notes-in-maru-server.md); the task list in [0040-notes-and-knowledge-plan.md](0040-notes-and-knowledge-plan.md)
 
 ## Goal
 
-Maru replaces Notion and the Obsidian vault that a separate MCP server serves today. The user writes Markdown notes on Desktop, links them, searches them, and keeps database-style collections. Notes keep working offline and merge after reconnect. Outside agents (Claude Code and others) search, read, and write the same notes through an MCP endpoint, so the old knowledge-vault server can be turned off. Everything in Notion and in the vault moves once, with a report that proves nothing is missing, and then both connections are removed.
+Maru replaces Notion and the Obsidian vault that a separate MCP server serves today. The person writes Markdown documents in the artifact pane, the same pane that opens a file a bot sent (spec 0035). A document is an artifact. The person links documents, searches them, and keeps database-style collections. Documents keep working offline and merge after reconnect. Outside agents (Claude Code and others) search, read, and write the same documents through an MCP endpoint, so the old knowledge-vault server can be turned off. Everything in Notion and in the vault moves once, as document artifacts, with a report that proves nothing is missing, and then both connections are removed.
+
+Where PRODUCT.md says notes, this spec means these document artifacts. ADR 0016 is unchanged: a document is still a Yjs document in Maru Server.
 
 The M3 done criteria (PRODUCT.md §9) are the acceptance test of this spec:
 
@@ -23,37 +25,43 @@ The M3 done criteria (PRODUCT.md §9) are the acceptance test of this spec:
 | --- | --- | --- |
 | 1 | Where does the data service run? | Inside Maru Server: the same daemon, the same `maru.db`, the same WebSocket. No second process |
 | 2 | Database engine | SQLite through `node:sqlite`, as for the rest of Maru Server (owner decision, PRODUCT.md §12 question 3) |
-| 3 | What is the body of a note? | Markdown text, held in a Yjs document. Not blocks |
-| 4 | What is a collection? | A note whose children are its rows. Its schema and views live in its own Yjs document |
+| 3 | What is the body of a document? | Markdown text, held in a Yjs document. Not blocks |
+| 4 | What is a collection? | A document whose children are its rows. Its schema and views live in its own Yjs document |
 | 5 | Link form | `[Title](maru://note/<id>)`. `[[Title]]` is accepted from people, agents, and imports, and the server turns it into the id form when the title resolves |
 | 6 | Search | FTS5 with the `trigram` tokenizer, plus a scan for query words shorter than three characters |
 | 7 | Sync | Yjs updates over the existing WebSocket, base64url in JSON frames. Live updates only to connections that opened the note |
 | 8 | Desktop offline cache | Files in the main process: one state file and one pending-update log per note |
-| 9 | Backed-up state | A daily scheduled `maru backup` into a folder on another disk. A note is backed up when the last backup holds its last change |
+| 9 | Backed-up state | A daily scheduled `maru backup` into a folder on another disk. A document is backed up when the last backup holds its last change |
 | 10 | MCP endpoint | Served by Maru Server: Streamable HTTP at `/mcp` with a bearer token per agent, and `maru mcp` over stdio on the main device. Tool names match the knowledge-vault server |
-| 11 | Bots and notes | A built-in `notes` plugin whose connector is `maru mcp`. The loop gains no tool |
+| 11 | Bots and documents | A built-in `notes` plugin whose connector is `maru mcp`. The loop gains no tool. The plugin id stays `notes` |
 | 12 | Notion import | The Notion API, with the workspace's Markdown export used only as the inventory to check against |
 | 13 | Obsidian import | Read the vault folder directly on the main device |
 | 14 | Duplicates | Identical notes are imported once and both sources point to the one note. Notes that only share a title are both kept and listed |
 | 15 | Removing the old connections | Proposal for owner confirmation: 14 days read-only, a final re-import, then remove (Migration, Removing the two connections) |
+| 16 | What is an artifact? | One object with two kinds (spec 0035). A file artifact is media on a message. A document artifact is a Markdown document in this store. One pane and one list show both |
+| 17 | What does the UI call it? | **Artifact** and **Document**. **Collection** when the stored kind is `collection`. The word "note" is not a user-facing string. `note.*`, the `notes` tables, `maru note`, and the MCP tool names stay, with no aliases |
+| 18 | A bot sends Markdown | Spec 0035. One document per conversation and NFC file name. A later send revises it. A person's Markdown attachment stays a file artifact |
+| 19 | Where does a document open? | The artifact pane. `doc:<id>` is a document, `list` is the artifact list, and `file:<maru-artifact URL>` is a file artifact. Layout version 4 |
+| 20 | Korean names and titles | File names and document titles are NFC before they are stored, compared, or shown (#798) |
 
 ## User stories
 
-- I write a note on my Mac on a train with no network. The header says "Saved on this Mac". When I reconnect it says "Saved on server", and the next morning "Backed up".
-- I type `[[` and the title of another note, and the link still works after I rename that note.
-- I open a note and see which notes link to it.
-- I search for a two-syllable Korean word and find the note that has it in the middle of a sentence.
+- I write a document on my Mac on a train with no network. The header says "Saved on this Mac". When I reconnect it says "Saved on server", and the next morning "Backed up".
+- I type `[[` and the title of another document, and the link still works after I rename that document.
+- I open a document and see which documents link to it.
+- I search for a two-syllable Korean word and find the document that has it in the middle of a sentence.
 - I keep my reading list as a collection with a status, a rating, and a relation to authors, and look at it as a table or as a board by status.
-- Claude Code on my laptop searches my notes and appends to my inbox through MCP, with the same tool names it used with the vault.
-- My assistant bot looks up a project note before it answers.
-- An agent rewrote a note badly. I press **Undo** on the "Edited by an agent" line and the note is back.
-- I run the import once per Notion workspace and once for the vault, read the report, see zero missing items, and turn the old tools off.
+- Claude Code on my laptop searches my documents and appends to my inbox through MCP, with the same tool names it used with the vault.
+- My assistant bot looks up a project document before it answers.
+- An agent rewrote a document badly. I press **Undo** on the "Edited by an agent" line and the document is back.
+- A bot sends `notes.md`. I edit it. The bot sends that file name again and I am still in the same document.
+- I run the import once per Notion workspace and once for the vault, read the report, see zero missing items, and turn the old tools off. The imported pages are documents in the artifact list.
 
 ## Scope
 
 | In | Out (M3) |
 | --- | --- |
-| Notes with a Markdown body, a title, properties, nesting, and a trash | Web and iOS clients (M5, M6). The protocol is ready for them |
+| Document artifacts with a Markdown body, a title, properties, nesting, and a trash. They open in the artifact pane with file artifacts (spec 0035) | Web and iOS clients (M5, M6). The protocol is ready for them |
 | Yjs sync, an offline cache on Desktop, and the three save states | Cursors and presence of other devices |
 | Links, backlinks, unresolved links, and attachments as media | Embedded notes drawn inline (an embed is drawn as a link card) |
 | Full-text search on the server, title search offline | Full-text search offline, semantic or vector search |
@@ -64,6 +72,8 @@ The M3 done criteria (PRODUCT.md §9) are the acceptance test of this spec:
 | Import from Notion and Obsidian, the report, and the removal plan | Two-way sync with Notion or a vault, comments, Notion synced blocks as live blocks |
 
 ## Design
+
+**Names.** A person sees an artifact. The editable Markdown kind is a document. In the sections below, a note is the stored row behind a document: the `notes` table and the `note.*` methods. Those names do not appear in the app. Spec 0013 left editor and notes panes to M3. Those panes are the artifact pane in §5.1.
 
 ### 1. Where the data service runs
 
@@ -104,7 +114,7 @@ The migration that creates these tables also creates the setting `data.id`, a ra
 
 | Table | Key columns |
 | --- | --- |
-| `notes` | id (client-made), kind (`page` / `collection`), parent (note id or null), position (fractional index text), title, body (derived Markdown), props (derived JSON), schema (derived JSON, collections only), views (derived JSON, collections only), ystate (BLOB, the compacted Yjs state), update seq (the last `note_updates.seq` merged or appended), created, updated, updated by (device, token, bot connector, or import), trashed at, derived at |
+| `notes` | id (client-made), kind (`page` / `collection`), parent (note id or null), position (fractional index text), title, body (derived Markdown), props (derived JSON), schema (derived JSON, collections only), views (derived JSON, collections only), ystate (BLOB, the compacted Yjs state), update seq (the last `note_updates.seq` merged or appended), created, updated, updated by (device, token, bot connector, or import), trashed at, derived at, conversation (conversation id or null), name (NFC file name or null) |
 | `note_updates` | seq (`INTEGER PRIMARY KEY AUTOINCREMENT`, server-wide for notes), note, update (BLOB), device or token, created |
 | `note_links` | from note, to note (null when unresolved), target text (the title or path as written), kind (`link` / `embed` / `relation`), property id (relations only) |
 | `note_media` | note, media id. One row per attachment the body or a `files` property references |
@@ -115,6 +125,8 @@ The migration that creates these tables also creates the setting `data.id`, a ra
 | `import_runs` | id, source kind (`notion` / `obsidian`), label, started, finished, phase, counts (JSON), report path |
 
 `import_sources` (spec 0027 §3.2, migration 14) gains the kinds `notion` and `obsidian`. Its source id is the Notion page, database, or block id, or the vault path of a file.
+
+`conversation` and `name` are set only when a bot's Markdown send creates the document (spec 0035). A document the person creates, and a document an import creates, leaves both null. A later migration adds the two columns and a unique index on `(conversation, name)` where `trashed_at` is null. `note.list` includes both fields. An older app rejects a row that includes them until it is updated, so the app ships before a server that sends them. `PROTOCOL_VERSION` stays 1. The derived title is NFC. The Yjs title is normalized to NFC when a bot send or the editor writes it.
 
 The trash keeps a note for 30 days. The daily job purges it after that, with its updates, links, revisions, and media references.
 
@@ -194,7 +206,7 @@ The default tokenizer splits on spaces, and Korean attaches particles to words, 
 
 Before the server applies a write from MCP, from the `notes` connector, or from an import that changes an existing note, it stores the note's body and props in `note_revisions`. A person's own typing makes no revision. Their protection is Yjs and the backup. `maru note write` is that write on the command line: it sends `author: local` on `note.push`, and the server stores the revision when the body or the props change. A push with no author stores none.
 
-The note pane shows "Edited by `<author>` at `<time>`" with **Undo** while the newest revision is under 30 days old. **Undo** is `note.revert`, which applies the old text as a diff, so typing that came after the agent's write and outside its range survives. Revisions are trimmed after 30 days by the daily job.
+The artifact pane shows "Edited by `<author>` at `<time>`" with **Undo** while the newest revision is under 30 days old. **Undo** is `note.revert`, which applies the old text as a diff, so typing that came after the agent's write and outside its range survives. Revisions are trimmed after 30 days by the daily job. A bot Markdown send stores its revision with author `bot:<bot id>` (spec 0035).
 
 ### 3. Sync
 
@@ -252,7 +264,7 @@ When a note has 200 rows in `note_updates`, or in the daily job for every note t
 
 Garbage collection drops the content of deleted text. Deleted text is recovered from a revision (§2.8) or a backup, not from the Yjs history.
 
-Limits: a push of more than 1 MB of decoded Yjs bytes is refused with `a push is at most 1 MB`. A body of more than 2 MB of UTF-8 is refused on create and on push with `a note body is at most 2 MB`. An import splits a body over that limit (§7.3).
+Limits: a push of more than 1 MB of decoded Yjs bytes is refused with `a push is at most 1 MB`. A body of more than 2 MB of UTF-8 is refused on create and on push with `a document body is at most 2 MB`. An import splits a body over that limit (§7.3).
 
 #### 3.5 Conflicts
 
@@ -263,9 +275,9 @@ Yjs merges concurrent edits of the title, the body, and each property, so no con
 | Two devices set the same property offline | One value wins, the same on every device (Yjs map rule). The other value is not kept |
 | A note is trashed on one device and edited offline on another | The edit is kept and the note stays in the trash. The editing device shows "Moved to trash on `<device>`" with **Restore** |
 | A move made offline would make a cycle, or its parent is gone | The queued `note.move` is refused when it is sent. The note stays where the server has it, and the app says why |
-| An offline edit reaches a note that was purged | The edit is refused with `not_found`. The client keeps the pending log in its quarantine folder (§3.6) and shows the note under **Not saved on server** |
+| An offline edit reaches a note that was purged | The edit is refused with `not_found`. The client keeps the pending log in its quarantine folder (§3.6) and shows the document under **Not saved on server** |
 | The main device was restored from an older backup | Clients push what they hold, so edits made after that backup come back |
-| Go back after a move (spec 0038) | Clients push the note edits they hold from the new main device, so those edits survive the Go back when a client has them. The Go back warning in Settings says so |
+| Go back after a move (spec 0038) | Clients push the document edits they hold from the new main device, so those edits survive the Go back when a client has them. The Go back warning in Settings says that those document edits survive |
 
 #### 3.6 The offline cache on Desktop
 
@@ -281,7 +293,7 @@ The main process owns the cache, the same way it owns the WebSocket today. The r
 ```
 
 - Desktop keeps a full copy of every note's state. A personal knowledge base of a few thousand notes is tens of megabytes (assumption, open question 5). Attachments are cached only when shown, through the existing media cache.
-- Offline, the notes home searches titles from `index.json`. Full-text search needs the server and says so when offline.
+- Offline, the artifact list searches titles from `index.json`. Full-text search needs the server and says so when offline.
 - When `hello` reports a different `dataId`, the app is now connected to another install. The app moves the old folder aside, starts a new one, and lists any pending updates of the old one under **Not saved on server** with **Export as Markdown**. Nothing from one install is pushed into another.
 - A pending log that the server refuses moves to `quarantine/`, and the app shows it the same way.
 
@@ -295,7 +307,7 @@ PRODUCT.md §4 invariant 6 asks for three states that never mix. Each one has on
 | Saved on server | "Saved on server" | The pending log is empty: the server acknowledged every change |
 | Backed up | "Backed up `<time>`" | `notes.update_seq` is at most `notesSeq` of the newest successful backup |
 
-The note header shows the weakest state of the note. The note pane adds "Offline, N changes waiting" when it cannot reach the server, and "Not backed up since `<time>`" when the newest successful backup is over 48 hours old. The notes home marks notes with pending changes.
+The document header shows the weakest state of the document. The artifact pane adds "Offline, N changes waiting" when it cannot reach the server, and "Not backed up since `<time>`" when the newest successful backup is over 48 hours old. The artifact list marks documents with pending changes.
 
 ### 4. Backup, the move, and the event log
 
@@ -323,41 +335,50 @@ The `note` event follows the rules of spec 0027 §2.4: it is stored only when a 
 
 ### 5. Desktop
 
-#### 5.1 Panes
+#### 5.1 The artifact pane
 
-Two pane kinds join `PaneKind` in `apps/desktop/src/shared/workspace-layout.ts`:
+File artifacts and documents open in one pane kind, `artifact`, in `PaneKind` (`apps/desktop/src/shared/workspace-layout.ts`). Spec 0035 owns the file viewer. This section owns the document editor and the list.
 
-| Kind | `ref` | Shows |
-| --- | --- | --- |
-| `note` | a note id | A page, a row, or a collection. Opens as a tab in the default tab group (spec 0013, decision g) and can move to its own pane or window |
-| `notes` | null | The notes home: the tree, **Recent**, **Inbox**, **Trash**, and search |
+| `ref` | Shows |
+| --- | --- |
+| `file:<maru-artifact URL>` | The file viewer from spec 0035: the guest, Preview, Source, Copy, Save, and the error bar |
+| `doc:<id>` | This editor (§5.2). `<id>` is the `notes` id. A page reads as a document. A collection reads as a collection (§5.3) |
+| `list` | The artifact list: **Documents** (the tree, **Recent**, **Inbox**, **Trash**) and **Files** (the newest file artifacts) |
 
-The layout file's version goes up by one. An older app reads a newer file as `newer`, as it does today.
+The pane opens as a tab in the default tab group (spec 0013, decision g) and can move to its own pane or window. Opening a `ref` that a pane already shows focuses that pane. The list tab reads **Artifacts**. An empty title is shown as **Untitled** and stored as an empty string. A missing document reads "This document is missing." While the editor opens, the pane reads "Opening document…".
 
-The command palette lists notes by title, and offers **New note** and **Search notes**. New note is ⌘⇧N on macOS and Ctrl+Shift+N on Linux and Windows. Search notes is ⌘⇧F on macOS and Ctrl+Alt+F on Linux and Windows. Those chords are checked against `appShortcuts.ts` and recorded in DESIGN.md.
+The layout file's version becomes 4. On read, a version 3 `note` pane with a note id becomes `artifact` with `doc:<id>`, a `notes` pane becomes `artifact` with `list`, and a `browser` pane whose `ref` is a `maru-artifact:` URL becomes `artifact` with `file:<that URL>`. Any other pane is unchanged, including a web browser pane. An older app reads version 4 as `newer`, as it does today.
+
+The file branch keeps the artifact guest session `persist:maru-artifacts` and the request filter of spec 0035. Creating, focusing, and destroying that guest treats an `artifact` pane with a `file:` ref the way the app treats a browser pane today. A document pane has no guest. A web browser pane stays kind `browser` and is not part of this merge.
+
+The editor module stays in `apps/desktop/src/renderer/notes/`. The offline cache directory stays `notes/` under the app's user data (§3.6). Neither name is shown.
+
+The command palette lists documents by title and offers **New document** and **Search documents**. **New document** is ⌘⇧N on macOS and Ctrl+Shift+N on Linux and Windows. It creates a `page` with an empty title, no parent, no conversation, and no file name, and opens `doc:<id>`. **Search documents** is ⌘⇧F on macOS and Ctrl+Alt+F on Linux and Windows. It opens the list and focuses the title filter. Those chords are checked against `appShortcuts.ts` and recorded in DESIGN.md. **Open artifact…** lists both kinds (spec 0035).
+
+No control, heading, empty state, or palette title in this pane says "note".
 
 #### 5.2 The editor
 
-- CodeMirror 6 with `@codemirror/lang-markdown`, bound to the note's `Y.Text` with `y-codemirror.next`. The renderer holds the Yjs document of each open note and relays updates to the main process (§3.2).
-- **Live preview.** Outside the line or selection that holds the cursor, Markdown marks are hidden and the result is drawn: headings, emphasis, inline code, links as their label, images inline, task boxes that toggle on click, horizontal rules, block quotes and callouts (`> [!note]`), and tables as a grid. On the cursor's line the source shows. The reference repository has a CodeMirror live preview (PRODUCT.md §8). The issue copies what fits and records it in `docs/PROVENANCE.md`.
-- A `maru://note/<id>` link shows the target's current title. A click opens it as a tab, and a click with the platform's modifier key opens it in a new pane. An unresolved link has its own style and a click offers **Create note "`<title>`"**.
-- `[[` opens completion over titles and aliases from the cache, with **Create "`<text>`"** as the last item.
-- Paste or drop of a file uploads it as media and inserts its link (§2.6).
-- Above the body, the title, then the properties of the note, with **Add property**. A row of a collection shows the collection's schema.
-- Below the body, **Linked from N notes**, with a snippet per link and unresolved mentions of the title under it.
+- CodeMirror 6 with `@codemirror/lang-markdown`, bound to the document's `Y.Text` with `y-codemirror.next`. The renderer holds the Yjs document of each open document and relays updates to the main process (§3.2). #725 shipped this editor. The artifact pane hosts it.
+- **Live preview.** Outside the line or selection that holds the cursor, Markdown marks are hidden and the result is drawn: headings, emphasis, inline code, links as their label, images inline, task boxes that toggle on click, horizontal rules, block quotes and callouts (`> [!note]`), and tables as a grid. On the cursor's line the source shows. The callout marker `[!note]` is Markdown syntax, not a UI label. The reference repository has a CodeMirror live preview (PRODUCT.md §8). The issue copies what fits and records it in `docs/PROVENANCE.md`.
+- A `maru://note/<id>` link shows the target's current title. The address keeps `note` because stored links and imports already use it. A click opens it as a tab, and a click with the platform's modifier key opens it in a new pane. An unresolved link has its own style and a click offers **Create document "`<title>`"**.
+- `[[` opens completion over titles and aliases from the cache, with **Create "`<text>`"** as the last item. Titles are compared as NFC.
+- Paste or drop of a file uploads it as media and inserts its link (§2.6). A pasted Markdown file becomes an attachment of the document. It does not become a second document. Only a bot's `maru send --file` does that (spec 0035).
+- Above the body, the title, then the properties, with **Add property**. The title field's placeholder is **Untitled**. A row of a collection shows the collection's schema.
+- Below the body, **Linked from N documents**, with a snippet per link and unresolved mentions of the title under it.
 - The header shows the save state (§3.7) and the newest revision line with **Undo** (§2.8).
 
 #### 5.3 Collections
 
-A `note` pane on a collection shows its views as tabs with **Add view**. A table edits cells in place, a board drags cards between groups (a `select` change), and a list shows titles with chosen properties. Filters and sorts are edited per view and stored in the collection's document, so they sync. **New** adds a row with the view's filters already applied. Opening a row opens it as a note tab. A table reads row values from the cached `props` and loads a row's document only when a cell of that row is edited.
+An artifact pane whose `ref` is `doc:<id>` for a collection shows its views as tabs with **Add view**. A table edits cells in place, a board drags cards between groups (a `select` change), and a list shows titles with chosen properties. Filters and sorts are edited per view and stored in the collection's document, so they sync. **New** adds a row with the view's filters already applied. Opening a row opens it as a document tab. A table reads row values from the cached `props` and loads a row's document only when a cell of that row is edited. The stored kind stays `collection`. The UI says **Collection**.
 
 #### 5.4 Search
 
-The search box of the notes home calls `note.search` and lists results with their path and a snippet. Enter opens the first result. When offline it searches titles only and says so.
+The search box of the artifact list calls `note.search` and lists results with their path and a snippet. Enter opens the first result as `doc:<id>`. When offline it searches titles only and says so. The title filter compares NFC.
 
 #### 5.5 Design rules
 
-The panes use the existing Radix-based components and DESIGN.md tokens. Every new state (empty notes home, note with properties, collection table and board, search results, offline, not backed up, revision line, quarantine list) is added to `STATES` in `scripts/ui-audit.mjs` by the issue that builds it.
+The pane uses the existing Radix-based components and DESIGN.md tokens. Every new state (empty artifact list, document with properties, collection table and board, search results, offline, not backed up, revision line, quarantine list) is added to `STATES` in `scripts/ui-audit.mjs` by the issue that builds it. None of those states use the word "note" in a visible string.
 
 ### 6. The MCP endpoint
 
@@ -373,14 +394,14 @@ The HTTP route refuses a request whose `Origin` header names any site, as the MC
 #### 6.2 Authentication
 
 - An HTTP request needs `Authorization: Bearer maru_mcp_<43 characters>`, a 256-bit random token.
-- `maru mcp token add <name> [--read-only]` and Settings → Notes → **Agent access** create one and show it once. The server stores only its sha256 hash, so neither a backup nor the database holds a usable token.
+- `maru mcp token add <name> [--read-only]` and Settings → Documents → **Agent access** create one and show it once. The server stores only its sha256 hash, so neither a backup nor the database holds a usable token.
 - `write` is the default scope, because the agents that use the vault today write to it. `--read-only` makes a token that can only search, read, and list.
 - A person creates and revokes tokens. A bot's turn token cannot call `mcp.token.*`. Each create, revoke, and each write through a token writes an `audit` row with the token's name. Settings lists tokens with their last use and **Revoke**.
 - A wrong, revoked, or missing token gets 401 with no detail.
 
 #### 6.3 Tools
 
-The tool names and their main arguments match the knowledge-vault MCP server, so an agent's instructions keep working after its server entry points to Maru. Paths are the titles of the ancestors and the note joined with `/`, the way vault agents name files.
+The tools read and write document artifacts. The tool names and their main arguments match the knowledge-vault MCP server, so an agent's instructions keep working after its server entry points to Maru. Paths are the titles of the ancestors and the document joined with `/`, the way vault agents name files. The skill text shown in the app says "Search documents."
 
 | Tool | Arguments | Does |
 | --- | --- | --- |
@@ -399,7 +420,7 @@ Every write through MCP stores a revision first (§2.8) and is pushed through th
 
 #### 6.4 Bots
 
-Bots use notes through a built-in plugin, `plugins/notes/`: an `mcp.json` whose server is the command `maru mcp`, a `maru.json` that marks `search_notes`, `read_note`, and `list_notes` as `read` and the other three as `write`, and a skill that says when to search notes and how to link. The bot reaches the tools through `connector_search` and `connector_call` (spec 0028 §5), so the loop's tool list does not grow, permission modes apply to writes, and the results are wrapped as data (spec 0028 §8).
+Bots use documents through a built-in plugin, `plugins/notes/`: an `mcp.json` whose server is the command `maru mcp`, a `maru.json` that marks `search_notes`, `read_note`, and `list_notes` as `read` and the other three as `write`, and a skill that says when to search documents and how to link. The plugin id stays `notes`. The title and the skill description shown in the app are **Documents** and "Search documents." The bot reaches the tools through `connector_search` and `connector_call` (spec 0028 §5), so the loop's tool list does not grow, permission modes apply to writes, and the results are wrapped as data (spec 0028 §8).
 
 Maru Server installs the plugin once, on the first start after the update that ships it. A user who removes it is not asked again.
 
@@ -418,7 +439,7 @@ Both importers read their source, convert it, and send batches of notes to the d
 
 - **Idempotent.** Each item has a source id in `import_sources`. A run that finds a row for the source id updates that note (with a revision when the note changed since the last import) instead of creating a second one. A second run over an unchanged source creates and updates nothing. A run that stopped resumes from `import_runs`.
 - **Read-only source.** No importer writes to Notion or to the vault folder.
-- **Placement.** Each source gets a root note, "Notion: `<label>`" or "Vault: `<label>`", with the label typed by the owner. The source's tree goes under it.
+- **Placement.** Each source gets a root document, "Notion: `<label>`" or "Vault: `<label>`", with the label typed by the owner. The source's tree goes under it. Each imported item is a document artifact with `conversation` and `name` null, so it shows in the account-wide artifact list and not in a conversation menu.
 - **Links are resolved after all items exist.** The importer writes each internal link as the id form when its target was imported, and lists the rest (§7.6).
 - **Duplicates.** Two items from any sources whose title and whitespace-normalized body are equal, and whose properties are equal, are one note. The second item's source id points to the same note, and the report lists the pair as merged. Items that share only a title are both imported and listed as possible duplicates with links to both, for the owner to merge in the app.
 - **Dates.** A note's `created` and `updated` come from the source.
@@ -525,7 +546,7 @@ A source passes when all of these hold:
 
 ## Security and approvals
 
-- Notes stay on the main device and in the caches of the user's own paired devices. No note content goes to a service that the user did not connect.
+- Documents stay on the main device and in the caches of the user's own paired devices. No document content goes to a service that the user did not connect.
 - The MCP endpoint is loopback only like the rest of the server, behind the tunnel and Access for remote use, with a bearer token on top, an `Origin` check, and an audit row for every write. Tokens are stored as hashes.
 - An outside agent's write is not an approval item, because a note is the user's own data and every agent write has a revision with **Undo**. A bot's write follows its permission mode (spec 0028 §7).
 - No MCP tool and no bot tool deletes a note.
@@ -544,7 +565,7 @@ A source passes when all of these hold:
 - Move: two daemons move with notes, tokens, and revisions, and an MCP token works on the target.
 - MCP: each tool over stdio and over HTTP. Wrong token, revoked token, read-only token on a write, and a browser `Origin` are refused. An agent write makes a revision and **Undo** restores the body while keeping later typing.
 - Import: a synthetic vault and a fake Notion server with every mapped block and property type, a relation of 30 items, an expiring file link, a page missing from the API but present in the inventory, and a duplicate pair. The report fails on the missing page and passes after it is shared. A second run creates and updates nothing.
-- Desktop: the UI audit states of §5.5, and a live check of two app instances on one server.
+- Desktop: the UI audit states of §5.5, and a live check of two app instances on one server. No visible string says "note". A bot Markdown send opens as a document in the artifact pane, and the artifact list shows it beside a file artifact.
 
 ## Open questions
 

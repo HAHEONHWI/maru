@@ -1,54 +1,65 @@
-# 0040 plan. Notes and knowledge, and the migration
+# 0040 plan. Document artifacts, and the migration
 
 - Status: draft (task list for review)
-- Issue: none (docs PR)
-- Related: spec [0040](0040-notes-and-knowledge.md) (the design; section numbers below point there), ADR [0016](../adr/0016-notes-in-maru-server.md)
+- Issue: [#802](https://github.com/chaeyn/maru/issues/802)
+- Related: spec [0040](0040-notes-and-knowledge.md) (the design; section numbers below point there), spec [0035](0035-artifacts.md) (file artifacts, the card, the list), ADR [0016](../adr/0016-notes-in-maru-server.md)
 
 ## Goal
 
-Sixteen issues that build spec 0040, in dependency order. Each one is one agent run of about 90 minutes, one branch, and one pull request. Nothing here is implemented yet.
+Build one artifact model: a file artifact (spec 0035) and a document artifact (spec 0040) share the artifact pane and the artifact list. Each issue is one agent run of about 90 minutes, one branch, and one pull request.
+
+Issues 1 to 7 shipped as #719 to #725. The text under those headings is the record of what landed. Do not open that work again. Issue 17 replaces the `note` and `notes` pane kinds that #725 added.
+
+The table is the order to build what is left. Section numbers 8 to 16 keep their original numbers so earlier references still point at them. Sections 17 to 20 are the new issues. #726 to #729 are sections 8, 9, 10, and 11, re-scoped onto the artifact pane.
 
 ## Order and dependencies
 
-| # | Title | Side | Depends on |
-| --- | --- | --- | --- |
-| 1 | `feat(server): store notes as Yjs documents and sync them` | server, protocol | none |
-| 2 | `feat(server): derive links, attachments, and search for notes` | server, protocol | 1 |
-| 3 | `feat(server): add collections with typed properties and views` | server, protocol | 1 |
-| 4 | `feat(server): move, trash, and revert notes` | server, protocol | 1 |
-| 5 | `feat(server): schedule backups and report the backed-up state` | server, protocol | 1 |
-| 6 | `feat(desktop): keep an offline cache of notes and sync it` | desktop | 1 |
-| 7 | `feat(desktop): open notes in panes with the CodeMirror editor` | desktop | 4, 6 |
-| 8 | `feat(desktop): draw Markdown as a live preview in the note editor` | desktop | 7 |
-| 9 | `feat(desktop): link, find backlinks, and search notes` | desktop | 2, 7 |
-| 10 | `feat(desktop): show collections as tables, boards, and lists` | desktop | 3, 7 |
-| 11 | `feat(desktop): show the save states and agent edits of a note` | desktop | 4, 5, 7 |
-| 12 | `feat(server): serve notes over MCP with agent tokens` | server, protocol, plugins | 2, 3, 4 |
-| 13 | `feat(server): import notes in batches with the missing-items report` | server, protocol | 2, 3, 4 |
-| 14 | `feat(server): import an Obsidian vault` | server | 13 |
-| 15 | `feat(server): import Notion pages, blocks, and files through the API` | server | 13 |
-| 16 | `feat(server): import Notion databases and check the export inventory` | server | 15 |
+| # | GitHub | Title | Side | Depends on |
+| --- | --- | --- | --- | --- |
+| 1 | #719 | `feat(server): store notes as Yjs documents and sync them` | server, protocol | shipped |
+| 2 | #720 | `feat(server): derive links, attachments, and search for notes` | server, protocol | shipped |
+| 3 | #721 | `feat(server): add collections with typed properties and views` | server, protocol | shipped |
+| 4 | #722 | `feat(server): move, trash, and revert notes` | server, protocol | shipped |
+| 5 | #723 | `feat(server): schedule backups and report the backed-up state` | server, protocol | shipped |
+| 6 | #724 | `feat(desktop): keep an offline cache of notes and sync it` | desktop | shipped |
+| 7 | #725 | `feat(desktop): open notes in panes with the CodeMirror editor` | desktop | shipped |
+| 17 | new | `feat(desktop): open files and documents in one artifact pane` | desktop | #725 |
+| 18 | new | `feat: store a bot's Markdown send as a document` | server, desktop, protocol | 17, #722 |
+| 19 | new | `feat(desktop): add New document` | desktop | 17 |
+| 8 | #726 | `feat(desktop): draw Markdown as a live preview in the document editor` | desktop | 17 |
+| 10 | #728 | `feat(desktop): show collections as tables, boards, and lists` | desktop | 17, #721 |
+| 11 | #729 | `feat(desktop): show the save states and agent edits of a document` | desktop | 17, #722, #723 |
+| 20 | new | `feat: list documents in the artifact list` | desktop, server CLI | 17, 18 |
+| 9 | #727 | `feat(desktop): link, find backlinks, and search documents` | desktop | 17, 20, #720 |
+| 12 | #730 | `feat(server): serve documents over MCP with agent tokens` | server, protocol, plugins | #720, #721, #722 |
+| 13 | #731 | `feat(server): import documents in batches with the missing-items report` | server, protocol | #720, #721, #722 |
+| 14 | #732 | `feat(server): import an Obsidian vault` | server | 13 |
+| 15 | #733 | `feat(server): import Notion pages, blocks, and files through the API` | server | 13 |
+| 16 | #734 | `feat(server): import Notion databases and check the export inventory` | server | 15 |
 
 Parallel work:
 
-- After issue 1: issues 2, 3, 4, 5, and 6 can run at the same time. Issues 2 and 3 both call into the derive step of issue 1. Issue 1 leaves one function per derived part, so they touch different files.
-- After issue 7: issues 8, 9, 10, and 11 can run at the same time. They add separate CodeMirror extensions and separate pane parts.
-- Issue 12 and issue 13 can run at the same time. Issues 14 and 15 can run at the same time after issue 13.
-- Desktop issues need no server issue after issue 1 to start, because they run against the fake server. Their live checks need the server issues they depend on.
+- After issue 17: issues 18, 19, 8, 10, and 11 can run at the same time. They touch the send path, the palette, the preview, the collection views, and the save header.
+- Issue 20 waits for issue 18 so a conversation menu can filter on `conversation`. Issue 9 waits for issue 20 because full-text search lives in that list.
+- Issues 12 and 13 can run now. Their dependencies have shipped. Issues 14 and 15 can run at the same time after issue 13.
+- A desktop issue runs against the fake server. Its live check needs the server issues it depends on.
 
-The migration of the owner's own data and the removal of the two connections (spec 0040 §7.7) are owner actions after issues 12 to 16, not issues in this plan.
+The migration of the owner's own data and the removal of the two connections (spec 0040 §7.7) are owner actions after issues 12 to 16, not issues in this plan. Import issues land each item as a document artifact. The artifact list shows it once issue 20 has shipped, with no extra import work.
 
 ## Rules for every issue
 
 - Follow AGENTS.md: run `npm run check` and report the command and the result in the pull request.
-- Tests use synthetic notes, vaults, and a fake Notion server only (`Test Person`, `example.com`). No test reads a real vault or calls the real Notion API.
+- Tests use synthetic documents, vaults, and a fake Notion server only (`Test Person`, `example.com`). No test reads a real vault or calls the real Notion API.
 - An issue that adds a dependency updates `THIRD_PARTY_NOTICES.md` with `npm run notices` in the same pull request.
-- An issue that changes a contract updates spec 0040 in the same pull request.
-- A server issue changes nothing under `apps/desktop`. A desktop issue changes nothing under `apps/server`.
+- An issue that changes a contract updates spec 0040, and spec 0035 when the card or the list changes, in the same pull request.
+- A visible string says "artifact", "document", or "collection". It does not say "note". `note.*`, the `notes` tables, `maru note`, and the MCP tool names stay.
+- A server issue changes nothing under `apps/desktop`. A desktop issue changes nothing under `apps/server`. Issues 18 and 20 are the exception: each one connects the file send or the list to the document store, so each one may change both apps.
 - A desktop issue adds its new states to `STATES` in `scripts/ui-audit.mjs`, runs `npm run ui:audit`, and updates DESIGN.md.
-- Each new protocol method gets its `maru` command in the same issue, except the four transport methods of spec 0040 §3.1.
+- Each new protocol method gets its `maru` command in the same issue, except the four transport methods of spec 0040 §3.1. Issues 1 to 7 are shipped. Do not reopen them.
 
 ## 1. feat(server): store notes as Yjs documents and sync them
+
+**Status.** Shipped as #719. The text below is the record. Do not open this work again.
 
 **Problem.** Maru Server has no place for notes. Clients cannot create, edit, or sync a note, and nothing stores the Yjs updates that offline editing needs.
 
@@ -77,6 +88,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 ## 2. feat(server): derive links, attachments, and search for notes
 
+**Status.** Shipped as #720. The text below is the record. Do not open this work again.
+
 **Problem.** A note's body is stored but nothing knows what it links to, which media it holds, or how to find it.
 
 **Proposal.** Spec 0040 §2.3 (links and search parts), §2.4, §2.6, §2.7.
@@ -103,6 +116,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 ## 3. feat(server): add collections with typed properties and views
 
+**Status.** Shipped as #721. The text below is the record. Do not open this work again.
+
 **Problem.** Notion databases have nowhere to go. A note has properties but no schema, no relation, and no view.
 
 **Proposal.** Spec 0040 §2.5.
@@ -126,6 +141,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 ## 4. feat(server): move, trash, and revert notes
 
+**Status.** Shipped as #722. The text below is the record. Do not open this work again.
+
 **Problem.** Notes cannot be nested, moved, deleted safely, or restored after a bad write.
 
 **Proposal.** Spec 0040 §2.2 (trash), §2.8, §3.5.
@@ -147,6 +164,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 **Depends on.** Issue 1.
 
 ## 5. feat(server): schedule backups and report the backed-up state
+
+**Status.** Shipped as #723. The text below is the record. Do not open this work again.
 
 **Problem.** `maru backup` runs only by hand, so "Backed up" can never be shown truthfully.
 
@@ -171,6 +190,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 ## 6. feat(desktop): keep an offline cache of notes and sync it
 
+**Status.** Shipped as #724. The text below is the record. Do not open this work again.
+
 **Problem.** The app has no notes, and nothing keeps an edit safe while the server is out of reach.
 
 **Proposal.** Spec 0040 §3.2, §3.3, §3.6 on Desktop.
@@ -194,6 +215,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 ## 7. feat(desktop): open notes in panes with the CodeMirror editor
 
+**Status.** Shipped as #725. The editor, the cache binding, and the home shipped. Issue 17 replaces the `note` and `notes` pane kinds with the artifact pane. Do not open this work again.
+
 **Problem.** There is no screen for notes.
 
 **Proposal.** Spec 0040 §5.1 and the editor core of §5.2.
@@ -215,53 +238,59 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 **Depends on.** Issues 4 and 6.
 
-## 8. feat(desktop): draw Markdown as a live preview in the note editor
+## 8. feat(desktop): draw Markdown as a live preview in the document editor
 
-**Problem.** The editor shows raw Markdown.
+GitHub #726, re-scoped. The preview is part of the document editor inside the artifact pane.
 
-**Proposal.** The live preview of spec 0040 §5.2: marks hidden outside the cursor's line, headings, emphasis, inline code, links as labels, images inline through signed media URLs, task boxes that toggle, rules, quotes, callouts, `<details>` blocks that fold, and tables as a grid. Copy what fits from the reference repository's CodeMirror live preview and record it in `docs/PROVENANCE.md`.
+**Problem.** The document editor in the artifact pane shows raw Markdown.
+
+**Proposal.** The live preview of spec 0040 §5.2: marks hidden outside the cursor's line, headings, emphasis, inline code, links as labels, images inline through signed media URLs, task boxes that toggle, rules, quotes, callouts, `<details>` blocks that fold, and tables as a grid. Copy what fits from the reference repository's CodeMirror live preview and record it in `docs/PROVENANCE.md`. The callout marker `[!note]` stays as Markdown syntax. No visible label says "note".
 
 **Acceptance criteria.**
 
 - [ ] Each element renders outside the cursor's line and shows source on it, in a test per element.
 - [ ] A task box click changes `- [ ]` to `- [x]` in the document, and the change syncs.
-- [ ] A 2,000-line note scrolls and types with no frame over 50 ms in the desktop performance harness.
-- [ ] `npm run ui:audit` has a note with every element in both themes. DESIGN.md describes them.
-- [ ] Live check: open a synthetic note with every element in the built app. Pass when the screenshot shows each one drawn.
+- [ ] A 2,000-line document scrolls and types with no frame over 50 ms in the desktop performance harness.
+- [ ] `npm run ui:audit` has a document with every element in both themes. DESIGN.md describes them.
+- [ ] Live check: open a synthetic document with every element in the built app. Pass when the screenshot shows each one drawn.
 
-**Files likely touched.** new `apps/desktop/src/renderer/notes/preview/`, `apps/desktop/src/renderer/notes/editor`, `docs/PROVENANCE.md`, `scripts/ui-audit.mjs`, `DESIGN.md`.
+**Files likely touched.** new `apps/desktop/src/renderer/notes/preview/`, `apps/desktop/src/renderer/notes/editorView.ts`, `docs/PROVENANCE.md`, `scripts/ui-audit.mjs`, `DESIGN.md`.
 
-**Depends on.** Issue 7.
+**Depends on.** Issue 17.
 
-## 9. feat(desktop): link, find backlinks, and search notes
+## 9. feat(desktop): link, find backlinks, and search documents
 
-**Problem.** Notes cannot point to each other in the app, and nothing finds a note by its text.
+GitHub #727, re-scoped. Links and search are part of the artifact pane and the artifact list.
+
+**Problem.** Documents cannot point to each other in the app, and nothing finds a document by its text.
 
 **Proposal.** Spec 0040 §5.2 (links, `[[` completion, paste of files, backlinks) and §5.4.
 
-- `[[` completion over cached titles and aliases with **Create**, id links drawn with the target's title, click and modifier-click, unresolved links with **Create note**.
-- Paste and drop of files with the offline media path of issue 6.
-- **Linked from N notes** below the body.
-- Search in the notes home with snippets, and title-only search offline with its message.
+- `[[` completion over cached titles and aliases with **Create**, id links drawn with the target's title, click and modifier-click, unresolved links with **Create document**.
+- Paste and drop of files with the offline media path of issue 6. A pasted Markdown file stays an attachment of this document.
+- **Linked from N documents** below the body.
+- Search in the artifact list (issue 20) with snippets, and title-only search offline with its message. Title compare is NFC.
 
 **Acceptance criteria.**
 
 - [ ] Completing `[[Proj` inserts an id link, and renaming the target updates the drawn label.
 - [ ] An image pasted offline shows at once and uploads after reconnect, with the same media id.
-- [ ] The backlinks section lists every linking note with a snippet.
+- [ ] The backlinks section lists every linking document with a snippet. The heading does not say "note".
 - [ ] Offline search finds by title and says that full text needs the server.
 - [ ] `npm run ui:audit` has completion, backlinks, results, and offline search. DESIGN.md describes them.
-- [ ] Live check: in the built app against a temporary daemon with 500 synthetic notes, search a Korean two-character word. Pass when the right note is the first result.
+- [ ] Live check: in the built app against a temporary daemon with 500 synthetic documents, search a Korean two-character word. Pass when the right document is the first result.
 
-**Files likely touched.** new `apps/desktop/src/renderer/notes/links/`, new `apps/desktop/src/renderer/notes/search/`, `apps/desktop/src/renderer/notes/editor`, `apps/desktop/src/main/notes/`, `scripts/ui-audit.mjs`, `DESIGN.md`.
+**Files likely touched.** new `apps/desktop/src/renderer/notes/links/`, new `apps/desktop/src/renderer/notes/search/`, `apps/desktop/src/renderer/notes/editorView.ts`, `apps/desktop/src/renderer/notes/NotesHome.tsx`, `apps/desktop/src/main/notes/`, `scripts/ui-audit.mjs`, `DESIGN.md`.
 
-**Depends on.** Issues 2 and 7.
+**Depends on.** Issues 17 and 20, and #720.
 
 ## 10. feat(desktop): show collections as tables, boards, and lists
 
+GitHub #728, re-scoped. A collection opens in the artifact pane.
+
 **Problem.** A collection opens as a page with no rows.
 
-**Proposal.** Spec 0040 §5.3: view tabs, table with in-place cell editing, board with drag between groups, list, filter and sort editors stored in the collection's document, **New** with the view's filters applied, the schema editor, and the properties header of a row.
+**Proposal.** Spec 0040 §5.3, hosted at `doc:<id>` in the artifact pane: view tabs, table with in-place cell editing, board with drag between groups, list, filter and sort editors stored in the collection's document, **New** with the view's filters applied, the schema editor, and the properties header of a row. The UI says **Collection**.
 
 **Acceptance criteria.**
 
@@ -269,58 +298,67 @@ The migration of the owner's own data and the removal of the two connections (sp
 - [ ] Dragging a card on a board changes its `select` value, and the change syncs.
 - [ ] A filter changed on one device shows on another.
 - [ ] A table of 3,000 rows scrolls with no frame over 50 ms.
+- [ ] Opening a collection focuses the artifact pane. Opening a row opens a document tab.
 - [ ] `npm run ui:audit` has a table, a board, a list, the filter editor, and an empty collection. DESIGN.md describes them.
 - [ ] Live check: in the built app against a temporary daemon, add a row from a board view filtered by status. Pass when `maru collection query` shows the row with that status.
 
-**Files likely touched.** new `apps/desktop/src/renderer/notes/collections/`, `apps/desktop/src/renderer/notes/editor`, `scripts/ui-audit.mjs`, `DESIGN.md`.
+**Files likely touched.** new `apps/desktop/src/renderer/notes/collections/`, `apps/desktop/src/renderer/notes/NotePane.tsx`, `scripts/ui-audit.mjs`, `DESIGN.md`.
 
-**Depends on.** Issues 3 and 7.
+**Depends on.** Issue 17 and #721.
 
-## 11. feat(desktop): show the save states and agent edits of a note
+## 11. feat(desktop): show the save states and agent edits of a document
 
-**Problem.** The user cannot tell whether a note is only on this computer, on the server, or in a backup, and cannot undo an agent's write.
+GitHub #729, re-scoped. The states sit in the document header of the artifact pane.
 
-**Proposal.** Spec 0040 §3.7, §2.8 in the app, and the conflict messages of §3.5: the header state, "Offline, N changes waiting", "Not backed up since", "Backups are on the same disk as the data", the revision line with **Undo**, "Moved to trash on `<device>`" with **Restore**, the **Not saved on server** list with **Export as Markdown**, and the Go back warning text of spec 0038 for notes.
+**Problem.** The person cannot tell whether a document is only on this computer, on the server, or in a backup, and cannot undo an agent's write.
+
+**Proposal.** Spec 0040 §3.7, §2.8 in the app, and the conflict messages of §3.5: the header state, "Offline, N changes waiting", "Not backed up since", "Backups are on the same disk as the data", the revision line with **Undo**, "Moved to trash on `<device>`" with **Restore**, the **Not saved on server** list with **Export as Markdown**, and the Go back warning text of spec 0038 for documents. No message says "note".
 
 **Acceptance criteria.**
 
 - [ ] With the fake server delaying its answers, the header moves from "Saved on this Mac" to "Saved on server" to "Backed up `<time>`" in that order, and never skips back.
 - [ ] A backup folder on the same disk never shows "Backed up".
 - [ ] **Undo** on an agent's revision restores the text and keeps later typing.
-- [ ] The quarantine list exports a note as a Markdown file.
+- [ ] The quarantine list exports a document as a Markdown file.
 - [ ] `npm run ui:audit` has every state of the table in §3.7 and each message of §3.5. DESIGN.md describes them.
-- [ ] Live check: in the built app against a temporary daemon, write a note, stop the daemon, type, start it, then run `maru backup` through the schedule. Pass when the header shows the three states in order.
+- [ ] Live check: in the built app against a temporary daemon, write a document, stop the daemon, type, start it, then run `maru backup` through the schedule. Pass when the header shows the three states in order.
 
-**Files likely touched.** new `apps/desktop/src/renderer/notes/status/`, `apps/desktop/src/renderer/notes/editor`, `apps/desktop/src/main/notes/`, `apps/desktop/src/renderer/assistant/DevicesSettings.tsx` (warning text), `scripts/ui-audit.mjs`, `DESIGN.md`.
+**Files likely touched.** new `apps/desktop/src/renderer/notes/status/`, `apps/desktop/src/renderer/notes/NoteEditor.tsx`, `apps/desktop/src/main/notes/`, `apps/desktop/src/renderer/assistant/DevicesSettings.tsx` (warning text), `scripts/ui-audit.mjs`, `DESIGN.md`.
 
-**Depends on.** Issues 4, 5, and 7.
+**Depends on.** Issue 17, #722, and #723.
 
-## 12. feat(server): serve notes over MCP with agent tokens
+## 12. feat(server): serve documents over MCP with agent tokens
 
-**Problem.** Outside agents still use the knowledge-vault MCP server, and bots cannot read notes.
+GitHub #730. The tools are unchanged. They read and write document artifacts.
+
+**Problem.** Outside agents still use the knowledge-vault MCP server, and bots cannot read documents.
 
 **Proposal.** Spec 0040 §6.
 
-- The six tools of §6.3 on one handler, with revisions before writes and `[[…]]` resolution.
+- The six tools of §6.3 on one handler, with revisions before writes and `[[…]]` resolution. The tool names stay `search_notes`, `read_note`, `list_notes`, `write_note`, `edit_note`, and `add_to_inbox`.
+- The plugin id stays `notes`. The title shown in the app is **Documents**. The skill description shown in the app is "Search documents."
 - Streamable HTTP at `/mcp` with the bearer check, the `Origin` check, and audit rows. `maru mcp` over stdio through the socket.
 - `mcp_tokens`, `mcp.token.list / add / remove`, `maru mcp token ls / add / rm`. The turn token is refused.
 - `plugins/notes/` (`mcp.json`, `maru.json` with effects, and a skill), installed once on the first start after the update that ships it. A user who removes it is not asked again.
-- The methods and the command only. Settings → Notes → **Agent access** is a follow-up.
+- The methods and the command only. Settings → Documents → **Agent access** is a follow-up.
 
 **Acceptance criteria.**
 
 - [ ] Each tool works over stdio and over HTTP against a temporary daemon.
 - [ ] A missing, wrong, or revoked token gets 401. A read-only token gets an error on a write. A request with a browser `Origin` is refused.
 - [ ] Each write through a token writes an audit row with the token name and a revision.
-- [ ] A bot in a test turn finds a note through `connector_search` and reads it with `connector_call`, and a write follows the bot's permission mode.
+- [ ] A bot in a test turn finds a document through `connector_search` and reads it with `connector_call`, and a write follows the bot's permission mode.
 - [ ] The token is shown once and only its hash is in the database.
-- [ ] Live check: register the endpoint in a real Claude Code with `claude mcp add` against a temporary daemon (opt-in, as for other real CLI runs). Pass when Claude Code's `search_notes` call returns a synthetic note and its `add_to_inbox` call appears in `maru note cat Inbox`.
+- [ ] The installed plugin title is Documents and the skill description is "Search documents." Neither visible string says "note".
+- [ ] Live check: register the endpoint in a real Claude Code with `claude mcp add` against a temporary daemon (opt-in, as for other real CLI runs). Pass when Claude Code's `search_notes` call returns a synthetic document and its `add_to_inbox` call appears in `maru note cat Inbox`.
 
 **Files likely touched.** new `apps/server/src/notes/mcp/` (tools, http, stdio, tokens), `apps/server/src/daemon/http.ts`, new `apps/server/src/cli/mcp.ts`, new `plugins/notes/`, `apps/server/src/plugins/`, `packages/protocol/src/methods.ts`.
 
-**Depends on.** Issues 2, 3, and 4.
+**Depends on.** #720, #721, and #722.
 
-## 13. feat(server): import notes in batches with the missing-items report
+## 13. feat(server): import documents in batches with the missing-items report
+
+GitHub #731. Each imported item is a document artifact.
 
 **Problem.** The two importers need one idempotent write path and one report, or each will count and resolve differently.
 
@@ -330,6 +368,7 @@ The migration of the owner's own data and the removal of the two connections (sp
 - `import_runs` with resume, the source root note, link resolution after all items exist, and duplicate detection.
 - The report builder (`report.json`, `report.md`, the report note), the plain-text check, and the pass check that prints `PASS` or the failing criteria.
 - The reader interface that issues 14 and 15 implement, with a synthetic test source.
+- Each created row has `conversation` and `name` null, so the artifact list shows it on the account-wide list only.
 
 **Acceptance criteria.**
 
@@ -337,13 +376,16 @@ The migration of the owner's own data and the removal of the two connections (sp
 - [ ] A run killed after half its batches resumes and ends with the same notes as an uninterrupted run.
 - [ ] A merged duplicate and a possible duplicate each appear in the report as specified.
 - [ ] Each pass criterion of §7.6 fails the check when the synthetic source breaks it.
-- [ ] Live check: run the synthetic source through `maru import` in a temporary daemon. Pass when the report note opens and the pass check prints `PASS`.
+- [ ] An imported page is returned by `note.list` with `conversation` and `name` null.
+- [ ] Live check: run the synthetic source through `maru import` in a temporary daemon. Pass when the report document opens and the pass check prints `PASS`.
 
 **Files likely touched.** new `apps/server/src/notes/import/` (core, report, duplicates, plaintext), `apps/server/src/cli/import.ts`, `packages/protocol/src/methods.ts`.
 
-**Depends on.** Issues 2, 3, and 4.
+**Depends on.** #720, #721, and #722.
 
 ## 14. feat(server): import an Obsidian vault
+
+GitHub #732. Every imported page is a document artifact (issue 13).
 
 **Problem.** The vault's notes, front matter, links, and attachments must move with nothing lost.
 
@@ -361,6 +403,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 **Depends on.** Issue 13.
 
 ## 15. feat(server): import Notion pages, blocks, and files through the API
+
+GitHub #733. Every imported page is a document artifact (issue 13).
 
 **Problem.** Notion pages, their blocks, and their hosted files must move before the files' links expire.
 
@@ -385,6 +429,8 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 ## 16. feat(server): import Notion databases and check the export inventory
 
+GitHub #734. Each database becomes a collection document, and each row a document artifact (issue 13).
+
 **Problem.** Notion databases, their properties, and their relations are the hardest part to keep, and the API alone cannot prove that no page was missed.
 
 **Proposal.** The database half of spec 0040 §7.3.
@@ -403,8 +449,109 @@ The migration of the owner's own data and the removal of the two connections (sp
 
 **Depends on.** Issue 15.
 
+## 17. feat(desktop): open files and documents in one artifact pane
+
+**Problem.** A file artifact opens in a browser pane and a document opens in a note pane. The home tab reads "Notes", and empty states say "note". The person has two objects for one idea.
+
+**Proposal.** Spec 0035 (two kinds) and spec 0040 §5.1.
+
+- Layout version 4. Pane kind `artifact` with `ref` `file:<maru-artifact URL>`, `doc:<notes id>`, or `list`.
+- On read, a version 3 `note` pane becomes `doc:<id>`, a `notes` pane becomes `list`, and a `browser` pane whose ref is a `maru-artifact:` URL becomes `file:<that URL>`. A web browser pane stays `browser`. An older app reads version 4 as `newer`.
+- One pane body. `file:` renders the existing file viewer (`BrowserView`, the artifact guest, Preview, Source, Copy, Save, the error bar). `doc:` renders the CodeMirror editor from #725. `list` renders the home.
+- The guest session stays `persist:maru-artifacts`. Guest create, focus, and destroy treat an `artifact` pane with a `file:` ref the way they treat a browser pane today. A document pane has no guest. A web browser pane is unchanged.
+- Opening a `ref` that is already shown focuses that pane.
+- The list tab reads **Artifacts**. The missing-document line reads "This document is missing." The opening line reads "Opening document…". The home filter reads "Filter documents". The tree heading reads **Documents**. Empty copy says "No documents yet." and "No documents match."
+- The file open path and the document open path use the new refs.
+
+**Acceptance criteria.**
+
+- [ ] A saved version 3 layout with a document pane, a home pane, and a file-artifact browser pane reopens as three artifact panes with `doc:`, `list`, and `file:` refs, and a web browser pane stays a browser pane.
+- [ ] Opening a file artifact and a document focuses the existing pane on the second open.
+- [ ] The file branch still sandboxes the page: a request to a host that is not on the list is refused, and Preview, Source, Copy, and Save work.
+- [ ] Typing in a document pane shows in a second pane of the same document.
+- [ ] No string in this pane, its tab, or its empty states says "note".
+- [ ] `npm run ui:audit` covers the artifact list, an open document, and a file artifact. DESIGN.md describes the pane and version 4.
+- [ ] Live check: two built app instances and one temporary daemon. Pass when a line typed in one document pane appears in the other within 5 seconds.
+
+**Files likely touched.** `apps/desktop/src/shared/workspace-layout.ts`, `apps/desktop/src/renderer/workspace/PaneBodies.tsx`, `apps/desktop/src/renderer/workspace/workspaceStore.ts`, `apps/desktop/src/renderer/workspace/paneLabel.ts`, `apps/desktop/src/renderer/workspace/focusPaneContent.ts`, `apps/desktop/src/renderer/notes/NotePane.tsx`, `apps/desktop/src/renderer/notes/NotesHome.tsx`, `apps/desktop/src/renderer/notes/NoteEditor.tsx`, `apps/desktop/src/renderer/notes/commands.ts`, `apps/desktop/src/renderer/notes/catalog.ts`, `apps/desktop/src/renderer/artifacts/openArtifact.ts`, `scripts/ui-audit.mjs`, `DESIGN.md`.
+
+**Depends on.** #725.
+
+## 18. feat: store a bot's Markdown send as a document
+
+**Problem.** A bot's `.md` file is a file artifact. A later send is another file. The person and the bot are not editing one document.
+
+**Proposal.** Spec 0035, "A document a bot sends", and the `conversation` and `name` columns of spec 0040 §2.2.
+
+- A new migration adds nullable `conversation` and `name` to `notes`, and a unique index on `(conversation, name)` where the row is not trashed. `note.list` rows include both fields. An older app rejects a row that includes them until it is updated, so the app ships before a server that sends them. `PROTOCOL_VERSION` stays 1.
+- The bot file post creates or revises the document as spec 0035 says, including NFC names, the UTF-8 and 2 MB checks, trash restore, and the revision author `bot:<id>`. Derived titles and titles written by this path are NFC.
+- The attachment schema gains optional `document`. `artifact.list` skips those attachments.
+- The chat card for that attachment reads **Document** and opens `doc:<id>`. Any other Markdown attachment reads **Markdown** and opens the read-only `/markdown` page. Document cards show no version line.
+- The body-limit message says "a document body is at most 2 MB". The title field normalizes its text to NFC.
+
+**Acceptance criteria.**
+
+- [ ] A bot send of `노트.md` creates one document whose `name` is NFC, and a second send of the same name revises it, preserves a title the person set, and leaves one row.
+- [ ] The same name in a second conversation creates a second document. A trashed match is restored and revised. Invalid UTF-8 and a body over 2 MB stay file artifacts, and the send still stores the file.
+- [ ] `artifact.list` does not return the document's attachments. A person's Markdown attachment is a file artifact.
+- [ ] The document card opens the artifact pane on `doc:<id>`. Save writes the media bytes of that message.
+- [ ] A folder send with `index.html` is unchanged.
+- [ ] Live check: in a temporary daemon, `maru send --file` twice with the same name, then edit with `maru note write` from a second client. Pass when `maru note cat` shows the second file's text and `maru note revisions` lists the bot's revision.
+
+**Files likely touched.** `apps/server/src/db/schema.ts`, `apps/server/src/media/send.ts`, `apps/server/src/notes/store.ts`, `apps/server/src/notes/derive-title.ts`, `apps/server/src/media/artifact-list.ts`, `packages/protocol/src/model.ts`, `apps/desktop/src/renderer/assistant/Attachments.tsx`, `apps/desktop/src/renderer/notes/NoteEditor.tsx`, `apps/desktop/src/renderer/artifacts/openArtifact.ts`.
+
+**Depends on.** Issue 17 and #722.
+
+## 19. feat(desktop): add New document
+
+**Problem.** The palette still offers "New note" and "Search notes".
+
+**Proposal.** Spec 0040 §5.1, the **New document** and **Search documents** commands.
+
+- **New document** (⌘⇧N on macOS, Ctrl+Shift+N on Linux and Windows) creates a `page` with an empty title, no parent, no conversation, and no file name, and opens `doc:<id>`.
+- The tab, the palette, and the list show **Untitled** while the title is empty. The stored title stays empty.
+- **Search documents** (⌘⇧F on macOS, Ctrl+Alt+F on Linux and Windows) opens the artifact list and focuses the title filter. Full-text search is issue 9.
+- The palette lists documents by title. The visible command titles do not say "note".
+
+**Acceptance criteria.**
+
+- [ ] The palette shows **New document** and **Search documents**, with those chords, and neither title says "note".
+- [ ] New document creates a row `note.list` returns, opens it in the artifact pane, and a second run creates a second document.
+- [ ] An empty title is shown as Untitled and is stored as an empty title.
+- [ ] Search documents focuses the filter in the list pane.
+- [ ] `npm run ui:audit` has the empty document. DESIGN.md records both commands.
+- [ ] Live check: in the built app against a temporary daemon, run New document and type a title. Pass when `maru note ls` shows that title.
+
+**Files likely touched.** `apps/desktop/src/renderer/assistant/paletteActions.ts`, `apps/desktop/src/renderer/notes/commands.ts`, `apps/desktop/src/renderer/appShortcuts.ts`, `apps/desktop/src/renderer/notes/catalog.ts`, `scripts/ui-audit.mjs`, `DESIGN.md`.
+
+**Depends on.** Issue 17.
+
+## 20. feat: list documents in the artifact list
+
+**Problem.** **Open artifact…** and the conversation **Artifacts** menu list only file artifacts. A document has no row there.
+
+**Proposal.** Spec 0035, "A list of artifacts".
+
+- The palette and the conversation menu merge `artifact.list` with documents from the note cache, newest first. The filter compares NFC names and titles. A trashed document is left out.
+- The list pane's **Files** section shows that file page. **Documents** keeps the tree, **Recent**, **Inbox**, and **Trash**.
+- `maru artifact ls` prints the combined lines from spec 0035. `--conversation` and `--bot` apply to both kinds.
+- A document from issue 18 shows in that conversation's menu. A document from issue 19 shows on the account-wide list only.
+
+**Acceptance criteria.**
+
+- [ ] Open artifact… shows a file and a document, filters by title, and Enter opens the matching pane.
+- [ ] The conversation menu shows that conversation's document and hides a document from another conversation and a trashed document.
+- [ ] `maru artifact ls` prints a `document` line and a `file` line, newest first, and prints `no artifacts` when both are empty. `--conversation` omits a document that has no conversation.
+- [ ] The list pane headings are Documents, Recent, Inbox, Trash, and Files. None of them says "note".
+- [ ] `npm run ui:audit` has the mixed list and the conversation menu. DESIGN.md describes them.
+- [ ] Live check: against a temporary daemon that has one bot Markdown document and one HTML file, the built app's Open artifact… shows both. Pass when Enter on the document opens the editor.
+
+**Files likely touched.** `apps/desktop/src/renderer/artifacts/openArtifact.ts`, `apps/desktop/src/renderer/artifacts/useArtifactList.ts`, `apps/desktop/src/renderer/artifacts/ChatArtifactsMenu.tsx`, `apps/desktop/src/renderer/assistant/CommandPalette.tsx`, `apps/desktop/src/renderer/notes/NotesHome.tsx`, `apps/desktop/src/renderer/notes/catalog.ts`, `apps/server/src/cli/artifact.ts`, `scripts/ui-audit.mjs`, `DESIGN.md`.
+
+**Depends on.** Issues 17 and 18.
+
 ## Follow-ups that are not in this plan
 
-- Settings → Notes → **Agent access** in the desktop app (spec 0040 §6.2). Until then, tokens are made with `maru mcp token add`.
-- The owner's migration and the removal of the two connections (spec 0040 §7.7), after the owner confirms the proposal.
-- The open questions of spec 0040.
+- Settings → Documents → **Agent access** in the desktop app (spec 0040 §6.2). Until then, tokens are made with `maru mcp token add`.
+- The owner's migration and the removal of the two connections (spec 0040 §7.7), after the owner confirms the proposal. Imported items are document artifacts.
+- The open questions of spec 0040. They are about removal, Notion access, off-site backup, comments, and size. They do not reopen the artifact model.

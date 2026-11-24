@@ -19,6 +19,8 @@ Notes need offline editing that merges after reconnect (PRODUCT.md §6), and PRO
 
 The design is spec [0040](../specs/0040-notes-and-knowledge.md).
 
+A later decision (2026-11-24, #802) keeps this storage and changes the name a person sees. A document artifact is this Yjs document. A file artifact stays media on a message (spec [0035](../specs/0035-artifacts.md)). The UI says Artifact and Document. The `note.*` methods, the tables, and the MCP tool names stay. There are no aliases.
+
 ## Consequences
 
 - `maru backup`, `maru restore`, and the move of the main device (spec 0038) carry notes with no new code.
