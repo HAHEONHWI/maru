@@ -4,6 +4,7 @@ import {
   isAtTrueBottom,
   isNearBottom,
   reduceStick,
+  resumesFollowing,
   STICK_THRESHOLD_PX,
   touchScrollsAway,
   trailingUserMessageId,
@@ -27,6 +28,22 @@ describe('stickToBottom metrics', () => {
     ).toBe(false)
   })
 
+  it('resumes following only at the true bottom, not inside the near-bottom band', () => {
+    const insideBand = { scrollTop: 1550, scrollHeight: 2000, clientHeight: 400 }
+    expect(distanceFromBottom(insideBand)).toBe(50)
+    expect(isNearBottom(insideBand)).toBe(true)
+    expect(resumesFollowing(insideBand)).toBe(false)
+
+    const justOutsideSlop = { scrollTop: 1595, scrollHeight: 2000, clientHeight: 400 }
+    expect(distanceFromBottom(justOutsideSlop)).toBe(5)
+    expect(resumesFollowing(justOutsideSlop)).toBe(false)
+
+    const atBottom = { scrollTop: 1597, scrollHeight: 2000, clientHeight: 400 }
+    expect(distanceFromBottom(atBottom)).toBe(3)
+    expect(resumesFollowing(atBottom)).toBe(true)
+    expect(resumesFollowing({ scrollTop: 1600, scrollHeight: 2000, clientHeight: 400 })).toBe(true)
+  })
+
   it('treats wheel up and finger-down as scroll-away intent', () => {
     expect(wheelScrollsAway(-12)).toBe(true)
     expect(wheelScrollsAway(12)).toBe(false)
@@ -46,7 +63,7 @@ describe('reduceStick', () => {
     expect(reduceStick(pausedWithNew, { type: 'user-scroll-away' })).toEqual(pausedWithNew)
   })
 
-  it('resumes and clears pending-new when the viewport returns near the bottom', () => {
+  it('resumes and clears pending-new when the viewport is at the bottom', () => {
     expect(reduceStick(pausedWithNew, { type: 'near-bottom-changed', near: true })).toEqual(
       following,
     )
