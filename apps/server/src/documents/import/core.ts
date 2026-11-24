@@ -11,6 +11,7 @@ import { deriveTitle } from "../derive-title.js";
 import { listDocumentRows, readDocumentRow, type DocumentRow } from "../record.js";
 import { contentKey } from "./duplicates.js";
 import { canonicalBody, resolveSourceLinks, unresolvedSourceLinks } from "./links.js";
+import { resolveImportedItem, rewriteImportedRelations } from "./relations.js";
 import { textMatches } from "./plaintext.js";
 import { buildReport, countImported, reportFolderName, writeReportFiles } from "./report.js";
 import {
@@ -223,6 +224,7 @@ function finishRun(
   withTransaction(db, () => {
     db.prepare("UPDATE import_runs SET phase = 'links' WHERE id = ?").run(open.id);
     touched.push(...resolveRunLinks(db, params.kind, open.tallies, broken, at));
+    touched.push(...rewriteImportedRelations(db, params.kind, at));
     saveTallies(db, open.id, open.tallies);
   });
   forgetDocuments(db, touched);
@@ -295,9 +297,10 @@ function applyItem(
   if (item.sourceId.startsWith("maru:") || isReservedSource(item.sourceId)) {
     throw new MethodError("invalid_params", "a source id must not start with maru:");
   }
-  if (!tallies.sourceIds.includes(item.sourceId)) tallies.sourceIds.push(item.sourceId);
-  tallies.attachments[item.sourceId] = item.attachments.length;
-  const parent = parentOf(db, kind, label, item.parentSourceId);
+  const resolved = resolveImportedItem(db, kind, item);
+  if (!tallies.sourceIds.includes(resolved.sourceId)) tallies.sourceIds.push(resolved.sourceId);
+  tallies.attachments[resolved.sourceId] = resolved.attachments.length;
+  const parent = parentOf(db, kind, label, resolved.parentSourceId);
   const role: ImportRole = item.kind === "collection" ? "collection" : parent.collection ? "row" : "page";
   const author = importAuthor(kind);
   const binding = lookupBinding(db, kind, item.sourceId);
@@ -311,7 +314,7 @@ function applyItem(
     }
     const row = readDocumentRow(db, binding.documentId);
     if (row === null) throw new MethodError("conflict", "import source points at a missing document");
-    const draft = draftOf(item, binding.documentId, parent.id, author);
+    const draft = draftOf(resolved, binding.documentId, parent.id, author);
     const map = sourceDocumentMap(db, kind);
     let wrote: string | null = null;
     if (!sameImported(db, draft, row, map)) {
@@ -325,7 +328,7 @@ function applyItem(
     return wrote;
   }
   const map = sourceDocumentMap(db, kind);
-  const match = findMatch(db, kind, item, map);
+  const match = findMatch(db, kind, resolved, map);
   if (match !== null) {
     bindSource(db, kind, item.sourceId, match.id, false);
     rememberMerge(tallies, item, match.id, match.sourceId, role);
@@ -333,7 +336,7 @@ function applyItem(
     return null;
   }
   const id = randomUUID();
-  const draft = draftOf(item, id, parent.id, author);
+  const draft = draftOf(resolved, id, parent.id, author);
   const effect = writeImportedDocument(db, draft, { revise: false, at });
   bindSource(db, kind, item.sourceId, id, true);
   if (effect === "created") tallies.created += 1;

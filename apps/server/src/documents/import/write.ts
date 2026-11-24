@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import * as Y from "yjs";
 import { appendEvent, withTransaction } from "../../db/database.js";
 import { MethodError } from "../../protocol/errors.js";
-import { applyCollectionPlan, applyDocPatch, planCollection, type CollectionPlan } from "../collections.js";
+import { applyCollectionPlan, applyDocPatch, planCollection, propsAfterReverse, type CollectionPlan } from "../collections.js";
 import { deriveDocument, type Derived } from "../derive.js";
 import { replaceJsonArray, replaceProps, stableJson } from "../derive-props.js";
 import { loadDocumentDoc } from "../docs.js";
@@ -230,7 +230,7 @@ function shape(
   const columns: ShapedDocument = {
     title: derived.title,
     body: derived.body,
-    props: plan.props,
+    props: plan.fillReverse ? propsAfterReverse(db, draft.id, draft.parent, plan.props) : plan.props,
     schema: draft.kind === "collection" ? derived.schema : null,
     views: draft.kind === "collection" ? derived.views : null,
   };
@@ -238,6 +238,7 @@ function shape(
 }
 
 function applyPlan(db: DatabaseSync, draft: DocumentDraft, plan: CollectionPlan, at: string): string {
+  // The paired list is derived. Stamping `updated` would make the next import look edited.
   return applyCollectionPlan(
     db,
     { id: draft.id, parent: draft.parent },
@@ -273,6 +274,7 @@ function applyPlan(db: DatabaseSync, draft: DocumentDraft, plan: CollectionPlan,
     (documentId, before) => {
       recordDerivedRows(db, documentId, before);
     },
+    { preserveUpdated: true },
   );
 }
 

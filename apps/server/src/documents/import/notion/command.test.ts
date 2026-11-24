@@ -40,11 +40,18 @@ describe("maru import notion", () => {
     expect(token.stderr).not.toContain(SECRET);
     const key = await run(["import", "notion", "--label", "Example", "--api-key", SECRET], { env, home });
     expect(key.stderr).not.toContain(SECRET);
+    expect(parseImportArgs(["notion", "--label", "Example", "--inventory", "export.zip"])).toEqual({
+      source: "notion",
+      label: "Example",
+      dryRun: false,
+      forget: false,
+      inventory: "export.zip",
+    });
+    expect(() => parseImportArgs(["notion", "--label", "Example", "--forget", "--inventory", "export.zip"])).toThrow(/inventory/);
     const inventory = await run(["import", "notion", "--label", "Example", "--inventory", "export.zip"], { env, home });
     expect(inventory.exitCode).toBe(2);
-    expect(inventory.stderr).toContain("unknown option --inventory");
-    const usage = inventory.stderr.split("\n").filter((line) => line.includes("import notion")).join("\n");
-    expect(usage).not.toContain("inventory");
+    expect(inventory.stderr).toContain("inventory");
+    expect(inventory.stderr).not.toContain("unknown option");
   });
 
   it("seals a label that contains a space", async () => {

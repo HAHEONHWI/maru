@@ -16,7 +16,7 @@ const DOCUMENT_IMPORT_TIMEOUT_MS = 30_000;
 
 const SYNTHETIC_USAGE = "usage: maru import synthetic --label <label> [--kind notion|obsidian]";
 const OBSIDIAN_USAGE = "usage: maru import obsidian --label <label> --from <vault folder> [--dry-run]";
-const NOTION_USAGE = "usage: maru import notion --label <label> [--dry-run] [--forget]";
+const NOTION_USAGE = "usage: maru import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]";
 const SECRET_FLAG = /^--(?:secret|token|key|api-key)(?:=|$)/;
 
 const OPENCLAW_USAGE = "usage: maru import openclaw [--from <dir>] [--dry-run]";
@@ -45,7 +45,13 @@ export type ImportArgs =
     }
   | { readonly source: "synthetic"; readonly label: string; readonly kind: "notion" | "obsidian" }
   | { readonly source: "obsidian"; readonly label: string; readonly from: string; readonly dryRun: boolean }
-  | { readonly source: "notion"; readonly label: string; readonly dryRun: boolean; readonly forget: boolean };
+  | {
+      readonly source: "notion";
+      readonly label: string;
+      readonly dryRun: boolean;
+      readonly forget: boolean;
+      readonly inventory?: string;
+    };
 
 export function parseImportArgs(argv: readonly string[]): ImportArgs {
   const source = argv[0];
@@ -79,6 +85,7 @@ export async function runImportCommand(
       dryRun: args.dryRun,
       forget: args.forget,
       now,
+      ...(args.inventory === undefined ? {} : { inventory: args.inventory }),
       ...(stdinText === undefined ? {} : { stdinText }),
     });
   }
@@ -264,6 +271,7 @@ async function runOpenClaw(
 
 function parseNotion(argv: readonly string[]): ImportArgs {
   let label: string | undefined;
+  let inventory: string | undefined;
   let dryRun = false;
   let forget = false;
   for (let index = 0; index < argv.length; index += 1) {
@@ -286,11 +294,19 @@ function parseNotion(argv: readonly string[]): ImportArgs {
       index = read.index;
       continue;
     }
+    if (token === "--inventory" || token.startsWith("--inventory=")) {
+      const read = readOption(argv, index, "--inventory");
+      inventory = read.value;
+      index = read.index;
+      continue;
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token.split("=")[0] ?? token}`);
     throw new UsageError(`unexpected argument ${token}`);
   }
-  if (label === undefined || !notionLabel(label) || (dryRun && forget)) throw new UsageError(NOTION_USAGE);
-  return { source: "notion", label, dryRun, forget };
+  if (label === undefined || !notionLabel(label) || (dryRun && forget) || (forget && inventory !== undefined)) {
+    throw new UsageError(NOTION_USAGE);
+  }
+  return inventory === undefined ? { source: "notion", label, dryRun, forget } : { source: "notion", label, dryRun, forget, inventory };
 }
 
 function notionLabel(label: string): boolean {

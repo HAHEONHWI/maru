@@ -1,7 +1,7 @@
 /**
  * Notion's public API for one import (spec 0040 §7.3).
  * The pinned version is the stable page and block API.
- * Data sources belong to a later import.
+ * Databases and data sources use the same client.
  */
 
 export const NOTION_API_VERSION = "2022-06-28";
@@ -44,10 +44,15 @@ export interface NotionPage {
   readonly archived: boolean;
   readonly parent: PageParent;
   readonly title: string;
+  readonly properties: Record<string, unknown>;
 }
 
 export interface NotionClient {
   searchPages(): Promise<NotionPage[]>;
+  searchDatabases(): Promise<unknown[]>;
+  readObject(path: string): Promise<unknown>;
+  queryRows(path: string): Promise<NotionPage[]>;
+  pageProperty(pageId: string, propertyId: string): Promise<unknown[]>;
   children(id: string): Promise<NotionBlock[]>;
   block(id: string): Promise<NotionBlock>;
 }
@@ -164,6 +169,23 @@ export function createNotionClient(options: NotionClientOptions): NotionClient {
     throw new Error("Notion answered 429 too many times");
   }
 
+  async function postList(path: string, base: Record<string, unknown>, message: string): Promise<unknown[]> {
+    const items: unknown[] = [];
+    let cursor: string | null = null;
+    const seen = new Set<string>();
+    for (;;) {
+      const body: Record<string, unknown> = { ...base, page_size: PAGE_SIZE };
+      if (cursor !== null) body.start_cursor = cursor;
+      const payload = asRecord(await request(path, "POST", JSON.stringify(body)), message);
+      items.push(...asArray(payload.results, message));
+      if (payload.has_more !== true) return items;
+      const next = payload.next_cursor;
+      if (typeof next !== "string" || next.length === 0 || seen.has(next)) throw new Error(message);
+      seen.add(next);
+      cursor = next;
+    }
+  }
+
   async function collect(path: string, message: string, query: string): Promise<unknown[]> {
     const items: unknown[] = [];
     let cursor: string | null = null;
@@ -182,31 +204,39 @@ export function createNotionClient(options: NotionClientOptions): NotionClient {
 
   return {
     async searchPages(): Promise<NotionPage[]> {
-      const pages: NotionPage[] = [];
-      let cursor: string | null = null;
-      const seen = new Set<string>();
-      for (;;) {
-        const body: Record<string, unknown> = {
+      const items = await postList(
+        "/v1/search",
+        {
           filter: { property: "object", value: "page" },
           sort: { direction: "ascending", timestamp: "last_edited_time" },
-          page_size: PAGE_SIZE,
-        };
-        if (cursor !== null) body.start_cursor = cursor;
-        const payload = asRecord(
-          await request("/v1/search", "POST", JSON.stringify(body)),
-          "Notion returned an unexpected list",
-        );
-        for (const item of asArray(payload.results, "Notion returned an unexpected list")) {
-          pages.push(parsePage(item));
-        }
-        if (payload.has_more !== true) return pages;
-        const next = payload.next_cursor;
-        if (typeof next !== "string" || next.length === 0 || seen.has(next)) {
-          throw new Error("Notion returned an unexpected list");
-        }
-        seen.add(next);
-        cursor = next;
-      }
+        },
+        "Notion returned an unexpected list",
+      );
+      return items.map(parsePage);
+    },
+    async searchDatabases(): Promise<unknown[]> {
+      return postList(
+        "/v1/search",
+        {
+          filter: { property: "object", value: "database" },
+          sort: { direction: "ascending", timestamp: "last_edited_time" },
+        },
+        "Notion returned an unexpected list",
+      );
+    },
+    async readObject(path: string): Promise<unknown> {
+      return request(path, "GET");
+    },
+    async queryRows(path: string): Promise<NotionPage[]> {
+      const items = await postList(path, {}, "Notion returned an unexpected list");
+      return items.map(parsePage);
+    },
+    async pageProperty(pageId: string, propertyId: string): Promise<unknown[]> {
+      return collect(
+        `/v1/pages/${encodeURIComponent(notionId(pageId))}/properties/${encodeURIComponent(propertyId)}`,
+        "Notion returned an unexpected list",
+        `?page_size=${String(PAGE_SIZE)}`,
+      );
     },
     async children(id: string): Promise<NotionBlock[]> {
       const items = await collect(
@@ -234,6 +264,7 @@ export function parsePage(value: unknown): NotionPage {
     archived: record.archived === true || record.in_trash === true,
     parent: parseParent(record.parent),
     title: pageTitle(record.properties),
+    properties: recordOf(record.properties) ?? {},
   };
 }
 

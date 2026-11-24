@@ -179,7 +179,9 @@ export function applyCollectionPlan(
   at: string,
   withDoc: (id: string, change: (doc: Y.Doc) => void) => void,
   onProps: (id: string, before: PropsBefore) => void,
+  options?: { readonly preserveUpdated?: boolean },
 ): string {
+  const preserveUpdated = options?.preserveUpdated === true;
   for (const patch of plan.docPatches) {
     withDoc(patch.id, (doc) => {
       applyDocPatch(doc, patch);
@@ -187,10 +189,10 @@ export function applyCollectionPlan(
   }
   for (const link of plan.links) replaceEdges(db, link.from, link.propertyId, link.targets);
   for (const column of plan.columns) {
-    if (column.id !== row.id) writePropsKey(db, column.id, column.key, column.value, at, onProps);
+    if (column.id !== row.id) writePropsKey(db, column.id, column.key, column.value, at, onProps, preserveUpdated);
   }
   for (const id of plan.affected) {
-    if (id !== row.id) fillReverseRow(db, id, at, onProps);
+    if (id !== row.id) fillReverseRow(db, id, at, onProps, preserveUpdated);
   }
   if (!plan.fillReverse) return plan.props;
   const parsed = JSON.parse(plan.props) as unknown;
@@ -605,6 +607,7 @@ function writePropsKey(
   value: unknown,
   at: string,
   onProps: (id: string, before: PropsBefore) => void,
+  preserveUpdated: boolean,
 ): void {
   const row = db.prepare("SELECT title, body, props FROM documents WHERE id = ?").get(id);
   if (row === undefined) return;
@@ -614,12 +617,18 @@ function writePropsKey(
   record[key] = value;
   const next = stableJson(record);
   if (next === raw) return;
-  db.prepare("UPDATE documents SET props = ?, updated = ?, derived_at = ? WHERE id = ?").run(next, at, at, id);
+  stampProps(db, id, next, at, preserveUpdated);
   appendEvent(db, { type: "document", ref: id, createdAt: at });
   onProps(id, { title: text(row, "title"), body: text(row, "body"), props: raw });
 }
 
-function fillReverseRow(db: DatabaseSync, id: string, at: string, onProps: (id: string, before: PropsBefore) => void): void {
+function fillReverseRow(
+  db: DatabaseSync,
+  id: string,
+  at: string,
+  onProps: (id: string, before: PropsBefore) => void,
+  preserveUpdated: boolean,
+): void {
   const row = db.prepare("SELECT title, body, parent, props FROM documents WHERE id = ?").get(id);
   if (row === undefined) return;
   const raw = text(row, "props");
@@ -627,9 +636,24 @@ function fillReverseRow(db: DatabaseSync, id: string, at: string, onProps: (id: 
   const record = isRecord(parsed) ? { ...parsed } : {};
   const next = stableJson(fillReverseRecord(db, id, textOrNull(row, "parent"), record));
   if (next === raw) return;
-  db.prepare("UPDATE documents SET props = ?, updated = ?, derived_at = ? WHERE id = ?").run(next, at, at, id);
+  stampProps(db, id, next, at, preserveUpdated);
   appendEvent(db, { type: "document", ref: id, createdAt: at });
   onProps(id, { title: text(row, "title"), body: text(row, "body"), props: raw });
+}
+
+function stampProps(db: DatabaseSync, id: string, props: string, at: string, preserveUpdated: boolean): void {
+  if (preserveUpdated) {
+    db.prepare("UPDATE documents SET props = ?, derived_at = ? WHERE id = ?").run(props, at, id);
+    return;
+  }
+  db.prepare("UPDATE documents SET props = ?, updated = ?, derived_at = ? WHERE id = ?").run(props, at, at, id);
+}
+
+/** Props as stored after the paired side is filled from owning edges. */
+export function propsAfterReverse(db: DatabaseSync, id: string, parent: string | null, props: string): string {
+  const parsed = JSON.parse(props) as unknown;
+  const record = isRecord(parsed) ? { ...parsed } : {};
+  return stableJson(fillReverseRecord(db, id, parent, record));
 }
 
 function fillReverseRecord(
