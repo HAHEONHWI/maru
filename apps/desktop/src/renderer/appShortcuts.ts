@@ -14,7 +14,15 @@ function hasAppModifier(event: KeyFields, platform: string): boolean {
 export type GlobalAppShortcut =
   | { readonly type: 'palette' }
   | { readonly type: 'settings' }
+  | { readonly type: 'new-note' }
+  | { readonly type: 'search-notes' }
   | { readonly type: 'bot'; readonly slot: number }
+
+export function noteShortcutLabel(kind: 'new-note' | 'search-notes', platform: string): string {
+  const mac = isMac(platform)
+  if (kind === 'new-note') return mac ? '⌘⇧N' : 'Ctrl+Shift+N'
+  return mac ? '⌘⇧F' : 'Ctrl+Alt+F'
+}
 
 export function matchGlobalAppShortcut(
   event: KeyFields,
@@ -26,10 +34,20 @@ export function matchGlobalAppShortcut(
     if (event.shiftKey) return null
     const match = /^Digit([1-9])$/.exec(event.code) ?? /^([1-9])$/.exec(event.key)
     const slot = match ? Number(match[1]) : 0
-    return slot >= 1 && slot <= AGENT_SHORTCUT_COUNT ? { type: 'bot', slot } : null
+    if (slot >= 1 && slot <= AGENT_SHORTCUT_COUNT) return { type: 'bot', slot }
+    if (!isMac(platform) && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) {
+      return { type: 'search-notes' }
+    }
+    return null
   }
 
-  if (event.shiftKey) return null
+  if (event.shiftKey) {
+    if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') return { type: 'new-note' }
+    if (isMac(platform) && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) {
+      return { type: 'search-notes' }
+    }
+    return null
+  }
 
   if (event.key === ',' || event.code === 'Comma') {
     return { type: 'settings' }

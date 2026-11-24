@@ -135,7 +135,7 @@ describe('workspace layout store', () => {
     const store = createWorkspaceLayoutStore(file, (message) => logs.push(message))
     const loaded = await store.load()
     expect(loaded.notice).toEqual({ kind: 'newer', version: 9 })
-    expect(loaded.document.version).toBe(2)
+    expect(loaded.document.version).toBe(3)
     const bak = JSON.parse(await readFile(join(dir, 'workspace-layout.v9.bak.json'), 'utf8'))
     expect(bak).toEqual(newer)
   })
@@ -151,7 +151,7 @@ describe('workspace layout store', () => {
     )
   })
 
-  it('loads a v1 file as v2 with the same tree and saves tab groups as v2', async () => {
+  it('loads a v1 file as the current version and saves tab groups at that version', async () => {
     const file = join(dir, 'workspace-layout.json')
     const v1 = {
       version: 1,
@@ -182,7 +182,7 @@ describe('workspace layout store', () => {
     const store = createWorkspaceLayoutStore(file, (message) => logs.push(message))
     const loaded = await store.load()
     expect(loaded.notice).toBeNull()
-    expect(loaded.document).toEqual({ ...v1, version: 2 })
+    expect(loaded.document).toEqual({ ...v1, version: 3 })
 
     const tabsTree = {
       type: 'split' as const,
@@ -215,7 +215,7 @@ describe('workspace layout store', () => {
       paneZooms: {},
     })
     const onDisk = JSON.parse(await readFile(file, 'utf8'))
-    expect(onDisk.version).toBe(2)
+    expect(onDisk.version).toBe(3)
     expect(onDisk.tree).toEqual(tabsTree)
     expect(onDisk.poppedOut).toEqual(v1.poppedOut)
 

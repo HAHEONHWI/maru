@@ -31,6 +31,8 @@ import { useArtifactListSupport, useArtifactPaletteItems } from '../artifacts/us
 import type { ListedArtifact } from '../../shared/artifactList'
 import { locationLabel } from '../runs/format'
 import { useRuns } from '../runs/useRuns'
+import { listPaletteNotes, noteTabTitle, useNotesRevision } from '../notes/catalog'
+import { openNoteTab } from '../notes/commands'
 import { openSessionInPane, getWorkspaceState } from '../workspace/workspaceStore'
 import { listPanes, type PaneNode } from '../workspace/splitTree'
 import { paneAccessibleName } from '../workspace/paneLabel'
@@ -85,6 +87,13 @@ type PaletteItem =
       icon: IconName
     }
   | {
+      kind: 'note'
+      id: string
+      noteId: string
+      title: string
+      icon: IconName
+    }
+  | {
       kind: 'artifact'
       id: string
       title: string
@@ -117,6 +126,8 @@ function paneTitle(pane: PaneNode, agents: readonly Agent[]): string {
     return id ? runName(id) : 'Run'
   }
   if (pane.kind === 'browser') return pane.ref ?? 'Browser'
+  if (pane.kind === 'notes') return 'Notes'
+  if (pane.kind === 'note') return noteTabTitle(pane.ref)
   return 'New pane'
 }
 
@@ -129,6 +140,10 @@ function paneIcon(pane: PaneNode): IconName {
       return 'terminal'
     case 'browser':
       return 'globe'
+    case 'note':
+      return 'fileText'
+    case 'notes':
+      return 'folder'
     default:
       return 'plus'
   }
@@ -155,6 +170,7 @@ function buildRootSections(
   rawQuery: string,
   platform: string,
   ctx: PaletteActionContext,
+  notesRevision: number,
 ): Section[] {
   const trimmed = rawQuery.trim()
   const actionsOnly = trimmed.startsWith('>')
@@ -221,6 +237,22 @@ function buildRootSections(
   const openActions = idle ? [] : allActions.filter((action) => action.group === 'open')
   const settingsActions = idle ? [] : allActions.filter((action) => action.group === 'settings')
 
+  // The catalog lives outside React state. notesRevision is its clock, and a
+  // negative clock never happens, so this only keeps the list in the memo inputs.
+  const noteItems: PaletteItem[] =
+    actionsOnly || !query || notesRevision < 0
+      ? []
+      : listPaletteNotes()
+          .filter((note) => matches(query, note.title, note.id))
+          .slice(0, 8)
+          .map((note) => ({
+            kind: 'note' as const,
+            id: `note:${note.id}`,
+            noteId: note.id,
+            title: note.title,
+            icon: 'fileText' as const,
+          }))
+
   const urlItems: PaletteItem[] = []
   if (!actionsOnly && query && !idle && /:\/\/|\.|localhost|127\.0\.0\.1|\[::1\]/i.test(trimmed)) {
     const normalized = normalizeAddress(trimmed)
@@ -238,6 +270,7 @@ function buildRootSections(
   return [
     { label: 'Bots', items: agentItems },
     { label: 'Chats', items: sessionItems },
+    { label: 'Notes', items: noteItems },
     {
       label: 'Workspace',
       items: workspaceActions.map((action) => actionItem(action, platform, ctx)),
@@ -399,6 +432,7 @@ function Row({ item }: { item: PaletteItem }) {
     case 'move':
     case 'open-url':
     case 'artifact':
+    case 'note':
       return (
         <>
           <span className="palette-row-icon">
@@ -423,6 +457,7 @@ type Props = {
 
 export function CommandPalette({ onClose, onOpenSettings }: Props) {
   const { store, platform } = useAssistant()
+  const notesRevision = useNotesRevision()
   const container = usePortalContainer()
   const state = useAssistantState()
   const { listing } = useRuns()
@@ -461,8 +496,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
     if (mode.kind === 'nested') {
       return buildNestedSections(mode.nested, query, platform, agents, listing)
     }
-    return buildRootSections(state, query, platform, ctx)
+    return buildRootSections(state, query, platform, ctx, notesRevision)
   }, [
+    notesRevision,
     listingArtifacts,
     artifactRows,
     artifactSupport,
@@ -526,6 +562,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
         return
       case 'open-url':
         openUrlFromPalette(item.url)
+        return
+      case 'note':
+        openNoteTab(item.noteId)
         return
       case 'artifact':
         openListedArtifact(item.entry, item.rows)

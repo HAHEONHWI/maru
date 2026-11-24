@@ -50,6 +50,16 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
     }
   }
 
+  if (kind === 'note') {
+    slot.querySelector<HTMLElement>('.notes-title')?.focus()
+    return
+  }
+
+  if (kind === 'notes') {
+    slot.querySelector<HTMLElement>('.notes-search')?.focus()
+    return
+  }
+
   const region = slot.querySelector<HTMLElement>('.workspace-pane')
   region?.focus()
 }

@@ -1,7 +1,12 @@
 import type { BrowserWindow, IpcMain, WebContents } from 'electron'
 import { broadcastToWindows } from '../broadcast'
-import { NOTES_CHANNELS } from '../../shared/notes'
-import { asBytes } from './bytes'
+import {
+  NOTES_CHANNELS,
+  type NoteCreateInput,
+  type NoteIdInput,
+  type NoteMoveInput,
+} from '../../shared/notes'
+import { asBytes, isCacheId } from './bytes'
 import type { NotesSync } from './sync'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -74,6 +79,30 @@ export function registerNotesIpc({ ipc, notes, getWindow }: NotesIpcDeps): () =>
     if (typeof id !== 'string') throw new Error('Unknown note.')
     return notes.close(id)
   })
+  ipc.handle(NOTES_CHANNELS.create, (event, raw: unknown) => {
+    guard(event.sender)
+    const input = readCreate(raw)
+    if (!input) throw new Error('Unknown note.')
+    return notes.create(input)
+  })
+  ipc.handle(NOTES_CHANNELS.move, (event, raw: unknown) => {
+    guard(event.sender)
+    const input = readMove(raw)
+    if (!input) throw new Error('Unknown note.')
+    return notes.move(input)
+  })
+  ipc.handle(NOTES_CHANNELS.trash, (event, raw: unknown) => {
+    guard(event.sender)
+    const input = readId(raw)
+    if (!input) throw new Error('Unknown note.')
+    return notes.trash(input)
+  })
+  ipc.handle(NOTES_CHANNELS.restore, (event, raw: unknown) => {
+    guard(event.sender)
+    const input = readId(raw)
+    if (!input) throw new Error('Unknown note.')
+    return notes.restore(input)
+  })
   ipc.handle(NOTES_CHANNELS.stageMedia, (event, name: unknown, type: unknown, raw: unknown) => {
     guard(event.sender)
     if (typeof name !== 'string' || typeof type !== 'string') throw new Error('Unknown note.')
@@ -106,4 +135,51 @@ export function registerNotesIpc({ ipc, notes, getWindow }: NotesIpcDeps): () =>
       ipc.removeHandler(channel)
     }
   }
+}
+
+function record(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null
+  return raw as Record<string, unknown>
+}
+
+function isPosition(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 1024
+}
+
+function readCreate(raw: unknown): NoteCreateInput | null {
+  const body = record(raw)
+  if (!body || typeof body.id !== 'string' || !isCacheId(body.id)) return null
+  if (body.kind !== 'page' && body.kind !== 'collection') return null
+  if (!(body.parent === null || (typeof body.parent === 'string' && isCacheId(body.parent)))) {
+    return null
+  }
+  if (!isPosition(body.position) || typeof body.key !== 'string' || !isCacheId(body.key))
+    return null
+  return {
+    id: body.id,
+    kind: body.kind,
+    parent: body.parent,
+    position: body.position,
+    key: body.key,
+    ...(typeof body.title === 'string' ? { title: body.title } : {}),
+    ...(typeof body.body === 'string' ? { body: body.body } : {}),
+  }
+}
+
+function readMove(raw: unknown): NoteMoveInput | null {
+  const body = record(raw)
+  if (!body || typeof body.id !== 'string' || !isCacheId(body.id)) return null
+  if (!(body.parent === null || (typeof body.parent === 'string' && isCacheId(body.parent)))) {
+    return null
+  }
+  if (!isPosition(body.position) || typeof body.key !== 'string' || !isCacheId(body.key))
+    return null
+  return { id: body.id, parent: body.parent, position: body.position, key: body.key }
+}
+
+function readId(raw: unknown): NoteIdInput | null {
+  const body = record(raw)
+  if (!body || typeof body.id !== 'string' || !isCacheId(body.id)) return null
+  if (typeof body.key !== 'string' || !isCacheId(body.key)) return null
+  return { id: body.id, key: body.key }
 }

@@ -11,6 +11,7 @@ import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import { BotInfo } from './BotInfo'
 import { CommandPalette } from './CommandPalette'
 import { matchGlobalAppShortcut } from '../appShortcuts'
+import { createAndOpenNote, searchNotes } from '../notes/commands'
 import {
   AssistantContext,
   useAssistant,
@@ -168,6 +169,14 @@ function Panel() {
           return
         case 'palette':
           togglePalette()
+          return
+        case 'new-note':
+          setOverlay({ kind: 'none' })
+          void createAndOpenNote()
+          return
+        case 'search-notes':
+          setOverlay({ kind: 'none' })
+          searchNotes()
           return
         case 'bot':
           openBot(shortcut.slot)

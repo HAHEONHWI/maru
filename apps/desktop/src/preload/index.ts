@@ -412,6 +412,10 @@ const notes: NotesApi = {
   index: () => ipcRenderer.invoke(NOTES_CHANNELS.index),
   open: (id) => ipcRenderer.invoke(NOTES_CHANNELS.open, id),
   close: (id) => ipcRenderer.invoke(NOTES_CHANNELS.close, id),
+  create: (input) => ipcRenderer.invoke(NOTES_CHANNELS.create, input),
+  move: (input) => ipcRenderer.invoke(NOTES_CHANNELS.move, input),
+  trash: (input) => ipcRenderer.invoke(NOTES_CHANNELS.trash, input),
+  restore: (input) => ipcRenderer.invoke(NOTES_CHANNELS.restore, input),
   stageMedia: (name, type, bytes) =>
     ipcRenderer.invoke(NOTES_CHANNELS.stageMedia, name, type, bytes),
   quarantine: () => ipcRenderer.invoke(NOTES_CHANNELS.quarantine),

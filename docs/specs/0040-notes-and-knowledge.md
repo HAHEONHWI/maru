@@ -334,7 +334,7 @@ Two pane kinds join `PaneKind` in `apps/desktop/src/shared/workspace-layout.ts`:
 
 The layout file's version goes up by one. An older app reads a newer file as `newer`, as it does today.
 
-The command palette lists notes by title, and offers **New note** and **Search notes**. The issue that builds the panes picks the shortcuts for these two, checks them against `appShortcuts.ts`, and records them in DESIGN.md.
+The command palette lists notes by title, and offers **New note** and **Search notes**. New note is ⌘⇧N on macOS and Ctrl+Shift+N on Linux and Windows. Search notes is ⌘⇧F on macOS and Ctrl+Alt+F on Linux and Windows. Those chords are checked against `appShortcuts.ts` and recorded in DESIGN.md.
 
 #### 5.2 The editor
 

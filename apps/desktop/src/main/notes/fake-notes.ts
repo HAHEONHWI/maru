@@ -30,6 +30,9 @@ export class FakeNotes {
   readonly #open = new Map<string, Set<WebSocket>>()
   readonly #pushKeys = new Map<string, number>()
   readonly #createKeys = new Map<string, string>()
+  readonly #moveKeys = new Map<string, string>()
+  readonly #trashKeys = new Map<string, string>()
+  readonly #restoreKeys = new Map<string, string>()
 
   drop(socket: WebSocket): void {
     for (const open of this.#open.values()) open.delete(socket)
@@ -54,6 +57,12 @@ export class FakeNotes {
         return this.#openNote(request.params.id, host)
       case 'note.close':
         return this.#closeNote(request.params.id, host)
+      case 'note.move':
+        return this.#move(request.params, host)
+      case 'note.trash':
+        return this.#trash(request.params, host)
+      case 'note.restore':
+        return this.#restore(request.params, host)
       default:
         return null
     }
@@ -180,6 +189,83 @@ export class FakeNotes {
     }
   }
 
+  #move(
+    params: Extract<RequestFrame, { method: 'note.move' }>['params'],
+    host: FakeNotesHost,
+  ): object {
+    const remembered = this.#moveKeys.get(params.key)
+    const previous = remembered ? this.#notes.get(remembered) : undefined
+    if (previous) return ok(previous.record)
+    const note = this.#notes.get(params.id)
+    if (!note) return fail('not_found', `no note ${params.id}`)
+    if (params.parent !== null && !this.#notes.has(params.parent)) {
+      return fail('not_found', `no note ${params.parent}`)
+    }
+    if (makesCycle(this.#notes, params.id, params.parent)) {
+      return fail('conflict', 'a note cannot move into its own subtree')
+    }
+    if (leavesCollection(this.#notes, note.record, params.parent)) {
+      return fail('conflict', 'a row cannot leave its collection')
+    }
+    const record: NoteRecord = {
+      ...note.record,
+      parent: params.parent,
+      position: params.position,
+      updated: host.now(),
+    }
+    note.record = record
+    this.#moveKeys.set(params.key, params.id)
+    host.store({ event: 'note', seq: 0, data: { change: 'upsert', note: record } })
+    return ok(record)
+  }
+
+  #trash(
+    params: Extract<RequestFrame, { method: 'note.trash' }>['params'],
+    host: FakeNotesHost,
+  ): object {
+    return this.#mark(params.id, params.key, this.#trashKeys, host.now(), host, true)
+  }
+
+  #restore(
+    params: Extract<RequestFrame, { method: 'note.restore' }>['params'],
+    host: FakeNotesHost,
+  ): object {
+    return this.#mark(params.id, params.key, this.#restoreKeys, null, host, false)
+  }
+
+  #mark(
+    id: string,
+    key: string,
+    keys: Map<string, string>,
+    trashedAt: string | null,
+    host: FakeNotesHost,
+    trashing: boolean,
+  ): object {
+    const remembered = keys.get(key)
+    const previous = remembered ? this.#notes.get(remembered) : undefined
+    if (previous) return ok(previous.record)
+    if (!this.#notes.has(id)) return fail('not_found', `no note ${id}`)
+    const at = host.now()
+    let root: NoteRecord | null = null
+    for (const noteId of subtreeIds(this.#notes, id)) {
+      const stored = this.#notes.get(noteId)
+      if (!stored) continue
+      const already = stored.record.trashedAt !== null
+      if (trashing ? already : !already) {
+        if (noteId === id) root = stored.record
+        continue
+      }
+      const record: NoteRecord = { ...stored.record, trashedAt, updated: at }
+      stored.record = record
+      host.store({ event: 'note', seq: 0, data: { change: 'upsert', note: record } })
+      if (noteId === id) root = record
+    }
+    const note = this.#notes.get(id)
+    if (!note || root === null) return fail('not_found', `no note ${id}`)
+    keys.set(key, id)
+    return ok(root)
+  }
+
   #openNote(id: string, host: FakeNotesHost): object {
     if (!this.#notes.has(id)) return fail('not_found', `no note ${id}`)
     const socket = host.socket
@@ -205,6 +291,48 @@ function ok(result: object): object {
 
 function fail(code: ErrorCode, message: string): object {
   return { ok: false, error: { code, message } }
+}
+
+function makesCycle(
+  notes: ReadonlyMap<string, Stored>,
+  id: string,
+  parent: string | null,
+): boolean {
+  let cursor = parent
+  const seen = new Set<string>()
+  while (cursor !== null) {
+    if (cursor === id) return true
+    if (seen.has(cursor)) return false
+    seen.add(cursor)
+    const next = notes.get(cursor)
+    if (!next) return false
+    cursor = next.record.parent
+  }
+  return false
+}
+
+function leavesCollection(
+  notes: ReadonlyMap<string, Stored>,
+  record: NoteRecord,
+  parent: string | null,
+): boolean {
+  if (record.parent === null || record.parent === parent) return false
+  const current = notes.get(record.parent)
+  return current !== undefined && current.record.kind === 'collection'
+}
+
+function subtreeIds(
+  notes: ReadonlyMap<string, Stored>,
+  id: string,
+  seen = new Set<string>(),
+): string[] {
+  if (seen.has(id)) return []
+  seen.add(id)
+  const ids = [id]
+  for (const [other, stored] of notes) {
+    if (stored.record.parent === id) ids.push(...subtreeIds(notes, other, seen))
+  }
+  return ids
 }
 
 function firstLine(value: string): string {

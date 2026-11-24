@@ -23,6 +23,8 @@ import {
   toggleMaximizeFocused,
 } from '../workspace/workspaceStore'
 import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
+import { noteShortcutLabel } from '../appShortcuts'
+import { createAndOpenNote, searchNotes } from '../notes/commands'
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import type { AssistantStore } from './store'
 
@@ -419,6 +421,26 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'settings',
     keywords: ['appearance', 'transparency', 'glass'],
     run: () => setMaterial('transparent'),
+  })
+  registerPaletteAction({
+    id: 'open:new-note',
+    group: 'open',
+    title: 'New note',
+    icon: 'fileText',
+    keywords: ['note', 'page', 'create'],
+    shortcut: (platform) => noteShortcutLabel('new-note', platform),
+    run: () => {
+      void createAndOpenNote()
+    },
+  })
+  registerPaletteAction({
+    id: 'open:search-notes',
+    group: 'open',
+    title: 'Search notes',
+    icon: 'search',
+    keywords: ['note', 'find', 'filter'],
+    shortcut: (platform) => noteShortcutLabel('search-notes', platform),
+    run: () => searchNotes(),
   })
   registerPaletteAction({
     id: 'settings:clear-browsing-history',
