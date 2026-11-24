@@ -1,0 +1,163 @@
+import type { DatabaseSync } from "node:sqlite";
+import type {
+  Agent,
+  Device,
+  MoveBlocker,
+  MoveSignIn,
+  Params,
+  Result,
+} from "@chaeyn/maru-protocol";
+import { listAgents } from "../agents/agents.js";
+import { int, text } from "../db/rows.js";
+import { listDevices, readDevice } from "../devices/devices.js";
+import { MethodError } from "../protocol/errors.js";
+
+export interface CheckSource {
+  readonly db: DatabaseSync;
+  readonly now: () => Date;
+  readonly secretsLocked: boolean;
+  /** Not null while another move holds the source. */
+  readonly moving: string | null;
+}
+
+/** `primary.check`: what stops a move now, what will not follow, and the sign-ins. Changes nothing. */
+export function checkMove(
+  source: CheckSource,
+  params: Params<"primary.check">,
+): Result<"primary.check"> {
+  const target = readDevice(source.db, params.target);
+  if (target === null || target.revoked)
+    throw new MethodError("not_found", `no device ${params.target}`);
+  const devices = listDevices(source.db).filter((device) => !device.revoked);
+  const primary = devices.find((device) => device.kind === "primary");
+  return {
+    blockers: [...sourceBlockers(source), ...targetBlockers(target)],
+    notes: notes(devices, target),
+    signIns: signIns(
+      primary === undefined ? [] : listAgents(source.db, primary.id),
+      listAgents(source.db, target.id),
+    ),
+  };
+}
+
+function sourceBlockers(source: CheckSource): MoveBlocker[] {
+  return [
+    ...activeTurns(source.db),
+    ...pendingApprovals(source.db, source.now().toISOString()),
+    ...activeWorkers(source.db),
+    ...(source.moving === null
+      ? []
+      : [blocker("Another move is in progress.")]),
+    ...(source.secretsLocked
+      ? [blocker("The secret store is locked. Run maru unlock first.")]
+      : []),
+  ];
+}
+
+function activeTurns(db: DatabaseSync): MoveBlocker[] {
+  return db
+    .prepare(
+      `SELECT t.id, t.queued, b.name FROM turns t
+       JOIN conversations c ON c.id = t.conversation_id JOIN bots b ON b.id = c.bot_id
+       WHERE t.status = 'running' ORDER BY t.started_at, t.id`,
+    )
+    .all()
+    .map((row) => {
+      const state = int(row, "queued") === 1 ? "queued" : "running";
+      return blocker(
+        `Turn ${text(row, "id")} of ${text(row, "name")} is ${state}.`,
+      );
+    });
+}
+
+function pendingApprovals(db: DatabaseSync, nowIso: string): MoveBlocker[] {
+  return db
+    .prepare(
+      `SELECT a.summary, b.name FROM approvals a JOIN bots b ON b.id = a.bot_id
+       WHERE a.status = 'pending' AND a.expires_at > ? ORDER BY a.expires_at, a.id`,
+    )
+    .all(nowIso)
+    .map((row) =>
+      blocker(
+        `${text(row, "name")} waits for an approval: ${text(row, "summary")}`,
+      ),
+    );
+}
+
+/** A Worker that never started is `needs-input`, so it does not block and moves as a row. */
+function activeWorkers(db: DatabaseSync): MoveBlocker[] {
+  return db
+    .prepare(
+      `SELECT w.id, w.title, w.status, b.name FROM workers w JOIN bots b ON b.id = w.bot_id
+       WHERE w.status IN ('running', 'waiting', 'blocked') ORDER BY w.started_at, w.id`,
+    )
+    .all()
+    .map((row) =>
+      blocker(
+        `Worker ${text(row, "id")} (${text(row, "title")}) of ${text(row, "name")} is ${text(row, "status")}.`,
+      ),
+    );
+}
+
+/** Only what the source knows. The checks that run on the target come with the carry. */
+function targetBlockers(target: Device): MoveBlocker[] {
+  if (target.kind === "primary")
+    return [
+      { on: "target", text: `${target.name} is already the main device.` },
+    ];
+  if (target.kind === "client")
+    return [
+      {
+        on: "target",
+        text: `${target.name} is an app, not a computer that runs Maru Server.`,
+      },
+    ];
+  if (target.kind === "joined" && target.state !== "online")
+    return [{ on: "target", text: `${target.name} is offline.` }];
+  return [];
+}
+
+function notes(devices: readonly Device[], target: Device): string[] {
+  return devices.flatMap((device) => {
+    if (device.id === target.id) return [];
+    if (device.kind === "client")
+      return [`${device.name} asks once before it switches to ${target.name}.`];
+    if (device.kind === "joined" && device.state !== "online") {
+      return [
+        `${device.name} is offline and will not follow by itself. Run maru primary follow there.`,
+      ];
+    }
+    if (device.kind === "ssh")
+      return [
+        `${device.name} is reached over ssh from ${target.name} after the move.`,
+      ];
+    return [];
+  });
+}
+
+function signIns(
+  source: readonly Agent[],
+  target: readonly Agent[],
+): MoveSignIn[] {
+  const names = [
+    ...new Set([...source, ...target].map((agent) => agent.name)),
+  ].sort();
+  return names.map((name) => {
+    const from = source.find((agent) => agent.name === name) ?? null;
+    const to = target.find((agent) => agent.name === name) ?? null;
+    return {
+      name,
+      source:
+        from === null
+          ? null
+          : { version: from.version, signedIn: from.signedIn },
+      target:
+        to === null ? null : { version: to.version, signedIn: to.signedIn },
+      signInAfter: from?.signedIn === true && to?.signedIn !== true,
+    };
+  });
+}
+
+function blocker(reason: string): MoveBlocker {
+  return { on: "source", text: reason };
+}

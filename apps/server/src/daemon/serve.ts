@@ -5,7 +5,9 @@ import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
 import { closeSignIns } from "../accounts/sign-in.js";
 import { createMcpClient } from "../connectors/client.js";
 import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
-import { migrate, openDatabase } from "../db/database.js";
+import { migrate, newestSeq, openDatabase } from "../db/database.js";
+import { MoveLock } from "../primary/lock.js";
+import { moveRecordFile } from "../primary/record.js";
 import {
   interruptRunningTurns,
   setToolRunner,
@@ -23,7 +25,7 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startDailyJob } from "../daily/daily.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
-import { startScheduler } from "../routines/scheduler.js";
+import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
 import { skillLoopHost } from "../skills/host.js";
 import { createSkillReflector } from "../skills/reflector.js";
@@ -247,9 +249,28 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
   const now = () => new Date();
+  const hub = new Hub(db, { dataDir: paths.root, runEnv });
+  let move: MoveLock;
+  try {
+    move = new MoveLock({
+      file: moveRecordFile(paths.root),
+      now,
+      pass: (data) => {
+        if (holder.services !== undefined) hub.pass({ event: "move", seq: newestSeq(db), data });
+      },
+      unlocked: () => {
+        noteSchedule(db);
+      },
+    });
+  } catch (error) {
+    db.close();
+    await closeQuietly(() => secrets.close());
+    await closeQuietly(() => logger.close());
+    throw error;
+  }
   const services: Services = {
     db,
-    hub: new Hub(db, { dataDir: paths.root, runEnv }),
+    hub,
     pairing: new PairingCodes(),
     secrets,
     fetch: options.fetch ?? globalThis.fetch,
@@ -258,6 +279,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     dataDir: paths.root,
     runEnv,
     tickets: createTicketStore(now),
+    move,
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,
@@ -302,7 +324,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const skills = skillLoopHost(services);
-    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills)]);
+    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills)], () => move.refusal() !== null);
     const reflector = createSkillReflector(skills);
     const stopHooks = startHooks(services);
     const stopDaily = startDailyJob(services);
@@ -329,6 +351,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopHooks();
         stopDaily();
         stopCapacity();
+        move.close();
       },
       stopWorkers: () => {
         stopWorkerEvents();

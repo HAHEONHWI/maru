@@ -12,6 +12,7 @@ import type {
   ClientPrefs,
   Hook,
   Message,
+  Move,
   Run,
   ModelList,
   Pin,
@@ -29,6 +30,17 @@ import type {
 } from "../model.js";
 
 const at = "2026-01-02T03:04:05.000Z";
+
+const sampleMove: Move = {
+  id: "move-1",
+  target: { device: "dev-1", name: "test-box" },
+  reach: { kind: "ssh", host: "test-box", port: 8787 },
+  phase: "locked",
+  startedAt: at,
+  handedOverAt: null,
+  keepUntil: null,
+  reason: null,
+};
 
 export const sampleBot: Bot = {
   id: "bot-test",
@@ -1165,6 +1177,24 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
   },
   "plugin.remove": { params: [{ id: "notes", key: "k-28" }], result: [{}] },
+  "primary.check": {
+    params: [
+      { target: "dev-1", reach: { kind: "ssh", host: "test-box", port: 8787 } },
+      { target: "dev-1", reach: { kind: "address", url: "wss://maru.example.com" } },
+    ],
+    result: [
+      { blockers: [], notes: [], signIns: [] },
+      {
+        blockers: [{ on: "source", text: "A turn of Test is running." }],
+        notes: ["Laptop asks once before it switches to test-box."],
+        signIns: [
+          { name: "claude", source: { version: "2.0.0", signedIn: true }, target: { version: "2.0.0", signedIn: null }, signInAfter: true },
+          { name: "codex", source: null, target: null, signInAfter: false },
+        ],
+      },
+    ],
+  },
+  "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -1261,4 +1291,15 @@ export const EVENT_SAMPLES: EventSamples = {
   ],
   pin: [{ pins: [samplePin] }],
   agent: [{ agents: [sampleAgent] }, { agents: [] }],
+  move: [
+    sampleMove,
+    {
+      ...sampleMove,
+      reach: { kind: "address", url: "wss://maru.example.com" },
+      phase: "handed-over",
+      handedOverAt: at,
+      keepUntil: at,
+    },
+    { ...sampleMove, phase: "cancelled", reason: "Maru Server restarted during the move." },
+  ],
 };
