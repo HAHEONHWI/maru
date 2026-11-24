@@ -77,7 +77,7 @@ step("markdownlint", process.execPath, [
 
 step("notices:check", "npm", ["run", "notices:check"]);
 step("check:case-collisions", "npm", ["run", "check:case-collisions"]);
-step("build:deps", "npm", ["run", "build", "-w", "@chaeyn/maru-protocol", "-w", "@chaeyn/maru-runner", "-w", "@chaeyn/maru-sign-in"]);
+step("build:deps", "npm", ["run", "build", "-w", "@chaeyn/maru-protocol", "-w", "@chaeyn/maru-runner", "-w", "@chaeyn/maru-sign-in", "-w", "@chaeyn/maru-memory-import"]);
 step("lint", "npm", ["run", "lint"]);
 step("typecheck", "npm", ["run", "typecheck"]);
 step("test:changed", "npm", ["run", "test:changed"]);
