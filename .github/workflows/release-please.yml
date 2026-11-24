@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
+    # ubuntu-latest does not start while GitHub-hosted billing or the spending
+    # limit is blocked. This is the same Linux runner as CI.
+    runs-on: [self-hosted, Linux, X64, maru-ci-linux]
     steps:
       - uses: googleapis/release-please-action@v5
         id: release
@@ -29,4 +31,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "Dispatching desktop-build on ${TAG}"
-          gh workflow run desktop-build.yml --repo "${{ github.repository }}" --ref "${TAG}"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --data "{\"ref\":\"${TAG}\"}" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/desktop-build.yml/dispatches"
