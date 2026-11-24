@@ -231,8 +231,8 @@ function ownsStoredRun(db: DatabaseSync, text: string): boolean {
     .prepare(
       `SELECT DISTINCT json_extract(m.data, '$.extra.run') AS run
        FROM messages m
-       JOIN workers w ON w.transcript_conversation_id = m.conversation_id
-       WHERE json_extract(m.data, '$.extra.run') IS NOT NULL`,
+       JOIN conversations c ON c.id = m.conversation_id
+       WHERE c.kind = 'worker' AND json_type(m.data, '$.extra.run') = 'text'`,
     )
     .all();
   for (const row of rows) {
