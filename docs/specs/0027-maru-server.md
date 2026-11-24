@@ -196,7 +196,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | `maru account ls / add / rm / test / signin`, `maru model ls / refresh` (`signin` runs on a computer with a browser and hands the credential to the server) | Model accounts and the model list |
 | `maru settings get / set` | Account defaults: effort for bots that set none, default device and folder for new terminals and Workers. A `--permission` or `--confirm` flag is accepted and does nothing |
 | `maru prefs get / pin / unpin / pins / groups / appearance` | Client prefs shared by every device: the pinned bots in order, the bot groups, and per-bot icon, colour, and display name overrides |
-| `maru import openclaw [--from <dir>] [--dry-run]`, `maru backup <file>`, `maru backup status`, `maru backup schedule`, `maru restore <file>` | Import, backup, and restore. `maru backup <file>` and `maru restore <file>` run on the host and are not socket methods. `backup.status` and `backup.schedule` are socket methods (spec [0040](0040-notes-and-knowledge.md) §4.1). Restore refuses while the server is running. |
+| `maru import openclaw [--from <dir>] [--dry-run]`, `maru backup <file>`, `maru backup status`, `maru backup schedule`, `maru restore <file>` | Import, backup, and restore. `maru backup <file>` and `maru restore <file>` run on the host and are not socket methods. `backup.status` and `backup.schedule` are socket methods (spec [0040](0040-documents-and-knowledge.md) §4.1). Restore refuses while the server is running. |
 
 #### Installing the `maru` command (task 1.17s, proposal)
 
@@ -816,7 +816,7 @@ Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema
 
 Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/`. `maru restore <file>` puts that copy back. It refuses while the server is running, and it refuses a backup whose schema version is newer than this build. It checks integrity before it replaces the data directory. Secrets stay out, so the user adds accounts again.
 
-A daily backup is `maru backup schedule --folder <path> [--at HH:MM] [--keep <n>]`. The default time is 03:00 local and the default keep count is 14. `maru backup schedule --off` turns it off. The job writes the same archive as `maru backup <file>` into that folder, records a `backups` row whose notes seq is the highest `note_updates.seq` in the copy, keeps only that many archives, and sends a `backup` event. The folder has to sit on a different file system from the data directory. The schedule still runs when it does not, `backup.status` reports that the backups are on the same disk as the data, and notes do not show Backed up. A failed run stores the error on its row and raises one `notice`. After a move of the main device the schedule is off, and the move check notes that the owner should choose a backup folder on the target.
+A daily backup is `maru backup schedule --folder <path> [--at HH:MM] [--keep <n>]`. The default time is 03:00 local and the default keep count is 14. `maru backup schedule --off` turns it off. The job writes the same archive as `maru backup <file>` into that folder, records a `backups` row whose document_seq is the highest `document_updates.seq` in the copy, keeps only that many archives, and sends a `backup` event. The folder has to sit on a different file system from the data directory. The schedule still runs when it does not, `backup.status` reports that the backups are on the same disk as the data, and documents do not show Backed up. A failed run stores the error on its row and raises one `notice`. After a move of the main device the schedule is off, and the move check notes that the owner should choose a backup folder on the target.
 
 ### 3.3 Import from OpenClaw
 
@@ -930,7 +930,7 @@ Rollback in any phase: stop using the Maru Server bots. The Gateway and its data
 - A plugin or hook system for the loop, a sandbox, computer use, dreaming, bot packages: LATER rows in §1. Inbound webhooks were on this list and are now built as bot hooks (spec [0033](0033-bot-hooks.md)).
 - Moving a running Worker between devices, offline edits with merge, and automatic change of the primary.
 - Multi-user accounts, team permissions, scopes.
-- Calendar (PRODUCT.md M4). Notes, knowledge, and the MCP endpoint (M3) are a module of this server, designed in spec [0040](0040-notes-and-knowledge.md).
+- Calendar (PRODUCT.md M4). Documents and knowledge, and the MCP endpoint (M3 아티팩트·지식 + 이전) are a module of this server, designed in spec [0040](0040-documents-and-knowledge.md).
 - Web and iOS clients. The protocol is designed for them; building them stays in M5 and M6.
 - App code. This spec and ADR 0013 change documents only.
 
