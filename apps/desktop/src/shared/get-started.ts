@@ -85,7 +85,7 @@ function serverDetail(status: MaruServerStatus): string {
     case 'refused':
       return status.reason
     case 'off':
-      return 'Maru Server runs your bots. Install it on this computer, or pair with one that is already running.'
+      return 'The main device holds your bots and conversations and keeps working when this app is closed.'
   }
 }
 
@@ -104,7 +104,7 @@ export function getStartedSteps(input: GetStartedInput): GetStartedStep[] {
     bot: input.bots > 0,
   }
   const titles: Record<GetStartedStepId, string> = {
-    server: 'Connect Maru Server',
+    server: 'Choose where Maru lives',
     account: 'Connect a model account',
     bot: 'Create your first bot',
   }

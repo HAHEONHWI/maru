@@ -1,6 +1,6 @@
 # 0038. Choose the main device and move it
 
-- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). The rest is design only.
+- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). First run, "Choose where Maru lives", is built (#682). The rest is design only.
 - Milestone: public alpha (first run with no setup, PRODUCT.md §14)
 - Issue: #666
 - Related: spec [0027](0027-maru-server.md) (§2.9 devices, §2.10 remote access, §3.1 layout, §3.2 backup), spec [0032](0032-get-started-and-bot-templates.md) (Get started, open question 3), spec [0022](0022-required-tools-setup.md) (Maru Server install), #665 and its pull request #676 (relative connector folder, Change address), #678 (Workers that never started), the task list in [0038-main-device-plan.md](0038-main-device-plan.md)

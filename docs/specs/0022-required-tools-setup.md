@@ -60,6 +60,10 @@ After a successful app install (and in `--dry-run` as a plan only):
 - First window: if any local required tool is missing and the user has not dismissed Setup check, open Settings on that section once.
 - The New terminal missing-tmux note includes an “Open Setup check” control. (New run, which had the same link, was removed on 2026-11-23.)
 
+### Maru Server from Get started
+
+The Get started step "Choose where Maru lives" (spec [0038](0038-main-device.md), First run) runs the same installer as the Maru Server row of Setup check, `install.sh --server --service`, on this computer or on an ssh host, from its own dialog. Before it installs, one probe script reads the OS, Node (24 or newer), npm, tmux (3.2 or newer), free space in the home folder (1 GB), whether Maru Server is installed, the port in its `config.json`, and on Linux whether the user lingers. A server that is already installed is not installed again. The pairing code comes from `maru device pair` on that computer, so the person types nothing. Setup check keeps its own Install Maru Server row.
+
 ## Test plan
 
 - Catalog unit tests (levels, platforms, command selection, detection parsing).

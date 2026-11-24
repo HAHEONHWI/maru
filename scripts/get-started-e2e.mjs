@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  chmodSync,
   writeFileSync,
 } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -317,6 +318,62 @@ function clickButton(label) {
   return true;
 }
 
+function clickSelector(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return false;
+  element.click();
+  return true;
+}
+
+function placeCards() {
+  return [...document.querySelectorAll(".place-card")].map(
+    (card) => card.dataset.choice,
+  );
+}
+
+function placeStages() {
+  const rows = [...document.querySelectorAll(".place-stage")];
+  return {
+    states: rows.map((row) => row.dataset.state),
+    lines: rows.map(
+      (row) => row.querySelector(".place-stage-line")?.textContent ?? "",
+    ),
+    failed:
+      document.querySelector(".place-stage-line[role='alert']")?.textContent ??
+      null,
+    result:
+      document.querySelector(".place-dialog [role='status']")?.textContent ??
+      null,
+  };
+}
+
+/**
+ * Makes the test server look installed in the app's home folder, as the installer leaves it:
+ * a maru command that talks to the test daemon, and its config.json with the daemon's port.
+ */
+function installedServer(world, daemon) {
+  const dataHome = path.join(world.appHome, ".local", "share");
+  const serverDir = path.join(dataHome, "maru-server");
+  mkdirSync(path.join(serverDir, "bin"), { recursive: true });
+  mkdirSync(path.join(serverDir, "app"), { recursive: true });
+  writeFileSync(path.join(serverDir, "version"), "e2e\n");
+  const env = Object.entries(serverEnv(world))
+    .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+    .join(" ");
+  const maruCommand = path.join(serverDir, "bin", "maru");
+  writeFileSync(
+    maruCommand,
+    `#!/bin/sh\nexec env -i ${env} ${JSON.stringify(process.execPath)} ${JSON.stringify(maruBin)} "$@"\n`,
+  );
+  chmodSync(maruCommand, 0o755);
+  mkdirSync(path.join(world.appHome, ".maru"), { recursive: true });
+  writeFileSync(
+    path.join(world.appHome, ".maru", "config.json"),
+    `${JSON.stringify({ port: Number(new URL(daemon.url).port) })}\n`,
+  );
+  return dataHome;
+}
+
 function typeInto(label, value) {
   const field = document.querySelector(`[aria-label="${label}"]`);
   if (!field) return false;
@@ -389,6 +446,7 @@ async function shot(cdp, options, name) {
 }
 
 async function firstRun(world, options, log, model, daemon) {
+  process.env.XDG_DATA_HOME = installedServer(world, daemon);
   const app = await launch({ fake: false, home: world.appHome });
   const { cdp } = app;
   try {
@@ -405,37 +463,51 @@ async function firstRun(world, options, log, model, daemon) {
     );
     check(
       log,
-      "the server step offers install and pairing",
-      first[0].buttons.join() === "Install on this computer,Pair with a server",
-      first[0].buttons.join(),
+      "the server step offers three places",
+      (await cdp.evaluate(placeCards)).join() === "local,ssh,address",
+      (await cdp.evaluate(placeCards)).join(),
     );
     await shot(cdp, options, "1-server-step");
 
-    await cdp.evaluate(clickButton, "Pair with a server");
+    await cdp.evaluate(clickSelector, ".place-card[data-choice='local']");
     await until(
-      "Connection settings open",
-      () => cdp.evaluate(typeInto, "Maru Server address", daemon.url),
+      "Install and connect is clickable",
+      () => cdp.evaluate(clickButton, "Install and connect"),
       Boolean,
     );
-    const code = /^code:\s*(\S+)/m.exec(
-      await maru(world, ["device", "pair", "e2e-desktop"]),
-    )?.[1];
-    if (!code) throw new Error("maru device pair printed no code");
-    await cdp.evaluate(typeInto, "Pairing code", code);
-    await until(
-      "Pair is clickable",
-      () => cdp.evaluate(clickButton, "Pair"),
-      Boolean,
+    const connected = await until(
+      "This computer connects",
+      () => cdp.evaluate(placeStages),
+      (rows) => rows.result !== null || rows.failed !== null,
+      60_000,
     );
-    await until(
-      "the app pairs",
-      () => cdp.evaluate(pageText),
-      (text) => text.includes("Every bot in the sidebar runs on this server."),
+    check(
+      log,
+      "This computer runs every stage",
+      connected.failed === null &&
+        connected.states.join() === "done,done,done,done",
+      JSON.stringify(connected),
+    );
+    check(
+      log,
+      "an installed server is not installed again",
+      connected.lines.some((line) => line.startsWith("Maru Server is already installed")),
+      connected.lines.join(" | "),
+    );
+    const stored = JSON.parse(
+      readFileSync(path.join(world.appHome, "user-data", "maru-server.json"), "utf8"),
+    );
+    check(
+      log,
+      "the paired-server file holds the local address",
+      stored.version === 2 &&
+        stored.server?.reach?.url === daemon.url,
+      JSON.stringify(stored.server?.reach),
     );
     await shot(cdp, options, "2-paired");
-    await press(cdp, "Escape", "Escape", 27);
+    await cdp.evaluate(clickButton, "Done");
     await until(
-      "settings close",
+      "the dialog closes",
       () => cdp.evaluate(dialogOpen),
       (open) => !open,
     );

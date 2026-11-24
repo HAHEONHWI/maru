@@ -144,7 +144,7 @@ describe('Conversation with Get started', () => {
     renderConversation(EMPTY, stubSubscriptions([]))
 
     expect(await screen.findByRole('heading', { name: 'Get started' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Install on this computer' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Where Maru lives' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }))
     await waitFor(() => expect(setup.closeGetStarted).toHaveBeenCalledWith('dismissed'))

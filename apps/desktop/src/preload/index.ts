@@ -60,7 +60,12 @@ import {
   type ServerConnectorsApi,
   type ServerConnectorsSnapshot,
 } from '../shared/server-connectors'
-import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
+import {
+  SETUP_CHANNELS,
+  type PlaceEvent,
+  type SetupApi,
+  type SetupInstallInput,
+} from '../shared/setup'
 import {
   SUBSCRIPTIONS_CHANNELS,
   type SubscriptionsApi,
@@ -263,6 +268,16 @@ const setup: SetupApi = {
   getStarted: () => ipcRenderer.invoke(SETUP_CHANNELS.getStarted),
   closeGetStarted: (outcome) => ipcRenderer.invoke(SETUP_CHANNELS.closeGetStarted, outcome),
   reopenGetStarted: () => ipcRenderer.invoke(SETUP_CHANNELS.reopenGetStarted),
+  placeHosts: () => ipcRenderer.invoke(SETUP_CHANNELS.placeHosts),
+  placeServer: (place, from) => ipcRenderer.invoke(SETUP_CHANNELS.place, place, from),
+  cancelPlace: () => ipcRenderer.invoke(SETUP_CHANNELS.placeCancel),
+  onPlaceEvent: (listener) => {
+    const forward = (_event: IpcRendererEvent, event: PlaceEvent) => listener(event)
+    ipcRenderer.on(SETUP_CHANNELS.placeEvent, forward)
+    return () => {
+      ipcRenderer.removeListener(SETUP_CHANNELS.placeEvent, forward)
+    }
+  },
   installServer: (location) => ipcRenderer.invoke(SETUP_CHANNELS.serverInstall, location),
   cancelServerInstall: () => ipcRenderer.invoke(SETUP_CHANNELS.serverCancel),
   onServerInstallProgress: (listener) => {

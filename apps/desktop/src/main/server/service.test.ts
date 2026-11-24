@@ -16,7 +16,10 @@ afterEach(async () => {
 const until = (check: () => boolean) =>
   vi.waitFor(() => expect(check()).toBe(true), { timeout: 5000 })
 
-async function setup(fakeSshEnv: Record<string, string> = {}) {
+async function setup(
+  fakeSshEnv: Record<string, string> = {},
+  identity: { publicKey: string; sign(text: string): string } | null = null,
+) {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   const keys = testDevice()
@@ -31,7 +34,7 @@ async function setup(fakeSshEnv: Record<string, string> = {}) {
   const open = () => {
     const service = createMaruServerService({
       file,
-      identity: keys,
+      identity: identity ?? keys,
       headers: () => undefined,
       fetch: (url, init) => fetch(url, init),
       deviceName: 'Maru (desktop)',
@@ -51,7 +54,8 @@ async function setup(fakeSshEnv: Record<string, string> = {}) {
   }
   const sshPids = async () =>
     (await readFile(pids, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(Number)
-  return { server, device, port, open, saved: () => JSON.parse(text ?? 'null'), sshPids }
+  const unpair = () => (text = null)
+  return { server, device, port, open, unpair, saved: () => JSON.parse(text ?? 'null'), sshPids }
 }
 
 describe('readPairedServer', () => {
@@ -176,5 +180,50 @@ describe('Maru Server reach', () => {
     })
     expect(h.saved()).toEqual(before)
     expect(service.view().status.kind).toBe('connected')
+  })
+})
+
+describe('pairing through a reach', () => {
+  it('pairs through an ssh forward and saves the ssh reach after the hello', async () => {
+    const h = await setup()
+    h.unpair()
+    const service = h.open()
+    const reach = { kind: 'ssh' as const, host: 'test-box', port: h.port }
+    const paired = await service.pairAt(reach, h.server.issueCode())
+    expect(paired).toMatchObject({ ok: true, view: { reach, status: { kind: 'connected' } } })
+    expect(h.saved()).toEqual({
+      version: 2,
+      server: { reach, device: expect.any(String), previous: null },
+    })
+  })
+
+  it('saves nothing when the first hello after pairing fails', async () => {
+    const other = testDevice()
+    const h = await setup({}, { publicKey: testDevice().publicKey, sign: other.sign })
+    h.unpair()
+    const service = h.open()
+    const result = await service.pairAt(
+      { kind: 'address', url: h.server.url },
+      h.server.issueCode(),
+    )
+    expect(result).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^Paired, but the first connection failed: /),
+    })
+    expect(h.saved()).toBeNull()
+    expect(service.view()).toEqual({ reach: null, status: { kind: 'off' } })
+  })
+
+  it('saves nothing when ssh asks for a password', async () => {
+    const h = await setup({ FAKE_SSH_MODE: 'password' })
+    h.unpair()
+    const service = h.open()
+    expect(
+      await service.pairAt({ kind: 'ssh', host: 'test-box', port: h.port }, h.server.issueCode()),
+    ).toEqual({
+      ok: false,
+      error: 'ssh to test-box asks for a password. Set up a key, or use an address.',
+    })
+    expect(h.saved()).toBeNull()
   })
 })

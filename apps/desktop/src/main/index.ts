@@ -255,6 +255,10 @@ async function createMainWindow(): Promise<void> {
         maruServerService
           ? maruServerService.pair(input)
           : { ok: false, error: 'The Maru Server connection is not ready yet.' },
+      pairAt: async (reach, code) =>
+        maruServerService
+          ? maruServerService.pairAt(reach, code)
+          : { ok: false, error: 'The Maru Server connection is not ready yet.' },
     },
   })
   const stopCleanupScheduler = startCleanupScheduler({
