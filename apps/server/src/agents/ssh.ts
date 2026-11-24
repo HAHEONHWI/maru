@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { shellQuote } from "@chaeyn/maru-runner";
 import { text } from "../db/rows.js";
 import { runSshScript, type SshScriptResult } from "../devices/ssh.js";
+import { remoteAgentPathPrelude } from "../engines/acp-transport.js";
 import type { RunResult, Runner } from "../engines/worker.js";
 import { applyAgentReport } from "./agents.js";
 import { detectAgents } from "./detect.js";
@@ -21,7 +22,7 @@ class SshUnanswered extends Error {}
 const MARK = "maru-agent";
 const NOT_FOUND = 127;
 /** The same places a Worker launched over ssh looks for an agent CLI. */
-const PATH_PRELUDE = 'PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin"; export PATH\n';
+const PATH_PRELUDE = `${remoteAgentPathPrelude()}\n`;
 
 const refreshing = new WeakMap<DatabaseSync, Map<string, Promise<void>>>();
 const looked = new WeakMap<DatabaseSync, Set<string>>();

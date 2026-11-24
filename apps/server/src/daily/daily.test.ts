@@ -95,7 +95,13 @@ function fakeParts(memoryFails: boolean, calls: string[]): DailyParts {
     calls.push(name);
     if (name === "memory" && memoryFails) throw new Error("memory part failed");
   };
-  return { memory: record("memory"), workers: record("workers"), media: record("media"), models: record("models") };
+  return {
+    memory: record("memory"),
+    workers: record("workers"),
+    media: record("media"),
+    models: record("models"),
+    notes: record("notes"),
+  };
 }
 
 describe("nextDailyRun", () => {
@@ -107,13 +113,13 @@ describe("nextDailyRun", () => {
 });
 
 describe("runDailyJob", () => {
-  it("runs all four parts once in order and reports them ok", async () => {
+  it("runs all five parts once in order and reports them ok", async () => {
     const fixture = await open();
     const calls: string[] = [];
     const report = await runDailyJob(host(fixture), fakeParts(false, calls));
 
-    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok" });
-    expect(calls).toEqual(["memory", "workers", "media", "models"]);
+    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok", notes: "ok" });
+    expect(calls).toEqual(["memory", "workers", "media", "models", "notes"]);
   });
 
   it("cleans the bot folder, prunes old Workers and collects old media", async () => {
@@ -124,13 +130,13 @@ describe("runDailyJob", () => {
 
     const report = await runDailyJob(host(fixture));
 
-    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok" });
+    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok", notes: "ok" });
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
     expect(workerCount(fixture.db)).toBe(0);
   });
 
-  it("keeps the other three parts running when memory fails", async () => {
+  it("keeps the other parts running when memory fails", async () => {
     const fixture = await open();
     const calls: string[] = [];
     const warnings: string[] = [];
@@ -139,8 +145,8 @@ describe("runDailyJob", () => {
       fakeParts(true, calls),
     );
 
-    expect(report).toEqual({ memory: "failed", workers: "ok", media: "ok", models: "ok" });
-    expect(calls).toEqual(["memory", "workers", "media", "models"]);
+    expect(report).toEqual({ memory: "failed", workers: "ok", media: "ok", models: "ok", notes: "ok" });
+    expect(calls).toEqual(["memory", "workers", "media", "models", "notes"]);
     expect(warnings).toHaveLength(1);
   });
 

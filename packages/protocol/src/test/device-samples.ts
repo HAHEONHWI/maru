@@ -35,6 +35,27 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "worker.acp.start": {
+    params: [
+      { worker: "wrk-1", engine: "grok", folder: "/work/test-box", prompt: "say hello", mode: "guarded", env: { MARU_TEST: "1" } },
+      { worker: "wrk-2", engine: "cursor", folder: "/work/test-box", prompt: "say hello", mode: "read-only", env: {}, authMethod: "cursor_login" },
+    ],
+    part: [{}],
+    result: [
+      { session: "acp-01234567-89ab-4cde-8fab-0123456789ab", problem: null },
+      { session: null, problem: "Grok Build is not installed on this device." },
+    ],
+  },
+  "worker.acp.steer": {
+    params: [{ session: "acp-01234567-89ab-4cde-8fab-0123456789ab", text: "keep going" }],
+    part: [{}],
+    result: [{}],
+  },
+  "worker.acp.stop": {
+    params: [{ session: "acp-01234567-89ab-4cde-8fab-0123456789ab" }],
+    part: [{}],
+    result: [{}],
+  },
   "worker.events": {
     params: [{ after: null, limit: 50 }, { after: 7, limit: 500 }],
     part: [{}],
@@ -60,6 +81,24 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
         ],
       },
       { events: [] },
+      {
+        events: [
+          {
+            id: 3,
+            worker: "wrk-1",
+            tmux: "acp-01234567-89ab-4cde-8fab-0123456789ab",
+            time: "2026-01-02T03:06:05.000Z",
+            run: "running",
+            turnEnded: true,
+            rows: [
+              { type: "insert", index: 0, row: { kind: "user", text: "say hello" } },
+              { type: "insert", index: 1, row: { kind: "assistant", text: "working" } },
+              { type: "update", index: 2, row: { kind: "step", callId: "call-1", tool: "Read", summary: "note.txt", status: "done" } },
+            ],
+            progress: null,
+          },
+        ],
+      },
     ],
   },
   "worker.events.ack": {

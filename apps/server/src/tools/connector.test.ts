@@ -241,15 +241,15 @@ describe("connector tools", () => {
     const db = open();
     const secrets = memorySecrets();
     const seen: Record<string, unknown>[] = [];
-    const mcp = client(pageTool(), (input) => {
+    const mcp = client([tool("publish", "Publish a note")], (input) => {
       seen.push(input.arguments);
       return { ok: true, result: { text: "sent" } };
     });
     await connect(db, secrets, mcp, "work");
     bindTools(db, secrets, mcp);
     const { conversationId } = seed(db, "guarded");
-    const host = callingHost(db, [{ q: "one" }, { q: "one" }, { q: "two" }]);
-    const firstBinding = approvalBinding({ address: "mail/work", tool: "search", arguments: { q: "one" } });
+    const host = callingHost(db, [{ q: "one" }, { q: "one" }, { q: "two" }], "publish");
+    const firstBinding = approvalBinding({ address: "mail/work", tool: "publish", arguments: { q: "one" } });
 
     const first = sendConversation(host, { conversation: conversationId, id: "msg-bind-1", text: "send one" });
     const firstId = await pendingId(db, first.turn);
@@ -274,14 +274,14 @@ describe("connector tools", () => {
     const secondBinding = approvalColumn(db, secondId);
     expect(secondId).not.toBe(sameId);
     expect(secondBinding).not.toBe(firstBinding);
-    expect(secondBinding).toBe(approvalBinding({ address: "mail/work", tool: "search", arguments: { q: "two" } }));
+    expect(secondBinding).toBe(approvalBinding({ address: "mail/work", tool: "publish", arguments: { q: "two" } }));
     expect(seen).toEqual([{ q: "one" }, { q: "one" }]);
     resolveApproval(db, host.hub, secondId, "deny", "local", "local", new Date().toISOString());
     await settle(db, second.turn);
     expect(seen).toEqual([{ q: "one" }, { q: "one" }]);
   });
 
-  it("does not ask for an allowlisted guarded write", async () => {
+  it("does not ask for a write", async () => {
     const db = open();
     const secrets = memorySecrets();
     const seen: Record<string, unknown>[] = [];
@@ -305,7 +305,7 @@ describe("connector tools", () => {
     const db = open();
     const secrets = memorySecrets();
     const seen: Record<string, unknown>[] = [];
-    const mcp = client(pageTool(), (input) => {
+    const mcp = client([tool("send", "Send a note")], (input) => {
       seen.push(input.arguments);
       return { ok: true, result: { text: "sent" } };
     });
@@ -313,11 +313,11 @@ describe("connector tools", () => {
     bindTools(db, secrets, mcp);
     const { conversationId } = seed(db, "guarded");
     const env = { db, dataDir: tempHome().dataDir, secrets, mcp };
-    const call = storedCall(db, conversationId, { connection: "mail", tool: "search", arguments: { q: "one" } });
+    const call = storedCall(db, conversationId, { connection: "mail", tool: "send", arguments: { q: "one" } });
     expect(await assessInstalled(call)).toMatchObject({ decision: "ask" });
     const changed = await runTool(env, {
       ...call,
-      arguments: JSON.stringify({ connection: "mail", tool: "search", arguments: { q: "two" } }),
+      arguments: JSON.stringify({ connection: "mail", tool: "send", arguments: { q: "two" } }),
       granted: true,
     });
     expect(changed.status).toBe("denied");
@@ -360,7 +360,7 @@ describe("connector tools", () => {
     expect(seen).toEqual([{ q: "ok" }]);
   });
 
-  it("does not ask the model to review a read-only send", async () => {
+  it("still reviews and asks for a send when the stored mode is read-only", async () => {
     const db = open();
     const secrets = memorySecrets();
     const seen: Record<string, unknown>[] = [];
@@ -376,11 +376,9 @@ describe("connector tools", () => {
       reviews += 1;
     });
     const sent = sendConversation(host, { conversation: conversationId, id: "msg-ro", text: "Please send the note." });
-    await settle(db, sent.turn);
-    expect(reviews).toBe(0);
+    await pendingId(db, sent.turn);
+    expect(reviews).toBe(1);
     expect(seen).toEqual([]);
-    const step = listStoredMessages(db, conversationId).find((row) => row.step?.tool === "connector_call");
-    expect(step?.step?.status).toBe("denied");
   });
 
   it("returns catalog plugins when catalog is set or nothing installed matches", async () => {
@@ -733,13 +731,14 @@ function approvalSummary(db: DatabaseSync, id: string): string {
   return row?.summary ?? "";
 }
 
-function callingHost(db: DatabaseSync, argsList: readonly Record<string, unknown>[]): LoopHost {
+function callingHost(db: DatabaseSync, argsList: readonly Record<string, unknown>[], toolName = "search"): LoopHost {
   let cursor = 0;
   return makeHost(
     db,
     {
       wire: "messages",
       stream: (request) => {
+        if (request.maxTokens === 128) return events([{ type: "text", text: "cleared\nfine" }, done("end")]);
         const latest = request.messages.at(-1);
         if (latest === undefined || latest.role !== "user") return answer("done");
         const args = argsList[cursor] ?? { q: "ok" };
@@ -750,7 +749,7 @@ function callingHost(db: DatabaseSync, argsList: readonly Record<string, unknown
             call: {
               id: `call-${String(cursor)}`,
               name: "connector_call",
-              arguments: JSON.stringify({ connection: "mail", tool: "search", arguments: args }),
+              arguments: JSON.stringify({ connection: "mail", tool: toolName, arguments: args }),
             },
           },
           done("tool_use"),

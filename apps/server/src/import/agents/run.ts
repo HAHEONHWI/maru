@@ -1,0 +1,330 @@
+import { randomUUID } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import { chmod, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { ImportStage, Params, Result } from "@chaeyn/maru-protocol";
+import { writeAudit } from "../../approvals/audit.js";
+import { newestSeq, withTransaction } from "../../db/database.js";
+import { text, textOrNull } from "../../db/rows.js";
+import { errorCode } from "../../daemon/errors.js";
+import { FILE_MODE } from "../../daemon/paths.js";
+import { readDevice, readPrimary } from "../../devices/devices.js";
+import { renderCountReport, type NamedCount } from "../model.js";
+import { MethodError } from "../../protocol/errors.js";
+import type { Services } from "../../protocol/dispatch.js";
+import {
+  agentReader,
+  agentSource,
+  chooseRoot,
+  type AgentPlan,
+  type AgentRecord,
+  type AgentSource,
+} from "./registry.js";
+import {
+  copyRegularFile,
+  dataPath,
+  listAllowlisted,
+  listExportNames,
+  makePrivateDir,
+  removeIfEmpty,
+  removeLeftoverStaging,
+} from "./stage.js";
+
+const DEVICE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+const STAGE_GAP_MS = 500;
+
+export interface RunAgentImportInput {
+  readonly db: DatabaseSync;
+  readonly dataDir: string;
+  readonly now: string;
+  readonly actor: string;
+  readonly source: AgentSource;
+  readonly deviceId: string;
+  readonly root: string | null;
+  readonly exportDir: string | null;
+  readonly dryRun: boolean;
+  readonly botId: string | null;
+  readonly emit: (stage: ImportStage, done: number, total: number) => void;
+}
+
+let held: string | null = null;
+
+export async function runImportMethod(
+  services: Services,
+  actor: string,
+  params: Params<"import.run">,
+): Promise<Result<"import.run">> {
+  const source = agentSource(params.source);
+  const botId = botForImport(services.db, source, params.bot);
+  if (!source.takesExport && params.export !== undefined) {
+    throw new MethodError("invalid_params", `import ${source.name} does not take an export folder`);
+  }
+  const deviceId = deviceForImport(services.db, params.device);
+  const exportDir = params.export === undefined ? null : await inspectExport(params.export);
+  const env = services.runEnv;
+  const chosen = await chooseRoot(source, params.from, env, homeOf(env), process.platform);
+  if (chosen === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
+  const root = await inspectRoot(chosen);
+  return runAgentImport({
+    db: services.db,
+    dataDir: services.dataDir,
+    now: services.now().toISOString(),
+    actor,
+    source,
+    deviceId,
+    root,
+    exportDir,
+    dryRun: params.dryRun === true,
+    botId,
+    emit(stage, done, total) {
+      services.hub.pass({
+        event: "import",
+        seq: newestSeq(services.db),
+        data: { source: params.source, stage, done, total },
+      });
+    },
+  });
+}
+
+export async function runAgentImport(input: RunAgentImportInput): Promise<{ report: string; folder: string }> {
+  if (held !== null) throw new MethodError("conflict", `${held} import is already running`);
+  // Taken before the first await so two calls cannot both pass the check.
+  held = input.source.name;
+  try {
+    return await perform(input);
+  } finally {
+    held = null;
+  }
+}
+
+async function perform(input: RunAgentImportInput): Promise<{ report: string; folder: string }> {
+  const source = sourceName(input.source.name);
+  const folder = storedReportFolder(input.db, source) ?? datedFolder(source, input.now);
+  const segment = deviceSegment(input.deviceId);
+  const stagingRelative = `${folder}/staging/${segment}`;
+  const stagingAbs = dataPath(input.dataDir, stagingRelative);
+  try {
+    await removeLeftoverStaging(input.dataDir, source);
+    await makePrivateDir(input.dataDir, stagingRelative);
+    const files = input.root === null ? [] : await listAllowlisted(input.root, input.source.allow);
+    const exportNames = input.exportDir === null ? [] : await listExportNames(input.exportDir);
+    const tickStage = track(files.length + exportNames.length, (done, total) => {
+      input.emit("staging", done, total);
+    });
+    let staged = 0;
+    if (input.root !== null) {
+      for (const file of files) {
+        await copyRegularFile(join(input.root, ...file.split("/")), join(stagingAbs, ...file.split("/")), stagingAbs);
+        staged += 1;
+        tickStage(staged);
+      }
+    }
+    let stagedExport: string | null = null;
+    if (input.exportDir !== null) {
+      stagedExport = await makePrivateDir(input.dataDir, `${stagingRelative}/export`);
+      for (const name of exportNames) {
+        await copyRegularFile(join(input.exportDir, name), join(stagedExport, name), stagingAbs);
+        staged += 1;
+        tickStage(staged);
+      }
+    }
+    const tickRead = track(1, (done, total) => {
+      input.emit("reading", done, total);
+    });
+    const plan = await agentReader(input.source)({ root: stagingAbs, exportDir: stagedExport, botId: input.botId });
+    tickRead(1);
+    const counts = fillCounts(input.source.kinds, plan.counts);
+    const report = renderCountReport(counts, plan.skipped);
+    if (!input.dryRun) await commitImport(input, folder, counts, plan, report);
+    return { report, folder };
+  } finally {
+    await rm(stagingAbs, { recursive: true, force: true });
+    await removeIfEmpty(dirname(stagingAbs));
+    await removeIfEmpty(dataPath(input.dataDir, folder));
+    await removeIfEmpty(dataPath(input.dataDir, "import"));
+  }
+}
+
+async function commitImport(
+  input: RunAgentImportInput,
+  folder: string,
+  counts: readonly NamedCount[],
+  plan: AgentPlan,
+  report: string,
+): Promise<void> {
+  const reportRow = `${folder}/report.md`;
+  const reportSource = `${sourceName(input.source.name)}:report`;
+  const bytes = Buffer.from(report, "utf8");
+  const writeFileNeeded = !(await sameBytes(dataPath(input.dataDir, reportRow), bytes));
+  const rows = newRows(input.db, plan.records, reportSource);
+  const tick = track(rows + (writeFileNeeded ? 1 : 0), (done, total) => {
+    input.emit("writing", done, total);
+  });
+  insertRows(input.db, plan.records, reportSource, reportRow);
+  if (writeFileNeeded) await writeReportFile(input.dataDir, reportRow, bytes);
+  tick(rows + (writeFileNeeded ? 1 : 0));
+  writeAudit(input.db, input.now, input.actor, "import.run", auditTarget(input, counts));
+}
+
+function newRows(db: DatabaseSync, records: readonly AgentRecord[], reportSource: string): number {
+  const has = db.prepare("SELECT 1 AS ok FROM import_sources WHERE kind = ? AND source_id = ?");
+  let rows = 0;
+  for (const record of records) {
+    if (has.get(record.kind, record.sourceId) === undefined) rows += 1;
+  }
+  if (has.get("file", reportSource) === undefined) rows += 1;
+  return rows;
+}
+
+function insertRows(db: DatabaseSync, records: readonly AgentRecord[], reportSource: string, reportRow: string): void {
+  withTransaction(db, () => {
+    const has = db.prepare("SELECT 1 AS ok FROM import_sources WHERE kind = ? AND source_id = ?");
+    const insert = db.prepare("INSERT INTO import_sources (kind, source_id, row_id) VALUES (?, ?, ?)");
+    for (const record of records) {
+      if (has.get(record.kind, record.sourceId) !== undefined) continue;
+      insert.run(record.kind, record.sourceId, record.rowId);
+    }
+    if (has.get("file", reportSource) === undefined) insert.run("file", reportSource, reportRow);
+  });
+}
+
+function auditTarget(input: RunAgentImportInput, counts: readonly NamedCount[]): string {
+  const countsText = counts.map((count) => `${count.kind}=${String(count.imported)}/${String(count.source)}`);
+  return [input.source.name, input.deviceId, ...countsText].join(" ");
+}
+
+function fillCounts(kinds: readonly string[], counts: readonly NamedCount[]): NamedCount[] {
+  return kinds.map((kind) => counts.find((count) => count.kind === kind) ?? { kind, source: 0, imported: 0 });
+}
+
+function track(total: number, emit: (done: number, total: number) => void): (done: number) => void {
+  let lastAt = Number.NEGATIVE_INFINITY;
+  let sent = -1;
+  const send = (done: number): void => {
+    const boundary = done === 0 || done === total;
+    const at = Date.now();
+    if (!boundary && at - lastAt < STAGE_GAP_MS) return;
+    if (done === sent) return;
+    emit(done, total);
+    lastAt = at;
+    sent = done;
+  };
+  send(0);
+  return send;
+}
+
+function botForImport(db: DatabaseSync, source: AgentSource, botId: string | undefined): string | null {
+  if (source.bot === "refused") {
+    if (botId !== undefined) throw new MethodError("invalid_params", `import ${source.name} does not take a bot`);
+    return null;
+  }
+  if (botId === undefined) throw new MethodError("invalid_params", `import ${source.name} needs a bot`);
+  const row = db.prepare("SELECT archived_at FROM bots WHERE id = ?").get(botId);
+  if (row === undefined) throw new MethodError("invalid_params", `no bot ${botId}`);
+  if (textOrNull(row, "archived_at") !== null) throw new MethodError("invalid_params", `bot ${botId} is archived`);
+  return botId;
+}
+
+function deviceForImport(db: DatabaseSync, requested: string | undefined): string {
+  const primary = readPrimary(db);
+  const deviceId = requested ?? primary;
+  if (deviceId === null) throw new MethodError("invalid_params", "no primary device");
+  const device = readDevice(db, deviceId);
+  if (device === null) throw new MethodError("invalid_params", `no device ${deviceId}`);
+  if (device.revoked) throw new MethodError("invalid_params", `device ${deviceId} is revoked`);
+  if (device.kind !== "primary") throw new MethodError("unavailable", "import from another device is not available yet");
+  return deviceId;
+}
+
+async function inspectRoot(from: string): Promise<string | null> {
+  try {
+    const info = await lstat(from);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new MethodError("invalid_params", "import source is not a directory");
+    }
+    return from;
+  } catch (error) {
+    if (error instanceof MethodError) throw error;
+    if (errorCode(error) === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function inspectExport(dir: string): Promise<string> {
+  try {
+    const info = await lstat(dir);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new MethodError("invalid_params", "export folder is not a directory");
+    }
+    return dir;
+  } catch (error) {
+    if (error instanceof MethodError) throw error;
+    if (errorCode(error) === "ENOENT") throw new MethodError("invalid_params", "export folder is not a directory");
+    throw error;
+  }
+}
+
+function homeOf(env: NodeJS.ProcessEnv): string {
+  const home = env.HOME;
+  if (typeof home === "string" && home.length > 0) return home;
+  return homedir();
+}
+
+function sourceName(name: string): string {
+  if (name.length === 0 || name.includes("/") || name.includes("\\") || name.includes("..")) {
+    throw new Error("import source name is not valid");
+  }
+  return name;
+}
+
+function deviceSegment(deviceId: string): string {
+  if (deviceId.length > 128 || !DEVICE_ID.test(deviceId)) throw new MethodError("invalid_params", "device id is not valid");
+  return deviceId;
+}
+
+function datedFolder(source: string, now: string): string {
+  const parsed = new Date(now);
+  if (Number.isNaN(parsed.getTime())) throw new Error("now is not a time");
+  return `import/${source}-${parsed.toISOString().slice(0, 10)}`;
+}
+
+function storedReportFolder(db: DatabaseSync, source: string): string | null {
+  const row = db.prepare("SELECT row_id FROM import_sources WHERE kind = 'file' AND source_id = ?").get(`${source}:report`);
+  if (row === undefined) return null;
+  const rowId = text(row, "row_id");
+  const suffix = "/report.md";
+  if (!rowId.endsWith(suffix)) return null;
+  const folder = rowId.slice(0, -suffix.length);
+  if (!folder.startsWith(`import/${source}-`)) return null;
+  if (folder.startsWith("/") || folder.split("/").includes("..")) return null;
+  return folder;
+}
+
+async function sameBytes(absolute: string, bytes: Buffer): Promise<boolean> {
+  try {
+    return (await readFile(absolute)).equals(bytes);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function writeReportFile(dataDir: string, relativePath: string, bytes: Buffer): Promise<void> {
+  const absolute = dataPath(dataDir, relativePath);
+  if (await sameBytes(absolute, bytes)) return;
+  const slash = relativePath.lastIndexOf("/");
+  if (slash <= 0) throw new Error("refusing a file path outside the data directory");
+  await makePrivateDir(dataDir, relativePath.slice(0, slash));
+  const temporary = join(dirname(absolute), `.${basename(absolute)}.${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, bytes, { mode: FILE_MODE });
+    await chmod(temporary, FILE_MODE);
+    await rename(temporary, absolute);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+  await chmod(absolute, FILE_MODE);
+}

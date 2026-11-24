@@ -118,7 +118,7 @@ describe("Antigravity Workers over ACP", () => {
     expect(mark(world, "auth-method")).toBe("oauth-business");
   }, 30_000);
 
-  it("fails with the exit code in Antigravity's name, and refuses a missing CLI and other devices", async () => {
+  it("fails with the exit code in Antigravity's name, and refuses a missing CLI", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity");
     sign(world);
     await callMethod(world.daemon.socketPath, "worker.start", {
@@ -136,9 +136,8 @@ describe("Antigravity Workers over ACP", () => {
     const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
     const primary = devices.find((device) => device.id === world.primary);
     if (primary === undefined) throw new Error("no primary");
-    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "antigravity")).toBe(
-      "Antigravity runs Workers on the primary only, not on the device test-box",
-    );
+    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "antigravity")).toBeNull();
+    expect(agentProblem(world.services.db, { ...primary, kind: "joined", name: "test-box" }, "antigravity")).toBeNull();
 
     const missing = await bootCopilotWorld(false, "hang", "antigravity");
     const absent = await callMethod(missing.daemon.socketPath, "worker.start", {

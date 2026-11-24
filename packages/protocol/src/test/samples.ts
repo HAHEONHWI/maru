@@ -31,6 +31,20 @@ import type {
 
 const at = "2026-01-02T03:04:05.000Z";
 
+const sampleNote = {
+  id: "note-1",
+  kind: "page" as const,
+  parent: null,
+  position: "a0",
+  title: "Plan",
+  props: {},
+  schema: null,
+  views: null,
+  updateSeq: 0,
+  updated: at,
+  trashedAt: null,
+};
+
 const sampleMove: Move = {
   id: "move-1",
   target: { device: "dev-1", name: "test-box" },
@@ -544,7 +558,10 @@ export const METHOD_SAMPLES: MethodSamples = {
       { protocol: 1, device: "dev-1", signature: "c2lnbmF0dXJl", lastSeq: 41 },
       { protocol: 1, device: "dev-1", signature: "c2lnbmF0dXJl", lastSeq: null },
     ],
-    result: [{ device: "dev-1", eventSeq: 42 }],
+    result: [
+      { device: "dev-1", eventSeq: 42, dataId: "data-1" },
+      { device: "dev-1", eventSeq: 42 },
+    ],
   },
   "bot.list": { params: [{}], result: [{ bots: [sampleBot], conversations: [sampleConversation] }] },
   "bot.create": {
@@ -631,6 +648,50 @@ export const METHOD_SAMPLES: MethodSamples = {
   "conversation.read": {
     params: [{ conversation: "conv-main" }, { conversation: "conv-main", before: 40, limit: 50 }],
     result: [{ eventSeq: 42, messages: sampleMessages, turns: [sampleTurn], more: true }],
+  },
+  "artifact.list": {
+    params: [
+      {},
+      {
+        conversationId: "conv-main",
+        botId: "bot-test",
+        limit: 50,
+        before: "2026-01-02T03:04:05.000Z\tmsg-1\t0",
+      },
+    ],
+    result: [
+      {
+        artifacts: [
+          {
+            media: "media-1",
+            name: "report.html",
+            type: "text/html",
+            size: 12,
+            conversation: "conv-main",
+            message: "msg-1",
+            sender: { kind: "bot", id: "bot-test" },
+            time: at,
+          },
+        ],
+        more: false,
+      },
+      {
+        artifacts: [
+          {
+            media: "media-2",
+            name: "notes.md",
+            type: "text/markdown",
+            size: 4,
+            conversation: "conv-main",
+            message: "msg-2",
+            sender: { kind: "user" },
+            time: at,
+          },
+        ],
+        more: true,
+        next: "2026-01-02T03:04:05.000Z\tmsg-2\t0",
+      },
+    ],
   },
   "conversation.send": {
     params: [
@@ -1230,6 +1291,57 @@ export const METHOD_SAMPLES: MethodSamples = {
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
   "primary.release": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
   "primary.abandon": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
+  "import.run": {
+    params: [
+      { source: "codex", bot: "bot-test", device: "dev-1", from: "/home/test/demo", dryRun: true },
+      { source: "grok-bot", export: "/home/test/demo" },
+      { source: "claude-code", bot: "bot-test" },
+    ],
+    result: [
+      {
+        report: "| Kind | Source | Imported |\n| --- | --- | --- |\n| sessions | 0 | 0 |\n\nSkipped:\n\n",
+        folder: "import/codex-2026-01-02",
+      },
+    ],
+  },
+  "note.list": {
+    params: [{}],
+    result: [
+      {
+        notes: [sampleNote],
+        eventSeq: 4,
+        dataId: "data-1",
+        backup: { at: null, notesSeq: 0 },
+      },
+    ],
+  },
+  "note.create": {
+    params: [
+      { id: "note-1", kind: "page", parent: null, position: "a0", key: "k-note" },
+      {
+        id: "note-2",
+        kind: "collection",
+        parent: "note-1",
+        position: "a00",
+        key: "k-note-2",
+        title: "Tasks",
+        body: "Rows.",
+        props: { status: "open" },
+        schema: { status: { type: "select" } },
+      },
+    ],
+    result: [sampleNote],
+  },
+  "note.sync": {
+    params: [{ notes: [{ id: "note-1", stateVector: "AQ" }] }, { notes: [] }],
+    result: [{ notes: [{ id: "note-1", update: "AQ", stateVector: "AQ" }] }, { notes: [] }],
+  },
+  "note.push": {
+    params: [{ id: "note-1", update: "AQ", key: "k-push" }],
+    result: [{ seq: 7 }],
+  },
+  "note.open": { params: [{ id: "note-1" }], result: [{}] },
+  "note.close": { params: [{ id: "note-1" }], result: [{}] },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -1337,4 +1449,14 @@ export const EVENT_SAMPLES: EventSamples = {
     },
     { ...sampleMove, phase: "cancelled", reason: "Maru Server restarted during the move." },
   ],
+  import: [
+    { source: "codex", stage: "staging", done: 0, total: 1 },
+    { source: "grok-bot", stage: "reading", done: 1, total: 1 },
+    { source: "claude-code", stage: "writing", done: 2, total: 2 },
+  ],
+  note: [
+    { change: "upsert", note: sampleNote },
+    { change: "delete", id: "note-1" },
+  ],
+  "note.update": [{ id: "note-1", update: "AQ", origin: "dev-1" }],
 };

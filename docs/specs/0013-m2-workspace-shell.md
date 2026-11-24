@@ -219,7 +219,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 | Bots | Each bot with avatar and its last message as a one-line preview, ⌘⌥1–⌘⌥8 |
 | Chats | Recent chats by title and bot |
 | Workspace | New tab, Next tab, Previous tab, Move tab to new pane, Move pane to tabs, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
-| Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane") |
+| Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane"), Open artifact… (lists artifacts when the server has `artifact.list`, spec [0035](0035-artifacts.md)) |
 | Settings | Settings sections, theme, clear browsing history |
 
 - With an empty query: Bots, then the five most recent actions under Workspace. Typing filters every group. A leading `>` limits results to actions.

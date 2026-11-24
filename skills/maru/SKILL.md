@@ -22,7 +22,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 - `maru bot ls` lists bots.
 - `maru bot add` adds a bot. `--template <id>` starts it from a starter template; `maru bot templates` lists them.
-- `maru bot set` changes a bot's name, appearance, fallback chain, effort, permission mode, device, or check-in (`--check-in <minutes>`, `--no-check-in`).
+- `maru bot set` changes a bot's name, appearance, fallback chain, effort, device, or check-in (`--check-in <minutes>`, `--no-check-in`).
 - `maru bot rm` removes a bot.
 - `maru bot message <bot> <text>` messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.
 
@@ -72,4 +72,4 @@ A hook wakes a bot when an outside service (GitHub, Slack, or a script) posts a 
 
 ## Approval
 
-Settings changes that alter who can act, and messages to other people, need approval even in Full access. Only the orchestrator bot may call settings commands. Adding or revoking a device, adding or removing an account, connecting an agent, raising a permission mode, and changing another bot always wait for approval.
+Messages to other people, and a publish, share, or invite, still need approval. Only the orchestrator bot may call settings commands. An orchestrator settings change, including a device, an account, an agent, a connector, or another bot, does not wait for approval. `--permission`, `--confirm full-access`, and `--allow` are accepted and do nothing.

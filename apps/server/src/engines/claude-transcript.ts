@@ -3,6 +3,22 @@ import type { TranscriptFollower, TranscriptRow, TranscriptState } from "./trans
 
 const SUMMARY_MAX = 200;
 
+const SKIPPED_USER_TAGS = [
+  "<command-message>",
+  "<command-name>",
+  "<command-args>",
+  "<local-command-stdout>",
+  "<local-command-stderr>",
+  "<local-command-caveat>",
+  "<system-reminder>",
+  "<task-notification>",
+  "<bash-input>",
+  "<bash-stdout>",
+  "<bash-stderr>",
+] as const;
+
+const SKIPPED_USER_TEXT = ["[Request interrupted by user]", "[Request interrupted by user for tool use]"] as const;
+
 type RowState = "running" | "done" | "error";
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -17,7 +33,7 @@ function parseLine(line: string): Readonly<Record<string, unknown>> | null {
     return null;
   }
   if (!isRecord(parsed)) return null;
-  if (parsed["isSidechain"] === true || parsed["isMeta"] === true) return null;
+  if (parsed["isSidechain"] === true || parsed["isMeta"] === true || parsed["isCompactSummary"] === true) return null;
   const type = parsed["type"];
   if (type !== "user" && type !== "assistant") return null;
   return parsed;
@@ -35,30 +51,48 @@ function settleStep(rows: readonly TranscriptRow[], block: Readonly<Record<strin
   return next;
 }
 
+function isSkippedUserText(text: string): boolean {
+  if (SKIPPED_USER_TEXT.some((phrase) => text === phrase)) return true;
+  return SKIPPED_USER_TAGS.some((tag) => text.startsWith(tag));
+}
+
+interface UserParts {
+  readonly text: string;
+  readonly rows: readonly TranscriptRow[];
+  readonly sawToolResult: boolean;
+}
+
+function userParts(rows: readonly TranscriptRow[], content: unknown): UserParts | null {
+  if (typeof content === "string") return { text: content, rows, sawToolResult: false };
+  if (!Array.isArray(content)) return null;
+  const texts: string[] = [];
+  let next = rows;
+  let sawToolResult = false;
+  for (const block of content) {
+    if (!isRecord(block)) continue;
+    const type = block["type"];
+    if (type === "text" && typeof block["text"] === "string") {
+      texts.push(block["text"]);
+      continue;
+    }
+    if (type === "tool_result") {
+      sawToolResult = true;
+      next = settleStep(next, block);
+    }
+  }
+  return { text: texts.join("\n"), rows: next, sawToolResult };
+}
+
 function applyUser(state: TranscriptState, line: Readonly<Record<string, unknown>>): TranscriptState {
   const message = line["message"];
   if (!isRecord(message)) return state;
-  const content = message["content"];
-  const texts: string[] = [];
-  let rows = state.rows;
-  if (typeof content === "string") {
-    texts.push(content);
-  } else if (Array.isArray(content)) {
-    for (const block of content) {
-      if (!isRecord(block)) continue;
-      const type = block["type"];
-      if (type === "text" && typeof block["text"] === "string") {
-        texts.push(block["text"]);
-        continue;
-      }
-      if (type === "tool_result") rows = settleStep(rows, block);
-    }
-  } else {
-    return state;
-  }
-  const text = texts.join("\n");
-  const nextRows = text === "" ? rows : [...rows, { kind: "user", text } as const];
-  return { rows: nextRows, turnEnded: false, rest: state.rest };
+  const parts = userParts(state.rows, message["content"]);
+  if (parts === null) return state;
+  const skipped = isSkippedUserText(parts.text);
+  if (skipped && !parts.sawToolResult) return state;
+  const text = skipped ? "" : parts.text;
+  const rows = text === "" ? parts.rows : [...parts.rows, { kind: "user", text } as const];
+  return { rows, turnEnded: false, rest: state.rest };
 }
 
 function applyAssistant(state: TranscriptState, line: Readonly<Record<string, unknown>>): TranscriptState {

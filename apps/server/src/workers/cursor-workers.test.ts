@@ -119,7 +119,7 @@ describe("Cursor CLI Workers over ACP", () => {
     expect(mark(world, "methods")?.split("\n").slice(0, 2)).toEqual(["initialize", "session/new"]);
   }, 30_000);
 
-  it("fails with the exit code in the Cursor CLI's name, and refuses a missing CLI and other devices", async () => {
+  it("fails with the exit code in the Cursor CLI's name, and refuses a missing CLI", async () => {
     const world = await bootCopilotWorld(true, "hang", "cursor");
     writeFileSync(join(world.fakeDir, "signed-in"), "");
     await callMethod(world.daemon.socketPath, "worker.start", {
@@ -137,9 +137,8 @@ describe("Cursor CLI Workers over ACP", () => {
     const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
     const primary = devices.find((device) => device.id === world.primary);
     if (primary === undefined) throw new Error("no primary");
-    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "cursor")).toBe(
-      "Cursor CLI runs Workers on the primary only, not on the device test-box",
-    );
+    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "cursor")).toBeNull();
+    expect(agentProblem(world.services.db, { ...primary, kind: "joined", name: "test-box" }, "cursor")).toBeNull();
 
     const missing = await bootCopilotWorld(false, "hang", "cursor");
     const absent = await callMethod(missing.daemon.socketPath, "worker.start", {

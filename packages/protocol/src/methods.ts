@@ -4,6 +4,7 @@ import {
   allowlist,
   appearance,
   approval,
+  artifactListEntry,
   attachment,
   base64url,
   bot,
@@ -28,6 +29,7 @@ import {
   run,
   emoji,
   filePath,
+  importSourceName,
   fullAccessConfirmation,
   HTTP_PROVIDERS,
   id,
@@ -86,8 +88,11 @@ import {
   moveBlocker,
   moveSignIn,
   reach,
+  NOTE_KINDS,
+  noteRecord,
+  yjsUpdate,
 } from "./model.js";
-import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
+import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
 const watermark = { eventSeq: seq };
@@ -118,7 +123,7 @@ const botSettings = {
 export const METHODS = {
   hello: {
     params: object({ protocol: integer({ min: 1 }), device: id, signature: base64url, lastSeq: nullable(seq) }),
-    result: object({ device: id, eventSeq: seq }),
+    result: object({ device: id, eventSeq: seq }, { dataId: id }),
   },
 
   "bot.list": {
@@ -176,6 +181,21 @@ export const METHODS = {
   "conversation.read": {
     params: object({ conversation: id }, { before: seq, limit: integer({ min: 1, max: 500 }) }),
     result: object({ eventSeq: seq, messages: array(message), turns: array(turn), more: boolean }),
+  },
+  "artifact.list": {
+    params: object(
+      {},
+      {
+        conversationId: id,
+        botId: id,
+        limit: integer({ min: 1, max: 200 }),
+        before: string({ min: 1, max: 400 }),
+      },
+    ),
+    result: object(
+      { artifacts: array(artifactListEntry, { max: 200 }), more: boolean },
+      { next: string({ min: 1, max: 400 }) },
+    ),
   },
   "conversation.send": {
     params: object(
@@ -722,6 +742,45 @@ export const METHODS = {
   "primary.abandon": {
     params: object({ move: id }),
     result: object({ move }),
+  },
+  "import.run": {
+    params: object(
+      { source: importSourceName },
+      { bot: id, device: id, from: filePath, export: filePath, dryRun: boolean },
+    ),
+    result: object({ report: text, folder: filePath }),
+  },
+  "note.list": {
+    params: empty,
+    result: object({
+      notes: array(noteRecord, { max: 100_000 }),
+      eventSeq: seq,
+      dataId: id,
+      backup: object({ at: nullable(timestamp), notesSeq: seq }),
+    }),
+  },
+  "note.create": {
+    params: object(
+      { id, kind: oneOf(NOTE_KINDS), parent: nullable(id), position: string({ min: 1, max: 1024 }), key },
+      { title: string({ max: 10_000 }), body: text, props: jsonValue, schema: jsonValue },
+    ),
+    result: noteRecord,
+  },
+  "note.sync": {
+    params: object({ notes: array(object({ id, stateVector: yjsUpdate }), { max: 100 }) }),
+    result: object({ notes: array(object({ id, update: yjsUpdate, stateVector: yjsUpdate }), { max: 100 }) }),
+  },
+  "note.push": {
+    params: object({ id, update: yjsUpdate, key }),
+    result: object({ seq }),
+  },
+  "note.open": {
+    params: object({ id }),
+    result: empty,
+  },
+  "note.close": {
+    params: object({ id }),
+    result: empty,
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

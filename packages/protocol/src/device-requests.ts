@@ -1,6 +1,23 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
-import { id, timestamp, workerPrompt } from "./model.js";
-import { array, boolean, integer, isPlainObject, nullable, object, oneOf, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
+import { id, permissionMode, timestamp, workerPrompt } from "./model.js";
+import { array, boolean, integer, isPlainObject, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
+
+const workerEventRow = tagged("kind", {
+  user: object({ text: string({ max: 100_000 }) }),
+  assistant: object({ text: string({ max: 100_000 }) }),
+  step: object({
+    callId: string({ max: 200 }),
+    tool: string({ max: 200 }),
+    summary: string({ max: 100_000 }),
+    status: oneOf(["running", "done", "failed"]),
+  }),
+});
+
+const workerEventChange = object({
+  type: oneOf(["insert", "update"]),
+  index: integer({ min: 0 }),
+  row: workerEventRow,
+});
 
 export const DEVICE_REQUESTS = {
   "device.ping": {
@@ -29,12 +46,40 @@ export const DEVICE_REQUESTS = {
     part: object({}),
     result: object({}),
   },
+  "worker.acp.start": {
+    params: object(
+      {
+        worker: id,
+        engine: string({ min: 1, max: 100 }),
+        folder: string({ min: 1, max: 4096 }),
+        prompt: workerPrompt,
+        mode: permissionMode,
+        env: stringRecord,
+      },
+      { authMethod: string({ min: 1, max: 100 }) },
+    ),
+    part: object({}),
+    result: object({ session: nullable(string({ min: 1, max: 300 })), problem: nullable(string({ max: 2000 })) }),
+  },
+  "worker.acp.steer": {
+    params: object({ session: string({ min: 1, max: 300 }), text: string({ min: 1, max: 8000 }) }),
+    part: object({}),
+    result: object({}),
+  },
+  "worker.acp.stop": {
+    params: object({ session: string({ min: 1, max: 300 }) }),
+    part: object({}),
+    result: object({}),
+  },
   "worker.events": {
     params: object({ after: nullable(integer({ min: 0 })), limit: integer({ min: 1, max: 500 }) }),
     part: object({}),
     result: object({
       events: array(
-        object({ id: integer({ min: 1 }), worker: id, tmux: string({ min: 1, max: 300 }), time: timestamp, run: string({ min: 1, max: 40 }), turnEnded: boolean }),
+        object(
+          { id: integer({ min: 1 }), worker: id, tmux: string({ min: 1, max: 300 }), time: timestamp, run: string({ min: 1, max: 40 }), turnEnded: boolean },
+          { rows: array(workerEventChange), progress: nullable(string({ max: 2000 })) },
+        ),
       ),
     }),
   },

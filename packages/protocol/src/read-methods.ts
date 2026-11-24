@@ -24,6 +24,7 @@ export const READ_METHODS = [
   "settings.get",
   "prefs.get",
   "conversation.read",
+  "artifact.list",
   "conversation.queue.list",
   "routine.list",
   "hook.list",
@@ -32,6 +33,10 @@ export const READ_METHODS = [
   "approval.list",
   "connector.list",
   "plugin.catalog",
+  "note.list",
+  "note.sync",
+  "note.open",
+  "note.close",
   "primary.check",
   "primary.status",
 ] as const satisfies readonly MethodName[];

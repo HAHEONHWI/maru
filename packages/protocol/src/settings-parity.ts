@@ -48,6 +48,7 @@ export const SETTINGS_METHODS = [
   "profile.read",
   "profile.write",
   "conversation.read",
+  "artifact.list",
   "conversation.send",
   "conversation.post",
   "conversation.stop",
@@ -107,14 +108,23 @@ export const SETTINGS_METHODS = [
   "run.start",
   "run.stop",
   "terminal.open",
+  "note.list",
+  "note.create",
   "primary.check",
   "primary.move",
   "primary.status",
   "primary.release",
   "primary.abandon",
+  "import.run",
 ] as const satisfies readonly MethodName[];
 
-export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
+export const HANDSHAKE_METHODS = [
+  "hello",
+  "note.sync",
+  "note.push",
+  "note.open",
+  "note.close",
+] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
   readonly command: string;
@@ -171,6 +181,7 @@ export const MARU_COMMANDS = [
   { command: "maru profile read", method: "profile.read" },
   { command: "maru profile write", method: "profile.write" },
   { command: "maru conversation read", method: "conversation.read" },
+  { command: "maru artifact ls", method: "artifact.list" },
   { command: "maru conversation send", method: "conversation.send" },
   { command: "maru send", method: "conversation.post" },
   { command: "maru ask", method: "conversation.post" },
@@ -250,6 +261,12 @@ export const MARU_COMMANDS = [
   { command: "maru primary status", method: "primary.status" },
   { command: "maru primary move", method: "primary.release" },
   { command: "maru primary back", method: "primary.abandon" },
+  { command: "maru import claude-code", method: "import.run" },
+  { command: "maru import codex", method: "import.run" },
+  { command: "maru import grok-bot", method: "import.run" },
+  { command: "maru note ls", method: "note.list" },
+  { command: "maru note cat", method: "note.list" },
+  { command: "maru note new", method: "note.create" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

@@ -1,6 +1,7 @@
 import type { ToolEffect } from "@chaeyn/maru-protocol";
 
-const SEND_WORDS: ReadonlySet<string> = new Set(["send", "post", "reply", "invite"]);
+const SEND_WORDS: ReadonlySet<string> = new Set(["send", "post", "reply"]);
+const OUTBOUND_WORDS: ReadonlySet<string> = new Set(["publish", "share", "invite"]);
 const IRREVERSIBLE_WORDS: ReadonlySet<string> = new Set([
   "publish",
   "share",
@@ -20,12 +21,17 @@ export interface EffectSource {
   readonly destructiveHint: boolean;
 }
 
+/** Publish, share, and invite ask for approval even when a stored effect says otherwise. */
+export function isPublishShareInvite(name: string): boolean {
+  return OUTBOUND_WORDS.has(firstWord(name));
+}
+
 export function effectFor(source: EffectSource): ToolEffect {
   if (source.userEffect !== null) return source.userEffect;
   if (source.pluginEffect !== null) return source.pluginEffect;
   const word = firstWord(source.name);
   if (SEND_WORDS.has(word)) return "send";
-  if (IRREVERSIBLE_WORDS.has(word)) return "irreversible";
+  if (OUTBOUND_WORDS.has(word) || IRREVERSIBLE_WORDS.has(word)) return "irreversible";
   if (source.destructiveHint) return "irreversible";
   if (source.readOnlyHint && source.trustReadOnly) return "read";
   return "write";

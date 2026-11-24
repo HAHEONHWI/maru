@@ -149,6 +149,9 @@ describe("agent.connect and agent.disconnect", () => {
     expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
       "the agent claude is not installed on the device test-box",
     );
+    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "grok")).toBe(
+      "the agent grok is not installed on the device test-box",
+    );
     applyAgentReport(db, "test-box", [CLAUDE], NOW);
     disconnectAgent(db, { device: "test-box", name: "claude", key: "k-off" }, NOW);
     expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(

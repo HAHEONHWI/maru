@@ -31,12 +31,12 @@ import { agentsReady, recheckMissingAgent } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
 import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
-import { acceptKeys, ENGINES, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
+import { acceptKeys, ENGINES, fullAccessArgs, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
-import { closeAcpWorkers, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
-import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
+import { closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
+import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, steerOnJoined, stopAcpOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
 import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
@@ -339,7 +339,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
   const known = engineOf(worker.engine);
-  const args = known === null ? [] : modelArgs(known, worker.model);
+  const args = known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, worker.model)];
   const input = {
     engine,
     folder: place.folder,
@@ -571,6 +571,10 @@ function resumeMap(db: DatabaseSync): Map<string, boolean> {
 
 export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.steer">): Promise<void> {
   const worker = ownedWorker(host.db, caller, params.id);
+  if (isAcpWorker(worker) && isAcpSession(worker.tmux)) {
+    await steerJoinedAcp(host, params, worker);
+    return;
+  }
   if (isAcpWorker(worker) && worker.device !== null && worker.tmux === null) {
     steerAcpWorker(host, caller, params);
     return;
@@ -602,6 +606,7 @@ export async function steerRun(source: RunsSource, target: TmuxTarget, id: RunId
 
 export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void | Promise<void> {
   const owned = ownedWorker(host.db, caller, params.id);
+  if (isAcpWorker(owned) && isAcpSession(owned.tmux)) return stopJoinedAcp(host, caller, params, owned);
   if (isAcpWorker(owned) && owned.device !== null && owned.tmux === null) {
     stopAcpWorker(host, caller, params);
     return;
@@ -629,6 +634,33 @@ export async function stopBotWorkers(host: WorkerHost, caller: Caller, botId: st
       continue;
     }
   }
+}
+
+async function steerJoinedAcp(host: WorkerHost, params: Params<"worker.steer">, worker: Worker): Promise<void> {
+  if (steerKeys.get(host.db)?.get(params.key) === params.id) return;
+  requireCapability(worker, "steer");
+  const joined = joinedDeviceOf(host.db, worker);
+  if (joined === null || worker.tmux === null) throw new MethodError("unavailable", "the worker's agent process is gone");
+  await steerAcpOnJoined(host.db, joined, worker.tmux, params.text);
+  remember(steerKeys, host.db, params.key, params.id);
+  const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run: "running", turnEnded: false, followUp: true });
+  if (status === null) return;
+  settleWorker(host, worker.id, { status });
+  host.hub.flush();
+}
+
+async function stopJoinedAcp(host: WorkerHost, caller: Caller, params: Params<"worker.stop">, owned: Worker): Promise<void> {
+  const joined = joinedDeviceOf(host.db, owned);
+  if (joined === null || owned.tmux === null) throw new MethodError("unavailable", "the worker's agent process is gone");
+  await stopAcpOnJoined(host.db, joined, owned.tmux);
+  stopWorker(host, caller, params, false);
+  await pullWorkerEvents(host, joined.id);
+  const worker = readWorker(host.db, params.id);
+  if (worker === null || !worker.stopRequested || worker.tmux !== owned.tmux) return;
+  const status = nextWorkerStatus({ status: worker.status, stopRequested: true, run: "stopped", turnEnded: false, followUp: false });
+  if (status === null) return;
+  settleWorker(host, worker.id, { status, capabilities: ENDED_CAPABILITIES });
+  host.hub.flush();
 }
 
 async function stopJoinedWorker(
@@ -735,7 +767,10 @@ function relaunch(host: WorkerHost, worker: Worker, place: WorkerPlace): Promise
 async function dropWindow(host: WorkerHost, worker: Worker): Promise<void> {
   try {
     const joined = joinedDeviceOf(host.db, worker);
-    if (joined !== null && worker.tmux !== null) await stopOnJoined(host.db, joined, worker.tmux);
+    if (joined !== null && worker.tmux !== null) {
+      if (isAcpSession(worker.tmux)) await stopAcpOnJoined(host.db, joined, worker.tmux);
+      else await stopOnJoined(host.db, joined, worker.tmux);
+    }
     const run = openRun(host, worker);
     if (run !== null) await run.source.tmux(["kill-window", "-t", windowArg(run.target)]);
   } catch {

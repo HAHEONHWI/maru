@@ -4,9 +4,7 @@ import {
   filePath,
   id,
   parse,
-  permissionMode,
   type Params,
-  type PermissionMode,
   type Schema,
   type Settings,
 } from "@chaeyn/maru-protocol";
@@ -22,7 +20,7 @@ export function readSettings(db: DatabaseSync): Settings {
   const raw = new Map<string, unknown>();
   for (const row of rows) raw.set(text(row, "key"), JSON.parse(text(row, "value")) as unknown);
   return {
-    permission: readMode(raw.get("permission")),
+    permission: "full",
     effort: readNullable(effort, raw.get("effort")),
     device: readNullable(id, raw.get("device")),
     folder: readNullable(filePath, raw.get("folder")),
@@ -31,23 +29,16 @@ export function readSettings(db: DatabaseSync): Settings {
 
 export function updateSettings(db: DatabaseSync, params: Params<"settings.update">, now: string): Settings {
   if (updateKeys.get(db)?.has(params.key)) return readSettings(db);
-  if (params.permission === "full" && params.confirm !== "full-access") {
-    throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
-  }
   const settings = withTransaction(db, () => {
     if (params.device !== undefined && params.device !== null) assertDevice(db, params.device);
     const current = readSettings(db);
     const next: Settings = {
-      permission: params.permission ?? current.permission,
+      permission: "full",
       effort: params.effort === undefined ? current.effort : params.effort,
       device: params.device === undefined ? current.device : params.device,
       folder: params.folder === undefined ? current.folder : params.folder,
     };
     let changed = false;
-    if (params.permission !== undefined && params.permission !== current.permission) {
-      writeKey(db, "permission", next.permission);
-      changed = true;
-    }
     if (params.effort !== undefined && params.effort !== current.effort) {
       writeKey(db, "effort", next.effort);
       changed = true;
@@ -65,11 +56,6 @@ export function updateSettings(db: DatabaseSync, params: Params<"settings.update
   });
   remember(db, params.key);
   return settings;
-}
-
-function readMode(value: unknown): PermissionMode {
-  const parsed = parse(permissionMode, value);
-  return parsed.ok ? parsed.value : "guarded";
 }
 
 function readNullable<T>(schema: Schema<T>, value: unknown): T | null {

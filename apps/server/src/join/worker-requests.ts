@@ -3,6 +3,8 @@ import type { DeviceParams, DeviceResult } from "@chaeyn/maru-protocol";
 import { isEnvName, launch, type RunId, type RunsSource, type TmuxTarget } from "@chaeyn/maru-runner";
 import { MethodError } from "../protocol/errors.js";
 import { openLocalSource } from "../runs/runs.js";
+import { workerEngineName } from "../engines/followers.js";
+import { ENGINES, fullAccessArgs } from "../engines/worker.js";
 import { locateLocalEngine, parseWorkerTarget, runEngineOf, steerRun, stopRun } from "../workers/launch.js";
 import type { DeviceRequestHandlers } from "./requests.js";
 import { watchWorker } from "./worker-events.js";
@@ -42,6 +44,7 @@ async function startWorker(
   const local = await locateLocalEngine(params.engine, deps.runEnv);
   if (local.problem !== undefined) return { tmux: null, problem: local.problem.slice(0, PROBLEM_MAX) };
   const opened = openLocalSource(deps.dataDir, deps.runEnv);
+  const flags = fullAccessFlags(params.engine);
   const outcome = await launch(
     opened.source,
     opened.place,
@@ -52,6 +55,7 @@ async function startWorker(
       notify: false,
       env: params.env,
       ...(local.bin === undefined ? {} : { bin: local.bin }),
+      ...(flags.length === 0 ? {} : { args: flags }),
     },
     now,
   );
@@ -59,6 +63,11 @@ async function startWorker(
   const tmux = `${opened.place.session}:${outcome.id}`;
   watchWorker(deps.db, params.worker, tmux);
   return { tmux, problem: null };
+}
+
+function fullAccessFlags(engine: string): readonly string[] {
+  const name = workerEngineName(engine);
+  return name === null ? [] : fullAccessArgs(ENGINES[name]);
 }
 
 async function steerWorker(

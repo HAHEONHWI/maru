@@ -214,4 +214,91 @@ describe("followClaude", () => {
     followClaude(frozen, `${lines(sessionLines())}\n`);
     expect(frozen).toEqual({ rows: [], turnEnded: false, rest: "" });
   });
+
+  it("skips a compaction summary and each wrapped user tag", () => {
+    const tags = [
+      "<command-message>",
+      "<command-name>",
+      "<command-args>",
+      "<local-command-stdout>",
+      "<local-command-stderr>",
+      "<local-command-caveat>",
+      "<system-reminder>",
+      "<task-notification>",
+      "<bash-input>",
+      "<bash-stdout>",
+      "<bash-stderr>",
+    ];
+    const wrapped = tags.map((tag) => ({ type: "user", message: { role: "user", content: `${tag}not a person` } }));
+    const state = followAll(
+      `${lines([
+        { type: "user", message: { role: "user", content: "Add a test" } },
+        { type: "user", isCompactSummary: true, message: { role: "user", content: "Earlier turns were compacted." } },
+        ...wrapped,
+        { type: "user", message: { role: "user", content: "[Request interrupted by user]" } },
+        { type: "user", message: { role: "user", content: "[Request interrupted by user for tool use]" } },
+        { type: "user", message: { role: "user", content: "See <system-reminder> in the notes" } },
+        {
+          type: "assistant",
+          message: { role: "assistant", content: [{ type: "text", text: "Added it." }], stop_reason: "end_turn" },
+        },
+      ])}\n`,
+    );
+    expect(state.rows).toEqual([
+      { kind: "user", text: "Add a test" },
+      { kind: "user", text: "See <system-reminder> in the notes" },
+      { kind: "assistant", text: "Added it." },
+    ]);
+  });
+
+  it("keeps a finished turn ended when the next user line is skipped", () => {
+    const ended = followAll(`${lines(sessionLines())}\n`);
+    const next = followClaude(ended, `${JSON.stringify({ type: "user", message: { content: "<system-reminder>note" } })}\n`);
+    expect(next.turnEnded).toBe(true);
+    expect(next.rows).toEqual(ended.rows);
+  });
+
+  it("settles a step when skipped user text shares the line with a tool result", () => {
+    const state = followAll(
+      `${lines([
+        {
+          type: "assistant",
+          message: { content: [{ type: "tool_use", id: "tool-9", name: "Read", input: { file_path: "/home/test/demo/parse.ts" } }] },
+        },
+        {
+          type: "user",
+          message: {
+            content: [
+              { type: "text", text: "<local-command-stdout>ok" },
+              { type: "tool_result", tool_use_id: "tool-9", content: "ok" },
+            ],
+          },
+        },
+      ])}\n`,
+    );
+    expect(state.rows).toEqual([
+      {
+        kind: "step",
+        id: "tool-9",
+        tool: "Read",
+        summary: JSON.stringify({ file_path: "/home/test/demo/parse.ts" }),
+        state: "done",
+      },
+    ]);
+  });
+
+  it("leaves a running step when the user line is an interrupt notice", () => {
+    const state = followAll(
+      `${lines([
+        {
+          type: "assistant",
+          message: { content: [{ type: "tool_use", id: "tool-8", name: "Bash", input: { command: "true" } }] },
+        },
+        { type: "user", message: { content: "[Request interrupted by user for tool use]" } },
+      ])}\n`,
+    );
+    expect(state.rows).toEqual([
+      { kind: "step", id: "tool-8", tool: "Bash", summary: JSON.stringify({ command: "true" }), state: "running" },
+    ]);
+  });
 });

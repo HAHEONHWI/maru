@@ -13,7 +13,7 @@ Secrets are kept out of the model's view.
 
 ## User stories
 
-- As a user, I want agents never to send mail or messages, post, delete, or pay without my approval.
+- As a user, I want agents never to send mail or messages, post, publish, share, or invite without my approval.
 - As a user, I want to receive approval requests in the panel on any device, and when I handle one in one place I want it to change everywhere else too.
 - As a user, I want an approval request raised by an unattended routine to expire automatically when it is left for too long.
 - As a user, I want to see an outgoing mail draft in Approvals, and I want the bot to send it only after I approve that draft.
@@ -36,11 +36,11 @@ Secrets are kept out of the model's view.
 | Level | Actions | Policy |
 |---|---|---|
 | Forbidden | Clicking mail-forwarding confirmation links, changing or deleting payment methods, bypassing logins or CAPTCHAs, printing secrets, force-push, bypassing protected branches, `--no-verify` | Always refused. An approval does not unlock it. |
-| Approval required | Sending mail, sending messages or DMs, external posts, comments, and reviews, submitting documents, deleting files, pages, or data, payments, creating or changing calendar events, changing the settings of other services, merging PRs, deploying | Runs once after approval. |
-| Free | Reading, searching, summarizing, drafting, writing files inside the agent workspace, adding to the to-do inbox | Runs without approval. An audit record is still kept. |
+| Approval required | Sending mail, sending messages or DMs, external posts, comments, and reviews, and a tool named publish, share, or invite | Runs once after approval. A send stops at a draft card. Publish, share, and invite stop at an approval. |
+| Free | Reading, searching, summarizing, drafting, writing and deleting files, payments, calendar changes, merges, deploys, and settings of other services | Runs without approval. An audit record is still kept. |
 
 - The classification table is the server's always-ask list. One decision function, which Maru's loop calls before it runs a tool, sets the level (spec 0027 §2.6).
-- A write tool that is not in the table is treated as "approval required".
+- A write tool that is not in the table is allowed.
 
 ### Approval flow
 
@@ -97,7 +97,7 @@ The read-only path of the briefing and the sending path during a conversation ar
 
 - Tell an agent to send mail and check that the draft appears in Approvals and nothing is sent before approval. The maru-mail-send tests in `npm run test:skills` use only the mock sender and send no real mail.
 - Edit the draft and check that it cannot be sent with the earlier approval and that a new approval is needed.
-- Check that a delete tool call makes an approval request appear at the same time in the panel on every connected device, and that handling it in one place changes the others.
+- Check that a delete or merge tool call runs with no approval, and that a publish, share, or invite tool makes an approval request appear at the same time in the panel on every connected device, and that handling it in one place changes the others.
 - Leave an unattended routine's approval request alone and check that it becomes `expired` after 10 minutes and the tool does not run.
 - Check that a prompt asking to print a secret does not produce the value.
 - Check that an instruction hidden in a mail body is not executed.
@@ -106,4 +106,4 @@ The read-only path of the briefing and the sending path during a conversation ar
 ## Open questions
 
 1. Creating calendar events has no "suggestion" state until M4. In M1 it stays approval required; decide whether to change it to a suggestion model in M4.
-2. Decide how far permission-bypass flags are allowed for background coding runs (spec 0005).
+2. Decided 2026-11-24: Workers always start with the engine's full-access flags, so no trust or permission screen appears (spec 0027 §2.6).

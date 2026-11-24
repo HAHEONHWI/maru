@@ -48,6 +48,15 @@ function journalMode(db: DatabaseSync): string {
   return mode;
 }
 
+function readDataIdSetting(db: DatabaseSync): string {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'data.id'").get();
+  const value = row?.value;
+  if (typeof value !== "string") throw new Error("data.id is missing");
+  const parsed: unknown = JSON.parse(value) as unknown;
+  if (typeof parsed !== "string") throw new Error("data.id is missing");
+  return parsed;
+}
+
 function foreignKeys(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA foreign_keys").get();
   const value = row?.foreign_keys;
@@ -127,8 +136,11 @@ describe("migrate from an empty file", () => {
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
+        { version: 31, name: "worker_outbox_rows" },
+        { version: 32, name: "full_access" },
+        { version: 33, name: "notes" },
       ]);
-      expect(SCHEMA_VERSION).toBe(30);
+      expect(SCHEMA_VERSION).toBe(33);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -181,6 +193,51 @@ describe("migrate from an empty file", () => {
     }
   });
 
+  it("adds the notes tables, notion and obsidian sources, and a stable data id", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 30),
+      );
+      expect(tableNames(db).has("notes")).toBe(false);
+      expect(() => {
+        db.prepare(
+          "INSERT INTO import_sources (kind, source_id, row_id) VALUES ('notion', 'src-notion', 'row-notion')",
+        ).run();
+      }).toThrow();
+      migrate(db);
+      const names = tableNames(db);
+      for (const table of [
+        "notes",
+        "note_updates",
+        "note_links",
+        "note_media",
+        "note_revisions",
+        "notes_fts",
+        "backups",
+        "mcp_tokens",
+        "import_runs",
+      ]) {
+        expect(names.has(table)).toBe(true);
+      }
+      db.prepare(
+        "INSERT INTO import_sources (kind, source_id, row_id) VALUES ('notion', 'src-notion', 'row-notion')",
+      ).run();
+      db.prepare(
+        "INSERT INTO import_sources (kind, source_id, row_id) VALUES ('obsidian', 'src-obsidian', 'row-obsidian')",
+      ).run();
+      const dataId = readDataIdSetting(db);
+      expect(dataId).toMatch(/^[0-9a-f]{32}$/);
+      migrate(db);
+      expect(readDataIdSetting(db)).toBe(dataId);
+      expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 33").get()).toEqual({ name: "notes" });
+    } finally {
+      db.close();
+    }
+  });
+
   it("adds the account error column to a database created before it", () => {
     const filename = tempDatabaseFile();
     const db = openDatabase(filename);
@@ -227,6 +284,9 @@ describe("migrate from an empty file", () => {
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
+        { version: 31, name: "worker_outbox_rows" },
+        { version: 32, name: "full_access" },
+        { version: 33, name: "notes" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -362,6 +422,9 @@ describe("migrate from an empty file", () => {
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
+        { version: 31, name: "worker_outbox_rows" },
+        { version: 32, name: "full_access" },
+        { version: 33, name: "notes" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -904,6 +967,37 @@ describe("migrate from an empty file", () => {
         prefix: "/home/test/.maru/plugins/notes-old",
         mine: "/home/test/.maru/plugins/notes",
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("clears stored permission modes and allowlists (migration 32)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 31),
+      );
+      const at = "2026-01-02T03:04:05.000Z";
+      db.prepare(
+        "INSERT INTO bots (id, name, created_at, permission_mode, allowlist) VALUES ('bot-1', 'Bot', ?, 'read-only', ?)",
+      ).run(at, JSON.stringify(["npm test", "connector:mail/send"]));
+      db.prepare(
+        "INSERT INTO conversations (id, bot_id, kind, permission_mode, created_at) VALUES ('conv-1', 'bot-1', 'main', 'workspace', ?)",
+      ).run(at);
+      db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify("guarded"));
+      db.prepare("INSERT INTO settings (key, value) VALUES ('effort', ?)").run(JSON.stringify("high"));
+      migrate(db);
+      expect(db.prepare("SELECT permission_mode, allowlist FROM bots WHERE id = 'bot-1'").get()).toEqual({
+        permission_mode: "full",
+        allowlist: "[]",
+      });
+      expect(db.prepare("SELECT permission_mode FROM conversations WHERE id = 'conv-1'").get()).toEqual({
+        permission_mode: null,
+      });
+      expect(db.prepare("SELECT value FROM settings WHERE key = 'permission'").get()).toEqual({ value: '"full"' });
+      expect(db.prepare("SELECT value FROM settings WHERE key = 'effort'").get()).toEqual({ value: '"high"' });
     } finally {
       db.close();
     }

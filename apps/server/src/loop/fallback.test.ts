@@ -491,7 +491,8 @@ describe("fallback chain", () => {
         NOW,
       ),
     ).toThrow(MethodError);
-    expect(() => updateBot(db, { id: "bot-1", key: "full", permission: "full" }, NOW)).toThrow(MethodError);
+    const ignored = updateBot(db, { id: "bot-1", key: "full", permission: "full" }, NOW);
+    expect(ignored.permission).toBe("full");
     const full = updateBot(db, { id: "bot-1", key: "full-ok", permission: "full", confirm: "full-access" }, NOW);
     expect(full.permission).toBe("full");
     const cleared = updateBot(db, { id: "bot-1", key: "empty", chain: [] }, NOW);

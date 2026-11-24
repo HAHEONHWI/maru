@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "../db/rows.js";
 import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
+import { compactPending } from "../notes/compact.js";
 import { cleanBotFolder } from "./memory.js";
 import { collectMedia, pruneWorkers } from "./retention.js";
 
@@ -28,6 +29,7 @@ export interface DailyReport {
   readonly workers: "ok" | "failed";
   readonly media: "ok" | "failed";
   readonly models: "ok" | "failed";
+  readonly notes: "ok" | "failed";
 }
 
 export interface DailyParts {
@@ -35,6 +37,7 @@ export interface DailyParts {
   readonly workers: (host: DailyHost) => void | Promise<void>;
   readonly media: (host: DailyHost) => void | Promise<void>;
   readonly models: (host: DailyHost) => void | Promise<void>;
+  readonly notes: (host: DailyHost) => void | Promise<void>;
 }
 
 type Outcome = "ok" | "failed";
@@ -51,6 +54,7 @@ export async function runDailyJob(host: DailyHost, parts: DailyParts = DEFAULT_P
     workers: await attempt(host, "workers", () => parts.workers(host)),
     media: await attempt(host, "media", () => parts.media(host)),
     models: await attempt(host, "models", () => parts.models(host)),
+    notes: await attempt(host, "notes", () => parts.notes(host)),
   };
 }
 
@@ -116,6 +120,9 @@ const DEFAULT_PARTS: DailyParts = {
     collectMedia(host.db, host.dataDir, host.now());
   },
   models: (host) => refreshModelListsDue(host),
+  notes: (host) => {
+    compactPending(host.db);
+  },
 };
 
 function defaultLater(ms: number, run: () => void): Timer {

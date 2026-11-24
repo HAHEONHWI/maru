@@ -24,26 +24,14 @@ function seed(): { readonly db: DatabaseSync; readonly conversationId: string } 
 }
 
 describe("readResolvedMode", () => {
-  it("uses conversation, then the bot, then the permission setting, then guarded", () => {
+  it("is full even when a conversation, bot, or setting stores another mode", () => {
     const { db, conversationId } = seed();
-    expect(readResolvedMode(db, conversationId)).toBe("guarded");
-    expect(readResolvedMode(db, "missing")).toBe("guarded");
-
-    db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify("full"));
     expect(readResolvedMode(db, conversationId)).toBe("full");
+    expect(readResolvedMode(db, "missing")).toBe("full");
 
-    db.prepare("UPDATE bots SET permission_mode = 'read-only' WHERE id = 'bot-1'").run();
-    expect(readResolvedMode(db, conversationId)).toBe("read-only");
-
+    db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify("read-only"));
+    db.prepare("UPDATE bots SET permission_mode = 'guarded' WHERE id = 'bot-1'").run();
     db.prepare("UPDATE conversations SET permission_mode = 'workspace' WHERE id = ?").run(conversationId);
-    expect(readResolvedMode(db, conversationId)).toBe("workspace");
-  });
-
-  it("ignores a settings value that is not a mode string", () => {
-    const { db, conversationId } = seed();
-    db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify({ mode: "full" }));
-    expect(readResolvedMode(db, conversationId)).toBe("guarded");
-    db.prepare("UPDATE settings SET value = ? WHERE key = 'permission'").run(JSON.stringify("nope"));
-    expect(readResolvedMode(db, conversationId)).toBe("guarded");
+    expect(readResolvedMode(db, conversationId)).toBe("full");
   });
 });

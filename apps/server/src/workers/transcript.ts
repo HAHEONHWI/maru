@@ -189,6 +189,14 @@ function storedIds(db: DatabaseSync, conversationId: string | null, run: string)
   return rows.map((row) => text(row, "id"));
 }
 
+/** Stores reduced rows from a joined device. The ids already stored for this run are read again, so a second pull does not insert them twice. */
+export function relayTranscriptRows(host: LoopHost, workerId: string, run: string, changes: readonly RowChange[]): void {
+  if (changes.length === 0) return;
+  const worker = readWorker(host.db, workerId);
+  if (worker === null) return;
+  storeTranscriptRows(host, workerId, run, storedIds(host.db, worker.transcript, run), changes);
+}
+
 export function storeTranscriptRows(
   host: LoopHost,
   workerId: string,

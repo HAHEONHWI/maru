@@ -12,6 +12,7 @@ import {
   ackWorkerEvents,
   checkDeviceWorkers,
   countDeviceWorkers,
+  limitWorkerEvents,
   readWorkerEvents,
   workerEventHandlers,
   type WorkerEventDeps,
@@ -20,7 +21,9 @@ import {
 import { systemPath } from "../test/system-path.test-util.js";
 
 const AGENT_SCRIPT = `#!/bin/sh
-dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
+prompt=""
+for prompt in "$@"; do :; done
+dir=$(printf '%s\\n' "$prompt" | sed -n 's/^Maru run folder: //p')
 printf 'ready\\n'
 while IFS= read -r line; do
   printf '%s\\n' "$line" >> "$dir/input.log"
@@ -109,6 +112,16 @@ async function startWorker(world: ReturnType<typeof box>, db: DatabaseSync, work
   await until(() => windows(world.runEnv), (list) => list.includes(tmux), "the run window");
   return tmux;
 }
+
+describe("worker event batches", () => {
+  it("returns a short batch once the frame budget is reached, and always one event", () => {
+    const huge = { id: 1, text: "x".repeat(800_000) };
+    const next = { id: 2, text: "y" };
+    expect(limitWorkerEvents([huge, next])).toEqual([huge]);
+    expect(limitWorkerEvents([next, { id: 3, text: "z" }])).toEqual([next, { id: 3, text: "z" }]);
+    expect(limitWorkerEvents([])).toEqual([]);
+  });
+});
 
 describe("worker events on a joined device", () => {
   it("stores one event when the run ends, drops the watched row, and hands the events out in id order", async () => {

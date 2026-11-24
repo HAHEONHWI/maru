@@ -134,7 +134,7 @@ export class SettingsCache {
   }
 
   onFrame(frame: EventFrame): boolean {
-    if (frame.event === "message.delta" || frame.event === "account.signIn") return true;
+    if (frame.event === "message.delta" || frame.event === "account.signIn" || frame.event === "import" || frame.event === "note.update") return true;
     if (this.#phase !== "live") {
       this.#queue.push(frame);
       return false;
@@ -352,7 +352,7 @@ export class SettingsCache {
   #settings(): Result<"settings.get"> {
     const stored = readOne(this.#db, "settings", SETTINGS_ID, settings);
     const eventSeq = this.#eventSeq();
-    if (stored === undefined) return { permission: "guarded", effort: null, device: null, folder: null, eventSeq };
+    if (stored === undefined) return { permission: "full", effort: null, device: null, folder: null, eventSeq };
     return { ...stored, eventSeq };
   }
 
@@ -454,6 +454,9 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "reset":
     case "message.delta":
     case "account.signIn":
+    case "import":
+    case "note":
+    case "note.update":
     case "reaction":
     case "approval":
     case "notice":

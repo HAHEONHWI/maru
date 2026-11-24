@@ -14,6 +14,8 @@ import {
   device,
   emoji,
   id,
+  importSourceName,
+  importStage,
   label,
   message,
   modelList,
@@ -35,12 +37,14 @@ import {
   text,
   turn,
   url,
+  noteRecord,
+  yjsUpdate,
 } from "./model.js";
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
- * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn` and `move` are never stored:
+ * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn`, `move`, `import`, and `note.update` are never stored:
  * their frame carries the latest stored `seq` instead of a new one, and resume
  * does not replay them.
  */
@@ -109,6 +113,12 @@ export const EVENTS = {
   agent: object({ agents: array(agent, { max: 1000 }) }),
   worker: workerRecord,
   move,
+  import: object({ source: importSourceName, stage: importStage, done: count, total: count }),
+  note: tagged("change", {
+    upsert: object({ note: noteRecord }),
+    delete: object({ id }),
+  }),
+  "note.update": object({ id, update: yjsUpdate, origin: string({ min: 1, max: 256 }) }),
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

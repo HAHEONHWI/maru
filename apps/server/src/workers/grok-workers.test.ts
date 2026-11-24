@@ -55,7 +55,7 @@ describe("Grok Build Workers over ACP", () => {
     expect(mark(world, "cancel")).toBe("cancel");
   }, 60_000);
 
-  it("fails with the exit code in Grok Build's name, and refuses a missing CLI and other devices", async () => {
+  it("fails with the exit code in Grok Build's name, and refuses a missing CLI", async () => {
     const world = await bootCopilotWorld(true, "hang", "grok");
     await callMethod(world.daemon.socketPath, "worker.start", {
       id: "wrk-die",
@@ -72,9 +72,8 @@ describe("Grok Build Workers over ACP", () => {
     const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
     const primary = devices.find((device) => device.id === world.primary);
     if (primary === undefined) throw new Error("no primary");
-    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "grok")).toBe(
-      "Grok Build runs Workers on the primary only, not on the device test-box",
-    );
+    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "grok")).toBeNull();
+    expect(agentProblem(world.services.db, { ...primary, kind: "joined", name: "test-box" }, "grok")).toBeNull();
 
     const missing = await bootCopilotWorld(false, "hang", "grok");
     const absent = await callMethod(missing.daemon.socketPath, "worker.start", {

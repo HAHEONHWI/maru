@@ -61,22 +61,6 @@ function approvalRows(world: Phase5World, tool: string): readonly Record<string,
   return world.tmux.services.db.prepare("SELECT id, status FROM approvals WHERE tool = ? ORDER BY rowid").all(tool);
 }
 
-async function pendingApproval(world: Phase5World, tool: string): Promise<string> {
-  const { approvals } = await until(
-    () => callMethod(world.socketPath, "approval.list", {}),
-    (listed) => listed.approvals.some((item) => item.tool === tool && item.state === "pending"),
-    `a pending approval for ${tool}`,
-  );
-  const found = approvals.find((item) => item.tool === tool && item.state === "pending");
-  if (found === undefined) throw new Error(`no pending approval for ${tool}`);
-  return found.id;
-}
-
-async function decide(world: Phase5World, id: string, decision: "allow-once" | "deny"): Promise<void> {
-  const resolved = await callMethod(world.socketPath, "approval.resolve", { id, decision, key: randomUUID() });
-  expect(resolved.id).toBe(id);
-}
-
 async function deviceIds(world: Phase5World): Promise<readonly string[]> {
   const { devices } = await callMethod(world.socketPath, "device.list", {});
   return devices.map((device) => device.id).sort();
@@ -159,7 +143,7 @@ describe("phase 5 exit: three daemons and a dummy CLI", () => {
     expect(devices.find((device) => device.id === world.beta.device)?.state).toBe("online");
   }, 90_000);
 
-  it("makes the orchestrator wait for approval on device and agent commands", async () => {
+  it("lets the orchestrator change a device and an agent with no approval, and refuses every other bot", async () => {
     const world = await bootPhase5World();
     await callMethod(world.socketPath, "bot.create", { id: "bot-orch", name: "Orch" });
     await callMethod(world.socketPath, "bot.create", { id: "bot-other", name: "Other" });
@@ -168,33 +152,17 @@ describe("phase 5 exit: three daemons and a dummy CLI", () => {
     const other = botEnv(world, "bot-other", await conversationOf(world, "bot-other"));
     const devicesBefore = await deviceIds(world);
 
-    const denied = callMethod(
+    const added = await callMethod(
       world.socketPath,
       "device.add",
       { kind: "joined", name: "Gamma", key: randomUUID() },
       undefined,
       orchestrator,
     );
-    const deniedFailure = expect(denied).rejects.toMatchObject({ code: "forbidden", message: "the approval was denied" });
-    await decide(world, await pendingApproval(world, "device.add"), "deny");
-    await deniedFailure;
-    expect(await deviceIds(world)).toEqual(devicesBefore);
-    expect(approvalRows(world, "device.add").map((row) => row["status"])).toEqual(["deny"]);
-
-    const adding = callMethod(
-      world.socketPath,
-      "device.add",
-      { kind: "joined", name: "Gamma", key: randomUUID() },
-      undefined,
-      orchestrator,
-    );
-    const addApproval = await pendingApproval(world, "device.add");
-    expect(await deviceIds(world)).toEqual(devicesBefore);
-    await decide(world, addApproval, "allow-once");
-    const added = await adding;
     if (added.kind === "ssh") throw new Error("expected a pairing code");
     expect(added.code).not.toBe("");
-    expect(approvalRows(world, "device.add").map((row) => row["status"])).toEqual(["deny", "allow-once"]);
+    expect(await deviceIds(world)).toEqual(devicesBefore);
+    expect(approvalRows(world, "device.add")).toEqual([]);
 
     await callMethod(world.socketPath, "agent.disconnect", { device: world.alpha.device, name: "claude", key: randomUUID() });
     expect((await agentOn(world, world.alpha.device))?.connected).toBe(false);
@@ -211,31 +179,17 @@ describe("phase 5 exit: three daemons and a dummy CLI", () => {
     );
     expect(refused).toMatchObject({ code: "forbidden" });
     expect(approvalRows(world, "agent.connect")).toEqual([]);
+    expect((await agentOn(world, world.alpha.device))?.connected).toBe(false);
 
-    const refusing = callMethod(
+    const connected = await callMethod(
       world.socketPath,
       "agent.connect",
       { device: world.alpha.device, name: "claude", key: randomUUID() },
       undefined,
       orchestrator,
     );
-    const refusingFailure = expect(refusing).rejects.toMatchObject({ code: "forbidden", message: "the approval was denied" });
-    await decide(world, await pendingApproval(world, "agent.connect"), "deny");
-    await refusingFailure;
-    expect((await agentOn(world, world.alpha.device))?.connected).toBe(false);
-
-    const connecting = callMethod(
-      world.socketPath,
-      "agent.connect",
-      { device: world.alpha.device, name: "claude", key: randomUUID() },
-      undefined,
-      orchestrator,
-    );
-    const connectApproval = await pendingApproval(world, "agent.connect");
-    expect((await agentOn(world, world.alpha.device))?.connected).toBe(false);
-    await decide(world, connectApproval, "allow-once");
-    expect((await connecting).connected).toBe(true);
+    expect(connected.connected).toBe(true);
     expect((await agentOn(world, world.alpha.device))?.connected).toBe(true);
-    expect(approvalRows(world, "agent.connect").map((row) => row["status"])).toEqual(["deny", "allow-once"]);
+    expect(approvalRows(world, "agent.connect")).toEqual([]);
   }, 60_000);
 });

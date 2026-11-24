@@ -59,14 +59,13 @@ describe("parseReview", () => {
 });
 
 describe("reviewRequired", () => {
-  it("skips read-only and write outside workspace", () => {
-    expect(reviewRequired("send", "read-only")).toBe(false);
-    expect(reviewRequired("irreversible", "read-only")).toBe(false);
-    expect(reviewRequired("send", "guarded")).toBe(true);
-    expect(reviewRequired("irreversible", "full")).toBe(true);
-    expect(reviewRequired("write", "workspace")).toBe(true);
-    expect(reviewRequired("write", "guarded")).toBe(false);
-    expect(reviewRequired("write", "full")).toBe(false);
-    expect(reviewRequired("read", "workspace")).toBe(false);
+  it("reviews a send and a publish, share, or invite, and nothing else", () => {
+    expect(reviewRequired("send", "send")).toBe(true);
+    expect(reviewRequired("write", "publishPage")).toBe(true);
+    expect(reviewRequired("read", "shareFile")).toBe(true);
+    expect(reviewRequired("send", "inviteUser")).toBe(true);
+    expect(reviewRequired("irreversible", "delete_page")).toBe(false);
+    expect(reviewRequired("write", "update")).toBe(false);
+    expect(reviewRequired("read", "search")).toBe(false);
   });
 });

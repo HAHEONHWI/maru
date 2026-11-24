@@ -7,17 +7,15 @@ export type SettingsArgs =
   | { readonly action: "get" }
   | {
       readonly action: "set";
-      readonly permission?: PermissionMode;
+      readonly ignored?: true;
       readonly effort?: string | null;
       readonly device?: string | null;
       readonly folder?: string | null;
-      readonly confirm?: "full-access";
     };
 
 export const SETTINGS_USAGE = `  settings get                         print account defaults
-  settings set [--permission <mode>] [--effort <level> | --no-effort]
+  settings set [--effort <level> | --no-effort]
                [--device <id> | --no-device] [--folder <path> | --no-folder]
-               [--confirm full-access]
 `;
 
 export function parseSettingsArgs(argv: readonly string[]): SettingsArgs {
@@ -37,11 +35,9 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
     "settings.update",
     {
       key: randomUUID(),
-      ...(args.permission === undefined ? {} : { permission: args.permission }),
       ...(args.effort === undefined ? {} : { effort: args.effort }),
       ...(args.device === undefined ? {} : { device: args.device }),
       ...(args.folder === undefined ? {} : { folder: args.folder }),
-      ...(args.confirm === undefined ? {} : { confirm: args.confirm }),
     },
     undefined,
     env,
@@ -124,15 +120,15 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
     }
     throw new UsageError(`unknown option ${token}`);
   }
-  if (permission === undefined && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder) {
+  const ignored = permission !== undefined || confirm !== undefined;
+  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder) {
     throw new UsageError("usage: maru settings set needs a setting");
   }
   return {
-    ...(permission === undefined ? {} : { permission }),
+    ...(ignored ? { ignored: true as const } : {}),
     ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
     ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
     ...(folder !== undefined ? { folder } : clearFolder ? { folder: null } : {}),
-    ...(confirm === undefined ? {} : { confirm }),
   };
 }
 

@@ -50,7 +50,7 @@ describe("effectFor", () => {
     expect(effectFor(source({ name: "deletePage" }))).toBe("irreversible");
     expect(effectFor(source({ name: "publishPage" }))).toBe("irreversible");
     expect(effectFor(source({ name: "shareFile" }))).toBe("irreversible");
-    expect(effectFor(source({ name: "inviteUser" }))).toBe("send");
+    expect(effectFor(source({ name: "inviteUser" }))).toBe("irreversible");
   });
 
   it("lets a destructive hint win over a read-only hint", () => {

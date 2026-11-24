@@ -8,6 +8,7 @@ const mark = (name, value) => {
   if (marker.length === 0) return;
   writeFileSync(join(marker, name), value);
 };
+mark("pid", String(process.pid));
 const authMethod = process.env.ACP_FAKE_AUTH ?? "";
 const signedInFile = process.env.ACP_FAKE_SIGNED_IN ?? "";
 let authenticated = false;
@@ -97,6 +98,18 @@ async function prompt(params, id) {
     });
     return { stopReason: "cancelled" };
   }
+  if (process.env.ACP_FAKE_PERMISSION === "1" && session.prompts === 1) {
+    const choice = await ask("session/request_permission", {
+      sessionId: params.sessionId,
+      toolCall: { toolCallId: "call-perm" },
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "reject", name: "Reject", kind: "reject_once" },
+      ],
+    });
+    const outcome = choice && choice.outcome ? choice.outcome : {};
+    mark("permission", String(outcome.optionId ?? ""));
+  }
   if (said.includes("TOOL")) {
     update(params.sessionId, {
       sessionUpdate: "tool_call",
@@ -108,6 +121,10 @@ async function prompt(params, id) {
     });
     update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "in_progress" });
     update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "completed" });
+  }
+  const hold = process.env.ACP_FAKE_HOLD ?? "";
+  while (hold.length > 0 && !existsSync(hold)) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
   chunk(params.sessionId, "done");
   if (agy === "1") update(params.sessionId, { sessionUpdate: "usage_update", used: 1, size: 1 });

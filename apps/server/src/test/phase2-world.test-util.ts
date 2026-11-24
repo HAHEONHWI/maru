@@ -18,7 +18,9 @@ export const SSH_HOST = "test-box";
 const WAIT_MS = 20_000;
 
 const CODEX_SCRIPT = `#!/bin/sh
-dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
+prompt=""
+for prompt in "$@"; do :; done
+dir=$(printf '%s\\n' "$prompt" | sed -n 's/^Maru run folder: //p')
 sessions="$HOME/.codex/sessions/2026/01/01"
 mkdir -p "$sessions"
 rollout="$sessions/rollout-$$.jsonl"
