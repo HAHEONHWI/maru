@@ -112,7 +112,7 @@ describe("phase 2 exit: a pinned Worker with two clients", () => {
         stopRequested: true,
         capabilities: ["rerun"],
       });
-      expect(await noticed(client, "Worker wrk-pinned cancelled. Pinned worker")).toMatchObject({ kind: "worker", bot: "bot-1", conversation });
+      expect(client.events.some((event) => event.event === "notice" && event.data.text === "Worker wrk-pinned cancelled. Pinned worker")).toBe(false);
     }
     await until(() => tmuxWindows(world.remoteEnv), (windows) => windows.length === 0, "the window to close");
     expect(await findWorker(other, "bot-1", "wrk-pinned")).toEqual(await findWorker(starter, "bot-1", "wrk-pinned"));
@@ -380,11 +380,6 @@ function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
 async function agentReady(runsRoot: string, target: string): Promise<void> {
   const log = join(runsRoot, runIdOf(target), "tty.log");
   await until(() => readText(log), (content) => content.includes("ready"), "the agent to be ready");
-}
-
-async function noticed(client: TestClient, line: string): Promise<EventFrame["data"]> {
-  const frame = await eventSeen(client, (event) => event.event === "notice" && event.data.text === line, `the notice ${line}`);
-  return frame.data;
 }
 
 async function rowSeen(client: TestClient, conversation: string, kind: "user" | "assistant", text: string): Promise<EventFrame["data"]> {
