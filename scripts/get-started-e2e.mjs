@@ -14,7 +14,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { launch } from "./bench-desktop.mjs";
+import { connect, launch } from "./bench-desktop.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const maruBin = path.join(root, "apps", "server", "dist", "cli", "bin.js");
@@ -35,9 +35,18 @@ const ARTIFACT_PAGE = [
   "<!doctype html>",
   "<title>loading</title>",
   "<h1>Budget</h1>",
+  "<button id=\"pick\" type=\"button\">Option B</button>",
   "<script>",
   "fetch('https://example.com/').then(() => 'open', () => 'blocked')",
   "  .then((network) => { document.title = 'artifact ' + (1 + 1) + ' ' + network })",
+  "document.getElementById('pick').addEventListener('click', () => {",
+  "  const send = window.maru && window.maru.sendPrompt",
+  "  if (typeof send !== 'function') { document.body.dataset.handed = 'missing'; return }",
+  "  send('Option B').then(",
+  "    () => { document.body.dataset.handed = 'yes' },",
+  "    () => { document.body.dataset.handed = 'no' },",
+  "  )",
+  "})",
   "</script>",
 ].join("\n");
 
@@ -390,6 +399,47 @@ function pageText() {
   return document.body.innerText;
 }
 
+function composerState() {
+  const field = document.querySelector(".composer-input");
+  const users = [...document.querySelectorAll('[data-role="user"]')].map(
+    (node) => node.textContent ?? "",
+  );
+  return {
+    draft: field instanceof HTMLTextAreaElement ? field.value : "",
+    focused: document.activeElement === field,
+    userOptionB: users.filter((text) => text.includes("Option B")).length,
+  };
+}
+
+async function artifactGuest(targetsUrl) {
+  const list = await fetch(targetsUrl).then((response) => response.json());
+  const target = list.find(
+    (entry) =>
+      typeof entry.url === "string" && entry.url.startsWith("maru-artifact:"),
+  );
+  if (!target?.webSocketDebuggerUrl) return null;
+  return connect(target.webSocketDebuggerUrl);
+}
+
+async function clickGuest(guestCdp, selector) {
+  const box = await guestCdp.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, selector);
+  if (!box) throw new Error(`no ${selector} in the artifact page`);
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+    await guestCdp.send("Input.dispatchMouseEvent", {
+      type,
+      x: box.x,
+      y: box.y,
+      button: "left",
+      clickCount: type === "mouseMoved" ? 0 : 1,
+    });
+  }
+}
+
 function dialogOpen() {
   return document.querySelector('[role="dialog"]') !== null;
 }
@@ -685,6 +735,71 @@ async function firstRun(world, options, log, model, daemon) {
       guest.title === "artifact 2 blocked",
       guest.title,
     );
+    let guestCdp = null;
+    try {
+      guestCdp = await until(
+        "the artifact page can be debugged",
+        () => artifactGuest(app.targetsUrl),
+        (value) => value !== null,
+        10_000,
+      );
+      const bridge = await guestCdp.evaluate(() => ({
+        keys: window.maru ? Object.keys(window.maru) : null,
+        send: typeof window.maru?.sendPrompt,
+        clipboard: typeof window.maru?.clipboard,
+      }));
+      check(
+        log,
+        "the artifact page exposes only sendPrompt",
+        bridge.send === "function" &&
+          Array.isArray(bridge.keys) &&
+          bridge.keys.length === 1 &&
+          bridge.keys[0] === "sendPrompt" &&
+          bridge.clipboard === "undefined",
+        JSON.stringify(bridge),
+      );
+      const early = await guestCdp.evaluate(async () => {
+        try {
+          await window.maru.sendPrompt("loaded");
+          return "accepted";
+        } catch (error) {
+          return error instanceof Error ? error.message : "refused";
+        }
+      });
+      check(
+        log,
+        "a call before a click is refused",
+        early !== "accepted",
+        early,
+      );
+      const before = await cdp.evaluate(composerState);
+      await clickGuest(guestCdp, "#pick");
+      const handed = await until(
+        "the button hands Option B to the composer",
+        async () => ({
+          ...(await cdp.evaluate(composerState)),
+          handed: await guestCdp.evaluate(
+            () => document.body.dataset.handed ?? "",
+          ),
+        }),
+        (state) =>
+          state.draft === "Option B" &&
+          state.handed === "yes" &&
+          state.focused === true,
+        10_000,
+      );
+      check(
+        log,
+        "the button fills the composer with Option B and sends nothing",
+        handed.draft === "Option B" &&
+          handed.focused === true &&
+          handed.userOptionB === before.userOptionB &&
+          handed.userOptionB === 0,
+        JSON.stringify(handed),
+      );
+    } finally {
+      guestCdp?.close();
+    }
     const header = await until(
       "the pane shows the page's title",
       () =>

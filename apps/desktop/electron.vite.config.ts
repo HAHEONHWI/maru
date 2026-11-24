@@ -43,6 +43,14 @@ export default defineConfig({
     },
   },
   preload: {
+    build: {
+      rolldownOptions: {
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          artifactPrompt: resolve(__dirname, 'src/preload/artifactPrompt.ts'),
+        },
+      },
+    },
     resolve: {
       alias: [
         {

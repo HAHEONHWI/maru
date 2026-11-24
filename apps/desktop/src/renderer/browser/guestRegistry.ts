@@ -13,6 +13,7 @@ export type BrowserGuestElement = HTMLElement & {
   setZoomFactor(factor: number): void
   loadURL(url: string): void
   getWebContentsId(): number
+  send?(channel: string, payload: unknown): void
   addEventListener(type: string, listener: (event: Event) => void): void
   removeEventListener(type: string, listener: (event: Event) => void): void
 }

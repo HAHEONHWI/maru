@@ -23,7 +23,7 @@ A bot can hand over a file, and it can hand over a small interactive page. The f
 | `maru send --file` attaches the file to the message                                          | A page made of several files (a folder with assets)      |
 | An HTML, Markdown, or SVG attachment is an artifact: a card in the message, opened in a pane | Editing an artifact in place, or by selecting part of it |
 | The page runs in its own session with a fixed list of script hosts                           | A list of all artifacts, sharing, publishing             |
-| Other attachments keep the file chip                                                         | Storage, model calls, or connectors from inside a page   |
+| A page may put plain text into the composer it was opened from; the user sends it           | Reading the chat, storage, or a model call from a page   |
 
 ## Design
 
@@ -59,7 +59,7 @@ In both fixed pages the app supplies the frame, and the file supplies only its c
 The artifact is loaded from one of the addresses above, in a browser pane whose guest uses a session of its own (`persist:maru-artifacts`), not the browser pane's session.
 
 - The session has no cookies or sign-ins from the user's browsing, and each artifact is its own origin, so one artifact cannot read another's storage.
-- The guest has no Node, no preload from the app, and a sandboxed renderer, like every browser pane guest.
+- The guest has no Node and a sandboxed renderer. Its preload exposes one function, `window.maru.sendPrompt`, and nothing else. A browser pane's guest does not get that preload, so `window.maru` is undefined there.
 - The app answers `maru-artifact:` requests from the media cache. A path other than `/`, `/markdown`, or `/svg` is `404`.
 - Requests to anything else are refused, except `https:` requests to these hosts, which is where a self-contained page gets its libraries and fonts: `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com`, `code.jquery.com`, `fonts.googleapis.com`, `fonts.gstatic.com`. `data:` and `blob:` URLs work.
 - A link to an `http:` or `https:` page does not load in the artifact's pane. It opens in a browser pane, in the browser pane's session.
@@ -68,6 +68,16 @@ The artifact is loaded from one of the addresses above, in a browser pane whose 
 - The pane never shows the `maru-artifact:` address. Where a browser pane has its address, it shows the page's own title, or "Page" when the page has none. That name is plain text: a click or ⌘L does not make it editable, and there are no address suggestions or search. Back, Forward, and Reload stay; Open in the system browser is not offered, since the page exists only in the app.
 - The tab reads the page's own `<title>` once the page sets one. Before that, and for a page without a title, it reads the name of the file it was opened from without the `.html` extension (`report.html` gives "report"). A page opened without a file name reads "Page". The tab never shows the address or the media id, even when the page reports one of them as its title.
 - Typing a web address into the artifact's pane is not supported. A link in the page opens in a browser pane, as above.
+
+### Handing a message to the conversation
+
+`window.maru.sendPrompt(text)` puts `text` in the composer of the conversation the page was opened from and focuses the composer. It does not send.
+
+- `text` is plain text of at most 4000 characters. A value that is not a string, or a longer string, is refused.
+- The call works only after the user has clicked or typed in the page. A call on load is refused, and so is a click the page scripts for itself.
+- At most one call per second per page. A second call within a second is refused.
+- If the page was not opened from a conversation that is open, the call rejects.
+- The page cannot read the conversation, and it cannot call a model or a connector.
 
 ### Preview, Source, Copy, and Save
 
@@ -80,7 +90,7 @@ To the right of the page's name, the artifact pane has four icon buttons with la
 
 ### What a bot is told
 
-The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send --file` delivers a file, and that one self-contained `.html` file opens beside the chat as a page the user can use, with the list of hosts it may load scripts from.
+The fixed commands text (spec 0027 §2.5) and `skill:maru` say that `maru send --file` delivers a file, and that one self-contained `.html` file opens beside the chat as a page the user can use, with the list of hosts it may load scripts from. They also say that the page may call `window.maru.sendPrompt(text)` to put plain text into the composer. The user sends it.
 
 ### Page errors
 
@@ -95,14 +105,16 @@ A user can hand a broken page back to the bot that made it.
 ## Security
 
 - A page is code a model wrote. It gets nothing the browser pane would not give a random web page, and less: no user cookies, and no network beyond the listed hosts.
+- The one addition is a small preload on the artifact session only. It puts `window.maru.sendPrompt` on the page and nothing else: no Node, no IPC object, and no other function. A browser pane does not get this preload, so `window.maru` is undefined there.
+- A page can write text into the composer. That is the threat: the text can be misleading, and a person might send it without noticing. It is acceptable because the call never sends. The text is plain, at most 4000 characters, and it sits in the composer for the user to read. The page can do this only after the user has clicked or typed in the page, so a script cannot fill the composer on load, and at most once a second. If the page was not opened from an open conversation, the call rejects.
 - The file's bytes are stored as they were sent, and Save saves them as they were sent. The app does not rewrite an HTML artifact. A Markdown or SVG artifact is read from those same bytes and drawn inside a fixed page the app makes: raw HTML in the Markdown is shown as text, and a script inside an SVG does not run, because the drawing is loaded as an image and never inlined into the page.
 - An HTML file a user attaches to their own message is drawn the same way and runs under the same rules.
 
 ## Test plan
 
 - Server: a file post stores media, binds it to the conversation, and the rendered message has one attachment with the name, type, and size. A file outside the bot folder, a folder, and the sealed store are refused as before.
-- Desktop: an HTML, Markdown, or SVG attachment draws a card and Open asks for a pane at the matching address with the file's name; another type draws a chip. The `/markdown` page renders a heading and a GFM table and shows raw HTML as text, the `/svg` page holds the drawing in an `img` and no script, a path outside the three is `404`, and every answer carries the policy. The `/source` response escapes the file, numbers its lines, and allows no script; `artifacts:read-text` refuses a file over 5 MB; the pane's controls switch, copy, and save, and a web page's pane has none of them. The request filter allows the artifact's own addresses and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane. An artifact that logs an error shows the bar, Show lists the message, a reload clears it, and a browser pane does not; Ask the bot to fix it fills the origin conversation's composer without sending, keeping a draft that was already there. An artifact tab reads the page's `<title>`, else the file name, else "Page", and never the address or the media id.
-- End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused.
+- Desktop: an HTML, Markdown, or SVG attachment draws a card and Open asks for a pane at the matching address with the file's name; another type draws a chip. The `/markdown` page renders a heading and a GFM table and shows raw HTML as text, the `/svg` page holds the drawing in an `img` and no script, a path outside the three is `404`, and every answer carries the policy. The `/source` response escapes the file, numbers its lines, and allows no script; `artifacts:read-text` refuses a file over 5 MB; the pane's controls switch, copy, and save, and a web page's pane has none of them. The request filter allows the artifact's own addresses and a listed host, and refuses any other URL. A navigation to an `https:` page is handed to a browser pane. An artifact that logs an error shows the bar, Show lists the message, a reload clears it, and a browser pane does not; Ask the bot to fix it fills the origin conversation's composer without sending, keeping a draft that was already there. An artifact tab reads the page's `<title>`, else the file name, else "Page", and never the address or the media id. A call to `window.maru.sendPrompt("Option B")` after a click fills that conversation's composer with "Option B" and sends nothing. A call on load, a second call within a second, and a text over 4000 characters are refused. `window.maru` is undefined in a browser pane, and on an artifact it has only `sendPrompt`.
+- End to end (`npm run e2e:get-started`): against a real daemon and the real app, a bot's `maru send --file page.html` arrives as a card, Open loads it in the artifact session, the page's script runs, and its request to another site is refused. A button on the page that calls `window.maru.sendPrompt("Option B")` fills the composer with that text and sends nothing.
 
 ## Open questions
 

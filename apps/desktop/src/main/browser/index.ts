@@ -15,6 +15,7 @@ export function registerBrowser(deps: RegisterBrowserDeps): () => void {
     session,
     app,
     chromeVersion: deps.chromeVersion ?? process.versions.chrome,
+    artifactPreloadPath: join(__dirname, '../preload/artifactPrompt.js'),
     sendToHost: (host, channel, payload) => {
       if (!host.isDestroyed()) host.send(channel, payload)
     },
