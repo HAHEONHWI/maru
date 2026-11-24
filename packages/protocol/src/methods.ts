@@ -115,6 +115,65 @@ const noteRevision = object({
   props: jsonValue,
 });
 
+const importKind = oneOf(["notion", "obsidian"] as const);
+const importRole = oneOf(["page", "collection", "row", "attachment", "other"] as const);
+const namedCount = object({ name: string({ min: 1, max: 200 }), count });
+const importCounts = object({
+  pages: count,
+  collections: count,
+  rows: count,
+  properties: array(namedCount, { max: 500 }),
+  propertyValues: array(namedCount, { max: 500 }),
+  relationEdges: array(namedCount, { max: 500 }),
+  attachments: count,
+  internalLinks: count,
+});
+const convertedNote = object(
+  {
+    sourceId: string({ min: 1, max: 512 }),
+    kind: oneOf(NOTE_KINDS),
+    parentSourceId: nullable(string({ min: 1, max: 512 })),
+    position: string({ min: 1, max: 1024 }),
+    title: string({ max: 10_000 }),
+    body: string({ max: 2_097_152 }),
+    created: timestamp,
+    updated: timestamp,
+    sourcePlain: string({ max: 2_097_152 }),
+  },
+  {
+    props: jsonValue,
+    schema: jsonValue,
+    views: jsonValue,
+    attachments: array(object({ name: string({ min: 1, max: 1024 }) }), { max: 100 }),
+  },
+);
+const importSkip = object(
+  { rule: string({ min: 1, max: 200 }), count },
+  {
+    type: string({ min: 1, max: 200 }),
+    sourceId: string({ min: 1, max: 512 }),
+    title: string({ max: 10_000 }),
+    role: importRole,
+  },
+);
+const importMissing = object(
+  {
+    sourceId: string({ min: 1, max: 512 }),
+    reason: string({ min: 1, max: 500 }),
+    role: importRole,
+  },
+  { title: string({ max: 10_000 }) },
+);
+const attachmentFailure = object({
+  page: string({ min: 1, max: 512 }),
+  name: string({ min: 1, max: 1024 }),
+  reason: string({ min: 1, max: 500 }),
+});
+const externalFile = object({
+  page: string({ min: 1, max: 512 }),
+  url: string({ min: 1, max: 2000 }),
+});
+
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
     if (value === true) return true;
@@ -928,6 +987,34 @@ export const METHODS = {
   "mcp.token.remove": {
     params: object({ id, key }),
     result: empty,
+  },
+  /** Open, write one batch, or finish a notes import (spec 0040 §7.2). */
+  "note.import": {
+    params: object(
+      { key, kind: importKind, label, phase: oneOf(["open", "batch", "finish"] as const) },
+      {
+        notes: array(convertedNote, { max: 50 }),
+        source: importCounts,
+        skipped: array(importSkip, { max: 500 }),
+        missing: array(importMissing, { max: 500 }),
+        attachmentFailures: array(attachmentFailure, { max: 500 }),
+        externalFiles: array(externalFile, { max: 500 }),
+        brokenTargets: array(string({ min: 1, max: 512 }), { max: 2000 }),
+        ownerConfirmed: boolean,
+      },
+    ),
+    result: object({
+      runId: id,
+      phase: string({ min: 1, max: 32 }),
+      created: count,
+      updated: count,
+      merged: count,
+      resumed: boolean,
+      rootId: nullable(id),
+      reportNoteId: nullable(id),
+      pass: nullable(text),
+      report: nullable(text),
+    }),
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

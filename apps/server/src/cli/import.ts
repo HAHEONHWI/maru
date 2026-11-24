@@ -3,11 +3,16 @@ import type { ImportSourceName, Params } from "@chaeyn/maru-protocol";
 import { dataPaths } from "../daemon/paths.js";
 import { UsageError } from "../daemon/errors.js";
 import { writeGrokExportSkill } from "../import/agents/grok-bot-bundle.js";
+import { runNoteImport } from "../notes/import/core.js";
+import { syntheticReader } from "../notes/import/synthetic.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 import type { CliResult } from "./run.js";
 
 const IMPORT_TIMEOUT_MS = 600_000;
+const NOTE_IMPORT_TIMEOUT_MS = 30_000;
+
+const SYNTHETIC_USAGE = "usage: maru import synthetic --label <label> [--kind notion|obsidian]";
 
 const OPENCLAW_USAGE = "usage: maru import openclaw [--from <dir>] [--dry-run]";
 const GROK_USAGE = [
@@ -32,7 +37,8 @@ export type ImportArgs =
       readonly exportDir?: string;
       readonly bundle?: string;
       readonly dryRun: boolean;
-    };
+    }
+  | { readonly source: "synthetic"; readonly label: string; readonly kind: "notion" | "obsidian" };
 
 export function parseImportArgs(argv: readonly string[]): ImportArgs {
   const source = argv[0];
@@ -40,6 +46,7 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
   if (source === "openclaw") return { source, ...parseOpenClaw(argv.slice(1)) };
   if (source === "claude-code" || source === "codex") return parseSession(source, argv.slice(1));
   if (source === "grok-bot") return parseGrok(argv.slice(1));
+  if (source === "synthetic") return parseSynthetic(argv.slice(1));
   if (source.startsWith("-")) throw new UsageError(`unknown option ${source}`);
   throw new UsageError(`unknown import source ${source}`);
 }
@@ -52,6 +59,7 @@ export async function runImportCommand(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<CliResult> {
   if (args.source === "openclaw") return runOpenClaw(args, dataDir, home, now, env);
+  if (args.source === "synthetic") return runSynthetic(args, dataDir, env);
   if (args.source === "grok-bot" && "saveSkill" in args) {
     const file = await writeGrokExportSkill(args.saveSkill);
     return { exitCode: 0, stdout: `${file}\n`, stderr: "" };
@@ -190,7 +198,7 @@ function parseGrok(argv: readonly string[]): ImportArgs {
 }
 
 function agentParams(
-  args: Exclude<ImportArgs, { source: "openclaw" } | { saveSkill: string }>,
+  args: Exclude<ImportArgs, { source: "openclaw" } | { source: "synthetic" } | { saveSkill: string }>,
   device: string | undefined,
 ): Params<"import.run"> {
   const source: ImportSourceName = args.source;
@@ -227,6 +235,48 @@ async function runOpenClaw(
     home,
   });
   return { exitCode: 0, stdout: report, stderr: "" };
+}
+
+function parseSynthetic(argv: readonly string[]): ImportArgs {
+  let label: string | undefined;
+  let kind: "notion" | "obsidian" = "notion";
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      label = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--kind" || token.startsWith("--kind=")) {
+      const read = readOption(argv, index, "--kind");
+      if (read.value !== "notion" && read.value !== "obsidian") throw new UsageError(SYNTHETIC_USAGE);
+      kind = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    throw new UsageError(`unexpected argument ${token}`);
+  }
+  if (label === undefined || label.length === 0) throw new UsageError(SYNTHETIC_USAGE);
+  return { source: "synthetic", label, kind };
+}
+
+async function runSynthetic(
+  args: Extract<ImportArgs, { source: "synthetic" }>,
+  dataDir: string,
+  env: NodeJS.ProcessEnv,
+): Promise<CliResult> {
+  const socketPath = dataPaths(dataDir).socketPath;
+  const result = await runNoteImport(
+    syntheticReader({ label: args.label, kind: args.kind }),
+    (params) => callMethod(socketPath, "note.import", params, NOTE_IMPORT_TIMEOUT_MS, env),
+  );
+  const text = result.report ?? "";
+  const pass = result.pass ?? "";
+  const gap = text.length === 0 || text.endsWith("\n") ? "" : "\n";
+  return { exitCode: pass === "PASS" ? 0 : 1, stdout: `${text}${gap}${pass}\n`, stderr: "" };
 }
 
 function sessionUsage(source: string): string {

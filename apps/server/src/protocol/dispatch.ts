@@ -73,6 +73,7 @@ import { queryCollection } from "../notes/collections.js";
 import { listUsage } from "../usage/list.js";
 import type { UsageDeps } from "../usage/read.js";
 import { backlinksFor, searchNotes } from "../notes/search.js";
+import { noteImport } from "../notes/import/core.js";
 import { addMcpToken, listMcpTokens, removeMcpToken } from "../notes/mcp/tokens.js";
 import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
@@ -472,6 +473,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     removeMcpToken(db, now().toISOString(), params.id, params.key, actorOf(caller));
     return {};
   },
+  "note.import": ({ db, now, hub, dataDir }, _caller, params) => noteImport(db, dataDir, now, hub, params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
