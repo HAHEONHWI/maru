@@ -140,4 +140,35 @@ describe("followCodex", () => {
     followCodex(first, text(session().slice(7)));
     expect(JSON.stringify(first)).toBe(frozen);
   });
+
+  it("reads a custom tool call as one step that ends done", () => {
+    const call = item({
+      type: "custom_tool_call",
+      name: "apply_patch",
+      input: "replace demo",
+      call_id: "call-3",
+      status: "completed",
+    });
+    const output = item({
+      type: "custom_tool_call_output",
+      call_id: "call-3",
+      output: [{ type: "input_text", text: "applied" }],
+    });
+    expect(followAll([call]).rows).toEqual([
+      { kind: "step", id: "call-3", tool: "apply_patch", summary: "replace demo", state: "running" },
+    ]);
+    expect(followAll([message("user", "Apply the patch"), call, output, message("assistant", "Applied.")]).rows).toEqual([
+      { kind: "user", text: "Apply the patch" },
+      { kind: "step", id: "call-3", tool: "apply_patch", summary: "replace demo", state: "done" },
+      { kind: "assistant", text: "Applied." },
+    ]);
+  });
+
+  it("hides a user message that starts with <turn_aborted>", () => {
+    const hidden = followAll([...session(), message("user", "<turn_aborted>"), message("user", "<turn_aborted>\nstopped")]);
+    expect(hidden.rows).toEqual(followAll(session()).rows);
+    expect(hidden.turnEnded).toBe(true);
+    const kept = followAll([message("user", "The note mentions <turn_aborted>")]);
+    expect(kept.rows).toEqual([{ kind: "user", text: "The note mentions <turn_aborted>" }]);
+  });
 });
