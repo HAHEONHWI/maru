@@ -22,10 +22,10 @@ The import is read-only on the source, can run again without duplicating anythin
 | b | A Codex or Claude Code session becomes a **finished Worker** of the bot the person picks, with a stored transcript. It never enters a bot's `main` conversation. |
 | c | Transcript rows come from the existing followers (`followClaude`, `followCodex`), fed one line at a time so each row gets that line's time. Follower gaps found in current CLI files are fixed in the followers, which also fixes live Worker transcripts. |
 | d | Memory and instruction files from Codex and Claude Code are copied into the picked bot's `memory/imported/<source>/`. They are not merged into `facts.md` or `profile.md`. |
-| e | Grok Bot bots become Maru bots. Their memory, profile, and episodic files come from the `grok-bot-export` JSON through the existing `packages/memory-import` conversion and are written into the bot folders. An existing file with other content is never overwritten. The new version goes to `import/<source>-<date>/` for a manual merge. |
+| e | Grok Bot is imported mainly from an **export bundle that Grok Bot makes itself**. Maru ships an export skill (§3.4). The person adds it to Grok Bot and asks for an export; Grok Bot reads its own bots, instructions, skills, routines, group chats, and chats, and writes one zip in the Maru format. `maru import grok-bot --bundle <zip>` and Settings → Import read it. The app data folder and the older `grok-bot-export` JSON (`packages/memory-import`) stay as fallbacks. An existing file with other content is never overwritten; the new version goes to `import/<source>-<date>/` for a manual merge. |
 | f | Grok Bot routines become `routines` rows that are **disabled**. The person turns each one on. |
 | g | User-written skills from all three tools become account-wide skills (`skills/<name>/`). A name that already exists with other content is skipped. Built-in and vendor-managed skills are skipped. |
-| h | Grok Bot chat history is not imported. Its local store is only a cache, and it was empty for every bot checked. |
+| h | Grok Bot chat history is not copied message by message: it lives on the vendor's server, and the local store is an empty cache. Instead the export skill has Grok Bot read each chat and write the facts worth keeping as memory (§3.4), so what the chats taught a bot comes along. |
 | i | Config files (`settings.json`, `config.toml`, `~/.claude.json`) and every credential file are never read or copied. |
 | j | Dedupe uses the existing `import_sources` table with source ids prefixed by the source name. No new table and no migration. |
 | k | One server method, `import.run`, does every import. `maru import <source>` and Settings → Import both call it. |
@@ -312,6 +312,86 @@ Never read: `settings.json` (connector instructions, accounts, machine ids), `ag
 
 Archives that a bot wrote by itself, such as `.tgz` folders of Markdown notes, are not a Grok Bot format and are not read.
 
+### 3.4 The Maru export bundle (Grok Bot)
+
+Grok Bot keeps its bots, chats, and routines on the vendor's server, so no local file holds all of it. Grok Bot itself can read all of it. Maru therefore ships a skill that Grok Bot runs, and reads what it writes. This format is Maru's own; it is not shared with any other tool.
+
+**The skill.** `skills/grok-bot-export/SKILL.md` in the repository, written for Grok Bot as the reader. The person gets it from Settings → Import (**Save the export skill**) or with `maru import grok-bot --save-skill <dir>`, adds it to one Grok Bot bot, and asks that bot "Export my bots for Maru". The skill tells Grok Bot to:
+
+1. List every bot and every group chat, and leave out the bot that runs the export and this skill.
+2. Ask once: which bots and group chats, and whether to include each bot's workspace files (shown with their total size). Wait for the answer.
+3. Read each chat and write what the bot must keep as short facts: preferences, names, decisions, recurring work, open tasks. One fact per line, in the chat's language, never a quote of a whole message, never a secret. At most 100 facts per bot and 60 per group chat, 400 characters each. Dated events go to `episodes` instead, one entry per day.
+4. Write facts about the person that every bot should know to `profile`, at most 40, 300 characters each.
+5. Copy each skill folder the person made, the avatar image, and the agreed workspace files. Leave out anything that looks like a key, token, password, private key, or `.env` file, and nested archives.
+6. Write `maru-export.json` last, zip the folder to `~/Downloads/maru-from-grok-bot-<YYYY-MM-DD>.zip` (written as `.part` first, then renamed), and tell the person the path and the counts, including what it could not read.
+
+**Layout of the zip.**
+
+```text
+maru-export.json
+bots/<key>/avatar.<png|jpg|webp>      optional
+bots/<key>/skills/<name>/SKILL.md     and the files the skill uses
+bots/<key>/files/**                   only when the person agreed
+```
+
+`<key>` is a short lowercase slug unique in the file (`[a-z0-9-]{1,40}`). Paths are relative, use `/`, have no `..`, and no entry is a link.
+
+**`maru-export.json`** (synthetic example):
+
+```json
+{
+  "kind": "maru-export",
+  "version": 1,
+  "from": "grok-bot",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "timezone": "Europe/Berlin",
+  "profile": ["Prefers short answers.", "Works in UTC+1."],
+  "bots": [
+    {
+      "key": "research",
+      "name": "Research",
+      "title": "Market research",
+      "color": "#3b82f6",
+      "avatar": "bots/research/avatar.png",
+      "instructions": "You track competitors and summarise news every morning.",
+      "skills": ["weekly-digest"],
+      "routines": [
+        { "name": "Morning digest", "prompt": "Send the news digest.", "schedule": { "cron": "0 8 * * 1-5" }, "timezone": "Europe/Berlin", "on": true },
+        { "name": "Check in", "prompt": "Ask how the week went.", "schedule": { "everyMinutes": 10080 }, "on": false }
+      ],
+      "triggers": [{ "name": "New mail", "prompt": "Sort the mail.", "when": "a new email arrives" }],
+      "facts": ["Reports are in EUR.", "Competitors to watch: Acme, Globex."],
+      "episodes": [{ "date": "2025-12-30", "text": "Agreed to drop the weekly call." }],
+      "files": true
+    }
+  ],
+  "groups": [
+    { "name": "Launch room", "topic": "Product launch", "instructions": "Plan the launch.", "lead": "research", "members": ["research"], "facts": ["Launch date is in March."] }
+  ]
+}
+```
+
+Fields: `name` (required, 1 to 80 characters), `title` (up to 80), `color` (`#rrggbb`), `instructions` (up to 20,000), `skills` (folder names under the bot), `schedule` is exactly one of `cron` (five fields), `everyMinutes` (5 or more), or `at` (an ISO time, once). `triggers` are tasks started by an event; Maru has no equivalent yet, so they are reported only. Unknown fields are ignored. A file with another `kind`, a `version` above 1, no `bots`, or invalid JSON is refused as a whole with the reason. A single bad item (a bot with no name, a routine with two schedules, a path that escapes) is skipped and reported; the rest imports.
+
+**Where it lands.**
+
+| Bundle item | Lands in |
+| --- | --- |
+| Bot | A bot by the id rule of §2.5; appearance `{ colour, roleTitle }`, avatar as the bot's avatar media |
+| `instructions` | The bot's `instructions.md`, under §2.3 |
+| `facts` | The bot's `memory/facts.md` as a list, under §2.3 |
+| `episodes` | `memory/episodic/YYYY-MM-DD.md`, under §2.3 |
+| `profile` | The shared `profile.md`, under §2.3 and the 4 KB cap of §2.5 |
+| Skill folder | An account skill through the lander of §2.4 |
+| `files` | The bot's `work/imported/grok-bot/` |
+| Routine | A disabled `routines` row (§2.5), `on` kept only as a report note |
+| Trigger | A report line `trigger <bot>/<name>: no equivalent` |
+| Group | A team (`team.create`) with `lead` as coordinator and `members`; its `instructions` and `facts` go to the coordinator's `memory/imported/grok-bot/<group>.md` |
+
+Source ids: `grok-bot:bundle:<lowercase bot name>` for a bot, so a bundle bot and an app-folder bot of the same name are the same bot only when the person maps them; `grok-bot:bundle:<bot>:routine:<sha256 of name and prompt, 12 hex>`; `grok-bot:bundle:group:<lowercase name>`. A rerun with a newer bundle reuses bots and teams, adds new routines and skills, and puts changed text under the import folder by §2.3.
+
+Every text field and every copied file goes through `containsSecret` (§2.6) even though the skill is told to leave secrets out. The zip is read with size limits: 200 MB in total, 10,000 entries, 20 MB per file outside `files/`.
+
 ## 4. Flow
 
 ### 4.1 Server method
@@ -323,6 +403,7 @@ Archives that a bot wrote by itself, such as `.tgz` folders of Markdown notes, a
 - `device`: the device the data is on. The default is the primary. See §5.
 - `from`: the source root on that device, else the default of §3.
 - `export`: `grok-bot` only, a folder on the same device.
+- `bundle`: `grok-bot` only, a zip made by the export skill (§3.4), on the same device or uploaded with the ticket of §5.3.
 - `dryRun`: plan and report, write nothing. This includes no staging leftovers, no report folder, and no `import_sources` rows. The dry-run report equals the report of the real run that follows it, line for line.
 
 One import runs at a time on a primary. A second call gets `conflict` with the source that is running. While it runs, the server sends `import` events `{ source, stage, done, total }`, where `stage` is `staging`, `reading`, or `writing`, at most twice a second. A client that is not listening loses nothing. The method writes in one transaction per session, per bot, and per file, so a crash leaves whole items, and the next run converges (§2.2). The staging folder from a crashed run is removed at the start of the next one.
@@ -334,7 +415,8 @@ The method is recorded in `audit` (actor, source, device, counts, never paths of
 ```text
 maru import claude-code --bot <id> [--device <name>] [--from <dir>] [--dry-run]
 maru import codex       --bot <id> [--device <name>] [--from <dir>] [--dry-run]
-maru import grok-bot    [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]
+maru import grok-bot    [--bundle <zip>] [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]
+maru import grok-bot    --save-skill <dir>
 maru import openclaw    [--from <dir>] [--dry-run]          (unchanged)
 ```
 
@@ -415,7 +497,7 @@ When the person picks **This computer** and the app's machine is not the primary
 ## 8. Open questions for the owner
 
 1. **Grok Bot folder name.** The layout search (§3.3) finds the app data folder without its name, but the macOS folder name was not checked on a real install. Confirm it so the desktop can point there directly.
-2. **Grok Bot chat history.** It lives on the vendor's server. If the vendor offers a history export, should a later spec read it into each bot's `main`?
+2. **Grok Bot chat history.** The export skill turns chats into facts (§3.4). If the vendor later offers a full history export, should a later spec read it into each bot's `main`?
 3. **Imported instructions.** `CLAUDE.md` and `AGENTS.md` often hold standing preferences. Should a later step propose lines from them as `profile.md` candidates, the way memory-import does for Grok Bot user facts?
 
 ## Test plan
