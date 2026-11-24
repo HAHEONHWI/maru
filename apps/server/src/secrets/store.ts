@@ -14,7 +14,7 @@ import {
   type SealedHeader,
 } from "./format.js";
 import { TEST_PLATFORM_ENV, keychainGuardActive, securityKeychain, type Keychain } from "./keychain.js";
-import { CREDENTIAL_NAME, SECRETS_FILENAME } from "./names.js";
+import { CREDENTIAL_NAME, isNotionSecretId, SECRETS_FILENAME } from "./names.js";
 
 export { CREDENTIAL_NAME, SECRETS_FILENAME };
 
@@ -33,6 +33,10 @@ const SECRET_FIELDS = new Set([
 ]);
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,138}$/;
+
+function isSecretId(id: string): boolean {
+  return ID_PATTERN.test(id) || isNotionSecretId(id);
+}
 const MAX_VALUE_CHARS = 65536;
 const MAX_ENTRIES = 256;
 
@@ -443,7 +447,7 @@ function decodePayload(plaintext: Buffer): Map<string, string> {
   }
   const entries = new Map<string, string>();
   for (const [id, secret] of Object.entries(record.entries as Record<string, unknown>)) {
-    if (!ID_PATTERN.test(id) || typeof secret !== "string") {
+    if (!isSecretId(id) || typeof secret !== "string") {
       throw new DaemonError("malformed", "secrets.enc is not a Maru sealed store");
     }
     entries.set(id, secret);
@@ -495,7 +499,7 @@ function derive(passphrase: string, salt: Buffer, iterations: number): Promise<B
 }
 
 function assertId(id: string): void {
-  if (!ID_PATTERN.test(id)) {
+  if (!isSecretId(id)) {
     throw new DaemonError("invalid-secret", "a secret id must be 1 to 139 letters, digits, or . _ : - /");
   }
 }

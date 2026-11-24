@@ -4,6 +4,7 @@ import { dataPaths } from "../daemon/paths.js";
 import { UsageError } from "../daemon/errors.js";
 import { writeGrokExportSkill } from "../import/agents/grok-bot-bundle.js";
 import { runDocumentImport } from "../documents/import/core.js";
+import { runNotionImport } from "../documents/import/notion/command.js";
 import { formatObsidianDryRun, readObsidianVault, storeVaultMedia } from "../documents/import/obsidian.js";
 import { syntheticReader } from "../documents/import/synthetic.js";
 import { callMethod } from "./client.js";
@@ -15,6 +16,8 @@ const DOCUMENT_IMPORT_TIMEOUT_MS = 30_000;
 
 const SYNTHETIC_USAGE = "usage: maru import synthetic --label <label> [--kind notion|obsidian]";
 const OBSIDIAN_USAGE = "usage: maru import obsidian --label <label> --from <vault folder> [--dry-run]";
+const NOTION_USAGE = "usage: maru import notion --label <label> [--dry-run] [--forget]";
+const SECRET_FLAG = /^--(?:secret|token|key|api-key)(?:=|$)/;
 
 const OPENCLAW_USAGE = "usage: maru import openclaw [--from <dir>] [--dry-run]";
 const GROK_USAGE = [
@@ -41,7 +44,8 @@ export type ImportArgs =
       readonly dryRun: boolean;
     }
   | { readonly source: "synthetic"; readonly label: string; readonly kind: "notion" | "obsidian" }
-  | { readonly source: "obsidian"; readonly label: string; readonly from: string; readonly dryRun: boolean };
+  | { readonly source: "obsidian"; readonly label: string; readonly from: string; readonly dryRun: boolean }
+  | { readonly source: "notion"; readonly label: string; readonly dryRun: boolean; readonly forget: boolean };
 
 export function parseImportArgs(argv: readonly string[]): ImportArgs {
   const source = argv[0];
@@ -51,6 +55,7 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
   if (source === "grok-bot") return parseGrok(argv.slice(1));
   if (source === "synthetic") return parseSynthetic(argv.slice(1));
   if (source === "obsidian") return parseObsidian(argv.slice(1));
+  if (source === "notion") return parseNotion(argv.slice(1));
   if (source.startsWith("-")) throw new UsageError(`unknown option ${source}`);
   throw new UsageError(`unknown import source ${source}`);
 }
@@ -61,10 +66,22 @@ export async function runImportCommand(
   home: string,
   now: string,
   env: NodeJS.ProcessEnv = process.env,
+  stdinText?: string,
 ): Promise<CliResult> {
   if (args.source === "openclaw") return runOpenClaw(args, dataDir, home, now, env);
   if (args.source === "synthetic") return runSynthetic(args, dataDir, env);
   if (args.source === "obsidian") return runObsidian(args, dataDir, now, env);
+  if (args.source === "notion") {
+    return runNotionImport({
+      label: args.label,
+      dataDir,
+      env,
+      dryRun: args.dryRun,
+      forget: args.forget,
+      now,
+      ...(stdinText === undefined ? {} : { stdinText }),
+    });
+  }
   if (args.source === "grok-bot" && "saveSkill" in args) {
     const file = await writeGrokExportSkill(args.saveSkill);
     return { exitCode: 0, stdout: `${file}\n`, stderr: "" };
@@ -203,7 +220,10 @@ function parseGrok(argv: readonly string[]): ImportArgs {
 }
 
 function agentParams(
-  args: Exclude<ImportArgs, { source: "openclaw" } | { source: "synthetic" } | { source: "obsidian" } | { saveSkill: string }>,
+  args: Exclude<
+    ImportArgs,
+    { source: "openclaw" } | { source: "synthetic" } | { source: "obsidian" } | { source: "notion" } | { saveSkill: string }
+  >,
   device: string | undefined,
 ): Params<"import.run"> {
   const source: ImportSourceName = args.source;
@@ -240,6 +260,41 @@ async function runOpenClaw(
     home,
   });
   return { exitCode: 0, stdout: report, stderr: "" };
+}
+
+function parseNotion(argv: readonly string[]): ImportArgs {
+  let label: string | undefined;
+  let dryRun = false;
+  let forget = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (SECRET_FLAG.test(token)) {
+      throw new UsageError("the integration secret is read from the terminal, not from an argument");
+    }
+    if (token === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (token === "--forget") {
+      forget = true;
+      continue;
+    }
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      label = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token.split("=")[0] ?? token}`);
+    throw new UsageError(`unexpected argument ${token}`);
+  }
+  if (label === undefined || !notionLabel(label) || (dryRun && forget)) throw new UsageError(NOTION_USAGE);
+  return { source: "notion", label, dryRun, forget };
+}
+
+function notionLabel(label: string): boolean {
+  return label.length >= 1 && label.length <= 200 && !label.includes("\0") && !label.includes("\n") && !label.includes("\r");
 }
 
 function parseSynthetic(argv: readonly string[]): ImportArgs {
