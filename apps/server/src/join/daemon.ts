@@ -67,6 +67,7 @@ import { workerRequestHandlers } from "./worker-requests.js";
 import { terminalRequestHandlers } from "./terminal-requests.js";
 import { reportOwnAgents } from "./agents.js";
 import { importFilesHandler } from "../import/agents/remote.js";
+import { createJoinWriter, type JoinWriter } from "./join-write.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -103,7 +104,9 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   assertDataDirAllowed(options.dataDir, options.home);
   const paths = dataPaths(options.dataDir);
   assertSocketPathLength(paths.socketPath);
-  let record = await joinRecord(paths, options);
+  const record = await joinRecord(paths, options);
+  const writer = createJoinWriter((next) => writeJoin(paths.root, next), record);
+  const savedJoin = (): JoinRecord => writer.current();
   const privateKey = await readDeviceKey(paths.root, record.publicKey);
   const handedOver = readMoveRecord(moveRecordFile(paths.root));
   const moved = handedOver === null ? null : movedTo(handedOver);
@@ -112,7 +115,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   const logger = await createLogger(paths.logFile, options.stderr ?? writeStderr);
   const db = openDatabase(paths.databasePath);
   const secrets = joinedSecretStore(secretsFile(paths.root));
-  const saver = seqSaver(paths.root, record, (message) => {
+  const saver = seqSaver(writer, (message) => {
     logger.write("error", "join-save", { message });
   });
   let cache: SettingsCache | null = null;
@@ -135,9 +138,13 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       }
       const next: Reach = { kind: "address", url: params.address };
       await checkReach(next, { device: record.device, privateKey });
-      record = { ...record, primary: reachText(next), reach: next, lastSeq: link.lastSeq() };
-      await writeJoin(paths.root, record);
-      logger.write("info", "join-followed", { name: params.name, primary: record.primary });
+      await writer.edit((current) => ({
+        ...current,
+        primary: reachText(next),
+        reach: next,
+        lastSeq: link.lastSeq(),
+      }));
+      logger.write("info", "join-followed", { name: params.name, primary: savedJoin().primary });
       setImmediate(() => {
         link.retarget(next.url);
       });
@@ -200,8 +207,8 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     ...base,
     port,
     join: {
-      primary: record.primary,
-      device: record.device,
+      primary: savedJoin().primary,
+      device: savedJoin().device,
       state: link.state(),
       lastSeq: link.lastSeq(),
       ...(movedAway === null ? {} : { movedTo: movedAway.name }),
@@ -336,17 +343,17 @@ interface SeqSaver {
   readonly flush: () => Promise<void>;
 }
 
-function seqSaver(root: string, record: JoinRecord, fail: (message: string) => void): SeqSaver {
-  let saved = record.lastSeq;
-  let latest = record.lastSeq;
+function seqSaver(writer: JoinWriter<JoinRecord>, fail: (message: string) => void): SeqSaver {
+  let saved = writer.current().lastSeq;
+  let latest = saved;
   let timer: NodeJS.Timeout | null = null;
   let writing: Promise<void> = Promise.resolve();
   const write = (): Promise<void> => {
     timer = null;
     const seq = latest;
-    if (seq === saved) return writing;
+    if (seq === null || seq === saved) return writing;
     writing = writing
-      .then(() => writeJoin(root, { ...record, lastSeq: seq }))
+      .then(() => writer.saveSeq(seq))
       .then(
         () => {
           saved = seq;

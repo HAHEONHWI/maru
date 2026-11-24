@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Reach } from "@chaeyn/maru-protocol";
-import { freeLocalPort } from "@chaeyn/maru-runner";
 import { callMethod } from "../cli/client.js";
 import { runPrimary } from "../cli/primary.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
@@ -22,6 +21,7 @@ import {
   API_KEY,
   carry,
   countsOf,
+  holdLoopbackPort,
   serve,
   sourceWithData,
   stopDaemon,
@@ -65,12 +65,15 @@ async function moving(
     readonly join?: boolean;
   } = {},
 ): Promise<Moving> {
-  const target = targetSide(await freeLocalPort());
+  const targetHold = await holdLoopbackPort();
+  const target = targetSide(targetHold.port);
+  target.releasePort = targetHold.release;
   const reach: Reach = {
     kind: "address",
     url: `ws://127.0.0.1:${String(target.port)}/`,
   };
-  const port = await freeLocalPort();
+  const sourceHold = await holdLoopbackPort();
+  const port = sourceHold.port;
   let joined: Joined | null = null;
   let retiring: Promise<void> = Promise.resolve();
   const holder: { source?: Moving["source"] } = {};
@@ -79,6 +82,7 @@ async function moving(
     {},
     {
       port,
+      beforeListen: () => sourceHold.release(),
       retire: () => {
         const current = holder.source;
         if (current === undefined || options.retire === false) return;
