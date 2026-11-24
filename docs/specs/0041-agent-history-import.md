@@ -141,9 +141,9 @@ Each imported skill goes through the skill writer's `create` change (spec 0036),
 
 ### 2.5 Grok Bot bots, memory, and routines
 
-**Bots.** Each app bot becomes a bot whose id is the slug of its name, as `maru bot add` makes it. When that id is taken by a bot that does not come from this import, or is retired, the next free `<slug>-2`, `<slug>-3` is used. A bot that `import_sources` already maps is reused, and its name, appearance, and instructions are not touched again. A new bot gets `instructions.md` with the description under the heading `## Role`, its name, and the appearance `{ colour: avatarColor, roleTitle: title }` (empty strings dropped).
+**Bots.** Each app bot becomes a bot whose id is the slug of its name, as `maru bot add` makes it. When that id is taken by a bot that does not come from this import, or is retired, the next free `<slug>-2`, `<slug>-3` is used. A bot that `import_sources` already maps is reused, and its name, appearance, and instructions are not touched again. A bot already mapped as `grok-bot:bundle:<lowercase name>` or `grok-bot:name:<lowercase name>` for the same trimmed name is reused, and no second source id is added. A new bot gets `instructions.md` with the description under the heading `## Role`, its name, and the appearance `{ colour: avatarColor, roleTitle: title }` (empty strings dropped).
 
-**Export JSON.** `--export <folder>` names a folder of `grok-bot-export-*.json` files. They are parsed and converted by `packages/memory-import` (`parseExport` and the conversion in `convert.ts`), unchanged, so secret filtering, deduping, and the profile and journal split stay the same. An export bot goes to the app bot whose name matches it (trimmed, case-insensitive). With no app folder, or no match, a bot is created from the export alone. The converted outputs land like this:
+**Export JSON.** `--export <folder>` names a folder of `grok-bot-export-*.json` files. They are parsed and converted by `packages/memory-import` (`parseExport` and the conversion in `convert.ts`), unchanged, so secret filtering, deduping, and the profile and journal split stay the same. The package exposes `materialize`, which returns that conversion and the files the CLI would write, without writing them. An export bot goes to the app bot whose name matches it (trimmed, case-insensitive). With no app folder, or no match, a bot is created from the export alone. The converted outputs land like this:
 
 | memory-import output | Lands in |
 | --- | --- |
@@ -156,7 +156,7 @@ Each imported skill goes through the skill writer's `create` change (spec 0036),
 
 Each target follows the rule of §2.3: written when absent or equal, otherwise left in place with the new version under `import/grok-bot-<date>/`. `profile.md` keeps its spec 0020 soft cap. When the result is over 4 KB, the import writes it to the import folder only and reports it.
 
-**Routines.** A routine whose schedule `packages/memory-import` can convert (`cron.ts`) becomes a `routines` row of its bot with `enabled` false, the instruction as the prompt, and the export's `timezone` (else the server's). Event triggers, unconvertible schedules, and routines whose instruction held a secret are reported with the reason memory-import gives and are not created.
+**Routines.** A routine whose schedule `packages/memory-import` can convert (`cron.ts`) becomes a `routines` row of its bot with `enabled` false, the instruction as the prompt, and the export's `timezone`. When the export names no time zone, the import tries the server's zone. One-shots are reported and not created. Event triggers, unconvertible schedules, and routines whose instruction held a secret are reported with the reason memory-import gives and are not created. The source id is `grok-bot:<uuid>:routine:<index>:<hash>` for an app bot, or `grok-bot:name:<lowercase name>:routine:<index>:<hash>` for a bot created from the export alone. The hash is the first 12 hex characters of the UTF-8 name, a NUL byte, and the UTF-8 instruction. A rerun reuses that row.
 
 ### 2.6 Secrets
 
@@ -389,7 +389,7 @@ Fields: `name` (required, 1 to 80 characters), `title` (up to 80), `color` (`#rr
 | Trigger | A report line `trigger <bot>/<name>: no equivalent` |
 | Group | A team (`team.create`) with `lead` as coordinator and `members`; its `instructions` and `facts` go to the coordinator's `memory/imported/grok-bot/<group>.md` |
 
-Source ids: `grok-bot:bundle:<lowercase bot name>` for a bot, so a bundle bot and an app-folder bot of the same name are the same bot only when the person maps them; `grok-bot:bundle:<lowercase bot name>:routine:<sha256>`, where the hash is the first 12 hex characters of the UTF-8 name, a NUL byte, and the UTF-8 prompt; `grok-bot:bundle:group:<lowercase name>`. A rerun with a newer bundle reuses bots and teams, adds new routines and skills, and puts changed text under the import folder by §2.3.
+Source ids: `grok-bot:bundle:<lowercase bot name>` for a bot (an app-folder or export import of the same trimmed name reuses that bot and does not add a second source id); `grok-bot:bundle:<lowercase bot name>:routine:<sha256>`, where the hash is the first 12 hex characters of the UTF-8 name, a NUL byte, and the UTF-8 prompt; `grok-bot:bundle:group:<lowercase name>`. A rerun with a newer bundle reuses bots and teams, adds new routines and skills, and puts changed text under the import folder by §2.3.
 
 Facts, profile lines, and the entries of one episode day are a Markdown list, one item per line, each starting with `-` and a space. Episodes that share a date share `memory/episodic/YYYY-MM-DD.md`. A group file is the group name, then `## Instructions` and `## Facts` when those fields are present. `on` is reported as `routine <bot key>/<name>: on` or `off` and the row stays disabled. A profile whose UTF-8 form is over 4 KB (4096 bytes) is reported as `file profile.md: over 4 KB` and is written only under the import folder.
 

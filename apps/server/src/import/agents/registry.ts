@@ -355,7 +355,7 @@ const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
     kinds: GROK_KINDS,
     allow: GROK_BOT_ALLOW,
     searchRoot: searchGrokRoot,
-    read: (input) => import("./grok-bot-bundle.js").then((mod) => mod.readGrokBundle(input)),
+    read: (input) => import("./grok-bot-folder.js").then((mod) => mod.readGrokBot(input)),
   },
 };
 
