@@ -16,6 +16,7 @@ function setup(
   installed: readonly string[],
   outputs: Readonly<Record<string, string>> = OUTPUTS,
   errors: Readonly<Record<string, string>> = {},
+  extra: Partial<Pick<UsageDeps, "claudeControl" | "cursorPeriod" | "grokBilling" | "codexRateLimits">> = {},
 ) {
   const db = openDatabase(":memory:");
   migrate(db);
@@ -37,6 +38,10 @@ function setup(
       runs.push("codex app-server");
       return Promise.resolve({ rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300 }, planType: "pro" } });
     },
+    claudeControl: () => Promise.resolve(null),
+    cursorPeriod: () => Promise.resolve({}),
+    grokBilling: () => Promise.reject(new Error("not signed in")),
+    ...extra,
   };
   const services = { db, now: () => new Date(clock), runEnv: {}, usage };
   return { services, runs, advance: (ms: number) => (clock += ms) };
@@ -112,5 +117,67 @@ describe("listUsage", () => {
     expect(unknown.startsWith("Couldn't read Claude usage:")).toBe(true);
     expect(unknown).not.toMatch(/[/\\]/);
     expect(unknown.length).toBeLessThanOrEqual(200);
+  });
+
+  it("uses Claude get_usage when the control request answers", async () => {
+    const control = {
+      subscription_type: "pro",
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: 11, resets_at: "2026-03-10T12:00:00Z" } },
+    };
+    const { services, runs } = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(control) });
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "claude")).toMatchObject({
+      plan: "Pro",
+      unknown: null,
+      limits: [{ name: "All models", usedPercent: 11, window: 300 }],
+    });
+    expect(runs).not.toContain("/fake/claude -p /usage");
+  });
+
+  it("reads Cursor and Grok figures from their session calls", async () => {
+    const end = Date.parse("2026-12-01T00:00:00.000Z");
+    const start = Date.parse("2026-11-24T00:00:00.000Z");
+    const { services, runs } = setup(
+      ["cursor-agent", "grok"],
+      OUTPUTS,
+      {},
+      {
+        cursorPeriod: () => Promise.resolve({ billingCycleStart: start, billingCycleEnd: end, planUsage: { totalPercentUsed: 20 } }),
+        grokBilling: () =>
+          Promise.resolve({
+            config: {
+              creditUsagePercent: 34,
+              currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-11-24T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+            },
+          }),
+      },
+    );
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "cursor")).toMatchObject({
+      plan: "Ultra",
+      unknown: null,
+      limits: [{ name: "Overall", usedPercent: 20, window: 10_080 }],
+    });
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
+      unknown: null,
+      limits: [{ name: "Weekly", usedPercent: 34, window: 10_080 }],
+    });
+    expect(runs).not.toContain("/fake/grok usage --json");
+  });
+
+  it("names Grok privacy mode and does not fall through to the CLI", async () => {
+    const { services, runs } = setup(["grok"], {}, {}, { grokBilling: () => Promise.reject(new Error("privacy mode")) });
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe(
+      "Switch your xAI account to Privacy Mode to show Grok usage limits.",
+    );
+    expect(runs).not.toContain("/fake/grok usage --json");
+  });
+
+  it("says when Cursor has no stored session", async () => {
+    const { services } = setup(["cursor-agent"], {}, {}, { cursorPeriod: () => Promise.reject(new Error("not signed in")) });
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "cursor")?.unknown).toBe("Not signed in");
   });
 });

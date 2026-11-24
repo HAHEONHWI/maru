@@ -3,9 +3,12 @@ import {
   claudeReset,
   grokFailure,
   parseAntigravityQuota,
+  parseClaudeControl,
   parseClaudeUsage,
   parseCodexRateLimits,
+  parseCursorPeriod,
   parseCursorPlan,
+  parseGrokBilling,
   parseGrokUsage,
 } from "./parse.js";
 
@@ -108,6 +111,120 @@ describe("parseCodexRateLimits", () => {
 
   it("reads nothing from a result without rate limits", () => {
     expect(parseCodexRateLimits({ error: "signed out" }, NOW)).toEqual({ plan: null, limits: [] });
+  });
+
+  it("fills a paid plan's missing durations with 5 hours and a week", () => {
+    const result = { rateLimits: { planType: "plus", primary: { usedPercent: 12, resetsAt: seconds }, secondary: { usedPercent: 4 } } };
+    expect(parseCodexRateLimits(result, NOW).limits).toEqual([
+      { name: "Codex", usedPercent: 12, resetsAt: "2026-03-20T00:00:00.000Z", window: 300 },
+      { name: "Codex", usedPercent: 4, resetsAt: null, window: 10_080 },
+    ]);
+  });
+
+  it("fills a free plan's missing primary duration with a month", () => {
+    const result = { rateLimits: { planType: "free", primary: { usedPercent: 80, resetsAt: null } } };
+    expect(parseCodexRateLimits(result, NOW)).toEqual({
+      plan: "Free",
+      limits: [{ name: "Codex", usedPercent: 80, resetsAt: null, window: 43_200 }],
+    });
+  });
+
+  it("prefers the codex bucket over the legacy snapshot", () => {
+    const result = {
+      rateLimits: { planType: "plus", primary: { usedPercent: 1, windowDurationMins: 300 } },
+      rateLimitsByLimitId: { codex: { planType: "pro", primary: { usedPercent: 9, windowDurationMins: 300 } } },
+    };
+    expect(parseCodexRateLimits(result, NOW)).toMatchObject({ plan: "Pro", limits: [{ usedPercent: 9 }] });
+  });
+
+  it("ignores a snapshot that names some other limit", () => {
+    const result = { rateLimits: { limitId: "other", planType: "plus", primary: { usedPercent: 9, windowDurationMins: 300 } } };
+    expect(parseCodexRateLimits(result, NOW)).toEqual({ plan: "Plus", limits: [] });
+  });
+});
+
+describe("parseClaudeControl", () => {
+  it("reads the session, the week, and a scoped week", () => {
+    const result = {
+      subscription_type: "team",
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 64, resets_at: "2026-11-24T15:20:00.063105+00:00" },
+        seven_day: { utilization: 8, resets_at: "2026-12-01T09:00:00+00:00" },
+        model_scoped: [{ display_name: "Fable", utilization: 5, resets_at: "2026-12-01T09:00:00+00:00" }],
+      },
+    };
+    expect(parseClaudeControl(result)).toEqual({
+      answered: true,
+      plan: "Team",
+      limits: [
+        { name: "All models", usedPercent: 64, resetsAt: "2026-11-24T15:20:00.063Z", window: 300 },
+        { name: "All models", usedPercent: 8, resetsAt: "2026-12-01T09:00:00.000Z", window: 10_080 },
+        { name: "Fable", usedPercent: 5, resetsAt: "2026-12-01T09:00:00.000Z", window: 10_080 },
+      ],
+    });
+  });
+
+  it("treats an unavailable report as an answer with no limits", () => {
+    expect(parseClaudeControl({ rate_limits_available: false, rate_limits: null })).toEqual({
+      answered: true,
+      plan: null,
+      limits: [],
+    });
+  });
+
+  it("does not treat a malformed body as an answer", () => {
+    expect(parseClaudeControl("nope").answered).toBe(false);
+  });
+});
+
+describe("parseCursorPeriod", () => {
+  it("reads each percent and the billing cycle", () => {
+    const start = Date.parse("2026-11-24T00:00:00.000Z");
+    const end = Date.parse("2026-12-01T00:00:00.000Z");
+    const result = {
+      billingCycleStart: String(start),
+      billingCycleEnd: String(end),
+      planUsage: { totalPercentUsed: 34.9, autoPercentUsed: 10, apiPercentUsed: 2 },
+    };
+    expect(parseCursorPeriod(result)).toEqual([
+      { name: "Overall", usedPercent: 34.9, resetsAt: "2026-12-01T00:00:00.000Z", window: 10_080 },
+      { name: "Cursor Models", usedPercent: 10, resetsAt: "2026-12-01T00:00:00.000Z", window: 10_080 },
+      { name: "Other Models", usedPercent: 2, resetsAt: "2026-12-01T00:00:00.000Z", window: 10_080 },
+    ]);
+  });
+
+  it("returns nothing when no percent is present", () => {
+    expect(parseCursorPeriod({ planUsage: {} })).toEqual([]);
+  });
+});
+
+describe("parseGrokBilling", () => {
+  it("reads the credit percent and the weekly period", () => {
+    const result = {
+      config: {
+        creditUsagePercent: 34,
+        currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-11-24T02:46:21.961+00:00", end: "2026-12-01T02:46:21.961+00:00" },
+      },
+    };
+    expect(parseGrokBilling(result)).toEqual({
+      plan: null,
+      unknown: null,
+      limits: [{ name: "Weekly", usedPercent: 34, resetsAt: "2026-12-01T02:46:21.961Z", window: 10_080 }],
+    });
+  });
+
+  it("treats a missing percent on a full period as zero", () => {
+    const result = {
+      config: { currentPeriod: { type: "USAGE_PERIOD_TYPE_MONTHLY", start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" } },
+    };
+    expect(parseGrokBilling(result).limits).toEqual([
+      { name: "Monthly", usedPercent: 0, resetsAt: "2026-12-01T00:00:00.000Z", window: 30 * 1_440 },
+    ]);
+  });
+
+  it("does not invent a percent without a period", () => {
+    expect(parseGrokBilling({ config: {} }).unknown).toBe("No usage reported");
   });
 });
 

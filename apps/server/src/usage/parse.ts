@@ -4,6 +4,9 @@ import { clampPercent, resetFromEpochSeconds } from "../providers/usage.js";
 const FIVE_HOURS = 300;
 const DAY = 1_440;
 const WEEK = 10_080;
+/** Free and Go plans omit a duration; t3code treats that primary window as 30 days. */
+const MONTH = 30 * DAY;
+const MAX_WINDOW = 525_600;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -72,15 +75,27 @@ export function parseAntigravityQuota(output: string): UsageLimit[] {
 
 export type CodexUsage = { readonly plan: string | null; readonly limits: UsageLimit[] };
 
-/** The result of the Codex app server's `account/rateLimits/read`. */
+/**
+ * The result of the Codex app server's `account/rateLimits/read`.
+ * `rateLimitsByLimitId.codex` is the main allowance when the CLI sends both views.
+ * A window with no duration uses 5 hours and a week on a paid plan, and a month and a week on Free or Go.
+ * Behaviour follows t3code (MIT); this parser is ours.
+ */
 export function parseCodexRateLimits(result: unknown, now: Date): CodexUsage {
-  const limits = record(result)?.["rateLimits"];
-  const snapshot = record(limits);
+  const root = record(result);
+  const byId = record(root?.["rateLimitsByLimitId"]);
+  const snapshot = record(byId?.["codex"]) ?? record(root?.["rateLimits"]);
   if (snapshot === null) return { plan: null, limits: [] };
-  const name = text(snapshot["limitName"]) ?? "Codex";
-  const windows = [snapshot["primary"], snapshot["secondary"]].flatMap((window) => codexWindow(window, name, now));
   const plan = text(snapshot["planType"]);
-  return { plan: plan === null ? null : capitalize(plan), limits: windows };
+  const limitId = text(snapshot["limitId"]);
+  if (limitId !== null && limitId !== "codex") return { plan: planLabel(plan), limits: [] };
+  const name = text(snapshot["limitName"]) ?? "Codex";
+  const monthly = plan !== null && (plan.toLowerCase() === "free" || plan.toLowerCase() === "go");
+  const windows = [
+    codexWindow(snapshot["primary"], name, now, monthly ? MONTH : FIVE_HOURS),
+    codexWindow(snapshot["secondary"], name, now, WEEK),
+  ].flat();
+  return { plan: planLabel(plan), limits: windows };
 }
 
 /** `cursor-agent about --format json` names the plan; it reports no usage figure. */
@@ -116,20 +131,99 @@ export function grokFailure(message: string): string | null {
   return null;
 }
 
-function codexWindow(value: unknown, name: string, now: Date): UsageLimit[] {
+function codexWindow(value: unknown, name: string, now: Date, fallback: number): UsageLimit[] {
   const window = record(value);
   const used = window?.["usedPercent"];
   if (window === null || typeof used !== "number" || !Number.isFinite(used)) return [];
-  const minutes = window["windowDurationMins"];
   const reset = window["resetsAt"];
   return [
     {
       name,
       usedPercent: clampPercent(used),
       resetsAt: typeof reset === "number" ? resetFromEpochSeconds(reset, now) : null,
-      window: typeof minutes === "number" && Number.isInteger(minutes) && minutes > 0 ? minutes : null,
+      window: minutes(window["windowDurationMins"]) ?? fallback,
     },
   ];
+}
+
+export type ClaudeControl = { readonly plan: string | null; readonly limits: UsageLimit[]; readonly answered: boolean };
+
+/**
+ * The inner `get_usage` response. Utilization is already 0–100.
+ * `model_scoped` entries (for example Fable) are weekly limits under their display name.
+ */
+export function parseClaudeControl(result: unknown): ClaudeControl {
+  const body = record(result);
+  if (body === null) return { plan: null, limits: [], answered: false };
+  const plan = planLabel(text(body["subscription_type"]));
+  if (body["rate_limits_available"] !== true) return { plan, limits: [], answered: body["rate_limits_available"] === false };
+  const limitsRoot = record(body["rate_limits"]);
+  if (limitsRoot === null) return { plan, limits: [], answered: true };
+  const limits: UsageLimit[] = [];
+  claudeControlWindow(limits, limitsRoot["five_hour"], "All models", FIVE_HOURS);
+  claudeControlWindow(limits, limitsRoot["seven_day"], "All models", WEEK);
+  if (Array.isArray(limitsRoot["model_scoped"])) {
+    for (const entry of limitsRoot["model_scoped"]) {
+      const name = text(record(entry)?.["display_name"]);
+      if (name !== null) claudeControlWindow(limits, entry, name, WEEK);
+    }
+  }
+  return { plan, limits, answered: true };
+}
+
+const CURSOR_FIGURES = [
+  ["totalPercentUsed", "Overall"],
+  ["autoPercentUsed", "Cursor Models"],
+  ["apiPercentUsed", "Other Models"],
+] as const;
+
+/** `GetCurrentPeriodUsage`: percents on `planUsage`, cycle bounds as epoch milliseconds. */
+export function parseCursorPeriod(result: unknown): UsageLimit[] {
+  const body = record(result);
+  const plan = record(body?.["planUsage"]);
+  if (body === null || plan === null) return [];
+  const start = epochMillis(body["billingCycleStart"]);
+  const end = epochMillis(body["billingCycleEnd"]);
+  const resetsAt = end === null ? null : new Date(end).toISOString();
+  const span = start !== null && end !== null && end > start ? Math.round((end - start) / 60_000) : null;
+  const window = span !== null && span >= 1 && span <= MAX_WINDOW ? span : null;
+  const limits: UsageLimit[] = [];
+  for (const [key, name] of CURSOR_FIGURES) {
+    const used = plan[key];
+    if (typeof used !== "number" || !Number.isFinite(used)) continue;
+    limits.push({ name, usedPercent: clampPercent(used), resetsAt, window });
+  }
+  return limits;
+}
+
+/**
+ * Grok billing `?format=credits`. A missing percent with a complete weekly or monthly period is 0,
+ * which is how that API omits an unused allowance.
+ */
+export function parseGrokBilling(result: unknown): GrokUsage {
+  const config = record(record(result)?.["config"]);
+  if (config === null) return { plan: null, limits: [], unknown: "No usage reported" };
+  const period = record(config["currentPeriod"]);
+  const kind = periodKind(text(period?.["type"]));
+  const start = isoMillis(period?.["start"]);
+  const end = isoMillis(period?.["end"]);
+  const complete = (kind === "weekly" || kind === "monthly") && start !== null && end !== null && start < end;
+  const reported = config["creditUsagePercent"];
+  const used = reported === undefined && complete ? 0 : reported;
+  if (typeof used !== "number" || !Number.isFinite(used)) return { plan: null, limits: [], unknown: "No usage reported" };
+  const span = start !== null && end !== null && end > start ? Math.round((end - start) / 60_000) : null;
+  return {
+    plan: null,
+    limits: [
+      {
+        name: kind === "weekly" ? "Weekly" : kind === "monthly" ? "Monthly" : "Subscription",
+        usedPercent: clampPercent(used),
+        resetsAt: isoInstant(period?.["end"]),
+        window: span !== null && span >= 1 && span <= MAX_WINDOW ? span : null,
+      },
+    ],
+    unknown: null,
+  };
 }
 
 type Wall = { year: number; month: number; day: number; hour: number; minute: number };
@@ -175,4 +269,45 @@ function text(value: unknown): string | null {
 
 function capitalize(value: string): string {
   return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+}
+
+function planLabel(value: string | null): string | null {
+  if (value === null || !/^[A-Za-z][A-Za-z0-9 .+-]{0,40}$/.test(value)) return null;
+  return capitalize(value);
+}
+
+function minutes(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_WINDOW ? value : null;
+}
+
+function claudeControlWindow(limits: UsageLimit[], value: unknown, name: string, window: number): void {
+  const row = record(value);
+  const used = row?.["utilization"];
+  if (row === null || typeof used !== "number" || !Number.isFinite(used)) return;
+  limits.push({ name, usedPercent: clampPercent(used), resetsAt: isoInstant(row["resets_at"]), window });
+}
+
+function periodKind(value: string | null): "weekly" | "monthly" | "other" {
+  const kind = value?.replace(/^USAGE_PERIOD_TYPE_/, "") ?? "";
+  if (kind === "WEEKLY") return "weekly";
+  if (kind === "MONTHLY") return "monthly";
+  return "other";
+}
+
+function isoInstant(value: unknown): string | null {
+  const at = isoMillis(value);
+  return at === null ? null : new Date(at).toISOString();
+}
+
+function isoMillis(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const parsed = Date.parse(value.trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Epoch milliseconds, or seconds when the magnitude is a Unix timestamp. */
+function epochMillis(value: unknown): number | null {
+  const raw = typeof value === "number" ? value : typeof value === "string" && /^\d{1,16}$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  if (!Number.isFinite(raw) || raw <= 0) return null;
+  return raw >= 1e12 ? raw : raw * 1000;
 }
