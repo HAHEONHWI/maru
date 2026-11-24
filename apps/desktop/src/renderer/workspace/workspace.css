@@ -199,6 +199,11 @@
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
+  /* A percentage max-width on the tab does not resolve while the list's width is
+     still this button's intrinsic width, so a long title stretches the list and
+     leaves a gap before New tab. This length does resolve: the tab maximum,
+     minus the close button that sits outside this button. */
+  max-width: calc(var(--tab-max-width) - var(--size-badge) - var(--space-1) - var(--space-0));
   height: 100%;
   padding: 0 var(--space-0) 0 var(--space-2);
   border: 0;

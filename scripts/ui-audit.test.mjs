@@ -131,6 +131,9 @@ test("every state has a unique id and a known scenario", () => {
   const terminalTab = STATES.find((state) => state.id === "workspace-terminal-tab");
   assert.equal(terminalTab?.scenario, "default");
   assert.deepEqual(terminalTab?.enter, ["terminal-tab"]);
+  const longTab = STATES.find((state) => state.id === "workspace-long-tab");
+  assert.equal(longTab?.scenario, "default");
+  assert.deepEqual(longTab?.enter, ["long-tab"]);
   const railExpanded = STATES.find((state) => state.id === "subscriptions-rail");
   assert.equal(railExpanded?.scenario, "default");
   assert.deepEqual(railExpanded?.enter, ["subscriptions-rail", "expanded"]);

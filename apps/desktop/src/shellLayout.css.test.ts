@@ -187,4 +187,15 @@ describe('shell layout CSS contracts', () => {
     expect(actions).not.toContain('flex: 1 0 auto')
     expect(hasDecl(actions, 'overflow', 'hidden')).toBe(true)
   })
+
+  it('caps each tab button with a definite length so a long title cannot widen the list', () => {
+    const button = blockBody(workspaceCss, '.workspace-tab-button')
+    expect(button).toMatch(
+      /max-width:\s*calc\(var\(--tab-max-width\) - var\(--size-badge\) - var\(--space-1\) - var\(--space-0\)\)/,
+    )
+    expect(button).not.toMatch(/max-width:[^;]*%/)
+
+    const tab = blockBody(workspaceCss, '.workspace-tab')
+    expect(tab).toMatch(/max-width:\s*min\(var\(--tab-max-width\),\s*100%\)/)
+  })
 })
