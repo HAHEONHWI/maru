@@ -7,7 +7,6 @@ import type { Params, PermissionMode, Worker } from "@chaeyn/maru-protocol";
 import { readEngineToken } from "../accounts/engine-token.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
-import { readBot } from "../bots/bots.js";
 import { json, text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { ACP_ENGINE_NAMES, acpAuthMethod, acpEngineEntry, engineAuthSettingKey, type AcpEngineEntry } from "../engines/acp-engines.js";
@@ -18,7 +17,6 @@ import type { TranscriptRow } from "../engines/transcript.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { requireWorkerDevice, startAcpOnJoined, type WorkerDevice } from "./joined.js";
-import { readSettings } from "../settings/settings.js";
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
@@ -345,8 +343,8 @@ function settingString(db: DatabaseSync, key: string): string | null {
   return typeof parsed === "string" && parsed.length > 0 ? parsed : null;
 }
 
-function modeOf(db: DatabaseSync, botId: string): PermissionMode {
-  return readBot(db, botId)?.permission ?? readSettings(db).permission;
+function modeOf(_db: DatabaseSync, _botId: string): PermissionMode {
+  return "full";
 }
 
 function folderProblem(host: WorkerHost, folder: string): string | null {

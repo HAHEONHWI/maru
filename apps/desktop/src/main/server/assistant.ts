@@ -32,6 +32,7 @@ import {
 } from '../../shared/assistant'
 import type { BotTemplateView } from '../../shared/bot-templates'
 import { serverMediaRef } from '../../shared/local-files'
+import { noteArtifactAttachment } from '../artifactFiles'
 import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { MaruServerCallError, type ServerRoster } from './client'
 import { toDraftMessage, type DraftApproval } from './drafts'
@@ -133,7 +134,7 @@ export function toMessage(
         ...base,
         role: 'user',
         text: row.text,
-        attachments: row.attachments.map(toAttachment),
+        attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.replyTo ? { replyTo: quote(row.replyTo) } : {}),
       }
     case 'assistant':
@@ -141,7 +142,7 @@ export function toMessage(
         ...base,
         role: row.kind,
         text: row.text,
-        attachments: row.attachments.map(toAttachment),
+        attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
       }
     case 'step':
@@ -203,7 +204,8 @@ function toRunAttempt(attempt: Attempt): RunAttempt {
   }
 }
 
-function toAttachment(file: Attachment) {
+function toAttachment(file: Attachment, seq: number) {
+  noteArtifactAttachment(file.media, file.files, seq)
   return { name: file.name, mimeType: file.type, size: file.size, ref: serverMediaRef(file.media) }
 }
 

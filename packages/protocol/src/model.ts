@@ -136,12 +136,45 @@ export const conversation = object(
 );
 export type Conversation = Infer<typeof conversation>;
 
-export const attachment = object({
-  media: id,
-  name: label,
-  type: string({ min: 1, max: 200 }),
+/**
+ * A path inside a folder artifact, relative to that folder. No leading slash,
+ * no `..` or `.` segment, and no backslash. A name such as `..hidden` is allowed.
+ */
+export const artifactPath = string({
+  min: 1,
+  max: 1024,
+  pattern: /^(?!.*(?:^|\/)\.\.(?:\/|$))(?!.*(?:^|\/)\.(?:\/|$))(?!.*\\)(?!\/)[^/]+(?:\/[^/]+)*$/,
+  message: "must be a relative path inside the folder",
+});
+
+/** One file of a folder artifact. `mediaId` is the stored bytes; `path` is where the page fetches it. */
+export const artifactFile = object({
+  path: artifactPath,
+  mediaId: id,
+  mimeType: string({ min: 1, max: 200 }),
   size: count,
 });
+export type ArtifactFile = Infer<typeof artifactFile>;
+
+/** How many files one folder artifact may list. */
+export const ARTIFACT_FILE_LIMIT = 200;
+
+export const attachment = object(
+  {
+    media: id,
+    name: label,
+    type: string({ min: 1, max: 200 }),
+    size: count,
+  },
+  {
+    /**
+     * Present only for a folder artifact. Omitted for a single file, so an older
+     * app still accepts that message. An older app rejects a message that includes
+     * this field until it is updated; the app ships before a server that sends it.
+     */
+    files: array(artifactFile, { min: 1, max: ARTIFACT_FILE_LIMIT }),
+  },
+);
 export type Attachment = Infer<typeof attachment>;
 
 /** Who attached an artifact: the signed-in user, or a bot. */
@@ -1079,3 +1112,32 @@ const agentSide = nullable(object({ version: string({ min: 1, max: 80 }), signed
 /** One agent CLI on the source and on the target. `signInAfter` marks a sign-in that will not carry over. */
 export const moveSignIn = object({ name: slug, source: agentSide, target: agentSide, signInAfter: boolean });
 export type MoveSignIn = Infer<typeof moveSignIn>;
+
+/** A Yjs update or state vector, base64url without padding. Empty is a fresh document. */
+export const yjsUpdate = string({
+  min: 0,
+  max: 2_000_000,
+  pattern: /^[A-Za-z0-9_-]*$/,
+  message: "must be base64url without padding",
+});
+
+export const NOTE_KINDS = ["page", "collection"] as const;
+
+/**
+ * The list row of a note (spec 0040 §3.1). The body stays in the Yjs document
+ * and is read with `note.sync`, so a stored event stays small.
+ */
+export const noteRecord = object({
+  id,
+  kind: oneOf(NOTE_KINDS),
+  parent: nullable(id),
+  position: string({ min: 1, max: 1024 }),
+  title: string({ max: 100_000 }),
+  props: jsonValue,
+  schema: nullable(jsonValue),
+  views: nullable(jsonValue),
+  updateSeq: seq,
+  updated: timestamp,
+  trashedAt: nullable(timestamp),
+});
+export type NoteRecord = Infer<typeof noteRecord>;

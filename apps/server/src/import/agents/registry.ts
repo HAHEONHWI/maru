@@ -3,6 +3,8 @@ import { posix, win32 } from "node:path";
 import type { ImportSourceName } from "@chaeyn/maru-protocol";
 import { errorCode } from "../../daemon/errors.js";
 import type { CountSkip, NamedCount } from "../model.js";
+import { readClaudeCode } from "./claude-code.js";
+import { readCodex } from "./codex.js";
 
 export interface AllowRule {
   readonly include: string;
@@ -33,16 +35,43 @@ export interface AgentRecord {
   readonly rowId: string;
 }
 
+/** A file the import will write. `botId` selects the bot file writer. */
+export interface PlannedCopy {
+  readonly destination: string;
+  readonly bytes: Buffer;
+  readonly botId?: string;
+  readonly botPath?: string;
+}
+
+/** A skill the import will create. `files` are the regular files beside `SKILL.md`. */
+export interface PlannedSkillWrite {
+  readonly name: string;
+  readonly content: string;
+  readonly files: readonly { readonly path: string; readonly bytes: Buffer }[];
+}
+
 export interface AgentPlan {
   readonly counts: readonly NamedCount[];
   readonly skipped: readonly CountSkip[];
   readonly records: readonly AgentRecord[];
+  readonly copies?: readonly PlannedCopy[];
+  readonly skillWrites?: readonly PlannedSkillWrite[];
 }
 
 export interface AgentReadInput {
   readonly root: string;
   readonly exportDir: string | null;
   readonly botId: string | null;
+  readonly dataDir: string;
+  readonly deviceId: string;
+  readonly folder: string;
+}
+
+export interface LandingPart {
+  readonly source: number;
+  readonly imported: number;
+  readonly skipped: readonly CountSkip[];
+  readonly records: readonly AgentRecord[];
 }
 
 export type AgentReader = (input: AgentReadInput) => AgentPlan | Promise<AgentPlan>;
@@ -94,6 +123,24 @@ export function emptyPlan(kinds: readonly string[]): AgentPlan {
     counts: kinds.map((kind) => ({ kind, source: 0, imported: 0 })),
     skipped: [],
     records: [],
+  };
+}
+
+export function buildSourcePlan(
+  kinds: readonly string[],
+  memory: LandingPart & { readonly copies: readonly PlannedCopy[] },
+  skills: LandingPart & { readonly writes: readonly PlannedSkillWrite[] },
+): AgentPlan {
+  return {
+    counts: kinds.map((kind) => {
+      if (kind === "memory files") return { kind, source: memory.source, imported: memory.imported };
+      if (kind === "skills") return { kind, source: skills.source, imported: skills.imported };
+      return { kind, source: 0, imported: 0 };
+    }),
+    skipped: [...memory.skipped, ...skills.skipped],
+    records: [...memory.records, ...skills.records],
+    copies: memory.copies,
+    skillWrites: skills.writes,
   };
 }
 
@@ -242,7 +289,7 @@ const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
     kinds: SESSION_KINDS,
     allow: CLAUDE_CODE_ALLOW,
     defaultRoot: defaultClaudeRoot,
-    read: readNothing(SESSION_KINDS),
+    read: readClaudeCode,
   },
   codex: {
     name: "codex",
@@ -251,7 +298,7 @@ const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
     kinds: SESSION_KINDS,
     allow: CODEX_ALLOW,
     defaultRoot: defaultCodexRoot,
-    read: readNothing(SESSION_KINDS),
+    read: readCodex,
   },
   "grok-bot": {
     name: "grok-bot",

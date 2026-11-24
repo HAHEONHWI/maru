@@ -1,11 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  ARTIFACT_FILE_LIMIT,
+  array,
+  artifactFile,
   attempt,
   chainEntry,
   CONNECTION_STATES,
   message,
   parse,
   turn,
+  type ArtifactFile,
   type Attempt,
   type Attachment,
   type Choice,
@@ -349,9 +353,15 @@ function attachmentsOf(value: unknown): Attachment[] {
     const type = record["type"];
     const size = record["size"];
     if (typeof media !== "string" || typeof name !== "string" || typeof type !== "string" || typeof size !== "number") continue;
-    attachments.push({ media, name, type, size });
+    const files = filesOf(record);
+    attachments.push(files === undefined ? { media, name, type, size } : { media, name, type, size, files });
   }
   return attachments;
+}
+
+function filesOf(record: Readonly<Record<string, unknown>>): readonly ArtifactFile[] | undefined {
+  if (!Object.hasOwn(record, "files")) return undefined;
+  return check(array(artifactFile, { min: 1, max: ARTIFACT_FILE_LIMIT }), record["files"], "attachment files");
 }
 
 function modelOf(value: unknown): { readonly account: string; readonly model: string } | null {

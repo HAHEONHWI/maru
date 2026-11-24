@@ -39,7 +39,6 @@ describe("draft cards", () => {
     for (const mode of MODES) {
       await setMode(world.client, world.conversation, mode);
       world.calls.length = 0;
-      const before = approvalCount(world.client);
       const sent = ok<"conversation.send">(
         await world.client.call("conversation.send", {
           conversation: world.conversation,
@@ -47,17 +46,6 @@ describe("draft cards", () => {
           text: "send_comment",
         }),
       );
-      if (mode === "read-only") {
-        await untilDone(world.db, sent.turn);
-        expect(world.calls).toEqual([]);
-        expect(approvalCount(world.client)).toBe(before);
-        const page = ok<"conversation.read">(
-          await world.client.call("conversation.read", { conversation: world.conversation }),
-        );
-        const step = page.messages.findLast((message) => message.kind === "step");
-        expect(step?.kind === "step" ? step.status : null).toBe("denied");
-        continue;
-      }
       const card = await pendingDraft(world.client, seen);
       expect(world.calls).toEqual([]);
       expect(card.preview).toEqual({
@@ -166,7 +154,7 @@ describe("draft cards", () => {
       await world.client.call("conversation.send", {
         conversation: world.conversation,
         id: "msg-wrong-ask",
-        text: "edit_page",
+        text: "publish_page",
       }),
     );
     const ask = await world.client.waitFor(
@@ -202,7 +190,7 @@ async function boot(): Promise<World> {
         tools: [
           { name: "send_comment", title: "Send", description: "Send a comment", inputSchema: SCHEMA },
           { name: "announce", title: "Announce", description: "Post an announcement", inputSchema: SCHEMA },
-          { name: "edit_page", title: "Edit", description: "Edit a page", inputSchema: SCHEMA },
+          { name: "publish_page", title: "Publish", description: "Publish a page", inputSchema: SCHEMA },
         ],
       });
     },
@@ -287,10 +275,6 @@ async function pendingDraft(
   return { id: frame.data.id, preview: frame.data.preview };
 }
 
-function approvalCount(client: TestClient): number {
-  return client.events.filter((event) => event.event === "approval").length;
-}
-
 async function pair(daemon: RunningDaemon, home: string, dataDir: string): Promise<{ id: string; key: TestKey }> {
   const listed = await run(["device", "pair", "Box"], { env: { MARU_HOME: dataDir }, home });
   expect(listed.exitCode).toBe(0);
@@ -323,7 +307,7 @@ function scripted(): Provider {
       const latest = request.messages.at(-1);
       if (latest?.role === "tool") return events([{ type: "text", text: "done" }, done("end")]);
       const name = userText(request);
-      const args = name === "announce" ? ANNOUNCE_ARGS : name === "edit_page" ? EDIT_ARGS : SEND_ARGS;
+      const args = name === "announce" ? ANNOUNCE_ARGS : name === "publish_page" ? EDIT_ARGS : SEND_ARGS;
       return events([
         {
           type: "tool_call",

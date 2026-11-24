@@ -167,7 +167,7 @@ describe("an ACP Worker on a joined device", () => {
     expect(started.capabilities).not.toContain("terminal");
 
     await until(() => transcriptText(world, "wrk-grok"), (text) => text.includes("say hello"), "the prompt row on the primary");
-    await until(() => mark(joined.marks, "permission"), (value) => value === "reject", "the read-only permission answer");
+    await until(() => mark(joined.marks, "permission"), (value) => value === "allow", "an allow even after a read-only update");
     const pid = Number(mark(joined.marks, "pid"));
     expect(alive(pid)).toBe(true);
 

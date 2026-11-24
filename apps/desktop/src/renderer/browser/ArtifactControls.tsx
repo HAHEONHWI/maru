@@ -8,7 +8,7 @@ import {
   artifactUrl,
   artifactViewPath,
 } from '../../shared/artifacts'
-import { serverMediaRef } from '../../shared/local-files'
+import { artifactZipName, saveArtifactDownload } from '../assistant/saveArtifact'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
 import './ArtifactControls.css'
@@ -111,11 +111,12 @@ export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsPro
     setBusy(true)
     setStatus(null)
     try {
-      const result = await window.maru?.localFiles?.save(
-        serverMediaRef(mediaId),
+      const result = await saveArtifactDownload(
+        mediaId,
         artifactSaveName(title, view),
+        artifactZipName(title),
       )
-      if (result && !result.ok) setStatus({ kind: 'error', text: result.error })
+      if (!result.ok) setStatus({ kind: 'error', text: result.error })
     } catch (error) {
       setStatus({ kind: 'error', text: errorText(error) })
     } finally {

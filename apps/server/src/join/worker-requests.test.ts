@@ -12,7 +12,9 @@ import { workerRequestHandlers } from "./worker-requests.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
 const AGENT_SCRIPT = `#!/bin/sh
-dir=$(printf '%s\\n' "$2" | sed -n 's/^Maru run folder: //p')
+prompt=""
+for prompt in "$@"; do :; done
+dir=$(printf '%s\\n' "$prompt" | sed -n 's/^Maru run folder: //p')
 printf '%s' "\${MARU_TEST_VALUE-unset}" > seen_env.txt
 printf 'ready\\n'
 while IFS= read -r line; do

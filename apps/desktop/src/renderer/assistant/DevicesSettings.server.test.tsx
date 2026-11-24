@@ -385,7 +385,7 @@ describe('Server device locations', () => {
     setBridge(OFF)
     const view = openWindow(<ServerDefaults />, settingsApi(client.settings))
 
-    await view.findByRole('button', { name: /^Server default permissions/ })
+    await view.findByRole('button', { name: /^Server default reasoning effort/ })
     expect(view.queryByRole('button', { name: /^Server default location/ })).toBeNull()
   })
 

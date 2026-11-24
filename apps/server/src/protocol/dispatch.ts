@@ -35,7 +35,7 @@ import {
   type McpClient,
 } from "../connectors/connectors.js";
 import { gateBot, noteBotChange } from "../approvals/gate.js";
-import { allowCleared, listApprovals, resolveApproval } from "../approvals/store.js";
+import { listApprovals, resolveApproval } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { listArtifacts } from "../media/artifact-list.js";
@@ -67,6 +67,7 @@ import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
+import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
 import { approveProposal, listProposals, readLoop, reflectNow, rejectProposal, setLoop, listSkillLibrary } from "../skills/loop.js";
@@ -81,7 +82,7 @@ import type { BundleOffer, CarryTargets } from "../primary/carry.js";
 import type { MoveLock } from "../primary/lock.js";
 import type { DialReach } from "../primary/dial.js";
 import { MethodError } from "./errors.js";
-import type { Hub } from "./hub.js";
+import type { Hub, Subscriber } from "./hub.js";
 
 export interface Services {
   readonly db: DatabaseSync;
@@ -113,7 +114,7 @@ export interface Services {
 
 export type Caller =
   | { readonly kind: "local" }
-  | { readonly kind: "device"; readonly id: string }
+  | { readonly kind: "device"; readonly id: string; readonly connection?: Subscriber }
   | {
       readonly kind: "bot";
       readonly botId: string;
@@ -143,9 +144,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return bot;
   },
   "bot.templates": () => ({ templates: [...BOT_TEMPLATES] }),
-  "bot.update": async ({ db, hub, now }, _caller, params) => {
+  "bot.update": ({ db, now }, _caller, params) => {
     const bot = updateBot(db, params, now().toISOString());
-    if (params.permission !== undefined || params.allowlist !== undefined) await allowCleared(db, hub, now().toISOString());
     if (params.checkIn !== undefined) noteSchedule(db);
     return bot;
   },
@@ -268,11 +268,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return loop;
   },
   "settings.get": ({ db }) => atSeq(db, () => readSettings(db)),
-  "settings.update": async ({ db, hub, now }, _caller, params) => {
-    const settings = updateSettings(db, params, now().toISOString());
-    if (params.permission !== undefined) await allowCleared(db, hub, now().toISOString());
-    return settings;
-  },
+  "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
   "prefs.get": ({ db }) => atSeq(db, () => readPrefs(db)),
   "prefs.pins.set": ({ db, now }, _caller, params) => setPins(db, params, now().toISOString()),
   "prefs.groups.set": ({ db, now }, _caller, params) => setGroups(db, params, now().toISOString()),
@@ -293,11 +289,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.queue.remove": ({ db, now }, _caller, params) => removeQueued(db, params, now().toISOString()),
   "conversation.queue.move": ({ db, now }, _caller, params) => moveQueued(db, params, now().toISOString()),
   "conversation.queue.sendNow": (services, _caller, params) => sendQueuedNow(services, params),
-  "conversation.settings": async ({ db, hub, now }, _caller, params) => {
-    const conversation = updateConversationSettings(db, params, now().toISOString());
-    if (params.permission !== undefined) await allowCleared(db, hub, now().toISOString());
-    return conversation;
-  },
+  "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
   "team.create": ({ db, now }, _caller, params) => createTeam(db, params, now().toISOString()),
   "team.update": ({ db, now }, _caller, params) => updateTeam(db, params, now().toISOString()),
@@ -423,6 +415,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return { move: move.abandon(params.move, caller.id) };
   },
   "import.run": (services, caller, params) => runImportMethod(services, actorOf(caller), params),
+  "note.list": ({ db, now, hub }) => noteStore(db, now, hub).list(),
+  "note.create": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).create(params, caller),
+  "note.sync": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).sync(params),
+  "note.push": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).push(params, caller),
+  "note.open": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).open(params, caller),
+  "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

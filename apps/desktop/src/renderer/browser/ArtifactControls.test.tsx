@@ -9,7 +9,13 @@ const PREVIEW = `maru-artifact://${ID}/`
 const SOURCE = `maru-artifact://${ID}/source`
 
 type Bridge = {
-  artifacts: { readText: (id: string) => Promise<unknown> }
+  artifacts: {
+    readText: (id: string) => Promise<unknown>
+    saveFolder?: (
+      id: string,
+      name: string,
+    ) => Promise<{ ok: boolean; skipped?: boolean; error?: string }>
+  }
   localFiles: { save: (path: string, name: string) => Promise<unknown> }
   clipboard: { writeText: (text: string) => Promise<void> }
 }
@@ -156,6 +162,51 @@ describe('ArtifactControls', () => {
       fireEvent.click(screen.getByLabelText('Save…'))
     })
     expect(bridge.localFiles.save).toHaveBeenCalledWith(`media://${ID}`, 'abc.html')
+  })
+
+  it('saves a folder as a zip and leaves the single file alone', async () => {
+    const saveFolder = vi.fn(async () => ({ ok: true }))
+    const bridge = stubBridge({
+      artifacts: {
+        readText: vi.fn(async () => ({ ok: true, text: '' })),
+        saveFolder,
+      },
+    })
+    renderControls({ title: 'Board' })
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Save…'))
+    })
+    expect(saveFolder).toHaveBeenCalledWith(ID, 'Board.zip')
+    expect(bridge.localFiles.save).not.toHaveBeenCalled()
+  })
+
+  it('saves the single file when the page is not a folder', async () => {
+    const bridge = stubBridge({
+      artifacts: {
+        readText: vi.fn(async () => ({ ok: true, text: '' })),
+        saveFolder: vi.fn(async () => ({ ok: false, skipped: true })),
+      },
+    })
+    renderControls()
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Save…'))
+    })
+    expect(bridge.localFiles.save).toHaveBeenCalledWith(`media://${ID}`, 'Quarterly chart.html')
+  })
+
+  it('shows an error when the folder cannot be saved', async () => {
+    const bridge = stubBridge({
+      artifacts: {
+        readText: vi.fn(async () => ({ ok: true, text: '' })),
+        saveFolder: vi.fn(async () => ({ ok: false, error: 'Disk full.' })),
+      },
+    })
+    renderControls()
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Save…'))
+    })
+    expect(screen.getByRole('alert').textContent).toBe('Disk full.')
+    expect(bridge.localFiles.save).not.toHaveBeenCalled()
   })
 
   it('falls back to page.html when the title has no usable characters', async () => {

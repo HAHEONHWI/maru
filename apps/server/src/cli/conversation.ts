@@ -31,8 +31,7 @@ export type ConversationArgs =
       readonly id: string;
       readonly model?: ChainEntry | null;
       readonly effort?: string | null;
-      readonly permission?: PermissionMode;
-      readonly confirm?: "full-access";
+      readonly ignored?: true;
     }
   | { readonly action: "mark-read"; readonly id: string; readonly seq: number }
   | { readonly action: "queue"; readonly sub: "list"; readonly id: string }
@@ -50,8 +49,7 @@ export const CONVERSATION_USAGE = `  conversation read <id> [--before <seq>] [--
                                        array of { media, name, type, size }
                                        replaces its files, omitted keeps them
   conversation settings <id> [--model <account> <model> | --no-model]
-               [--effort <level> | --no-effort] [--permission <mode>]
-               [--confirm full-access]
+               [--effort <level> | --no-effort]
   conversation mark-read <id> <seq>    set read-through
   conversation queue list <id>         list the turns waiting to run
   conversation queue edit <id> <turn> <text>
@@ -141,8 +139,6 @@ export async function runConversation(args: ConversationArgs, socketPath: string
           key: randomUUID(),
           ...(args.model === undefined ? {} : { model: args.model }),
           ...(args.effort === undefined ? {} : { effort: args.effort }),
-          ...(args.permission === undefined ? {} : { permission: args.permission }),
-          ...(args.confirm === undefined ? {} : { confirm: args.confirm }),
         },
         undefined,
         env,
@@ -332,16 +328,16 @@ function parseSettings(argv: readonly string[]): ConversationArgs {
     }
     throw new UsageError(`unknown option ${token}`);
   }
-  if (model === undefined && !clearModel && effort === undefined && !clearEffort && permission === undefined) {
+  const ignored = permission !== undefined || confirm !== undefined;
+  if (!ignored && model === undefined && !clearModel && effort === undefined && !clearEffort) {
     throw new UsageError("usage: maru conversation settings <id> needs a setting");
   }
   return {
     action: "settings",
     id,
+    ...(ignored ? { ignored: true as const } : {}),
     ...(model !== undefined ? { model } : clearModel ? { model: null } : {}),
     ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
-    ...(permission === undefined ? {} : { permission }),
-    ...(confirm === undefined ? {} : { confirm }),
   };
 }
 

@@ -813,7 +813,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 | --- | --- | --- | --- |
 | `builder-util-runtime` | 9.7.0 | MIT | [https://github.com/electron-userland/electron-builder/tree/HEAD/packages/builder-util-runtime](https://github.com/electron-userland/electron-builder/tree/HEAD/packages/builder-util-runtime) |
 | `electron-updater` | 6.8.11 | MIT | [https://github.com/electron-userland/electron-builder/tree/HEAD/packages/electron-updater](https://github.com/electron-userland/electron-builder/tree/HEAD/packages/electron-updater) |
+| `isomorphic.js` | 0.2.5 | MIT | [https://github.com/dmonad/isomorphic.js](https://github.com/dmonad/isomorphic.js) |
 | `jose` | 6.2.18 | MIT | [panva/jose](panva/jose) |
+| `lib0` | 0.2.120 | MIT | [https://github.com/dmonad/lib0](https://github.com/dmonad/lib0) |
 | `ms` | 2.1.3 | MIT | [vercel/ms](vercel/ms) |
 | `react-markdown` | 10.1.0 | MIT | [remarkjs/react-markdown](remarkjs/react-markdown) |
 
@@ -821,6 +823,8 @@ Copyright notices:
 
 - Copyright (c) 2015 Loopline Systems
 - Copyright (c) 2018 Filip Skokan
+- Copyright (c) 2019 Kevin Jahns <kevin.jahns@protonmail.com>.
+- Copyright (c) 2020 Kevin Jahns <kevin.jahns@protonmail.com>.
 - Copyright (c) 2020 Vercel, Inc.
 - Copyright (c) Espen Hovlandsdal
 
@@ -1603,6 +1607,41 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 29. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `yjs` | 13.6.33 | MIT | [https://github.com/yjs/yjs](https://github.com/yjs/yjs) |
+
+Copyright notices:
+
+- Copyright (c) 2023
+
+<pre>
+The MIT License (MIT)
+
+  - Kevin Jahns &lt;kevin.jahns@protonmail.com&gt;.
+  - Chair of Computer Science 5 (Databases &amp; Information Systems), RWTH Aachen University, Germany
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 </pre>
 <!-- END GENERATED BUNDLED DEPENDENCIES -->
 

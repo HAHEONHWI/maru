@@ -19,6 +19,7 @@ import { AGENT_USAGE, parseAgentArgs, runAgent, type AgentArgs } from "./agent.j
 import { parseTeamArgs, runTeam, TEAM_USAGE, type TeamArgs } from "./team.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
+import { NOTE_USAGE, parseNoteArgs, runNote, type NoteArgs } from "./note.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from "./routine.js";
 import { HOOK_USAGE, parseHookArgs, runHook, type HookArgs } from "./hook.js";
@@ -28,6 +29,7 @@ import { parsePrimaryArgs, PRIMARY_USAGE, runPrimary, type PrimaryArgs } from ".
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
 import { parseTerminalArgs, runTerminal, TERMINAL_USAGE, type TerminalArgs } from "./terminal.js";
+import { permissionNotice } from "./permission-notice.js";
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parsePrefsArgs, PREFS_USAGE, runPrefs, type PrefsArgs } from "./prefs.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
@@ -63,6 +65,7 @@ export const COMMANDS = {
   prefs: "client",
   bot: "client",
   profile: "client",
+  note: "client",
   skill: "client",
   approval: "client",
   conversation: "client",
@@ -89,7 +92,7 @@ commands:
   import codex --bot <id> [--device <name>] [--from <dir>] [--dry-run]
   import grok-bot [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${NOTE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -157,6 +160,7 @@ type Parsed =
   | { readonly command: "prefs"; readonly prefs: PrefsArgs }
   | { readonly command: "bot"; readonly bot: BotArgs }
   | { readonly command: "profile"; readonly profile: ProfileArgs }
+  | { readonly command: "note"; readonly note: NoteArgs }
   | { readonly command: "skill"; readonly skill: SkillArgs }
   | { readonly command: "approval"; readonly approval: ApprovalArgs }
   | { readonly command: "conversation"; readonly conversation: ConversationArgs }
@@ -196,6 +200,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "prefs") return { command, prefs: parsePrefsArgs(argv.slice(1)) };
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
   if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
+  if (command === "note") return { command, note: parseNoteArgs(argv.slice(1)) };
   if (command === "skill") return { command, skill: parseSkillArgs(argv.slice(1)) };
   if (command === "approval") return { command, approval: parseApprovalArgs(argv.slice(1)) };
   if (command === "conversation") return { command, conversation: parseConversationArgs(argv.slice(1)) };
@@ -308,16 +313,21 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: await runTerminal(parsed.terminal, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "settings") {
-      return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const notice = parsed.settings.action === "set" ? permissionNotice(parsed.settings.ignored) : "";
+      return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: notice };
     }
     if (parsed.command === "prefs") {
       return { exitCode: 0, stdout: await runPrefs(parsed.prefs, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "bot") {
-      return { exitCode: 0, stdout: await runBot(parsed.bot, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const notice = parsed.bot.action === "add" || parsed.bot.action === "set" ? permissionNotice(parsed.bot.ignored) : "";
+      return { exitCode: 0, stdout: await runBot(parsed.bot, dataPaths(dataDir).socketPath, env), stderr: notice };
     }
     if (parsed.command === "profile") {
       return { exitCode: 0, stdout: await runProfile(parsed.profile, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "note") {
+      return { exitCode: 0, stdout: await runNote(parsed.note, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "skill") {
       return { exitCode: 0, stdout: await runSkill(parsed.skill, dataPaths(dataDir).socketPath, env), stderr: "" };
@@ -326,7 +336,8 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: await runApproval(parsed.approval, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "conversation") {
-      return { exitCode: 0, stdout: await runConversation(parsed.conversation, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const notice = parsed.conversation.action === "settings" ? permissionNotice(parsed.conversation.ignored) : "";
+      return { exitCode: 0, stdout: await runConversation(parsed.conversation, dataPaths(dataDir).socketPath, env), stderr: notice };
     }
     if (parsed.command === "artifact") {
       return await runArtifact(parsed.artifact, dataPaths(dataDir).socketPath, { ...options, env });

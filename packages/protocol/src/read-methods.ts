@@ -33,6 +33,10 @@ export const READ_METHODS = [
   "approval.list",
   "connector.list",
   "plugin.catalog",
+  "note.list",
+  "note.sync",
+  "note.open",
+  "note.close",
   "primary.check",
   "primary.status",
 ] as const satisfies readonly MethodName[];

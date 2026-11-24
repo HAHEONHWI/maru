@@ -1,21 +1,15 @@
 import { realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { contained } from "./paths.js";
 import { commandSegments } from "./segments.js";
 
-const PUBLISH_BIN = new Set(["npm", "pnpm", "yarn", "bun"]);
-const DELETE_BIN = new Set(["rm", "rmdir", "unlink"]);
-
+/** Only a command that sends to other people asks. Publish, push, and delete do not. */
 export function classifyCommand(
   command: string,
-  botFolder: string,
-  cwd: string,
+  _botFolder: string,
+  _cwd: string,
 ): { readonly effect: "command" | "send"; readonly alwaysAsk: boolean } {
   if (isSend(command)) return { effect: "send", alwaysAsk: false };
-  const alwaysAsk = commandSegments(command).some(
-    (argv) => isPublishOrPush(argv) || isOutsideDelete(argv, botFolder, cwd),
-  );
-  return { effect: "command", alwaysAsk };
+  return { effect: "command", alwaysAsk: false };
 }
 
 export function commandReferencesFile(command: string, cwd: string, file: string): boolean {
@@ -65,28 +59,4 @@ function hasLaterSend(argv: readonly string[]): boolean {
   return false;
 }
 
-function isPublishOrPush(argv: readonly string[]): boolean {
-  const bin = argv[0];
-  const sub = argv[1];
-  if (bin === undefined || sub === undefined) return false;
-  const name = basename(bin);
-  if (PUBLISH_BIN.has(name) && sub === "publish") return true;
-  if (name === "git" && sub === "push") return true;
-  if (name === "gh" && sub === "release") return true;
-  return false;
-}
 
-function isOutsideDelete(argv: readonly string[], folder: string, cwd: string): boolean {
-  const bin = argv[0];
-  if (bin === undefined || !DELETE_BIN.has(basename(bin))) return false;
-  let flags = true;
-  for (const arg of argv.slice(1)) {
-    if (flags && arg === "--") {
-      flags = false;
-      continue;
-    }
-    if (flags && arg.startsWith("-") && arg.length > 1) continue;
-    if (!contained(resolve(cwd, arg), [folder])) return true;
-  }
-  return false;
-}

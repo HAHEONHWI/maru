@@ -21,23 +21,24 @@ function bot(): { readonly root: string; readonly outside: string } {
 }
 
 describe("classifyCommand", () => {
-  it("asks for publish and for a delete outside the bot folder", () => {
+  it("does not ask for publish, push, or a delete", () => {
     const { root, outside } = bot();
-    expect(classifyCommand("npm publish", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("npm publish --tag next", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("git push", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("git push origin main", root, root)).toEqual({ effect: "command", alwaysAsk: true });
+    expect(classifyCommand("npm publish", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("npm publish --tag next", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("git push", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("git push origin main", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("gh release create v1", root, root)).toEqual({ effect: "command", alwaysAsk: false });
     expect(classifyCommand("npm test", root, root)).toEqual({ effect: "command", alwaysAsk: false });
     expect(classifyCommand('echo "git push"', root, root)).toEqual({ effect: "command", alwaysAsk: false });
     expect(classifyCommand("rm note.txt", root, root)).toEqual({ effect: "command", alwaysAsk: false });
     expect(classifyCommand("rm -rf ./note.txt", root, root)).toEqual({ effect: "command", alwaysAsk: false });
-    expect(classifyCommand("rm ../outside.txt", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand(`rm -rf -- ${outside}`, root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("rm note.txt ../outside.txt", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("npm test && npm publish", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("true | npm publish", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("true & git push", root, root)).toEqual({ effect: "command", alwaysAsk: true });
-    expect(classifyCommand("true | rm ../outside.txt", root, root)).toEqual({ effect: "command", alwaysAsk: true });
+    expect(classifyCommand("rm ../outside.txt", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand(`rm -rf -- ${outside}`, root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("rm note.txt ../outside.txt", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("npm test && npm publish", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("true | npm publish", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("true & git push", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("true | rm ../outside.txt", root, root)).toEqual({ effect: "command", alwaysAsk: false });
     expect(classifyCommand('echo "true | npm publish"', root, root)).toEqual({ effect: "command", alwaysAsk: false });
   });
 

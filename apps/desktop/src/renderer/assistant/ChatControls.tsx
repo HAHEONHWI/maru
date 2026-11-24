@@ -1,16 +1,11 @@
-import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Fragment, useState } from 'react'
+import { Fragment } from 'react'
 import {
   DEFAULT_CHOICE,
-  isPermissionMode,
   modelName,
-  PERMISSION_COPY,
-  permissionItems,
   thinkingLabel,
   thinkingLevelsFor,
   type Availability,
-  type PermissionMode,
 } from '../../shared/session-settings'
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
@@ -155,56 +150,6 @@ export function ChoiceMenu({
   )
 }
 
-export function FullAccessDialog({
-  open,
-  subject,
-  host = 'the Gateway host',
-  onCancel,
-  onConfirm,
-}: {
-  open: boolean
-  subject: string
-  host?: string
-  onCancel(): void
-  onConfirm(): void
-}) {
-  const container = usePortalContainer()
-  return (
-    <Dialog.Root open={open} onOpenChange={(next) => !next && onCancel()}>
-      <Dialog.Portal container={container}>
-        <Dialog.Overlay className="scrim" data-align="center">
-          <Dialog.Content className="confirm-dialog" role="alertdialog">
-            <Dialog.Title className="confirm-dialog-title">
-              <Icon name="alert" size={16} />
-              Turn on full access for {subject}?
-            </Dialog.Title>
-            <Dialog.Description className="confirm-dialog-description">
-              The agent can then read and change any file and run any command on {host} without
-              asking you. A command that is waiting for approval runs, and switching back does not
-              undo what it already did.
-            </Dialog.Description>
-            <div className="confirm-dialog-actions">
-              <Dialog.Close asChild>
-                <button type="button" className="text-button">
-                  Cancel
-                </button>
-              </Dialog.Close>
-              <button
-                type="button"
-                className="text-button"
-                data-variant="danger"
-                onClick={onConfirm}
-              >
-                Allow full access
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Overlay>
-      </Dialog.Portal>
-    </Dialog.Root>
-  )
-}
-
 const LOADING: Availability = { ok: false, reason: 'Loading chat settings…' }
 
 function gateFor(loaded: Loaded, saving = 'Saving…') {
@@ -214,88 +159,6 @@ function gateFor(loaded: Loaded, saving = 'Saving…') {
     if (loaded.status !== 'ready') return LOADING
     return loaded.saving ? { ok: false, reason: saving } : availability
   }
-}
-
-export function PermissionMenu({
-  name,
-  value,
-  agentDefault,
-  availability,
-  fullAccess,
-  subject,
-  host,
-  align,
-  side,
-  onChange,
-}: {
-  name: string
-  value: PermissionMode | null
-  agentDefault: PermissionMode | null
-  availability: Availability
-  fullAccess: Availability
-  subject: string
-  host?: string
-  align: 'start' | 'end'
-  side?: 'top' | 'bottom'
-  onChange(permissionMode: PermissionMode | null): void
-}) {
-  const [confirming, setConfirming] = useState(false)
-  const effective = value ?? agentDefault
-  let text = 'Default permissions'
-  if (value) text = PERMISSION_COPY[value].label
-  else if (agentDefault) text = `Default (${PERMISSION_COPY[agentDefault].label})`
-  return (
-    <>
-      <ChoiceMenu
-        name={name}
-        icon="shield"
-        text={text}
-        tone={effective === 'full' ? 'warning' : undefined}
-        availability={availability}
-        items={permissionItems(agentDefault, fullAccess, host)}
-        value={value ?? DEFAULT_CHOICE}
-        align={align}
-        side={side}
-        onSelect={(id) => {
-          if (id === 'full') setConfirming(true)
-          else onChange(isPermissionMode(id) ? id : null)
-        }}
-      />
-      <FullAccessDialog
-        open={confirming}
-        subject={subject}
-        {...(host ? { host } : {})}
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false)
-          onChange('full')
-        }}
-      />
-    </>
-  )
-}
-
-export function PermissionControl({
-  model,
-  agentName,
-}: {
-  model: ChatControlsModel
-  agentName: string
-}) {
-  const { loaded, access, host, settings, select } = model
-  return (
-    <PermissionMenu
-      name="Permissions"
-      value={settings.permissionMode}
-      agentDefault={loaded.status === 'ready' ? loaded.view.defaults.permissionMode : null}
-      availability={gateFor(loaded)(access.permission)}
-      fullAccess={access.fullAccess}
-      subject={agentName}
-      {...(host === 'Maru Server' ? { host } : {})}
-      align="start"
-      onChange={(permissionMode) => select({ permissionMode })}
-    />
-  )
 }
 
 export function ModelControls({

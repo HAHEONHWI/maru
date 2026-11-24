@@ -898,6 +898,131 @@ WHERE plugin_id IS NOT NULL AND cwd LIKE '/%'
   AND instr(cwd || '/', '/plugins/' || plugin_id || '/') > 0;
 `;
 
+/** Every run is Full access. Old permission rows and allowlists no longer restrict anything (#750). */
+const FULL_ACCESS_SQL = `
+UPDATE bots SET permission_mode = 'full', allowlist = '[]';
+UPDATE conversations SET permission_mode = NULL;
+UPDATE settings SET value = '"full"' WHERE key = 'permission';
+`;
+
+/** Spec 0040: every notes table. Later issues fill them and create none. */
+const NOTES_SQL = `
+CREATE TABLE notes (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('page', 'collection')),
+  parent TEXT REFERENCES notes (id),
+  position TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  props TEXT NOT NULL CHECK (json_valid(props)),
+  "schema" TEXT CHECK ("schema" IS NULL OR json_valid("schema")),
+  views TEXT CHECK (views IS NULL OR json_valid(views)),
+  ystate BLOB NOT NULL,
+  update_seq INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  trashed_at TEXT,
+  derived_at TEXT
+);
+CREATE INDEX notes_parent ON notes (parent, position);
+
+CREATE TABLE note_updates (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  note TEXT NOT NULL REFERENCES notes (id),
+  "update" BLOB NOT NULL,
+  origin TEXT NOT NULL,
+  created TEXT NOT NULL
+);
+CREATE INDEX note_updates_note ON note_updates (note, seq);
+
+CREATE TABLE note_links (
+  id INTEGER PRIMARY KEY,
+  from_note TEXT NOT NULL REFERENCES notes (id),
+  to_note TEXT REFERENCES notes (id),
+  target_text TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('link', 'embed', 'relation')),
+  property_id TEXT
+);
+CREATE INDEX note_links_from ON note_links (from_note);
+CREATE INDEX note_links_to ON note_links (to_note);
+
+CREATE TABLE note_media (
+  note TEXT NOT NULL REFERENCES notes (id),
+  media_id TEXT NOT NULL,
+  PRIMARY KEY (note, media_id)
+);
+
+CREATE TABLE note_revisions (
+  id TEXT PRIMARY KEY,
+  note TEXT NOT NULL REFERENCES notes (id),
+  body TEXT NOT NULL,
+  props TEXT NOT NULL CHECK (json_valid(props)),
+  author TEXT NOT NULL,
+  created TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE notes_fts USING fts5(
+  title,
+  body,
+  props,
+  content = 'notes',
+  content_rowid = 'rowid',
+  tokenize = 'trigram'
+);
+
+CREATE TABLE backups (
+  id TEXT PRIMARY KEY,
+  started TEXT NOT NULL,
+  finished TEXT,
+  file TEXT NOT NULL,
+  size INTEGER,
+  notes_seq INTEGER,
+  error TEXT
+);
+
+CREATE TABLE mcp_tokens (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK (scope IN ('read', 'write')),
+  hash TEXT NOT NULL,
+  created TEXT NOT NULL,
+  last_used TEXT,
+  revoked TEXT
+);
+
+CREATE TABLE import_runs (
+  id TEXT PRIMARY KEY,
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('notion', 'obsidian')),
+  label TEXT NOT NULL,
+  started TEXT NOT NULL,
+  finished TEXT,
+  phase TEXT NOT NULL,
+  counts TEXT NOT NULL CHECK (json_valid(counts)),
+  report_path TEXT
+);
+
+CREATE TABLE import_sources_v33 (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file',
+    'plugin', 'connector', 'connection', 'notion', 'obsidian'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+INSERT INTO import_sources_v33 (kind, source_id, row_id)
+SELECT kind, source_id, row_id FROM import_sources;
+DROP TABLE import_sources;
+ALTER TABLE import_sources_v33 RENAME TO import_sources;
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+
+INSERT INTO settings (key, value)
+SELECT 'data.id', json_quote(lower(hex(randomblob(16))))
+WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'data.id');
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1057,6 +1182,16 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 31,
     name: "worker_outbox_rows",
     sql: "ALTER TABLE worker_outbox ADD COLUMN rows TEXT;\nALTER TABLE worker_outbox ADD COLUMN progress TEXT;",
+  },
+  {
+    version: 32,
+    name: "full_access",
+    sql: FULL_ACCESS_SQL,
+  },
+  {
+    version: 33,
+    name: "notes",
+    sql: NOTES_SQL,
   },
 ];
 

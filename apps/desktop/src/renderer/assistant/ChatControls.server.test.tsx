@@ -7,7 +7,7 @@ import type { PatchResult } from '../../shared/session-settings'
 import { createServerControls, type ServerControls } from '../../main/server/controls'
 import { FakeMaruServer, SONNET, testApiAccount } from '../../main/server/fake-server'
 import { createMaruServerService } from '../../main/server/service'
-import { ModelControls, PermissionControl } from './ChatControls'
+import { ModelControls } from './ChatControls'
 import type { BotConnection } from './connection'
 import { AssistantContext } from './context'
 import { createAssistantStore } from './store'
@@ -76,7 +76,6 @@ function Controls({ link }: { link: BotConnection }) {
   const model = useChatControls('scout', KEY, link)
   return (
     <>
-      <PermissionControl model={model} agentName="Scout" />
       <ModelControls model={model} />
       {model.error && <p role="alert">{model.error}</p>}
     </>
@@ -294,31 +293,17 @@ describe('composer controls for a Maru Server bot', () => {
     expect(within(menu).getByRole('menuitemradio', { name: /^Claude Sonnet/ })).toBeTruthy()
   })
 
-  it('asks before Full access and sends the confirmation', async () => {
+  it('does not offer a permission picker on a server chat', async () => {
     const server = await startServer()
     const view = openWindow(windowApi(await openDevice(server)))
 
-    await pick(view, /^Permissions: Default permissions$/, 'Full access')
-    const dialog = await screen.findByRole('alertdialog')
-    expect(within(dialog).getByText('Turn on full access for Scout?')).toBeTruthy()
-    expect(dialog.textContent).toContain('without asking you')
-    expect(dialog.textContent).toContain('on Maru Server')
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Allow full access' }))
-    })
-
-    expect(await view.findByRole('button', { name: 'Permissions: Full access' })).toBeTruthy()
-    expect(settingsSent(server)).toEqual([
-      {
-        conversation: 'scout-main',
-        key: expect.any(String) as string,
-        permission: 'full',
-        confirm: 'full-access',
-      },
-    ])
+    await view.findByRole('button', { name: /^Model:/ })
+    expect(view.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(settingsSent(server)).toEqual([])
   })
 
-  it('shows the server’s refusal and keeps the chat’s setting', async () => {
+  it('shows the server’s refusal and keeps the chat’s model', async () => {
     const server = await startServer()
     const controls = await openDevice(server)
     const view = openWindow({
@@ -326,12 +311,10 @@ describe('composer controls for a Maru Server bot', () => {
       patchSession: async (): Promise<PatchResult> => ({ ok: false, error: 'busy' }),
     })
 
-    await pick(view, /^Permissions: Default permissions$/, 'Read only')
+    await pick(view, /^Model: Default/, 'Claude Sonnet')
 
     expect((await view.findByRole('alert')).textContent).toBe('Could not change this chat: busy')
-    expect(
-      await view.findByRole('button', { name: 'Permissions: Default permissions' }),
-    ).toBeTruthy()
+    expect(await view.findByRole('button', { name: /^Model: Default/ })).toBeTruthy()
   })
 
   it('turns the controls off while Maru Server is not connected', async () => {

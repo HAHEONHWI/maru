@@ -192,13 +192,13 @@ The note pane shows "Edited by `<author>` at `<time>`" with **Undo** while the n
 
 #### 3.1 Methods and events
 
-The methods follow spec 0027 §2.4: JSON frames, client-made ids, and a `key` on every method that changes something. The `hello` result gains `dataId` (§2.2), so a client knows at connect which install it reached.
+The methods follow spec 0027 §2.4: JSON frames, client-made ids, and a `key` on every method that changes something. The `hello` result gains `dataId` (§2.2), so a client knows at connect which install it reached. A hello that omits `dataId` still parses.
 
 | Method | Params, result |
 | --- | --- |
 | `note.list` | `{}` → every note's id, kind, parent, position, title, props, schema, views, update seq, updated, trashed at, plus `eventSeq`, `dataId`, and `backup: { at, notesSeq }` |
-| `note.create` | `{ id, kind, parent, position, title?, body?, props?, schema?, key }` → the row |
-| `note.sync` | `{ notes: [{ id, stateVector }] }`, at most 100 → `[{ id, update, stateVector }]`, the update holding what the client lacks |
+| `note.create` | `{ id, kind, parent, position, title?, body?, props?, schema?, key }` → the list row |
+| `note.sync` | `{ notes: [{ id, stateVector }] }`, at most 100 → `{ notes: [{ id, update, stateVector }] }`, the update holding what the client lacks |
 | `note.push` | `{ id, update, key }` → `{ seq }` after the update is committed |
 | `note.open`, `note.close` | `{ id }` → `{}`. Live updates for that note go to this connection while it is open |
 | `note.move` | `{ id, parent, position, key }`. Refused with `conflict` when it would make a cycle, or when it would put a row under a note that is not its collection |
@@ -213,7 +213,7 @@ The methods follow spec 0027 §2.4: JSON frames, client-made ids, and a `key` on
 
 | Event | Stored | Data |
 | --- | --- | --- |
-| `note` | yes | the row as it is now (spec 0027 §2.4: `events` keeps the type and the id). A purged note replays as a delete |
+| `note` | yes | the list row as it is now, without the body (spec 0027 §2.4: `events` keeps the type and the id). The body is read with `note.sync`. A purged note replays as a delete |
 | `note.update` | no | `{ id, update, origin }`, only to connections that opened the note, and not to the connection that pushed it |
 | `backup` | yes | the newest `backups` row |
 
@@ -240,11 +240,11 @@ On reconnect the client resumes events from its last `seq` (spec 0027 §2.4). Ea
 
 #### 3.4 Compaction
 
-When a note has 200 rows in `note_updates`, or in the daily job for every note changed that day, the server loads `ystate` plus the updates, encodes the document as one update with garbage collection on, writes it to `ystate`, and deletes the merged rows, in one transaction. Clients sync by state vector, never by `note_updates.seq`, so compaction is invisible to them. `notes.update_seq` keeps the last seq for the backed-up state.
+When a note has 200 rows in `note_updates`, or in the daily job for every note that still has `note_updates` rows, the server loads `ystate` plus the updates, encodes the document as one update with garbage collection on, writes it to `ystate`, and deletes the merged rows, in one transaction. Clients sync by state vector, never by `note_updates.seq`, so compaction is invisible to them. `notes.update_seq` keeps the last seq for the backed-up state.
 
 Garbage collection drops the content of deleted text. Deleted text is recovered from a revision (§2.8) or a backup, not from the Yjs history.
 
-Limits: a body of more than 2 MB of Markdown is refused at push with the reason, and an import splits it (§7.3).
+Limits: a push of more than 1 MB of decoded Yjs bytes is refused with `a push is at most 1 MB`. A body of more than 2 MB of UTF-8 is refused on create and on push with `a note body is at most 2 MB`. An import splits a body over that limit (§7.3).
 
 #### 3.5 Conflicts
 

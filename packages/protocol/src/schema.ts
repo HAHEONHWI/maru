@@ -125,8 +125,9 @@ export function oneOf<const L extends string>(values: readonly L[]): Schema<L> {
   };
 }
 
-export function nullable<T>(schema: Schema<T>): Schema<T | null> {
+export function nullable<T>(schema: Schema<T>): Schema<T | null> & { readonly inner: Schema<T> } {
   return {
+    inner: schema,
     check: (value, path, issues) => value === null || schema.check(value, path, issues),
   };
 }
@@ -134,10 +135,11 @@ export function nullable<T>(schema: Schema<T>): Schema<T | null> {
 export function array<T>(
   item: Schema<T>,
   options: { readonly min?: number; readonly max?: number } = {},
-): Schema<readonly T[]> {
+): Schema<readonly T[]> & { readonly item: Schema<T> } {
   const min = options.min ?? 0;
   const max = options.max ?? 10_000;
   return {
+    item,
     check: (value, path, issues) => {
       if (!Array.isArray(value)) return fail(issues, path, "must be an array");
       if (value.length < min || value.length > max) {
@@ -186,9 +188,10 @@ type TaggedType<K extends string, V extends Variants> = {
 export function tagged<const K extends string, V extends Variants>(
   key: K,
   variants: V,
-): Schema<TaggedType<K, V>> & { readonly variants: V } {
+): Schema<TaggedType<K, V>> & { readonly tag: K; readonly variants: V } {
   const tags = Object.keys(variants);
   return {
+    tag: key,
     variants,
     check: (value, path, issues) => {
       if (!isPlainObject(value)) return fail(issues, path, "must be an object");
@@ -205,7 +208,8 @@ const MAX_JSON_DEPTH = 20;
 const MAX_JSON_BYTES = 32_768;
 
 /** Any JSON value, at most 20 nested arrays or objects and 32768 UTF-8 bytes of JSON.stringify. */
-export const jsonValue: Schema<unknown> = {
+export const jsonValue: Schema<unknown> & { readonly json: true } = {
+  json: true,
   check: (value, path, issues) => {
     if (!isJsonValue(value, 0)) return fail(issues, path, "must be JSON");
     let encoded: string;

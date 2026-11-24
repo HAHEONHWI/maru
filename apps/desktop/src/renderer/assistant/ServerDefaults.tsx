@@ -5,17 +5,10 @@ import {
   type ServerSettingsApi,
   type ServerSettingsSnapshot,
 } from '../../shared/server-settings'
-import {
-  DEFAULT_CHOICE,
-  isPermissionMode,
-  PERMISSION_COPY,
-  PERMISSION_MODES,
-  thinkingLabel,
-  type Availability,
-} from '../../shared/session-settings'
+import { DEFAULT_CHOICE, thinkingLabel, type Availability } from '../../shared/session-settings'
 import { serverLocations } from '../../shared/server-devices'
 import { serverLocationLabel, SERVER_LOCATION_AUTOMATIC } from '../runs/format'
-import { ChoiceMenu, FullAccessDialog } from './ChatControls'
+import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { Group, Row } from './ui'
 import { useServerDevices } from './useServerDevices'
@@ -55,7 +48,6 @@ export function ServerDefaults() {
   const devices = useServerDevices()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
 
   if (!serverSettings || snapshot.state === 'off') return null
 
@@ -76,40 +68,6 @@ export function ServerDefaults() {
 
   return (
     <Group title="Maru Server bots">
-      <Row
-        label="Permissions"
-        description="What a server bot may do when it sets no mode. Saved on the server for every device."
-      >
-        <ChoiceMenu
-          name="Server default permissions"
-          icon="shield"
-          text={defaults ? PERMISSION_COPY[defaults.permission].label : 'Loading…'}
-          tone={defaults?.permission === 'full' ? 'warning' : undefined}
-          availability={availability}
-          items={PERMISSION_MODES.map((mode) => ({
-            id: mode,
-            label: PERMISSION_COPY[mode].label,
-            detail: PERMISSION_COPY[mode].description,
-          }))}
-          value={defaults?.permission ?? ''}
-          align="end"
-          side="bottom"
-          onSelect={(id) => {
-            if (id === 'full') setConfirming(true)
-            else if (isPermissionMode(id)) void save({ permission: id })
-          }}
-        />
-        <FullAccessDialog
-          open={confirming}
-          subject="server bots"
-          host="Maru Server"
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false)
-            void save({ permission: 'full' })
-          }}
-        />
-      </Row>
       <Row
         label="Reasoning effort"
         description="How long a server bot thinks when it sets no effort."
