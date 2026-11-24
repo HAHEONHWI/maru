@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import { LOCAL_LOCATION, sessionKey, type RunId, type RunsListing } from '../../shared/runs'
+import { fileArtifactRef } from '../../shared/artifact-ref'
 import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
 import { AssistantContext } from '../assistant/context'
 import { createAssistantStore } from '../assistant/store'
@@ -185,7 +186,11 @@ describe('an artifact tab', () => {
   const URL = `maru-artifact://${ID}/`
 
   function renderStrip() {
-    const tree = createTabGroup([createPane('browser', URL, 'browser-1')], 'browser-1', 'tabs-1')
+    const tree = createTabGroup(
+      [createPane('artifact', fileArtifactRef(URL), 'browser-1')],
+      'browser-1',
+      'tabs-1',
+    )
     hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'browser-1' }, null)
     render(
       <AssistantContext.Provider

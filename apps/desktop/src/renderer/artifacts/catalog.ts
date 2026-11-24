@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { DocumentRecord } from '@chaeyn/maru-protocol'
 import type { DocumentsApi, DocumentsSnapshot } from '../../shared/documents'
+import { artifactPaneBranch, documentIdFromRef } from '../../shared/artifact-ref'
 import { firstLine } from '../../shared/document-tree'
 
 const EMPTY: DocumentsSnapshot = {
@@ -80,10 +81,10 @@ export function useDocumentsRevision(): number {
 
 export function useArtifactPaneTitle(pane: { kind: string; ref: string | null }): string {
   useDocumentsRevision()
-  if (pane.kind === 'artifact' && pane.ref === 'list') return 'Artifacts'
-  if (pane.kind === 'artifact' && pane.ref?.startsWith('doc:')) {
-    return documentTabTitle(pane.ref.slice(4))
-  }
+  const branch = artifactPaneBranch(pane)
+  if (branch === 'list') return 'Artifacts'
+  if (branch === 'document') return documentTabTitle(documentIdFromRef(pane.ref))
+  if (branch === 'file') return 'Page'
   return 'Document'
 }
 

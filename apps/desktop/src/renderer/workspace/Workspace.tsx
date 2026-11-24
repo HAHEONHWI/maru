@@ -12,6 +12,7 @@ import { useAssistant, useAssistantState } from '../assistant/context'
 import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
 import { PANE_SHOWN_EVENT } from '../assistant/stickToBottom'
+import { paneKeepsGuest } from '../../shared/artifact-ref'
 import { guestWebContentsId } from '../browser/guestRegistry'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
@@ -329,8 +330,7 @@ export function Workspace({
     if (!api?.onOpenUrl) return
     return api.onOpenUrl((event) => {
       const from = listPanes(getWorkspaceState().tree).find(
-        (pane) =>
-          pane.kind === 'browser' && guestWebContentsId(pane.id) === event.guestWebContentsId,
+        (pane) => paneKeepsGuest(pane) && guestWebContentsId(pane.id) === event.guestWebContentsId,
       )
       openUrlInPane(event.url, from ? { fromPaneId: from.id } : undefined)
       focusAfter(getWorkspaceState().focusedPaneId)

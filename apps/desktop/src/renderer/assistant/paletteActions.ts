@@ -26,6 +26,7 @@ import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
 import { documentShortcutLabel } from '../appShortcuts'
 import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
 import { focusPaneContent } from '../workspace/focusPaneContent'
+import { paneTabTitle } from '../workspace/paneLabel'
 import type { AssistantStore } from './store'
 
 export type PaletteActionGroup = 'workspace' | 'open' | 'settings'
@@ -250,9 +251,11 @@ export function registerBuiltinPaletteActions(): void {
       const title =
         pane.kind === 'chat'
           ? 'Chat'
-          : pane.kind === 'browser'
-            ? (pane.ref ?? 'Browser')
-            : (pane.ref ?? pane.kind)
+          : pane.kind === 'artifact'
+            ? paneTabTitle(pane)
+            : pane.kind === 'browser'
+              ? (pane.ref ?? 'Browser')
+              : (pane.ref ?? pane.kind)
       requestPopOut(pane.id, title)
     },
   })

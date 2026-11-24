@@ -1,4 +1,5 @@
 import { artifactTabName } from '../../shared/artifacts'
+import { fileUrlFromRef } from '../../shared/artifact-ref'
 import type { PaneNode } from './splitTree'
 
 type ArtifactTabName = {
@@ -55,5 +56,6 @@ export function artifactTabNamesVersion(): number {
 /** The name an artifact pane's tab shows (spec 0035): the page's title, the opened name, or "Page". */
 export function artifactPaneTitle(pane: PaneNode): string {
   const entry = names.get(pane.id)
-  return artifactTabName(entry?.pageTitle ?? '', pane.ref ?? '', entry?.openedName ?? '')
+  const url = fileUrlFromRef(pane.ref) ?? pane.ref ?? ''
+  return artifactTabName(entry?.pageTitle ?? '', url, entry?.openedName ?? '')
 }

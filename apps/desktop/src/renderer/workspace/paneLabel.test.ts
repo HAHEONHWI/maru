@@ -5,6 +5,7 @@ import {
   setArtifactOpenedName,
   setArtifactPageTitle,
 } from './artifactTabNames'
+import { fileArtifactRef } from '../../shared/artifact-ref'
 import { paneTabTitle } from './paneLabel'
 import { createPane } from './splitTree'
 
@@ -47,6 +48,19 @@ describe('an artifact tab', () => {
     setArtifactOpenedName('browser-1', 'report')
     forgetArtifactName('browser-1')
     expect(paneTabTitle(pane)).toBe('Page')
+  })
+})
+
+describe('an artifact file tab', () => {
+  const file = createPane('artifact', fileArtifactRef(URL), 'file-1')
+
+  it('uses the page title and never the address', () => {
+    setArtifactOpenedName('file-1', 'report')
+    expect(paneTabTitle(file)).toBe('report')
+    setArtifactPageTitle('file-1', 'Budget')
+    expect(paneTabTitle(file)).toBe('Budget')
+    setArtifactPageTitle('file-1', URL)
+    expect(paneTabTitle(file)).toBe('report')
   })
 })
 
