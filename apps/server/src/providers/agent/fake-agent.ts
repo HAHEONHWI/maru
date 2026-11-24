@@ -334,6 +334,19 @@ async function prompt(params: unknown): Promise<unknown> {
     say(sessionId, "done");
     return { stopReason: "end_turn" };
   }
+  if (said.includes("MARU_FAKE_STREAM")) {
+    say(sessionId, "Hel");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    say(sessionId, "lo");
+    return { stopReason: "end_turn" };
+  }
+  if (said.includes("MARU_FAKE_NARRATE")) {
+    say(sessionId, "Reading it");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await session.mcp.request("tools/call", { name: "read", arguments: { path: "note.txt" } });
+    say(sessionId, "done");
+    return { stopReason: "end_turn" };
+  }
   if (said.includes("MARU_FAKE_THINK")) {
     for (let n = 0; n < 6; n += 1) {
       client.notify("session/update", {
