@@ -20,6 +20,7 @@ import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
+import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 import { CLAUDE_RATE_LIMIT_META, claudeUsageFromRateLimit } from "./usage.js";
 
 const SOCKET_MODE = 0o600;
@@ -51,6 +52,9 @@ let writingBeatMs: number | null = null;
 export function setAgentWritingBeatMs(next: number | null): void {
   writingBeatMs = next;
 }
+
+/** Tool calls a model may still make after the step limit, each refused with the note, before the turn is cut. */
+const CALLS_AFTER_LIMIT = 2;
 
 const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
@@ -105,6 +109,7 @@ type Entry = {
   generation: number;
   stopped: boolean;
   limited: boolean;
+  callsAfterLimit: number;
   stopping: Promise<void> | undefined;
 };
 
@@ -225,6 +230,7 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
     entry.onActivity = input.onActivity;
     entry.onUsage = input.onUsage;
     entry.limited = false;
+    entry.callsAfterLimit = 0;
     entry.pendingText = "";
     entry.usage = null;
     const unlisten = watchAbort(entry, input.signal);
@@ -353,6 +359,7 @@ async function startEntry(
     generation: 1,
     stopped: false,
     limited: false,
+    callsAfterLimit: 0,
     stopping: undefined,
   };
   holder.entry = entry;
@@ -580,9 +587,12 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
   const narration = entry.pendingText;
   entry.pendingText = "";
   if (entry.limited) {
+    // The model was told to stop and answer. It gets the note again a few times before the turn is cut.
+    entry.callsAfterLimit += 1;
+    if (entry.callsAfterLimit <= CALLS_AFTER_LIMIT) return toolContent(STEP_LIMIT_NOTE, true);
     cancelSession(entry);
     scheduleKill(entry);
-    return toolContent("the step limit was reached", true);
+    return toolContent(STEP_LIMIT_NOTE, true);
   }
   // The call's input is complete once it runs.
   stopWriting(entry);
@@ -596,8 +606,7 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
       callId: text(field(params, "callId")) ?? "",
       narration,
     });
-    if (result.isError && result.text === "the step limit was reached")
-      entry.limited = true;
+    if (result.isError && result.text === STEP_LIMIT_NOTE) entry.limited = true;
     return toolContent(result.text, result.isError);
   } catch (error) {
     const message =
