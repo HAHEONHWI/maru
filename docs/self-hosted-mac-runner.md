@@ -204,6 +204,7 @@ runners:
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
 | `ci.yml` (`check`, `main` pushes and manual only) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
+| `release-please.yml` (`main` pushes and manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` | waits in the queue |
 | Version jobs of `desktop-dev-build.yml` / `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
 | `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
