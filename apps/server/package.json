@@ -38,12 +38,12 @@
     "@chaeyn/maru-sign-in": "0.1.0",
     "@lezer/markdown": "^1.8.1",
     "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "node-pty": "1.1.0",
     "ws": "8.23.0",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
     "@types/node": "26.6.6",
     "typescript": "6.0.3",
     "vitest": "5.1.1"
