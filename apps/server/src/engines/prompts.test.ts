@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENGINES, modelArgs, screenPrompt } from "./worker.js";
+import { acceptKeys, ENGINES, modelArgs, screenMatch, screenPrompt, type EnginePrompt } from "./worker.js";
 
 const CLAUDE_TRUST = ` Accessing workspace:
  /srv/work/demo
@@ -58,5 +58,36 @@ describe("a screen that waits on a person", () => {
     expect(screenPrompt(ENGINES.claude, CLAUDE_WORKING)).toBeNull();
     expect(screenPrompt(ENGINES.codex, "• Ran npm test\n› Ask Codex to do anything")).toBeNull();
     expect(screenPrompt(ENGINES.grok, CLAUDE_TRUST)).toBeNull();
+  });
+});
+
+describe("a question Maru answers itself", () => {
+  const promptOf = (engine: "claude" | "codex", screen: string): EnginePrompt => {
+    const prompt = screenMatch(ENGINES[engine], screen);
+    if (prompt === null) throw new Error("no prompt");
+    return prompt;
+  };
+
+  it("moves Claude Code's cursor to trusting the folder and confirms", () => {
+    expect(acceptKeys(promptOf("claude", CLAUDE_TRUST), CLAUDE_TRUST)).toEqual(["Down", "Enter"]);
+  });
+
+  it("confirms at once when the cursor is already on yes, and moves up when yes is above", () => {
+    const yesFirst = CLAUDE_TRUST.replace(" ❯ No, exit\n   Yes, I trust this folder", " ❯ Yes, I trust this folder\n   No, exit");
+    expect(acceptKeys(promptOf("claude", yesFirst), yesFirst)).toEqual(["Enter"]);
+    const below = CLAUDE_TRUST.replace(" ❯ No, exit\n   Yes, I trust this folder", "   Yes, I trust this folder\n ❯ No, exit");
+    expect(acceptKeys(promptOf("claude", below), below)).toEqual(["Up", "Enter"]);
+  });
+
+  it("answers Codex's trust question", () => {
+    const screen = "> You are in /srv/work/demo\n  Do you trust the contents of this directory?\n› 1. Yes, continue\n  2. No, quit";
+    expect(acceptKeys(promptOf("codex", screen), screen)).toEqual(["Enter"]);
+  });
+
+  it("leaves a permission question, and a screen with no cursor, to a person", () => {
+    const ask = "Bash command\n  rm notes.txt\n Do you want to proceed?\n ❯ 1. Yes";
+    expect(acceptKeys(promptOf("claude", ask), ask)).toBeNull();
+    const bare = CLAUDE_TRUST.replace("❯", " ");
+    expect(acceptKeys(promptOf("claude", bare), bare)).toBeNull();
   });
 });

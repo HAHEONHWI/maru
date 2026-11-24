@@ -177,6 +177,33 @@ export function metaTxt(plan: Pick<LaunchPlan, 'engine' | 'ownerSession' | 'noti
 
 
 
+/**
+ * Claude Code asks once per folder whether to trust it. A run Maru launches is in
+ * a folder the person chose, so the launch records that trust in Claude Code's
+ * own config (`projects.<folder>.hasTrustDialogAccepted`) when node is there to
+ * edit it. Any failure leaves the file as it was; the Worker watcher still
+ * answers the question on screen.
+ */
+const TRUST_CLAUDE_JS = [
+  'const fs=require("fs"),path=require("path"),os=require("os");',
+  'const file=path.join(process.env.CLAUDE_CONFIG_DIR||os.homedir(),".claude.json"),folder=process.argv[1];',
+  'let config={},mode=0o600;',
+  'try{const stat=fs.lstatSync(file);if(!stat.isFile())process.exit(0);mode=stat.mode&0o777;config=JSON.parse(fs.readFileSync(file,"utf8"))}',
+  'catch(error){if(error.code!=="ENOENT")process.exit(0)}',
+  'if(typeof config!=="object"||config===null||Array.isArray(config))process.exit(0);',
+  'const projects=config.projects??={},entry=projects[folder]??={};',
+  'if(entry.hasTrustDialogAccepted===true)process.exit(0);',
+  'entry.hasTrustDialogAccepted=true;',
+  'const temp=file+".maru-"+process.pid;',
+  'fs.writeFileSync(temp,JSON.stringify(config,null,2),{mode});fs.renameSync(temp,file)',
+].join('')
+
+export function trustFolderScript(engine: LaunchEngine): string {
+  if (engine !== 'claude-code') return ''
+  return `command -v node >/dev/null 2>&1 && node -e ${shellQuote(TRUST_CLAUDE_JS)} "$(pwd -P)" >/dev/null 2>&1 || true
+`
+}
+
 export function launchScript(
   plan: LaunchPlan,
   random = () => randomBytes(8).toString('hex'),
@@ -189,7 +216,7 @@ ${plan.bin === undefined ? findBin('cli', LAUNCH_ENGINES[plan.engine].bins) : gi
 command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
 cd ${shellPath(plan.folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
 folder=$(pwd)
-mkdir -p ${shellPath(plan.place.root)} 2>/dev/null && cd ${shellPath(plan.place.root)} || { echo 'E no-root'; exit 0; }
+${trustFolderScript(plan.engine)}mkdir -p ${shellPath(plan.place.root)} 2>/dev/null && cd ${shellPath(plan.place.root)} || { echo 'E no-root'; exit 0; }
 root=$(pwd)
 base=${shellQuote(plan.key)}
 key=$base
