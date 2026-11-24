@@ -16,6 +16,7 @@ import { startScheduler } from "../routines/scheduler.js";
 import { hookSecretId } from "../secrets/names.js";
 import type { SecretStore } from "../secrets/store.js";
 import { createTicketStore } from "../terminal/tickets.js";
+import { idleMoveLock } from "../primary/lock.test-util.js";
 import { botHookSecrets, createHook, deleteHook, listHooksFor, readHook, updateHook } from "./hooks.js";
 import { RATE_LIMIT } from "./limits.js";
 import { HOOK_BODY_LIMIT, liveHook, receiveHook, type HookReply } from "./route.js";
@@ -306,7 +307,7 @@ describe("hook deliveries", () => {
     const world = boot({
       stream: async function* () {
         await postConversation(
-          { ...world.host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(world.host.now) },
+          { ...world.host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(world.host.now), move: idleMoveLock() },
           { kind: "bot", botId: "bot-1", conversationId: world.conversationId, turnId: hookTurn(world.db).id, orchestrator: false },
           { id: "quiet-1", text: "", key: "quiet-key", post: "quiet", conversation: world.conversationId },
         );

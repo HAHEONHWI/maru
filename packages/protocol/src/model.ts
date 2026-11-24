@@ -977,3 +977,38 @@ export const skillLoop = object({
   nextRunAt: nullable(timestamp),
 });
 export type SkillLoop = Infer<typeof skillLoop>;
+
+/** How a process dials the main device (spec 0038, The reach record). */
+export const reach = tagged("kind", {
+  address: object({
+    url: string({ min: 1, max: 2048, pattern: /^wss?:\/\/\S+$/, message: "must be a ws or wss URL" }),
+  }),
+  ssh: object({ host: sshHost, port: integer({ min: 1, max: 65_535 }) }),
+});
+export type Reach = Infer<typeof reach>;
+
+export const MOVE_PHASES = ["locked", "carried", "handed-over", "cancelled", "reverted"] as const;
+export type MovePhase = (typeof MOVE_PHASES)[number];
+
+/** A move of the main device as `primary.status` and the `move` event show it (spec 0038, The move). */
+export const move = object({
+  id,
+  target: object({ device: id, name: label }),
+  reach,
+  phase: oneOf(MOVE_PHASES),
+  startedAt: timestamp,
+  handedOverAt: nullable(timestamp),
+  keepUntil: nullable(timestamp),
+  reason: nullable(text),
+});
+export type Move = Infer<typeof move>;
+
+/** One reason a move cannot start now, and which machine or link it is about. */
+export const moveBlocker = object({ on: oneOf(["source", "target", "reach"] as const), text });
+export type MoveBlocker = Infer<typeof moveBlocker>;
+
+const agentSide = nullable(object({ version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) }));
+
+/** One agent CLI on the source and on the target. `signInAfter` marks a sign-in that will not carry over. */
+export const moveSignIn = object({ name: slug, source: agentSide, target: agentSide, signInAfter: boolean });
+export type MoveSignIn = Infer<typeof moveSignIn>;
