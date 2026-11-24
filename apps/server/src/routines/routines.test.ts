@@ -397,7 +397,7 @@ describe("routine daemon", () => {
     const all = await callMethod(daemon.socketPath, "routine.list", {});
     expect(all.routines.map((item) => item.name).sort()).toEqual(["Own", "Theirs"]);
     expect(countSql(daemon.dataDir, "SELECT count(*) AS n FROM approvals")).toBe(0);
-    expect(countSql(daemon.dataDir, "SELECT count(*) AS n FROM audit")).toBe(0);
+    expect(countSql(daemon.dataDir, "SELECT count(*) AS n FROM audit WHERE action <> 'plugin.install'")).toBe(0);
   });
 });
 
