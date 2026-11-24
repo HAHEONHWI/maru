@@ -11,9 +11,11 @@ import { text, textOrNull } from "../../db/rows.js";
 import { errorCode } from "../../daemon/errors.js";
 import { FILE_MODE } from "../../daemon/paths.js";
 import { readDevice, readPrimary } from "../../devices/devices.js";
+import { deviceAsks } from "../../join/ask.js";
 import { renderCountReport, type NamedCount } from "../model.js";
 import { MethodError } from "../../protocol/errors.js";
 import type { Services } from "../../protocol/dispatch.js";
+import { stageFromDevice, type RemotePlace } from "./remote.js";
 import { writePlannedCopies } from "./files.js";
 import {
   agentReader,
@@ -48,6 +50,8 @@ export interface RunAgentImportInput {
   readonly exportDir: string | null;
   readonly dryRun: boolean;
   readonly botId: string | null;
+  readonly place?: { readonly kind: "local" } | RemotePlace;
+  readonly env?: NodeJS.ProcessEnv;
   readonly emit: (stage: ImportStage, done: number, total: number) => void;
 }
 
@@ -63,23 +67,26 @@ export async function runImportMethod(
   if (!source.takesExport && params.export !== undefined) {
     throw new MethodError("invalid_params", `import ${source.name} does not take an export folder`);
   }
-  const deviceId = deviceForImport(services.db, params.device);
+  const device = deviceForImport(services.db, params.device);
+  if (device.kind === "joined" && !deviceAsks(services.db).online(device.id)) {
+    throw new MethodError("unavailable", `device ${device.id} is offline`);
+  }
   const exportDir = params.export === undefined ? null : await inspectExport(params.export);
   const env = services.runEnv;
-  const chosen = await chooseRoot(source, params.from, env, homeOf(env), process.platform);
-  if (chosen === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
-  const root = await inspectRoot(chosen);
+  const located = await locateSource(source, device, params.from, env);
   return runAgentImport({
     db: services.db,
     dataDir: services.dataDir,
     now: services.now().toISOString(),
     actor,
     source,
-    deviceId,
-    root,
+    deviceId: device.id,
+    root: located.root,
     exportDir,
     dryRun: params.dryRun === true,
     botId,
+    place: located.place,
+    env,
     emit(stage, done, total) {
       services.hub.pass({
         event: "import",
@@ -110,18 +117,35 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
   try {
     await removeLeftoverStaging(input.dataDir, source);
     await makePrivateDir(input.dataDir, stagingRelative);
-    const files = input.root === null ? [] : await listAllowlisted(input.root, input.source.allow);
+    const place = input.place ?? { kind: "local" };
     const exportNames = input.exportDir === null ? [] : await listExportNames(input.exportDir);
-    const tickStage = track(files.length + exportNames.length, (done, total) => {
+    const remoteCount =
+      place.kind === "local"
+        ? 0
+        : await stageFromDevice({
+            place,
+            source: input.source,
+            dest: stagingAbs,
+            dataDir: input.dataDir,
+            deviceId: input.deviceId,
+            db: input.db,
+            env: input.env ?? process.env,
+          });
+    const files =
+      place.kind === "local" && input.root !== null ? await listAllowlisted(input.root, input.source.allow) : [];
+    const tickStage = track(files.length + remoteCount + exportNames.length, (done, total) => {
       input.emit("staging", done, total);
     });
     let staged = 0;
-    if (input.root !== null) {
+    if (place.kind === "local" && input.root !== null) {
       for (const file of files) {
         await copyRegularFile(join(input.root, ...file.split("/")), join(stagingAbs, ...file.split("/")), stagingAbs);
         staged += 1;
         tickStage(staged);
       }
+    } else if (remoteCount > 0) {
+      staged = remoteCount;
+      tickStage(staged);
     }
     let stagedExport: string | null = null;
     if (input.exportDir !== null) {
@@ -240,15 +264,36 @@ function botForImport(db: DatabaseSync, source: AgentSource, botId: string | und
   return botId;
 }
 
-function deviceForImport(db: DatabaseSync, requested: string | undefined): string {
+function deviceForImport(db: DatabaseSync, requested: string | undefined): Exclude<ReturnType<typeof readDevice>, null> {
   const primary = readPrimary(db);
   const deviceId = requested ?? primary;
   if (deviceId === null) throw new MethodError("invalid_params", "no primary device");
   const device = readDevice(db, deviceId);
   if (device === null) throw new MethodError("invalid_params", `no device ${deviceId}`);
   if (device.revoked) throw new MethodError("invalid_params", `device ${deviceId} is revoked`);
-  if (device.kind !== "primary") throw new MethodError("unavailable", "import from another device is not available yet");
-  return deviceId;
+  if (device.kind !== "primary" && device.kind !== "ssh" && device.kind !== "joined") {
+    throw new MethodError("invalid_params", `device ${deviceId} cannot be read`);
+  }
+  return device;
+}
+
+async function locateSource(
+  source: AgentSource,
+  device: Exclude<ReturnType<typeof readDevice>, null>,
+  from: string | undefined,
+  env: NodeJS.ProcessEnv,
+): Promise<{ readonly root: string | null; readonly place: { readonly kind: "local" } | RemotePlace }> {
+  if (device.kind === "ssh") {
+    if (from === undefined && source.defaultRoot === undefined) {
+      throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
+    }
+    return { root: null, place: { kind: "ssh", host: device.sshAlias, from: from ?? null } };
+  }
+  if (device.kind === "joined") return { root: null, place: { kind: "joined", from: from ?? null } };
+  if (device.kind !== "primary") throw new MethodError("invalid_params", `device ${device.id} cannot be read`);
+  const chosen = await chooseRoot(source, from, env, homeOf(env), process.platform);
+  if (chosen === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
+  return { root: await inspectRoot(chosen), place: { kind: "local" } };
 }
 
 async function inspectRoot(from: string): Promise<string | null> {

@@ -66,6 +66,7 @@ import { acpRequestHandlers, closeJoinedAcp, settleRestartedAcpWorkers } from ".
 import { workerRequestHandlers } from "./worker-requests.js";
 import { terminalRequestHandlers } from "./terminal-requests.js";
 import { reportOwnAgents } from "./agents.js";
+import { importFilesHandler } from "../import/agents/remote.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -118,6 +119,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   let movedAway: MovedTo | null = null;
   const requests = createDeviceRequests({
     "device.ping": pingHandler(record.device),
+    "import.files": importFilesHandler(runEnvOf(options.runEnv ?? process.env)),
     ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...acpRequestHandlers({ db, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...workerEventHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),

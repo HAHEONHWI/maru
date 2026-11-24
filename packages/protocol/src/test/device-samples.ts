@@ -14,6 +14,17 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{ index: 0 }],
     result: [{ device: "dev-1", time: "2026-01-02T03:04:05.000Z" }],
   },
+  "import.files": {
+    params: [
+      { source: "codex", from: "/work/test-box/.codex" },
+      { source: "claude-code" },
+    ],
+    part: [{ data: "aGVsbG8K" }],
+    result: [
+      { files: 2, bytes: 128 },
+      { files: 0, bytes: 0 },
+    ],
+  },
   "worker.start": {
     params: [
       { worker: "wrk-1", engine: "claude-code", folder: "/work/test-box", prompt: "say hello", env: { MARU_TEST: "1" } },

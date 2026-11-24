@@ -247,7 +247,7 @@ describe("import.run", () => {
     db.close();
     await expect(
       callMethod(daemon.socketPath, "import.run", { source: "codex", bot: "bot-test", device: "dev-other", dryRun: true }),
-    ).rejects.toMatchObject({ code: "unavailable", message: "import from another device is not available yet" });
+    ).rejects.toMatchObject({ code: "invalid_params", message: "device dev-other cannot be read" });
     await expect(
       callMethod(daemon.socketPath, "import.run", { source: "codex", bot: "bot-test", device: "dev-revoked", dryRun: true }),
     ).rejects.toMatchObject({ code: "invalid_params", message: "device dev-revoked is revoked" });
