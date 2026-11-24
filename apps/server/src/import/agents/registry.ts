@@ -1,10 +1,12 @@
 import { lstat, readdir } from "node:fs/promises";
 import { posix, win32 } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import type { ImportSourceName } from "@chaeyn/maru-protocol";
 import { errorCode } from "../../daemon/errors.js";
 import type { CountSkip, NamedCount } from "../model.js";
 import { readClaudeCode } from "./claude-code.js";
 import { readCodex } from "./codex.js";
+import type { ImportSessionPlan } from "./sessions.js";
 
 export interface AllowRule {
   readonly include: string;
@@ -56,6 +58,7 @@ export interface AgentPlan {
   readonly records: readonly AgentRecord[];
   readonly copies?: readonly PlannedCopy[];
   readonly skillWrites?: readonly PlannedSkillWrite[];
+  readonly sessions?: readonly ImportSessionPlan[];
 }
 
 export interface AgentReadInput {
@@ -65,6 +68,8 @@ export interface AgentReadInput {
   readonly dataDir: string;
   readonly deviceId: string;
   readonly folder: string;
+  readonly db: DatabaseSync;
+  readonly now: string;
 }
 
 export interface LandingPart {

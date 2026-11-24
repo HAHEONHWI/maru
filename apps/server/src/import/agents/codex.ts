@@ -1,5 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { NamedCount } from "../model.js";
+import { planCodexSessions } from "./codex-sessions.js";
 import {
   emptyFileLanding,
   isRealDirectory,
@@ -18,10 +20,24 @@ import {
 } from "./skills.js";
 
 const SYSTEM = new Set([".system"]);
+const SESSION_COUNT_KINDS = new Set(["sessions", "messages", "steps"]);
 
-// Session counts stay zero until the session importer merges its own plan.
-export function readCodex(input: AgentReadInput): AgentPlan {
-  return buildSourcePlan(SESSION_KINDS, codexMemory(input), codexSkills(input));
+export async function readCodex(input: AgentReadInput): Promise<AgentPlan> {
+  const files = buildSourcePlan(SESSION_KINDS, codexMemory(input), codexSkills(input));
+  const sessions = await planCodexSessions(input);
+  return {
+    ...files,
+    counts: withSessionCounts(files.counts, sessions.counts),
+    skipped: [...files.skipped, ...sessions.skipped],
+    sessions: sessions.sessions,
+  };
+}
+
+function withSessionCounts(files: readonly NamedCount[], sessions: readonly NamedCount[]): NamedCount[] {
+  return files.map((count) => {
+    if (!SESSION_COUNT_KINDS.has(count.kind)) return count;
+    return sessions.find((item) => item.kind === count.kind) ?? count;
+  });
 }
 
 function codexMemory(input: AgentReadInput): FileLanding {
