@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { dataPaths } from "../../../daemon/paths.js";
 import { UsageError } from "../../../daemon/errors.js";
 import { callMethod } from "../../../cli/client.js";
@@ -11,7 +12,7 @@ import { loadNotionReader } from "./reader.js";
 
 const DOCUMENT_IMPORT_TIMEOUT_MS = 30_000;
 
-export const NOTION_USAGE = "usage: maru import notion --label <label> [--dry-run] [--forget]";
+export const NOTION_USAGE = "usage: maru import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]";
 
 export interface NotionImportOptions {
   readonly label: string;
@@ -20,6 +21,7 @@ export interface NotionImportOptions {
   readonly stdinText?: string;
   readonly dryRun: boolean;
   readonly forget: boolean;
+  readonly inventory?: string;
   readonly now?: string;
 }
 
@@ -27,6 +29,8 @@ export interface NotionImportOptions {
 export async function runNotionImport(options: NotionImportOptions): Promise<CliResult> {
   if (!validLabel(options.label)) throw new UsageError(NOTION_USAGE);
   if (options.dryRun && options.forget) throw new UsageError(NOTION_USAGE);
+  if (options.forget && options.inventory !== undefined) throw new UsageError(NOTION_USAGE);
+  const inventory = readInventoryFile(options.inventory);
   const origin = options.forget ? undefined : notionOrigin(options.env.MARU_NOTION_API_ORIGIN);
   const store = await openSecretStore({ filePath: secretsFile(options.dataDir), env: options.env });
   let created = false;
@@ -49,6 +53,7 @@ export async function runNotionImport(options: NotionImportOptions): Promise<Cli
       secret,
       ...(origin === undefined ? {} : { origin }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      ...(inventory === undefined ? {} : { inventory }),
       dryRun: options.dryRun,
     });
     if (options.dryRun) {
@@ -88,6 +93,12 @@ export function notionOrigin(value: string | undefined): string {
     throw new UsageError("the Notion API origin must be an http(s) URL");
   }
   return url.origin;
+}
+
+function readInventoryFile(path: string | undefined): Uint8Array | undefined {
+  if (path === undefined) return undefined;
+  if (!existsSync(path)) throw new UsageError("the inventory file was not found");
+  return new Uint8Array(readFileSync(path));
 }
 
 export function validLabel(label: string): boolean {

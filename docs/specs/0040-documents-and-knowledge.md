@@ -523,6 +523,7 @@ Why the export too: the API sees only pages that are shared with the integration
 How it runs:
 
 - `maru import notion --label <label> --inventory <export.zip> [--dry-run]` on the main device asks for the integration's secret in the terminal with hidden input. The secret is sealed as `import:notion:<label>` and removed by `maru import notion --label <label> --forget`, or at the removal step. It never passes through a model or a command argument.
+- Importing without `--dry-run` is the owner's confirmation of the report.
 - The importer pins Notion API version `2022-06-28` and calls the endpoints with the built-in `fetch`. No Notion SDK. It keeps to the published average of three requests per second and honours `Retry-After`. A `429` waits that long and retries the same request, so a limited request is not dropped.
 - Enumeration is the search endpoint for pages and data sources, then block children recursively for each page.
 - Files hosted by Notion have links that expire after an hour, so each one is downloaded when its block is read and stored as media. External files stay links and are counted apart.

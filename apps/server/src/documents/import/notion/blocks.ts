@@ -202,7 +202,7 @@ function renderUrl(block: NotionBlock, ctx: RenderContext, bag: RenderBag): Text
 }
 
 function renderChild(block: NotionBlock, bag: RenderBag): TextPiece {
-  if (block.type === "child_page") bag.childPageIds.push(block.id);
+  if (block.type === "child_page" || block.type === "child_database") bag.childPageIds.push(block.id);
   const title = asString(block.data.title).trim();
   const label = safeLabel(title.length === 0 ? "Untitled" : title);
   return { markdown: sourceLink(escapePlain(label), block.id), words: label };

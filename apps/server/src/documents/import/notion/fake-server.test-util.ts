@@ -164,7 +164,34 @@ export async function startFakeNotion(secret: string): Promise<FakeNotion> {
     return false;
   };
 
+  const readBody = (req: IncomingMessage): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      req.on("end", () => {
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      });
+      req.on("error", reject);
+    });
+  const searchValue = (raw: string): string => {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (typeof parsed !== "object" || parsed === null) return "";
+      const filter = (parsed as { filter?: { value?: unknown } }).filter;
+      return typeof filter?.value === "string" ? filter.value : "";
+    } catch {
+      return "";
+    }
+  };
+
   const server = createServer((req, response) => {
+    void handle(req, response);
+  });
+
+  const handle = async (req: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const raw = await readBody(req);
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (url.pathname.startsWith("/files/")) {
       if (leaked(req, url)) sawSecret = true;
@@ -201,6 +228,10 @@ export async function startFakeNotion(secret: string): Promise<FakeNotion> {
         send(response, 429, { object: "error", status: 429, code: "rate_limited" }, { "retry-after": "0" });
         return;
       }
+      if (searchValue(raw) === "database") {
+        send(response, 200, { object: "list", results: [], has_more: false, next_cursor: null });
+        return;
+      }
       send(response, 200, {
         object: "list",
         results: [
@@ -230,7 +261,7 @@ export async function startFakeNotion(secret: string): Promise<FakeNotion> {
       return;
     }
     send(response, 404, { object: "error", status: 404, code: "object_not_found" });
-  });
+  };
 
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => {

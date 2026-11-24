@@ -16,7 +16,17 @@ afterEach(() => {
 });
 
 function page(id: string, title: string, parent: PageParent, archived = false): NotionPage {
-  return { id, title, created: CREATED, updated: UPDATED, archived, parent };
+  return { id, title, created: CREATED, updated: UPDATED, archived, parent, properties: {} };
+}
+
+function notionClient(partial: Pick<NotionClient, "searchPages" | "children" | "block">): NotionClient {
+  return {
+    searchDatabases: () => Promise.resolve([]),
+    readObject: () => Promise.reject(new Error("unexpected read")),
+    queryRows: () => Promise.resolve([]),
+    pageProperty: () => Promise.resolve([]),
+    ...partial,
+  };
 }
 
 function block(id: string, type: string, data: Record<string, unknown>, hasChildren = false): NotionBlock {
@@ -29,7 +39,7 @@ describe("Notion reader", () => {
     const guide = page(GUIDE, "Guide", { type: "workspace" });
     const childB = page(CHILD_B, "B", { type: "page", id: GUIDE });
     const childA = page(CHILD_A, "A", { type: "page", id: GUIDE });
-    const client: NotionClient = {
+    const client = notionClient({
       searchPages: () =>
         Promise.resolve([
           childA,
@@ -48,7 +58,7 @@ describe("Notion reader", () => {
             : [],
         ),
       block: () => Promise.reject(new Error("unexpected block read")),
-    };
+    });
     const reader = await loadNotionReader({ label: "Example", dataDir, client, now: CREATED });
     const documents = reader.documents();
     expect(documents.map((item) => item.sourceId).sort()).toEqual([CHILD_A, CHILD_B, GUIDE].sort());
@@ -62,7 +72,7 @@ describe("Notion reader", () => {
     expect(reader.skipped()).toContainEqual({ rule: "database row", count: 1, role: "other" });
     expect(reader.skipped()).toContainEqual({ rule: "archived", count: 1, role: "other" });
     expect(reader.skipped()).toContainEqual({ rule: "comments", count: 0, role: "other" });
-    expect(reader.ownerConfirmed).toBe(false);
+    expect(reader.ownerConfirmed).toBe(true);
     expect(earlier("a0", "a0/2")).toBe(true);
     expect(earlier("a0/2", "a1")).toBe(true);
   });
@@ -70,7 +80,7 @@ describe("Notion reader", () => {
   it("keeps attachments on the first part of a split body", async () => {
     const { dataDir } = tempHome();
     const long = "a".repeat(30);
-    const client: NotionClient = {
+    const client = notionClient({
       searchPages: () => Promise.resolve([page(GUIDE, "Guide", { type: "workspace" })]),
       children: () =>
         Promise.resolve([
@@ -82,7 +92,7 @@ describe("Notion reader", () => {
           }),
         ]),
       block: () => Promise.reject(new Error("unexpected block read")),
-    };
+    });
     const reader = await loadNotionReader({
       label: "Example",
       dataDir,

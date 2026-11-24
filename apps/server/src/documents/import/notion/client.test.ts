@@ -128,4 +128,19 @@ describe("Notion client", () => {
     await expect(redirected.searchPages()).rejects.toThrow(/redirected/);
     expect(redirectCalls).toBe(1);
   });
+
+  it("queries a database and reads a page property", async () => {
+    const paths: string[] = [];
+    const fetchImpl: typeof fetch = (url, init) => {
+      paths.push(`${init?.method ?? "GET"} ${addressOf(url)}`);
+      return Promise.resolve(json(200, { object: "list", results: [], has_more: false, next_cursor: null }));
+    };
+    const client = createNotionClient({ secret: SECRET, origin: "https://notion.example", fetch: fetchImpl, clock: manualClock() });
+    await client.queryRows(`/v1/databases/${PAGE_ID}/query`);
+    await client.pageProperty(PAGE_ID, "authors");
+    expect(paths).toEqual([
+      `POST https://notion.example/v1/databases/${PAGE_ID}/query`,
+      `GET https://notion.example/v1/pages/${PAGE_ID}/properties/authors?page_size=100`,
+    ]);
+  });
 });

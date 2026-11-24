@@ -4,17 +4,16 @@ import { openDatabase } from "../../../db/database.js";
 import { DATABASE_FILENAME } from "../../../daemon/paths.js";
 import { storeStream } from "../../../media/store.js";
 import { BODY_LIMIT_BYTES } from "../../limits.js";
-import { internalLinkCount } from "../links.js";
 import type {
   AttachmentFailure,
   ConvertedDocument,
   DocumentImportReader,
   ExternalFile,
-  ImportCounts,
   SkippedItem,
 } from "../types.js";
 import { renderBlocks, type HostedLoad, type RenderBag, type RenderContext } from "./blocks.js";
 import { createNotionClient, type NotionBlock, type NotionClient, type NotionPage } from "./client.js";
+import { missingFromInventory, notionCounts, readNotionDatabases, type NotionBuilt, type RenderedBody } from "./databases.js";
 import { downloadFile, loadHostedFile, type HostedFileLink } from "./files.js";
 import { packPieces, type TextPiece } from "./split.js";
 
@@ -30,15 +29,7 @@ export interface LoadNotionOptions {
   readonly bodyLimit?: number;
   readonly dryRun?: boolean;
   readonly storeFile?: (name: string, type: string, bytes: Uint8Array) => Promise<string>;
-}
-
-interface BuiltPage {
-  readonly page: NotionPage;
-  readonly piece: TextPiece;
-  readonly attachments: readonly { readonly name: string }[];
-  readonly childIds: readonly string[];
-  parentSourceId: string | null;
-  position: string;
+  readonly inventory?: Uint8Array;
 }
 
 /**
@@ -75,7 +66,7 @@ export async function loadNotionReader(options: LoadNotionOptions): Promise<Docu
   };
 
   try {
-    return await readPages(options.label, client, store, fetchImpl, nowMs, limit, options.dryRun === true);
+    return await readPages(options.label, client, store, fetchImpl, nowMs, limit, options.dryRun === true, options.inventory);
   } finally {
     held.database?.close();
   }
@@ -89,23 +80,11 @@ async function readPages(
   nowMs: number,
   limit: number,
   dryRun: boolean,
+  inventory: Uint8Array | undefined,
 ): Promise<DocumentImportReader> {
   const found = await client.searchPages();
-  const pages: NotionPage[] = [];
-  let archived = 0;
-  let databaseRows = 0;
-  for (const page of found) {
-    if (page.archived) {
-      archived += 1;
-      continue;
-    }
-    if (page.parent.type === "database") {
-      databaseRows += 1;
-      continue;
-    }
-    pages.push(page);
-  }
-  const titles = new Map(pages.map((page) => [page.id, page.title]));
+  const titles = new Map<string, string>();
+  for (const page of found) if (!page.archived) titles.set(page.id, page.title);
   const owners = new Map<string, string>();
   const childCache = new Map<string, readonly NotionBlock[]>();
   const children = async (id: string): Promise<readonly NotionBlock[]> => {
@@ -119,8 +98,29 @@ async function readPages(
   const failures: AttachmentFailure[] = [];
   const externalFiles: ExternalFile[] = [];
   const skippedTypes = new Map<string, number>();
-  const built: BuiltPage[] = [];
+  const renderBody = (id: string): Promise<RenderedBody> => renderBodyOf(id, titles, children, visiting, owners, client, store, fetchImpl, nowMs, dryRun);
+  const databases = await readNotionDatabases({ client, titles, renderBody, storeFile: store, fetchImpl, nowMs, dryRun });
+  failures.push(...databases.failures);
+  externalFiles.push(...databases.externalFiles);
+  for (const [type, count] of databases.blockSkips) skippedTypes.set(type, (skippedTypes.get(type) ?? 0) + count);
 
+  const importedDatabases = new Set(databases.built.filter((item) => item.kind === "collection").map((item) => item.sourceId));
+  const pages: NotionPage[] = [];
+  let archived = databases.archived;
+  let databaseRows = 0;
+  for (const page of found) {
+    if (page.archived) {
+      archived += 1;
+      continue;
+    }
+    if (page.parent.type === "database") {
+      if (!importedDatabases.has(page.parent.id)) databaseRows += 1;
+      continue;
+    }
+    pages.push(page);
+  }
+
+  const built: NotionBuilt[] = [];
   for (const page of pages) {
     const bag = bagFor(page.id, owners);
     const ctx: RenderContext = {
@@ -131,46 +131,111 @@ async function readPages(
     };
     const piece = await renderBlocks(await children(page.id), ctx, bag);
     absorb(page.title, bag, failures, externalFiles, skippedTypes);
-    built.push({
-      page,
-      piece,
-      attachments: bag.attachments,
-      childIds: bag.childPageIds,
-      parentSourceId: null,
-      position: "a0",
-    });
+    built.push(pageBuilt(page, piece, bag));
+  }
+  built.push(...databases.built);
+
+  const known = new Set(built.map((item) => item.sourceId));
+  const fromSearch = new Set(pages.map((page) => page.id));
+  for (const item of built) {
+    if (fromSearch.has(item.sourceId)) {
+      const page = pageById(found, item.sourceId);
+      if (page !== undefined) item.parentSourceId = parentOf(page, owners, known);
+    } else if (item.parentBlockId !== null) {
+      const owner = owners.get(item.parentBlockId);
+      if (owner !== undefined && known.has(owner)) item.parentSourceId = owner;
+    }
+    if (item.parentSourceId !== null && !known.has(item.parentSourceId)) item.parentSourceId = null;
   }
 
-  const imported = new Set(pages.map((page) => page.id));
-  const childOrder = new Map(built.map((item) => [item.page.id, item.childIds]));
+  const childOrder = new Map(built.map((item) => [item.sourceId, item.childIds]));
   const searchIndex = new Map(pages.map((page, index) => [page.id, index]));
-  const groups = new Map<string | null, BuiltPage[]>();
+  for (const [index, item] of databases.built.entries()) {
+    if (!item.row) searchIndex.set(item.sourceId, pages.length + index);
+  }
+  const groups = new Map<string | null, NotionBuilt[]>();
   for (const item of built) {
-    const parent = parentOf(item.page, owners, imported);
-    item.parentSourceId = parent;
-    const list = groups.get(parent) ?? [];
+    if (item.row) continue;
+    const list = groups.get(item.parentSourceId) ?? [];
     list.push(item);
-    groups.set(parent, list);
+    groups.set(item.parentSourceId, list);
   }
   for (const [parent, list] of groups) assignPositions(parent, list, childOrder, searchIndex);
 
   const documents: ConvertedDocument[] = [];
   for (const item of built) documents.push(...documentsOf(item, limit));
-  const skipped = skippedItems(archived, databaseRows, skippedTypes);
-  const counts = countDocuments(documents);
+  const seen = new Set<string>([...found.map((page) => page.id), ...databases.seenIds]);
+  const missing = missingFromInventory(inventory, seen);
+  const skipped = [...skippedItems(archived, databaseRows, skippedTypes), ...databases.skipped];
+  const counts = notionCounts(documents, missing);
 
   return {
     kind: "notion",
     label,
-    ownerConfirmed: false,
+    // The dry run is the preview. Importing without it is the owner's confirmation.
+    ownerConfirmed: true,
     sourceCounts: () => counts,
     skipped: () => skipped,
-    missing: () => [],
+    missing: () => missing,
     attachmentFailures: () => failures,
     externalFiles: () => externalFiles,
     brokenTargets: () => [],
     documents: () => documents,
   };
+}
+
+function pageBuilt(page: NotionPage, piece: TextPiece, bag: RenderBag): NotionBuilt {
+  return {
+    sourceId: page.id,
+    kind: "page",
+    title: page.title,
+    created: page.created,
+    updated: page.updated,
+    piece,
+    attachments: bag.attachments,
+    props: {},
+    schema: null,
+    views: null,
+    childIds: bag.childPageIds,
+    row: false,
+    parentSourceId: null,
+    parentBlockId: null,
+    position: "a0",
+  };
+}
+
+async function renderBodyOf(
+  id: string,
+  titles: Map<string, string>,
+  children: (id: string) => Promise<readonly NotionBlock[]>,
+  visiting: Set<string>,
+  owners: Map<string, string>,
+  client: NotionClient,
+  store: (name: string, type: string, bytes: Uint8Array) => Promise<string>,
+  fetchImpl: typeof fetch,
+  nowMs: number,
+  dryRun: boolean,
+): Promise<RenderedBody> {
+  const bag = bagFor(id, owners);
+  const ctx: RenderContext = {
+    titles,
+    children,
+    visiting,
+    loadHosted: (block, file) => loadOne(block, file, client, store, fetchImpl, nowMs, dryRun),
+  };
+  const piece = await renderBlocks(await children(id), ctx, bag);
+  return {
+    piece,
+    attachments: bag.attachments,
+    childIds: bag.childPageIds,
+    externalFiles: bag.externalFiles,
+    failures: bag.failures,
+    skipped: bag.skipped,
+  };
+}
+
+function pageById(pages: readonly NotionPage[], id: string): NotionPage | undefined {
+  return pages.find((page) => page.id === id);
 }
 
 async function loadOne(
@@ -200,23 +265,41 @@ async function loadOne(
   }
 }
 
-function documentsOf(item: BuiltPage, limit: number): ConvertedDocument[] {
+function documentsOf(item: NotionBuilt, limit: number): ConvertedDocument[] {
+  if (item.kind === "collection") {
+    return [
+      {
+        sourceId: item.sourceId,
+        kind: "collection",
+        parentSourceId: item.parentSourceId,
+        position: item.position,
+        title: item.title,
+        body: item.piece.markdown,
+        created: item.created,
+        updated: item.updated,
+        sourcePlain: item.piece.words,
+        props: item.props,
+        ...(item.schema === null ? {} : { schema: item.schema }),
+        ...(item.views === null ? {} : { views: item.views }),
+      },
+    ];
+  }
   const packed = packPieces([item.piece], limit);
   const parts = packed.length === 0 ? [{ markdown: "", words: "" }] : packed;
   return parts.map((part, index) => {
     const number = index + 1;
     const first = index === 0;
     return {
-      sourceId: first ? item.page.id : `${item.page.id}:part:${String(number)}`,
+      sourceId: first ? item.sourceId : `${item.sourceId}:part:${String(number)}`,
       kind: "page",
       parentSourceId: item.parentSourceId,
       position: first ? item.position : `${item.position}/${String(number)}`,
-      title: first ? item.page.title : `${item.page.title} (${String(number)})`,
+      title: first ? item.title : `${item.title} (${String(number)})`,
       body: part.markdown,
-      created: item.page.created,
-      updated: item.page.updated,
+      created: item.created,
+      updated: item.updated,
       sourcePlain: part.words,
-      props: {},
+      ...(first ? { props: item.props } : { props: {} }),
       ...(first && item.attachments.length > 0 ? { attachments: item.attachments } : {}),
     };
   });
@@ -234,19 +317,19 @@ function parentOf(page: NotionPage, owners: ReadonlyMap<string, string>, importe
 
 function assignPositions(
   parent: string | null,
-  list: readonly BuiltPage[],
+  list: readonly NotionBuilt[],
   childOrder: ReadonlyMap<string, readonly string[]>,
   searchIndex: ReadonlyMap<string, number>,
 ): void {
   const preferred = parent === null ? [] : (childOrder.get(parent) ?? []);
   const rank = new Map(preferred.map((id, index) => [id, index]));
   const ordered = [...list].sort((left, right) => {
-    const leftRank = rank.get(left.page.id);
-    const rightRank = rank.get(right.page.id);
+    const leftRank = rank.get(left.sourceId);
+    const rightRank = rank.get(right.sourceId);
     if (leftRank !== undefined && rightRank !== undefined) return leftRank - rightRank;
     if (leftRank !== undefined) return -1;
     if (rightRank !== undefined) return 1;
-    return (searchIndex.get(left.page.id) ?? 0) - (searchIndex.get(right.page.id) ?? 0);
+    return (searchIndex.get(left.sourceId) ?? 0) - (searchIndex.get(right.sourceId) ?? 0);
   });
   for (let index = 0; index < ordered.length; index += 1) {
     const item = ordered[index];
@@ -300,27 +383,6 @@ function skippedItems(archived: number, databaseRows: number, types: ReadonlyMap
   }
   items.push({ rule: "comments", count: 0, role: "other" });
   return items;
-}
-
-function countDocuments(documents: readonly ConvertedDocument[]): ImportCounts {
-  let pages = 0;
-  let attachments = 0;
-  let links = 0;
-  for (const document of documents) {
-    if (document.kind === "page") pages += 1;
-    attachments += document.attachments?.length ?? 0;
-    links += internalLinkCount(document.body);
-  }
-  return {
-    pages,
-    collections: 0,
-    rows: 0,
-    properties: [],
-    propertyValues: [],
-    relationEdges: [],
-    attachments,
-    internalLinks: links,
-  };
 }
 
 function oneChunk(bytes: Uint8Array): AsyncIterable<Uint8Array> {
