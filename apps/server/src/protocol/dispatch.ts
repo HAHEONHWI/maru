@@ -176,7 +176,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "device.add": async (services, _caller, params) => {
     if (params.kind === "ssh") {
       const device = await addSshDevice(services.db, params, services.now().toISOString(), services.dataDir, services.runEnv);
-      void refreshSshAgents(services, device.id);
+      // A repeated add with the same key answers the same device: look at its agents once.
+      void refreshSshAgents(services, device.id, undefined, { firstTimeOnly: true });
       return { kind: "ssh", device };
     }
     const pending = services.pairing.issue(params.name, params.kind, params.key);
