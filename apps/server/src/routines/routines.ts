@@ -24,6 +24,36 @@ export function listRoutinesFor(db: DatabaseSync, caller: Caller, bot: string | 
   return { routines: listRoutines(db, bot) };
 }
 
+/** Inserts one routine row. The caller owns the transaction, the note, and the event. */
+export function insertRoutineRow(
+  db: DatabaseSync,
+  input: {
+    readonly id: string;
+    readonly botId: string;
+    readonly name: string;
+    readonly prompt: string;
+    readonly schedule: Schedule;
+    readonly enabled: boolean;
+    readonly createdAt: string;
+    readonly now: Date;
+  },
+): void {
+  const schedule = canonicalize(input.schedule);
+  db.prepare(
+    `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+  ).run(
+    input.id,
+    input.botId,
+    input.name,
+    input.prompt,
+    JSON.stringify(schedule),
+    input.enabled ? 1 : 0,
+    input.enabled ? nextRun(schedule, input.now) : null,
+    input.createdAt,
+  );
+}
+
 export function createRoutine(db: DatabaseSync, caller: Caller, params: Params<"routine.create">, now: Date): Routine {
   const created = withTransaction(db, () => {
     const existing = readRoutine(db, params.id);
@@ -34,22 +64,18 @@ export function createRoutine(db: DatabaseSync, caller: Caller, params: Params<"
     assertOwn(caller, params.bot);
     if (readBot(db, params.bot) === null) throw new MethodError("not_found", `no bot ${params.bot}`);
     const conversationId = mainConversation(db, params.bot);
-    const schedule = canonicalize(params.schedule);
     const enabled = params.enabled ?? true;
     const createdAt = now.toISOString();
-    db.prepare(
-      `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-    ).run(
-      params.id,
-      params.bot,
-      params.name,
-      params.prompt,
-      JSON.stringify(schedule),
-      enabled ? 1 : 0,
-      due(schedule, enabled, now),
+    insertRoutineRow(db, {
+      id: params.id,
+      botId: params.bot,
+      name: params.name,
+      prompt: params.prompt,
+      schedule: params.schedule,
+      enabled,
       createdAt,
-    );
+      now,
+    });
     writeNote(db, conversationId, "created", params.name, createdAt);
     appendEvent(db, { type: "routine", ref: params.id, createdAt });
     const stored = readRoutine(db, params.id);

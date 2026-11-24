@@ -17,6 +17,7 @@ import { containsSecret } from "../../tools/redact.js";
 import type { CountSkip } from "../model.js";
 import { dataPath } from "./stage.js";
 import { isRealDirectory, readRegularBytes, textBytes } from "./files.js";
+import { planBundleMemory } from "./grok-bot-memory.js";
 import { planSkills, slugify, type SkillRequest } from "./skills.js";
 import {
   GROK_KINDS,
@@ -64,6 +65,8 @@ interface ZipEntry {
 interface Manifest {
   readonly bots: readonly unknown[];
   readonly groups: readonly unknown[];
+  readonly profile: readonly unknown[];
+  readonly timezone: string | null;
 }
 
 interface AcceptedBot {
@@ -78,6 +81,7 @@ interface AcceptedBot {
   readonly avatarPath: string | null;
   readonly skillNames: readonly string[];
   readonly copyFiles: boolean;
+  readonly raw: Record<string, unknown>;
 }
 
 /** The text of `skills/grok-bot-export/SKILL.md`, for Settings and `--save-skill`. */
@@ -198,7 +202,13 @@ function readManifest(bundleDir: string): Manifest {
   if (parsed.kind !== "maru-export") throw new MethodError("invalid_params", 'kind must be "maru-export"');
   if (parsed.version !== 1) throw new MethodError("invalid_params", "version must be 1");
   if (!Array.isArray(parsed.bots)) throw new MethodError("invalid_params", "bots is missing");
-  return { bots: parsed.bots, groups: Array.isArray(parsed.groups) ? parsed.groups : [] };
+  const timezone = typeof parsed.timezone === "string" && parsed.timezone.trim().length > 0 ? parsed.timezone.trim() : null;
+  return {
+    bots: parsed.bots,
+    groups: Array.isArray(parsed.groups) ? parsed.groups : [],
+    profile: Array.isArray(parsed.profile) ? parsed.profile : [],
+    timezone,
+  };
 }
 
 function planBundle(input: AgentReadInput, db: DatabaseSync, manifest: Manifest): AgentPlan {
@@ -250,27 +260,49 @@ function planBundle(input: AgentReadInput, db: DatabaseSync, manifest: Manifest)
     requests: skillRequests,
   });
   const teamWrites: PlannedTeamWrite[] = [];
+  const acceptedGroups: AcceptedGroup[] = [];
   const seenGroups = new Set<string>();
   manifest.groups.forEach((item, index) => {
     const team = acceptGroup(db, item, index, keyToId, seenGroups, skipped);
     if (team === null) return;
+    acceptedGroups.push(team);
     records.push({ kind: "conversation", sourceId: team.sourceId, rowId: team.id });
     if (!team.reused) {
       teamWrites.push({ id: team.id, title: team.title, coordinator: team.coordinator, members: team.members });
     }
   });
+  const memory = planBundleMemory({
+    dataDir: input.dataDir,
+    deviceId: input.deviceId,
+    folder: input.folder,
+    db,
+    timezone: manifest.timezone,
+    profile: manifest.profile,
+    bots: accepted.map((bot) => ({ key: bot.key, id: bot.id, name: bot.name, raw: bot.raw })),
+    groups: acceptedGroups.map((group) => ({
+      id: group.id,
+      name: group.title,
+      coordinatorId: group.coordinator,
+      raw: group.raw,
+    })),
+  });
   return {
     counts: GROK_KINDS.map((kind) => {
       if (kind === "bots") return { kind, source: manifest.bots.length, imported: accepted.length };
       if (kind === "skills") return { kind, source: skillSource + skills.source, imported: skills.imported };
+      if (kind === "facts") return { kind, source: memory.facts.source, imported: memory.facts.imported };
+      if (kind === "episodic days") return { kind, source: memory.episodicDays.source, imported: memory.episodicDays.imported };
+      if (kind === "routines") return { kind, source: memory.routines.source, imported: memory.routines.imported };
       return { kind, source: 0, imported: 0 };
     }),
-    skipped: [...skipped, ...skills.skipped],
-    records: [...records, ...skills.records],
-    copies,
+    skipped: [...skipped, ...skills.skipped, ...memory.skipped],
+    records: [...records, ...skills.records, ...memory.records],
+    copies: [...copies, ...memory.copies],
     skillWrites: skills.writes,
     botWrites,
     teamWrites,
+    profileWrites: memory.profileWrites,
+    routineWrites: memory.routineWrites,
   };
 }
 
@@ -328,6 +360,7 @@ function acceptBot(
     avatarPath,
     skillNames,
     copyFiles: item.files === true,
+    raw: item,
   };
 }
 
@@ -526,6 +559,7 @@ interface AcceptedGroup {
   readonly coordinator: string;
   readonly members: readonly string[];
   readonly reused: boolean;
+  readonly raw: Record<string, unknown>;
 }
 
 function acceptGroup(
@@ -578,7 +612,7 @@ function acceptGroup(
       skipped.push({ kind: "group", item: name, reason: "id" });
       return null;
     }
-    return { sourceId, id: mapped, title: name, coordinator: lead, members, reused: row !== undefined };
+    return { sourceId, id: mapped, title: name, coordinator: lead, members, reused: row !== undefined, raw: item };
   }
   const id = nextFreeId(slugify(name), (candidate) => {
     return db.prepare("SELECT 1 AS ok FROM conversations WHERE id = ?").get(candidate) !== undefined;
@@ -587,7 +621,7 @@ function acceptGroup(
     skipped.push({ kind: "group", item: name, reason: "name" });
     return null;
   }
-  return { sourceId, id, title: name, coordinator: lead, members, reused: false };
+  return { sourceId, id, title: name, coordinator: lead, members, reused: false, raw: item };
 }
 
 function groupLabel(item: unknown, index: number): string {
