@@ -93,6 +93,18 @@ describe('createArtifactList', () => {
     })
     const missing = await list.list({ sessionKey: 'agent:nope:main' })
     expect(missing).toEqual({ ok: true, page: { artifacts: [], more: false } })
+    expect(opened).toMatchObject({ page: { conversationId: 'conv-a' } })
+  })
+
+  it('names the conversation when that chat has no file artifacts', async () => {
+    const list = createArtifactList({
+      roster: () => roster,
+      call: (): Promise<Result<'artifact.list'>> => Promise.resolve({ artifacts: [], more: false }),
+    })
+    expect(await list.list({ sessionKey: mainSessionKey('bot-a') })).toEqual({
+      ok: true,
+      page: { artifacts: [], more: false, conversationId: 'conv-a' },
+    })
   })
 
   it('shows an NFD Korean file name as NFC', async () => {

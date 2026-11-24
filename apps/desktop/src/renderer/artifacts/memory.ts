@@ -28,6 +28,9 @@ export type SeedDocument = {
   readonly kind?: DocumentRecord['kind']
   readonly trashed?: boolean
   readonly position?: string
+  readonly conversation?: string | null
+  readonly name?: string | null
+  readonly updated?: string
 }
 
 export type DocumentStatusSeed = {
@@ -340,8 +343,10 @@ export function createDocumentsMemory(): DocumentsMemory {
           schema: document.schema ?? null,
           views,
           updateSeq: 0,
-          updated: now(),
-          trashedAt: document.trashed ? now() : null,
+          updated: document.updated ?? now(),
+          trashedAt: document.trashed ? (document.updated ?? now()) : null,
+          ...(document.conversation !== undefined ? { conversation: document.conversation } : {}),
+          ...(document.name !== undefined ? { name: document.name } : {}),
         }
         rows.set(document.id, { record, doc })
       }

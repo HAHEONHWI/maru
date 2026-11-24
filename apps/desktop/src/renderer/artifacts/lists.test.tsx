@@ -10,7 +10,10 @@ import { resetPaletteActions } from '../assistant/paletteActions'
 import { UiProvider } from '../assistant/ui'
 import { listPanes } from '../workspace/splitTree'
 import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
+import { resetCatalog, startCatalog } from './catalog'
 import { ChatArtifactsMenu } from './ChatArtifactsMenu'
+import { setDocumentsApi } from './client'
+import { createDocumentsMemory } from './memory'
 import {
   filterListedArtifacts,
   installArtifactListSource,
@@ -19,6 +22,7 @@ import {
   type ArtifactListSource,
 } from './listClient'
 import { artifactPaletteRows } from './openArtifact'
+import { resetDocumentDocuments } from './documents'
 
 const HTML_ID = 'a'.repeat(64)
 const NOTES_ID = 'b'.repeat(64)
@@ -57,6 +61,9 @@ afterEach(() => {
   resetArtifactListClient()
   resetPaletteActions()
   resetWorkspaceState()
+  setDocumentsApi(null)
+  resetCatalog()
+  resetDocumentDocuments()
   vi.restoreAllMocks()
 })
 
@@ -132,6 +139,50 @@ describe('artifact lists', () => {
     })
     expect(calls).toBe(2)
     expect(errors.join('\n')).not.toMatch(/unknown_method|artifact\.list/)
+  })
+
+  it('shows this conversation’s document and hides another conversation and the trash', async () => {
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([
+      {
+        id: 'document-weekly',
+        title: 'Weekly brief',
+        conversation: 'conv-weekly',
+        updated: '2026-11-21T00:00:00.000Z',
+      },
+      { id: 'document-other', title: 'Other plan', conversation: 'conv-battery' },
+      { id: 'document-own', title: 'Personal page', conversation: null },
+      {
+        id: 'document-gone',
+        title: 'Gone brief',
+        conversation: 'conv-weekly',
+        trashed: true,
+      },
+    ])
+    startCatalog(api)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    source(
+      async (query) => ({
+        ok: true,
+        page: {
+          artifacts: filterListedArtifacts(rows, query),
+          more: false,
+          conversationId: query.sessionKey === 'agent:chief:main' ? 'conv-weekly' : undefined,
+        },
+      }),
+      async () => 'yes',
+    )
+    renderMenu()
+    fireEvent.click(await screen.findByRole('button', { name: 'Artifacts' }))
+    expect(await screen.findByRole('button', { name: /Weekly brief/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /weekly-report\.html/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Other plan/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Personal page/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Gone brief/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Weekly brief/ }))
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'artifact')
+    expect(pane?.ref).toBe('doc:document-weekly')
   })
 })
 
@@ -249,5 +300,43 @@ describe('command palette artifacts', () => {
       target: { value: 'artifact' },
     })
     expect(calls).toBe(1)
+  })
+
+  it('lists a document beside a file, filters by title, and opens the document', async () => {
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([
+      { id: 'document-plan', title: 'Field report', updated: '2026-11-22T00:00:00.000Z' },
+      { id: 'document-gone', title: 'Old report', trashed: true },
+    ])
+    startCatalog(api)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    source(
+      async () => ({ ok: true, page: { artifacts: rows, more: false } }),
+      async () => 'yes',
+    )
+    render(
+      <AssistantApp
+        api={stubApi()}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+      />,
+    )
+    await screen.findByLabelText('Chief')
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+    fireEvent.change(input, { target: { value: 'artifact' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(await screen.findByRole('option', { name: /weekly-report\.html/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /Field report/ })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: /Old report/ })).toBeNull()
+    const nested = screen.getByRole('combobox', { name: 'Open artifact…' })
+    fireEvent.change(nested, { target: { value: 'field' } })
+    expect(screen.queryByRole('option', { name: /weekly-report\.html/ })).toBeNull()
+    fireEvent.keyDown(nested, { key: 'Enter' })
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'artifact')
+    expect(pane?.ref).toBe('doc:document-plan')
   })
 })

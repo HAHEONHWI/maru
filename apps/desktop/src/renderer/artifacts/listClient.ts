@@ -127,11 +127,19 @@ function isPreview(): boolean {
 function previewSource(): ArtifactListSource {
   return {
     support: () => Promise.resolve('yes'),
-    list: (query) =>
-      Promise.resolve({
+    list: (query) => {
+      const conversationId = query.sessionKey
+        ? PREVIEW_ARTIFACTS.find((entry) => entry.sessionKey === query.sessionKey)?.conversation
+        : undefined
+      return Promise.resolve({
         ok: true,
-        page: { artifacts: filterListedArtifacts(PREVIEW_ARTIFACTS, query), more: false },
-      }),
+        page: {
+          artifacts: filterListedArtifacts(PREVIEW_ARTIFACTS, query),
+          more: false,
+          ...(conversationId ? { conversationId } : {}),
+        },
+      })
+    },
   }
 }
 
@@ -189,19 +197,33 @@ export function ensureArtifactListSupport(): void {
     })
 }
 
-export async function loadArtifactList(query: ArtifactListQuery): Promise<ListedArtifact[]> {
+export type LoadedArtifactPage = {
+  artifacts: ListedArtifact[]
+  /** Set when the query named a session and that session is a conversation. */
+  conversationId?: string
+}
+
+export async function loadArtifactPage(query: ArtifactListQuery): Promise<LoadedArtifactPage> {
   ensureArtifactListSupport()
   const source = currentSource()
-  if (!source || artifactListSupport() === 'no') return []
+  if (!source || artifactListSupport() === 'no') return { artifacts: [] }
   try {
     const result = await source.list(query)
     if (!result.ok) {
       if (result.missing) publish('no')
-      return []
+      return { artifacts: [] }
     }
     publish('yes')
-    return result.page.artifacts
+    const conversationId = result.page.conversationId
+    return {
+      artifacts: result.page.artifacts,
+      ...(typeof conversationId === 'string' ? { conversationId } : {}),
+    }
   } catch {
-    return []
+    return { artifacts: [] }
   }
+}
+
+export async function loadArtifactList(query: ArtifactListQuery): Promise<ListedArtifact[]> {
+  return (await loadArtifactPage(query)).artifacts
 }

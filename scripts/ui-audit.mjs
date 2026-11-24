@@ -43,6 +43,14 @@ export const STATES = [
   { id: "palette", scenario: "default", enter: ["palette"] },
   { id: "palette-artifacts", scenario: "default", enter: ["palette-artifacts"] },
   { id: "chat-artifacts", scenario: "default", enter: ["chat-artifacts"] },
+  { id: "palette-artifacts-mixed", scenario: "default", enter: ["palette-artifacts-mixed"] },
+  { id: "chat-artifacts-mixed", scenario: "default", enter: ["chat-artifacts-mixed"] },
+  {
+    id: "artifacts-files",
+    scenario: "default",
+    enter: ["artifacts", "list"],
+    reveal: ".documents-files",
+  },
   { id: "artifact-utf8", scenario: "default", enter: ["artifact-utf8"] },
   {
     id: "workspace-tabs",
@@ -1136,6 +1144,64 @@ export async function enterState(action, arg, mac) {
       if (!dialog) return null;
       return (dialog.textContent || "").includes("weekly-report.html") ? true : null;
     }, "conversation artifacts");
+  }
+  if (action === "palette-artifacts-mixed") {
+    const hook = window.__maruDocuments;
+    if (!hook) throw new Error("documents audit hook is missing");
+    hook.reset();
+    hook.seed([
+      { id: "document-plan", title: "Field report", updated: "2026-11-22T12:00:00.000Z" },
+      { id: "document-gone", title: "Old report", trashed: true, updated: "2026-11-22T12:00:00.000Z" },
+    ]);
+    await enterState("palette-artifacts", undefined, mac);
+    return wait(() => {
+      const text = [...document.querySelectorAll(".palette [role='option']")]
+        .map((row) => row.textContent || "")
+        .join("\n");
+      return text.includes("weekly-report.html") &&
+        text.includes("Field report") &&
+        !text.includes("Old report")
+        ? true
+        : null;
+    }, "mixed artifact list").then(() => true);
+  }
+  if (action === "chat-artifacts-mixed") {
+    const hook = window.__maruDocuments;
+    if (!hook) throw new Error("documents audit hook is missing");
+    hook.reset();
+    hook.seed([
+      {
+        id: "document-weekly",
+        title: "Weekly brief",
+        conversation: "conv-weekly",
+        updated: "2026-11-21T12:00:00.000Z",
+      },
+      { id: "document-other", title: "Other plan", conversation: "conv-battery" },
+      { id: "document-own", title: "Personal page" },
+      {
+        id: "document-gone",
+        title: "Gone brief",
+        conversation: "conv-weekly",
+        trashed: true,
+      },
+    ]);
+    const button = await wait(
+      () => document.querySelector("button[aria-label='Artifacts']"),
+      "Artifacts",
+    );
+    button.click();
+    return wait(() => {
+      const dialog = document.querySelector(".pane-library-dialog");
+      if (!dialog) return null;
+      const text = dialog.textContent || "";
+      return text.includes("weekly-report.html") &&
+        text.includes("Weekly brief") &&
+        !text.includes("Other plan") &&
+        !text.includes("Personal page") &&
+        !text.includes("Gone brief")
+        ? true
+        : null;
+    }, "mixed conversation artifacts").then(() => true);
   }
   if (action === "artifact-utf8") {
     await enterState("palette-artifacts", undefined, mac);
@@ -2408,6 +2474,7 @@ export async function enterState(action, arg, mac) {
         { id: "document-child", title: "Samples", parent: "document-plan" },
       ]);
       await hook.openHome();
+      await wait(() => (textHas("Files") ? true : null), "files section");
     } else if (arg === "document") {
       hook.seed([field]);
       await hook.openDocument("document-plan");

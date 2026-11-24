@@ -27,6 +27,8 @@ export type ArtifactListPage = {
   artifacts: ListedArtifact[]
   more: boolean
   next?: string
+  /** Set when the query named a session and that session is a conversation. */
+  conversationId?: string
 }
 
 export type ArtifactListSupport = 'yes' | 'no' | 'unknown'

@@ -67,7 +67,10 @@ export function createArtifactList(deps: ArtifactListDeps): {
       }
       try {
         const result = await deps.call(paramsOf(query, conversationId))
-        return { ok: true, page: pageOf(result, deps.roster()) }
+        const page = pageOf(result, deps.roster())
+        if (query.sessionKey && conversationId)
+          return { ok: true, page: { ...page, conversationId } }
+        return { ok: true, page }
       } catch (error) {
         if (isMissingMethod(error)) {
           support = 'no'

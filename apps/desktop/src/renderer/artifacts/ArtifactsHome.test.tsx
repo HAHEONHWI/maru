@@ -1,12 +1,17 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { artifactUrl, ARTIFACT_PAGE_PATH } from '../../shared/artifacts'
+import { fileArtifactRef } from '../../shared/artifact-ref'
+import { listPanes } from '../workspace/splitTree'
+import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
 import { resetCatalog, startCatalog } from './catalog'
 import { DOCUMENT_DRAG, setDocumentAlert } from './commands'
 import { createDocumentsMemory } from './memory'
 import { setDocumentsApi } from './client'
 import { ArtifactsHome } from './ArtifactsHome'
 import { resetDocumentDocuments } from './documents'
+import { installArtifactListSource, resetArtifactListClient } from './listClient'
 
 afterEach(() => {
   cleanup()
@@ -14,6 +19,8 @@ afterEach(() => {
   resetCatalog()
   resetDocumentDocuments()
   setDocumentAlert(null)
+  resetArtifactListClient()
+  resetWorkspaceState()
 })
 
 function drag(id: string): DataTransfer {
@@ -63,5 +70,48 @@ describe('ArtifactsHome', () => {
     startCatalog(api)
     render(<ArtifactsHome />)
     expect(await screen.findByText('Waiting')).toBeTruthy()
+  })
+
+  it('shows Files beside Documents, Recent, Inbox, and Trash', async () => {
+    const media = 'a'.repeat(64)
+    installArtifactListSource({
+      support: async () => 'yes',
+      list: async () => ({
+        ok: true,
+        page: {
+          artifacts: [
+            {
+              media,
+              name: 'weekly-report.html',
+              type: 'text/html',
+              size: 20,
+              conversation: 'conv-weekly',
+              message: 'msg-report',
+              sender: { kind: 'bot', id: 'chief' },
+              time: '2026-11-20T15:04:05.000Z',
+              conversationTitle: 'Weekly plan',
+              sessionKey: 'agent:chief:main',
+            },
+          ],
+          more: false,
+        },
+      }),
+    })
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([{ id: 'document-plan', title: '계획', position: 'a0' }])
+    startCatalog(api)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    render(<ArtifactsHome />)
+    for (const name of ['Documents', 'Recent', 'Inbox', 'Trash', 'Files']) {
+      expect(await screen.findByRole('heading', { name })).toBeTruthy()
+    }
+    fireEvent.click(await screen.findByRole('button', { name: /weekly-report\.html/ }))
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'artifact')
+    expect(pane?.ref).toBe(fileArtifactRef(artifactUrl(media, ARTIFACT_PAGE_PATH)))
+    fireEvent.change(screen.getByLabelText('Filter documents'), {
+      target: { value: '계획'.normalize('NFD') },
+    })
+    expect(await screen.findAllByRole('button', { name: '계획' })).not.toHaveLength(0)
   })
 })
