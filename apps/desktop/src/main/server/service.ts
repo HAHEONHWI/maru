@@ -7,48 +7,155 @@ import {
   type Result,
 } from '@chaeyn/maru-protocol'
 import {
-  maruServerUrlError,
+  maruServerReachError,
+  maruServerReachLabel,
+  parseMaruServerReach,
+  sameReach,
   type MaruServerPairInput,
   type MaruServerPairResult,
+  type MaruServerReach,
   type MaruServerView,
 } from '../../shared/connection'
 import type { SettingsFile } from '../connection/config'
 import {
-  connectMaruServer,
   EMPTY_ROSTER,
   MaruServerCallError,
-  type MaruServerClient,
   type MaruServerClientOptions,
   type ServerRoster,
 } from './client'
+import { startSshForward } from '@chaeyn/maru-runner'
+import { openReachLink, type ReachLink, type ReachLinkOptions } from './link'
 import { pairWithServer, type PairInput } from './pair'
 
-export type PairedServer = { url: string; device: string }
+export type PairedServer = { reach: MaruServerReach; device: string }
 
-type StoredFile = { version: 1; server: PairedServer | null }
+/** The reach before the last move is kept as `previous`, so the old main device can be found again. */
+export type StoredServer = PairedServer & { previous: MaruServerReach | null }
 
-export function readPairedServer(file: SettingsFile): PairedServer | null {
+type StoredFile = { version: 2; server: StoredServer | null }
+
+/** Reads the paired-server file. A version 1 file holds a `url`, which is read as an `address` reach. */
+export function readPairedServer(file: SettingsFile): StoredServer | null {
   const text = file.read()
   if (text === null) return null
   try {
-    const stored = JSON.parse(text) as Partial<StoredFile>
-    const server = stored.server
-    if (
-      typeof server?.url !== 'string' ||
-      maruServerUrlError(server.url) !== null ||
-      !parse(id, server.device).ok
-    ) {
-      return null
+    const stored = JSON.parse(text) as {
+      version?: unknown
+      server?: Record<string, unknown> | null
     }
-    return { url: server.url, device: server.device }
+    const server = stored.server
+    if (!server || !parse(id, server['device']).ok) return null
+    const device = server['device'] as string
+    if (stored.version === 1) {
+      const reach = parseMaruServerReach({ kind: 'address', url: server['url'] })
+      return reach ? { reach, device, previous: null } : null
+    }
+    const reach = parseMaruServerReach(server['reach'])
+    return reach ? { reach, device, previous: parseMaruServerReach(server['previous']) } : null
   } catch {
     return null
   }
 }
 
-function writePairedServer(file: SettingsFile, server: PairedServer | null): void {
-  const stored: StoredFile = { version: 1, server }
+function writePairedServer(file: SettingsFile, server: StoredServer | null): void {
+  const stored: StoredFile = { version: 2, server }
   file.write(`${JSON.stringify(stored, null, 2)}\n`)
+}
+
+export const REACH_CHECK_MS = 20_000
+
+type Verdict = { ok: true } | { ok: false; error: string }
+
+function verdictOf(link: ReachLink, reach: MaruServerReach): Verdict | null {
+  const status = link.status()
+  switch (status.kind) {
+    case 'connected':
+      return { ok: true }
+    case 'refused':
+      return { ok: false, error: status.reason }
+    case 'reconnecting':
+      if (reach.kind === 'address') {
+        return { ok: false, error: `Could not reach ${reach.url}: ${status.reason}` }
+      }
+      return link.client()
+        ? {
+            ok: false,
+            error: `Maru Server did not answer through ssh to ${reach.host}: ${status.reason}`,
+          }
+        : { ok: false, error: status.reason }
+    default:
+      return null
+  }
+}
+
+/** Waits for the first hello on a new link: connected, refused, or the first failure. */
+function checkLink(link: ReachLink, reach: MaruServerReach, ms: number): Promise<Verdict> {
+  const now = verdictOf(link, reach)
+  if (now) return Promise.resolve(now)
+  return new Promise((resolve) => {
+    const timer = setTimeout(
+      () =>
+        resolve({
+          ok: false,
+          error: `${maruServerReachLabel(reach)} did not answer within ${String(Math.round(ms / 1000))} s.`,
+        }),
+      ms,
+    )
+    link.attach({
+      status() {
+        const verdict = verdictOf(link, reach)
+        if (!verdict) return
+        clearTimeout(timer)
+        resolve(verdict)
+      },
+      roster: () => undefined,
+      event: () => undefined,
+    })
+  })
+}
+
+type PairingWay = { ok: true; url: string; stop: () => void } | { ok: false; error: string }
+
+/** The base URL a pairing request goes to: the address itself, or a forward that lasts for one request. */
+function pairingWay(
+  reach: MaruServerReach,
+  forward: NonNullable<ReachLinkOptions['forward']>,
+  ms: number,
+): Promise<PairingWay> {
+  if (reach.kind === 'address') {
+    return Promise.resolve({ ok: true, url: reach.url, stop: () => undefined })
+  }
+  return new Promise((resolve) => {
+    let result: PairingWay | null = null
+    const settle = (way: PairingWay) => {
+      if (result) return
+      result = way
+      clearTimeout(timer)
+      resolve(way)
+    }
+    const timer = setTimeout(() => {
+      handle.stop()
+      settle({
+        ok: false,
+        error: `ssh to ${reach.host} did not open within ${String(Math.round(ms / 1000))} s.`,
+      })
+    }, ms)
+    const handle = forward({
+      host: reach.host,
+      port: reach.port,
+      onStatus: (status) => {
+        if (status.kind === 'up') {
+          settle({ ok: true, url: `ws://127.0.0.1:${String(status.port)}`, stop: stopForward })
+        } else if (status.kind === 'down') {
+          settle({ ok: false, error: status.reason })
+          queueMicrotask(stopForward)
+        }
+      },
+    })
+    function stopForward() {
+      handle.stop()
+    }
+  })
 }
 
 export type MaruServerServiceDeps = {
@@ -59,15 +166,21 @@ export type MaruServerServiceDeps = {
   deviceName: string
   log: (message: string) => void
   client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs'>
+  forward?: ReachLinkOptions['forward']
+  checkMs?: number
 }
 
 export type MaruServerService = {
   view(): MaruServerView
   paired(): PairedServer | null
+  /** The URL and device the app dials right now, or null while there is no way to the server. */
+  target(): { url: string; device: string } | null
   roster(): ServerRoster
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
+  /** Pairs with a code through any reach; nothing is saved until a hello on that reach succeeds. */
+  pairAt(reach: MaruServerReach, code: string): Promise<MaruServerPairResult>
   remove(): MaruServerView
-  move(url: string): MaruServerPairResult
+  move(reach: MaruServerReach): Promise<MaruServerPairResult>
   wake(): void
   stop(): void
   onView(listener: (view: MaruServerView) => void): () => void
@@ -82,14 +195,14 @@ export type MaruServerService = {
 
 export function createMaruServerService(deps: MaruServerServiceDeps): MaruServerService {
   let paired = readPairedServer(deps.file)
-  let client: MaruServerClient | null = null
+  let link: ReachLink | null = null
   const viewListeners = new Set<(view: MaruServerView) => void>()
   const rosterListeners = new Set<(roster: ServerRoster) => void>()
   const eventListeners = new Set<(frame: EventFrame) => void>()
 
   const view = (): MaruServerView => ({
-    url: paired?.url ?? null,
-    status: client?.status() ?? { kind: 'off' },
+    reach: paired?.reach ?? null,
+    status: link?.status() ?? { kind: 'off' },
   })
   const emitView = () => {
     const next = view()
@@ -100,85 +213,135 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
   }
 
   const disconnect = () => {
-    if (!client) return
-    client.stop()
-    client = null
+    if (!link) return
+    link.stop()
+    link = null
     emitRoster(EMPTY_ROSTER)
   }
 
-  const connect = (server: PairedServer) => {
-    deps.log(`connecting to ${server.url} as device ${server.device.slice(0, 8)}`)
-    client = connectMaruServer({
-      ...deps.client,
-      url: server.url,
+  const open = (server: PairedServer): ReachLink => {
+    deps.log(
+      `connecting to ${maruServerReachLabel(server.reach)} as device ${server.device.slice(0, 8)}`,
+    )
+    return openReachLink({
+      reach: server.reach,
       device: server.device,
       sign: deps.identity.sign,
-      headers: () => deps.headers(server.url),
+      headers: deps.headers,
       log: deps.log,
-      onStatus: (status) => {
+      ...(deps.client ? { client: deps.client } : {}),
+      ...(deps.forward ? { forward: deps.forward } : {}),
+    })
+  }
+
+  const adopt = (next: ReachLink) => {
+    link = next
+    next.attach({
+      status(status) {
         deps.log(`status ${status.kind}${'reason' in status ? `: ${status.reason}` : ''}`)
         emitView()
       },
-      onRoster: emitRoster,
-      onEvent: (frame) => {
+      roster: emitRoster,
+      event(frame) {
         for (const listener of eventListeners) listener(frame)
       },
     })
     emitView()
+    if (next.roster() !== EMPTY_ROSTER) emitRoster(next.roster())
   }
 
-  if (paired) connect(paired)
+  const save = (next: StoredServer | null): string | null => {
+    try {
+      writePairedServer(deps.file, next)
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  /** Pairs through `reach` and saves it only after the first hello on the new link succeeds. */
+  const pairAt = async (input: MaruServerReach, rawCode: string): Promise<MaruServerPairResult> => {
+    const reach = parseMaruServerReach(input)
+    if (!reach) {
+      const error = maruServerReachError(input)
+      return { ok: false, error: error ?? 'Choose how this app reaches the server.' }
+    }
+    const code = rawCode.trim()
+    if (code === '') return { ok: false, error: 'Enter the pairing code from maru device pair.' }
+    const way = await pairingWay(
+      reach,
+      deps.forward ?? startSshForward,
+      deps.checkMs ?? REACH_CHECK_MS,
+    )
+    if (!way.ok) return way
+    const outcome = await pairWithServer({
+      url: way.url,
+      code,
+      publicKey: deps.identity.publicKey,
+      name: deps.deviceName,
+      headers: deps.headers(way.url),
+      fetch: deps.fetch,
+    }).finally(way.stop)
+    if (!outcome.ok) return outcome
+    const candidate = open({ reach, device: outcome.device })
+    const verdict = await checkLink(candidate, reach, deps.checkMs ?? REACH_CHECK_MS)
+    if (!verdict.ok) {
+      candidate.stop()
+      return { ok: false, error: `Paired, but the first connection failed: ${verdict.error}` }
+    }
+    const next: StoredServer = { reach, device: outcome.device, previous: null }
+    const failed = save(next)
+    if (failed) {
+      candidate.stop()
+      return { ok: false, error: `Paired, but the setting could not be saved: ${failed}` }
+    }
+    if (paired) {
+      // Listeners see the old pairing end before the new one, already connected, arrives.
+      disconnect()
+      paired = null
+      emitView()
+    }
+    paired = next
+    adopt(candidate)
+    return { ok: true, view: view() }
+  }
+
+  if (paired) adopt(open(paired))
 
   return {
     view,
-    paired: () => paired,
-    roster: () => client?.roster() ?? EMPTY_ROSTER,
-    async pair(input) {
-      const url = input.url.trim()
-      const code = input.code.trim()
-      const urlError = maruServerUrlError(url)
-      if (urlError) return { ok: false, error: urlError }
-      if (code === '') return { ok: false, error: 'Enter the pairing code from maru device pair.' }
-      const outcome = await pairWithServer({
-        url,
-        code,
-        publicKey: deps.identity.publicKey,
-        name: deps.deviceName,
-        headers: deps.headers(url),
-        fetch: deps.fetch,
-      })
-      if (!outcome.ok) return outcome
-      const next = { url, device: outcome.device }
-      try {
-        writePairedServer(deps.file, next)
-      } catch (error) {
-        return {
-          ok: false,
-          error: `Paired, but the setting could not be saved: ${error instanceof Error ? error.message : String(error)}`,
-        }
-      }
-      disconnect()
-      paired = next
-      connect(next)
-      return { ok: true, view: view() }
+    paired: () => (paired ? { reach: paired.reach, device: paired.device } : null),
+    target() {
+      const url = link?.url()
+      return paired && url ? { url, device: paired.device } : null
     },
-    move(input) {
-      if (!paired) return { ok: false, error: 'Pair a Maru Server first.' }
-      const url = input.trim()
-      const urlError = maruServerUrlError(url)
-      if (urlError) return { ok: false, error: urlError }
-      const next = { url, device: paired.device }
-      try {
-        writePairedServer(deps.file, next)
-      } catch (error) {
-        return {
-          ok: false,
-          error: `The new address could not be saved: ${error instanceof Error ? error.message : String(error)}`,
-        }
+    roster: () => link?.roster() ?? EMPTY_ROSTER,
+    pair: (input) => pairAt({ kind: 'address', url: input.url.trim() }, input.code),
+    pairAt,
+    async move(input) {
+      const current = paired
+      if (!current) return { ok: false, error: 'Pair a Maru Server first.' }
+      const reach = parseMaruServerReach(input)
+      if (!reach) {
+        const error = maruServerReachError(input)
+        return { ok: false, error: error ?? 'Choose how this app reaches the server.' }
+      }
+      if (sameReach(reach, current.reach)) return { ok: true, view: view() }
+      const candidate = open({ reach, device: current.device })
+      const verdict = await checkLink(candidate, reach, deps.checkMs ?? REACH_CHECK_MS)
+      if (!verdict.ok || paired !== current) {
+        candidate.stop()
+        return verdict.ok ? { ok: false, error: 'The pairing changed during the check.' } : verdict
+      }
+      const next: StoredServer = { reach, device: current.device, previous: current.reach }
+      const failed = save(next)
+      if (failed) {
+        candidate.stop()
+        return { ok: false, error: `The new address could not be saved: ${failed}` }
       }
       disconnect()
       paired = next
-      connect(next)
+      adopt(candidate)
       return { ok: true, view: view() }
     },
     remove() {
@@ -188,7 +351,7 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
       emitView()
       return view()
     },
-    wake: () => client?.wake(),
+    wake: () => link?.wake(),
     stop: disconnect,
     onView(listener) {
       viewListeners.add(listener)
@@ -203,8 +366,10 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
       return () => eventListeners.delete(listener)
     },
     call(method, params, answered) {
+      const client = link?.client()
       if (!client) {
-        return Promise.reject(new MaruServerCallError('unavailable', 'No Maru Server is paired'))
+        const message = link ? 'Maru Server is not connected' : 'No Maru Server is paired'
+        return Promise.reject(new MaruServerCallError('unavailable', message))
       }
       return client.call(method, params, answered)
     },

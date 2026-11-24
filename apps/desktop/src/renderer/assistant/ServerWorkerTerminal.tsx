@@ -39,6 +39,14 @@ export function ServerWorkerTerminal({
     new Set<(status: 'connected' | 'reconnecting' | 'disconnected') => void>(),
   )
   const cleanupSubRef = useRef<(() => void) | null>(null)
+  // The callbacks change on every render of the parent (its elapsed time ticks each second). Reading
+  // them through refs keeps the transport stable, so the terminal is not torn down and attached again.
+  const onErrorRef = useRef(onError)
+  const onControlChangeRef = useRef(onControlChange)
+  useEffect(() => {
+    onErrorRef.current = onError
+    onControlChangeRef.current = onControlChange
+  })
 
   const detachCurrent = useCallback(() => {
     cleanupSubRef.current?.()
@@ -67,15 +75,15 @@ export function ServerWorkerTerminal({
         rows,
       })
       if (!result.ok) {
-        onError?.(result.error)
+        onErrorRef.current?.(result.error)
         return result
       }
-      onError?.(null)
+      onErrorRef.current?.(null)
       detachCurrent()
       sessionIdRef.current = result.sessionId
       controlRef.current = result.mode === 'control' ? 'control' : 'watching'
       setControl(controlRef.current)
-      onControlChange(controlRef.current)
+      onControlChangeRef.current(controlRef.current)
       const offData = api.onTerminalData(result.sessionId, (chunk) => {
         for (const listener of dataListenersRef.current) listener(chunk)
       })
@@ -91,7 +99,7 @@ export function ServerWorkerTerminal({
       }
       return { ok: true }
     },
-    [agentId, workerId, api, detachCurrent, onControlChange, onError],
+    [agentId, workerId, api, detachCurrent],
   )
 
   const switchControl = useCallback(
@@ -132,7 +140,9 @@ export function ServerWorkerTerminal({
         sizeRef.current = { cols, rows }
         if (sessionIdRef.current) api?.terminalResize?.(sessionIdRef.current, cols, rows)
       },
-      scroll: () => undefined,
+      scroll: (lines) => {
+        if (sessionIdRef.current) api?.terminalScroll?.(sessionIdRef.current, lines)
+      },
       onData: (callback) => {
         dataListenersRef.current.add(callback)
         return () => dataListenersRef.current.delete(callback)

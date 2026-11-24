@@ -51,6 +51,7 @@ import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { composeSystem, contextFor, withSummary } from "./context.js";
+import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
 import {
   chainFor,
@@ -69,7 +70,8 @@ import {
 
 export { MODEL_TOOLS };
 
-export const STEP_LIMIT = 20;
+/** The most tool calls one turn may make. A bot that merges, builds, and starts Workers in one turn needs more than 20. */
+export const STEP_LIMIT = 50;
 
 export interface StoredToolCall {
   readonly id: string;
@@ -625,7 +627,8 @@ async function collect(
     await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window", lines));
   }
   const compaction = readCompaction(host.db, active.conversationId);
-  const system = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
+  const base = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
+  const system = last ? [base, STEP_LIMIT_NOTE].filter((part) => part.length > 0).join("\n\n") : base;
   const storedRows = listStoredMessages(host.db, active.conversationId);
   const throughSeq = compaction.throughSeq;
   const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);
@@ -675,6 +678,14 @@ async function collect(
           seq: newestSeq(host.db),
           data: { conversation: active.conversationId, turn: active.id, message: collected.messageId ?? "", text: piece },
         });
+      } else if (event.type === "text_taken") {
+        const draft = collected.text.length > 0 ? collected.messageId : null;
+        if (draft !== null) {
+          collected.text = "";
+          collected.messageId = null;
+          discardPartial(host, active.id);
+        }
+        agent?.textTaken(draft);
       } else if (event.type === "tool_call") {
         collected.calls.push(event.call);
       } else if (event.type === "done" && collected.done === null) {
@@ -698,19 +709,22 @@ function agentCall(
   host: LoopHost,
   active: ActiveTurn,
   signal: AbortSignal,
-): { readonly cwd: string; readonly work: StreamWork; readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult> } {
+): AgentCall {
   const dataDir = host.dataDir;
   if (dataDir === undefined) throw new Error("an agent turn needs a data directory");
   const cwd = botFolder(dataDir, active.botId);
   const batch = randomUUID();
   const budget: ToolBudget = { n: 0 };
   const work = trackStreamWork();
+  const drafts = draftHandoff(signal);
   return {
     cwd,
     work,
+    textTaken: drafts.give,
     runTool: (call) =>
-      work.run(() =>
+      work.run(async () =>
         runAgentTool({
+          messageId: call.narration.length > 0 ? await drafts.take() : null,
           host,
           botId: active.botId,
           conversationId: active.conversationId,
@@ -723,6 +737,51 @@ function agentCall(
           execute: executeTool,
         }),
       ),
+  };
+}
+
+type AgentCall = {
+  readonly cwd: string;
+  readonly work: StreamWork;
+  /** The engine took the streamed text as a tool call's narration; `draft` is the message id it streamed under. */
+  readonly textTaken: (draft: string | null) => void;
+  readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult>;
+};
+
+/** How long a tool call waits for the engine to hand over the draft its narration streamed under. */
+const DRAFT_WAIT_MS = 5_000;
+
+/**
+ * Hands the id of a streamed draft from the engine, which reads the stream in order, to the tool call
+ * that took the draft's text as its narration. A call that waits too long, or a stopped turn, gets none.
+ */
+function draftHandoff(signal: AbortSignal): { readonly give: (draft: string | null) => void; readonly take: () => Promise<string | null> } {
+  const given: (string | null)[] = [];
+  const waiting: ((draft: string | null) => void)[] = [];
+  return {
+    give: (draft) => {
+      const next = waiting.shift();
+      if (next === undefined) given.push(draft);
+      else next(draft);
+    },
+    take: () => {
+      if (given.length > 0) return Promise.resolve(given.shift() ?? null);
+      return new Promise((resolve) => {
+        const done = (draft: string | null): void => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", gone);
+          resolve(draft);
+        };
+        const gone = (): void => {
+          const at = waiting.indexOf(done);
+          if (at !== -1) waiting.splice(at, 1);
+          done(null);
+        };
+        const timer = setTimeout(gone, DRAFT_WAIT_MS);
+        signal.addEventListener("abort", gone, { once: true });
+        waiting.push(done);
+      });
+    },
   };
 }
 

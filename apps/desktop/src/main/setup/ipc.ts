@@ -18,7 +18,11 @@ import {
   sshLocation,
   type WorkspacesSettings,
 } from '../../shared/runs'
-import type { MaruServerPairInput, MaruServerPairResult } from '../../shared/connection'
+import type {
+  MaruServerPairInput,
+  MaruServerPairResult,
+  MaruServerReach,
+} from '../../shared/connection'
 import {
   closedGetStarted,
   firstGetStarted,
@@ -27,9 +31,14 @@ import {
   isGetStartedOutcome,
 } from '../../shared/get-started'
 import {
+  isPlaceStage,
+  parseServerPlace,
+  placeError,
   SETUP_CHANNELS,
   toSetupToolRowView,
+  type PlaceOutcome,
   type ServerInstallOutcome,
+  type ServerPlace,
   type SetupInstallInput,
   type SetupInstallResult,
   type SetupLocationView,
@@ -56,6 +65,7 @@ import {
   sshInstallRun,
   type ServerInstallTarget,
 } from './server-install'
+import { runPlace, sshConfigHosts, type PlaceHost } from './place'
 
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000
 const COPY_MAX_CHARS = 16 * 1024
@@ -71,6 +81,7 @@ export interface SetupIpcDeps {
   readonly deviceName: string
   readonly pairedServer: () => string | null
   readonly pair: (input: MaruServerPairInput) => Promise<MaruServerPairResult>
+  readonly pairAt: (reach: MaruServerReach, code: string) => Promise<MaruServerPairResult>
 }
 
 function createSources(
@@ -237,6 +248,69 @@ export function registerSetupIpc({
 
   handle(SETUP_CHANNELS.serverCancel, () => {
     running?.abort()
+  })
+
+  function placeHost(place: ServerPlace): PlaceHost | null {
+    if (place.kind === 'local') {
+      return {
+        label: 'This computer',
+        exec: createLocalExec(env, INSTALL_TIMEOUT_MS),
+        run: localInstallRun(env),
+        reach: (port) => ({ kind: 'address', url: `ws://127.0.0.1:${String(port)}` }),
+      }
+    }
+    if (place.kind === 'ssh') {
+      const target = { ...ssh, host: place.host }
+      return {
+        label: place.host,
+        exec: createSshExec(target, INSTALL_TIMEOUT_MS, env),
+        run: sshInstallRun(target, env),
+        reach: (port) => ({ kind: 'ssh', host: place.host, port }),
+      }
+    }
+    return null
+  }
+
+  let placing: AbortController | null = null
+
+  handle(SETUP_CHANNELS.place, async (rawPlace, rawFrom): Promise<PlaceOutcome> => {
+    const place = parseServerPlace(rawPlace)
+    const from = isPlaceStage(rawFrom) ? rawFrom : 'check'
+    if (!place) return { kind: 'failed', stage: from, reason: 'Unknown place.' }
+    const invalid = placeError(place)
+    if (invalid) return { kind: 'failed', stage: 'check', reason: invalid }
+    if (placing || running) {
+      return { kind: 'failed', stage: from, reason: 'Maru Server is already being set up.' }
+    }
+    const controller = new AbortController()
+    placing = controller
+    try {
+      return await runPlace(place, from, {
+        host: placeHost(place),
+        script: readScript,
+        pairAt: deps.pairAt,
+        deviceName: deps.deviceName,
+        signal: controller.signal,
+        emit: (event) => {
+          if (!contents.isDestroyed()) contents.send(SETUP_CHANNELS.placeEvent, event)
+        },
+      })
+    } finally {
+      placing = null
+    }
+  })
+
+  handle(SETUP_CHANNELS.placeCancel, () => {
+    placing?.abort()
+  })
+
+  handle(SETUP_CHANNELS.placeHosts, async (): Promise<string[]> => {
+    const { settings } = await deps.workspaces.load()
+    const home = env['HOME'] ?? ''
+    const config = await readFile(join(home, '.ssh', 'config'), 'utf8').catch(() => '')
+    return [
+      ...new Set([...sshConfigHosts(config), ...settings.remotes.map((remote) => remote.host)]),
+    ]
   })
 
   handle(SETUP_CHANNELS.install, async (raw): Promise<SetupInstallResult> => {

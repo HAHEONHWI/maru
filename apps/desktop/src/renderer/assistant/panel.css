@@ -3374,6 +3374,140 @@ html:lang(ko) .composer-input {
   gap: var(--space-2);
 }
 
+.place-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.place-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-card:hover {
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+}
+
+.place-card:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent-line);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.place-card-title {
+  font-weight: var(--weight-medium);
+}
+
+.place-card-detail {
+  color: var(--text-weak);
+  font-size: var(--text-sm);
+}
+
+.place-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.place-field small {
+  color: var(--text-weak);
+}
+
+.place-plan {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+.place-stages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-stage {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.place-stage[data-state='waiting'] {
+  color: var(--text-weak);
+}
+
+.place-stage-mark {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  font-size: var(--text-xs);
+}
+
+.place-stage[data-state='running'] .place-stage-mark {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.place-stage[data-state='done'] .place-stage-mark {
+  background: var(--success);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+.place-stage[data-state='failed'] .place-stage-mark {
+  background: var(--danger);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+.place-stage-label {
+  font-weight: var(--weight-medium);
+}
+
+.place-stage-line {
+  min-width: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.place-stage[data-state='failed'] .place-stage-line {
+  color: var(--danger);
+  font-family: inherit;
+  font-size: var(--text-sm);
+}
+
+.place-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 var(--hairline) var(--warning);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .conversation-empty-server {
   display: flex;
   flex-wrap: wrap;
@@ -4931,6 +5065,10 @@ html:lang(ko) .composer-input {
 .text-input.schedule-interval-amount {
   width: var(--hex-input-width);
   text-align: right;
+}
+
+.text-input.connection-port-input {
+  width: var(--hex-input-width);
 }
 
 .text-input.schedule-once-input {

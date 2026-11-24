@@ -25,6 +25,8 @@ export type Turn = {
 
 export type ModelEvent =
   | { readonly type: "text"; readonly text: string }
+  /** The text so far became a tool step's narration, so it is not part of the reply (the `agent` wire). */
+  | { readonly type: "text_taken" }
   | { readonly type: "tool_call"; readonly call: ToolCall }
   | { readonly type: "usage"; readonly input: number; readonly output: number }
   | {

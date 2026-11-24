@@ -84,6 +84,8 @@ export function createWorkersApi(
       ipcRenderer.send(WORKERS_CHANNELS.terminalInput, { sessionId, data }),
     terminalResize: (sessionId: string, cols: number, rows: number) =>
       ipcRenderer.send(WORKERS_CHANNELS.terminalResize, { sessionId, cols, rows }),
+    terminalScroll: (sessionId: string, lines: number) =>
+      ipcRenderer.send(WORKERS_CHANNELS.terminalScroll, { sessionId, lines }),
     terminalDetach: (sessionId: string) => {
       pendingData.delete(sessionId)
       pendingStatus.delete(sessionId)

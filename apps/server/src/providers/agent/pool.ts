@@ -20,6 +20,7 @@ import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
+import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 import { CLAUDE_RATE_LIMIT_META, claudeUsageFromRateLimit } from "./usage.js";
 
 const SOCKET_MODE = 0o600;
@@ -52,6 +53,9 @@ export function setAgentWritingBeatMs(next: number | null): void {
   writingBeatMs = next;
 }
 
+/** Tool calls a model may still make after the step limit, each refused with the note, before the turn is cut. */
+const CALLS_AFTER_LIMIT = 2;
+
 const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
 
@@ -77,6 +81,10 @@ export type AgentSession = AgentCommand & {
   readonly request: ModelRequest;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly onActivity: () => void;
+  /** Each piece of the reply as Claude Code sends it. */
+  readonly onText?: (text: string) => void;
+  /** The text sent so far became a tool call's narration. */
+  readonly onTextTaken?: () => void;
   readonly onUsage?: (windows: readonly UsageWindow[]) => void;
 };
 
@@ -94,6 +102,8 @@ type Entry = {
   usage: AgentUsage | null;
   runTool: ToolHandler | undefined;
   onActivity: () => void;
+  onText: (text: string) => void;
+  onTextTaken: () => void;
   onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
   /** Tool calls whose input the model is still writing, by ACP tool call id. */
   writing: Set<string>;
@@ -105,6 +115,7 @@ type Entry = {
   generation: number;
   stopped: boolean;
   limited: boolean;
+  callsAfterLimit: number;
   stopping: Promise<void> | undefined;
 };
 
@@ -223,8 +234,11 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
     entry.idleMs = input.idleMs;
     entry.runTool = input.runTool;
     entry.onActivity = input.onActivity;
+    entry.onText = input.onText ?? (() => undefined);
+    entry.onTextTaken = input.onTextTaken ?? (() => undefined);
     entry.onUsage = input.onUsage;
     entry.limited = false;
+    entry.callsAfterLimit = 0;
     entry.pendingText = "";
     entry.usage = null;
     const unlisten = watchAbort(entry, input.signal);
@@ -255,6 +269,8 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
       stopWriting(entry);
       entry.runTool = undefined;
       entry.onActivity = () => undefined;
+      entry.onText = () => undefined;
+      entry.onTextTaken = () => undefined;
       entry.onUsage = undefined;
       entry.sessionId = null;
       await finish(entry, input.signal);
@@ -343,6 +359,8 @@ async function startEntry(
     usage: null,
     runTool: undefined,
     onActivity: () => undefined,
+    onText: () => undefined,
+    onTextTaken: () => undefined,
     onUsage: undefined,
     writing: new Set(),
     writingSince: 0,
@@ -353,6 +371,7 @@ async function startEntry(
     generation: 1,
     stopped: false,
     limited: false,
+    callsAfterLimit: 0,
     stopping: undefined,
   };
   holder.entry = entry;
@@ -474,8 +493,11 @@ function onNotify(entry: Entry, method: string, params: unknown): void {
   entry.onActivity();
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
-    if (text(field(content, "type")) === "text")
-      entry.pendingText += text(field(content, "text")) ?? "";
+    const piece = text(field(content, "type")) === "text" ? (text(field(content, "text")) ?? "") : "";
+    if (piece.length > 0) {
+      entry.pendingText += piece;
+      entry.onText(piece);
+    }
     return;
   }
   if (kind === "usage_update") {
@@ -579,10 +601,14 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
   const name = text(field(params, "name")) ?? "";
   const narration = entry.pendingText;
   entry.pendingText = "";
+  if (narration.length > 0) entry.onTextTaken();
   if (entry.limited) {
+    // The model was told to stop and answer. It gets the note again a few times before the turn is cut.
+    entry.callsAfterLimit += 1;
+    if (entry.callsAfterLimit <= CALLS_AFTER_LIMIT) return toolContent(STEP_LIMIT_NOTE, true);
     cancelSession(entry);
     scheduleKill(entry);
-    return toolContent("the step limit was reached", true);
+    return toolContent(STEP_LIMIT_NOTE, true);
   }
   // The call's input is complete once it runs.
   stopWriting(entry);
@@ -596,8 +622,7 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
       callId: text(field(params, "callId")) ?? "",
       narration,
     });
-    if (result.isError && result.text === "the step limit was reached")
-      entry.limited = true;
+    if (result.isError && result.text === STEP_LIMIT_NOTE) entry.limited = true;
     return toolContent(result.text, result.isError);
   } catch (error) {
     const message =

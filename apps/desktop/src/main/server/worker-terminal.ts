@@ -9,6 +9,9 @@ import type {
   WorkerTerminalStatus,
 } from '../../shared/jobs'
 
+/** The most lines one scroll message asks for; the server refuses more. */
+const SCROLL_MAX_LINES = 500
+
 const MIN_SIZE = 2
 const MAX_SIZE = 500
 const SOCKET_OPEN = 1
@@ -37,6 +40,7 @@ export type ServerWorkerTerminals = {
   ): Promise<WorkerTerminalAttachResult>
   input(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
+  scroll(sessionId: string, lines: number): void
   detach(sessionId: string): void
   detachAll(): void
 }
@@ -171,6 +175,13 @@ export function createServerWorkerTerminals(
       const session = sessions.get(sessionId)
       if (!session) return
       sendResize(session.socket, cols, rows)
+    },
+    scroll(sessionId, lines) {
+      const session = sessions.get(sessionId)
+      if (!session || session.socket.readyState !== SOCKET_OPEN) return
+      const capped = Math.max(-SCROLL_MAX_LINES, Math.min(SCROLL_MAX_LINES, Math.trunc(lines)))
+      if (capped === 0) return
+      session.socket.send(JSON.stringify({ type: 'scroll', lines: capped }))
     },
     detach(sessionId) {
       const session = sessions.get(sessionId)

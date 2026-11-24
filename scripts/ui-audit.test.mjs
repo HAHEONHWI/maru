@@ -71,6 +71,8 @@ test("every state has a unique id and a known scenario", () => {
         "signin-codex-failed",
         "first-run",
         "first-run-offline",
+        "place-checking",
+        "place-failed",
         "first-run-bot",
       ].includes(state.scenario),
       state.id,

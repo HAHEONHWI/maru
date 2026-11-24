@@ -246,6 +246,7 @@ export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersAp
       for (const cb of terminalDataListeners.get(sessionId) ?? []) cb(data)
     },
     terminalResize: () => undefined,
+    terminalScroll: () => undefined,
     terminalDetach: (sessionId) => {
       for (const cb of terminalStatusListeners.get(sessionId) ?? []) cb('disconnected')
       terminalDataListeners.delete(sessionId)

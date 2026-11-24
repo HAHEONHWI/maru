@@ -5,6 +5,7 @@ import { appendEvent, withTransaction } from "../../db/database.js";
 import type { LoopHost, StoredToolCall, ToolOutcome } from "../../loop/engine.js";
 import { redactStoredText } from "../../tools/redact.js";
 import type { AgentToolCall, AgentToolResult } from "../types.js";
+import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 
 export type ToolBudget = { n: number };
 
@@ -21,16 +22,19 @@ export async function runAgentTool(input: {
   readonly budget: ToolBudget;
   readonly call: AgentToolCall;
   readonly execute: (call: StoredToolCall) => Promise<ToolOutcome>;
+  /** The id of the draft its narration streamed under, so the step takes that draft's place. */
+  readonly messageId?: string | null;
 }): Promise<AgentToolResult> {
   const now = input.host.now().toISOString();
-  const messageId = randomUUID();
+  const messageId = input.messageId ?? randomUUID();
   const callId = input.call.callId.length > 0 ? input.call.callId : randomUUID();
   const name = input.call.name.length > 0 ? input.call.name : "tool";
   const args = argumentsText(input.call.arguments);
   const narration = input.call.narration.length > 0 ? clipText(input.call.narration) : null;
   if (input.budget.n >= input.limit - 1) {
     writeStep(input, messageId, failedStep(name, callId, args, narration, input.batch), now);
-    return { text: LIMIT_TEXT, isError: true };
+    // The model reads why it stopped and what to do; the stored step keeps the short reason.
+    return { text: STEP_LIMIT_NOTE, isError: true };
   }
   input.budget.n += 1;
   const running: StepData = {

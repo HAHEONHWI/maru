@@ -101,6 +101,24 @@ describe("refreshSshAgents", () => {
   });
 });
 
+describe("refreshSshAgents, first time only", () => {
+  it("looks at a device once, and again only when asked without the option", async () => {
+    const host = hostOf();
+    addSsh(host.db, "dev-ssh", "Test box", "test-box");
+    let calls = 0;
+    const counted = (alias: string, script: string): Promise<SshScriptResult> => {
+      calls += 1;
+      return scripted({})(alias, script);
+    };
+    await refreshSshAgents(host, "dev-ssh", counted, { firstTimeOnly: true });
+    const once = calls;
+    await refreshSshAgents(host, "dev-ssh", counted, { firstTimeOnly: true });
+    expect(calls).toBe(once);
+    await refreshSshAgents(host, "dev-ssh", counted);
+    expect(calls).toBeGreaterThan(once);
+  });
+});
+
 describe("agentProblem on an ssh device", () => {
   it("lets a job start whether or not the agent was seen there", async () => {
     const host = hostOf();

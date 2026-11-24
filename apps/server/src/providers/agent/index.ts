@@ -124,6 +124,14 @@ async function* streamAgent(
       queue.push({ type: "usage", input: 0, output: 0 });
       poke();
     },
+    onText: (piece) => {
+      queue.push({ type: "text", text: piece });
+      poke();
+    },
+    onTextTaken: () => {
+      queue.push({ type: "text_taken" });
+      poke();
+    },
   } satisfies AgentSession).then(
     (result) => {
       if (signal?.aborted === true) {
@@ -143,7 +151,7 @@ async function* streamAgent(
         poke();
         return;
       }
-      if (result.text.length > 0) queue.push({ type: "text", text: result.text });
+      // The reply already arrived piece by piece through onText.
       if (result.usage !== null) queue.push({ type: "usage", input: result.usage.input, output: result.usage.output });
       queue.push({
         type: "done",

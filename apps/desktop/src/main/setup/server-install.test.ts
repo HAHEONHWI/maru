@@ -36,7 +36,7 @@ function deps(overrides: Partial<ServerInstallDeps> & { installed?: boolean } = 
   })
   const pair = vi.fn<ServerInstallDeps['pair']>(async (input) => ({
     ok: true,
-    view: { url: input.url, status: { kind: 'off' } },
+    view: { reach: { kind: 'address', url: input.url }, status: { kind: 'off' } },
   }))
   const base: ServerInstallDeps = {
     target: { label: 'This Mac', local: true, exec: exec(installed), run },

@@ -15,7 +15,7 @@ import {
 } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { MaruServerView } from '../shared/connection'
+import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
 import {
   WINDOW_MATERIAL_CHANNEL,
   isResolvedTheme,
@@ -247,10 +247,17 @@ async function createMainWindow(): Promise<void> {
       userData,
       installScript: installScriptPath(app.isPackaged, process.resourcesPath, app.getAppPath()),
       deviceName: DEVICE_NAME,
-      pairedServer: () => maruServerService?.paired()?.url ?? null,
+      pairedServer: () => {
+        const reach = maruServerService?.paired()?.reach
+        return reach ? maruServerReachLabel(reach) : null
+      },
       pair: async (input) =>
         maruServerService
           ? maruServerService.pair(input)
+          : { ok: false, error: 'The Maru Server connection is not ready yet.' },
+      pairAt: async (reach, code) =>
+        maruServerService
+          ? maruServerService.pairAt(reach, code)
           : { ok: false, error: 'The Maru Server connection is not ready yet.' },
     },
   })
@@ -535,7 +542,7 @@ async function runApp(): Promise<void> {
   app.on('will-quit', stopBrowser)
   const serverMedia = createServerMedia({
     cacheDir: join(userData, 'server-media-cache'),
-    target: () => maruServer.paired(),
+    target: () => maruServer.target(),
     sign: (text) => loaded.devices.sign(text),
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     fetch: (url, init) => net.fetch(url, init),

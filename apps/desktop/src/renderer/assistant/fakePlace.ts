@@ -1,0 +1,76 @@
+import {
+  placeStages,
+  type PlaceEvent,
+  type PlaceOutcome,
+  type SetupPlaceApi,
+} from '../../shared/setup'
+
+/** `connected` runs every stage; `checking` stops in Check; `fail` fails Install. */
+export type FakePlaceMode = 'connected' | 'checking' | 'fail'
+
+const FAIL_REASON =
+  'Maru Server needs Node 24 or newer; /usr/bin/node is 20.11.1. Upgrade Node and re-run.'
+
+const LINES = {
+  check: 'Linux, Node 24.1.0, tmux 3.4.',
+  install: 'maru install: done (server)',
+  start: 'Waiting for Maru Server to answer…',
+  connect: 'Pairing this app…',
+} as const
+
+export function fakePlaceMode(query: URLSearchParams): FakePlaceMode {
+  const mode = query.get('fakePlace')
+  return mode === 'checking' || mode === 'fail' ? mode : 'connected'
+}
+
+export function createFakePlace(mode: FakePlaceMode): SetupPlaceApi {
+  const listeners = new Set<(event: PlaceEvent) => void>()
+  const emit = (event: PlaceEvent) => {
+    for (const listener of listeners) listener(event)
+  }
+  let cancel: (() => void) | null = null
+  return {
+    placeHosts: async () => ['test-box', 'other-box'],
+    placeServer: (place, from) =>
+      new Promise<PlaceOutcome>((resolve) => {
+        cancel = () => resolve({ kind: 'cancelled' })
+        const stages = placeStages(place)
+        for (const stage of stages.slice(Math.max(0, stages.indexOf(from)))) {
+          emit({ kind: 'stage', stage })
+          if (mode === 'checking') {
+            emit({ kind: 'line', stage, line: 'Checking test-box…' })
+            return
+          }
+          if (mode === 'fail' && stage === 'install') {
+            resolve({ kind: 'failed', stage, reason: FAIL_REASON })
+            return
+          }
+          emit({ kind: 'line', stage, line: LINES[stage] })
+          if (stage === 'check' && place.kind === 'ssh') {
+            emit({
+              kind: 'note',
+              text: `Maru Server on ${place.host} stops when you sign out of it. To keep it running, run there: sudo loginctl enable-linger $USER`,
+            })
+          }
+        }
+        resolve({ kind: 'connected' })
+      }),
+    cancelPlace: async () => {
+      cancel?.()
+      cancel = null
+    },
+    onPlaceEvent: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+/** The setup bridge of the desktop app, a fake in fake mode, or null in a browser preview. */
+export function resolvePlaceApi(): SetupPlaceApi | null {
+  const query = new URLSearchParams(window.location.search)
+  if (query.get('fake') === '1') return createFakePlace(fakePlaceMode(query))
+  return window.maru?.setup ?? null
+}

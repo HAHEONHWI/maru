@@ -60,7 +60,12 @@ import {
   type ServerConnectorsApi,
   type ServerConnectorsSnapshot,
 } from '../shared/server-connectors'
-import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
+import {
+  SETUP_CHANNELS,
+  type PlaceEvent,
+  type SetupApi,
+  type SetupInstallInput,
+} from '../shared/setup'
 import {
   SUBSCRIPTIONS_CHANNELS,
   type SubscriptionsApi,
@@ -166,7 +171,7 @@ const connection: ConnectionApi = {
     get: () => ipcRenderer.invoke(MARU_SERVER_CHANNELS.get),
     pair: (input) => ipcRenderer.invoke(MARU_SERVER_CHANNELS.pair, input),
     remove: () => ipcRenderer.invoke(MARU_SERVER_CHANNELS.remove),
-    move: (url) => ipcRenderer.invoke(MARU_SERVER_CHANNELS.move, url),
+    move: (reach) => ipcRenderer.invoke(MARU_SERVER_CHANNELS.move, reach),
     onChange: (listener) => {
       const forward = (_event: IpcRendererEvent, view: MaruServerView) => listener(view)
       ipcRenderer.on(MARU_SERVER_CHANNELS.changed, forward)
@@ -263,6 +268,16 @@ const setup: SetupApi = {
   getStarted: () => ipcRenderer.invoke(SETUP_CHANNELS.getStarted),
   closeGetStarted: (outcome) => ipcRenderer.invoke(SETUP_CHANNELS.closeGetStarted, outcome),
   reopenGetStarted: () => ipcRenderer.invoke(SETUP_CHANNELS.reopenGetStarted),
+  placeHosts: () => ipcRenderer.invoke(SETUP_CHANNELS.placeHosts),
+  placeServer: (place, from) => ipcRenderer.invoke(SETUP_CHANNELS.place, place, from),
+  cancelPlace: () => ipcRenderer.invoke(SETUP_CHANNELS.placeCancel),
+  onPlaceEvent: (listener) => {
+    const forward = (_event: IpcRendererEvent, event: PlaceEvent) => listener(event)
+    ipcRenderer.on(SETUP_CHANNELS.placeEvent, forward)
+    return () => {
+      ipcRenderer.removeListener(SETUP_CHANNELS.placeEvent, forward)
+    }
+  },
   installServer: (location) => ipcRenderer.invoke(SETUP_CHANNELS.serverInstall, location),
   cancelServerInstall: () => ipcRenderer.invoke(SETUP_CHANNELS.serverCancel),
   onServerInstallProgress: (listener) => {
