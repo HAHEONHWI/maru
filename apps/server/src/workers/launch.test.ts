@@ -15,6 +15,7 @@ import {
   ENGINE_MEMORY_FLOOR,
   WORKER_RUN_ENGINES,
   checkWorker,
+  correctDeadWindow,
   hasLauncher,
   launchWorker,
   launchesOnStart,
@@ -90,6 +91,30 @@ describe("runFactOf", () => {
     expect(parseWorkerTarget("maru-runs")).toBeNull();
     expect(parseWorkerTarget("maru-runs:a:b")).toBeNull();
     expect(parseWorkerTarget("-bad:run")).toBeNull();
+  });
+});
+
+describe("correctDeadWindow", () => {
+  const none = { exitCode: null, reopened: false };
+
+  it("keeps a live window running when the first look said it had died", () => {
+    expect(correctDeadWindow({ state: "interrupted", live: false }, none, true)).toEqual({ run: "running", turnEnded: false });
+  });
+
+  it("leaves the worker unchanged when the window list does not answer", () => {
+    expect(correctDeadWindow({ state: "interrupted", live: false }, none, null)).toBeNull();
+  });
+
+  it("keeps a window that the second list confirms is gone", () => {
+    expect(correctDeadWindow({ state: "interrupted", live: false }, none, false)).toEqual({ run: "interrupted", turnEnded: false });
+  });
+
+  it("ignores the second list when the run is already live", () => {
+    expect(correctDeadWindow({ state: "running", live: true }, none, false)).toEqual({ run: "running", turnEnded: false });
+  });
+
+  it("still ends a turn when a result was only hidden by a bad list", () => {
+    expect(correctDeadWindow({ state: "succeeded", live: false }, none, true)).toEqual({ run: "running", turnEnded: true });
   });
 });
 

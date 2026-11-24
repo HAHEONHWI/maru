@@ -154,6 +154,26 @@ describe("followClaude", () => {
     expect(state.rest).toBe('{"type":"user",');
   });
 
+  it("does not keep the turn ended after a later tool call", () => {
+    const text = `${lines([
+      {
+        type: "assistant",
+        message: {
+          content: [{ type: "text", text: "API Error: The response stopped arriving" }],
+          stop_reason: "end_turn",
+        },
+      },
+      {
+        type: "assistant",
+        message: {
+          content: [{ type: "tool_use", id: "tool-4", name: "Bash", input: { command: "true" } }],
+          stop_reason: "tool_use",
+        },
+      },
+    ])}\n`;
+    expect(followAll(text).turnEnded).toBe(false);
+  });
+
   it("reopens the turn on a new user line", () => {
     const ended = followAll(`${lines(sessionLines())}\n`);
     expect(ended.turnEnded).toBe(true);
