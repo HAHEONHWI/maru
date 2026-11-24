@@ -4,7 +4,6 @@ import { MethodError } from "../protocol/errors.js";
 import {
   cleanOutput,
   closeSignIn,
-  lastOutputLine,
   openSignIn,
   pendingSignIn,
   releaseSignIn,
@@ -24,9 +23,10 @@ export const DEVICE_CODE_TIMEOUT_MS = 30_000;
 export const DEVICE_WAIT_MS = 25_000;
 export const PASTE_CODE_TIMEOUT_MS = 60_000;
 
-const PTY_COLUMNS = 200;
+const PTY_COLUMNS = 4096;
 const PTY_ROWS = 40;
 const DEVICE_URL = /https:\/\/[^\s"'<>]+?(?=[.,;:)]?\s)/;
+const URL_CONTINUATION = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
 const USER_CODE = /(?<![A-Za-z0-9-])[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})+(?=[.,;:)]?\s)/;
 const URL_USER_CODE = /[?&]user_code=([A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+)(?![A-Za-z0-9-])/;
 const PASTED_CODE = /^[!-~]{8,2048}$/;
@@ -74,9 +74,37 @@ export function deviceCodeIn(output: string): { readonly url: string; readonly u
   return { url, userCode };
 }
 
+/** Joins a sign-in URL that the terminal wrapped onto the next lines. A following sentence is left alone. */
+export function unfoldWrappedUrl(output: string): string {
+  const lines = output.split(/\r?\n|\r/);
+  const merged: string[] = [];
+  for (const line of lines) {
+    const previous = merged.at(-1);
+    if (previous !== undefined && /https:\/\/\S+$/.test(previous) && URL_CONTINUATION.test(line) && !/^https?:\/\//.test(line)) {
+      merged[merged.length - 1] = previous + line;
+      continue;
+    }
+    merged.push(line);
+  }
+  return merged.join("\n");
+}
+
 export function signInLinkIn(output: string): { readonly url: string } | null {
-  const url = DEVICE_URL.exec(cleanOutput(output))?.[0];
+  const url = DEVICE_URL.exec(unfoldWrappedUrl(cleanOutput(output)))?.[0];
   return url === undefined ? null : { url };
+}
+
+/** The last line a person can read. A line that is only the sign-in URL is not a failure reason. */
+export function signInFailureLine(output: string): string {
+  const lines = cleanOutput(output)
+    .split(/\r?\n|\r/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !isUrlLine(line));
+  return (lines.at(-1) ?? "").slice(0, 500);
+}
+
+function isUrlLine(line: string): boolean {
+  return /^https:\/\//.test(line) || (line.length > 180 && line.includes("https://"));
 }
 
 export function signInFailed(error: string): SignInOutcome {
@@ -157,7 +185,7 @@ async function openPtyLogin<T>(
   const found = scrape(session.output);
   if (found !== null && !session.exited && session.stopped === null) return { session, found };
   releaseSignIn(session);
-  const detail = lastOutputLine(session.output);
+  const detail = signInFailureLine(session.output);
   throw new MethodError("unavailable", detail.length > 0 ? `${label} sign-in did not start: ${detail}` : `${label} sign-in did not start`);
 }
 
@@ -170,7 +198,7 @@ async function settleDeviceLogin(host: DeviceCodeHost, recipe: DeviceCodeRecipe,
   }
   releaseSignIn(session);
   if (session.exitCode !== 0) {
-    const detail = lastOutputLine(session.output);
+    const detail = signInFailureLine(session.output);
     return failedWith(session.progress, detail.length > 0 ? detail : `the ${recipe.engine.label} sign-in failed`);
   }
   return confirmSignedIn(recipe.engine, host.runEnv, session.progress, host.signedIn);
@@ -218,7 +246,7 @@ export async function finishPasteCodeLogin(
     session.progress.emit("done");
     return { outcome: "ok" };
   }
-  const detail = redact(exited ? lastOutputLine(session.output.slice(before)) : `${label} did not answer in time`, pastedSecrets(recipe, pasted));
+  const detail = redact(exited ? signInFailureLine(session.output.slice(before)) : `${label} did not answer in time`, pastedSecrets(recipe, pasted));
   const outcome = failedWith(session.progress, detail.length > 0 ? detail : `the ${label} sign-in failed`);
   releaseSignIn(session);
   return outcome;

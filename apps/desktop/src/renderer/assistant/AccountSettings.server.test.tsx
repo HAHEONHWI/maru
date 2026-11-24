@@ -1441,36 +1441,50 @@ describe('Copilot, Kiro and Auggie accounts on Maru Server', () => {
 })
 
 describe('Grok Build and Antigravity accounts on Maru Server', () => {
-  it.each([
-    ['grok', 'Grok Build', 'Grok Build CLI', true],
-    ['antigravity', 'Antigravity', 'Antigravity CLI (agy)', false],
-  ] as const)(
-    'adds %s from Settings → Account with a neutral unreported status',
-    async (engine, label, subtitle, hasApiKey) => {
-      const server = await startServer()
-      server.setPrimaryDevice('This Mac', 'dev-primary')
-      const { view } = await settings(server)
+  it('adds Grok Build from Settings → Account with a neutral unreported status', async () => {
+    const server = await startServer()
+    server.setPrimaryDevice('This Mac', 'dev-primary')
+    const { view } = await settings(server)
 
-      const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
-      if (!add) throw new Error('no Add subscription button')
-      fireEvent.click(add)
-      await pick(view, /^Subscription kind/, new RegExp(`^${label}$`))
-      await act(async () => {
-        fireEvent.click(view.getByRole('button', { name: 'Save' }))
-      })
+    const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
+    if (!add) throw new Error('no Add subscription button')
+    fireEvent.click(add)
+    await pick(view, /^Subscription kind/, /^Grok Build$/)
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Save' }))
+    })
 
-      const card = await cardOf(view, label)
-      expect(within(card).getByText(subtitle)).toBeTruthy()
-      expect(
-        within(card).getAllByText(`Sign-in status isn't reported by ${label}`).length,
-      ).toBeGreaterThan(0)
-      expect(within(card).queryByText('Signed in')).toBeNull()
-      expect(within(card).queryByText('Signed out')).toBeNull()
-      expect(button(card, 'Sign in')).toBeTruthy()
-      if (hasApiKey) expect(button(card, 'Use an API key')).toBeTruthy()
-      else expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
-    },
-  )
+    const card = await cardOf(view, 'Grok Build')
+    expect(within(card).getByText('Grok Build CLI')).toBeTruthy()
+    expect(
+      within(card).getAllByText("Sign-in status isn't reported by Grok Build").length,
+    ).toBeGreaterThan(0)
+    expect(within(card).queryByText('Signed in')).toBeNull()
+    expect(within(card).queryByText('Signed out')).toBeNull()
+    expect(button(card, 'Sign in')).toBeTruthy()
+    expect(button(card, 'Use an API key')).toBeTruthy()
+  })
+
+  it('adds Antigravity from Settings → Account as signed out', async () => {
+    const server = await startServer()
+    server.setPrimaryDevice('This Mac', 'dev-primary')
+    const { view } = await settings(server)
+
+    const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
+    if (!add) throw new Error('no Add subscription button')
+    fireEvent.click(add)
+    await pick(view, /^Subscription kind/, /^Antigravity$/)
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Save' }))
+    })
+
+    const card = await cardOf(view, 'Antigravity')
+    expect(within(card).getByText('Antigravity CLI (agy)')).toBeTruthy()
+    expect(within(card).queryByText(/isn't reported/)).toBeNull()
+    expect(within(card).getAllByText('Signed out').length).toBeGreaterThan(0)
+    expect(button(card, 'Sign in')).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+  })
 
   it('runs Grok Build device-code sign-in, wait loop, cancel, API key route, and keeps neutral status', async () => {
     const server = await startEngineServer('grok', null)
@@ -1574,11 +1588,8 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
     })
     const card = await cardOf(view, 'Antigravity')
 
-    expect(
-      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
-    ).toBeGreaterThan(0)
-    expect(within(card).queryByText('Signed in')).toBeNull()
-    expect(within(card).queryByText('Signed out')).toBeNull()
+    expect(within(card).queryByText(/isn't reported/)).toBeNull()
+    expect(within(card).getAllByText('Signed out').length).toBeGreaterThan(0)
     expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
 
     await act(async () => {
@@ -1589,7 +1600,7 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
     expect(link.getAttribute('href')).toBe(server.antigravitySignInUrl)
     expect(card.textContent).not.toContain(server.antigravitySignInUrl)
     expect(openUrl).toHaveBeenCalledWith(server.antigravitySignInUrl)
-    expect(within(card).queryByRole('button', { name: 'Check again' })).toBeNull()
+    expect(button(card, 'Check again')).toBeTruthy()
 
     await act(async () => {
       fireEvent.click(button(card, 'Copy sign-in URL for This Mac'))
@@ -1618,11 +1629,12 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
       fireEvent.click(button(card, 'Submit code'))
     })
 
-    expect(await within(card).findByText('Signed in to Antigravity.')).toBeTruthy()
-    expect(
-      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
-    ).toBeGreaterThan(0)
-    expect(within(card).queryByText('Signed in')).toBeNull()
+    // The email becomes the card key, so wait on the document, then take the new card.
+    expect((await view.findAllByText('Signed in as person@example.com')).length).toBeGreaterThan(0)
+    const signedIn = await cardOf(view, 'Antigravity')
+    expect(within(signedIn).queryByText('Signed in to Antigravity.')).toBeNull()
+    expect(within(signedIn).queryByText(/isn't reported/)).toBeNull()
+    expect(within(signedIn).queryByText('Signed out')).toBeNull()
     expect(server.requests.find((r) => r.method === 'account.signIn.code')?.params).toEqual({
       id: 'dev-primary',
       engine: 'antigravity',
@@ -1630,7 +1642,7 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
     })
     expect(sent(server, 'account.signIn.wait')).toBe(0)
     expect(sent(server, 'account.signIn.key')).toBe(0)
-    expect(card.textContent).not.toContain(server.antigravitySignInCode)
+    expect(signedIn.textContent).not.toContain(server.antigravitySignInCode)
     expect(JSON.stringify(accounts.snapshot())).not.toContain(server.antigravitySignInCode)
     expect(logs.join('\n')).not.toContain(server.antigravitySignInCode)
 
@@ -1641,11 +1653,11 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
       phase: 'failed',
       reason: 'Antigravity did not answer in time',
     })
-    expect(await within(card).findByText('Antigravity did not answer in time')).toBeTruthy()
-    expect(button(card, 'Retry')).toBeTruthy()
-    expect(
-      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
-    ).toBeGreaterThan(0)
+    expect(await within(signedIn).findByText('Antigravity did not answer in time')).toBeTruthy()
+    expect(button(signedIn, 'Retry')).toBeTruthy()
+    expect(within(signedIn).getAllByText('Signed in as person@example.com').length).toBeGreaterThan(
+      0,
+    )
 
     server.emitSignIn({
       signIn: 'sgn-ext-done',
@@ -1653,10 +1665,13 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
       engine: 'antigravity',
       phase: 'done',
     })
-    expect(await within(card).findByText('Signed in to Antigravity.')).toBeTruthy()
-    expect(
-      within(card).getAllByText("Sign-in status isn't reported by Antigravity").length,
-    ).toBeGreaterThan(0)
+    await vi.waitFor(() => {
+      expect(within(signedIn).queryByText('Antigravity did not answer in time')).toBeNull()
+    })
+    expect(within(signedIn).getAllByText('Signed in as person@example.com').length).toBeGreaterThan(
+      0,
+    )
+    expect(within(signedIn).queryByText('Signed in to Antigravity.')).toBeNull()
   })
 })
 

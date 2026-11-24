@@ -286,9 +286,9 @@ export const STATES = [
     reveal: ".subscription-account-card[data-provider='grok']",
   },
   {
-    id: "subscriptions-antigravity-not-reported",
+    id: "subscriptions-antigravity-signed-out",
     scenario: "default",
-    enter: ["subscriptions-settings", "antigravity-not-reported"],
+    enter: ["subscriptions-settings", "antigravity-signed-out"],
     reveal: ".subscription-account-card[data-provider='antigravity']",
   },
   {
@@ -301,6 +301,12 @@ export const STATES = [
     id: "subscriptions-antigravity-done",
     scenario: "default",
     enter: ["subscriptions-settings", "antigravity-done"],
+    reveal: ".subscription-account-card[data-provider='antigravity']",
+  },
+  {
+    id: "subscriptions-antigravity-failed",
+    scenario: "default",
+    enter: ["subscriptions-settings", "antigravity-failed"],
     reveal: ".subscription-account-card[data-provider='antigravity']",
   },
   {
@@ -1538,8 +1544,16 @@ export async function enterState(action, arg, mac) {
         "Grok Build done notice",
       );
     }
-    if (arg === "antigravity-not-reported") {
-      await wait(() => card("Antigravity"), "Antigravity card");
+    if (arg === "antigravity-signed-out") {
+      await wait(() => {
+        const target = card("Antigravity");
+        return (
+          target &&
+          [...target.querySelectorAll(".subscription-device-status")].some((el) =>
+            el.textContent.includes("Signed out"),
+          )
+        );
+      }, "Antigravity signed out");
     }
     if (arg === "antigravity-signing-in") {
       const target = card("Antigravity");
@@ -1568,9 +1582,35 @@ export async function enterState(action, arg, mac) {
         "enabled Submit code button",
       );
       press(target, "Submit code");
+      await wait(() => {
+        const next = card("Antigravity");
+        return (
+          next &&
+          [...next.querySelectorAll(".subscription-device-status")].some((el) =>
+            el.textContent.includes("Signed in as person@example.com"),
+          )
+        );
+      }, "Antigravity signed in");
+    }
+    if (arg === "antigravity-failed") {
+      const target = card("Antigravity");
+      press(target, "Sign in");
+      const input = await wait(
+        () => target.querySelector(".subscription-signin-panel[data-panel='code'] input"),
+        "Antigravity code input",
+      );
+      setInputValue(input, "4/0wrong-authorization-code-9876543210");
+      await wait(
+        () =>
+          [...target.querySelectorAll("button")].find(
+            (el) => el.textContent.trim() === "Submit code" && !el.disabled,
+          ),
+        "enabled Submit code button",
+      );
+      press(target, "Submit code");
       await wait(
         () => target.querySelector(".subscription-device-notice"),
-        "Antigravity done notice",
+        "Antigravity failure notice",
       );
     }
     if (arg === "couldnt-check") {

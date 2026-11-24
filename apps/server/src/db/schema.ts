@@ -1229,6 +1229,11 @@ export const MIGRATIONS: readonly Migration[] = [
     sql: RUN_CARD_SQL,
     foreignKeys: "off",
   },
+  {
+    version: 35,
+    name: "agent_identity",
+    sql: "ALTER TABLE agents ADD COLUMN identity TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

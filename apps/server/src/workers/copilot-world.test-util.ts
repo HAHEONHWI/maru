@@ -26,8 +26,13 @@ export const CURSOR_LOGIN_URL =
 export const CURSOR_SIGNED_OUT = '{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false,"message":"Not logged in"}';
 export const CURSOR_SIGNED_IN = '{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"message":"Logged in"}';
 
-export const ANTIGRAVITY_LOGIN_URL =
-  "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-client.example.com&code_challenge=test-challenge&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&response_type=code&scope=test-scope&state=test-state";
+export const ANTIGRAVITY_LOGIN_URL = `https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-client.example.com&code_challenge=test-challenge&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&response_type=code&scope=test-scope&state=${"s".repeat(520)}`;
+
+function wrapSignInUrl(url: string): string {
+  const lines: string[] = [];
+  for (let index = 0; index < url.length; index += 70) lines.push(url.slice(index, index + 70));
+  return lines.join("\n");
+}
 export const ANTIGRAVITY_CODE = "4/0Atest-authorization-code-0123456789";
 export const ANTIGRAVITY_LANDING_URL = `https://example.com/callback?state=test-state&code=${encodeURIComponent(ANTIGRAVITY_CODE)}&scope=test-scope`;
 
@@ -80,13 +85,23 @@ const finish = (value) => {
 };
 ${PASTE_READER}`;
 
-const PASTE_LOGIN = `const text = [
+const PASTE_LOGIN = `import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const text = [
   "Open this link in a browser to log in with Google:",
-  "  ${ANTIGRAVITY_LOGIN_URL}",
+  ${JSON.stringify(wrapSignInUrl(ANTIGRAVITY_LOGIN_URL))},
   "Then paste the authorization code, or the full URL of the page you land on, and press Enter:",
   "",
 ].join("\\r\\n");
 const code = ${JSON.stringify(ANTIGRAVITY_CODE)};
+const tokenFile = ${JSON.stringify(JSON.stringify({
+  token: {
+    access_token: "synthetic-access-token",
+    refresh_token: "synthetic-refresh-token",
+    expiry: "2099-01-01T00:00:00.000000000Z",
+  },
+  id_token_email: "person@example.com",
+}))};
 let line = "";
 let ended = false;
 const finish = (value) => {
@@ -98,7 +113,15 @@ const finish = (value) => {
     process.stdout.write("login cancelled: no authorization code was entered\\r\\n");
     process.exit(1);
   }
-  if (value === code || value.includes("code=" + encodeURIComponent(code))) process.exit(0);
+  if (value === code || value.includes("code=" + encodeURIComponent(code))) {
+    const home = process.env.HOME;
+    if (typeof home === "string" && home.length > 0) {
+      const dir = join(home, ".gemini", "antigravity-cli");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "antigravity-oauth-token"), tokenFile);
+    }
+    process.exit(0);
+  }
   process.stdout.write("login failed: the authorization code " + value + " was not accepted\\r\\n");
   process.exit(1);
 };

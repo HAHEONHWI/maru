@@ -282,6 +282,7 @@ export function createServerAccountsService(
           entries.push({
             serverId: state.source.serverId,
             deviceName,
+            ...(agent?.identity ? { identity: agent.identity } : {}),
             account: {
               kind: 'subscription',
               id: state.primaryId,

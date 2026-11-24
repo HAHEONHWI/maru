@@ -1,18 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Agent, Device, Params } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
-import { int, text, type Row } from "../db/rows.js";
+import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { readDevice } from "../devices/devices.js";
 import { workerEngineName } from "../engines/followers.js";
 import { MethodError } from "../protocol/errors.js";
 
 const AGENTS_REF = "agents";
-const COLUMNS = "device_id, name, version, signed_in, connected, checked_at";
+const COLUMNS = "device_id, name, version, signed_in, connected, checked_at, identity";
 
 export interface AgentReport {
   readonly name: string;
   readonly version: string;
   readonly signedIn: boolean | null;
+  readonly identity?: string;
 }
 
 export function listAgents(db: DatabaseSync, device?: string): Agent[] {
@@ -44,10 +45,10 @@ export function applyAgentReport(
     }
     for (const entry of reported.values()) {
       db.prepare(
-        `INSERT INTO agents (device_id, name, version, signed_in, connected, checked_at) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO agents (device_id, name, version, signed_in, connected, checked_at, identity) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (device_id, name) DO UPDATE SET
-           version = excluded.version, signed_in = excluded.signed_in, checked_at = excluded.checked_at`,
-      ).run(device, entry.name, entry.version, flagOrNull(entry.signedIn), owner.kind === "primary" || connectNew ? 1 : 0, now);
+           version = excluded.version, signed_in = excluded.signed_in, checked_at = excluded.checked_at, identity = excluded.identity`,
+      ).run(device, entry.name, entry.version, flagOrNull(entry.signedIn), owner.kind === "primary" || connectNew ? 1 : 0, now, identityOf(entry));
     }
     const after = listAgents(db, device);
     if (!sameFacts(before, after)) appendEvent(db, { type: "agent", ref: AGENTS_REF, createdAt: now });
@@ -101,6 +102,7 @@ function requireDevice(db: DatabaseSync, id: string): Device {
 
 function agentOf(row: Row): Agent {
   const signedIn = row["signed_in"];
+  const identity = textOrNull(row, "identity");
   return {
     device: text(row, "device_id"),
     name: text(row, "name"),
@@ -108,6 +110,7 @@ function agentOf(row: Row): Agent {
     signedIn: signedIn === null ? null : signedIn === 1,
     connected: int(row, "connected") === 1,
     checkedAt: text(row, "checked_at"),
+    ...(identity === null ? {} : { identity }),
   };
 }
 
@@ -125,7 +128,13 @@ function sameFacts(before: readonly Agent[], after: readonly Agent[]): boolean {
       next.name === agent.name &&
       next.version === agent.version &&
       next.signedIn === agent.signedIn &&
-      next.connected === agent.connected
+      next.connected === agent.connected &&
+      (next.identity ?? null) === (agent.identity ?? null)
     );
   });
+}
+
+function identityOf(entry: AgentReport): string | null {
+  const identity = entry.identity?.trim() ?? "";
+  return identity.length > 0 ? identity : null;
 }

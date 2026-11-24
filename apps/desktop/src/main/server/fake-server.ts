@@ -811,6 +811,7 @@ export class FakeMaruServer {
     signedIn: boolean | null,
     version = '0.1.0',
     connected = true,
+    identity?: string,
   ): Agent {
     const next: Agent = {
       device: deviceId,
@@ -819,6 +820,7 @@ export class FakeMaruServer {
       signedIn,
       connected,
       checkedAt: AT,
+      ...(identity ? { identity } : {}),
     }
     const index = this.#agents.findIndex(
       (agent) => agent.device === deviceId && agent.name === name,
@@ -1977,6 +1979,7 @@ export class FakeMaruServer {
             extracted = null
           }
           if (raw === this.antigravitySignInCode || extracted === this.antigravitySignInCode) {
+            this.setAgent(device.id, 'antigravity', true, '0.1.0', true, 'person@example.com')
             this.emitSignIn({ signIn, account: device.id, engine, phase: 'done' })
             return { ok: true, result: { outcome: 'ok' } }
           }

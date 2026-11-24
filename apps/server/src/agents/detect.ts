@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Agent } from "@chaeyn/maru-protocol";
 import { readPrimary } from "../devices/devices.js";
-import { ENGINES, WORKER_ENGINES, detectEngine, engineRunner, readSignIn } from "../engines/worker.js";
+import { ENGINES, WORKER_ENGINES, detectEngine, engineRunner, readSignInDetail } from "../engines/worker.js";
 import type { Runner, WorkerEngine } from "../engines/worker.js";
 import { workerEngineName } from "../engines/followers.js";
 import { applyAgentReport, listAgentsFor, type AgentReport } from "./agents.js";
@@ -13,7 +13,7 @@ export interface DetectHost {
   readonly runEnv: NodeJS.ProcessEnv;
 }
 
-const SIGNED_IN: Readonly<Record<Awaited<ReturnType<typeof readSignIn>>, boolean | null>> = {
+const SIGNED_IN: Readonly<Record<"signed-in" | "signed-out" | "unknown", boolean | null>> = {
   "signed-in": true,
   "signed-out": false,
   unknown: null,
@@ -68,5 +68,11 @@ async function detectOwn(host: DetectHost, run: Runner): Promise<Agent[]> {
 async function detectAgent(engine: WorkerEngine, run: Runner): Promise<AgentReport | null> {
   const found = await detectEngine(engine, run);
   if (!found.installed || found.version === null) return null;
-  return { name: engine.name, version: found.version, signedIn: SIGNED_IN[await readSignIn(engine, run)] };
+  const reading = await readSignInDetail(engine, run);
+  return {
+    name: engine.name,
+    version: found.version,
+    signedIn: SIGNED_IN[reading.state],
+    ...(reading.identity === null ? {} : { identity: reading.identity }),
+  };
 }
