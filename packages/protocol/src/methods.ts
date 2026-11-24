@@ -97,6 +97,14 @@ import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, ta
 const empty = object({});
 const watermark = { eventSeq: seq };
 
+const noteRevision = object({
+  id,
+  author: string({ min: 1, max: 200 }),
+  created: timestamp,
+  body: string({ max: 2_097_152 }),
+  props: jsonValue,
+});
+
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
     if (value === true) return true;
@@ -775,7 +783,7 @@ export const METHODS = {
     result: object({ notes: array(object({ id, update: yjsUpdate, stateVector: yjsUpdate }), { max: 100 }) }),
   },
   "note.push": {
-    params: object({ id, update: yjsUpdate, key }),
+    params: object({ id, update: yjsUpdate, key }, { author: string({ min: 1, max: 200 }) }),
     result: object({ seq }),
   },
   "note.open": {
@@ -814,6 +822,26 @@ export const METHODS = {
         { max: 10_000 },
       ),
     }),
+  },
+  "note.move": {
+    params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),
+    result: noteRecord,
+  },
+  "note.trash": {
+    params: object({ id, key }),
+    result: noteRecord,
+  },
+  "note.restore": {
+    params: object({ id, key }),
+    result: noteRecord,
+  },
+  "note.revisions": {
+    params: object({ id }),
+    result: object({ revisions: array(noteRevision, { max: 10_000 }) }),
+  },
+  "note.revert": {
+    params: object({ id, revision: id, key }),
+    result: object({ seq }),
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

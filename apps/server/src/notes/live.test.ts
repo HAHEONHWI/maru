@@ -81,6 +81,41 @@ describe("maru note against a daemon", () => {
     expect(cat.exitCode).toBe(0);
     expect(local.getText("body").toJSON()).toBe(cat.stdout);
   }, 30_000);
+
+  it("reverts a write and keeps typing from a second client", async () => {
+    const world = openHome();
+    const daemon = await world.daemon;
+    running.push(daemon);
+    const created = await world.cli(["note", "new", "--body", "hello world"]);
+    const id = createdId(created.stdout);
+    const wrote = await world.cli(["note", "write", id, "--body", "hi world"]);
+    expect(wrote.exitCode).toBe(0);
+    expect((await world.cli(["note", "cat", id])).stdout).toBe("hi world");
+    const listed = await world.cli(["note", "revisions", id]);
+    expect(listed.exitCode).toBe(0);
+    const revision = listed.stdout.split(" ")[0];
+    if (revision === undefined || !revision.startsWith("rev-")) throw new Error("write stored no revision");
+    const device = await pairedDevice(daemon, world.cli);
+    const client = await TestClient.connect(daemon.port);
+    clients.push(client);
+    const hello = await client.hello(device.id, device.key, 0);
+    if (!hello.ok) throw new Error(hello.error.message);
+    const local = new Y.Doc({ gc: true });
+    const synced = await client.call("note.sync", {
+      notes: [{ id, stateVector: encodeBase64Url(Y.encodeStateVector(local)) }],
+    });
+    Y.applyUpdate(local, decodeBase64Url(syncUpdate(synced)));
+    const before = Y.encodeStateVector(local);
+    local.getText("body").insert(local.getText("body").length, "!");
+    const update = Y.encodeStateAsUpdate(local, before);
+    const pushed = await client.call("note.push", { id, update: encodeBase64Url(update), key: "type-1" });
+    if (!pushed.ok) throw new Error(pushed.error.message);
+    expect((await world.cli(["note", "cat", id])).stdout).toBe("hi world!");
+    const reverted = await world.cli(["note", "revert", id, revision]);
+    expect(reverted.exitCode).toBe(0);
+    expect(reverted.stdout).toBe(`reverted ${id}\n`);
+    expect((await world.cli(["note", "cat", id])).stdout).toBe("hello world!");
+  }, 30_000);
 });
 
 function createdId(stdout: string): string {

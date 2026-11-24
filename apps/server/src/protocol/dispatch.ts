@@ -426,6 +426,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
   "note.search": ({ db }, _caller, params) => searchNotes(db, params),
   "note.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
+  "note.move": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).move(params, caller),
+  "note.trash": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).trash(params, caller),
+  "note.restore": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).restore(params, caller),
+  "note.revisions": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).revisions(params),
+  "note.revert": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).revert(params, caller),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
