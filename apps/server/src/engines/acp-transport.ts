@@ -1,15 +1,25 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmod, mkdir } from "node:fs/promises";
-import type { Readable, Writable } from "node:stream";
-import { describeSshFailure, remotePath, shellQuote, sshErrorLine, sshOptions } from "@chaeyn/maru-runner";
+import { PassThrough, type Readable, type Writable } from "node:stream";
+import { DEFAULT_RUNS_SESSION, describeSshFailure, remotePath, shellQuote, sshErrorLine, sshOptions } from "@chaeyn/maru-runner";
 
 const KILL_AFTER_MS = 1_000;
 const DIRECTORY_MODE = 0o700;
 const STDERR_MAX = 8_192;
+const START_PID_MS = 5_000;
+const WINDOW_MAX = 128;
+const DEFAULT_MIN_MS = 1_000;
+const DEFAULT_MAX_MS = 30_000;
+const DEFAULT_LIMIT_MS = 600_000;
+const TIMING_MIN = 50;
+const TIMING_MAX = 3_600_000;
 const PGID_LINE = /^maru-acp-pgid ([1-9][0-9]{0,9})$/;
+const EXIT_LINE = /^maru-acp-exit ([0-9]+)$/;
 const NO_FOLDER = "maru-acp: no-folder";
 const NOT_INSTALLED = "maru-acp: not-installed";
+const NO_TMUX = "maru-acp: no-tmux";
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const PGID_VALUE = /^[1-9][0-9]{0,9}$/;
 
 /**
  * Directories added on a remote host. The tmux launcher adds `~/.local/bin`,
@@ -17,6 +27,9 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * the npm prefix, and nvm's node.
  */
 const REMOTE_PATH_DIRS = "$HOME/.grok/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin";
+
+/** Progress text while an ssh bridge is down. The device name follows the prefix. */
+export const RECONNECTING_PREFIX = "reconnecting to ";
 
 /**
  * How an ACP agent process is started. The session speaks JSON-RPC on these
@@ -54,6 +67,16 @@ export interface SshAcpTarget {
   readonly remoteEnv: Readonly<Record<string, string>>;
   readonly localEnv: NodeJS.ProcessEnv;
   readonly label: string;
+  /** Detached tmux window that keeps the agent alive across an ssh drop. */
+  readonly window: string;
+  /** Progress while the bridge is down, or null once it is back. Not called for the first connection. */
+  readonly onLink?: (progress: string | null) => void;
+}
+
+export interface ReconnectTiming {
+  readonly minMs: number;
+  readonly maxMs: number;
+  readonly limitMs: number;
 }
 
 /**
@@ -72,6 +95,34 @@ PATH="${REMOTE_PATH_DIRS}:$PATH"
 export PATH`;
 }
 
+/** Tmux window for one ACP worker. The worker row stays without a tmux target. */
+export function acpRelayWindow(workerId: string): string {
+  const cleaned = workerId.replace(/[^A-Za-z0-9._-]/g, "").replace(/^-+/, "");
+  const body = cleaned.length > 0 ? cleaned : "worker";
+  return `acp-${body}`.slice(0, WINDOW_MAX);
+}
+
+export function reconnectingProgress(deviceName: string): string {
+  return `${RECONNECTING_PREFIX}${deviceName}…`;
+}
+
+/**
+ * Back-off for a dropped ssh bridge: 1s, doubling to 30s, for up to 10 minutes.
+ * Tests set MARU_ACP_RECONNECT_MIN_MS, MARU_ACP_RECONNECT_MAX_MS, and
+ * MARU_ACP_RECONNECT_LIMIT_MS to shorten the wait. Those names are not product surface.
+ */
+export function sshReconnectTiming(env: NodeJS.ProcessEnv): ReconnectTiming {
+  return {
+    minMs: clampMs(env["MARU_ACP_RECONNECT_MIN_MS"], DEFAULT_MIN_MS),
+    maxMs: clampMs(env["MARU_ACP_RECONNECT_MAX_MS"], DEFAULT_MAX_MS),
+    limitMs: clampMs(env["MARU_ACP_RECONNECT_LIMIT_MS"], DEFAULT_LIMIT_MS),
+  };
+}
+
+export function nextReconnectDelay(current: number, maxMs: number): number {
+  return Math.min(maxMs, current * 2);
+}
+
 export function localAcpTransport(spawned: LocalAcpSpawn): AcpTransport {
   const child = spawn(spawned.command, [...spawned.args], {
     cwd: spawned.cwd,
@@ -84,39 +135,154 @@ export function localAcpTransport(spawned: LocalAcpSpawn): AcpTransport {
 export async function openSshAcpTransport(target: SshAcpTarget): Promise<AcpTransport> {
   await mkdir(target.socketDir, { recursive: true, mode: DIRECTORY_MODE });
   await chmod(target.socketDir, DIRECTORY_MODE);
-  const child = spawn("ssh", [...sshOptions({ host: target.host, socketDir: target.socketDir }), target.host, sshAcpCommand(target)], {
-    env: target.localEnv,
-    stdio: ["pipe", "pipe", "pipe"],
+  const link = createLink(target);
+  void maintain(link).catch((error: unknown) => {
+    if (link.failure === null) link.failure = error instanceof Error ? error.message : "the ssh connection failed";
+    finishLink(link, null);
   });
-  return sshChild(child, target);
+  return {
+    stdout: link.stdout,
+    stdin: link.stdin,
+    stderr: link.stderr,
+    exited: link.exited,
+    failure: () => link.failure,
+    stop: () => stopLink(link),
+  };
 }
 
-/** The remote command: `cd` into the folder, then the login PATH, then the agent in its own process group. */
-export function sshAcpCommand(target: Pick<SshAcpTarget, "folder" | "command" | "remoteEnv">): string {
+/** The remote command that starts the agent in a detached tmux window and bridges the first ssh. */
+export function sshAcpCommand(target: Pick<SshAcpTarget, "folder" | "command" | "remoteEnv" | "window">): string {
   const bin = target.command[0] ?? "";
+  const dir = runDir(target.window);
+  const prelude = loginPathPrelude();
+  return `set -u
+cd ${shellFolder(target.folder)} 2>/dev/null || { echo '${NO_FOLDER}' >&2; exit 127; }
+${prelude}
+command -v tmux >/dev/null 2>&1 || { echo '${NO_TMUX}' >&2; exit 127; }
+command -v ${shellQuote(bin)} >/dev/null 2>&1 || { echo '${NOT_INSTALLED}' >&2; exit 127; }
+dir=${dir}
+if [ -f "$dir/pgid" ]; then
+  _maru_old=$(sed -n 's/^maru-acp-pgid //p' "$dir/pgid" | head -n 1 | tr -d '[:space:]')
+  case "\${_maru_old:-}" in
+    ''|*[!0-9]*) ;;
+    *) kill -TERM -"$_maru_old" 2>/dev/null || true; kill -KILL -"$_maru_old" 2>/dev/null || true ;;
+  esac
+  unset _maru_old
+fi
+${tmuxBin()} kill-window -t ${shellQuote(tmuxTarget(target.window))} 2>/dev/null || true
+rm -rf "$dir"
+mkdir -p "$dir"
+mkfifo "$dir/to-agent"
+: > "$dir/from-agent"
+cat > "$dir/agent.sh" << 'MARU_AGENT_END'
+${agentScript(target)}
+MARU_AGENT_END
+cat > "$dir/attach.sh" << 'MARU_ATTACH_END'
+${attachScript(target.window)}
+MARU_ATTACH_END
+_maru_user_shell=\${SHELL:-/bin/sh}
+printf '%s\\n' "$_maru_user_shell" > "$dir/shell"
+# tmux runs the window command with $SHELL -c. A SHELL that ignores -c would
+# never start the agent, so a new server uses /bin/sh. The saved shell is the
+# login shell the agent script puts on PATH.
+if ${tmuxBin()} has-session -t =${DEFAULT_RUNS_SESSION} 2>/dev/null; then
+  ${tmuxBin()} new-window -d -t =${DEFAULT_RUNS_SESSION}: -n ${shellQuote(target.window)} /bin/sh "$dir/agent.sh"
+else
+  SHELL=/bin/sh ${tmuxBin()} new-session -d -s ${DEFAULT_RUNS_SESSION} -n ${shellQuote(target.window)} /bin/sh "$dir/agent.sh"
+fi
+exec /bin/sh "$dir/attach.sh" 1
+`;
+}
+
+function agentScript(target: Pick<SshAcpTarget, "folder" | "command" | "remoteEnv" | "window">): string {
   const args = target.command.map((arg) => shellQuote(arg)).join(" ");
   const exports = Object.entries(target.remoteEnv)
     .filter(([name]) => ENV_NAME.test(name))
     .map(([name, value]) => `export ${name}=${shellQuote(value)}`)
     .join("\n");
+  const dir = runDir(target.window);
   return `set -u
-cd ${shellFolder(target.folder)} 2>/dev/null || { echo '${NO_FOLDER}' >&2; exit 127; }
+_maru_saved=$(sed -n '1p' ${dir}/shell 2>/dev/null || true)
+if [ -n "\${_maru_saved:-}" ]; then SHELL="$_maru_saved"; export SHELL; fi
+unset _maru_saved
+cd ${shellFolder(target.folder)} || exit 1
 ${loginPathPrelude()}
 ${exports}
-command -v ${shellQuote(bin)} >/dev/null 2>&1 || { echo '${NOT_INSTALLED}' >&2; exit 127; }
-# A background job's stdin is /dev/null unless it is redirected from another fd.
-exec 3<&0
+exec 3<> ${dir}/to-agent
 if command -v setsid >/dev/null 2>&1; then
-  setsid ${args} <&3 >&1 2>/dev/null &
+  setsid ${args} <&3 >> ${dir}/from-agent 2>/dev/null &
   pid=$!
-  echo "maru-acp-pgid $pid" >&2
-  trap 'kill -TERM -$pid 2>/dev/null; kill -KILL -$pid 2>/dev/null; wait "$pid"; exit 129' HUP TERM INT
-  wait "$pid"
-  exit $?
+else
+  ${args} <&3 >> ${dir}/from-agent 2>/dev/null &
+  pid=$!
 fi
-echo "maru-acp-pgid $$" >&2
-exec ${args}
+echo "maru-acp-pgid $pid" > ${dir}/pgid
+wait "$pid"
+echo "$?" > ${dir}/exit
 `;
+}
+
+function attachScript(window: string): string {
+  const dir = runDir(window);
+  return `set -u
+dir=${dir}
+offset=$1
+case "$offset" in
+  ''|*[!0-9]*) offset=1 ;;
+esac
+# A background command loses stdin unless it is redirected. Keep the ssh input on fd 4.
+exec 4<&0
+cat > "$dir/to-agent" <&4 &
+writer=$!
+sent=0
+while :; do
+  if ! kill -0 "$writer" 2>/dev/null; then
+    cat > "$dir/to-agent" <&4 &
+    writer=$!
+  fi
+  if [ "$sent" -eq 0 ] && [ -f "$dir/pgid" ]; then
+    cat "$dir/pgid" >&2
+    sent=1
+  fi
+  if [ -f "$dir/exit" ]; then
+    size=$(wc -c < "$dir/from-agent" 2>/dev/null | tr -d '[:space:]')
+    if [ -n "$size" ] && [ "$size" -ge "$offset" ]; then
+      tail -c +"$offset" "$dir/from-agent" 2>/dev/null || true
+    fi
+    code=$(tr -d '[:space:]' < "$dir/exit")
+    echo "maru-acp-exit $code" >&2
+    kill "$writer" 2>/dev/null || true
+    exit 0
+  fi
+  size=$(wc -c < "$dir/from-agent" 2>/dev/null | tr -d '[:space:]')
+  if [ -n "$size" ] && [ "$size" -ge "$offset" ]; then
+    count=$((size - offset + 1))
+    tail -c +"$offset" "$dir/from-agent" 2>/dev/null | head -c "$count" 2>/dev/null || true
+    offset=$((size + 1))
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function attachCommand(window: string, offset: number): string {
+  const start = Number.isInteger(offset) && offset > 0 ? offset : 1;
+  return `exec sh ${runDir(window)}/attach.sh ${String(start)}`;
+}
+
+export function sshAcpStopCommand(window: string, pgid: string | null): string {
+  const safe = pgid !== null && PGID_VALUE.test(pgid) ? pgid : null;
+  const lead =
+    safe === null
+      ? "kill -TERM 999999999 2>/dev/null || true"
+      : `kill -TERM -${safe} 2>/dev/null || true; kill -KILL -${safe} 2>/dev/null || true`;
+  // The tmux window is the agent's parent and reaps it from wait. Closing the window first
+  // leaves a zombie that still answers kill -0, so the pid has to be gone before that.
+  const reap =
+    safe === null
+      ? ""
+      : `_maru_i=0; while kill -0 ${safe} 2>/dev/null && [ "$_maru_i" -lt 40 ]; do _maru_i=$((_maru_i + 1)); sleep 0.05; done; unset _maru_i; `;
+  return `${lead}; ${reap}${tmuxBin()} kill-window -t ${shellQuote(tmuxTarget(window))} 2>/dev/null || true; true`;
 }
 
 function loginPathPrelude(): string {
@@ -133,29 +299,362 @@ function shellFolder(folder: string): string {
   return folder === "~" ? '"$HOME"' : remotePath(folder);
 }
 
-function sshChild(child: ChildProcess, target: SshAcpTarget): AcpTransport {
-  const stderr = collectStderr(child);
-  const transport = fromChild(child, (code, signal, stopping) => sshFailure(target, code, signal, stderr.text, stopping), spawnFailure);
-  const stop = transport.stop.bind(transport);
-  return {
-    ...transport,
-    stop: async () => {
-      const group = pgidIn(stderr.text);
-      await Promise.all([group === null ? Promise.resolve() : killGroup(target, group), stop()]);
-    },
-  };
+function runDir(window: string): string {
+  return `"$HOME"/.maru/runs/${shellQuote(window)}`;
 }
 
-function collectStderr(child: ChildProcess): { text: string } {
-  const sink = { text: "" };
-  const stream = child.stderr;
-  if (stream === null) return sink;
-  stream.setEncoding("utf8");
-  stream.on("data", (chunk: string) => {
-    if (sink.text.length >= STDERR_MAX) return;
-    sink.text += chunk;
+function tmuxTarget(window: string): string {
+  return `=${DEFAULT_RUNS_SESSION}:=${window}`;
+}
+
+function tmuxBin(): string {
+  return "tmux -f /dev/null -u";
+}
+
+function clampMs(value: string | undefined, fallback: number): number {
+  if (value === undefined || value === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < TIMING_MIN || parsed > TIMING_MAX) return fallback;
+  return parsed;
+}
+
+interface SshLink {
+  readonly target: SshAcpTarget;
+  readonly timing: ReconnectTiming;
+  readonly stdout: PassThrough;
+  readonly stdin: PassThrough;
+  readonly stderr: PassThrough;
+  readonly exited: Promise<number | null>;
+  offset: number;
+  wasUp: boolean;
+  downSince: number | null;
+  delay: number;
+  pgid: string | null;
+  failure: string | null;
+  stopping: boolean;
+  finished: boolean;
+  generation: number;
+  broken: boolean;
+  writing: boolean;
+  readonly queue: Buffer[];
+  active: ChildProcess | null;
+  wake: (() => void) | null;
+  resolveExited: (code: number | null) => void;
+}
+
+type ConnectOutcome =
+  | { readonly kind: "agent-exit"; readonly code: number }
+  | { readonly kind: "start-failed"; readonly reason: string; readonly code: number | null }
+  | { readonly kind: "dropped"; readonly reason: string; readonly code: number | null };
+
+function createLink(target: SshAcpTarget): SshLink {
+  const stdout = new PassThrough();
+  const stdin = new PassThrough();
+  const stderr = new PassThrough();
+  ignoreError(stdout);
+  ignoreError(stdin);
+  ignoreError(stderr);
+  const timing = sshReconnectTiming(target.localEnv);
+  let resolveExited: (code: number | null) => void = () => undefined;
+  const exited = new Promise<number | null>((resolve) => {
+    resolveExited = resolve;
   });
-  return sink;
+  const link: SshLink = {
+    target,
+    timing,
+    stdout,
+    stdin,
+    stderr,
+    exited,
+    offset: 1,
+    wasUp: false,
+    downSince: null,
+    delay: timing.minMs,
+    pgid: null,
+    failure: null,
+    stopping: false,
+    finished: false,
+    generation: 0,
+    broken: true,
+    writing: false,
+    queue: [],
+    active: null,
+    wake: null,
+    resolveExited,
+  };
+  stdin.on("data", (chunk: Buffer | string) => {
+    link.queue.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    pump(link);
+  });
+  return link;
+}
+
+async function maintain(link: SshLink): Promise<void> {
+  while (!link.stopping && !link.finished) {
+    const outcome = await connectOnce(link).catch((error: unknown): ConnectOutcome => ({
+      kind: link.wasUp ? "dropped" : "start-failed",
+      reason: error instanceof Error ? error.message : "the ssh connection failed",
+      code: null,
+    }));
+    if (linkEnded(link)) {
+      finishLink(link, null);
+      return;
+    }
+    if (outcome.kind === "agent-exit") {
+      finishLink(link, outcome.code);
+      return;
+    }
+    if (outcome.kind === "start-failed" || !link.wasUp) {
+      if (link.failure === null) link.failure = outcome.reason;
+      finishLink(link, outcome.code);
+      return;
+    }
+    const now = Date.now();
+    if (link.downSince === null) link.downSince = now;
+    if (now - link.downSince >= link.timing.limitMs) {
+      if (link.failure === null) link.failure = outcome.reason;
+      finishLink(link, outcome.code);
+      return;
+    }
+    safeOnLink(link.target, reconnectingProgress(link.target.deviceName));
+    await sleep(link, link.delay);
+    if (linkEnded(link)) {
+      finishLink(link, null);
+      return;
+    }
+    link.delay = nextReconnectDelay(link.delay, link.timing.maxMs);
+  }
+}
+
+function connectOnce(link: SshLink): Promise<ConnectOutcome> {
+  const reconnecting = link.wasUp;
+  const command = reconnecting ? attachCommand(link.target.window, link.offset) : sshAcpCommand(link.target);
+  return new Promise((resolve) => {
+    const proc = spawn("ssh", [...sshOptions({ host: link.target.host, socketDir: link.target.socketDir }), link.target.host, command], {
+      env: link.target.localEnv,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stderrText = "";
+    let lineBuf = "";
+    let sawExit: number | null = null;
+    let sawPgid = false;
+    let timedOut = false;
+    let settled = false;
+    const stdin = proc.stdin;
+    const stdout = proc.stdout;
+    const stderr = proc.stderr;
+    ignoreError(stdin);
+    ignoreError(stdout);
+    ignoreError(stderr);
+    link.generation += 1;
+    link.broken = false;
+    link.writing = false;
+    link.active = proc;
+    const startTimer = reconnecting
+      ? null
+      : setTimeout(() => {
+          timedOut = true;
+          try {
+            proc.kill("SIGKILL");
+          } catch {
+            return;
+          }
+        }, START_PID_MS);
+    const settle = (outcome: ConnectOutcome): void => {
+      if (settled) return;
+      settled = true;
+      if (startTimer !== null) clearTimeout(startTimer);
+      if (link.active === proc) link.active = null;
+      link.broken = true;
+      link.generation += 1;
+      link.writing = false;
+      resolve(outcome);
+    };
+    stdout.on("data", (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      link.offset += buf.length;
+      link.stdout.write(buf);
+    });
+    stderr.setEncoding("utf8");
+    stderr.on("data", (chunk: string) => {
+      stderrText = tailText(stderrText, chunk);
+      lineBuf += chunk;
+      const parsed = takeLines(lineBuf);
+      lineBuf = parsed.rest;
+      for (const line of parsed.lines) noteLine(link, line, reconnecting, { sawPgid: () => sawPgid, setPgid: () => { sawPgid = true; }, setExit: (code) => { sawExit = code; }, clearTimer: () => { if (startTimer !== null) clearTimeout(startTimer); } });
+    });
+    stdin.on("error", () => {
+      link.broken = true;
+    });
+    proc.on("error", (error: Error) => {
+      const reason = spawnFailure(error);
+      settle(reconnecting || link.wasUp ? { kind: "dropped", reason, code: null } : { kind: "start-failed", reason, code: null });
+    });
+    proc.on("close", (code, signal) => {
+      if (lineBuf.trim() !== "") {
+        noteLine(link, lineBuf, reconnecting, { sawPgid: () => sawPgid, setPgid: () => { sawPgid = true; }, setExit: (exitCode) => { sawExit = exitCode; }, clearTimer: () => undefined });
+      }
+      settle(classifyClose(link, reconnecting, sawPgid, sawExit, timedOut, code, signal, stderrText));
+    });
+    pump(link);
+  });
+}
+
+interface LineState {
+  sawPgid: () => boolean;
+  setPgid: () => void;
+  setExit: (code: number) => void;
+  clearTimer: () => void;
+}
+
+function noteLine(link: SshLink, line: string, reconnecting: boolean, state: LineState): void {
+  const trimmed = line.trim();
+  const pgid = PGID_LINE.exec(trimmed);
+  const pgidValue = pgid?.[1];
+  if (pgidValue !== undefined) {
+    link.pgid = pgidValue;
+    if (!state.sawPgid() && reconnecting) {
+      link.downSince = null;
+      link.delay = link.timing.minMs;
+      safeOnLink(link.target, null);
+    }
+    state.setPgid();
+    state.clearTimer();
+    link.wasUp = true;
+    return;
+  }
+  const exit = EXIT_LINE.exec(trimmed);
+  const exitCode = exit?.[1];
+  if (exitCode !== undefined) {
+    state.setExit(Number(exitCode));
+    return;
+  }
+  if (trimmed === "" || isControlLine(trimmed)) return;
+  link.stderr.write(`${trimmed}\n`);
+}
+
+function classifyClose(
+  link: SshLink,
+  reconnecting: boolean,
+  sawPgid: boolean,
+  sawExit: number | null,
+  timedOut: boolean,
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  stderrText: string,
+): ConnectOutcome {
+  if (sawExit !== null) return { kind: "agent-exit", code: sawExit };
+  const reason = closeReason(link, timedOut, code, signal, stderrText);
+  if (!reconnecting && !sawPgid) return { kind: "start-failed", reason, code };
+  return { kind: "dropped", reason, code };
+}
+
+function closeReason(link: SshLink, timedOut: boolean, code: number | null, signal: NodeJS.Signals | null, stderrText: string): string {
+  const failed = sshFailure(link.target, code, signal, stderrText, false);
+  if (timedOut) return failed ?? `the agent on ${link.target.deviceName} did not start`;
+  return failed ?? `the ssh connection to ${link.target.host} dropped`;
+}
+
+async function stopLink(link: SshLink): Promise<void> {
+  if (link.finished) return;
+  link.stopping = true;
+  wake(link);
+  const current = link.active;
+  await Promise.all([killRemote(link.target, link.pgid), current === null ? Promise.resolve() : endChild(current)]);
+  finishLink(link, null);
+}
+
+function finishLink(link: SshLink, code: number | null): void {
+  if (link.finished) return;
+  link.finished = true;
+  wake(link);
+  link.resolveExited(code);
+  link.stdout.end();
+  link.stdin.end();
+  link.stderr.end();
+}
+
+function linkEnded(link: SshLink): boolean {
+  return link.stopping || link.finished;
+}
+
+function wake(link: SshLink): void {
+  const pending = link.wake;
+  link.wake = null;
+  pending?.();
+}
+
+function sleep(link: SshLink, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      link.wake = null;
+      resolve();
+    }, ms);
+    link.wake = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+}
+
+function pump(link: SshLink): void {
+  if (link.writing || link.broken || link.active === null || link.queue.length === 0) return;
+  const stdin = link.active.stdin;
+  if (stdin === null || !stdin.writable) return;
+  const chunk = link.queue[0];
+  if (chunk === undefined) return;
+  const generation = link.generation;
+  link.writing = true;
+  let settled = false;
+  const finishWrite = (error: Error | null): void => {
+    if (settled) return;
+    settled = true;
+    if (error !== null) {
+      if (generation === link.generation) {
+        link.writing = false;
+        link.broken = true;
+      }
+      return;
+    }
+    if (link.queue[0] === chunk) link.queue.shift();
+    if (generation !== link.generation) return;
+    link.writing = false;
+    pump(link);
+  };
+  try {
+    stdin.write(chunk, (error) => {
+      finishWrite(error ?? null);
+    });
+  } catch (error) {
+    finishWrite(error instanceof Error ? error : new Error("write failed"));
+  }
+}
+
+function safeOnLink(target: SshAcpTarget, progress: string | null): void {
+  try {
+    target.onLink?.(progress);
+  } catch {
+    return;
+  }
+}
+
+function ignoreError(stream: NodeJS.EventEmitter): void {
+  stream.on("error", () => undefined);
+}
+
+function takeLines(buffer: string): { lines: string[]; rest: string } {
+  const parts = buffer.split("\n");
+  const rest = parts.pop() ?? "";
+  return { lines: parts, rest };
+}
+
+function tailText(current: string, chunk: string): string {
+  const next = current.length >= STDERR_MAX ? current : current + chunk;
+  return next.length > STDERR_MAX ? next.slice(-STDERR_MAX) : next;
+}
+
+function isControlLine(line: string): boolean {
+  return line.startsWith("maru-acp-pgid ") || line.startsWith("maru-acp-exit ") || line.startsWith("maru-acp:");
 }
 
 function fromChild(
@@ -183,7 +682,6 @@ function fromChild(
       if (failure === null && !stopping) failure = onSpawnError(error);
       finish(null, null, false);
     });
-    // `close` runs after stderr is read, so a drop reason is still there.
     child.on("close", (code, signal) => {
       finish(code, signal, true);
     });
@@ -210,6 +708,7 @@ function sshFailure(
 ): string | null {
   if (stderr.includes(NO_FOLDER)) return `the folder ${target.folder} does not exist`;
   if (stderr.includes(NOT_INSTALLED)) return `${target.label} is not installed on the device ${target.deviceName}`;
+  if (stderr.includes(NO_TMUX)) return `tmux is not installed on the device ${target.deviceName}`;
   if (code === 0 && signal === null) return null;
   const detail = sshDetail(stderr);
   if (detail !== null && (code === 255 || code === null || signal !== null)) return `ssh to ${target.host} failed: ${detail}`;
@@ -222,27 +721,18 @@ function sshFailure(
 function sshDetail(stderr: string): string | null {
   const cleaned = stderr
     .split("\n")
-    .filter((line) => !line.startsWith("maru-acp-pgid") && !line.includes(NO_FOLDER) && !line.includes(NOT_INSTALLED))
+    .filter((line) => !isControlLine(line.trim()) && !line.includes(NO_FOLDER) && !line.includes(NOT_INSTALLED) && !line.includes(NO_TMUX))
     .join("\n");
   return sshErrorLine(cleaned);
 }
 
-function pgidIn(stderr: string): string | null {
-  for (const line of stderr.split("\n")) {
-    const match = PGID_LINE.exec(line.trim());
-    const pgid = match?.[1];
-    if (pgid !== undefined) return pgid;
-  }
-  return null;
-}
-
-function killGroup(target: SshAcpTarget, pgid: string): Promise<void> {
+function killRemote(target: SshAcpTarget, pgid: string | null): Promise<void> {
   return new Promise((resolve) => {
-    const command = `kill -TERM -${pgid} 2>/dev/null; kill -KILL -${pgid} 2>/dev/null`;
-    const killer = spawn("ssh", [...sshOptions({ host: target.host, socketDir: target.socketDir }), target.host, command], {
-      env: target.localEnv,
-      stdio: "ignore",
-    });
+    const killer = spawn(
+      "ssh",
+      [...sshOptions({ host: target.host, socketDir: target.socketDir }), target.host, sshAcpStopCommand(target.window, pgid)],
+      { env: target.localEnv, stdio: "ignore" },
+    );
     const timer = setTimeout(() => {
       killer.kill("SIGKILL");
       resolve();

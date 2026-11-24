@@ -50,10 +50,15 @@ export class Peer {
 
   constructor(input: Readable, output: Writable, handlers: RpcHandlers = {}) {
     this.output = output;
-    output.on("error", (error: unknown) => {
-      this.fail(error instanceof Error ? error : new Error("the stream failed"));
-    });
+    const onError = (error: unknown): void => {
+      this.fail(streamError(error));
+    };
+    // Node re-emits a stream error on the readline interface. Without this
+    // listener a dead agent pipe (EPIPE) crashes the process.
+    output.on("error", onError);
+    input.on("error", onError);
     const lines = createInterface({ input });
+    lines.on("error", onError);
     lines.on("line", (line) => {
       if (line.trim() === "") return;
       let message: unknown;
@@ -95,7 +100,11 @@ export class Peer {
       this.fail(new Error("the stream is closed"));
       return;
     }
-    this.output.write(`${JSON.stringify(message)}\n`);
+    try {
+      this.output.write(`${JSON.stringify(message)}\n`);
+    } catch (error) {
+      this.fail(streamError(error));
+    }
   }
 
   private receive(message: unknown, handlers: RpcHandlers): void {
@@ -108,7 +117,7 @@ export class Peer {
         return;
       }
       const answer = handlers.request?.(method, params) ?? Promise.reject(new RpcError(-32601, `no handler for ${method}`));
-      answer.then(
+      void answer.then(
         (result) => {
           this.write({ jsonrpc: "2.0", id, result: result ?? null });
         },
@@ -117,7 +126,9 @@ export class Peer {
           const messageText = error instanceof Error ? error.message : "the request failed";
           this.write({ jsonrpc: "2.0", id, error: { code, message: messageText } });
         },
-      );
+      ).catch((error: unknown) => {
+        this.fail(streamError(error));
+      });
       return;
     }
     if (id === undefined || typeof id !== "number") return;
@@ -132,6 +143,17 @@ export class Peer {
     const code = field(error, "code");
     pending.reject(new RpcError(typeof code === "number" ? code : -32603, text(field(error, "message")) ?? "error", field(error, "data")));
   }
+}
+
+function streamError(error: unknown): Error {
+  if (errnoOf(error) === "EPIPE") return new Error("the agent exited");
+  return error instanceof Error ? error : new Error("the stream failed");
+}
+
+function errnoOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  const code = error.code;
+  return typeof code === "string" ? code : undefined;
 }
 
 function rpcId(value: unknown): RpcId | undefined {
