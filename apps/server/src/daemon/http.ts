@@ -4,6 +4,7 @@ import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERS
 import { callerFromToken, TURN_TOKEN_HEADER } from "../approvals/token.js";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
 import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
+import { isImportUploadPath, putImport, type ImportRouteContext } from "../import/agents/upload.js";
 import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
@@ -74,6 +75,15 @@ async function respond(
     await getMedia(req, res, mediaContext(services));
     return;
   }
+  if (listener === "tcp" && req.method === "PUT" && isImportUploadPath(pathnameOf(req.url))) {
+    const ctx = importContext(services);
+    if (ctx === null) {
+      sendError(res, 404, "not_found", "import upload is not available");
+      return;
+    }
+    await putImport(req, res, ctx);
+    return;
+  }
   if (listener === "tcp" && req.method === "GET" && MOVE_BUNDLE.test(pathnameOf(req.url) ?? "")) {
     getBundle(req, res, services, pathnameOf(req.url) ?? "");
     return;
@@ -93,7 +103,7 @@ async function respond(
   }
   const routes = listener === "unix"
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
-    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, POST /hooks/<id>, GET /move/<id>/bundle";
+    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, PUT /import/<ticket>, POST /hooks/<id>, GET /move/<id>/bundle";
   sendError(res, 404, "not_found", `only ${routes}`);
 }
 
@@ -309,5 +319,17 @@ function mediaContext(services: Services): MediaRouteContext {
     dataDir: services.dataDir,
     now: services.now,
     ...(services.mediaLimitBytes === undefined ? {} : { limit: services.mediaLimitBytes }),
+  };
+}
+
+function importContext(services: Services): ImportRouteContext | null {
+  if (services.uploads === undefined) return null;
+  return {
+    db: services.db,
+    dataDir: services.dataDir,
+    uploads: services.uploads,
+    now: services.now,
+    env: services.runEnv,
+    ...(services.importUploadLimitBytes === undefined ? {} : { limit: services.importUploadLimitBytes }),
   };
 }

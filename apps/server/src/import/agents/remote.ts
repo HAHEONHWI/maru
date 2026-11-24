@@ -73,14 +73,19 @@ export async function unpackTar(bytes: Buffer, dest: string, env: NodeJS.Process
   await writeFile(temp, bytes, { mode: FILE_MODE });
   await chmod(temp, FILE_MODE);
   try {
-    const names = await listTarMembers(temp, env);
-    if (names.some(unsafeTarMember)) {
-      throw new MethodError("invalid_params", "the archive has a member outside the staging folder");
-    }
-    await runChecked("tar", ["-x", "--no-same-owner", "--no-same-permissions", "-C", dest, "-f", temp], env);
+    await unpackTarFile(temp, dest, env);
   } finally {
     await rm(temp, { force: true });
   }
+}
+
+/** Unpack one tar file after refusing a member that is absolute or contains `..`. */
+export async function unpackTarFile(file: string, dest: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const names = await listTarMembers(file, env);
+  if (names.some(unsafeTarMember)) {
+    throw new MethodError("invalid_params", "the archive has a member outside the staging folder");
+  }
+  await runChecked("tar", ["-x", "--no-same-owner", "--no-same-permissions", "-C", dest, "-f", file], env);
 }
 
 export function unsafeTarMember(name: string): boolean {

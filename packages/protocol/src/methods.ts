@@ -751,6 +751,14 @@ export const METHODS = {
     params: object({ move: id }),
     result: object({ move }),
   },
+  "import.upload.start": {
+    params: object({ source: importSourceName }),
+    result: object({
+      ticket: string({ min: 43, max: 43, pattern: /^[A-Za-z0-9_-]+$/, message: "must be an upload ticket" }),
+      path: string({ min: 1, max: 256 }),
+      expiresAt: timestamp,
+    }),
+  },
   "import.run": {
     params: object(
       { source: importSourceName },
