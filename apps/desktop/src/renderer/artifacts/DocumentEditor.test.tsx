@@ -1,11 +1,13 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import * as Y from 'yjs'
 import { resetCatalog, startCatalog } from './catalog'
 import { setDocumentsApi } from './client'
 import { resetDocumentDocuments } from './documents'
 import { DocumentEditor } from './DocumentEditor'
-import { createDocumentsMemory } from './memory'
+import { createDocumentsMemory, type DocumentsMemory } from './memory'
+import { yToJson } from './collections/yjson'
 
 afterEach(() => {
   cleanup()
@@ -55,4 +57,90 @@ describe('DocumentEditor', () => {
     expect(await screen.findByLabelText('Status')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add property' })).toBeNull()
   })
+
+  it('edits every property type in the row header', async () => {
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([
+      {
+        id: 'collection-1',
+        title: 'Tasks',
+        kind: 'collection',
+        schema: {
+          label: { type: 'text', name: 'Label' },
+          rating: { type: 'number', name: 'Rating' },
+          status: {
+            type: 'select',
+            name: 'Status',
+            options: [
+              { id: 'open', name: 'Open', color: 'gray' },
+              { id: 'done', name: 'Done', color: 'green' },
+            ],
+          },
+          tags: {
+            type: 'multi_select',
+            name: 'Tags',
+            options: [{ id: 'a', name: 'Alpha', color: 'gray' }],
+          },
+          when: { type: 'date', name: 'When' },
+          done: { type: 'checkbox', name: 'Done' },
+          site: { type: 'url', name: 'Site' },
+          mail: { type: 'email', name: 'Mail' },
+          phone: { type: 'phone', name: 'Phone' },
+          author: { type: 'relation', name: 'Author' },
+          files: { type: 'files', name: 'Files' },
+          made: { type: 'created', name: 'Made' },
+          changed: { type: 'updated', name: 'Changed' },
+          total: { type: 'snapshot', name: 'Total', origin: 'formula' },
+        },
+      },
+      {
+        id: 'document-row',
+        title: 'Row',
+        parent: 'collection-1',
+        props: { total: { readOnly: true, origin: 'formula', value: 9 } },
+      },
+    ])
+    startCatalog(api)
+    render(<DocumentEditor documentId="document-row" />)
+    expect(await screen.findByLabelText('Label')).toBeTruthy()
+    expect((screen.getByLabelText('Made') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Changed') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Total') as HTMLInputElement).value).toBe('9')
+    fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'fresh' } })
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'done' } })
+    fireEvent.click(screen.getByLabelText('Tags Alpha'))
+    fireEvent.change(screen.getByLabelText('When start'), { target: { value: '2026-02-03' } })
+    fireEvent.click(screen.getByLabelText('Done'))
+    fireEvent.change(screen.getByLabelText('Site'), { target: { value: 'https://example.com' } })
+    fireEvent.change(screen.getByLabelText('Mail'), { target: { value: 'a@example.com' } })
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555' } })
+    fireEvent.change(screen.getByLabelText('Author'), { target: { value: 'document-author' } })
+    fireEvent.change(screen.getByLabelText('Files'), { target: { value: 'file-1' } })
+    await waitFor(async () => {
+      expect(await storedProps(api, 'document-row')).toMatchObject({
+        label: 'fresh',
+        rating: 4,
+        status: 'done',
+        tags: ['a'],
+        when: { start: '2026-02-03' },
+        done: true,
+        site: 'https://example.com',
+        mail: 'a@example.com',
+        phone: '555',
+        author: ['document-author'],
+        files: ['file-1'],
+      })
+    })
+  })
 })
+
+async function storedProps(api: DocumentsMemory, id: string): Promise<unknown> {
+  const bytes = await api.state(id)
+  const doc = new Y.Doc()
+  if (bytes && bytes.byteLength > 0) Y.applyUpdate(doc, bytes)
+  const props = doc.share.has('props') ? yToJson(doc.getMap('props')) : null
+  doc.destroy()
+  return props
+}

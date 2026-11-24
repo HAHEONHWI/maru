@@ -196,6 +196,7 @@ function readCreate(raw: unknown): DocumentCreateInput | null {
   }
   if (!isPosition(body.position) || typeof body.key !== 'string' || !isCacheId(body.key))
     return null
+  const props = plainProps(body.props)
   return {
     id: body.id,
     kind: body.kind,
@@ -204,7 +205,13 @@ function readCreate(raw: unknown): DocumentCreateInput | null {
     key: body.key,
     ...(typeof body.title === 'string' ? { title: body.title } : {}),
     ...(typeof body.body === 'string' ? { body: body.body } : {}),
+    ...(props ? { props } : {}),
   }
+}
+
+function plainProps(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
 }
 
 function readMove(raw: unknown): DocumentMoveInput | null {

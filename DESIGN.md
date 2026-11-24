@@ -422,6 +422,8 @@ The editor has a one-line title, a properties header on pages (**Add property**,
 
 Outside the cursor's line, the body draws Markdown in place. Headings, emphasis, and inline code drop their marks. A link shows its label. An image is inline: a signed media URL for `maru://media/<id>`, or an `http`, `https`, or `data:image` address directly. A task checkbox toggles the mark in the document. A rule, a quote bar, and a callout (`> [!info]`) are drawn, and the callout keeps its marker as syntax with no separate label. A `<details>` block folds, and its summary opens it. A table is a grid. On the cursor's line the source marks show.
 
+A collection opens in that same pane. The kind line reads **Collection**. View tabs sit with **Add view**, **New**, **Filter**, **Sort**, **Columns**, and **Schema**. **New** adds a row with the view's equality filters already applied. A table edits each property in its cell. A board drags a card into another group and changes that `select` value. A list shows the title and the chosen properties. Filters and sorts are stored on the collection document, so another open pane shows the same view. A collection with no views says "No views yet." A view with no rows says "No rows yet." A board without a select property says "This board needs a select property." An empty group is named "(none)". Opening a row opens a document tab. The row header edits the same property types as the table. `created`, `updated`, and `snapshot` are read-only. The table paints a window of rows.
+
 | Action           | macOS | Linux / Windows |
 | ---------------- | ----- | --------------- |
 | New document     | ⌘⇧N   | Ctrl+Shift+N    |

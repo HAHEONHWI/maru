@@ -5,6 +5,8 @@ import { titleFieldText } from './titleField'
 import { getDocumentsApi } from './client'
 import { releaseDocument, retainDocument, type DocumentHandle } from './documents'
 import { mountDocumentEditor } from './editorView'
+import { RowProperties } from './collections/cells'
+import { parseSchema } from './collections/model'
 import { propertyKey, propertyText, schemaFields } from './properties'
 import { DocumentStatus } from './status/DocumentStatus'
 import './artifacts.css'
@@ -100,19 +102,12 @@ function PropertiesHeader({ documentId, doc }: { documentId: string; doc: Y.Doc 
 
   if (fields) {
     return (
-      <div className="documents-properties" data-props={version}>
-        {fields.map((field) => (
-          <label key={field.key} className="documents-property">
-            <span>{field.label}</span>
-            <input
-              aria-label={field.label}
-              value={propertyText(map.get(field.key))}
-              onChange={(event) => {
-                doc.transact(() => map.set(field.key, event.target.value))
-              }}
-            />
-          </label>
-        ))}
+      <div data-props={version}>
+        <RowProperties
+          doc={doc}
+          properties={parseSchema(parent?.schema)}
+          updated={record?.updated ?? ''}
+        />
       </div>
     )
   }
