@@ -4,6 +4,7 @@ import { dataPaths } from "../daemon/paths.js";
 import { UsageError } from "../daemon/errors.js";
 import { writeGrokExportSkill } from "../import/agents/grok-bot-bundle.js";
 import { runDocumentImport } from "../documents/import/core.js";
+import { formatObsidianDryRun, readObsidianVault, storeVaultMedia } from "../documents/import/obsidian.js";
 import { syntheticReader } from "../documents/import/synthetic.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
@@ -13,6 +14,7 @@ const IMPORT_TIMEOUT_MS = 600_000;
 const DOCUMENT_IMPORT_TIMEOUT_MS = 30_000;
 
 const SYNTHETIC_USAGE = "usage: maru import synthetic --label <label> [--kind notion|obsidian]";
+const OBSIDIAN_USAGE = "usage: maru import obsidian --label <label> --from <vault folder> [--dry-run]";
 
 const OPENCLAW_USAGE = "usage: maru import openclaw [--from <dir>] [--dry-run]";
 const GROK_USAGE = [
@@ -38,7 +40,8 @@ export type ImportArgs =
       readonly bundle?: string;
       readonly dryRun: boolean;
     }
-  | { readonly source: "synthetic"; readonly label: string; readonly kind: "notion" | "obsidian" };
+  | { readonly source: "synthetic"; readonly label: string; readonly kind: "notion" | "obsidian" }
+  | { readonly source: "obsidian"; readonly label: string; readonly from: string; readonly dryRun: boolean };
 
 export function parseImportArgs(argv: readonly string[]): ImportArgs {
   const source = argv[0];
@@ -47,6 +50,7 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
   if (source === "claude-code" || source === "codex") return parseSession(source, argv.slice(1));
   if (source === "grok-bot") return parseGrok(argv.slice(1));
   if (source === "synthetic") return parseSynthetic(argv.slice(1));
+  if (source === "obsidian") return parseObsidian(argv.slice(1));
   if (source.startsWith("-")) throw new UsageError(`unknown option ${source}`);
   throw new UsageError(`unknown import source ${source}`);
 }
@@ -60,6 +64,7 @@ export async function runImportCommand(
 ): Promise<CliResult> {
   if (args.source === "openclaw") return runOpenClaw(args, dataDir, home, now, env);
   if (args.source === "synthetic") return runSynthetic(args, dataDir, env);
+  if (args.source === "obsidian") return runObsidian(args, dataDir, now, env);
   if (args.source === "grok-bot" && "saveSkill" in args) {
     const file = await writeGrokExportSkill(args.saveSkill);
     return { exitCode: 0, stdout: `${file}\n`, stderr: "" };
@@ -198,7 +203,7 @@ function parseGrok(argv: readonly string[]): ImportArgs {
 }
 
 function agentParams(
-  args: Exclude<ImportArgs, { source: "openclaw" } | { source: "synthetic" } | { saveSkill: string }>,
+  args: Exclude<ImportArgs, { source: "openclaw" } | { source: "synthetic" } | { source: "obsidian" } | { saveSkill: string }>,
   device: string | undefined,
 ): Params<"import.run"> {
   const source: ImportSourceName = args.source;
@@ -272,6 +277,67 @@ async function runSynthetic(
   const result = await runDocumentImport(
     syntheticReader({ label: args.label, kind: args.kind }),
     (params) => callMethod(socketPath, "document.import", params, DOCUMENT_IMPORT_TIMEOUT_MS, env),
+  );
+  const text = result.report ?? "";
+  const pass = result.pass ?? "";
+  const gap = text.length === 0 || text.endsWith("\n") ? "" : "\n";
+  return { exitCode: pass === "PASS" ? 0 : 1, stdout: `${text}${gap}${pass}\n`, stderr: "" };
+}
+
+function parseObsidian(argv: readonly string[]): ImportArgs {
+  let label: string | undefined;
+  let from: string | undefined;
+  let dryRun = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      label = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--from" || token.startsWith("--from=")) {
+      const read = readOption(argv, index, "--from");
+      from = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    throw new UsageError(`unexpected argument ${token}`);
+  }
+  if (label === undefined || label.length === 0 || label.length > 200 || from === undefined || from.length === 0) {
+    throw new UsageError(OBSIDIAN_USAGE);
+  }
+  return { source: "obsidian", label, from, dryRun };
+}
+
+async function runObsidian(
+  args: Extract<ImportArgs, { source: "obsidian" }>,
+  dataDir: string,
+  now: string,
+  env: NodeJS.ProcessEnv,
+): Promise<CliResult> {
+  const { stat } = await import("node:fs/promises");
+  let info;
+  try {
+    info = await stat(args.from);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    if (code === "ENOENT") throw new UsageError(`${OBSIDIAN_USAGE}\nvault folder is missing`);
+    throw error;
+  }
+  if (!info.isDirectory()) throw new UsageError(`${OBSIDIAN_USAGE}\nimport obsidian --from must be a vault folder`);
+  const loaded = await readObsidianVault(args.from, args.label);
+  if (args.dryRun) return { exitCode: 0, stdout: `${formatObsidianDryRun(loaded.reader)}\n`, stderr: "" };
+  await storeVaultMedia(dataDir, loaded.media, now);
+  const socketPath = dataPaths(dataDir).socketPath;
+  const result = await runDocumentImport(loaded.reader, (params) =>
+    callMethod(socketPath, "document.import", params, DOCUMENT_IMPORT_TIMEOUT_MS, env),
   );
   const text = result.report ?? "";
   const pass = result.pass ?? "";

@@ -553,16 +553,16 @@ Time: at three requests per second, a workspace of 5,000 pages with an average o
 
 #### 7.4 Obsidian: the vault folder
 
-`maru import obsidian --label <label> --from <vault folder> [--dry-run]` reads the folder on the main device. A vault on another computer is copied there first. The importer never writes to the folder.
+`maru import obsidian --label <label> --from <vault folder> [--dry-run]` reads the folder on the main device. A vault on another computer is copied there first. The importer never writes to the folder. `--dry-run` prints the counts and does not write documents. The import without `--dry-run` is the owner's confirmation of the report.
 
-- Every `.md` file is a document titled with its file name. Every folder is a page document with an empty body, so the tree stays.
+- Every `.md` file is a document titled with its file name without `.md`. Every folder is a page document titled with its folder name and an empty body, so the tree stays. A folder's properties include its vault path, so two folders of the same name stay two documents.
 - `.obsidian/`, `.trash/`, and hidden files are skipped and counted.
-- YAML front matter becomes page properties with types inferred from the YAML. `tags` becomes a `multi_select`. `aliases` becomes `aliases` and joins link resolution. The front matter is removed from the body.
-- Links: `[[Name]]`, `[[Name|label]]`, `[[Name#Heading]]`, and Markdown links to `.md` paths become id links. Names resolve the way Obsidian resolves them: an exact path, then a unique file name anywhere in the vault, then the shortest path among several, which the report lists. `[[Name#^block]]` links to the document, and the report counts it, because block ids are kept only as text.
+- YAML front matter becomes page properties with types inferred from the YAML. A boolean is a checkbox, a number is a number, and a date is `{ start }`. An email, a URL, and a phone number stay strings. A list of strings is a `multi_select`. `tags` becomes a `multi_select`. `aliases` becomes `aliases` and joins link resolution. The front matter is removed from the body.
+- Links: `[[Name]]`, `[[Name|label]]`, `[[Name#Heading]]`, and Markdown links to `.md` paths become id links. A target that contains a slash, or starts with `.`, is an exact path (relative to the file, then from the vault root). Otherwise names resolve as a unique file name anywhere in the vault, then a unique alias, then the shortest path among several matches. The report lists each ambiguous name under Not imported by rule with the rule `ambiguous name`, the chosen path, and the others. `[[Name#^block]]` links to the document and the block id stays in the text. The report counts it with the rule `block id`.
 - `![[image.png]]` and `![](path)` become media links. A size such as `|300` is dropped. `![[Title]]` becomes an embed link, drawn as a link card.
 - Every other file is media. A file that no document references is attached to the generated document "Vault files not linked from any document", so it stays reachable.
 - Code blocks, including Dataview queries, stay as code.
-- File modification times become `updated`.
+- File modification times become `updated` and `created`.
 
 #### 7.5 What the report holds
 
