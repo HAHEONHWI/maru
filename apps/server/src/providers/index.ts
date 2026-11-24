@@ -20,6 +20,7 @@ export type {
   AgentAccount,
   AgentToolCall,
   AgentToolResult,
+  ContentBlock,
   Failure,
   FailureAction,
   FailureClass,

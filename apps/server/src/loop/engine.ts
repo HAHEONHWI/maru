@@ -36,6 +36,7 @@ import {
   Cancelled,
   type AgentToolCall,
   type AgentToolResult,
+  type ContentBlock,
   type FailureClass,
   type FetchLike,
   type ModelEvent,
@@ -93,6 +94,8 @@ export interface ToolOutcome {
   readonly summary: string;
   readonly text: string;
   readonly connect?: ConnectIntent;
+  /** Blocks a tool hands the model beyond the text, such as an image it read. */
+  readonly content?: readonly ContentBlock[];
 }
 
 export function unavailableTool(call: StoredToolCall): Promise<ToolOutcome> {

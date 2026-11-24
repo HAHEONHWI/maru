@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import type { ModelInfo } from "@chaeyn/maru-protocol";
 import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION, CLAUDE_ENGINE, CLAUDE_IDLE_MS, readClaudeSignIn } from "../../engines/index.js";
 import { DIRECTORY_MODE } from "../../daemon/paths.js";
+import { decorateModel } from "../../models/catalog.js";
 import {
   Cancelled,
   type AgentAccount,
@@ -85,7 +86,8 @@ function requireAgent(account: ProviderAccount): AgentAccount {
 }
 
 function modelInfo(id: string): ModelInfo {
-  return { id, label: id, efforts: [], contextWindow: null, images: false };
+  // The same catalog that decides whether an attachment is sent as image bytes or as a file line.
+  return decorateModel({ id, label: id, efforts: [], contextWindow: null });
 }
 
 async function* streamAgent(

@@ -16,7 +16,7 @@ import {
 } from "../../engines/resolve.js";
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
-import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
+import type { AgentToolCall, AgentToolResult, ContentBlock, ModelRequest } from "../types.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
@@ -105,6 +105,8 @@ type Entry = {
   onText: (text: string) => void;
   onTextTaken: () => void;
   onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
+  /** Whether the adapter said it takes image blocks in a prompt. */
+  imagesInPrompt: boolean;
   /** Tool calls whose input the model is still writing, by ACP tool call id. */
   writing: Set<string>;
   writingSince: number;
@@ -250,7 +252,7 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
       await selectModel(entry, opened.raw, input.request.model);
       const result = await entry.peer.request("session/prompt", {
         sessionId: opened.sessionId,
-        prompt: promptBlocks(input.request),
+        prompt: promptBlocks(input.request, entry.imagesInPrompt),
       });
       const stopReason = text(field(result, "stopReason")) ?? "end_turn";
       const usage = readUsage(field(result, "usage")) ?? entry.usage;
@@ -357,6 +359,7 @@ async function startEntry(
     sessionId: null,
     pendingText: "",
     usage: null,
+    imagesInPrompt: false,
     runTool: undefined,
     onActivity: () => undefined,
     onText: () => undefined,
@@ -402,6 +405,10 @@ async function startEntry(
     if (field(initialized, "protocolVersion") !== 1) {
       throw new AgentError("the agent protocol is not version 1", null, null);
     }
+    // The adapter's own answer decides whether a prompt may carry images; an adapter that stays silent
+    // gets the text fallback rather than blocks it would reject.
+    entry.imagesInPrompt =
+      field(initialized, "agentCapabilities", "promptCapabilities", "image") === true;
     if (entry.stopped)
       throw new AgentError("the agent start was abandoned", null, null);
     entries.set(accountId, entry);
@@ -623,7 +630,7 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
       narration,
     });
     if (result.isError && result.text === STEP_LIMIT_NOTE) entry.limited = true;
-    return toolContent(result.text, result.isError);
+    return toolContent(result.text, result.isError, result.content);
   } catch (error) {
     const message =
       error instanceof Error && error.message.length > 0
@@ -636,11 +643,12 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
 function toolContent(
   body: string,
   isError: boolean,
+  extra: readonly ContentBlock[] = [],
 ): {
-  readonly content: readonly { readonly type: "text"; readonly text: string }[];
+  readonly content: readonly ContentBlock[];
   readonly isError: boolean;
 } {
-  return { content: [{ type: "text", text: body }], isError };
+  return { content: [{ type: "text", text: body }, ...extra], isError };
 }
 
 function watchAbort(entry: Entry, signal: AbortSignal | undefined): () => void {

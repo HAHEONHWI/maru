@@ -8,6 +8,7 @@ import {
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,6 +31,7 @@ import {
   type LoopHost,
   type ToolOutcome,
 } from "../../loop/engine.js";
+import { mediaPath, storeStream } from "../../media/store.js";
 import { botFolder } from "../../permissions/paths.js";
 import { Hub } from "../../protocol/hub.js";
 import type { ModelEvent, Provider } from "../types.js";
@@ -45,6 +47,8 @@ import {
 } from "./index.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
+const PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 const dbs: DatabaseSync[] = [];
 const dirs: string[] = [];
@@ -96,6 +100,101 @@ describe("agent wire", () => {
     expect(steps[1]?.step?.tool).toBe("shell");
     expect(exists(join(folder, "ran"))).toBe(true);
     expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
+  });
+
+  it("sends an attached PNG as an image block and a text file as a line", async () => {
+    const fixture = await harness({});
+    const png = Buffer.from(PNG_BASE64, "base64");
+    const image = await storeStream({
+      db: fixture.db,
+      dataDir: fixture.dataDir,
+      body: Readable.from([png]),
+      name: "shot.png",
+      type: "image/png",
+      now: NOW,
+    });
+    const page = await storeStream({
+      db: fixture.db,
+      dataDir: fixture.dataDir,
+      body: Readable.from([Buffer.from("hello file")]),
+      name: "page.txt",
+      type: "text/plain",
+      now: NOW,
+    });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-img",
+      text: "describe the shot",
+      attachments: [
+        { media: image.id, name: image.name, type: image.type, size: image.size },
+        { media: page.id, name: page.name, type: page.type, size: page.size },
+      ],
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    const blocks = readJsonList(join(fixture.fakeDir, "prompt.json"));
+    const userAt = blocks.findIndex((block) => blockTextOf(block).includes("describe the shot"));
+    const imageAt = blocks.findIndex((block) => isImageBlock(block));
+    expect(userAt).toBeGreaterThanOrEqual(0);
+    expect(imageAt).toBeGreaterThan(userAt);
+    expect(blocks[imageAt]).toEqual({ type: "image", mimeType: "image/png", data: PNG_BASE64 });
+    const fileAt = blocks.findIndex((block) => blockTextOf(block).includes("page.txt"));
+    expect(fileAt).toBeGreaterThan(imageAt);
+    const fileLine = blockTextOf(blocks[fileAt]);
+    expect(fileLine).toContain("text/plain");
+    expect(fileLine).toContain(String(page.size));
+    expect(fileLine).toContain(mediaPath(fixture.dataDir, page.id));
+  });
+
+  it("names an attached image when the adapter takes no images in a prompt", async () => {
+    const fixture = await harness({ env: { MARU_FAKE_IMAGES: "0" } });
+    const png = Buffer.from(PNG_BASE64, "base64");
+    const image = await storeStream({
+      db: fixture.db,
+      dataDir: fixture.dataDir,
+      body: Readable.from([png]),
+      name: "shot.png",
+      type: "image/png",
+      now: NOW,
+    });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-fallback",
+      text: "describe the shot",
+      attachments: [{ media: image.id, name: image.name, type: image.type, size: image.size }],
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    const blocks = readJsonList(join(fixture.fakeDir, "prompt.json"));
+    expect(blocks.some(isImageBlock)).toBe(false);
+    const line = blocks.map(blockTextOf).find((text) => text.includes("shot.png"));
+    expect(line).toContain(mediaPath(fixture.dataDir, image.id));
+    expect(line).toContain("cannot take images");
+  });
+
+  it("returns an image block when the bot reads a PNG and text when it reads a text file", async () => {
+    const fixture = await harness({ permission: "read-only" });
+    const folder = botFolder(fixture.dataDir, "bot-1");
+    mkdirSync(folder, { recursive: true });
+    const png = Buffer.from(PNG_BASE64, "base64");
+    writeFileSync(join(folder, "shot.png"), png);
+    writeFileSync(join(folder, "page.txt"), "hello-page");
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-read-image",
+      text: "MARU_FAKE_READ shot.png\nMARU_FAKE_READ page.txt",
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    const calls = readJsonList(join(fixture.fakeDir, "tools.json"));
+    const imageCall = calls[0];
+    expect(imageCall).toMatchObject({ isError: false });
+    const imageContent = contentOf(imageCall);
+    expect(blockTextOf(imageContent[0])).toContain("shot.png");
+    expect(imageContent[1]).toEqual({ type: "image", mimeType: "image/png", data: PNG_BASE64 });
+    expect(calls[1]).toEqual({ isError: false, content: [{ type: "text", text: "hello-page" }] });
+    const stored = listStoredMessages(fixture.db, fixture.conversationId)
+      .filter((row) => row.message.kind === "step")
+      .map((row) => row.step?.result ?? "")
+      .join("\n");
+    expect(stored).not.toContain(PNG_BASE64);
   });
 
   it("does not run a stored tool again when the next chain entry answers", async () => {
@@ -508,8 +607,14 @@ describe("agent wire", () => {
       provider: "claude",
       wire: "agent",
     });
-    expect(catalog.models.map((model) => model.id)).toEqual([
-      "synthetic-claude",
+    expect(catalog.models).toEqual([
+      {
+        id: "synthetic-claude",
+        label: "synthetic-claude",
+        efforts: [],
+        contextWindow: null,
+        images: true,
+      },
     ]);
     expect(processAlive(pidOf(fakeDir))).toBe(true);
   });
@@ -522,6 +627,7 @@ async function harness(options: {
     readonly model: string;
   }[];
   readonly idleMs?: number;
+  readonly env?: Readonly<Record<string, string>>;
   readonly streamIdleMs?: number;
   readonly wait?: LoopHost["wait"];
 }): Promise<{
@@ -556,7 +662,7 @@ async function harness(options: {
   installToolRunner({ db, dataDir });
   const provider = createAgentProvider({
     command: [process.execPath, FAKE],
-    env: { MARU_FAKE_DIR: fakeDir },
+    env: { MARU_FAKE_DIR: fakeDir, MARU_FAKE_IMAGES: "1", ...options.env },
     idleMs: options.idleMs ?? 60_000,
   });
   const backup = scriptedProvider();
@@ -700,6 +806,32 @@ function accountStatus(db: DatabaseSync, id: string): string {
   const row = db.prepare("SELECT status FROM accounts WHERE id = ?").get(id);
   if (row === undefined) throw new Error("no account");
   return text(row, "status");
+}
+
+function isUnknownList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+function readJsonList(path: string): readonly unknown[] {
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (!isUnknownList(parsed)) throw new Error("expected a list");
+  return parsed;
+}
+
+function blockTextOf(block: unknown): string {
+  if (typeof block !== "object" || block === null || !("text" in block)) return "";
+  return typeof block.text === "string" ? block.text : "";
+}
+
+function isImageBlock(block: unknown): boolean {
+  return typeof block === "object" && block !== null && "type" in block && block.type === "image";
+}
+
+function contentOf(value: unknown): unknown[] {
+  if (typeof value !== "object" || value === null || !("content" in value) || !Array.isArray(value.content)) {
+    throw new Error("missing content");
+  }
+  return value.content;
 }
 
 function exists(path: string): boolean {

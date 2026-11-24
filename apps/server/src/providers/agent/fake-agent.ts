@@ -189,7 +189,8 @@ async function handle(method: string, params: unknown): Promise<unknown> {
         name: "@agentclientprotocol/claude-agent-acp",
         version: "0.108.1",
       },
-      agentCapabilities: {},
+      agentCapabilities:
+        process.env.MARU_FAKE_IMAGES === "0" ? {} : { promptCapabilities: { image: true } },
       authMethods: [],
     };
   }
@@ -275,9 +276,9 @@ async function prompt(params: unknown): Promise<unknown> {
   const sessionId = readText(params, "sessionId") ?? "";
   const session = sessions.get(sessionId);
   if (session === undefined) throw new RpcError(-32602, "unknown session");
-  const said = readList(params, "prompt")
-    .map((block) => readText(block, "text") ?? "")
-    .join("\n");
+  const promptBlocks = readList(params, "prompt");
+  recordJson("prompt.json", promptBlocks);
+  const said = promptBlocks.map((block) => readText(block, "text") ?? "").join("\n");
   if (said.includes("MARU_FAKE_POLITE_LIMIT")) {
     // Works until a call is refused, then sums up, as a model told about the limit does.
     for (let n = 0; n < 60; n += 1) {
@@ -417,15 +418,35 @@ async function prompt(params: unknown): Promise<unknown> {
     const args =
       job.kind === "shell" ? { command: job.arg } : { path: job.arg };
     await pause();
-    await session.mcp.request("tools/call", {
+    const answer = await session.mcp.request("tools/call", {
       name: job.kind === "shell" ? "shell" : "read",
       arguments: args,
     });
+    recordTool(answer);
   }
   if (said.includes("MARU_FAKE_FAIL"))
     throw new RpcError(-32000, "Authentication required");
   say(sessionId, jobs.length === 0 ? "ok" : "done");
   return { stopReason: "end_turn", usage: { inputTokens: 4, outputTokens: 1 } };
+}
+
+function recordJson(name: string, value: unknown): void {
+  if (fakeDir === undefined || fakeDir.length === 0) return;
+  writeFileSync(join(fakeDir, name), JSON.stringify(value));
+}
+
+function recordTool(answer: unknown): void {
+  if (fakeDir === undefined || fakeDir.length === 0) return;
+  const path = join(fakeDir, "tools.json");
+  let prior: unknown[] = [];
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (Array.isArray(parsed)) prior = parsed;
+  } catch {
+    prior = [];
+  }
+  prior.push(answer);
+  writeFileSync(path, JSON.stringify(prior));
 }
 
 function jsonAfter(said: string, marker: string): unknown {
