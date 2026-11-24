@@ -37,7 +37,7 @@ export interface TmuxWorld {
 const worlds: TmuxWorld[] = [];
 const boxes: string[] = [];
 
-export async function bootTmuxWorld(engines: readonly string[] = ["claude"]): Promise<TmuxWorld> {
+export async function bootTmuxWorld(engines: readonly string[] = ["claude"], watchMs = 100): Promise<TmuxWorld> {
   const { home, dataDir } = tempHome();
   const box = mkdtempSync(join(tmpdir(), "test-box-"));
   boxes.push(box);
@@ -55,7 +55,7 @@ export async function bootTmuxWorld(engines: readonly string[] = ["claude"]): Pr
     PATH: `${bin}${delimiter}${systemPath()}`,
     TMUX_TMPDIR: tmuxDir,
   });
-  const world: TmuxWorld = { home, dataDir, work, runEnv, primary: "", ...(await serve(home, dataDir, runEnv)) };
+  const world: TmuxWorld = { home, dataDir, work, runEnv, primary: "", ...(await serve(home, dataDir, runEnv, watchMs)) };
   worlds.push(world);
   const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
   const primary = devices.find((device) => device.kind === "primary");
@@ -108,7 +108,12 @@ export async function until<T>(read: () => T | Promise<T>, done: (value: T) => b
   }
 }
 
-async function serve(home: string, dataDir: string, runEnv: NodeJS.ProcessEnv): Promise<{ daemon: RunningDaemon; services: Services }> {
+async function serve(
+  home: string,
+  dataDir: string,
+  runEnv: NodeJS.ProcessEnv,
+  watchMs = 100,
+): Promise<{ daemon: RunningDaemon; services: Services }> {
   const held: { services?: Services } = {};
   const daemon = await startDaemon({
     dataDir,
@@ -118,7 +123,7 @@ async function serve(home: string, dataDir: string, runEnv: NodeJS.ProcessEnv): 
     env: {},
     stderr: () => undefined,
     runEnv,
-    workerWatchMs: 100,
+    workerWatchMs: watchMs,
     ready: (services) => {
       held.services = services;
     },

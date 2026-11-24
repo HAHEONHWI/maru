@@ -7,6 +7,7 @@ import type { LoopHost } from "../loop/engine.js";
 import { redactStoredText } from "../tools/redact.js";
 import { applyRunFact } from "./apply.js";
 import type { RunFact } from "./status.js";
+import { applyWorkerDeltas } from "./stream.js";
 import { relayTranscriptRows } from "./transcript.js";
 import { readWorker, settleWorker } from "./workers.js";
 
@@ -94,7 +95,9 @@ async function drainWorkerEvents(host: LoopHost, device: string): Promise<void> 
     const cursor = readWorkerCursor(host.db, device);
     let events: readonly WorkerEvent[];
     try {
-      events = (await asks.ask(device, "worker.events", { after: cursor, limit: EVENT_BATCH })).events;
+      const result = await asks.ask(device, "worker.events", { after: cursor, limit: EVENT_BATCH });
+      applyWorkerDeltas(host, result.deltas);
+      events = result.events;
     } catch (error) {
       if (error instanceof MethodError && error.code === "unavailable") return;
       throw error;

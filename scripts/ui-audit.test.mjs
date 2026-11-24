@@ -168,7 +168,15 @@ test("every state has a unique id and a known scenario", () => {
 });
 
 test("group-live waits for the group activity row instead of data-streaming", async () => {
-  assert.doesNotMatch(enterState.toString(), /data-streaming/);
+  const source = enterState.toString();
+  const groupAt = source.indexOf('action === "group-live"');
+  const scrollAt = source.indexOf('action === "scroll-up"');
+  assert.ok(groupAt >= 0 && scrollAt > groupAt);
+  assert.doesNotMatch(source.slice(groupAt, scrollAt), /data-streaming/);
+  const streamAt = source.indexOf('arg === "stream"');
+  const draftAt = source.indexOf('action === "draft-card"');
+  assert.ok(streamAt >= 0 && draftAt > streamAt);
+  assert.match(source.slice(streamAt, draftAt), /worker-pane \[data-streaming="true"\]/);
   let clicked = false;
   let activityReady = false;
   const button = {

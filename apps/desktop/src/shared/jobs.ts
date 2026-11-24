@@ -23,6 +23,10 @@ export type WorkerView = BaseWorkerView & {
   readonly deviceName?: string
   readonly placement?: string
   readonly serverTerminal?: boolean
+  /** Server conversation that holds this Worker's transcript, when it has one. */
+  readonly transcriptConversation?: string
+  /** Assistant text still being written. The stored row replaces it. */
+  readonly liveDraft?: string
 }
 
 export type JobView = WorkerView

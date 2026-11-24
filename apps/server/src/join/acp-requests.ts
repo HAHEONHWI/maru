@@ -12,6 +12,7 @@ import { rowChanges, type RowChange, type StoredRow } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
 import { MethodError } from "../protocol/errors.js";
 import { ACP_RESTART_PROGRESS } from "../workers/acp-workers.js";
+import { clearWorkerDelta, noteWorkerDelta } from "../workers/stream-relay.js";
 import type { DeviceRequestHandlers } from "./requests.js";
 import { forgetWatchedWorker, recordWorkerEvent, watchWorker } from "./worker-events.js";
 
@@ -56,7 +57,10 @@ export function acpRequestHandlers(deps: AcpDeps): DeviceRequestHandlers {
 /** Ends live ACP agents without an outbox row. The next start of this daemon settles the sessions it left behind. */
 export async function closeJoinedAcp(): Promise<void> {
   const lives = [...bySession.values()];
-  for (const live of lives) live.closing = true;
+  for (const live of lives) {
+    live.closing = true;
+    clearWorkerDelta(live.worker);
+  }
   await Promise.all(lives.map((live) => live.agent.stop().catch(() => undefined)));
   bySession.clear();
   byWorker.clear();
@@ -194,6 +198,7 @@ function onTurnFailed(live: JoinedAcp, error: unknown): void {
 function finish(live: JoinedAcp, code: number | null): void {
   if (live.settled) return;
   live.settled = true;
+  clearWorkerDelta(live.worker);
   bySession.delete(live.session);
   if (byWorker.get(live.worker) === live) byWorker.delete(live.worker);
   if (!live.closing) {
@@ -218,6 +223,9 @@ function finish(live: JoinedAcp, code: number | null): void {
 
 function noteRows(live: JoinedAcp, rows: readonly TranscriptRow[], all: boolean, turnEnded: boolean): void {
   if (live.settled || live.closing) return;
+  const trailing = rows.at(-1);
+  if (!all && live.turns > 0 && trailing?.kind === "assistant") noteWorkerDelta(live.worker, live.session, trailing.text);
+  else clearWorkerDelta(live.worker);
   const settled = rows.slice(0, all || live.turns === 0 ? rows.length : settledCount(rows));
   const changes = clipChanges(rowChanges(live.stored, settled, live.sent));
   live.stored = settled;

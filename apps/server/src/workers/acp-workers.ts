@@ -20,6 +20,7 @@ import { requireWorkerDevice, startAcpOnJoined, type WorkerDevice } from "./join
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
+import { cancelWorkerStream, streamWorkerAssistant } from "./stream.js";
 import { storeTranscriptRows } from "./transcript.js";
 import { ownedWorker, readWorker, remember, requireCapability, settleWorker, stopWorker, type WorkerPatch } from "./workers.js";
 
@@ -100,8 +101,8 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   agent.onRows((rows) => {
     storeLive(host, worker.id, live, rows, false);
   });
-  storeLive(host, worker.id, live, agent.rows, false);
   track(host, worker.id, live, agent.first);
+  storeLive(host, worker.id, live, agent.rows, false);
   void agent.exited.then((code) => {
     onExit(host, worker.id, live, code);
   });
@@ -217,6 +218,7 @@ async function endLive(db: DatabaseSync, id: string): Promise<void> {
   if (live === undefined) return;
   liveMap(db).delete(id);
   live.closing = true;
+  cancelWorkerStream(db, id, new Date().toISOString());
   await live.agent.stop().catch(() => undefined);
 }
 
@@ -260,6 +262,8 @@ function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null
   if (live.closing) return;
   if (liveMap(host.db).get(id) === live) liveMap(host.db).delete(id);
   storeLive(host, id, live, live.agent.rows, true);
+  cancelWorkerStream(host.db, id, host.now().toISOString());
+  host.hub.flush();
   try {
     const worker = readWorker(host.db, id);
     if (worker === null) return;
@@ -304,18 +308,20 @@ function settleFailed(host: WorkerHost, id: string, base: WorkerPatch, problem: 
 }
 
 function storeLive(host: WorkerHost, id: string, live: LiveAcp, rows: readonly TranscriptRow[], all: boolean): void {
-  if (live.closing) return;
-  const settled = rows.slice(0, all || live.turns === 0 ? rows.length : settledCount(rows));
+  if (live.closing) {
+    cancelWorkerStream(host.db, id, host.now().toISOString());
+    return;
+  }
+  const growing = !all && live.turns > 0 && rows.at(-1)?.kind === "assistant";
+  const settled = rows.slice(0, growing ? rows.length - 1 : rows.length);
   try {
     live.ids = storeTranscriptRows(host, id, live.run, live.ids, rowChanges(live.stored, settled, live.ids.length));
     live.stored = settled;
   } catch {
     return;
   }
-}
-
-function settledCount(rows: readonly TranscriptRow[]): number {
-  return rows.at(-1)?.kind === "assistant" ? rows.length - 1 : rows.length;
+  const trailing = rows.at(-1);
+  if (growing && trailing?.kind === "assistant") streamWorkerAssistant(host, id, trailing.text);
 }
 
 async function missingEngine(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Promise<string | null> {

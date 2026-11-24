@@ -3,6 +3,7 @@ import type { DeviceParams, DeviceResult } from "@chaeyn/maru-protocol";
 import type { RowChange } from "../engines/rows.js";
 import { parseWorkerTarget, readSourceRunFact } from "../workers/launch.js";
 import { openLocalSource } from "../runs/runs.js";
+import { liveWorkerDeltas } from "../workers/stream-relay.js";
 import type { DeviceRequestHandlers } from "./requests.js";
 
 export const WORKER_WATCH_MS = 5_000;
@@ -135,9 +136,11 @@ export function ackWorkerEvents(db: DatabaseSync, through: number): void {
 
 export function workerEventHandlers(deps: WorkerEventDeps): DeviceRequestHandlers {
   return {
-    "worker.events": (params: DeviceParams<"worker.events">): DeviceResult<"worker.events"> => ({
-      events: limitWorkerEvents(readWorkerEvents(deps.db, params.after, params.limit)),
-    }),
+    "worker.events": (params: DeviceParams<"worker.events">): DeviceResult<"worker.events"> => {
+      const events = limitWorkerEvents(readWorkerEvents(deps.db, params.after, params.limit));
+      const deltas = liveWorkerDeltas().slice(0, 20);
+      return deltas.length === 0 ? { events } : { events, deltas };
+    },
     "worker.events.ack": (params: DeviceParams<"worker.events.ack">): Record<string, never> => {
       ackWorkerEvents(deps.db, params.through);
       return {};
