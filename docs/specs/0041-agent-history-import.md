@@ -397,7 +397,7 @@ Every text field and every copied file goes through `containsSecret` (§2.6) eve
 
 ### 4.1 Server method
 
-`import.run { source, bot?, device?, from?, export?, dryRun }` on the primary. It answers `{ report, folder }`, with the report as Markdown and `folder` relative to the data directory.
+`import.run { source, bot?, device?, from?, export?, bundle?, dryRun }` on the primary. It answers `{ report, folder }`, with the report as Markdown and `folder` relative to the data directory.
 
 - `source`: `claude-code`, `codex`, or `grok-bot`.
 - `bot`: required for `claude-code` and `codex`. It must exist and must not be archived, else `invalid_params`. Refused for `grok-bot`.
@@ -406,6 +406,8 @@ Every text field and every copied file goes through `containsSecret` (§2.6) eve
 - `export`: `grok-bot` only, a folder on the same device.
 - `bundle`: `grok-bot` only, a zip made by the export skill (§3.4), on the same device or uploaded with the ticket of §5.3.
 - `dryRun`: plan and report, write nothing. This includes no staging leftovers, no report folder, and no `import_sources` rows. The dry-run report equals the report of the real run that follows it, line for line.
+
+`import.exportSkill` takes no parameters and answers `{ text }`, the same text as `skills/grok-bot-export/SKILL.md`. It writes nothing. Settings → Import reads it. `maru import grok-bot --save-skill <dir>` writes that text to `<dir>/SKILL.md` and does not call the daemon.
 
 One import runs at a time on a primary. A second call gets `conflict` with the source that is running. While it runs, the server sends `import` events `{ source, stage, done, total }`, where `stage` is `staging`, `reading`, or `writing`, at most twice a second. A client that is not listening loses nothing. The method writes in one transaction per session, per bot, and per file, so a crash leaves whole items, and the next run converges (§2.2). The staging folder from a crashed run is removed at the start of the next one.
 

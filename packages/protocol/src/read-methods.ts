@@ -41,6 +41,7 @@ export const READ_METHODS = [
   "note.close",
   "primary.check",
   "primary.status",
+  "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
 const READS: ReadonlySet<string> = new Set(READ_METHODS);

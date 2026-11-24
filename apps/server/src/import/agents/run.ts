@@ -17,6 +17,7 @@ import { MethodError } from "../../protocol/errors.js";
 import type { Services } from "../../protocol/dispatch.js";
 import { stageFromDevice, type RemotePlace } from "./remote.js";
 import { writePlannedCopies } from "./files.js";
+import { extractExportZip, writePlannedBots, writePlannedTeams } from "./grok-bot-bundle.js";
 import {
   agentReader,
   agentSource,
@@ -24,6 +25,7 @@ import {
   type AgentPlan,
   type AgentRecord,
   type AgentSource,
+  type BundleSkip,
 } from "./registry.js";
 import { writeImportSessions } from "./sessions.js";
 import { writePlannedSkills } from "./skills.js";
@@ -49,6 +51,7 @@ export interface RunAgentImportInput {
   readonly deviceId: string;
   readonly root: string | null;
   readonly exportDir: string | null;
+  readonly bundle?: string | null;
   readonly dryRun: boolean;
   readonly botId: string | null;
   readonly place?: { readonly kind: "local" } | RemotePlace;
@@ -68,13 +71,17 @@ export async function runImportMethod(
   if (!source.takesExport && params.export !== undefined) {
     throw new MethodError("invalid_params", `import ${source.name} does not take an export folder`);
   }
+  if (params.bundle !== undefined && source.takesBundle !== true) {
+    throw new MethodError("invalid_params", `import ${source.name} does not take a bundle`);
+  }
   const device = deviceForImport(services.db, params.device);
   if (device.kind === "joined" && !deviceAsks(services.db).online(device.id)) {
     throw new MethodError("unavailable", `device ${device.id} is offline`);
   }
   const exportDir = params.export === undefined ? null : await inspectExport(params.export);
+  const bundle = params.bundle === undefined ? null : await inspectBundle(params.bundle);
   const env = services.runEnv;
-  const located = await locateSource(source, device, params.from, env);
+  const located = await locateSource(source, device, params.from, env, bundle);
   return runAgentImport({
     db: services.db,
     dataDir: services.dataDir,
@@ -84,6 +91,7 @@ export async function runImportMethod(
     deviceId: device.id,
     root: located.root,
     exportDir,
+    bundle,
     dryRun: params.dryRun === true,
     botId,
     place: located.place,
@@ -157,6 +165,7 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
         tickStage(staged);
       }
     }
+    const bundle = await stageBundle(input, stagingRelative);
     const tickRead = track(1, (done, total) => {
       input.emit("reading", done, total);
     });
@@ -169,11 +178,14 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
       folder,
       db: input.db,
       now: input.now,
+      bundleDir: bundle.dir,
+      bundleSkips: bundle.skips,
     });
     tickRead(1);
     const counts = fillCounts(input.source.kinds, plan.counts);
     const report = renderCountReport(counts, plan.skipped);
     if (!input.dryRun) {
+      await writePlannedBots(input.db, input.dataDir, input.now, plan.botWrites ?? []);
       await writePlannedCopies(input.dataDir, plan.copies ?? []);
       writePlannedSkills(input.dataDir, plan.skillWrites ?? []);
       const botId = input.botId;
@@ -186,6 +198,7 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
           sessions: plan.sessions ?? [],
         });
       }
+      writePlannedTeams(input.db, input.now, plan.teamWrites ?? []);
       await commitImport(input, folder, counts, plan, report);
     }
     return { report, folder };
@@ -295,9 +308,10 @@ async function locateSource(
   device: Exclude<ReturnType<typeof readDevice>, null>,
   from: string | undefined,
   env: NodeJS.ProcessEnv,
+  bundle: string | null,
 ): Promise<{ readonly root: string | null; readonly place: { readonly kind: "local" } | RemotePlace }> {
   if (device.kind === "ssh") {
-    if (from === undefined && source.defaultRoot === undefined) {
+    if (from === undefined && source.defaultRoot === undefined && bundle === null) {
       throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
     }
     return { root: null, place: { kind: "ssh", host: device.sshAlias, from: from ?? null } };
@@ -305,8 +319,8 @@ async function locateSource(
   if (device.kind === "joined") return { root: null, place: { kind: "joined", from: from ?? null } };
   if (device.kind !== "primary") throw new MethodError("invalid_params", `device ${device.id} cannot be read`);
   const chosen = await chooseRoot(source, from, env, homeOf(env), process.platform);
-  if (chosen === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
-  return { root: await inspectRoot(chosen), place: { kind: "local" } };
+  if (chosen === null && bundle === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
+  return { root: chosen === null ? null : await inspectRoot(chosen), place: { kind: "local" } };
 }
 
 async function inspectRoot(from: string): Promise<string | null> {
@@ -319,6 +333,31 @@ async function inspectRoot(from: string): Promise<string | null> {
   } catch (error) {
     if (error instanceof MethodError) throw error;
     if (errorCode(error) === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function stageBundle(
+  input: RunAgentImportInput,
+  stagingRelative: string,
+): Promise<{ readonly dir: string | null; readonly skips: readonly BundleSkip[] }> {
+  const bundle = input.bundle ?? null;
+  if (bundle === null) return { dir: null, skips: [] };
+  if (input.source.takesBundle !== true) {
+    throw new MethodError("invalid_params", `import ${input.source.name} does not take a bundle`);
+  }
+  const dir = await makePrivateDir(input.dataDir, `${stagingRelative}/bundle`);
+  return { dir, skips: extractExportZip(bundle, dir) };
+}
+
+async function inspectBundle(file: string): Promise<string> {
+  try {
+    const info = await lstat(file);
+    if (info.isSymbolicLink() || !info.isFile()) throw new MethodError("invalid_params", "the bundle is not a zip file");
+    return file;
+  } catch (error) {
+    if (error instanceof MethodError) throw error;
+    if (errorCode(error) === "ENOENT") throw new MethodError("invalid_params", "the bundle is not a zip file");
     throw error;
   }
 }

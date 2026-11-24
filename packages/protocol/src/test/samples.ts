@@ -1295,6 +1295,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [
       { source: "codex", bot: "bot-test", device: "dev-1", from: "/home/test/demo", dryRun: true },
       { source: "grok-bot", export: "/home/test/demo" },
+      { source: "grok-bot", bundle: "/home/test/demo.zip", dryRun: true },
       { source: "claude-code", bot: "bot-test" },
     ],
     result: [
@@ -1303,6 +1304,10 @@ export const METHOD_SAMPLES: MethodSamples = {
         folder: "import/codex-2026-01-02",
       },
     ],
+  },
+  "import.exportSkill": {
+    params: [{}],
+    result: [{ text: "Export the bots.\n" }],
   },
   "note.list": {
     params: [{}],

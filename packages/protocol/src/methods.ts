@@ -746,9 +746,13 @@ export const METHODS = {
   "import.run": {
     params: object(
       { source: importSourceName },
-      { bot: id, device: id, from: filePath, export: filePath, dryRun: boolean },
+      { bot: id, device: id, from: filePath, export: filePath, bundle: filePath, dryRun: boolean },
     ),
     result: object({ report: text, folder: filePath }),
+  },
+  "import.exportSkill": {
+    params: empty,
+    result: object({ text }),
   },
   "note.list": {
     params: empty,

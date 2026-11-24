@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { ImportSourceName, Params } from "@chaeyn/maru-protocol";
 import { dataPaths } from "../daemon/paths.js";
 import { UsageError } from "../daemon/errors.js";
+import { writeGrokExportSkill } from "../import/agents/grok-bot-bundle.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 import type { CliResult } from "./run.js";
@@ -9,7 +10,10 @@ import type { CliResult } from "./run.js";
 const IMPORT_TIMEOUT_MS = 600_000;
 
 const OPENCLAW_USAGE = "usage: maru import openclaw [--from <dir>] [--dry-run]";
-const GROK_USAGE = "usage: maru import grok-bot [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]";
+const GROK_USAGE = [
+  "usage: maru import grok-bot [--bundle <zip>] [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]",
+  "usage: maru import grok-bot --save-skill <dir>",
+].join("\n");
 
 export type ImportArgs =
   | { readonly source: "openclaw"; readonly from?: string; readonly dryRun: boolean }
@@ -20,11 +24,13 @@ export type ImportArgs =
       readonly from?: string;
       readonly dryRun: boolean;
     }
+  | { readonly source: "grok-bot"; readonly saveSkill: string }
   | {
       readonly source: "grok-bot";
       readonly device?: string;
       readonly from?: string;
       readonly exportDir?: string;
+      readonly bundle?: string;
       readonly dryRun: boolean;
     };
 
@@ -46,6 +52,10 @@ export async function runImportCommand(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<CliResult> {
   if (args.source === "openclaw") return runOpenClaw(args, dataDir, home, now, env);
+  if (args.source === "grok-bot" && "saveSkill" in args) {
+    const file = await writeGrokExportSkill(args.saveSkill);
+    return { exitCode: 0, stdout: `${file}\n`, stderr: "" };
+  }
   const socketPath = dataPaths(dataDir).socketPath;
   const device = args.device === undefined ? undefined : await deviceIdFor(socketPath, env, args.device);
   const result = await callMethod(socketPath, "import.run", agentParams(args, device), IMPORT_TIMEOUT_MS, env);
@@ -110,6 +120,10 @@ function parseSession(source: "claude-code" | "codex", argv: readonly string[]):
       continue;
     }
     if (token === "--export" || token.startsWith("--export=")) throw new UsageError(`${usage}\nimport ${source} does not take --export`);
+    if (token === "--bundle" || token.startsWith("--bundle=")) throw new UsageError(`${usage}\nimport ${source} does not take --bundle`);
+    if (token === "--save-skill" || token.startsWith("--save-skill=")) {
+      throw new UsageError(`${usage}\nimport ${source} does not take --save-skill`);
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     throw new UsageError(`unexpected argument ${token}`);
   }
@@ -118,9 +132,17 @@ function parseSession(source: "claude-code" | "codex", argv: readonly string[]):
 }
 
 function parseGrok(argv: readonly string[]): ImportArgs {
+  const skillAt = argv.findIndex((token) => token === "--save-skill" || token.startsWith("--save-skill="));
+  if (skillAt !== -1) {
+    const read = readOption(argv, skillAt, "--save-skill");
+    const consumed = read.index === skillAt ? 1 : 2;
+    if (argv.length !== consumed) throw new UsageError(`${GROK_USAGE}\n--save-skill is used on its own`);
+    return { source: "grok-bot", saveSkill: read.value };
+  }
   let device: string | undefined;
   let from: string | undefined;
   let exportDir: string | undefined;
+  let bundle: string | undefined;
   let dryRun = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -148,6 +170,12 @@ function parseGrok(argv: readonly string[]): ImportArgs {
       index = read.index;
       continue;
     }
+    if (token === "--bundle" || token.startsWith("--bundle=")) {
+      const read = readOption(argv, index, "--bundle");
+      bundle = read.value;
+      index = read.index;
+      continue;
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     throw new UsageError(`unexpected argument ${token}`);
   }
@@ -157,14 +185,19 @@ function parseGrok(argv: readonly string[]): ImportArgs {
     ...(device === undefined ? {} : { device }),
     ...(from === undefined ? {} : { from }),
     ...(exportDir === undefined ? {} : { exportDir }),
+    ...(bundle === undefined ? {} : { bundle }),
   };
 }
 
-function agentParams(args: Exclude<ImportArgs, { source: "openclaw" }>, device: string | undefined): Params<"import.run"> {
+function agentParams(
+  args: Exclude<ImportArgs, { source: "openclaw" } | { saveSkill: string }>,
+  device: string | undefined,
+): Params<"import.run"> {
   const source: ImportSourceName = args.source;
   const bot = "bot" in args ? args.bot : undefined;
   const from = args.from;
   const exportDir = "exportDir" in args ? args.exportDir : undefined;
+  const bundle = "bundle" in args ? args.bundle : undefined;
   return {
     source,
     ...(args.dryRun ? { dryRun: true } : {}),
@@ -172,6 +205,7 @@ function agentParams(args: Exclude<ImportArgs, { source: "openclaw" }>, device: 
     ...(device === undefined ? {} : { device }),
     ...(from === undefined ? {} : { from }),
     ...(exportDir === undefined ? {} : { export: exportDir }),
+    ...(bundle === undefined ? {} : { bundle }),
   };
 }
 

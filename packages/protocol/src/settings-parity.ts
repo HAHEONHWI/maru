@@ -118,6 +118,7 @@ export const SETTINGS_METHODS = [
   "primary.release",
   "primary.abandon",
   "import.run",
+  "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
 export const HANDSHAKE_METHODS = [
@@ -266,6 +267,7 @@ export const MARU_COMMANDS = [
   { command: "maru import claude-code", method: "import.run" },
   { command: "maru import codex", method: "import.run" },
   { command: "maru import grok-bot", method: "import.run" },
+  { command: "maru import grok-bot --save-skill", method: "import.exportSkill" },
   { command: "maru note ls", method: "note.list" },
   { command: "maru note cat", method: "note.list" },
   { command: "maru note new", method: "note.create" },
