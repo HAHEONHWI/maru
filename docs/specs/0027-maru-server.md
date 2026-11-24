@@ -441,6 +441,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
 | Client prefs | `prefs.get`, `prefs.pins.set`, `prefs.groups.set`, `prefs.appearance.set` (the desktop's pinned bots, bot groups, and per-bot appearance overrides, keyed by any agent id; the server stores what it is given, the client merges; separate from `team.*` and `bot.appearance`) | `prefs` (`change`: `pins`, `groups`, or `appearance`) |
 | Notices | — | `notice` (reply finished, turn failed, Worker finished or failed, needs input, approval needed) |
+| Usage | `usage.list` (each agent CLI's plan limits on this device, cached five minutes; `maru usage`; §2.14) | — |
 
 #### Chat with a server bot: the client contract (task 1.7)
 
@@ -726,6 +727,24 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
 - **Settings → Devices:** the registered devices with kind, online state, capacity, agent CLIs and their sign-in state; add, rename, revoke; pins.
 - **Workers:** a device chip with the placement reason; a device and engine choice when the user starts a Worker.
 - **Offline on a non-primary device:** a banner, read-only settings, cached history.
+
+### 2.14 Usage
+
+`usage.list` reads the plan usage each agent CLI already prints on this device. One row per agent (`claude`, `codex`, `cursor`, `grok`, `antigravity`) carries the device name, the plan, up to 16 limits (`name`, `usedPercent`, `resetsAt`, `window` in minutes), `unknown`, and `checkedAt`. The result also has a top-level `checkedAt`. An agent that is not installed, fails, or reports no figure has an `unknown` phrase and no limits. Maru does not guess a percent.
+
+The reading is cached in memory for five minutes per database. `{ refresh: true }` reads again. A failed read drops that cache entry. `maru usage` prints one line per limit.
+
+Commands, checked against each CLI's own output:
+
+- Claude: `claude -p /usage`. `Current session` is the 5-hour window and `Current week (…)` is the weekly window. A scope of "all models", or none, is named "All models".
+- Antigravity: `agy -p /quota`. The CLI prints what remains; used is the rest. `agy -p /credits` is not a plan percent and is not read.
+- Cursor: `cursor-agent about --format json` names the plan and reports no usage figure, so the row is unknown.
+- Grok: `grok usage --json`. "Usage limits are managed by your team." is that phrase and no limits. A shell route or a daemon that says it cannot show plan usage is "Grok cannot report usage here". Not signed in is "Not signed in". Any other output, including JSON whose fields were not part of a checked report, is "No usage reported". Session token output is not turned into a percent.
+- Codex: app-server `account/rateLimits/read`, using the documented `usedPercent`, `windowDurationMins`, `resetsAt`, and `planType` fields. That binary was not executed while writing the parser.
+
+The desktop app shows a strip at the bottom of the assistant: "Used", one neutral chip per agent (the fullest limit, "96% Fable" or "18% 6d 19h"), and refresh. The strip opens a popover, "Usage · all agents". Compact is the default. Each row has the agent, its plan, a callout, a thin bar, the percent, and a chevron. That bar is hidden while the row is open. The bar is the fullest generic limit (or the fullest limit when every name is specific). The callout is a specific limit's name and percent only when that limit is strictly hotter than the bar; otherwise it is the soonest reset. Detailed lists every limit with its window, bar, percent, and reset. A bar at 90% or more uses the warning colour. Chips stay neutral. Sort is Used (fullest percent, unknown last), Resets soon (soonest reset, none last), or Name. Refresh reads again and updates the checked time. "Usage details & history" selects Detailed. There is no usage history store. "Manage Accounts…" opens Settings → Account.
+
+This read is on demand. It is not the account-card usage in spec [0034](0034-account-usage.md). It does not read a credential file and it does not call `api.anthropic.com/api/oauth/usage` or `chatgpt.com/backend-api/wham/usage`.
 
 ## 3. Data model and import
 

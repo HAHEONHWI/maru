@@ -23,6 +23,7 @@ import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
 import type { SubscriptionsApi } from './subscriptions'
 import type { UpdaterApi } from './updater'
+import type { UsageApi } from './usage'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 import type { ResolvedTheme, WindowMaterial } from './window-material'
 
@@ -58,6 +59,8 @@ export interface MaruBridge {
   readonly artifacts: ArtifactApi
   /** Absent until the shell can ask the server for `artifact.list`. */
   readonly artifactList?: ArtifactListApi
+  /** Absent until the shell can ask the server for `usage.list`. */
+  readonly usage?: UsageApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
   readonly notes: NotesApi

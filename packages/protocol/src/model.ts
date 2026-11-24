@@ -1194,3 +1194,29 @@ export const collectionGroup = object({
   name: string({ max: 1_000 }),
   rows: array(id, { max: 10_000 }),
 });
+
+/** The agent CLIs whose plan usage `usage.list` reads (spec 0027, Usage). */
+export const USAGE_AGENTS = ["claude", "codex", "cursor", "grok", "antigravity"] as const;
+export type UsageAgentName = (typeof USAGE_AGENTS)[number];
+export const MAX_USAGE_LIMITS = 16;
+
+/** One limit as the agent CLI reported it. `window` is its length in minutes, when known. */
+export const usageLimit = object({
+  name: label,
+  usedPercent: number({ min: 0, max: 100 }),
+  resetsAt: nullable(timestamp),
+  window: nullable(integer({ min: 1, max: 525_600 })),
+});
+export type UsageLimit = Infer<typeof usageLimit>;
+
+/** An agent with no limits it could report is `unknown`: Maru never guesses a figure. */
+export const usageAgent = object({
+  agent: oneOf(USAGE_AGENTS),
+  device: label,
+  plan: nullable(label),
+  limits: array(usageLimit, { max: MAX_USAGE_LIMITS }),
+  /** Why the limits are missing, in a short phrase. Null when the agent reported them. */
+  unknown: nullable(label),
+  checkedAt: timestamp,
+});
+export type UsageAgent = Infer<typeof usageAgent>;

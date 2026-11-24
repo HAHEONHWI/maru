@@ -580,6 +580,14 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "stream"],
   },
+  { id: "usage-strip", scenario: "default", enter: null },
+  { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
+  { id: "usage-detailed", scenario: "default", enter: ["usage", "detailed"] },
+  {
+    id: "usage-unknown",
+    scenario: "usage-unknown",
+    enter: ["usage", "compact"],
+  },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
   { id: "place-ssh-check", scenario: "place-checking", enter: ["place", "ssh"] },
@@ -589,6 +597,7 @@ export const STATES = [
 
 const SCENARIOS = {
   default: { messages: 0 },
+  "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
@@ -2064,6 +2073,27 @@ export async function enterState(action, arg, mac) {
           );
         }
       }
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "usage") {
+    const openUsage = await wait(
+      () => document.querySelector("button[aria-label='Usage, all agents']"),
+      "usage strip",
+    );
+    openUsage.click();
+    await wait(() => document.querySelector(".usage-popover"), "usage popover");
+    if (arg === "detailed") {
+      const detailed = [...document.querySelectorAll(".usage-popover .segment")].find(
+        (el) => (el.textContent || "").trim() === "Detailed",
+      );
+      if (!detailed) throw new Error("missing Detailed segment");
+      detailed.click();
+      await wait(
+        () => document.querySelector(".usage-popover[data-view='detailed']"),
+        "detailed usage",
+      );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

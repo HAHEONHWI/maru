@@ -69,6 +69,8 @@ import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { backupStatus, setBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { queryCollection } from "../notes/collections.js";
+import { listUsage } from "../usage/list.js";
+import type { UsageDeps } from "../usage/read.js";
 import { backlinksFor, searchNotes } from "../notes/search.js";
 import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
@@ -120,6 +122,8 @@ export interface Services {
   readonly log?: AccountLog;
   /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
   readonly deviceOf?: DeviceOf;
+  /** How `usage.list` runs the agent CLIs. Tests pass fakes. The default runs the installed CLIs. */
+  readonly usage?: UsageDeps;
 }
 
 export type Caller =
@@ -441,6 +445,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
   "backup.status": (services) => backupStatus(services),
   "backup.schedule": (services, _caller, params) => setBackupSchedule(services, params),
+  "usage.list": (services, _caller, params) => listUsage(services, params),
   "note.move": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).move(params, caller),
   "note.trash": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).trash(params, caller),
   "note.restore": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).restore(params, caller),

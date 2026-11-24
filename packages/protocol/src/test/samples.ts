@@ -1492,6 +1492,29 @@ export const METHOD_SAMPLES: MethodSamples = {
       { schedule: null, warning: null },
     ],
   },
+  "usage.list": {
+    params: [{}, { refresh: true }],
+    result: [
+      { agents: [], checkedAt: at },
+      {
+        agents: [
+          {
+            agent: "claude",
+            device: "Test box",
+            plan: null,
+            limits: [
+              { name: "All models", usedPercent: 46, resetsAt: at, window: 300 },
+              { name: "Fable", usedPercent: 96, resetsAt: null, window: 10_080 },
+            ],
+            unknown: null,
+            checkedAt: at,
+          },
+          { agent: "grok", device: "Test box", plan: null, limits: [], unknown: "Not installed", checkedAt: at },
+        ],
+        checkedAt: at,
+      },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
