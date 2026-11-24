@@ -109,7 +109,7 @@ describe("phase 5 exit: three daemons and a dummy CLI", () => {
     });
   }, 60_000);
 
-  it("keeps a pinned job on an offline device with the reason and the choices", async () => {
+  it("refuses a job pinned to an offline device with the reason and the choices", async () => {
     const world = await bootPhase5World();
     await world.stopJoined("beta");
 
@@ -120,21 +120,16 @@ describe("phase 5 exit: three daemons and a dummy CLI", () => {
     );
     expect(listed.find((device) => device.id === world.alpha.device)?.state).toBe("online");
 
-    const worker = await callMethod(world.socketPath, "worker.start", startParams("wrk-pinned", world.beta.device));
     const reason = `pinned for this job, but the device ${world.beta.label} is offline`;
-    expect(worker).toMatchObject({
-      status: "needs-input",
-      device: world.beta.device,
-      tmux: null,
-      capabilities: [],
-      placement: reason,
+    await expect(callMethod(world.socketPath, "worker.start", startParams("wrk-pinned", world.beta.device))).rejects.toMatchObject({
+      code: "conflict",
+      message: `${reason}. the device ${world.beta.label} is offline; choose another device`,
     });
-    expect(worker.progress).toBe(`${reason}. the device ${world.beta.label} is offline; choose another device`);
 
     expect(tmuxWindows(world.alpha.runEnv)).toEqual([]);
     expect(tmuxWindows(world.beta.runEnv)).toEqual([]);
     expect(tmuxWindows(world.tmux.runEnv)).toEqual([]);
-    expect(readWorker(world.tmux.services.db, "wrk-pinned")).toMatchObject({ status: "needs-input", device: world.beta.device });
+    expect(readWorker(world.tmux.services.db, "wrk-pinned")).toBeNull();
   }, 60_000);
 
   it("catches up after a network cut and reconnect", async () => {

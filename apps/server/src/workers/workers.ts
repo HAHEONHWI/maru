@@ -151,17 +151,20 @@ export function steerWorker(host: LoopHost, caller: Caller, params: Params<"work
 
 export function stopWorker(host: LoopHost, caller: Caller, params: Params<"worker.stop">, inbox = true): void {
   if (stopKeys.get(host.db)?.get(params.key) === params.id) return;
-  withTransaction(host.db, () => {
+  const start = withTransaction(host.db, () => {
     const current = ownedWorker(host.db, caller, params.id);
-    requireCapability(current, "stop");
     const now = host.now().toISOString();
+    if (neverStarted(current)) return patchWorker(host.db, current, { status: "cancelled" }, now).start;
+    requireCapability(current, "stop");
     if (inbox && current.tmux === null) appendInbox(host.db, current.id, { kind: "stop" });
     if (!current.stopRequested) {
       host.db.prepare("UPDATE workers SET stop_requested = 1, updated_at = ? WHERE id = ?").run(now, current.id);
       appendEvent(host.db, { type: "worker", ref: current.id, createdAt: now });
     }
+    return null;
   });
   remember(stopKeys, host.db, params.key, params.id);
+  beginWorkerTurn(host, start);
 }
 
 export function rerunWorker(host: LoopHost, caller: Caller, params: Params<"worker.rerun">): Worker {
@@ -186,17 +189,20 @@ export function rerunWorker(host: LoopHost, caller: Caller, params: Params<"work
 export function dismissWorker(host: LoopHost, caller: Caller, params: Params<"worker.dismiss">): Worker {
   const remembered = dismissKeys.get(host.db)?.get(params.key);
   if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
-  const worker = withTransaction(host.db, () => {
-    const current = ownedWorker(host.db, caller, params.id);
+  const begun = withTransaction(host.db, () => {
+    const owned = ownedWorker(host.db, caller, params.id);
+    const now = host.now().toISOString();
+    const cancelled = neverStarted(owned) ? patchWorker(host.db, owned, { status: "cancelled" }, now) : null;
+    const current = cancelled?.worker ?? owned;
     if (!current.seen) {
-      const now = host.now().toISOString();
       host.db.prepare("UPDATE workers SET seen = 1, updated_at = ? WHERE id = ?").run(now, current.id);
       appendEvent(host.db, { type: "worker", ref: current.id, createdAt: now });
     }
-    return readRequired(host.db, current.id);
+    return { worker: readRequired(host.db, current.id), start: cancelled?.start ?? null };
   });
-  remember(dismissKeys, host.db, params.key, worker.id);
-  return worker;
+  remember(dismissKeys, host.db, params.key, begun.worker.id);
+  beginWorkerTurn(host, begun.start);
+  return begun.worker;
 }
 
 export function markConversationWorkersSeen(db: DatabaseSync, conversationId: string, now: string): void {
@@ -437,6 +443,11 @@ function assertOwn(caller: Caller, botId: string): void {
 
 function ownWorker(): MethodError {
   return new MethodError("forbidden", "a bot can only use its own workers");
+}
+
+/** Waiting on a person with no run and no capability: nothing ever started, so a stop or a dismiss cancels it. */
+function neverStarted(worker: Worker): boolean {
+  return worker.status === "needs-input" && worker.tmux === null && worker.capabilities.length === 0;
 }
 
 export function requireCapability(worker: Worker, action: "steer" | "stop" | "rerun"): void {

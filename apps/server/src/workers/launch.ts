@@ -158,16 +158,10 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     throw new MethodError("not_found", `no device ${params.device}`);
   }
   if (fresh && params.model !== undefined) assertTakesModel(params.engine);
-  if (launching && fresh) {
-    await agentsReady(host);
-    await recheckMissingAgent(host, params.engine);
-  }
+  const start = launching && fresh ? await placeStart(host, caller, params) : null;
   const worker = startWorker(host, caller, params);
-  if (!launching || !fresh) return worker;
-  const settings = readSettings(host.db);
-  const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
-  await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
-  const placement = placeWorker(placeInputOf(host, worker.bot, folder, params.device ?? null, settings.device, worker.engine));
+  if (start === null) return worker;
+  const { folder, placement } = start;
   if (!placement.placed) {
     const waiting = settleWorker(host, worker.id, {
       status: "needs-input",
@@ -187,6 +181,23 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     host.hub.flush();
     return failed;
   }
+}
+
+/** A job pinned to a device that cannot run it is refused here, so no Worker waits for an input that cannot help. */
+async function placeStart(
+  host: WorkerHost,
+  caller: Caller,
+  params: Params<"worker.start">,
+): Promise<{ readonly folder: string; readonly placement: Placement }> {
+  await agentsReady(host);
+  await recheckMissingAgent(host, params.engine);
+  const settings = readSettings(host.db);
+  const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
+  await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
+  const bot = caller.kind === "bot" ? caller.botId : (params.bot ?? "");
+  const placement = placeWorker(placeInputOf(host, bot, folder, params.device ?? null, settings.device, params.engine ?? null));
+  if (params.device !== undefined && !placement.placed) throw new MethodError("conflict", waitingProgressOf(placement));
+  return { folder, placement };
 }
 
 function engineOf(engine: string | null | undefined): WorkerEngine | null {
