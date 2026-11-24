@@ -14,6 +14,7 @@ import { readDevice, readPrimary } from "../../devices/devices.js";
 import { renderCountReport, type NamedCount } from "../model.js";
 import { MethodError } from "../../protocol/errors.js";
 import type { Services } from "../../protocol/dispatch.js";
+import { writePlannedCopies } from "./files.js";
 import {
   agentReader,
   agentSource,
@@ -22,6 +23,7 @@ import {
   type AgentRecord,
   type AgentSource,
 } from "./registry.js";
+import { writePlannedSkills } from "./skills.js";
 import {
   copyRegularFile,
   dataPath,
@@ -133,11 +135,22 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
     const tickRead = track(1, (done, total) => {
       input.emit("reading", done, total);
     });
-    const plan = await agentReader(input.source)({ root: stagingAbs, exportDir: stagedExport, botId: input.botId });
+    const plan = await agentReader(input.source)({
+      root: stagingAbs,
+      exportDir: stagedExport,
+      botId: input.botId,
+      dataDir: input.dataDir,
+      deviceId: input.deviceId,
+      folder,
+    });
     tickRead(1);
     const counts = fillCounts(input.source.kinds, plan.counts);
     const report = renderCountReport(counts, plan.skipped);
-    if (!input.dryRun) await commitImport(input, folder, counts, plan, report);
+    if (!input.dryRun) {
+      await writePlannedCopies(input.dataDir, plan.copies ?? []);
+      writePlannedSkills(input.dataDir, plan.skillWrites ?? []);
+      await commitImport(input, folder, counts, plan, report);
+    }
     return { report, folder };
   } finally {
     await rm(stagingAbs, { recursive: true, force: true });
