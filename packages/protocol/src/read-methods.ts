@@ -36,6 +36,7 @@ export const READ_METHODS = [
   "note.list",
   "note.search",
   "note.backlinks",
+  "note.revisions",
   "note.sync",
   "note.open",
   "note.close",

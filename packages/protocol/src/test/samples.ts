@@ -1337,8 +1337,37 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ notes: [{ id: "note-1", update: "AQ", stateVector: "AQ" }] }, { notes: [] }],
   },
   "note.push": {
-    params: [{ id: "note-1", update: "AQ", key: "k-push" }],
+    params: [
+      { id: "note-1", update: "AQ", key: "k-push" },
+      { id: "note-1", update: "AQ", key: "k-push", author: "local" },
+    ],
     result: [{ seq: 7 }],
+  },
+  "note.move": {
+    params: [
+      { id: "note-1", parent: "note-2", position: "a0", key: "k-move" },
+      { id: "note-1", parent: null, position: "a00", key: "k-move-root" },
+    ],
+    result: [sampleNote],
+  },
+  "note.trash": {
+    params: [{ id: "note-1", key: "k-trash" }],
+    result: [{ ...sampleNote, trashedAt: at }],
+  },
+  "note.restore": {
+    params: [{ id: "note-1", key: "k-restore" }],
+    result: [sampleNote],
+  },
+  "note.revisions": {
+    params: [{ id: "note-1" }],
+    result: [
+      { revisions: [{ id: "rev-1", author: "local", created: at, body: "Before.", props: {} }] },
+      { revisions: [] },
+    ],
+  },
+  "note.revert": {
+    params: [{ id: "note-1", revision: "rev-1", key: "k-revert" }],
+    result: [{ seq: 8 }],
   },
   "note.open": { params: [{ id: "note-1" }], result: [{}] },
   "note.close": { params: [{ id: "note-1" }], result: [{}] },

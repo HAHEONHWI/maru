@@ -3,9 +3,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { mediaPath } from "../media/store.js";
+import { forgetNotes } from "../notes/store.js";
+import { trimNoteRevisions } from "../notes/revisions.js";
+import { purgeTrashedNotes } from "../notes/tree.js";
 
 export const WORKER_RETENTION_DAYS = 30;
 export const MEDIA_GRACE_HOURS = 24;
+export const NOTE_RETENTION_DAYS = 30;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -44,6 +48,14 @@ export function collectMedia(db: DatabaseSync, dataDir: string, now: Date, grace
   const ids = withTransaction(db, () => removeMediaRows(db, cutoff));
   for (const id of ids) rmSync(mediaPath(dataDir, id), { force: true });
   return ids.length;
+}
+
+/** Drop notes that have been in the trash for 30 days, and revisions older than that. */
+export function retainNotes(db: DatabaseSync, now: Date, days = NOTE_RETENTION_DAYS): readonly string[] {
+  trimNoteRevisions(db, now, days);
+  const removed = purgeTrashedNotes(db, now, days);
+  forgetNotes(db, removed);
+  return removed;
 }
 
 function removeMediaRows(db: DatabaseSync, cutoff: string): readonly string[] {
