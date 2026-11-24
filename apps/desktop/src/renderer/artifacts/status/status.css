@@ -1,0 +1,43 @@
+.document-status,
+.documents-quarantine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.document-status p,
+.documents-quarantine p {
+  margin: 0;
+}
+
+.document-status {
+  color: var(--text-weak);
+  font-size: var(--text-sm);
+}
+
+.document-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-status-state {
+  color: var(--text);
+}
+
+.documents-pending {
+  flex: none;
+  color: var(--text-weak);
+  font-size: var(--text-xs, 12px);
+}
+
+.documents-quarantine li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}

@@ -1,6 +1,7 @@
 import type { ErrorCode, EventFrame, DocumentRecord, RequestFrame } from '@chaeyn/maru-protocol'
 import type { WebSocket } from 'ws'
 import * as Y from 'yjs'
+import { applyTextDiff, textAfterRevert } from '../../shared/text-revert'
 import { decodeBase64Url, encodeBase64Url } from './bytes'
 
 const PUSH_LIMIT = 1_048_576
@@ -9,6 +10,15 @@ const SYNC_LIMIT = 4_000_000
 type Stored = {
   record: DocumentRecord
   doc: Y.Doc
+}
+
+type StoredRevision = {
+  id: string
+  author: string
+  created: string
+  body: string
+  props: unknown
+  after: string
 }
 
 export type FakeDocumentsHost = {
@@ -26,7 +36,10 @@ export type FakeDocumentsHost = {
 export class FakeDocuments {
   dataId = 'data-1'
   backup: { at: string | null; documentSeq: number } = { at: null, documentSeq: 0 }
+  sameDisk = false
   readonly #documents = new Map<string, Stored>()
+  readonly #revisions = new Map<string, StoredRevision[]>()
+  readonly #revertKeys = new Map<string, number>()
   readonly #open = new Map<string, Set<WebSocket>>()
   readonly #pushKeys = new Map<string, number>()
   readonly #createKeys = new Map<string, string>()
@@ -63,6 +76,12 @@ export class FakeDocuments {
         return this.#trash(request.params, host)
       case 'document.restore':
         return this.#restore(request.params, host)
+      case 'document.revisions':
+        return this.#revisionsOf(request.params.id)
+      case 'document.revert':
+        return this.#revert(request.params, host)
+      case 'backup.status':
+        return this.#backupStatus()
       default:
         return null
     }
@@ -160,7 +179,9 @@ export class FakeDocuments {
       return fail('invalid_params', 'update is not a Yjs document update')
     }
     trial.destroy()
+    const beforeBody = document.doc.getText('body').toString()
     Y.applyUpdate(document.doc, bytes)
+    const afterBody = document.doc.getText('body').toString()
     const seq = host.eventSeq() + 1
     const record: DocumentRecord = {
       ...document.record,
@@ -175,8 +196,93 @@ export class FakeDocuments {
       data: { change: 'upsert', document: record },
     })
     this.#pushKeys.set(params.key, stored)
+    if (params.author && beforeBody !== afterBody) {
+      const revision: StoredRevision = {
+        id: `rev-${String(stored)}`,
+        author: params.author,
+        created: host.now(),
+        body: beforeBody,
+        props: {},
+        after: afterBody,
+      }
+      this.#revisions.set(params.id, [revision, ...(this.#revisions.get(params.id) ?? [])])
+    }
     this.#publish(params.id, bytes, host, stored)
     return ok({ seq: stored })
+  }
+
+  #revisionsOf(id: string): object {
+    if (!this.#documents.has(id)) return fail('not_found', `no document ${id}`)
+    const revisions = (this.#revisions.get(id) ?? []).map((revision) => ({
+      id: revision.id,
+      author: revision.author,
+      created: revision.created,
+      body: revision.body,
+      props: revision.props,
+    }))
+    return ok({ revisions })
+  }
+
+  #revert(
+    params: Extract<RequestFrame, { method: 'document.revert' }>['params'],
+    host: FakeDocumentsHost,
+  ): object {
+    const remembered = this.#revertKeys.get(params.key)
+    if (remembered !== undefined) return ok({ seq: remembered })
+    const document = this.#documents.get(params.id)
+    if (!document) return fail('not_found', `no document ${params.id}`)
+    const revision = (this.#revisions.get(params.id) ?? []).find(
+      (item) => item.id === params.revision,
+    )
+    if (!revision) return fail('not_found', `no revision ${params.revision}`)
+    const current = document.doc.getText('body').toString()
+    const next = textAfterRevert(revision.body, revision.after, current)
+    if (next === current) {
+      this.#revertKeys.set(params.key, document.record.updateSeq)
+      return ok({ seq: document.record.updateSeq })
+    }
+    const vector = Y.encodeStateVector(document.doc)
+    applyTextDiff(document.doc.getText('body'), next)
+    const update = Y.encodeStateAsUpdate(document.doc, vector)
+    const record: DocumentRecord = {
+      ...document.record,
+      updateSeq: host.eventSeq() + 1,
+      updated: host.now(),
+    }
+    document.record = record
+    const stored = host.store({
+      event: 'document',
+      seq: 0,
+      data: { change: 'upsert', document: record },
+    })
+    this.#revertKeys.set(params.key, stored)
+    this.#publish(params.id, update, host, stored)
+    return ok({ seq: stored })
+  }
+
+  #backupStatus(): object {
+    const at = this.backup.at
+    const run =
+      at === null
+        ? null
+        : {
+            id: 'bak-1',
+            started: at,
+            finished: at,
+            file: '/home/test/backups/maru-backup.tar',
+            size: 1,
+            documentSeq: this.backup.documentSeq,
+            error: null,
+          }
+    const schedule =
+      at !== null || this.sameDisk
+        ? { folder: '/home/test/backups', at: '03:00', keep: 14, sameDisk: this.sameDisk }
+        : null
+    return ok({
+      schedule,
+      warning: this.sameDisk ? 'Backups are on the same disk as the data' : null,
+      run,
+    })
   }
 
   #publish(id: string, bytes: Uint8Array, host: FakeDocumentsHost, seq: number): void {

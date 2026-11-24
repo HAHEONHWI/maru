@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import type { BrowserWindow, IpcMain, WebContents } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import {
@@ -5,6 +6,7 @@ import {
   type DocumentCreateInput,
   type DocumentIdInput,
   type DocumentMoveInput,
+  type DocumentRevertInput,
 } from '../../shared/documents'
 import { asBytes, isCacheId } from './bytes'
 import type { DocumentsSync } from './sync'
@@ -15,6 +17,8 @@ export type DocumentsIpcDeps = {
   ipc: IpcMainLike
   documents: DocumentsSync
   getWindow: () => BrowserWindow | null
+  /** Opens a save dialog. Omitted in tests that do not export. */
+  pickSavePath?: (name: string) => Promise<string | null>
 }
 
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
@@ -33,7 +37,12 @@ function fallback(getWindow: () => BrowserWindow | null): WebContents | null {
 }
 
 /** Renderer access to the documents cache. Bytes cross the bridge as `Uint8Array`. */
-export function registerDocumentsIpc({ ipc, documents, getWindow }: DocumentsIpcDeps): () => void {
+export function registerDocumentsIpc({
+  ipc,
+  documents,
+  getWindow,
+  pickSavePath,
+}: DocumentsIpcDeps): () => void {
   const stopUpdate = documents.onUpdate((id, update) => {
     broadcastToWindows(DOCUMENTS_CHANNELS.update, [id, update], fallback(getWindow))
   })
@@ -119,6 +128,26 @@ export function registerDocumentsIpc({ ipc, documents, getWindow }: DocumentsIpc
     if (typeof dataId !== 'string' || typeof id !== 'string') throw new Error('Unknown document.')
     return documents.quarantineState(dataId, id)
   })
+  ipc.handle(DOCUMENTS_CHANNELS.revisions, (event, id: unknown) => {
+    guard(event.sender)
+    if (typeof id !== 'string') throw new Error('Unknown document.')
+    return documents.revisions(id)
+  })
+  ipc.handle(DOCUMENTS_CHANNELS.revert, (event, raw: unknown) => {
+    guard(event.sender)
+    const input = readRevert(raw)
+    if (!input) throw new Error('Unknown document.')
+    return documents.revert(input)
+  })
+  ipc.handle(DOCUMENTS_CHANNELS.exportMarkdown, async (event, name: unknown, markdown: unknown) => {
+    guard(event.sender)
+    if (typeof name !== 'string' || typeof markdown !== 'string' || !pickSavePath) return false
+    const safe = markdownName(name)
+    const path = await pickSavePath(safe)
+    if (path === null) return false
+    await writeFile(path, markdown, 'utf8')
+    return true
+  })
 
   return () => {
     stopUpdate()
@@ -144,6 +173,18 @@ function record(raw: unknown): Record<string, unknown> | null {
 
 function isPosition(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= 1024
+}
+
+function markdownName(name: string): string {
+  const base = name.split(/[/\\]/).pop()?.trim() || 'Untitled.md'
+  return base.toLowerCase().endsWith('.md') ? base : `${base}.md`
+}
+
+function readRevert(raw: unknown): DocumentRevertInput | null {
+  const body = record(raw)
+  if (!body || typeof body.id !== 'string' || typeof body.revision !== 'string') return null
+  if (typeof body.key !== 'string' || body.key.length === 0) return null
+  return { id: body.id, revision: body.revision, key: body.key }
 }
 
 function readCreate(raw: unknown): DocumentCreateInput | null {

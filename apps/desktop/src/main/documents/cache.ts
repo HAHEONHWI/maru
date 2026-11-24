@@ -75,6 +75,9 @@ export type DocumentsCache = {
   writeState(id: string, state: Uint8Array): Promise<void>
   rewritePending(id: string, count: number): Promise<void>
   ack(id: string, bytes: Uint8Array, count: number): Promise<void>
+  /** The seq the server returned for a push, so a stale row cannot look backed up. */
+  setAckSeq(id: string, seq: number): Promise<void>
+  setBackup(backup: DocumentsBackup): Promise<void>
   setApplied(id: string, seq: number): Promise<void>
   remember(document: DocumentRecord): Promise<void>
   applyList(input: {
@@ -114,6 +117,8 @@ export function createDocumentsCache(
   let memory: Memory | null = null
   const counts = new Map<string, number>()
   const known = new Set<string>()
+  const acked = new Map<string, number>()
+  const trashedOn = new Map<string, string>()
 
   function lock<T>(fn: () => Promise<T>): Promise<T> {
     const run = chain.then(fn, fn)
@@ -133,6 +138,17 @@ export function createDocumentsCache(
     })
   }
 
+  function noticeTrash(previous: DocumentRecord | undefined, next: DocumentRecord): void {
+    if (next.trashedAt === null) {
+      trashedOn.delete(next.id)
+      return
+    }
+    const pending = counts.get(next.id) ?? 0
+    if (pending > 0 && (previous === undefined || previous.trashedAt === null)) {
+      trashedOn.set(next.id, 'another device')
+    }
+  }
+
   function saveOf(id: string): DocumentSave {
     const document = memory?.documents.find((row) => row.id === id)
     const pending = counts.get(id) ?? 0
@@ -140,9 +156,11 @@ export function createDocumentsCache(
       id,
       pending,
       offline,
+      trashedOn: trashedOn.get(id) ?? null,
       level: documentSaveLevel({
         pending,
         updateSeq: document?.updateSeq ?? 0,
+        ackedSeq: acked.get(id) ?? 0,
         backup: memory?.backup ?? EMPTY_BACKUP,
       }),
     }
@@ -244,6 +262,8 @@ export function createDocumentsCache(
       memory = null
       counts.clear()
       known.clear()
+      acked.clear()
+      trashedOn.clear()
       folderGen += 1
       switched = true
     }
@@ -416,6 +436,27 @@ export function createDocumentsCache(
         await replacePending(dir, id, count, counts)
       })
     },
+    setAckSeq(id, seq) {
+      return ensure().then(() =>
+        lock(async () => {
+          const previous = acked.get(id) ?? 0
+          if (seq > previous) acked.set(id, seq)
+        }),
+      )
+    },
+    setBackup(backup) {
+      return ensure().then(() =>
+        lock(async () => {
+          const { current } = requireActive()
+          current.backup = {
+            at: backup.at,
+            documentSeq: backup.documentSeq,
+            sameDisk: backup.sameDisk ?? current.backup.sameDisk,
+          }
+          await persist()
+        }),
+      )
+    },
     setApplied(id, seq) {
       return withDocument(id, async (_dir, current) => {
         const applied = current.applied.get(id) ?? -1
@@ -428,6 +469,7 @@ export function createDocumentsCache(
       return withDocument(document.id, async (_dir, current) => {
         const existing = current.documents.find((row) => row.id === document.id)
         if (existing && existing.updateSeq > document.updateSeq) return
+        noticeTrash(existing, document)
         current.documents = existing
           ? current.documents.map((row) => (row.id === document.id ? document : row))
           : [...current.documents, document]
@@ -443,12 +485,17 @@ export function createDocumentsCache(
           for (const document of input.documents) {
             const existing = merged.get(document.id)
             if (existing && existing.updateSeq > document.updateSeq) continue
+            noticeTrash(existing, document)
             merged.set(document.id, document)
             known.add(document.id)
           }
           current.documents = [...merged.values()]
           current.eventSeq = input.eventSeq
-          current.backup = input.backup
+          current.backup = {
+            at: input.backup.at,
+            documentSeq: input.backup.documentSeq,
+            sameDisk: input.backup.sameDisk ?? current.backup.sameDisk,
+          }
           await persist()
         }),
       )
@@ -469,6 +516,8 @@ export function createDocumentsCache(
         current.documents = current.documents.filter((document) => document.id !== id)
         current.applied.delete(id)
         known.delete(id)
+        acked.delete(id)
+        trashedOn.delete(id)
         await persist()
       })
     },
@@ -480,6 +529,8 @@ export function createDocumentsCache(
         current.applied.delete(id)
         counts.delete(id)
         known.delete(id)
+        acked.delete(id)
+        trashedOn.delete(id)
         await persist()
       })
     },
@@ -638,6 +689,7 @@ function parseBackup(value: unknown): DocumentsBackup {
   return {
     at: typeof row.at === 'string' ? row.at : null,
     documentSeq: integer(row.documentSeq),
+    ...(row.sameDisk === true ? { sameDisk: true } : {}),
   }
 }
 

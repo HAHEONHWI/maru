@@ -49,4 +49,19 @@ describe('ArtifactsHome', () => {
       'a document cannot move into its own subtree',
     )
   })
+
+  it('marks a document that still has changes waiting', async () => {
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([{ id: 'document-plan', title: 'Field report', position: 'a0' }])
+    api.show({
+      id: 'document-plan',
+      level: 'device',
+      pending: 1,
+      backup: { at: null, documentSeq: 0 },
+    })
+    startCatalog(api)
+    render(<ArtifactsHome />)
+    expect(await screen.findByText('Waiting')).toBeTruthy()
+  })
 })

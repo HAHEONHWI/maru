@@ -18,4 +18,23 @@ describe('documentSaveLevel', () => {
   it('is backed up only after a backup has passed the document', () => {
     expect(documentSaveLevel({ pending: 0, updateSeq: 4, backup })).toBe('backed-up')
   })
+
+  it('stays on the server after an ack until that new seq is in a backup', () => {
+    expect(documentSaveLevel({ pending: 1, updateSeq: 4, ackedSeq: 4, backup })).toBe('device')
+    expect(documentSaveLevel({ pending: 0, updateSeq: 4, ackedSeq: 5, backup })).toBe('server')
+    expect(
+      documentSaveLevel({
+        pending: 0,
+        updateSeq: 5,
+        ackedSeq: 5,
+        backup: { ...backup, documentSeq: 5 },
+      }),
+    ).toBe('backed-up')
+  })
+
+  it('never treats a same-disk backup as backed up', () => {
+    expect(
+      documentSaveLevel({ pending: 0, updateSeq: 4, backup: { ...backup, sameDisk: true } }),
+    ).toBe('server')
+  })
 })

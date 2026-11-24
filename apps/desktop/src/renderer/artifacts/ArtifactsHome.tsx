@@ -9,6 +9,7 @@ import {
   type DocumentTreeNode,
 } from '../../shared/document-tree'
 import { useDocumentsSnapshot } from './catalog'
+import { QuarantineList } from './status/QuarantineList'
 import {
   DOCUMENT_DRAG,
   openDocumentTab,
@@ -49,6 +50,7 @@ export function ArtifactsHome() {
           {alert}
         </p>
       ) : null}
+      <QuarantineList />
       {!live && !needle ? <p className="documents-empty">No documents yet.</p> : null}
       {matches ? (
         <section className="documents-section" aria-label="Matches">
@@ -157,6 +159,8 @@ function TreeRows({ nodes, depth }: { nodes: readonly DocumentTreeNode[]; depth:
 }
 
 function DocumentRow({ document, depth }: { document: DocumentRecord; depth: number }) {
+  const snapshot = useDocumentsSnapshot()
+  const waiting = snapshot.saves.some((save) => save.id === document.id && save.pending > 0)
   return (
     <div
       className="documents-row"
@@ -182,6 +186,7 @@ function DocumentRow({ document, depth }: { document: DocumentRecord; depth: num
       >
         {labelOf(document)}
       </button>
+      {waiting ? <span className="documents-pending">Waiting</span> : null}
       <button
         type="button"
         className="documents-icon-button"

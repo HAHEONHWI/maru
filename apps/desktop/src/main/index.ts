@@ -605,6 +605,16 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     documents: documentsSync,
     getWindow: () => mainWindow,
+    pickSavePath: async (name) => {
+      const window = mainWindow
+      const options = { defaultPath: name }
+      const picked =
+        window && !window.isDestroyed()
+          ? await dialog.showSaveDialog(window, options)
+          : await dialog.showSaveDialog(options)
+      if (picked.canceled || !picked.filePath) return null
+      return picked.filePath
+    },
   })
   app.on('will-quit', () => {
     stopDocumentsIpc()

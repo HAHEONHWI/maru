@@ -43,6 +43,9 @@ export const DOCUMENTS_CHANNELS = {
   stageMedia: 'documents:stage-media',
   quarantine: 'documents:quarantine',
   quarantineState: 'documents:quarantine-state',
+  revisions: 'documents:revisions',
+  revert: 'documents:revert',
+  exportMarkdown: 'documents:export-markdown',
   update: 'documents:update',
   saveChanged: 'documents:save-changed',
   indexChanged: 'documents:index-changed',
@@ -54,6 +57,8 @@ export type DocumentSaveLevel = 'device' | 'server' | 'backed-up'
 export type DocumentsBackup = {
   readonly at: string | null
   readonly documentSeq: number
+  /** A copy on the data disk does not count as backed up (spec 0040 §4.1). */
+  readonly sameDisk?: boolean
 }
 
 export type DocumentSave = {
@@ -61,7 +66,26 @@ export type DocumentSave = {
   readonly level: DocumentSaveLevel
   readonly pending: number
   readonly offline: boolean
+  /** Set when this device still holds edits of a document trashed somewhere else. */
+  readonly trashedOn?: string | null
 }
+
+/** One stored agent, bot, or import write. Newest first from `document.revisions`. */
+export type DocumentRevision = {
+  readonly id: string
+  readonly author: string
+  readonly created: string
+  readonly body: string
+  readonly props: unknown
+}
+
+export type DocumentRevertInput = {
+  readonly id: string
+  readonly revision: string
+  readonly key: string
+}
+
+export type DocumentRevertResult = { ok: true } | { ok: false; message: string }
 
 export type DocumentsSnapshot = {
   readonly dataId: string | null
@@ -97,6 +121,11 @@ export interface DocumentsApi {
   quarantine(): Promise<QuarantinedDocument[]>
   /** State plus pending for a quarantined document, for a later Markdown export. */
   quarantineState(dataId: string, id: string): Promise<Uint8Array | null>
+  revisions(id: string): Promise<DocumentRevision[]>
+  /** `document.revert`. Later typing outside the agent's write is kept. */
+  revert(input: DocumentRevertInput): Promise<DocumentRevertResult>
+  /** Write a Markdown export. Resolves false when the person cancels the save dialog. */
+  exportMarkdown(name: string, markdown: string): Promise<boolean>
   onUpdate(listener: (id: string, update: Uint8Array) => void): () => void
   onSave(listener: (save: DocumentSave) => void): () => void
   onIndex(listener: (snapshot: DocumentsSnapshot) => void): () => void
@@ -111,10 +140,14 @@ const EMPTY_BACKUP: DocumentsBackup = { at: null, documentSeq: 0 }
 export function documentSaveLevel(input: {
   readonly pending: number
   readonly updateSeq: number
+  /** Seq of the newest push this device saw acknowledged. Higher than a stale row seq. */
+  readonly ackedSeq?: number
   readonly backup: DocumentsBackup
 }): DocumentSaveLevel {
   if (input.pending > 0) return 'device'
   const backup = input.backup ?? EMPTY_BACKUP
-  if (backup.at !== null && input.updateSeq <= backup.documentSeq) return 'backed-up'
+  const seq = Math.max(input.updateSeq, input.ackedSeq ?? 0)
+  if (backup.at !== null && backup.sameDisk !== true && seq <= backup.documentSeq)
+    return 'backed-up'
   return 'server'
 }

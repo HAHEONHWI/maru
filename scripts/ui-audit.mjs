@@ -74,6 +74,17 @@ export const STATES = [
   { id: "artifacts-document", scenario: "default", enter: ["artifacts", "document"] },
   { id: "artifacts-empty", scenario: "default", enter: ["artifacts", "empty"] },
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
+  { id: "artifacts-saved-device", scenario: "default", enter: ["artifacts", "saved-device"] },
+  { id: "artifacts-saved-server", scenario: "default", enter: ["artifacts", "saved-server"] },
+  { id: "artifacts-backed-up", scenario: "default", enter: ["artifacts", "backed-up"] },
+  { id: "artifacts-offline", scenario: "default", enter: ["artifacts", "offline"] },
+  { id: "artifacts-backup-stale", scenario: "default", enter: ["artifacts", "backup-stale"] },
+  { id: "artifacts-same-disk", scenario: "default", enter: ["artifacts", "same-disk"] },
+  { id: "artifacts-revision", scenario: "default", enter: ["artifacts", "revision"] },
+  { id: "artifacts-trashed-remote", scenario: "default", enter: ["artifacts", "trashed-remote"] },
+  { id: "artifacts-not-saved", scenario: "default", enter: ["artifacts", "not-saved"] },
+  { id: "artifacts-move-refused", scenario: "default", enter: ["artifacts", "move-refused"] },
+  { id: "artifacts-pending", scenario: "default", enter: ["artifacts", "pending"] },
   {
     id: "new-bot",
     scenario: "default",
@@ -2300,6 +2311,16 @@ export async function enterState(action, arg, mac) {
     const hook = window.__maruDocuments;
     if (!hook) throw new Error("documents audit hook is missing");
     hook.reset();
+    const textHas = (needle) => (document.body.textContent || "").includes(needle);
+    const field = {
+      id: "document-plan",
+      title: "Field report",
+      body: "A line about the river.",
+      props: { place: "north" },
+    };
+    const now = new Date().toISOString();
+    const recent = new Date(Date.now() - 60 * 1000).toISOString();
+    const stale = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
     if (arg === "list") {
       hook.seed([
         { id: "document-inbox", title: "Inbox" },
@@ -2312,18 +2333,119 @@ export async function enterState(action, arg, mac) {
       ]);
       await hook.openHome();
     } else if (arg === "document") {
-      hook.seed([
-        {
-          id: "document-plan",
-          title: "Field report",
-          body: "A line about the river.",
-          props: { place: "north" },
+      hook.seed([field]);
+      await hook.openDocument("document-plan");
+    } else if (arg === "saved-device") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "device",
+        pending: 1,
+        offline: false,
+        backup: { at: null, documentSeq: 0 },
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "saved-server") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "server",
+        pending: 0,
+        backup: { at: null, documentSeq: 0 },
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "backed-up") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "backed-up",
+        pending: 0,
+        backup: { at: recent, documentSeq: 9, sameDisk: false },
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "offline") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "device",
+        pending: 2,
+        offline: true,
+        backup: { at: null, documentSeq: 0 },
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "backup-stale") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "backed-up",
+        pending: 0,
+        backup: { at: stale, documentSeq: 9, sameDisk: false },
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "same-disk") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "server",
+        pending: 0,
+        backup: { at: recent, documentSeq: 9, sameDisk: true },
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "revision") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "server",
+        pending: 0,
+        revision: {
+          id: "rev-1",
+          author: "agent",
+          created: now,
+          body: "hello world",
+          after: "hi world",
         },
-      ]);
+      });
       await hook.openDocument("document-plan");
     } else if (arg === "empty") {
       hook.seed([{ id: "document-empty", title: "" }]);
       await hook.openDocument("document-empty");
+    } else if (arg === "trashed-remote") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "server",
+        pending: 0,
+        trashedOn: "Phone",
+      });
+      await hook.openDocument("document-plan");
+    } else if (arg === "not-saved") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        quarantine: [
+          {
+            dataId: "memory",
+            id: "document-plan",
+            reason: "the server has no such document",
+            title: "Field report",
+            body: "A line about the river.",
+          },
+        ],
+      });
+      await hook.openHome();
+    } else if (arg === "move-refused") {
+      hook.seed([field]);
+      await hook.openHome();
+      hook.warn("a document cannot move into its own subtree");
+    } else if (arg === "pending") {
+      hook.seed([field]);
+      hook.show({
+        id: "document-plan",
+        level: "device",
+        pending: 1,
+        backup: { at: null, documentSeq: 0 },
+      });
+      await hook.openHome();
     } else {
       await hook.openHome();
     }
@@ -2331,6 +2453,36 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector(".documents-home, .documents-editor"),
       "artifacts",
     );
+    if (arg === "saved-device") {
+      await wait(
+        () => textHas("Saved on this computer") || textHas("Saved on this Mac"),
+        "saved on this computer",
+      );
+    } else if (arg === "document" || arg === "saved-server") {
+      await wait(() => textHas("Saved on server"), "saved on server");
+    } else if (arg === "backed-up") {
+      await wait(() => textHas("Backed up "), "backed up");
+    } else if (arg === "offline") {
+      await wait(() => textHas("Offline, 2 changes waiting"), "offline changes");
+    } else if (arg === "backup-stale") {
+      await wait(() => textHas("Not backed up since"), "stale backup");
+    } else if (arg === "same-disk") {
+      await wait(
+        () => textHas("Backups are on the same disk as the data"),
+        "same disk",
+      );
+      if (textHas("Backed up ")) throw new Error("a same-disk backup must not read Backed up");
+    } else if (arg === "revision") {
+      await wait(() => textHas("Undo"), "undo");
+    } else if (arg === "trashed-remote") {
+      await wait(() => textHas("Moved to trash on Phone"), "moved to trash");
+    } else if (arg === "not-saved") {
+      await wait(() => textHas("Export as Markdown"), "export markdown");
+    } else if (arg === "move-refused") {
+      await wait(() => document.querySelector(".documents-alert"), "move refusal");
+    } else if (arg === "pending") {
+      await wait(() => textHas("Waiting"), "pending changes");
+    }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

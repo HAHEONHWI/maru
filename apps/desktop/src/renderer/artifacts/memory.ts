@@ -3,12 +3,17 @@ import * as Y from 'yjs'
 import type {
   DocumentIdInput,
   DocumentMutation,
+  DocumentRevertInput,
+  DocumentRevertResult,
+  DocumentRevision,
   DocumentSave,
   DocumentsApi,
+  DocumentsBackup,
   DocumentsSnapshot,
   QuarantinedDocument,
 } from '../../shared/documents'
 import { firstLine, leavesCollection, makesCycle } from '../../shared/document-tree'
+import { applyTextDiff, textAfterRevert } from '../../shared/text-revert'
 import { clearLiveTitles } from './catalog'
 
 export type SeedDocument = {
@@ -23,9 +28,32 @@ export type SeedDocument = {
   readonly position?: string
 }
 
+export type DocumentStatusSeed = {
+  readonly id: string
+  readonly level?: DocumentSave['level']
+  readonly pending?: number
+  readonly offline?: boolean
+  readonly backup?: DocumentsBackup
+  readonly trashedOn?: string | null
+  readonly revision?: {
+    readonly id: string
+    readonly author: string
+    readonly created: string
+    readonly body: string
+    readonly after: string
+  } | null
+  readonly quarantine?: readonly (QuarantinedDocument & {
+    readonly title?: string
+    readonly body?: string
+  })[]
+}
+
 export type DocumentsMemory = DocumentsApi & {
   reset(): void
   seed(documents: readonly SeedDocument[]): void
+  /** Presents one header state for tests and the UI audit. */
+  show(status: DocumentStatusSeed): void
+  readonly exports: { name: string; markdown: string }[]
 }
 
 type Row = {
@@ -40,6 +68,14 @@ export function createDocumentsMemory(): DocumentsMemory {
   const rows = new Map<string, Row>()
   const keys = new Map<string, string>()
   let eventSeq = 0
+  let offline = false
+  let backup: DocumentsBackup = { at: null, documentSeq: 0 }
+  let saves: DocumentSave[] = []
+  const revisionRows = new Map<string, DocumentRevision[]>()
+  const revisionAfter = new Map<string, string>()
+  let quarantined: QuarantinedDocument[] = []
+  const quarantineBodies = new Map<string, Uint8Array>()
+  const exports: { name: string; markdown: string }[] = []
   const updateListeners = new Set<(id: string, update: Uint8Array) => void>()
   const saveListeners = new Set<(save: DocumentSave) => void>()
   const indexListeners = new Set<(snapshot: DocumentsSnapshot) => void>()
@@ -55,11 +91,11 @@ export function createDocumentsMemory(): DocumentsMemory {
   function snapshot(): DocumentsSnapshot {
     return {
       dataId: 'memory',
-      offline: false,
+      offline,
       eventSeq,
-      backup: { at: null, documentSeq: 0 },
+      backup,
       documents: records(),
-      saves: [],
+      saves,
     }
   }
 
@@ -188,10 +224,20 @@ export function createDocumentsMemory(): DocumentsMemory {
       return 'media-memory'
     },
     async quarantine() {
-      return [] as QuarantinedDocument[]
+      return quarantined
     },
-    async quarantineState() {
-      return null
+    async quarantineState(dataId, id) {
+      return quarantineBodies.get(`${dataId}:${id}`) ?? null
+    },
+    async revisions(id) {
+      return revisionRows.get(id) ?? []
+    },
+    async revert(input) {
+      return revertTo(input)
+    },
+    async exportMarkdown(name, markdown) {
+      exports.push({ name, markdown })
+      return true
     },
     onUpdate(listener) {
       updateListeners.add(listener)
@@ -210,9 +256,61 @@ export function createDocumentsMemory(): DocumentsMemory {
       rows.clear()
       keys.clear()
       eventSeq = 0
+      offline = false
+      backup = { at: null, documentSeq: 0 }
+      saves = []
+      revisionRows.clear()
+      revisionAfter.clear()
+      quarantined = []
+      quarantineBodies.clear()
+      exports.splice(0)
       clearLiveTitles()
       emitIndex()
     },
+    show(status) {
+      if (status.offline !== undefined) offline = status.offline
+      if (status.backup) backup = status.backup
+      const previous = saves.find((row) => row.id === status.id)
+      const next: DocumentSave = {
+        id: status.id,
+        level: status.level ?? previous?.level ?? 'server',
+        pending: status.pending ?? previous?.pending ?? 0,
+        offline: status.offline ?? offline,
+        trashedOn:
+          status.trashedOn === undefined ? (previous?.trashedOn ?? null) : status.trashedOn,
+      }
+      saves = [...saves.filter((row) => row.id !== status.id), next]
+      if (status.revision) {
+        revisionRows.set(status.id, [
+          {
+            id: status.revision.id,
+            author: status.revision.author,
+            created: status.revision.created,
+            body: status.revision.body,
+            props: {},
+          },
+        ])
+        revisionAfter.set(status.revision.id, status.revision.after)
+      } else if (status.revision === null) {
+        revisionRows.delete(status.id)
+      }
+      if (status.quarantine) {
+        quarantined = status.quarantine.map((item) => ({
+          dataId: item.dataId,
+          id: item.id,
+          reason: item.reason,
+        }))
+        quarantineBodies.clear()
+        for (const item of status.quarantine) {
+          const doc = new Y.Doc()
+          writeDoc(doc, item.title ?? '', item.body ?? '', null)
+          quarantineBodies.set(`${item.dataId}:${item.id}`, Y.encodeStateAsUpdate(doc))
+          doc.destroy()
+        }
+      }
+      emitIndex()
+    },
+    exports,
     seed(documents) {
       for (const document of documents) {
         const doc = new Y.Doc()
@@ -256,8 +354,30 @@ export function createDocumentsMemory(): DocumentsMemory {
     const document = rows.get(input.id)
     if (!document || root === null) return missing(input.id)
     keys.set(input.key, input.id)
+    if (!trashing) {
+      saves = saves.map((row) => (row.id === input.id ? { ...row, trashedOn: null } : row))
+    }
     emitIndex()
     return { ok: true, document: root }
+  }
+
+  function revertTo(input: DocumentRevertInput): DocumentRevertResult {
+    const row = rows.get(input.id)
+    const revision = (revisionRows.get(input.id) ?? []).find((item) => item.id === input.revision)
+    if (!row || !revision) return { ok: false, message: `no revision ${input.revision}` }
+    const body = row.doc.getText('body')
+    const next = textAfterRevert(
+      revision.body,
+      revisionAfter.get(revision.id) ?? null,
+      body.toString(),
+    )
+    const vector = Y.encodeStateVector(row.doc)
+    row.doc.transact(() => applyTextDiff(body, next))
+    const update = Y.encodeStateAsUpdate(row.doc, vector)
+    if (update.byteLength > 0) {
+      for (const listener of updateListeners) listener(input.id, update)
+    }
+    return { ok: true }
   }
 
   return api

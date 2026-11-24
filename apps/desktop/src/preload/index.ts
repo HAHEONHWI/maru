@@ -433,6 +433,10 @@ const documents: DocumentsApi = {
   quarantine: () => ipcRenderer.invoke(DOCUMENTS_CHANNELS.quarantine),
   quarantineState: (dataId, id) =>
     ipcRenderer.invoke(DOCUMENTS_CHANNELS.quarantineState, dataId, id),
+  revisions: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.revisions, id),
+  revert: (input) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.revert, input),
+  exportMarkdown: (name, markdown) =>
+    ipcRenderer.invoke(DOCUMENTS_CHANNELS.exportMarkdown, name, markdown),
   onUpdate: (listener) => {
     const forward = (_event: IpcRendererEvent, id: string, update: Uint8Array) =>
       listener(id, update)

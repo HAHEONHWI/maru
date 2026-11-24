@@ -398,7 +398,7 @@ const OLD_MAIN_TEXT: Record<OldMainAction, { title: (name: string) => string; ve
 function oldMainWarning(ask: OldMainAsk, current: string): string {
   const { name, at } = ask.handover
   return ask.action === 'back'
-    ? `${name} becomes the main device again with its copy from ${isoDay(at)}. Everything done on ${current} since then is lost. To keep that work, move the main device back to ${name} instead.`
+    ? `${name} becomes the main device again with its copy from ${isoDay(at)}. Everything done on ${current} since then is lost. Document edits this app still holds are kept and sent back. To keep other work, move the main device back to ${name} instead.`
     : `The copy of the main device on ${name} is deleted. After that you cannot go back to ${name}.`
 }
 
