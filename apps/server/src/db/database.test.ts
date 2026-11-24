@@ -126,8 +126,9 @@ describe("migrate from an empty file", () => {
         { version: 27, name: "skill_loop" },
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
+        { version: 30, name: "plugin_cwd" },
       ]);
-      expect(SCHEMA_VERSION).toBe(29);
+      expect(SCHEMA_VERSION).toBe(30);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -225,6 +226,7 @@ describe("migrate from an empty file", () => {
         { version: 27, name: "skill_loop" },
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
+        { version: 30, name: "plugin_cwd" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -359,6 +361,7 @@ describe("migrate from an empty file", () => {
         { version: 27, name: "skill_loop" },
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
+        { version: 30, name: "plugin_cwd" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -864,6 +867,43 @@ describe("migrate from an empty file", () => {
       expect(() => {
         db.prepare("UPDATE bots SET check_in_minutes = 10 WHERE id = 'bot-1'").run();
       }).toThrow(/CHECK/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("makes a plugin connector folder under the data directory relative to it (migration 30)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 29),
+      );
+      db.prepare(
+        "INSERT INTO plugins (id, version, title, source, manifest_hash, installed_at, skills) VALUES ('notes', '1.0.0', 'Notes', 'folder', ?, '2026-01-01T00:00:00.000Z', '[]')",
+      ).run("0".repeat(64));
+      const insert = db.prepare(
+        "INSERT INTO connectors (id, title, plugin_id, transport, command, args, cwd, auth) VALUES (?, ?, ?, 'stdio', 'node', '[]', ?, 'local')",
+      );
+      insert.run("root", "Root", "notes", "/home/test/.maru/plugins/notes");
+      insert.run("sub", "Sub", "notes", "/home/test/.maru/plugins/notes/server");
+      insert.run("outside", "Outside", "notes", "/opt/notes");
+      insert.run("prefix", "Prefix", "notes", "/home/test/.maru/plugins/notes-old");
+      insert.run("mine", "Mine", null, "/home/test/.maru/plugins/notes");
+      migrate(db);
+      const cwd = Object.fromEntries(
+        db
+          .prepare("SELECT id, cwd FROM connectors ORDER BY id")
+          .all()
+          .map((row) => [String(row.id), row.cwd]),
+      );
+      expect(cwd).toEqual({
+        root: "plugins/notes",
+        sub: "plugins/notes/server",
+        outside: "/opt/notes",
+        prefix: "/home/test/.maru/plugins/notes-old",
+        mine: "/home/test/.maru/plugins/notes",
+      });
     } finally {
       db.close();
     }

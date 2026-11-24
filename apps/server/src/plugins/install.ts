@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync, copyFileSync, chmodSync, type Stats } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parse, pluginRecord, type CatalogPlugin, type Params, type PluginRecord, type Result } from "@chaeyn/maru-protocol";
 import { writeAudit } from "../approvals/audit.js";
@@ -65,7 +65,7 @@ export function installPlugin(
     }
     withTransaction(db, () => {
       insertPlugin(db, manifest, source, now);
-      for (const connector of connectors) insertPluginConnector(db, manifest.id, connector, pluginDest);
+      for (const connector of connectors) insertPluginConnector(db, manifest.id, connector, dataDir);
       for (const connector of connectors) appendEvent(db, { type: "connector", ref: connector.id, createdAt: now });
       appendEvent(db, { type: "plugin", ref: manifest.id, createdAt: now });
       writeAudit(db, now, actor, "plugin.install", manifest.id);
@@ -246,7 +246,7 @@ function insertPlugin(db: DatabaseSync, manifest: PluginManifest, source: "catal
   ).run(parsed.value.id, parsed.value.version, parsed.value.title, parsed.value.source, parsed.value.hash, parsed.value.installedAt, JSON.stringify(parsed.value.skills));
 }
 
-function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: ParsedConnector, pluginDir: string): void {
+function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: ParsedConnector, dataDir: string): void {
   const trust = connector.trustReadOnly ? 1 : 0;
   if (connector.transport === "http") {
     db.prepare(
@@ -278,7 +278,7 @@ function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: Pa
     pluginId,
     connector.command,
     JSON.stringify(connector.args),
-    storedCwd(connector.cwd, pluginDir),
+    storedCwd(connector.cwd, dataDir, pluginId),
     connector.auth,
     JSON.stringify(connector.keyFields),
     connector.guidelines,
@@ -287,10 +287,14 @@ function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: Pa
   );
 }
 
-function storedCwd(cwd: string | null, pluginDir: string): string {
+/** A folder inside the data directory is stored relative to it, so a restored backup finds it under another home. */
+function storedCwd(cwd: string | null, dataDir: string, pluginId: string): string {
+  const pluginDir = join(dataDir, "plugins", pluginId);
   const resolved = cwd === null ? pluginDir : isAbsolute(cwd) ? cwd : resolve(pluginDir, cwd);
-  if (resolved.length < 1 || resolved.length > 1024) throw new MethodError("invalid_params", "cwd is too long");
-  return resolved;
+  const inside = relative(resolve(dataDir), resolved);
+  const stored = inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside) ? resolved : inside;
+  if (stored.length < 1 || stored.length > 1024) throw new MethodError("invalid_params", "cwd is too long");
+  return stored;
 }
 
 function listPluginRecords(db: DatabaseSync): PluginRecord[] {

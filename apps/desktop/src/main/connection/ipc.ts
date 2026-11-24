@@ -50,6 +50,11 @@ export function registerConnectionIpc({
       return maruServer.pair({ url, code })
     },
   )
+  ipc.handle(MARU_SERVER_CHANNELS.move, (event, url: unknown): MaruServerPairResult => {
+    if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+    if (typeof url !== 'string') return { ok: false, error: 'Enter the new server address.' }
+    return maruServer.move(url)
+  })
   ipc.handle(MARU_SERVER_CHANNELS.remove, (event) =>
     fromWindow(event.sender) ? maruServer.remove() : maruServer.view(),
   )
@@ -60,6 +65,7 @@ export function registerConnectionIpc({
       MARU_SERVER_CHANNELS.get,
       MARU_SERVER_CHANNELS.pair,
       MARU_SERVER_CHANNELS.remove,
+      MARU_SERVER_CHANNELS.move,
     ]) {
       ipc.removeHandler(channel)
     }

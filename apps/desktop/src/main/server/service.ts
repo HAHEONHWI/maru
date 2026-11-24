@@ -67,6 +67,7 @@ export type MaruServerService = {
   roster(): ServerRoster
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
   remove(): MaruServerView
+  move(url: string): MaruServerPairResult
   wake(): void
   stop(): void
   onView(listener: (view: MaruServerView) => void): () => void
@@ -154,6 +155,25 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
         return {
           ok: false,
           error: `Paired, but the setting could not be saved: ${error instanceof Error ? error.message : String(error)}`,
+        }
+      }
+      disconnect()
+      paired = next
+      connect(next)
+      return { ok: true, view: view() }
+    },
+    move(input) {
+      if (!paired) return { ok: false, error: 'Pair a Maru Server first.' }
+      const url = input.trim()
+      const urlError = maruServerUrlError(url)
+      if (urlError) return { ok: false, error: urlError }
+      const next = { url, device: paired.device }
+      try {
+        writePairedServer(deps.file, next)
+      } catch (error) {
+        return {
+          ok: false,
+          error: `The new address could not be saved: ${error instanceof Error ? error.message : String(error)}`,
         }
       }
       disconnect()

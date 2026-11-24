@@ -24,6 +24,8 @@ export interface MaruServerApi {
   get(): Promise<MaruServerView>
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
   remove(): Promise<MaruServerView>
+  /** Points the paired server at a new address and keeps this device's key, so no new pairing is needed. */
+  move(url: string): Promise<MaruServerPairResult>
   onChange(listener: (view: MaruServerView) => void): () => void
 }
 
@@ -31,6 +33,7 @@ export const MARU_SERVER_CHANNELS = {
   get: 'maru-server:get',
   pair: 'maru-server:pair',
   remove: 'maru-server:remove',
+  move: 'maru-server:move',
   changed: 'maru-server:changed',
 } as const
 
