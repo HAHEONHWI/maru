@@ -154,7 +154,7 @@ export function stopWorker(host: LoopHost, caller: Caller, params: Params<"worke
   const start = withTransaction(host.db, () => {
     const current = ownedWorker(host.db, caller, params.id);
     const now = host.now().toISOString();
-    if (neverStarted(current)) return patchWorker(host.db, current, { status: "cancelled" }, now).start;
+    if (neverStarted(current)) return patchWorker(host.db, current, { status: "cancelled" }, now, true).start;
     requireCapability(current, "stop");
     if (inbox && current.tmux === null) appendInbox(host.db, current.id, { kind: "stop" });
     if (!current.stopRequested) {
@@ -192,7 +192,7 @@ export function dismissWorker(host: LoopHost, caller: Caller, params: Params<"wo
   const begun = withTransaction(host.db, () => {
     const owned = ownedWorker(host.db, caller, params.id);
     const now = host.now().toISOString();
-    const cancelled = neverStarted(owned) ? patchWorker(host.db, owned, { status: "cancelled" }, now) : null;
+    const cancelled = neverStarted(owned) ? patchWorker(host.db, owned, { status: "cancelled" }, now, true) : null;
     const current = cancelled?.worker ?? owned;
     if (!current.seen) {
       host.db.prepare("UPDATE workers SET seen = 1, updated_at = ? WHERE id = ?").run(now, current.id);
@@ -286,7 +286,12 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
   return { worker, start: ENDED.has(worker.status) ? { conversationId: worker.conversation, prompt: endedLine(worker) } : null };
 }
 
-function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now: string): Begun {
+/**
+ * A Worker cancelled on purpose (a stop, or a stop or dismiss of one that never
+ * started) ends quietly: no notice and no wake-up turn, because the
+ * one who would be told is the one who did it.
+ */
+function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now: string, ownCancel = false): Begun {
   const status = patch.status ?? current.status;
   const title = patch.title ?? current.title;
   const progress = patch.progress === undefined ? current.progress : patch.progress;
@@ -298,6 +303,7 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
   const tmux = patch.tmux === undefined ? current.tmux : patch.tmux;
   const capabilities = patch.capabilities ?? current.capabilities;
   const stopRequested = patch.stopRequested ?? current.stopRequested;
+  const quiet = status === "cancelled" && (ownCancel || stopRequested);
   const same =
     status === current.status &&
     title === current.title &&
@@ -326,14 +332,14 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
     tmux,
     JSON.stringify(capabilities),
     boolBit(stopRequested),
-    status === current.status ? boolBit(current.seen) : seenBit(status),
+    status === current.status ? boolBit(current.seen) : quiet ? 1 : seenBit(status),
     now,
     current.id,
   );
   appendEvent(db, { type: "worker", ref: current.id, createdAt: now });
   const worker = readRequired(db, current.id);
   let start: Begun["start"] = null;
-  if (status !== current.status) {
+  if (status !== current.status && !quiet) {
     if (noticeKind(status) !== null) appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
     if (ENDED.has(status) && !ENDED.has(current.status)) start = { conversationId: worker.conversation, prompt: endedLine(worker) };
   }
