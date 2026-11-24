@@ -278,8 +278,18 @@ async function prompt(params: unknown): Promise<unknown> {
   const said = readList(params, "prompt")
     .map((block) => readText(block, "text") ?? "")
     .join("\n");
+  if (said.includes("MARU_FAKE_POLITE_LIMIT")) {
+    // Works until a call is refused, then sums up, as a model told about the limit does.
+    for (let n = 0; n < 60; n += 1) {
+      const answer = await session.mcp.request("tools/call", { name: "shell", arguments: { command: "printf x >> runs" } });
+      if (readText(answer, "isError") === undefined && JSON.stringify(answer).includes('"isError":true')) break;
+    }
+    say(sessionId, "I stopped at the limit. Say continue to go on.");
+    return { stopReason: "end_turn" };
+  }
   if (said.includes("MARU_FAKE_LIMIT")) {
-    for (let n = 0; n < 21; n += 1) {
+    // Ignores the limit: keeps calling past the step limit (50) and the refusals after it.
+    for (let n = 0; n < 60; n += 1) {
       if (session.abort.signal.aborted) break;
       await session.mcp.request("tools/call", {
         name: "shell",

@@ -51,6 +51,7 @@ import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { composeSystem, contextFor, withSummary } from "./context.js";
+import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
 import {
   chainFor,
@@ -69,7 +70,8 @@ import {
 
 export { MODEL_TOOLS };
 
-export const STEP_LIMIT = 20;
+/** The most tool calls one turn may make. A bot that merges, builds, and starts Workers in one turn needs more than 20. */
+export const STEP_LIMIT = 50;
 
 export interface StoredToolCall {
   readonly id: string;
@@ -625,7 +627,8 @@ async function collect(
     await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window", lines));
   }
   const compaction = readCompaction(host.db, active.conversationId);
-  const system = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
+  const base = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
+  const system = last ? [base, STEP_LIMIT_NOTE].filter((part) => part.length > 0).join("\n\n") : base;
   const storedRows = listStoredMessages(host.db, active.conversationId);
   const throughSeq = compaction.throughSeq;
   const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);

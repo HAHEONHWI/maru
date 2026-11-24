@@ -24,6 +24,7 @@ import { removeTempHomes, tempHome } from "../../daemon/temp-home.test-util.js";
 import {
   sendConversation,
   setToolRunner,
+  STEP_LIMIT,
   stopConversation,
   unavailableTool,
   type LoopHost,
@@ -34,6 +35,7 @@ import { Hub } from "../../protocol/hub.js";
 import type { ModelEvent, Provider } from "../types.js";
 import type { SecretStore } from "../../secrets/store.js";
 import { installToolRunner } from "../../tools/run.js";
+import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 import { setAgentWritingBeatMs } from "./pool.js";
 import { runAgentTool } from "./turn.js";
 import {
@@ -382,14 +384,27 @@ describe("agent wire", () => {
     expect(text(row, "error")).toContain("step limit");
     expect(exists(join(fixture.fakeDir, "cancel"))).toBe(true);
     const folder = botFolder(fixture.dataDir, "bot-1");
-    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(19));
+    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(STEP_LIMIT - 1));
     const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
       (row) => row.message.kind === "step",
     );
-    expect(steps.filter((row) => row.step?.status === "done")).toHaveLength(19);
+    expect(steps.filter((row) => row.step?.status === "done")).toHaveLength(STEP_LIMIT - 1);
     expect(steps.filter((row) => row.step?.status === "failed")).toHaveLength(
       1,
     );
+  });
+
+  it("ends a turn at the step limit with the bot's own summary when it stops calling tools", async () => {
+    const fixture = await harness({ permission: "full" });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_POLITE_LIMIT",
+    });
+    expect(await settle(fixture.db, sent.turn, 30_000)).toBe("done");
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("I stopped at the limit. Say continue to go on.");
+    const folder = botFolder(fixture.dataDir, "bot-1");
+    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(STEP_LIMIT - 1));
   });
 
   it("stores a failed step at the limit and does not run that call", async () => {
@@ -449,10 +464,8 @@ describe("agent wire", () => {
       execute,
     });
     expect(first.isError).toBe(false);
-    expect(second).toEqual({
-      text: "the step limit was reached",
-      isError: true,
-    });
+    // The model is told why it stopped; the stored step keeps the short reason.
+    expect(second).toEqual({ text: STEP_LIMIT_NOTE, isError: true });
     expect(ran).toBe(1);
     const failed = listStoredMessages(db, conversationId).find(
       (row) => row.step?.callId === "c2",

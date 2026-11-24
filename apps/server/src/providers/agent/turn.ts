@@ -5,6 +5,7 @@ import { appendEvent, withTransaction } from "../../db/database.js";
 import type { LoopHost, StoredToolCall, ToolOutcome } from "../../loop/engine.js";
 import { redactStoredText } from "../../tools/redact.js";
 import type { AgentToolCall, AgentToolResult } from "../types.js";
+import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 
 export type ToolBudget = { n: number };
 
@@ -32,7 +33,8 @@ export async function runAgentTool(input: {
   const narration = input.call.narration.length > 0 ? clipText(input.call.narration) : null;
   if (input.budget.n >= input.limit - 1) {
     writeStep(input, messageId, failedStep(name, callId, args, narration, input.batch), now);
-    return { text: LIMIT_TEXT, isError: true };
+    // The model reads why it stopped and what to do; the stored step keeps the short reason.
+    return { text: STEP_LIMIT_NOTE, isError: true };
   }
   input.budget.n += 1;
   const running: StepData = {
