@@ -6747,6 +6747,116 @@ p.subscription-add-note {
   color: var(--text-muted);
 }
 
+.devices-badge[data-tone='main'] {
+  box-shadow: inset 0 0 0 var(--hairline) var(--accent-line);
+  color: var(--accent-text);
+}
+
+.devices-reach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.main-move-dialog {
+  max-height: calc(100vh - 2 * var(--space-6));
+  overflow-y: auto;
+}
+
+.main-move-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem;
+  gap: var(--space-2);
+}
+
+.main-move-check,
+.main-move-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.main-move-blockers {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+.main-move-signins {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.main-move-signins caption {
+  padding-bottom: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+.main-move-signins th,
+.main-move-signins td {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: var(--hairline) solid var(--border);
+  font-weight: var(--weight-regular);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.main-move-signins thead th {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.main-move-flag {
+  display: block;
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+
+.main-move-tally tr[data-mismatch] td {
+  color: var(--danger);
+}
+
+.main-move-test {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.main-move-test select {
+  min-width: 0;
+  flex: 1;
+}
+
+.main-move-reply {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.main-move-reply[data-ok='false'],
+.main-move-error,
+.old-main-error {
+  color: var(--danger);
+}
+
+.old-main-command {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  user-select: all;
+}
+
 .connectors-settings .connector-list {
   display: flex;
   flex-direction: column;

@@ -58,7 +58,10 @@ async function openClient(server: FakeMaruServer): Promise<Client> {
   const source = maruServerAccountSource(connection)
   const devices = createServerDevicesService({
     source,
-    self: () => connection.paired()?.device ?? null,
+    server: connection,
+    exec: () => {
+      throw new Error('no shell in this test')
+    },
   })
   const settings = createServerSettingsService({ source })
   cleanups.push(() => {
@@ -74,13 +77,7 @@ async function openClient(server: FakeMaruServer): Promise<Client> {
 }
 
 function devicesApi(service: ServerDevicesService): ServerDevicesApi {
-  return {
-    snapshot: async () => service.snapshot(),
-    add: (input) => service.add(input),
-    rename: (input) => service.rename(input),
-    revoke: (id) => service.revoke(id),
-    onChange: (listener) => service.onChange(listener),
-  }
+  return { ...service, snapshot: async () => service.snapshot() }
 }
 
 function settingsApi(service: ServerSettingsService): ServerSettingsApi {
@@ -99,6 +96,12 @@ const OFF: ServerDevicesApi = {
   add: vi.fn(),
   rename: vi.fn(),
   revoke: vi.fn(),
+  check: vi.fn(),
+  move: vi.fn(),
+  reconnect: vi.fn(),
+  tally: vi.fn(),
+  test: vi.fn(),
+  oldMain: vi.fn(),
   onChange: () => () => undefined,
 }
 
@@ -153,7 +156,7 @@ async function addDevice(view: ReturnType<typeof within>, host: string, name = '
 }
 
 describe('Settings → Devices on Maru Server', () => {
-  it('lists the primary and ssh devices with their kinds', async () => {
+  it('lists the main device and ssh devices with their kinds', async () => {
     const server = await startServer()
     server.addSshDevice('Build box', 'build-box', 'ssh-1')
     const view = openWindow(
@@ -161,7 +164,7 @@ describe('Settings → Devices on Maru Server', () => {
     )
 
     expect(await view.findByText('home-server')).toBeTruthy()
-    expect(within(rowNamed(view, 'home-server')).getByText(/^Primary/)).toBeTruthy()
+    expect(within(rowNamed(view, 'home-server')).getByText('Main device')).toBeTruthy()
     expect(
       within(rowNamed(view, 'home-server')).queryByRole('button', { name: /^Revoke/ }),
     ).toBeNull()

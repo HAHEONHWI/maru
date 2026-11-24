@@ -1,3 +1,5 @@
+import type { Move, Result } from '@chaeyn/maru-protocol'
+import { isLoopbackUrl, parseMaruServerReach, type MaruServerReach } from './connection'
 import { isSshHost } from './runs'
 
 export const SERVER_DEVICE_KINDS = ['primary', 'joined', 'client', 'ssh'] as const
@@ -11,15 +13,97 @@ export type ServerDevice = {
   sshAlias: string | null
   pairedAt: string | null
   lastSeenAt: string | null
+  online: boolean
   self: boolean
+}
+
+/** A joined device that is online, or an ssh device, can become the main device (spec 0038). */
+export function canBecomeMain(device: ServerDevice): boolean {
+  return device.kind === 'ssh' || (device.kind === 'joined' && device.online)
+}
+
+/** The old main device after a move this app made, while its copy is kept (spec 0038, Go back). */
+export type MainDeviceHandover = { device: string; name: string; at: string; keepUntil: string }
+
+/** How this app reaches the main device, and the move the server reports. */
+export type MainDeviceView = {
+  reach: MaruServerReach | null
+  previous: MaruServerReach | null
+  handover: MainDeviceHandover | null
+  move: Move | null
 }
 
 export type ServerDevicesSnapshot =
   | { state: 'off' }
   | { state: 'loading' }
-  | { state: 'offline'; devices: readonly ServerDevice[] | null }
-  | { state: 'ready'; devices: readonly ServerDevice[] }
+  | { state: 'offline'; devices: readonly ServerDevice[] | null; main: MainDeviceView }
+  | { state: 'ready'; devices: readonly ServerDevice[]; main: MainDeviceView }
   | { state: 'failed'; error: string }
+
+export type MainDeviceCheck = Result<'primary.check'>
+
+export type MainDeviceCheckInput = { target: string; reach: MaruServerReach }
+
+export type MainDeviceMoveInput = MainDeviceCheckInput & { withoutSecrets: boolean }
+
+/** What the Confirm step compares between the source and the new main device. */
+export type MainDeviceTally = {
+  bots: readonly { id: string; name: string }[]
+  conversations: number
+  routines: number
+  skills: number
+}
+
+export type MainDeviceOutcome<T extends object = object> =
+  ({ ok: true } & T) | { ok: false; error: string }
+
+/** Go back or Delete copy: run by the app, or a command the person runs on the old main device. */
+export type OldMainResult =
+  | { state: 'done' }
+  | { state: 'manual'; command: string }
+  | { state: 'failed'; error: string; command: string | null }
+
+/** Where the app can run a command on the old main device: this computer, its ssh host, or nowhere. */
+export type OldMainWay = { kind: 'local' } | { kind: 'ssh'; host: string } | { kind: 'manual' }
+
+export function oldMainWay(previous: MaruServerReach | null): OldMainWay {
+  if (previous?.kind === 'ssh') return { kind: 'ssh', host: previous.host }
+  if (previous?.kind === 'address' && isLoopbackUrl(previous.url)) return { kind: 'local' }
+  return { kind: 'manual' }
+}
+
+export const OLD_MAIN_COMMANDS = {
+  back: 'maru primary back',
+  forget: 'maru primary forget',
+} as const
+
+export type OldMainAction = keyof typeof OLD_MAIN_COMMANDS
+
+export const KEEP_DAYS = 7
+
+/** The handover a finished move leaves; the server's `keepUntil`, or seven days after the hand-over. */
+export function handoverOf(
+  move: Pick<Move, 'handedOverAt' | 'keepUntil'> | null,
+  source: { id: string; name: string },
+  now: Date,
+): MainDeviceHandover {
+  const at = move?.handedOverAt ?? now.toISOString()
+  const keepUntil =
+    move?.keepUntil ?? new Date(Date.parse(at) + KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString()
+  return { device: source.id, name: source.name, at, keepUntil }
+}
+
+export function parseHandover(raw: unknown): MainDeviceHandover | null {
+  const value = record(raw)
+  if (!value) return null
+  const { device, name, at, keepUntil } = value
+  return typeof device === 'string' &&
+    typeof name === 'string' &&
+    typeof at === 'string' &&
+    typeof keepUntil === 'string'
+    ? { device, name, at, keepUntil }
+    : null
+}
 
 export const SSH_PROBE_PROBLEMS = [
   'no-ssh',
@@ -46,6 +130,12 @@ export const SERVER_DEVICES_CHANNELS = {
   add: 'server-devices:add',
   rename: 'server-devices:rename',
   revoke: 'server-devices:revoke',
+  check: 'server-devices:check',
+  move: 'server-devices:move',
+  reconnect: 'server-devices:reconnect',
+  tally: 'server-devices:tally',
+  test: 'server-devices:test',
+  oldMain: 'server-devices:old-main',
   changed: 'server-devices:changed',
 } as const
 
@@ -54,6 +144,14 @@ export type ServerDevicesApi = {
   add(input: ServerDeviceAdd): Promise<ServerDeviceResult>
   rename(input: ServerDeviceRename): Promise<ServerDeviceResult>
   revoke(id: string): Promise<ServerDeviceResult>
+  check(input: MainDeviceCheckInput): Promise<MainDeviceOutcome<{ check: MainDeviceCheck }>>
+  move(input: MainDeviceMoveInput): Promise<MainDeviceOutcome<{ move: Move }>>
+  /** Switches this app to the new main device with the same device key, after the hand-over. */
+  reconnect(input: { move: string; reach: MaruServerReach }): Promise<MainDeviceOutcome>
+  tally(): Promise<MainDeviceOutcome<{ tally: MainDeviceTally }>>
+  /** Sends an ordinary message to a bot's main conversation and waits for its reply. */
+  test(bot: string): Promise<MainDeviceOutcome<{ reply: string }>>
+  oldMain(action: OldMainAction): Promise<OldMainResult>
   onChange(listener: (snapshot: ServerDevicesSnapshot) => void): () => void
 }
 
@@ -143,4 +241,28 @@ export function parseDeviceRename(raw: unknown): ServerDeviceRename | null {
 
 export function parseDeviceId(raw: unknown): string | null {
   return deviceId(raw)
+}
+
+export function parseCheckInput(raw: unknown): MainDeviceCheckInput | null {
+  const value = record(raw)
+  const target = deviceId(value?.target)
+  const reach = parseMaruServerReach(value?.reach)
+  return target && reach ? { target, reach } : null
+}
+
+export function parseMoveInput(raw: unknown): MainDeviceMoveInput | null {
+  const input = parseCheckInput(raw)
+  const withoutSecrets = record(raw)?.withoutSecrets
+  return input && typeof withoutSecrets === 'boolean' ? { ...input, withoutSecrets } : null
+}
+
+export function parseReconnect(raw: unknown): { move: string; reach: MaruServerReach } | null {
+  const value = record(raw)
+  const move = deviceId(value?.move)
+  const reach = parseMaruServerReach(value?.reach)
+  return move && reach ? { move, reach } : null
+}
+
+export function parseOldMainAction(raw: unknown): OldMainAction | null {
+  return raw === 'back' || raw === 'forget' ? raw : null
 }

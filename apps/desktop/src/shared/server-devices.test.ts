@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canBecomeMain,
+  handoverOf,
+  oldMainWay,
   parseDeviceAdd,
   parseDeviceRename,
+  parseHandover,
+  parseMoveInput,
   probeFailure,
   serverLocations,
   type ServerDevice,
@@ -14,8 +19,68 @@ const device = (patch: Partial<ServerDevice>): ServerDevice => ({
   sshAlias: null,
   pairedAt: null,
   lastSeenAt: null,
+  online: false,
   self: false,
   ...patch,
+})
+
+describe('main device', () => {
+  it('offers the move on an ssh device and an online joined device only', () => {
+    expect(canBecomeMain(device({ kind: 'ssh' }))).toBe(true)
+    expect(canBecomeMain(device({ kind: 'joined', online: true }))).toBe(true)
+    expect(canBecomeMain(device({ kind: 'joined', online: false }))).toBe(false)
+    expect(canBecomeMain(device({ kind: 'client', online: true }))).toBe(false)
+    expect(canBecomeMain(device({ kind: 'primary', online: true }))).toBe(false)
+  })
+
+  it('runs commands on this computer or the ssh host of the previous reach, and nowhere else', () => {
+    expect(oldMainWay({ kind: 'address', url: 'ws://127.0.0.1:8787' })).toEqual({ kind: 'local' })
+    expect(oldMainWay({ kind: 'ssh', host: 'test-box', port: 8787 })).toEqual({
+      kind: 'ssh',
+      host: 'test-box',
+    })
+    expect(oldMainWay({ kind: 'address', url: 'wss://maru.example.com' })).toEqual({
+      kind: 'manual',
+    })
+    expect(oldMainWay(null)).toEqual({ kind: 'manual' })
+  })
+
+  it('keeps the copy seven days after the hand-over when the server does not say', () => {
+    const source = { id: 'old', name: 'Laptop' }
+    expect(
+      handoverOf({ handedOverAt: '2026-01-02T00:00:00.000Z', keepUntil: null }, source, new Date()),
+    ).toEqual({
+      device: 'old',
+      name: 'Laptop',
+      at: '2026-01-02T00:00:00.000Z',
+      keepUntil: '2026-01-09T00:00:00.000Z',
+    })
+    const kept = handoverOf(
+      { handedOverAt: '2026-01-02T00:00:00.000Z', keepUntil: '2026-01-05T00:00:00.000Z' },
+      source,
+      new Date(),
+    )
+    expect(kept.keepUntil).toBe('2026-01-05T00:00:00.000Z')
+    expect(parseHandover(kept)).toEqual(kept)
+    expect(parseHandover({ device: 'old' })).toBeNull()
+  })
+
+  it('reads a move request only with a valid reach and an explicit secrets choice', () => {
+    const reach = { kind: 'ssh', host: 'test-box', port: 8787 }
+    expect(parseMoveInput({ target: 'd', reach, withoutSecrets: false })).toEqual({
+      target: 'd',
+      reach,
+      withoutSecrets: false,
+    })
+    expect(parseMoveInput({ target: 'd', reach })).toBeNull()
+    expect(
+      parseMoveInput({
+        target: 'd',
+        reach: { kind: 'ssh', host: '-oX', port: 1 },
+        withoutSecrets: true,
+      }),
+    ).toBeNull()
+  })
 })
 
 describe('server devices', () => {

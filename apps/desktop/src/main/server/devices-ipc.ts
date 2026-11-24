@@ -1,8 +1,12 @@
 import type { BrowserWindow, IpcMain } from 'electron'
 import {
+  parseCheckInput,
   parseDeviceAdd,
   parseDeviceId,
   parseDeviceRename,
+  parseMoveInput,
+  parseOldMainAction,
+  parseReconnect,
   SERVER_DEVICES_CHANNELS,
   type ServerDeviceResult,
   type ServerDevicesSnapshot,
@@ -73,6 +77,39 @@ export function registerServerDevicesIpc({
     },
   )
 
+  const unknown = { ok: false as const, error: 'Unknown sender.' }
+  const invalid = { ok: false as const, error: 'The request is not valid.' }
+  ipc.handle(SERVER_DEVICES_CHANNELS.check, async (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return unknown
+    const input = parseCheckInput(raw)
+    return input ? service.check(input) : invalid
+  })
+  ipc.handle(SERVER_DEVICES_CHANNELS.move, async (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return unknown
+    const input = parseMoveInput(raw)
+    return input ? service.move(input) : invalid
+  })
+  ipc.handle(SERVER_DEVICES_CHANNELS.reconnect, async (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return unknown
+    const input = parseReconnect(raw)
+    return input ? service.reconnect(input) : invalid
+  })
+  ipc.handle(SERVER_DEVICES_CHANNELS.tally, async (event) =>
+    fromWindow(event.sender) ? service.tally() : unknown,
+  )
+  ipc.handle(SERVER_DEVICES_CHANNELS.test, async (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return unknown
+    const bot = parseDeviceId(raw)
+    return bot ? service.test(bot) : invalid
+  })
+  ipc.handle(SERVER_DEVICES_CHANNELS.oldMain, async (event, raw: unknown) => {
+    const action = parseOldMainAction(raw)
+    if (!fromWindow(event.sender) || !action) {
+      return { state: 'failed', error: 'The request is not valid.', command: null }
+    }
+    return service.oldMain(action)
+  })
+
   return () => {
     offChange()
     for (const channel of [
@@ -80,6 +117,12 @@ export function registerServerDevicesIpc({
       SERVER_DEVICES_CHANNELS.add,
       SERVER_DEVICES_CHANNELS.rename,
       SERVER_DEVICES_CHANNELS.revoke,
+      SERVER_DEVICES_CHANNELS.check,
+      SERVER_DEVICES_CHANNELS.move,
+      SERVER_DEVICES_CHANNELS.reconnect,
+      SERVER_DEVICES_CHANNELS.tally,
+      SERVER_DEVICES_CHANNELS.test,
+      SERVER_DEVICES_CHANNELS.oldMain,
     ]) {
       ipc.removeHandler(channel)
     }

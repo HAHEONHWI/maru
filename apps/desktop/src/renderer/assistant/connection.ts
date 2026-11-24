@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { AssistantIndex } from '../../shared/assistant'
-import type { MaruServerApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
+import {
+  maruServerMovedText,
+  type MaruServerApi,
+  type MaruServerStatus,
+  type MaruServerView,
+} from '../../shared/connection'
 
 export type Tone = 'ok' | 'pending' | 'error'
 
@@ -27,6 +32,8 @@ export function maruServerSummary(status: MaruServerStatus): Summary {
       }
     case 'refused':
       return { tone: 'error', text: status.reason }
+    case 'moved':
+      return { tone: 'error', text: maruServerMovedText(status.moved) }
   }
 }
 
@@ -59,6 +66,8 @@ export function serverOfflineSummary(status: MaruServerStatus): Summary | null {
       }
     case 'refused':
       return { tone: 'error', text: 'Maru Server refused this device.', detail: status.reason }
+    case 'moved':
+      return { tone: 'error', text: maruServerMovedText(status.moved) }
   }
 }
 

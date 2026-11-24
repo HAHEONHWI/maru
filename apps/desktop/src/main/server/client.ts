@@ -13,7 +13,7 @@ import {
   type Result,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, type RawData } from 'ws'
-import type { MaruServerRefusal, MaruServerStatus } from '../../shared/connection'
+import type { MaruServerMoved, MaruServerRefusal, MaruServerStatus } from '../../shared/connection'
 import { backoffDelay } from '../connection/backoff'
 
 export type ServerRoster = {
@@ -66,6 +66,7 @@ type Phase =
   | { kind: 'live'; socket: WebSocket }
   | { kind: 'waiting'; retryInMs: number; reason: string; timer: ReturnType<typeof setTimeout> }
   | { kind: 'refused'; code: MaruServerRefusal; reason: string }
+  | { kind: 'moved'; moved: MaruServerMoved }
   | { kind: 'stopped' }
 
 type Pending = {
@@ -113,6 +114,8 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
         return { kind: 'reconnecting', retryInMs: phase.retryInMs, reason: phase.reason }
       case 'refused':
         return { kind: 'refused', code: phase.code, reason: phase.reason }
+      case 'moved':
+        return { kind: 'moved', moved: phase.moved }
       case 'stopped':
         return { kind: 'off' }
     }
@@ -187,6 +190,15 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     socket?.terminate()
   }
 
+  /** The old main device answers every hello with `moved`, so dialing it again gains nothing. */
+  const movedAway = (moved: MaruServerMoved) => {
+    clearTimeout(silence)
+    const socket = currentSocket()
+    enter({ kind: 'moved', moved })
+    failPending(`Maru moved to ${moved.name}`)
+    socket?.terminate()
+  }
+
   const replaceRoster = (result: Result<'bot.list'>) => {
     bots.clear()
     conversations.clear()
@@ -258,6 +270,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       if (currentSocket() !== socket) return
       if (!frame.ok) {
         if (isRefusal(frame.error.code)) refuse(frame.error.code)
+        else if (frame.error.code === 'moved' && frame.error.moved) movedAway(frame.error.moved)
         else drop(socket, `hello failed: ${frame.error.message}`)
         return
       }
@@ -376,7 +389,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       return frame.result as Result<typeof method>
     },
     wake() {
-      if (phase.kind === 'refused' || phase.kind === 'stopped') return
+      if (phase.kind === 'refused' || phase.kind === 'moved' || phase.kind === 'stopped') return
       const old = currentSocket()
       if (phase.kind === 'waiting') clearTimeout(phase.timer)
       attempt = 0

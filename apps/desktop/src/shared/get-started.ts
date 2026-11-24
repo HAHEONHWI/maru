@@ -1,4 +1,4 @@
-import type { MaruServerStatus } from './connection'
+import { maruServerMovedText, type MaruServerStatus } from './connection'
 
 export const GET_STARTED_FLOW_VERSION = 1
 
@@ -84,6 +84,8 @@ function serverDetail(status: MaruServerStatus): string {
       return `Reconnecting to Maru Server. ${status.reason}`
     case 'refused':
       return status.reason
+    case 'moved':
+      return maruServerMovedText(status.moved)
     case 'off':
       return 'The main device holds your bots and conversations and keeps working when this app is closed.'
   }

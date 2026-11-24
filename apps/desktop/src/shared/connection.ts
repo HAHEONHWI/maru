@@ -10,10 +10,26 @@ export type MaruServerStatus =
   | { kind: 'connected' }
   | { kind: 'reconnecting'; retryInMs: number; reason: string }
   | { kind: 'refused'; code: MaruServerRefusal; reason: string }
+  | { kind: 'moved'; moved: MaruServerMoved }
+
+/**
+ * The old main device answered `moved` (spec 0038). `address` is null when the new main device is
+ * reached over ssh, which means nothing to this app, so the person chooses how to reach it.
+ */
+export type MaruServerMoved = { name: string; address: string | null; at: string }
 
 /** How this app dials its paired server: a base URL, or an ssh port forward to a host's loopback port. */
 export type MaruServerReach =
   { kind: 'address'; url: string } | { kind: 'ssh'; host: string; port: number }
+
+/** The day of an ISO time, as the Devices rows and the moved banner show it. */
+export function isoDay(at: string): string {
+  return at.slice(0, 10)
+}
+
+export function maruServerMovedText(moved: MaruServerMoved): string {
+  return `Maru moved to ${moved.name} on ${isoDay(moved.at)}.`
+}
 
 export const MARU_SERVER_PORT = 8787
 

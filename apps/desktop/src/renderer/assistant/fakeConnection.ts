@@ -5,7 +5,9 @@ import type {
   MaruServerView,
 } from '../../shared/connection'
 
-export type FakeConnectionState = 'off' | 'connected' | 'refused'
+export type FakeConnectionState = 'off' | 'connected' | 'refused' | 'moved' | 'moved-ssh'
+
+const MOVED_AT = '2026-01-02T03:04:05.000Z'
 
 const REACH: MaruServerReach = { kind: 'address', url: 'wss://maru.example.com' }
 
@@ -18,6 +20,19 @@ function initialView(state: FakeConnectionState): MaruServerView {
         kind: 'refused',
         code: 'revoked',
         reason: 'This device was revoked on the server. Pair it again to reconnect.',
+      },
+    }
+  }
+  if (state === 'moved' || state === 'moved-ssh') {
+    return {
+      reach: REACH,
+      status: {
+        kind: 'moved',
+        moved: {
+          name: 'Home server',
+          address: state === 'moved' ? 'wss://home.example.com' : null,
+          at: MOVED_AT,
+        },
       },
     }
   }
@@ -53,13 +68,21 @@ export function createFakeConnection(state: FakeConnectionState): ConnectionApi 
 
 export function fakeServerStatus(query: URLSearchParams): MaruServerStatus {
   const wanted = query.get('fakeConnection')
-  return wanted === 'off' || wanted === 'refused'
+  return wanted === 'off' || wanted === 'refused' || wanted === 'moved' || wanted === 'moved-ssh'
     ? initialView(wanted).status
     : { kind: 'connected' }
 }
 
 export function fakeConnectionState(query: URLSearchParams): FakeConnectionState {
   const wanted = query.get('fakeConnection')
-  if (wanted === 'off' || wanted === 'connected' || wanted === 'refused') return wanted
+  if (
+    wanted === 'off' ||
+    wanted === 'connected' ||
+    wanted === 'refused' ||
+    wanted === 'moved' ||
+    wanted === 'moved-ssh'
+  ) {
+    return wanted
+  }
   return query.get('fakeServer') === '1' ? 'connected' : 'off'
 }

@@ -12,7 +12,7 @@ import { resolveAgentAppearance } from '../../shared/agent-appearance'
 import { ApprovalDock } from '../approvals'
 import { userBubbleName, type Agent, type Message } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
-import type { MaruServerStatus } from '../../shared/connection'
+import type { MaruServerApi, MaruServerStatus } from '../../shared/connection'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
@@ -69,17 +69,23 @@ import { closeGetStarted, useGetStartedPrefs } from './getStartedPrefs'
 import { requestNewBot, requestOpenSettings } from './settingsNav'
 import { useSubscriptions } from './useSubscriptions'
 import { getStartedComplete, getStartedShown, getStartedSteps } from '../../shared/get-started'
+import { MovedBanner } from './MovedBanner'
 import { Thread } from './Thread'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
 function ServerBanner({
   status,
+  api,
   onOpenConnection,
 }: {
   status: MaruServerStatus
+  api: MaruServerApi | null
   onOpenConnection(): void
 }) {
+  if (status.kind === 'moved') {
+    return <MovedBanner moved={status.moved} api={api} onChooseReach={onOpenConnection} />
+  }
   const summary = serverOfflineSummary(status)
   if (!summary) return null
   return (
@@ -114,6 +120,7 @@ function emptyServerStatus(status: MaruServerStatus): {
       return { tone: 'pending', label: 'Maru Server offline' }
     case 'off':
     case 'refused':
+    case 'moved':
       return { tone: 'error', label: 'Maru Server offline' }
   }
 }
@@ -604,7 +611,13 @@ export function Conversation({
       {...dropHandlers}
     >
       <div className="conversation-main">
-        {view ? <ServerBanner status={link.status} onOpenConnection={onOpenConnection} /> : null}
+        {view ? (
+          <ServerBanner
+            status={link.status}
+            api={connection?.maruServer ?? null}
+            onOpenConnection={onOpenConnection}
+          />
+        ) : null}
         <ArtifactOriginContext.Provider value={`chat:${conversationId}`}>
           {body}
         </ArtifactOriginContext.Provider>

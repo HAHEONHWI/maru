@@ -38,7 +38,10 @@ function openClient(): Client {
   })
   const devices = createServerDevicesService({
     source: maruServerAccountSource(connection),
-    self: () => connection.paired()?.device ?? null,
+    server: connection,
+    exec: () => {
+      throw new Error('no shell in this test')
+    },
   })
   const snapshots: ServerDevicesSnapshot[] = []
   devices.onChange((snapshot) => snapshots.push(snapshot))

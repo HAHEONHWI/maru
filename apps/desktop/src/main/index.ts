@@ -23,7 +23,7 @@ import {
 } from '../shared/window-material'
 import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
-import { createWorkspacesStore } from '@chaeyn/maru-runner'
+import { createLocalExec, createSshExec, createWorkspacesStore } from '@chaeyn/maru-runner'
 import { registerRuns } from './runs'
 import { createSetupPrefsStore, installScriptPath, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
@@ -88,6 +88,8 @@ import {
 
 app.setName(APP_NAME)
 registerArtifactScheme(protocol)
+/** Go back stops one service and starts another on the old main device. */
+const OLD_MAIN_TIMEOUT_MS = 180_000
 const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
 
@@ -489,7 +491,14 @@ async function runApp(): Promise<void> {
   })
   const serverDevices = createServerDevicesService({
     source: maruServerAccountSource(maruServer),
-    self: () => maruServer.paired()?.device ?? null,
+    server: maruServer,
+    exec: (way) =>
+      way.kind === 'local'
+        ? createLocalExec(process.env, OLD_MAIN_TIMEOUT_MS)
+        : createSshExec(
+            { socketDir: join(userData, 'ssh'), hostKeys: 'ssh-config', host: way.host },
+            OLD_MAIN_TIMEOUT_MS,
+          ),
     log: (message) => log.warn('maru-server', message),
   })
   const stopServerDevicesIpc = registerServerDevicesIpc({

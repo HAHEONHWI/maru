@@ -409,6 +409,63 @@ export const STATES = [
     scenario: "refused",
     enter: ["settings", "Connection"],
   },
+  { id: "chat-server-moved", scenario: "moved", enter: null },
+  { id: "chat-server-moved-ssh", scenario: "moved-ssh", enter: null },
+  {
+    id: "settings-connection-moved",
+    scenario: "moved-ssh",
+    enter: ["settings", "Connection"],
+  },
+  {
+    id: "settings-devices",
+    scenario: "devices",
+    enter: ["settings", "Devices"],
+  },
+  {
+    id: "settings-devices-old-main",
+    scenario: "devices-moved",
+    enter: ["settings", "Devices"],
+  },
+  {
+    id: "devices-go-back",
+    scenario: "devices-moved",
+    enter: ["devices", "go-back"],
+  },
+  {
+    id: "devices-go-back-manual",
+    scenario: "devices-moved-far",
+    enter: ["devices", "go-back"],
+  },
+  {
+    id: "devices-move-check",
+    scenario: "devices",
+    enter: ["devices", "check"],
+  },
+  {
+    id: "devices-move-blocked",
+    scenario: "devices-blocked",
+    enter: ["devices", "check"],
+  },
+  {
+    id: "devices-move-confirm",
+    scenario: "devices",
+    enter: ["devices", "confirm"],
+  },
+  {
+    id: "devices-move-progress",
+    scenario: "devices-moving",
+    enter: ["devices", "move"],
+  },
+  {
+    id: "devices-move-reconnect-failed",
+    scenario: "devices-reconnect-failed",
+    enter: ["devices", "move"],
+  },
+  {
+    id: "devices-move-done",
+    scenario: "devices",
+    enter: ["devices", "done"],
+  },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
   {
     id: "connectors-details",
@@ -501,6 +558,29 @@ const SCENARIOS = {
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   refused: { messages: 0, query: { fakeConnection: "refused" } },
+  moved: { messages: 0, query: { fakeConnection: "moved" } },
+  "moved-ssh": { messages: 0, query: { fakeConnection: "moved-ssh" } },
+  devices: { messages: 0, query: { fakeServer: "1", fakeDevices: "ready" } },
+  "devices-blocked": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "blocked" },
+  },
+  "devices-moving": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "moving" },
+  },
+  "devices-reconnect-failed": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "reconnect-failed" },
+  },
+  "devices-moved": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "moved" },
+  },
+  "devices-moved-far": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "moved-far" },
+  },
   imported: { messages: 0, query: { fakeImported: "1" } },
   "signin-preparing": { messages: 0, query: { fakeSignIn: "preparing" } },
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
@@ -1620,6 +1700,56 @@ export async function enterState(action, arg, mac) {
     }
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    return true;
+  }
+  if (action === "devices") {
+    await enterState("settings", "Devices", mac);
+    const button = (root, name) =>
+      [...root.querySelectorAll("button")].find(
+        (el) =>
+          (el.getAttribute("aria-label") ?? el.textContent.trim()) === name &&
+          !el.disabled,
+      );
+    if (arg === "go-back") {
+      const back = await wait(() => button(document, "Go back to Laptop"), "Go back");
+      back.click();
+      await wait(
+        () => document.querySelector("[role='alertdialog'].old-main-dialog"),
+        "the Go back dialog",
+      );
+    } else {
+      const make = await wait(
+        () => button(document, "Make this the main device…"),
+        "Make this the main device",
+      );
+      make.click();
+      const dialog = await wait(
+        () => document.querySelector("[role='dialog'].main-move-dialog"),
+        "the move dialog",
+      );
+      (await wait(() => button(dialog, "Check"), "Check")).click();
+      await wait(() => dialog.querySelector(".main-move-check"), "the check");
+      if (arg !== "check") {
+        (await wait(() => button(dialog, "Move"), "Move")).click();
+        await wait(
+          () => dialog.getAttribute("data-step") === "confirm",
+          "the confirmation",
+        );
+      }
+      if (arg === "move" || arg === "done") {
+        (await wait(() => button(dialog, "Move"), "Move to confirm")).click();
+        await wait(
+          () =>
+            dialog.querySelector(
+              arg === "done"
+                ? ".main-move-tally"
+                : ".place-stage[data-state='running'], .place-stage[data-state='failed']",
+            ),
+          "the move rows",
+        );
+      }
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "place") {

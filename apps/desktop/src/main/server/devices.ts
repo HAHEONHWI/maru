@@ -1,7 +1,20 @@
 import { randomUUID } from 'node:crypto'
-import type { Device, EventFrame } from '@chaeyn/maru-protocol'
+import type { ShellExec } from '@chaeyn/maru-runner'
+import type { Device, EventFrame, Move } from '@chaeyn/maru-protocol'
+import type { MaruServerReach } from '../../shared/connection'
 import {
+  handoverOf,
+  oldMainWay,
   probeFailure,
+  type MainDeviceCheck,
+  type MainDeviceCheckInput,
+  type MainDeviceMoveInput,
+  type MainDeviceOutcome,
+  type MainDeviceTally,
+  type MainDeviceView,
+  type OldMainAction,
+  type OldMainResult,
+  type OldMainWay,
   type ServerDevice,
   type ServerDeviceAdd,
   type ServerDeviceRename,
@@ -9,6 +22,8 @@ import {
   type ServerDevicesSnapshot,
 } from '../../shared/server-devices'
 import { MaruServerCallError } from './client'
+import { readTally, runOldMain, sendTestMessage } from './primary'
+import type { MaruServerService } from './service'
 import type { ServerSettingsSource } from './settings'
 
 export type ServerDevicesService = {
@@ -16,16 +31,30 @@ export type ServerDevicesService = {
   add(input: ServerDeviceAdd): Promise<ServerDeviceResult>
   rename(input: ServerDeviceRename): Promise<ServerDeviceResult>
   revoke(id: string): Promise<ServerDeviceResult>
+  check(input: MainDeviceCheckInput): Promise<MainDeviceOutcome<{ check: MainDeviceCheck }>>
+  move(input: MainDeviceMoveInput): Promise<MainDeviceOutcome<{ move: Move }>>
+  reconnect(input: { move: string; reach: MaruServerReach }): Promise<MainDeviceOutcome>
+  tally(): Promise<MainDeviceOutcome<{ tally: MainDeviceTally }>>
+  test(bot: string): Promise<MainDeviceOutcome<{ reply: string }>>
+  oldMain(action: OldMainAction): Promise<OldMainResult>
   onChange(listener: (snapshot: ServerDevicesSnapshot) => void): () => void
   stop(): void
 }
 
 export type ServerDevicesServiceDeps = {
   source: ServerSettingsSource
-  self: () => string | null
+  server: Pick<MaruServerService, 'stored' | 'move' | 'forgetHandover'>
+  /** A shell on the old main device: this computer, or its ssh host. */
+  exec: (way: Exclude<OldMainWay, { kind: 'manual' }>) => ShellExec
   newId?: () => string
+  now?: () => Date
   log?: (message: string) => void
+  testPollMs?: number
+  testWaitMs?: number
 }
+
+const TEST_POLL_MS = 1000
+const TEST_WAIT_MS = 180_000
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -45,9 +74,23 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
   let loading = false
   let generation = 0
   let connected = false
+  let move: Move | null = null
+  /** The main device when this app started a move, which becomes the old main device. */
+  let moving: { id: string; source: { id: string; name: string } } | null = null
+  const now = deps.now ?? (() => new Date())
+
+  const main = (): MainDeviceView => {
+    const stored = deps.server.stored()
+    return {
+      reach: stored?.reach ?? null,
+      previous: stored?.previous ?? null,
+      handover: stored?.handover ?? null,
+      move,
+    }
+  }
 
   const view = (): ServerDevice[] => {
-    const self = deps.self()
+    const self = deps.server.stored()?.device ?? null
     return [...rows.values()]
       .filter((device) => !device.revoked)
       .map((device) => ({
@@ -57,6 +100,7 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
         sshAlias: device.kind === 'ssh' ? device.sshAlias : null,
         pairedAt: device.pairedAt,
         lastSeenAt: device.lastSeenAt,
+        online: device.state === 'online',
         self: device.id === self,
       }))
       .sort((a, b) => Number(b.kind === 'primary') - Number(a.kind === 'primary'))
@@ -64,8 +108,10 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
 
   const snapshot = (): ServerDevicesSnapshot => {
     if (source.url() === null) return { state: 'off' }
-    if (!source.isConnected()) return { state: 'offline', devices: loaded ? view() : null }
-    if (loaded) return { state: 'ready', devices: view() }
+    if (!source.isConnected()) {
+      return { state: 'offline', devices: loaded ? view() : null, main: main() }
+    }
+    if (loaded) return { state: 'ready', devices: view(), main: main() }
     if (error !== null && !loading) return { state: 'failed', error }
     return { state: 'loading' }
   }
@@ -91,10 +137,14 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
     loading = true
     emit()
     try {
-      const result = await source.call('device.list', {})
+      const [result, status] = await Promise.all([
+        source.call('device.list', {}),
+        source.call('primary.status', {}).catch(() => ({ move: null })),
+      ])
       if (run !== generation) return
       rows.clear()
       for (const device of result.devices) rows.set(device.id, device)
+      move = status.move
       loaded = true
       loading = false
       error = null
@@ -116,6 +166,7 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
       loading = false
       error = null
       connected = false
+      move = null
       emit()
       return
     }
@@ -127,14 +178,17 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
 
   const handleEvent = (frame: EventFrame) => {
     if (frame.event === 'device') upsert(frame.data)
-    else if (frame.event === 'reset' && source.isConnected()) void hydrate()
+    else if (frame.event === 'move') {
+      move = frame.data
+      emit()
+    } else if (frame.event === 'reset' && source.isConnected()) void hydrate()
   }
 
   const offEvent = source.onEvent(handleEvent)
   const offStatus = source.onStatusChange(handleStatus)
   handleStatus()
 
-  const offline = (): ServerDeviceResult | null =>
+  const offline = (): Extract<ServerDeviceResult, { ok: false }> | null =>
     source.isConnected()
       ? null
       : { ok: false, error: 'Maru Server is not connected.', problem: null }
@@ -181,6 +235,78 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
       } catch (failed) {
         return failure(failed)
       }
+    },
+    async check(input) {
+      const refused = offline()
+      if (refused) return { ok: false, error: refused.error }
+      try {
+        return { ok: true, check: await source.call('primary.check', input) }
+      } catch (failed) {
+        return { ok: false, error: errorText(failed) }
+      }
+    },
+    async move(input) {
+      const refused = offline()
+      if (refused) return { ok: false, error: refused.error }
+      const primary = [...rows.values()].find((row) => row.kind === 'primary' && !row.revoked)
+      if (!primary) return { ok: false, error: 'Maru Server reported no main device.' }
+      const id = newKey()
+      moving = { id, source: { id: primary.id, name: primary.name } }
+      try {
+        const started = await source.call('primary.move', {
+          id,
+          target: input.target,
+          reach: input.reach,
+          ...(input.withoutSecrets ? { withoutSecrets: true } : {}),
+        })
+        move = started.move
+        emit()
+        return { ok: true, move: started.move }
+      } catch (failed) {
+        moving = null
+        return { ok: false, error: errorText(failed) }
+      }
+    },
+    async reconnect(input) {
+      if (moving?.id !== input.move)
+        return { ok: false, error: 'This app did not start that move.' }
+      const handover = handoverOf(move?.id === input.move ? move : null, moving.source, now())
+      const result = await deps.server.move(input.reach, handover)
+      if (!result.ok) return result
+      moving = null
+      emit()
+      return { ok: true }
+    },
+    tally: () => readTally(source),
+    test: (bot) =>
+      sendTestMessage(
+        {
+          source,
+          newId: newKey,
+          pollMs: deps.testPollMs ?? TEST_POLL_MS,
+          waitMs: deps.testWaitMs ?? TEST_WAIT_MS,
+        },
+        bot,
+      ),
+    async oldMain(action) {
+      const stored = deps.server.stored()
+      const way = oldMainWay(stored?.previous ?? null)
+      const result = await runOldMain(way, action, deps.exec)
+      if (result.state !== 'done' || !stored) return result
+      if (action === 'forget') {
+        deps.server.forgetHandover()
+        emit()
+        return result
+      }
+      if (!stored.previous) return result
+      const back = await deps.server.move(stored.previous, null)
+      return back.ok
+        ? result
+        : {
+            state: 'failed',
+            error: `Went back, but this app could not reconnect: ${back.error}`,
+            command: null,
+          }
     },
     onChange(listener) {
       listeners.add(listener)
