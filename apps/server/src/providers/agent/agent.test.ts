@@ -312,6 +312,45 @@ describe("agent wire", () => {
     ).toBe("written");
   });
 
+  it("streams the reply as Claude Code sends it", async () => {
+    const fixture = await harness({});
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_STREAM",
+    });
+    await waitFor(() => {
+      const row = fixture.db.prepare("SELECT status, partial_text FROM turns WHERE id = ?").get(sent.turn);
+      return row?.["status"] === "running" && row["partial_text"] === "Hel";
+    });
+    expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("Hello");
+  });
+
+  it("turns the streamed narration into the tool step under the same message id", async () => {
+    const fixture = await harness({});
+    const folder = botFolder(fixture.dataDir, "bot-1");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "note.txt"), "hello-note");
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_NARRATE",
+    });
+    let draft: unknown = null;
+    await waitFor(() => {
+      const row = fixture.db.prepare("SELECT partial_text, partial_message_id FROM turns WHERE id = ?").get(sent.turn);
+      if (row?.["partial_text"] !== "Reading it") return false;
+      draft = row["partial_message_id"];
+      return true;
+    });
+    expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
+    const rows = listStoredMessages(fixture.db, fixture.conversationId);
+    const steps = rows.filter((row) => row.message.kind === "step");
+    expect(steps.map((row) => [row.message.id, row.step?.narration, row.step?.status])).toEqual([[draft, "Reading it", "done"]]);
+    expect(rows.filter((row) => row.message.kind === "assistant").map((row) => row.message.text)).toEqual(["done"]);
+  });
+
   it("keeps a turn while the model thinks", async () => {
     const fixture = await harness({
       idleMs: 60_000,

@@ -125,6 +125,9 @@ async function readSummary(
       case "done":
         if (stop === null) stop = event.stop;
         break;
+      case "text_taken":
+        text = "";
+        break;
       case "tool_call":
       case "usage":
         break;
