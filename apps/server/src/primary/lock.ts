@@ -14,6 +14,16 @@ import {
   type MoveRecord,
 } from "./record.js";
 
+/** What a target answers after Go back told it to stand down. */
+export const STOOD_DOWN =
+  "This device stopped acting as the main device. The main device went back to the computer it moved from.";
+
+/** The source's calls to its target, which a held target still takes. */
+const TARGET_METHODS: ReadonlySet<MethodName> = new Set([
+  "primary.release",
+  "primary.abandon",
+]);
+
 /** A move still `locked` or `carried` this long after it started is cancelled (spec 0038, When a step fails). */
 export const MOVE_LIMIT_MS = 30 * 60_000;
 
@@ -83,7 +93,9 @@ export class MoveLock {
   refusal(): string | null {
     this.#expire();
     if (this.#arrival?.held === true)
-      return "This device holds a copy of the main device and waits for the hand-over.";
+      return this.#arrival.move.phase === "reverted"
+        ? STOOD_DOWN
+        : "This device holds a copy of the main device and waits for the hand-over.";
     const record = this.#record;
     if (record === null || !REFUSING.has(record.phase)) return null;
     return record.phase === "handed-over"
@@ -94,7 +106,7 @@ export class MoveLock {
   /** Refuses a method that is not on the read list while the source is held. A held target still takes `primary.release`. */
   assertAllows(method: MethodName): void {
     if (isReadMethod(method)) return;
-    if (method === "primary.release" && this.arrival() !== null) return;
+    if (TARGET_METHODS.has(method) && this.#arrival !== null) return;
     const refusal = this.refusal();
     if (refusal !== null) throw new MethodError("unavailable", refusal);
   }
@@ -161,29 +173,50 @@ export class MoveLock {
    * device may do. Safe to repeat. The scheduler starts on the next tick.
    */
   release(id: string, caller: string): Move {
+    const arrival = this.#fromSource(id, caller);
+    if (arrival.move.phase === "reverted")
+      throw new MethodError("conflict", STOOD_DOWN);
+    if (!arrival.held) return arrival.move;
+    const move: Move = {
+      ...arrival.move,
+      phase: "handed-over",
+      handedOverAt: this.#options.now().toISOString(),
+    };
+    this.#arrive({ ...arrival, held: false, move });
+    this.#options.unlocked();
+    return move;
+  }
+
+  /**
+   * On the target, for Go back: stops acting as the main device. It keeps the
+   * data and answers reads only, like a held copy. Safe to repeat.
+   */
+  abandon(id: string, caller: string): Move {
+    const arrival = this.#fromSource(id, caller);
+    if (arrival.move.phase === "reverted") return arrival.move;
+    const move: Move = { ...arrival.move, phase: "reverted" };
+    this.#arrive({ ...arrival, held: true, move });
+    return move;
+  }
+
+  #fromSource(id: string, caller: string): ArrivalRecord {
     const arrival = this.#arrival;
-    if (arrival?.move.id !== id || this.#arrivalFile === null)
+    if (arrival?.move.id !== id)
       throw new MethodError("not_found", `this device holds no move ${id}`);
     if (caller !== arrival.source)
       throw new MethodError(
         "forbidden",
-        "only the source of the move may release it",
+        "only the device the main device moved from may do this",
       );
-    if (!arrival.held) return arrival.move;
-    const released: ArrivalRecord = {
-      ...arrival,
-      held: false,
-      move: {
-        ...arrival.move,
-        phase: "handed-over",
-        handedOverAt: this.#options.now().toISOString(),
-      },
-    };
-    writeArrival(this.#arrivalFile, released);
-    this.#arrival = released;
-    this.#options.pass(released.move);
-    this.#options.unlocked();
-    return released.move;
+    return arrival;
+  }
+
+  #arrive(arrival: ArrivalRecord): void {
+    if (this.#arrivalFile === null)
+      throw new MethodError("internal", "this daemon keeps no arrival record");
+    writeArrival(this.#arrivalFile, arrival);
+    this.#arrival = arrival;
+    this.#options.pass(arrival.move);
   }
 
   /** Before the commit point: the source is the main device again and nothing it had changed. */

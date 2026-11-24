@@ -275,10 +275,12 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "primary") {
       const primary = parsed.primary;
-      if (primary.action === "prepare" || primary.action === "receive" || primary.action === "retire" || primary.action === "follow") {
+      if (primary.action === "prepare" || primary.action === "receive" || primary.action === "retire" || primary.action === "follow" || primary.action === "back" || primary.action === "forget") {
         const { runPrimaryHost } = await import("./primary-host.js");
         const host = await runPrimaryHost(primary, {
           dataDir,
+          home,
+          env,
           platform: options.platform ?? process.platform,
           ...(options.stdinText === undefined ? {} : { stdinText: options.stdinText }),
           ...(options.runCommand === undefined ? {} : { run: options.runCommand }),

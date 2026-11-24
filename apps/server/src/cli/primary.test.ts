@@ -63,6 +63,21 @@ describe("maru primary", () => {
     });
   });
 
+  it("reads the host commands of the old main device and of a joined device", () => {
+    expect(parsePrimaryArgs(["retire"])).toEqual({ action: "retire" });
+    expect(parsePrimaryArgs(["back"])).toEqual({ action: "back", yes: false });
+    expect(parsePrimaryArgs(["forget", "--yes"])).toEqual({
+      action: "forget",
+      yes: true,
+    });
+    expect(parsePrimaryArgs(["follow", "ssh:test-box"])).toEqual({
+      action: "follow",
+      reach: { kind: "ssh", host: "test-box", port: 8787 },
+    });
+    expect(() => parsePrimaryArgs(["back", "--force"])).toThrow("usage");
+    expect(() => parsePrimaryArgs(["follow"])).toThrow("usage");
+  });
+
   it("prints what happens to the secrets", () => {
     const base = { blockers: [], notes: [], signIns: [] };
     expect(

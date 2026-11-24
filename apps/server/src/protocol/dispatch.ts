@@ -415,6 +415,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     if (caller.kind !== "device") throw new MethodError("forbidden", "only the source of the move may release it");
     return { move: move.release(params.move, caller.id) };
   },
+  "primary.abandon": ({ move }, caller, params) => {
+    if (caller.kind !== "device") throw new MethodError("forbidden", "only the source of the move may tell this device to stand down");
+    return { move: move.abandon(params.move, caller.id) };
+  },
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

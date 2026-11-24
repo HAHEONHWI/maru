@@ -1,17 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Reach } from "@chaeyn/maru-protocol";
 import { freeLocalPort } from "@chaeyn/maru-runner";
 import { callMethod } from "../cli/client.js";
+import { runPrimary } from "../cli/primary.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import type { DaemonStatus } from "../daemon/status.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { newDeviceKey, readJoin, type DeviceKey } from "../join/files.js";
 import { reachText } from "../join/primary.js";
+import { DATABASE_FILENAME } from "../daemon/paths.js";
+import { openDatabase } from "../db/database.js";
+import { sealingCredentialFile } from "../service/install.js";
+import { forgetCopy, goBack } from "./back.js";
 import { connectAs } from "./dial.js";
 import { followPrimary } from "./follow.js";
-import { KEEP_MS } from "./lock.js";
+import { KEEP_MS, STOOD_DOWN } from "./lock.js";
 import {
   API_KEY,
   carry,
@@ -24,6 +30,7 @@ import {
   type Daemon,
   type TargetSide,
 } from "./move.test-util.js";
+import { moveRecordFile, readMoveRecord, writeMoveRecord } from "./record.js";
 import { movedCopy, retireSource } from "./retire.js";
 
 type Joined = RunningDaemon & { status(): DaemonStatus };
@@ -52,7 +59,11 @@ interface Moving {
 }
 
 async function moving(
-  options: { readonly retire?: boolean } = {},
+  options: {
+    readonly retire?: boolean;
+    /** False: retire stops the source and starts nothing, as before the joined service is up. */
+    readonly join?: boolean;
+  } = {},
 ): Promise<Moving> {
   const target = targetSide(await freeLocalPort());
   const reach: Reach = {
@@ -76,6 +87,7 @@ async function moving(
           service: {
             stop: () => stopDaemon(current.daemon),
             start: async () => {
+              if (options.join === false) return;
               joined = await startJoined(
                 current.dataDirPath,
                 current.home,
@@ -112,6 +124,8 @@ async function startJoined(
     join: reachText(reach),
     retryMs: 20,
     stderr: () => undefined,
+    // No XDG_CONFIG_HOME from the test's environment: the sealing key it names is under `home`.
+    runEnv: {},
     ...(code === undefined ? {} : { code }),
   });
   others.push(daemon);
@@ -224,10 +238,29 @@ describe("handing over the main device", () => {
     );
     expect(countsOf(movedCopy(source.dataDirPath))).toEqual(counts);
     expect(existsSync(`${source.dataDirPath}.move.key`)).toBe(false);
+    expect(readFileSync(join(source.dataDirPath, "config.json"), "utf8")).toBe(
+      readFileSync(join(movedCopy(source.dataDirPath), "config.json"), "utf8"),
+    );
     expect(await readJoin(source.dataDirPath)).toMatchObject({
       device: source.primary,
       reach,
     });
+  });
+
+  it("prints handed-over from maru primary move although retire stops the daemon it watches", async () => {
+    const { source, reach } = await moving({ join: false });
+    const output = await runPrimary(
+      {
+        action: "move",
+        device: "dev-ssh",
+        reach,
+        withoutSecrets: false,
+        yes: true,
+      },
+      source.daemon.socketPath,
+    );
+    expect(output.exitCode).toBe(0);
+    expect(output.stdout).toContain("to test-box: handed-over");
   });
 
   it("never has both daemons accept a write while the move runs", async () => {
@@ -371,4 +404,168 @@ describe("handing over the main device", () => {
     });
     await until(() => followed.daemon?.status().join?.state === "connected");
   });
+
+  it("goes back: the old main device is the primary again with its data and its secrets, and the target stands down", async () => {
+    const { source, target, reach, retired, retiring } = await moving();
+    await carry(source, "move-1", false, reach, HANDED_OVER);
+    await until(() => retired() !== null);
+    await retiring();
+    const primary = target.daemon;
+    if (primary === null) throw new Error("the target did not start");
+    await callMethod(primary.daemon.socketPath, "bot.create", {
+      id: "bot-lost",
+      name: "Made on the target",
+    });
+
+    const old = retired();
+    if (old === null) throw new Error("retire did not start");
+    const holder: { daemon: Daemon | null } = { daemon: null };
+    const reverted = await goBack({
+      dataDir: source.dataDirPath,
+      confirm: () => Promise.resolve(false),
+      service: {
+        stop: () => stopJoined(old),
+        start: async () => {
+          holder.daemon = await serve(source.dataDirPath, source.home, {
+            port: source.daemon.port,
+          });
+        },
+      },
+    });
+    expect(reverted.phase).toBe("reverted");
+    const back = holder.daemon;
+    if (back === null) throw new Error("go back did not start the primary");
+    expect(back.services.move.refusal()).toBeNull();
+    expect(await back.services.secrets.get("acct-key")).toBe(API_KEY);
+    const bots = (await callMethod(back.daemon.socketPath, "bot.list", {}))
+      .bots;
+    expect(bots.map((bot) => bot.id)).toEqual(["bot-1"]);
+    await callMethod(back.daemon.socketPath, "bot.create", {
+      id: "bot-2",
+      name: "Back home",
+    });
+    expect(auditActions(source.dataDirPath)).toEqual(
+      expect.arrayContaining(["primary.move", "primary.back"]),
+    );
+    expect(existsSync(movedCopy(source.dataDirPath))).toBe(false);
+
+    expect(primary.services.move.refusal()).toBe(STOOD_DOWN);
+    await expect(
+      callMethod(primary.daemon.socketPath, "bot.create", {
+        id: "bot-3",
+        name: "Refused",
+      }),
+    ).rejects.toMatchObject({ code: "unavailable", message: STOOD_DOWN });
+  });
+
+  it("asks before it goes back when the target cannot be told to stop", async () => {
+    const { source, target, reach, retired, retiring } = await moving();
+    await carry(source, "move-1", false, reach, HANDED_OVER);
+    await until(() => retired() !== null);
+    await retiring();
+    const held = target.daemon;
+    if (held !== null) await stopDaemon(held.daemon);
+
+    const questions: string[] = [];
+    await expect(
+      goBack({
+        dataDir: source.dataDirPath,
+        confirm: (question) => {
+          questions.push(question);
+          return Promise.resolve(false);
+        },
+        service: {
+          stop: () => Promise.reject(new Error("must not stop")),
+          start: () => Promise.reject(new Error("must not start")),
+        },
+        dial: () => Promise.reject(new Error("no answer")),
+      }),
+    ).rejects.toThrow("Not moved back.");
+    expect(questions).toEqual([
+      "test-box could not be told to stop. If it still runs, it keeps acting as a main device. Stop Maru there first. Go back anyway? [y/N] ",
+    ]);
+    expect(existsSync(movedCopy(source.dataDirPath))).toBe(true);
+  });
+
+  it("deletes the copy and the old sealing key with maru primary forget, and moved still answers", async () => {
+    const { source, reach, retired, retiring } = await moving();
+    const app = await pairedApp(source);
+    const port = source.daemon.port;
+    await carry(source, "move-1", false, reach, HANDED_OVER);
+    await until(() => retired() !== null);
+    await retiring();
+    const credential = sealingKeyFile(source.home);
+
+    const forgotten = await forgetCopy({
+      dataDir: source.dataDirPath,
+      sealingKey: {
+        platform: "linux",
+        home: source.home,
+        env: {},
+        run: () => Promise.reject(new Error("no command runs on Linux")),
+      },
+      actor: "local",
+    });
+    expect(forgotten.copyDeletedAt).not.toBeNull();
+    expect(existsSync(movedCopy(source.dataDirPath))).toBe(false);
+    expect(existsSync(credential)).toBe(false);
+    expect(auditActions(source.dataDirPath)).toEqual(["primary.forget"]);
+    await expect(
+      connectAs(`ws://127.0.0.1:${String(port)}/`, {
+        device: app.device,
+        privateKey: app.key.privateKey,
+      }),
+    ).rejects.toThrow("the primary moved to test-box");
+  });
+
+  it("deletes the copy and the old sealing key once keepUntil has passed, and moved still answers", async () => {
+    const { source, reach, retired, retiring } = await moving();
+    const app = await pairedApp(source);
+    const port = source.daemon.port;
+    await carry(source, "move-1", false, reach, HANDED_OVER);
+    await until(() => retired() !== null);
+    await retiring();
+    const old = retired();
+    if (old === null) throw new Error("retire did not start");
+    await stopJoined(old);
+    const file = moveRecordFile(source.dataDirPath);
+    const record = readMoveRecord(file);
+    if (record === null) throw new Error("no move record");
+    writeMoveRecord(file, {
+      ...record,
+      keepUntil: new Date(Date.now() - 1000).toISOString(),
+    });
+    const credential = sealingKeyFile(source.home);
+
+    await startJoined(source.dataDirPath, source.home, reach, port);
+    await until(() => readMoveRecord(file)?.copyDeletedAt !== null);
+    expect(existsSync(movedCopy(source.dataDirPath))).toBe(false);
+    expect(existsSync(credential)).toBe(false);
+    await expect(
+      connectAs(`ws://127.0.0.1:${String(port)}/`, {
+        device: app.device,
+        privateKey: app.key.privateKey,
+      }),
+    ).rejects.toThrow("the primary moved to test-box");
+  });
 });
+
+/** A stand-in for the systemd credential of the old main device, under the test's home. */
+function sealingKeyFile(home: string): string {
+  const file = sealingCredentialFile(home, {});
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "sealed", { mode: 0o600 });
+  return file;
+}
+
+function auditActions(dataDir: string): string[] {
+  const db = openDatabase(join(dataDir, DATABASE_FILENAME));
+  try {
+    return db
+      .prepare("SELECT action FROM audit ORDER BY id")
+      .all()
+      .map((row) => String(row.action));
+  } finally {
+    db.close();
+  }
+}

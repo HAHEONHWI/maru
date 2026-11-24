@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { PROTOCOL_VERSION, type EventFrame, type MovedTo, type Reach } from "@chaeyn/maru-protocol";
 import { startSshForward, type SpawnPty, type SshForward } from "@chaeyn/maru-runner";
 import { migrate, openDatabase } from "../db/database.js";
@@ -49,7 +49,9 @@ import { createDeviceRequests, pingHandler, type DeviceRequestHandlers } from ".
 import { pairWithPrimary } from "./pair.js";
 import { parseJoinReach, parsePrimary, reachText } from "./primary.js";
 import { answerMoved, movedTo } from "./moved.js";
+import { startCopyExpiry } from "../primary/back.js";
 import { checkReach } from "../primary/dial.js";
+import { runCommand } from "../secrets/command.js";
 import { moveRecordFile, readMoveRecord } from "../primary/record.js";
 import { startCapacityReports, type ReportTimer } from "./report.js";
 import { joinedSecretStore } from "./secrets.js";
@@ -206,10 +208,21 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   if (handedOver !== null && moved !== null) answerMoved(tcp, handedOver, moved);
+  const stopExpiry =
+    moved === null
+      ? null
+      : startCopyExpiry({
+          dataDir: paths.root,
+          sealingKey: { platform: process.platform, home: options.home ?? homedir(), env: options.runEnv ?? process.env, run: runCommand },
+          fail: (message) => {
+            logger.write("error", "move.forget", { message });
+          },
+        });
   let watch: WorkerWatch | null = null;
   let forward: SshForward | null = null;
   const shutdown = async (): Promise<void> => {
     forward?.stop();
+    stopExpiry?.();
     watch?.stop();
     reporter.stop();
     await closeQuietly(() => link.stop());

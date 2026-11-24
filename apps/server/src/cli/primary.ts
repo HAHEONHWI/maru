@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import type { Move, MoveSignIn, Reach, Result } from "@chaeyn/maru-protocol";
-import { UsageError } from "../daemon/errors.js";
+import { dirname } from "node:path";
+import { DaemonError, UsageError } from "../daemon/errors.js";
+import { moveRecordFile, readMoveRecord, toMove } from "../primary/record.js";
 import { DEFAULT_PORT } from "../daemon/paths.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
@@ -29,6 +31,8 @@ export type PrimaryArgs =
 export type PrimaryHostArgs =
   | { readonly action: "prepare"; readonly move: string | null }
   | { readonly action: "retire" }
+  | { readonly action: "back"; readonly yes: boolean }
+  | { readonly action: "forget"; readonly yes: boolean }
   | { readonly action: "follow"; readonly reach: Reach }
   | {
       readonly action: "receive";
@@ -45,6 +49,8 @@ export const PRIMARY_USAGE = `  primary check <device> [--reach <url>|ssh:<host>
   primary move <device> [--reach <reach>] [--without-secrets] [--yes]   make that device the main device
   primary status                       the move in progress or the last one
   primary follow <reach>               on a joined device: follow the main device that moved
+  primary back [--yes]                 on the old main device: make it the main device again
+  primary forget [--yes]               on the old main device: delete its copy and its old sealing key
 `;
 
 const MOVE_USAGE =
@@ -65,6 +71,11 @@ export function parsePrimaryArgs(argv: readonly string[]): PrimaryArgs {
       throw new UsageError("primary retire takes no arguments");
     return { action };
   }
+  if (action === "back" || action === "forget") {
+    if (rest.length > 1 || (rest.length === 1 && rest[0] !== "--yes"))
+      throw new UsageError(`usage: maru primary ${action} [--yes]`);
+    return { action, yes: rest[0] === "--yes" };
+  }
   if (action === "follow") {
     const [value, ...extra] = rest;
     if (value === undefined || extra.length > 0)
@@ -74,7 +85,9 @@ export function parsePrimaryArgs(argv: readonly string[]): PrimaryArgs {
     return { action, reach: parseReach(value) };
   }
   if (action !== "check")
-    throw new UsageError("usage: maru primary check | move | status | follow");
+    throw new UsageError(
+      "usage: maru primary check | move | status | follow | back | forget",
+    );
   const [device, flag, value, ...extra] = rest;
   if (device === undefined || device.startsWith("--"))
     throw new UsageError(
@@ -218,13 +231,28 @@ async function waitForMove(
     )
       return current;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    current =
-      (await callMethod(socketPath, "primary.status", {}, undefined, env))
-        .move ?? current;
+    current = (await moveStatus(socketPath, env)) ?? current;
   }
 }
 
-async function askOnce(question: string): Promise<boolean> {
+/** `primary.status`, or the record beside the data directory once retire has stopped the service. */
+async function moveStatus(
+  socketPath: string,
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<Move | null> {
+  try {
+    return (await callMethod(socketPath, "primary.status", {}, undefined, env))
+      .move;
+  } catch (error) {
+    if (!(error instanceof DaemonError) || error.code !== "unreachable")
+      throw error;
+    const record = readMoveRecord(moveRecordFile(dirname(socketPath)));
+    if (record === null) throw error;
+    return toMove(record);
+  }
+}
+
+export async function askOnce(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
   const prompt = createInterface({
     input: process.stdin,

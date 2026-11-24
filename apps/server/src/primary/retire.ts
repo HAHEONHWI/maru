@@ -1,10 +1,14 @@
 import { spawn } from "node:child_process";
 import { createPrivateKey } from "node:crypto";
-import { mkdir, readFile, rename, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DaemonError } from "../daemon/errors.js";
-import { DATABASE_FILENAME, DIRECTORY_MODE } from "../daemon/paths.js";
+import {
+  CONFIG_FILENAME,
+  DATABASE_FILENAME,
+  DIRECTORY_MODE,
+} from "../daemon/paths.js";
 import { readPrimary } from "../devices/devices.js";
 import {
   fileExists,
@@ -74,6 +78,9 @@ async function writeJoined(
   if (device === null)
     throw new DaemonError("internal", "the copy names no primary device");
   await mkdir(dataDir, { recursive: true, mode: DIRECTORY_MODE });
+  // The same port, so an app that dials this computer gets the moved answer.
+  if (await fileExists(join(copy, CONFIG_FILENAME)))
+    await copyFile(join(copy, CONFIG_FILENAME), join(dataDir, CONFIG_FILENAME));
   await writeDeviceKey(dataDir, privateKey);
   const joined: JoinRecord = {
     primary: reachText(reach),
