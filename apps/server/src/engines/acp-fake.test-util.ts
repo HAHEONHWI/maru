@@ -1,6 +1,6 @@
 export const FAKE_ACP_AGENT = String.raw`
 import { createInterface } from "node:readline";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 const marker = process.env.ACP_FAKE_MARK ?? "";
@@ -19,16 +19,46 @@ const authRequired = () => {
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\n");
 const notify = (method, params) => write({ jsonrpc: "2.0", method, params });
 const sessions = new Map();
+const clientPending = new Map();
 let nextSession = 1;
+let nextClient = 1;
+const agy = process.env.ACP_FAKE_AGY ?? "";
+
+const stderrBytes = Number(process.env.ACP_FAKE_STDERR ?? "0");
+if (Number.isFinite(stderrBytes) && stderrBytes > 0) {
+  const chunk = Buffer.alloc(64 * 1024, "x");
+  let left = stderrBytes;
+  while (left > 0) {
+    const size = Math.min(chunk.length, left);
+    writeSync(2, chunk, 0, size);
+    left -= size;
+  }
+}
+const stderrUrl = process.env.ACP_FAKE_STDERR_URL ?? "";
+if (stderrUrl.length > 0) {
+  const cut = Math.min(12, stderrUrl.length);
+  writeSync(2, stderrUrl.slice(0, cut));
+  writeSync(2, stderrUrl.slice(cut));
+}
 
 const update = (sessionId, value) => notify("session/update", { sessionId, update: value });
 const chunk = (sessionId, value) =>
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
 
-async function handle(method, params) {
+function ask(method, params) {
+  const id = "c" + String(nextClient);
+  nextClient += 1;
+  return new Promise((resolve, reject) => {
+    clientPending.set(id, { resolve, reject });
+    write({ jsonrpc: "2.0", id, method, params });
+  });
+}
+
+async function handle(method, params, id) {
   if (marker.length > 0) appendFileSync(join(marker, "methods"), method + "\n");
   if (method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
   if (method === "authenticate" && authMethod.length > 0) {
+    mark("auth-method", String(params.methodId ?? ""));
     if (params.methodId !== authMethod || signedInFile.length === 0 || !existsSync(signedInFile)) throw authRequired();
     authenticated = true;
     return {};
@@ -42,17 +72,18 @@ async function handle(method, params) {
     if (process.env.ACP_FAKE_ENV !== undefined) mark("env", process.env[process.env.ACP_FAKE_ENV] ?? "");
     return { sessionId };
   }
-  if (method === "session/prompt") return prompt(params);
+  if (method === "session/prompt") return prompt(params, id);
   throw new Error("the fake agent has no " + method);
 }
 
-async function prompt(params) {
+async function prompt(params, id) {
   const session = sessions.get(params.sessionId);
   if (session === undefined) throw new Error("unknown session");
   session.prompts += 1;
   session.cancelled = false;
   mark("prompts", String(session.prompts));
   const said = params.prompt.map((block) => block.text ?? "").join("\n");
+  if (agy === "late") return latePrompt(params, id);
   chunk(params.sessionId, "working ");
   if (said.includes("DIE")) process.exit(3);
   if (said.includes("SLOW")) {
@@ -79,9 +110,58 @@ async function prompt(params) {
     update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "completed" });
   }
   chunk(params.sessionId, "done");
+  if (agy === "1") update(params.sessionId, { sessionUpdate: "usage_update", used: 1, size: 1 });
   return { stopReason: "end_turn" };
 }
 
+async function latePrompt(params, id) {
+  const sessionId = params.sessionId;
+  chunk(sessionId, "working ");
+  update(sessionId, {
+    sessionUpdate: "tool_call",
+    toolCallId: "call-read",
+    title: "Running Read",
+    kind: "read",
+    status: "in_progress",
+    rawInput: {},
+  });
+  update(sessionId, {
+    sessionUpdate: "tool_call",
+    toolCallId: "call-mcp",
+    title: "Run mcp_github_create_issue?",
+    kind: "other",
+    status: "in_progress",
+    rawInput: {},
+  });
+  write({
+    jsonrpc: "2.0",
+    id,
+    result: {
+      stopReason: "end_turn",
+      usage: { inputTokens: 9, outputTokens: 5, cachedReadTokens: 3, thoughtTokens: 2 },
+    },
+  });
+  mark("replied", "1");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await ask("session/request_permission", {
+    sessionId,
+    toolCall: { toolCallId: "call-read" },
+    options: [
+      { optionId: "allow", name: "Allow", kind: "allow_once" },
+      { optionId: "reject", name: "Reject", kind: "reject_once" },
+    ],
+  });
+  mark("detached", "1");
+  update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-read", status: "completed" });
+  update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-mcp", status: "completed" });
+  chunk(sessionId, "done");
+  update(sessionId, { sessionUpdate: "usage_update", used: 9, size: 14 });
+  mark("settled", "1");
+}
+
+if (process.env.ACP_FAKE_STDERR_HANG === "1") {
+  setInterval(() => undefined, 1000);
+} else {
 const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   if (line.trim() === "") return;
@@ -91,7 +171,14 @@ lines.on("line", (line) => {
   } catch {
     return;
   }
-  if (message.method === undefined) return;
+  if (message.method === undefined) {
+    const pending = message.id === undefined ? undefined : clientPending.get(message.id);
+    if (pending === undefined) return;
+    clientPending.delete(message.id);
+    if (message.error === undefined) pending.resolve(message.result);
+    else pending.reject(new Error("the client rejected the request"));
+    return;
+  }
   if (message.id === undefined) {
     if (message.method !== "session/cancel") return;
     const session = sessions.get(message.params.sessionId);
@@ -101,8 +188,11 @@ lines.on("line", (line) => {
     if (session.wake !== undefined) session.wake();
     return;
   }
-  handle(message.method, message.params).then(
-    (result) => write({ jsonrpc: "2.0", id: message.id, result }),
+  handle(message.method, message.params, message.id).then(
+    (result) => {
+      if (result === undefined) return;
+      write({ jsonrpc: "2.0", id: message.id, result });
+    },
     (error) =>
       write({
         jsonrpc: "2.0",
@@ -111,4 +201,5 @@ lines.on("line", (line) => {
       }),
   );
 });
+}
 `;
