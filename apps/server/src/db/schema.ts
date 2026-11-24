@@ -1053,6 +1053,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "plugin_cwd",
     sql: PLUGIN_CWD_SQL,
   },
+  {
+    version: 31,
+    name: "worker_outbox_rows",
+    sql: "ALTER TABLE worker_outbox ADD COLUMN rows TEXT;\nALTER TABLE worker_outbox ADD COLUMN progress TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

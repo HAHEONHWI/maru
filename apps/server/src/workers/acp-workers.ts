@@ -17,7 +17,7 @@ import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
-import { requireWorkerDevice, type WorkerDevice } from "./joined.js";
+import { requireWorkerDevice, startAcpOnJoined, type WorkerDevice } from "./joined.js";
 import { readSettings } from "../settings/settings.js";
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
@@ -30,7 +30,7 @@ export const ACP_LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "
 const ENDED_CAPABILITIES: Worker["capabilities"] = ["rerun"];
 const PROGRESS_MAX = 2000;
 const PROCESS_GONE = "the worker's agent process is gone";
-const LOST_PROGRESS = "Maru Server restarted, so the worker's agent process ended";
+export const ACP_RESTART_PROGRESS = "Maru Server restarted, so the worker's agent process ended";
 
 interface LiveAcp {
   readonly agent: AcpWorker;
@@ -51,6 +51,11 @@ export function isAcpWorker(worker: Pick<Worker, "engine">): boolean {
   return acpEngineEntry(worker.engine) !== null;
 }
 
+/** A joined ACP session handle stored in the tmux column. It is not a tmux window. */
+export function isAcpSession(tmux: string | null): boolean {
+  return tmux !== null && tmux.startsWith("acp-");
+}
+
 export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: WorkerPlace): Promise<Worker> {
   const entry = acpEngineEntry(worker.engine);
   if (entry === null) throw new MethodError("invalid_params", `the engine ${worker.engine ?? ""} is not an ACP engine`);
@@ -64,6 +69,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
     tmux: null,
     ...(place.reason === undefined ? {} : { placement: place.reason }),
   };
+  if (device.kind === "joined") return launchJoinedAcp(host, worker, place, device, entry, base);
   const env = await workerEnv(host, entry);
   const ssh = device.kind === "ssh";
   const folder = ssh ? place.folder : expandHome(place.folder, homeOf(host));
@@ -139,7 +145,7 @@ export function settleLostAcpWorkers(host: WorkerHost): void {
       if (live.has(id)) continue;
       const worker = readWorker(host.db, id);
       if (worker === null) continue;
-      settleExit(host, worker, "interrupted", LOST_PROGRESS);
+      settleExit(host, worker, "interrupted", ACP_RESTART_PROGRESS);
     }
   } catch {
     return;
@@ -150,6 +156,49 @@ export async function closeAcpWorkers(db: DatabaseSync): Promise<void> {
   const live = lives.get(db);
   if (live === undefined) return;
   await Promise.all([...live.keys()].map((id) => endLive(db, id)));
+}
+
+async function launchJoinedAcp(
+  host: WorkerHost,
+  worker: Worker,
+  place: WorkerPlace,
+  device: Extract<WorkerDevice, { kind: "joined" }>,
+  entry: AcpEngineEntry,
+  base: WorkerPatch,
+): Promise<Worker> {
+  const problem = agentProblem(host.db, device, worker.engine);
+  if (problem !== null) return settleFailed(host, worker.id, base, problem);
+  const env = await workerEnv(host, entry);
+  const authMethod = acpAuthMethod(entry, {
+    account: settingString(host.db, engineAuthSettingKey(entry.name)),
+    device: settingString(host.db, engineAuthSettingKey(entry.name, device.id)),
+  });
+  const started = await startAcpOnJoined(host.db, device, {
+    worker: worker.id,
+    engine: entry.name,
+    folder: place.folder,
+    prompt: worker.prompt,
+    mode: modeOf(host.db, worker.bot),
+    env: remoteEnvOf(entry, env),
+    ...(authMethod === undefined ? {} : { authMethod }),
+  });
+  if (started.state === "running") {
+    const settled = settleWorker(host, worker.id, {
+      ...base,
+      status: "running",
+      progress: null,
+      tmux: started.tmux,
+      capabilities: ACP_LIVE_CAPABILITIES,
+    });
+    host.hub.flush();
+    return settled;
+  }
+  if (started.state === "offline") {
+    const settled = settleWorker(host, worker.id, { ...base, status: "needs-input", progress: started.problem, tmux: null, capabilities: [] });
+    host.hub.flush();
+    return settled;
+  }
+  return settleFailed(host, worker.id, base, started.problem);
 }
 
 function acpWorkerIds(db: DatabaseSync): string[] {

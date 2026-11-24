@@ -146,6 +146,8 @@ export interface ServeOptions {
 export interface RunningDaemon extends DaemonStatus {
   readonly secrets: SecretStore;
   close(): Promise<void>;
+  /** Present on a primary. Ends device sockets without stopping the daemon. */
+  dropClients?(): void;
 }
 
 interface Started {
@@ -206,7 +208,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     await started.logger.close();
   };
 
-  return { ...started.state, secrets: started.secrets, close };
+  return { ...started.state, secrets: started.secrets, close, dropClients: () => { started.sockets.dropClients(); } };
 }
 
 async function openListeners(options: ServeOptions, paths: DataPaths, host: string): Promise<Started> {

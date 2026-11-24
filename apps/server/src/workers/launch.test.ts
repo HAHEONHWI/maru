@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
-import { applyAgentReport } from "../agents/agents.js";
+import { applyAgentReport, connectAgent } from "../agents/agents.js";
 import { refreshOwnAgents } from "../agents/detect.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
@@ -402,17 +402,18 @@ describe("automatic placement from real data", () => {
     await expect(read(world, "wrk-pinned-off")).rejects.toThrow("no worker wrk-pinned-off");
   }, 60_000);
 
-  it("refuses a job pinned to a joined device for an ACP engine", async () => {
+  it("leaves an ACP job pinned to an offline joined device as needs-input", async () => {
     const world = await bootTmuxWorld();
     addJoinedDevice(world.services.db, "dev-joined", "Joined");
     const report = { cores: 8, load: 1, totalMemory: BIG_MEMORY, freeMemory: BIG_MEMORY, workers: 0 };
-    applyReport(world.services.db, "dev-joined", report, world.services.now());
+    const now = world.services.now();
+    applyReport(world.services.db, "dev-joined", report, now);
+    applyAgentReport(world.services.db, "dev-joined", [{ name: "antigravity", version: "1.0.0", signedIn: null }], now.toISOString());
+    connectAgent(world.services.db, { device: "dev-joined", name: "antigravity", key: "k-connect" }, now.toISOString());
     const host = placeHost(world, { local: LOCAL, folder: false, probe: onlineProbe(null) });
     const params = { ...BARE, id: "wrk-acp-joined", engine: "antigravity", folder: world.work, device: "dev-joined" } as const;
-    const refused = await refusal(() => startWorkerNow(host, { kind: "local" }, params));
-    expect(refused.code).toBe("conflict");
-    expect(refused.message).toContain("pinned for this job, but Antigravity runs Workers on the primary and ssh devices only, not on the device Joined");
-    await expect(read(world, "wrk-acp-joined")).rejects.toThrow("no worker wrk-acp-joined");
+    const worker = await startWorkerNow(host, { kind: "local" }, params);
+    expect(worker).toMatchObject({ status: "needs-input", device: "dev-joined", progress: "the device Joined is offline" });
   }, 60_000);
 
   it("prefers the primary when the workspace is already there", async () => {

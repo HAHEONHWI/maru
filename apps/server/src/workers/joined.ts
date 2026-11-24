@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Device, Worker } from "@chaeyn/maru-protocol";
+import type { Device, PermissionMode, Worker } from "@chaeyn/maru-protocol";
 import type { LaunchEngine } from "@chaeyn/maru-runner";
 import { readDevice } from "../devices/devices.js";
 import { deviceAsks } from "../join/ask.js";
@@ -59,4 +59,45 @@ export async function steerOnJoined(db: DatabaseSync, device: JoinedDevice, tmux
 
 export async function stopOnJoined(db: DatabaseSync, device: JoinedDevice, tmux: string): Promise<void> {
   await deviceAsks(db).ask(device.id, "worker.stop", { tmux });
+}
+
+export interface JoinedAcpStart {
+  readonly worker: string;
+  readonly engine: string;
+  readonly folder: string;
+  readonly prompt: string;
+  readonly mode: PermissionMode;
+  readonly env: Readonly<Record<string, string>>;
+  readonly authMethod?: string;
+}
+
+const NO_SESSION = "the device started no agent";
+
+export async function startAcpOnJoined(db: DatabaseSync, device: JoinedDevice, request: JoinedAcpStart): Promise<JoinedStart> {
+  try {
+    const answer = await deviceAsks(db).ask(device.id, "worker.acp.start", {
+      worker: request.worker,
+      engine: request.engine,
+      folder: request.folder,
+      prompt: request.prompt,
+      mode: request.mode,
+      env: { ...request.env },
+      ...(request.authMethod === undefined ? {} : { authMethod: request.authMethod }),
+    });
+    if (answer.session !== null) return { state: "running", tmux: answer.session };
+    return { state: "failed", problem: (answer.problem ?? NO_SESSION).slice(0, 2000) };
+  } catch (error) {
+    if (error instanceof MethodError && error.code === "unavailable") {
+      return { state: "offline", problem: `the device ${device.name} is offline` };
+    }
+    throw error;
+  }
+}
+
+export async function steerAcpOnJoined(db: DatabaseSync, device: JoinedDevice, session: string, text: string): Promise<void> {
+  await deviceAsks(db).ask(device.id, "worker.acp.steer", { session, text });
+}
+
+export async function stopAcpOnJoined(db: DatabaseSync, device: JoinedDevice, session: string): Promise<void> {
+  await deviceAsks(db).ask(device.id, "worker.acp.stop", { session });
 }

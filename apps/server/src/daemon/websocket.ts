@@ -22,6 +22,8 @@ const CLOSE_HANDSHAKE_MS = 1_000;
 
 export interface WebSocketHub {
   close(): Promise<void>;
+  /** Drops connected clients and leaves the server listening, so a device link can redial. */
+  dropClients(): void;
 }
 
 /**
@@ -115,7 +117,10 @@ export function attachWebSocket(
       }
     });
   });
-  return { close };
+  const dropClients = (): void => {
+    for (const socket of [...sockets.clients]) socket.terminate();
+  };
+  return { close, dropClients };
 }
 
 function answer(socket: WebSocket, session: Session, data: RawData, isBinary: boolean, logger: Logger): void {
