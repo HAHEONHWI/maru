@@ -92,6 +92,30 @@ export function parseCursorPlan(output: string): string | null {
   }
 }
 
+export type GrokUsage = { readonly plan: string | null; readonly limits: UsageLimit[]; readonly unknown: string | null };
+
+const GROK_TEAM = "Usage limits are managed by your team";
+
+/**
+ * `grok usage --json` on the plan route. A team-managed sentence is the only text this treats as a
+ * known answer. Any other output, including JSON whose fields were not part of a checked report, is
+ * left unknown rather than turned into a percent.
+ */
+export function parseGrokUsage(output: string): GrokUsage {
+  const text = output.trim();
+  if (text === GROK_TEAM || text === `${GROK_TEAM}.`) return { plan: null, limits: [], unknown: GROK_TEAM };
+  return { plan: null, limits: [], unknown: "No usage reported" };
+}
+
+/** A failed `grok usage` whose message says the plan cannot be shown here, or that nobody is signed in. */
+export function grokFailure(message: string): string | null {
+  if (message.includes("can't show your plan's usage") || message.includes("can't report usage yet")) {
+    return "Grok cannot report usage here";
+  }
+  if (/not signed in/i.test(message)) return "Not signed in";
+  return null;
+}
+
 function codexWindow(value: unknown, name: string, now: Date): UsageLimit[] {
   const window = record(value);
   const used = window?.["usedPercent"];

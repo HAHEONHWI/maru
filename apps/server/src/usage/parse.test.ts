@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { claudeReset, parseAntigravityQuota, parseClaudeUsage, parseCodexRateLimits, parseCursorPlan } from "./parse.js";
+import {
+  claudeReset,
+  grokFailure,
+  parseAntigravityQuota,
+  parseClaudeUsage,
+  parseCodexRateLimits,
+  parseCursorPlan,
+  parseGrokUsage,
+} from "./parse.js";
 
 const NOW = new Date("2026-03-10T09:00:00.000Z");
 
@@ -49,6 +57,10 @@ describe("claudeReset", () => {
 
   it("refuses an unknown time zone", () => {
     expect(claudeReset("Mar 11, 9am (Not/AZone)", NOW)).toBeNull();
+  });
+
+  it("reads a month, day, and minutes in UTC", () => {
+    expect(claudeReset("Nov 24, 10:09am (UTC)", new Date("2026-11-24T00:00:00.000Z"))).toBe("2026-11-24T10:09:00.000Z");
   });
 });
 
@@ -106,5 +118,29 @@ describe("parseCursorPlan", () => {
 
   it("returns null for output that is not JSON", () => {
     expect(parseCursorPlan("Not signed in")).toBeNull();
+  });
+});
+
+describe("parseGrokUsage", () => {
+  it("names a team-managed plan and reports no figure", () => {
+    expect(parseGrokUsage("Usage limits are managed by your team.\n")).toEqual({
+      plan: null,
+      limits: [],
+      unknown: "Usage limits are managed by your team",
+    });
+  });
+
+  it("does not guess a figure from other output", () => {
+    expect(parseGrokUsage('{"plan":"team"}\n').unknown).toBe("No usage reported");
+    expect(parseGrokUsage("").limits).toEqual([]);
+  });
+});
+
+describe("grokFailure", () => {
+  it("names the routes that cannot show a plan", () => {
+    expect(grokFailure("can't show your plan's usage here yet")).toBe("Grok cannot report usage here");
+    expect(grokFailure("this daemon can't report usage yet")).toBe("Grok cannot report usage here");
+    expect(grokFailure("You are not signed in")).toBe("Not signed in");
+    expect(grokFailure("failed")).toBeNull();
   });
 });

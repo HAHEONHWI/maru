@@ -12,7 +12,11 @@ const OUTPUTS: Readonly<Record<string, string>> = {
   "/fake/cursor-agent about --format json": JSON.stringify({ subscriptionTier: "Ultra" }),
 };
 
-function setup(installed: readonly string[], outputs: Readonly<Record<string, string>> = OUTPUTS) {
+function setup(
+  installed: readonly string[],
+  outputs: Readonly<Record<string, string>> = OUTPUTS,
+  errors: Readonly<Record<string, string>> = {},
+) {
   const db = openDatabase(":memory:");
   migrate(db);
   registerPrimary(db, new Date(START).toISOString());
@@ -24,6 +28,8 @@ function setup(installed: readonly string[], outputs: Readonly<Record<string, st
     exec: (path, args) => {
       const command = [path, ...args].join(" ");
       runs.push(command);
+      const message = errors[command];
+      if (message !== undefined) return Promise.reject(new Error(message));
       const output = outputs[command];
       return output === undefined ? Promise.reject(new Error("failed")) : Promise.resolve(output);
     },
@@ -56,7 +62,7 @@ describe("listUsage", () => {
     const { services } = setup(["claude", "agy", "grok"], { "/fake/agy -p /quota": "Signed out\n" });
     const { agents } = await listUsage(services, {});
     const unknown = Object.fromEntries(agents.map((agent) => [agent.agent, agent.unknown]));
-    expect(unknown).toMatchObject({ claude: "Could not read usage", antigravity: "No usage reported", grok: "No usage command" });
+    expect(unknown).toMatchObject({ claude: "Could not read usage", antigravity: "No usage reported", grok: "Could not read usage" });
     expect(agents.every((agent) => agent.unknown === null || agent.limits.length === 0)).toBe(true);
   });
 
@@ -73,5 +79,22 @@ describe("listUsage", () => {
     advance(USAGE_CACHE_MS);
     await listUsage(services, {});
     expect(runs).toHaveLength(3);
+  });
+
+  it("reports a team-managed grok plan as unknown, with no limits", async () => {
+    const { services, runs } = setup(["grok"], { "/fake/grok usage --json": "Usage limits are managed by your team.\n" });
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
+      limits: [],
+      unknown: "Usage limits are managed by your team",
+    });
+    expect(runs).toContain("/fake/grok usage --json");
+  });
+
+  it("names the grok shell route as unable to report usage", async () => {
+    const phrase = "Error: `grok usage` can't show your plan's usage here yet.";
+    const { services } = setup(["grok"], {}, { "/fake/grok usage --json": phrase });
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe("Grok cannot report usage here");
   });
 });

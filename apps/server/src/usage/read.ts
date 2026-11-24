@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import type { UsageAgentName, UsageLimit } from "@chaeyn/maru-protocol";
 import { resolveEngine, withBinDir } from "../engines/resolve.js";
-import { parseAntigravityQuota, parseClaudeUsage, parseCodexRateLimits, parseCursorPlan } from "./parse.js";
+import {
+  grokFailure,
+  parseAntigravityQuota,
+  parseClaudeUsage,
+  parseCodexRateLimits,
+  parseCursorPlan,
+  parseGrokUsage,
+} from "./parse.js";
 
 export const READ_TIMEOUT_MS = 45_000;
 const OUTPUT_LIMIT = 1_000_000;
@@ -33,7 +40,12 @@ type Source = {
   readonly read?: (path: string, deps: UsageDeps) => Promise<AgentReading>;
 };
 
-/** Where each agent reports its usage, as checked against each CLI's own output. */
+/**
+ * Where each agent reports its usage, as checked against that CLI's own output.
+ * Claude: `claude -p /usage`. Antigravity: `agy -p /quota` (not `/credits`).
+ * Cursor: `cursor-agent about` names the plan and reports no figure.
+ * Grok: `grok usage --json`. Codex: app-server `account/rateLimits/read` (the documented fields; that binary was not run for this parser).
+ */
 export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
   claude: {
     bin: "claude",
@@ -57,7 +69,7 @@ export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
       unknown: "Cursor CLI reports no usage",
     }),
   },
-  grok: { bin: "grok", installDirs: ["~/.grok/bin"] },
+  grok: { bin: "grok", installDirs: ["~/.grok/bin"], read: readGrok },
   antigravity: {
     bin: "agy",
     installDirs: [],
@@ -81,6 +93,18 @@ function figures(plan: string | null, limits: readonly UsageLimit[]): AgentReadi
   return { plan, limits, unknown: limits.length === 0 ? "No usage reported" : null };
 }
 
+async function readGrok(path: string, deps: UsageDeps): Promise<AgentReading> {
+  try {
+    const parsed = parseGrokUsage(await deps.exec(path, ["usage", "--json"]));
+    if (parsed.limits.length > 0) return figures(parsed.plan, parsed.limits);
+    return { plan: parsed.plan, limits: [], unknown: parsed.unknown };
+  } catch (error) {
+    const reason = grokFailure(error instanceof Error ? error.message : "");
+    if (reason !== null) return { plan: null, limits: [], unknown: reason };
+    throw error;
+  }
+}
+
 export function systemUsageDeps(env: NodeJS.ProcessEnv, now: () => Date): UsageDeps {
   return {
     now,
@@ -99,7 +123,10 @@ function run(path: string, args: readonly string[], env: NodeJS.ProcessEnv): Pro
       path,
       [...args],
       { cwd: tmpdir(), env, timeout: READ_TIMEOUT_MS, maxBuffer: OUTPUT_LIMIT, windowsHide: true },
-      (error, stdout) => (error === null ? resolve(stdout) : reject(error)),
+      (error, stdout) => {
+        if (error === null) resolve(stdout);
+        else reject(error instanceof Error ? error : new Error("command failed"));
+      },
     );
   });
 }
@@ -114,7 +141,9 @@ const CODEX_REQUESTS = [
 function codexRateLimits(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const child = spawn(path, ["app-server"], { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
-    const timer = setTimeout(() => finish(new Error("codex app-server timed out")), READ_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      finish(new Error("codex app-server timed out"));
+    }, READ_TIMEOUT_MS);
     const lines = createInterface({ input: child.stdout });
     let done = false;
     function finish(error: Error | null, result?: unknown): void {
@@ -132,8 +161,12 @@ function codexRateLimits(path: string, env: NodeJS.ProcessEnv): Promise<unknown>
       if (reply["error"] !== undefined) finish(new Error("codex refused the rate limit read"));
       else finish(null, reply["result"]);
     });
-    child.on("error", (error) => finish(error));
-    child.on("exit", () => finish(new Error("codex app-server exited")));
+    child.on("error", (error) => {
+      finish(error);
+    });
+    child.on("exit", () => {
+      finish(new Error("codex app-server exited"));
+    });
     // The app server stops when its input closes, so the input stays open until the reply.
     child.stdin.write(CODEX_REQUESTS.map((request) => JSON.stringify(request)).join("\n") + "\n");
   });

@@ -27,6 +27,8 @@ Maru never does any of these, whatever the user asks:
 
 If the only way to get a figure for an account kind breaks the rule, that kind shows no usage.
 
+The Usage strip (spec [0027](0027-maru-server.md) §2.14) is a separate on-demand read of each agent CLI's own usage command, cached for five minutes, with an explicit refresh. It is not this account card. The card still has no refresh button and still changes only as a side effect of a turn. Neither path reads a credential file or calls `api.anthropic.com/api/oauth/usage` or `chatgpt.com/backend-api/wham/usage`.
+
 ## User stories
 
 - I open Settings → Account and see "5-hour limit · 42% used · resets Today 2:00 PM" under my ChatGPT or Claude account.
@@ -41,7 +43,7 @@ If the only way to get a figure for an account kind breaks the rule, that kind s
 | --- | --- |
 | An optional `usage` on the protocol account: windows with a percent and a reset time | A usage history, charts, cost in money, token counts |
 | ChatGPT plan windows from response headers on the `responses` wire | Any call to a usage endpoint; any use of a CLI's token |
-| Claude subscription windows from the rate-limit updates Claude Code sends during a turn | Asking Claude Code for usage (`/usage`, the SDK's `get_usage`) |
+| Claude subscription windows from the rate-limit updates Claude Code sends during a turn | Asking Claude Code for usage on this card (`/usage`, the SDK's `get_usage`). The Usage view in spec 0027 reads `claude -p /usage` on open and refresh |
 | An in-memory snapshot per account, an `account` event on a visible change | Storing usage in the database; a migration |
 | `maru account ls`, the account card, the sidebar ring | Usage for API-key accounts and for Worker engines |
 | Hiding a window once its reset time passes | Predicting when a limit will be reached |
@@ -58,13 +60,13 @@ Every row was read on 2026-11-23. "Built" means Maru captures it. Nothing here w
 | ChatGPT plan: `subscription_sharing_usage_limit_exceeded` (429 or `response.failed`) | That a limit was hit. No percent, no reset time | Already built (status `usage-limit-reached`, `skipUntil` ten minutes on) | OpenAI: "Do not assume the entire plan is empty or infer a reset time from this code alone; an app-specific limit can also apply." So this code never becomes a percent. The card now says when Maru tries again |
 | ChatGPT plan: `chatgpt.com/backend-api/wham/usage` and other `backend-api` routes | The full usage page data | No | Breaks the rule. OpenAI's token-sharing page says not to point this flow at `backend-api` endpoints |
 | Claude subscription: `rate_limit_event` of the Claude Agent SDK, forwarded by the ACP adapter as `_meta["_claude/rateLimit"]` on a `usage_update`, and as `data.rateLimit` on the error of a turn the limit refused | One window per event: `status` (`allowed`, `allowed_warning`, `rejected`), `rateLimitType` (`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, and two extra-usage types), `utilization`, `resetsAt` | Yes | Rule 2. Claude Code builds it from the rate-limit headers of its own model requests and reports it to the driving program. Maru makes no request for it |
-| Claude subscription: the SDK's `get_usage` control request, and `/usage` sent as a prompt | All plan windows at once, as percent and ISO reset time | No | It is a request made only to read usage, the SDK marks it experimental ("may change or be removed in any release"), and the adapter exposes it only as Markdown text of a `/usage` prompt |
+| Claude subscription: the SDK's `get_usage` control request, and `/usage` sent as a prompt | All plan windows at once, as percent and ISO reset time | No on this card. The Usage view reads `claude -p /usage` (spec 0027 §2.14) | The account card does not ask. The SDK marks `get_usage` experimental. The Usage view parses the CLI's own text on open and refresh, and still does not call the vendor usage endpoint |
 | Claude subscription: `api.anthropic.com/api/oauth/usage` with Claude Code's token | The same data | No | Breaks the rule |
 | Claude Code status line input (`rate_limits.five_hour.used_percentage`, `resets_at`) | Documented 5-hour and 7-day figures | No | It needs a status line script in the user's Claude Code settings, and Maru runs the model session with `settingSources: []`. It would also change the user's own CLI configuration |
 | API key, Anthropic: `anthropic-ratelimit-requests-*`, `-tokens-*`, `-input-tokens-*`, `-output-tokens-*`, `retry-after` | Requests and tokens left in the current rate-limit period, and when it refills | No, nothing shown | Per-minute request and token limits that refill continuously, not a plan allowance. A ring would be full or empty within seconds and would mean something else than the subscription ring. Monthly spend is not in any header |
 | API key, OpenAI: `x-ratelimit-limit-*`, `x-ratelimit-remaining-*`, `x-ratelimit-reset-*` | The same kind of request and token limits | No, nothing shown | Same reason. A 429 already reaches the user through the failed-turn row (spec 0026) |
 | API key, other providers (`chat-completions` wire) | Varies by provider | No | Not researched; same reasoning expected |
-| Worker engine, Codex CLI: `account/rateLimits/read` and `account/rateLimits/updated` of `codex app-server` | Codex's own windows | No | Maru's Codex Worker runs the CLI in tmux and reads its transcript; it does not run `app-server`. The read call is also a request made only to read usage |
+| Worker engine, Codex CLI: `account/rateLimits/read` and `account/rateLimits/updated` of `codex app-server` | Codex's own windows | No for Workers and for this card. The Usage view reads `account/rateLimits/read` on demand (spec 0027 §2.14) | A Worker still runs the CLI in tmux and does not start app-server. The Usage view does, only when that view is opened or refreshed |
 | Worker engine, GitHub Copilot over ACP | Nothing structured. The ACP page mentions `/usage` as an informational command that returns text | No | No documented field to read |
 | Worker engines over ACP in general | ACP's `usage_update` carries the context size (`used`, `size`) and an optional `cost`. No plan allowance, quota, or reset time | No | The protocol has no field for it; anything more is one vendor's `_meta` |
 | Other Worker engines (Kiro, Auggie, Cursor, Grok, Antigravity) | Not researched | No | Out of scope until one documents it |
