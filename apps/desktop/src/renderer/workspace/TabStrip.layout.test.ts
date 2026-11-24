@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -95,6 +95,44 @@ function fixtureHtml(): string {
 </script>`
 }
 
+const SPAWN_TIMEOUT_MS = 90_000
+const RETRY_DELAYS_MS = [5_000, 10_000, 15_000, 20_000, 25_000]
+const RETRYABLE_SPAWN = new Set([
+  'EAGAIN',
+  'EINTR',
+  'ENOMEM',
+  'EMFILE',
+  'ENFILE',
+  'ETXTBSY',
+  'EBUSY',
+])
+
+function sleepMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+function spawnCode(error: Error | undefined): string | undefined {
+  if (error === undefined || !('code' in error)) return undefined
+  const code = error.code
+  return typeof code === 'string' ? code : undefined
+}
+
+function spawnDetail(result: SpawnSyncReturns<string>): string {
+  const code = spawnCode(result.error)
+  const errorText = result.error
+    ? `${result.error.name}: ${result.error.message}${code === undefined ? '' : ` (${code})`}`
+    : 'none'
+  const stderr = result.stderr ?? '(none)'
+  const stdout = result.stdout ?? '(none)'
+  return [
+    `status: ${result.status === null ? 'null' : String(result.status)}`,
+    `signal: ${result.signal ?? 'none'}`,
+    `error: ${errorText}`,
+    `stderr: ${stderr.length === 0 ? '(empty)' : stderr}`,
+    `stdout: ${stdout.length === 0 ? '(empty)' : stdout}`,
+  ].join('\n')
+}
+
 function measureLayouts(): readonly LayoutRow[] {
   const dir = mkdtempSync(join(tmpdir(), 'maru-tab-layout-'))
   const htmlPath = join(dir, 'fixture.html')
@@ -103,6 +141,7 @@ function measureLayouts(): readonly LayoutRow[] {
   writeFileSync(
     scriptPath,
     `const { app, BrowserWindow } = require('electron')
+app.disableHardwareAcceleration()
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     show: false,
@@ -126,25 +165,35 @@ app.whenReady().then(async () => {
 `,
   )
   const electron = electronBinary()
-  const electronArgs = ['--no-sandbox', '--disable-gpu', scriptPath]
-  const headed = Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
-  const result = spawnSync(
-    headed ? electron : 'xvfb-run',
-    headed ? electronArgs : ['-a', electron, ...electronArgs],
-    {
+  // One Electron process measures every width. Headless ozone runs without a display server.
+  const electronArgs = [
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--ozone-platform=headless',
+    scriptPath,
+  ]
+  let result: SpawnSyncReturns<string> | undefined
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    result = spawnSync(electron, electronArgs, {
       env: { ...process.env, TAB_HTML: htmlPath },
       encoding: 'utf8',
-      timeout: 30_000,
-    },
-  )
+      timeout: SPAWN_TIMEOUT_MS,
+    })
+    if (result.status === 0) break
+    const delay = RETRY_DELAYS_MS[attempt]
+    const code = spawnCode(result.error)
+    if (delay === undefined || code === undefined || !RETRYABLE_SPAWN.has(code)) break
+    sleepMs(delay)
+  }
   rmSync(dir, { recursive: true, force: true })
-  if (result.status !== 0) {
+  if (result === undefined || result.status !== 0) {
     throw new Error(
-      `tab layout render failed (${result.status ?? 'signal'}): ${result.stderr || result.stdout}`,
+      `tab layout render failed\n${result === undefined ? 'no result' : spawnDetail(result)}`,
     )
   }
   const line = result.stdout.split('\n').find((entry) => entry.startsWith('TAB_LAYOUT '))
-  if (!line) throw new Error(`tab layout render returned no rows: ${result.stdout}`)
+  if (!line) throw new Error(`tab layout render returned no rows\n${spawnDetail(result)}`)
   const parsed: unknown = JSON.parse(line.slice('TAB_LAYOUT '.length))
   if (!Array.isArray(parsed)) throw new Error('tab layout rows were not a list')
   return parsed as LayoutRow[]
@@ -168,5 +217,5 @@ describe('tab strip layout', () => {
     expect(tight.listToNew).toBeCloseTo(tight.spacePx, 0)
     expect(tight.closePastList).toBeLessThanOrEqual(1)
     expect(tight.listScroll).toBeGreaterThan(tight.listClient)
-  }, 30_000)
+  }, 180_000)
 })
