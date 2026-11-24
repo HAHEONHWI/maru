@@ -1,4 +1,4 @@
-import type { MaruServerView } from '../shared/connection'
+import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
 import { redact } from './log'
 
 export type DiagnosticsInput = {
@@ -35,7 +35,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     `Maru ${app.version} (build ${app.build}) on ${app.platform}-${app.arch}, Electron ${app.electron}`,
     `data folder: ${input.userData}`,
     `migrated: ${input.migration.from ? `${input.migration.copied.join(', ')} from ${input.migration.from}` : 'nothing'}`,
-    `maru server: ${server.url ?? 'none'}`,
+    `maru server: ${server.reach ? maruServerReachLabel(server.reach) : 'none'}`,
     `status: ${statusLine(server)}`,
     `cloudflare access set: ${yesNo(input.hasCfAccess)}`,
     `device: ${device.id.slice(0, 8)}, saved: ${device.persistent ? 'yes' : `no (${device.unsavedReason ?? 'no reason given'})`}`,

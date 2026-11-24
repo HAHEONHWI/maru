@@ -142,6 +142,7 @@ export function toMessage(
         role: row.kind,
         text: row.text,
         attachments: row.attachments.map(toAttachment),
+        ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
       }
     case 'step':
       return {

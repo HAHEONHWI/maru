@@ -1,5 +1,6 @@
 import {
   isOwnerUserTurn,
+  type ChoiceCard,
   type ConnectCard,
   type DraftCard,
   isSilentAssistantText,
@@ -49,6 +50,7 @@ export type TimelineItem =
   | { kind: 'system-line'; key: string; message: Message }
   | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
   | { kind: 'draft-card'; key: string; message: Message; card: DraftCard }
+  | { kind: 'choice-card'; key: string; message: Message; card: ChoiceCard; keys: boolean }
   | {
       kind: 'system-event'
       key: string
@@ -435,6 +437,8 @@ export function buildTimeline(input: {
   }
 
   let previous: Message | undefined
+  const lastOpenChoice = entries.findLast((entry) => entry.message.choice?.answer === null)?.message
+    .id
 
   const pushUnits = (index: number) => {
     for (const unit of units) {
@@ -481,6 +485,9 @@ export function buildTimeline(input: {
       items.push({ kind: 'connect-card', key: message.id, message, card: message.connect })
     } else if (message.draft) {
       items.push({ kind: 'draft-card', key: message.id, message, card: message.draft })
+    } else if (message.choice) {
+      const keys = message.id === lastOpenChoice
+      items.push({ kind: 'choice-card', key: message.id, message, card: message.choice, keys })
     } else if (message.card) {
       items.push({
         kind: 'briefing-card',

@@ -19,6 +19,7 @@ import { useResolvedAppearance } from './agentAppearance'
 import { artifactVersionsOf } from './artifactVersions'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
+import { ChoiceCard } from './ChoiceCard'
 import { ConnectCard } from './ConnectCard'
 import { DraftCard } from './DraftCard'
 import { useAssistantSelector, useNow } from './context'
@@ -256,6 +257,8 @@ const Item = memo(function Item({
       return <ConnectCard message={item.message} card={item.card} />
     case 'draft-card':
       return <DraftCard message={item.message} card={item.card} />
+    case 'choice-card':
+      return <ChoiceCard message={item.message} card={item.card} keys={item.keys} />
   }
 })
 

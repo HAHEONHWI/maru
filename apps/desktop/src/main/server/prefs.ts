@@ -16,6 +16,7 @@ import {
   type AgentAppearanceOverride,
 } from '../../shared/agent-appearance'
 import type { ClientPrefsSnapshot, LocalClientPrefs } from '../../shared/client-prefs'
+import { maruServerReachUrl } from '../../shared/connection'
 import type { BotGroup } from '../../shared/groups'
 import type { AgentAppearanceStore } from '../agent-appearance/store'
 import type { SettingsFile } from '../connection/config'
@@ -60,7 +61,10 @@ export function maruServerPrefsSource(
   service: Pick<MaruServerService, 'view' | 'paired' | 'call' | 'onEvent' | 'onView'>,
 ): ServerPrefsSource {
   return {
-    url: () => service.view().url,
+    url: () => {
+      const reach = service.view().reach
+      return reach ? maruServerReachUrl(reach) : null
+    },
     serverKey: () => service.paired()?.device ?? null,
     isConnected: () => service.view().status.kind === 'connected',
     call: (method, params, answered) => service.call(method, params, answered),

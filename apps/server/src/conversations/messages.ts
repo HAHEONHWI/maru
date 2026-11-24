@@ -8,6 +8,7 @@ import {
   turn,
   type Attempt,
   type Attachment,
+  type Choice,
   type ConnectionState,
   type Message,
   type Schema,
@@ -16,6 +17,7 @@ import {
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+import { choiceOf } from "./choice.js";
 import { recountUnread } from "./read.js";
 
 export const PAGE_LIMIT = 50;
@@ -226,6 +228,7 @@ function toMessage(row: Row): Message {
         post: postOf(kind === "assistant" ? data["post"] : kind),
         attachments: attachmentsOf(data["attachments"]),
         model: modelOf(data["model"]),
+        ...withChoice(kind === "assistant" ? choiceOf(data["choice"]) : null),
       };
       break;
     case "step": {
@@ -354,6 +357,10 @@ function attachmentsOf(value: unknown): Attachment[] {
 function modelOf(value: unknown): { readonly account: string; readonly model: string } | null {
   if (value === null || value === undefined) return null;
   return check(chainEntry, value, "model");
+}
+
+function withChoice(card: Choice | null): { readonly choice?: Choice } {
+  return card === null ? {} : { choice: card };
 }
 
 function postOf(value: unknown): "reply" | "progress" | "file" {

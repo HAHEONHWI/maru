@@ -12,7 +12,7 @@ import {
   type Result,
 } from '@chaeyn/maru-protocol'
 import type { ChatGptCredential } from '@chaeyn/maru-sign-in'
-import { isLoopbackUrl } from '../../shared/connection'
+import { isLoopbackUrl, maruServerReachUrl } from '../../shared/connection'
 import {
   AGENT_ENGINE_SPECS,
   buildSubscriptionsSnapshot,
@@ -121,7 +121,10 @@ export function maruServerAccountSource(
 ): ServerAccountSource {
   return {
     serverId,
-    url: () => service.view().url,
+    url: () => {
+      const reach = service.view().reach
+      return reach ? maruServerReachUrl(reach) : null
+    },
     isConnected: () => service.view().status.kind === 'connected',
     call: (method, params, answered) => service.call(method, params, answered),
     onEvent: (listener) => service.onEvent(listener),

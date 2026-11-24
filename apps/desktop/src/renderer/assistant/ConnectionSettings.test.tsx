@@ -2,15 +2,16 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
-import type { MaruServerView } from '../../shared/connection'
+import type { MaruServerReach, MaruServerView } from '../../shared/connection'
 import { AssistantApp } from './AssistantPanel'
 import { ConnectionSettings } from './ConnectionSettings'
 
 afterEach(cleanup)
 
 const URL = 'wss://maru.example.com'
+const ADDRESS: MaruServerReach = { kind: 'address', url: URL }
 const REVOKED: MaruServerView = {
-  url: URL,
+  reach: ADDRESS,
   status: {
     kind: 'refused',
     code: 'revoked',
@@ -18,7 +19,7 @@ const REVOKED: MaruServerView = {
   },
 }
 
-function maruServerApi(initial: MaruServerView = { url: null, status: { kind: 'off' } }) {
+function maruServerApi(initial: MaruServerView = { reach: null, status: { kind: 'off' } }) {
   let current = initial
   let listener: ((view: MaruServerView) => void) | null = null
   const set = (next: MaruServerView) => {
@@ -31,17 +32,27 @@ function maruServerApi(initial: MaruServerView = { url: null, status: { kind: 'o
       if (code !== 'GOOD01') {
         return { ok: false as const, error: 'The pairing code is unknown, used, or expired.' }
       }
-      set({ url, status: { kind: 'connecting' } })
+      set({ reach: { kind: 'address', url }, status: { kind: 'connecting' } })
       return { ok: true as const, view: current }
     }),
     remove: vi.fn(async () => {
-      set({ url: null, status: { kind: 'off' } })
+      set({ reach: null, status: { kind: 'off' } })
       return current
     }),
-    move: vi.fn(async (url: string) => {
-      set({ url, status: { kind: 'connecting' } })
-      return { ok: true as const, view: current }
-    }),
+    move: vi.fn(
+      async (
+        reach: MaruServerReach,
+      ): Promise<{ ok: true; view: MaruServerView } | { ok: false; error: string }> => {
+        if (reach.kind === 'ssh' && reach.host === 'password-box') {
+          return {
+            ok: false,
+            error: 'ssh to password-box asks for a password. Set up a key, or use an address.',
+          }
+        }
+        set({ reach, status: { kind: 'connecting' } })
+        return { ok: true, view: current }
+      },
+    ),
     onChange: vi.fn((next: (view: MaruServerView) => void) => {
       listener = next
       return () => {
@@ -137,7 +148,7 @@ describe('Connection settings', () => {
   })
 
   it('shows the paired server, its live status, and removes it', async () => {
-    const maruServer = maruServerApi({ url: URL, status: { kind: 'connected' } })
+    const maruServer = maruServerApi({ reach: ADDRESS, status: { kind: 'connected' } })
     render(<ConnectionSettings api={{ maruServer }} />)
     expect(await screen.findByText(URL)).toBeTruthy()
     expect(screen.getByText('Connected')).toBeTruthy()
@@ -146,7 +157,7 @@ describe('Connection settings', () => {
 
     act(() =>
       maruServer.set({
-        url: URL,
+        reach: ADDRESS,
         status: { kind: 'reconnecting', retryInMs: 4000, reason: 'socket closed' },
       }),
     )
@@ -158,7 +169,7 @@ describe('Connection settings', () => {
   })
 
   it('points the paired server at a new address without pairing again', async () => {
-    const maruServer = maruServerApi({ url: URL, status: { kind: 'connected' } })
+    const maruServer = maruServerApi({ reach: ADDRESS, status: { kind: 'connected' } })
     render(<ConnectionSettings api={{ maruServer }} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Change address' }))
     const address = screen.getByRole('textbox', { name: 'New server address' })
@@ -169,8 +180,44 @@ describe('Connection settings', () => {
     fireEvent.change(address, { target: { value: 'wss://new.example.com' } })
     fireEvent.click(save)
     expect(await screen.findByText('wss://new.example.com')).toBeTruthy()
-    expect(maruServer.move).toHaveBeenCalledWith('wss://new.example.com')
+    expect(maruServer.move).toHaveBeenCalledWith({ kind: 'address', url: 'wss://new.example.com' })
     expect(maruServer.pair).not.toHaveBeenCalled()
+  })
+
+  it('reaches the server over ssh and shows the host', async () => {
+    const maruServer = maruServerApi({ reach: ADDRESS, status: { kind: 'connected' } })
+    render(<ConnectionSettings api={{ maruServer }} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change address' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Over ssh' }))
+    const host = screen.getByRole('textbox', { name: 'ssh host' })
+    const port = screen.getByRole('textbox', { name: 'Server port' }) as HTMLInputElement
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(port.value).toBe('8787')
+    expect(save.disabled).toBe(true)
+    fireEvent.change(host, { target: { value: '-oProxyCommand=x' } })
+    expect(save.disabled).toBe(true)
+    fireEvent.change(host, { target: { value: 'test-box' } })
+    fireEvent.change(port, { target: { value: '99999' } })
+    expect(save.disabled).toBe(true)
+    fireEvent.change(port, { target: { value: '8787' } })
+    fireEvent.click(save)
+    expect(await screen.findByText('ssh to test-box')).toBeTruthy()
+    expect(maruServer.move).toHaveBeenCalledWith({ kind: 'ssh', host: 'test-box', port: 8787 })
+  })
+
+  it('keeps the form open with the reason when the new reach fails its check', async () => {
+    const maruServer = maruServerApi({ reach: ADDRESS, status: { kind: 'connected' } })
+    render(<ConnectionSettings api={{ maruServer }} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change address' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Over ssh' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'ssh host' }), {
+      target: { value: 'password-box' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const reason = await screen.findByText(/asks for a password/)
+    expect(reason.closest('[data-tone]')?.getAttribute('data-tone')).toBe('error')
+    expect(screen.getByRole('textbox', { name: 'ssh host' })).toBeTruthy()
+    expect(screen.queryByText('ssh to password-box')).toBeNull()
   })
 
   it('shows why the server refused this device', async () => {

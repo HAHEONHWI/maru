@@ -100,7 +100,7 @@ async function setupServerEnvironment(seed?: (server: FakeMaruServer) => void) {
     maruServer: {
       get: async () => service.view(),
       pair: (input) => service.pair(input),
-      move: async (url) => service.move(url),
+      move: async (reach) => service.move(reach),
       remove: async () => service.remove(),
       onChange: (listener) => service.onView(listener),
     },
