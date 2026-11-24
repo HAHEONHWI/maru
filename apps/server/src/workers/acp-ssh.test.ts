@@ -26,6 +26,7 @@ const remoteEnv = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
   MARU_FAKE_DIR: fake,
   ACP_FAKE_MARK: marks,
+  ...(process.env.ACP_FAKE_STREAM === undefined ? {} : { ACP_FAKE_STREAM: process.env.ACP_FAKE_STREAM }),
 };
 
 if (command === "sh -s") {
@@ -158,6 +159,12 @@ async function transcript(world: CopilotWorld, id: string): Promise<readonly Mes
   return (await callMethod(world.daemon.socketPath, "conversation.read", { conversation: worker.transcript })).messages;
 }
 
+async function page(world: CopilotWorld, id: string) {
+  const worker = await read(world, id);
+  if (worker.transcript === null) return { messages: [] as Message[], turns: [] };
+  return callMethod(world.daemon.socketPath, "conversation.read", { conversation: worker.transcript });
+}
+
 function mark(world: CopilotWorld, name: string): string | null {
   const path = join(world.marks, name);
   return existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -260,4 +267,44 @@ describe("ACP Workers on an ssh device", () => {
     });
     expect(absent).toMatchObject({ status: "failed", progress: "Grok Build is not installed on the device test-box" });
   }, 30_000);
+
+  it("streams the reply before it ends and stores one assistant row", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok", { ACP_FAKE_STREAM: "20" });
+    installSsh(world, true);
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-stream",
+      title: "Stream",
+      kind: "local-agent",
+      prompt: "say hello",
+      bot: "bot-1",
+      engine: "grok",
+      folder: world.work,
+      device: "dev-ssh",
+    });
+    const live = await until(
+      async () => {
+        const read = await page(world, "wrk-stream");
+        const assistants = read.messages.filter((message) => message.kind === "assistant");
+        const partial = read.turns.find((turn) => turn.state === "running")?.partial?.text ?? "";
+        const deltaCount = world.frames.filter((frame) => frame.event === "message.delta").length;
+        return { assistants: assistants.length, partial, deltaCount };
+      },
+      (state) => state.deltaCount > 0 && state.assistants === 0 && state.partial.length > 0,
+      "a live delta and the text so far",
+    );
+    const done = await until(
+      () => page(world, "wrk-stream"),
+      (read) =>
+        read.messages.some(
+          (message) => message.kind === "assistant" && message.text.includes("c19") && message.text.includes("done"),
+        ),
+      "the stored assistant row",
+    );
+    const texts = done.messages.flatMap((message) => (message.kind === "assistant" ? [message.text] : []));
+    expect(texts).toHaveLength(1);
+    expect(texts[0]?.startsWith(live.partial)).toBe(true);
+    expect(texts[0]).toContain("c0 ");
+    const row = world.services.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'message.delta'").get();
+    expect(Number(row && typeof row === "object" ? row["n"] : 0)).toBe(0);
+  }, 60_000);
 });

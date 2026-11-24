@@ -42,6 +42,7 @@ import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "
 import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
 import { claudeWatch, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
+import { syncJoinedStreamPull } from "./stream-pull.js";
 import { followWorkerTranscript, forgetTranscript, transcriptTurnEnded, type TranscriptRun } from "./transcript.js";
 import {
   FINISHED_WORKER_STATUSES,
@@ -694,23 +695,31 @@ export function rerunWorkerNow(host: WorkerHost, caller: Caller, params: Params<
 export function createWorkerWatcher(host: WorkerHost, intervalMs = WATCH_INTERVAL_MS): WorkerWatcher {
   let timer: NodeJS.Timeout | null = null;
   let sweep: Promise<void> | null = null;
+  let stopPull: (() => void) | null = null;
+  let open = false;
   const tick = (): void => {
     if (sweep !== null) return;
     sweep = watchAll(host).finally(() => {
       sweep = null;
+      if (!open) return;
+      stopPull = syncJoinedStreamPull(host, stopPull);
     });
   };
   return {
     start() {
       if (timer !== null) return;
+      open = true;
       settleLostAcpWorkers(host);
       tick();
       timer = setInterval(tick, intervalMs);
       timer.unref();
     },
     async stop() {
+      open = false;
       if (timer !== null) clearInterval(timer);
       timer = null;
+      stopPull?.();
+      stopPull = null;
       await sweep;
       await closeAcpWorkers(host.db);
     },

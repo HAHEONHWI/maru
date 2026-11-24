@@ -2,6 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { WorkerView, WorkersControlResult } from '../../shared/jobs'
+import { workerTranscriptKey } from '../../shared/worker-transcript'
 import type { RunControl, SessionKey } from '../../shared/runs'
 import { requestRunControl } from '../runs/controlRequests'
 import { SessionTerminal } from '../runs/SessionTerminal'
@@ -20,6 +21,7 @@ import { WorkerDeviceChip, WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
 import { workerStopButton, type WorkerStopButton } from './workerStop'
 import { workerTimeline } from './workerTimeline'
+import { withWorkerDraft } from './workerStream'
 import { setWorkerViewMode, useWorkerViewMode, type WorkerViewMode } from './workerViewMode'
 import {
   isLiveWorker,
@@ -220,7 +222,7 @@ function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) 
 }
 
 function TurnTranscript({ worker }: { worker: WorkerView }) {
-  const items = useMemo(() => workerTimeline(worker), [worker])
+  const items = useMemo(() => withWorkerDraft(workerTimeline(worker), worker), [worker])
   return <Thread items={items} label={`${worker.title} conversation`} />
 }
 
@@ -333,7 +335,9 @@ function WorkerDetailView({
   const [notice, setNotice] = useState<Notice | null>(null)
   const [serverControl, setServerControl] = useState<RunControl>('watching')
   const preferred = useWorkerViewMode()
-  const sessionKey = workerSessionKey(worker)
+  const sessionKey =
+    workerSessionKey(worker) ??
+    (worker.transcriptConversation ? workerTranscriptKey(worker.transcriptConversation) : null)
   const hintId = useId()
   const hasServerTerminal = Boolean(worker.serverTerminal && api?.terminalAttach)
   const terminal = runKey !== null || hasServerTerminal

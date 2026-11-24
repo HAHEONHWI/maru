@@ -80,14 +80,19 @@ export const DEVICE_REQUESTS = {
   "worker.events": {
     params: object({ after: nullable(integer({ min: 0 })), limit: integer({ min: 1, max: 500 }) }),
     part: object({}),
-    result: object({
-      events: array(
-        object(
-          { id: integer({ min: 1 }), worker: id, tmux: string({ min: 1, max: 300 }), time: timestamp, run: string({ min: 1, max: 40 }), turnEnded: boolean },
-          { rows: array(workerEventChange), progress: nullable(string({ max: 2000 })) },
+    result: object(
+      {
+        events: array(
+          object(
+            { id: integer({ min: 1 }), worker: id, tmux: string({ min: 1, max: 300 }), time: timestamp, run: string({ min: 1, max: 40 }), turnEnded: boolean },
+            { rows: array(workerEventChange), progress: nullable(string({ max: 2000 })) },
+          ),
         ),
-      ),
-    }),
+      },
+      {
+        deltas: array(object({ worker: id, tmux: string({ min: 1, max: 300 }), text: string({ max: 100_000 }) }), { max: 100 }),
+      },
+    ),
   },
   "worker.events.ack": {
     params: object({ through: integer({ min: 0 }) }),

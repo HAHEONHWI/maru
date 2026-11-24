@@ -137,6 +137,7 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
     ...(worker.device ? { deviceId: worker.device } : {}),
     ...(deviceName ? { deviceName } : {}),
     ...(worker.placement ? { placement: worker.placement } : {}),
+    ...(worker.transcript ? { transcriptConversation: worker.transcript } : {}),
     agentId: worker.bot,
     source: 'record',
     stale: worker.status === 'stale',

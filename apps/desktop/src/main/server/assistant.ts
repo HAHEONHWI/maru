@@ -34,6 +34,7 @@ import type { BotTemplateView } from '../../shared/bot-templates'
 import { serverMediaRef } from '../../shared/local-files'
 import { noteArtifactAttachment } from '../artifactFiles'
 import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
+import { workerTranscriptKey } from '../../shared/worker-transcript'
 import { MaruServerCallError, type ServerRoster } from './client'
 import { toDraftMessage, type DraftApproval } from './drafts'
 import type { ServerMedia } from './media'
@@ -242,6 +243,7 @@ export function conversationSessionKey(conversation: {
 }): string | null {
   if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
   if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+  if (conversation.kind === 'worker') return workerTranscriptKey(conversation.id)
   return null
 }
 

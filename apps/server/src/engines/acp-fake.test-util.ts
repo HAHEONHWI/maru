@@ -122,6 +122,14 @@ async function prompt(params, id) {
     update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "in_progress" });
     update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "completed" });
   }
+  const streamCount = Number(process.env.ACP_FAKE_STREAM ?? "0");
+  if (Number.isInteger(streamCount) && streamCount > 0) {
+    for (let index = 0; index < streamCount; index += 1) {
+      if (session.cancelled) return { stopReason: "cancelled" };
+      chunk(params.sessionId, "c" + String(index) + " ");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
   const hold = process.env.ACP_FAKE_HOLD ?? "";
   while (hold.length > 0 && !existsSync(hold)) {
     await new Promise((resolve) => setTimeout(resolve, 20));

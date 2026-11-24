@@ -18,6 +18,8 @@ import {
   type TranscriptState,
 } from "../engines/index.js";
 import type { LoopHost } from "../loop/engine.js";
+import { claimStreamedAssistant, finishClaimedTurn } from "./stream.js";
+import { armTranscriptWatch, closeTranscriptWatch, serializeFollow } from "./transcript-watch.js";
 import { readWorker } from "./workers.js";
 
 const HEAD_BYTES = 1024 * 1024;
@@ -117,11 +119,15 @@ export async function findTranscript(
   return null;
 }
 
-export async function followWorkerTranscript(
+export function followWorkerTranscript(
   host: TranscriptHost,
   worker: Worker,
   locate: () => Promise<TranscriptRun | null>,
 ): Promise<void> {
+  return serializeFollow(host.db, worker.id, () => followOnce(host, worker, locate));
+}
+
+async function followOnce(host: TranscriptHost, worker: Worker, locate: () => Promise<TranscriptRun | null>): Promise<void> {
   const follower = transcriptFollower(worker.engine);
   const place = transcriptPlace(worker.engine, host.runEnv);
   if (follower === null || place === null || worker.tmux === null) return;
@@ -129,6 +135,7 @@ export async function followWorkerTranscript(
   const follow = known.path === null ? await locateTranscript(known, place, follower, locate) : known;
   remember(host.db, worker.id, follow);
   if (follow.path === null) return;
+  armTranscriptWatch(host.db, worker.id, follow.path, () => followWorkerTranscript(host, worker, locate));
   const appended = await readAppended(follow.path, follow.offset);
   if (appended === null) return;
   const state = follower(follow.state, appended.text);
@@ -142,6 +149,7 @@ export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean
 
 export function forgetTranscript(db: DatabaseSync, workerId: string): void {
   follows.get(db)?.delete(workerId);
+  closeTranscriptWatch(db, workerId);
 }
 
 async function modifiedSince(path: string, since: number): Promise<boolean> {
@@ -215,12 +223,16 @@ export function storeTranscriptRows(
       const id = change.type === "insert" ? randomUUID() : next[change.index];
       if (id === undefined) continue;
       if (change.type === "insert") {
-        insertRow(host.db, id, conversationId, run, change.row, now);
-        next.push(id);
+        const claimed = change.row.kind === "assistant" ? claimStreamedAssistant(host.db, workerId, clipText(change.row.text)) : null;
+        const messageId = claimed?.messageId ?? id;
+        insertRow(host.db, messageId, conversationId, run, change.row, now, claimed?.turnId ?? null);
+        if (claimed !== null) finishClaimedTurn(host.db, claimed.turnId, now);
+        next.push(messageId);
+        appendEvent(host.db, { type: "message", ref: messageId, createdAt: now });
       } else if (change.row.kind === "step") {
         updateStep(host.db, id, stepOf(change.row, run));
+        appendEvent(host.db, { type: "message", ref: id, createdAt: now });
       }
-      appendEvent(host.db, { type: "message", ref: id, createdAt: now });
     }
     return next;
   });
@@ -255,13 +267,21 @@ function stepOf(row: Extract<StoredRow, { kind: "step" }>, run: string): StepDat
   };
 }
 
-function insertRow(db: DatabaseSync, id: string, conversationId: string, run: string, row: StoredRow, now: string): void {
+function insertRow(
+  db: DatabaseSync,
+  id: string,
+  conversationId: string,
+  run: string,
+  row: StoredRow,
+  now: string,
+  turnId: string | null,
+): void {
   insertMessage(db, {
     id,
     conversationId,
     kind: row.kind,
     authorBotId: null,
-    turnId: null,
+    turnId,
     text: clipText(row.kind === "step" ? row.summary : row.text),
     data: row.kind === "step" ? stepOf(row, run) : { extra: { run } },
     createdAt: now,

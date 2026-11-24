@@ -550,6 +550,11 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "start"],
   },
+  {
+    id: "worker-transcript-stream",
+    scenario: "server",
+    enter: ["server-workers", "stream"],
+  },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
   { id: "place-ssh-check", scenario: "place-checking", enter: ["place", "ssh"] },
@@ -1729,6 +1734,20 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => document.querySelector(".worker-start-dialog .worker-choice-group"),
         "New Worker dialog options",
+      );
+    }
+    if (arg === "stream") {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".worker-dock .worker-row")].find((button) =>
+            (button.textContent || "").includes("Stream the release notes"),
+          ),
+        "streaming worker row",
+      );
+      row.click();
+      await wait(
+        () => document.querySelector('.worker-pane [data-streaming="true"]'),
+        "growing assistant bubble",
       );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

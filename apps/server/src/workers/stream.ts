@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { Worker } from "@chaeyn/maru-protocol";
+import { clipText } from "../conversations/messages.js";
+import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
+import type { Hub } from "../protocol/hub.js";
+import { redactStoredText } from "../tools/redact.js";
+import { readWorker } from "./workers.js";
+
+/** At most one `message.delta` per Worker in this window. The text is coalesced, not dropped. */
+export const WORKER_DELTA_MS = 50;
+
+export interface StreamHost {
+  readonly db: DatabaseSync;
+  readonly hub: Hub;
+  readonly now: () => Date;
+}
+
+interface Draft {
+  readonly workerId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+  readonly messageId: string;
+  text: string;
+  sent: string;
+  lastEmit: number | null;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+interface Claim {
+  readonly messageId: string;
+  readonly turnId: string;
+  readonly text: string;
+}
+
+const drafts = new WeakMap<DatabaseSync, Map<string, Draft>>();
+const parked = new WeakMap<DatabaseSync, Map<string, Claim[]>>();
+
+/**
+ * Grows the live assistant text for one Worker.
+ * `message.delta` is passed, never stored. `partial` is the text already sent,
+ * written in the same turn as the delta so a join reads that text and later deltas only append.
+ */
+export function streamWorkerAssistant(host: StreamHost, workerId: string, fullText: string): void {
+  const text = clipText(redactStoredText(fullText));
+  if (text.length === 0) return;
+  const known = draftMap(host.db);
+  let draft = known.get(workerId);
+  if (draft !== undefined && !text.startsWith(draft.text)) {
+    parkDraft(host.db, draft);
+    known.delete(workerId);
+    draft = undefined;
+  }
+  if (draft === undefined) {
+    const opened = openDraft(host, workerId);
+    if (opened === null) return;
+    draft = opened;
+    known.set(workerId, draft);
+  }
+  if (text === draft.text) return;
+  draft.text = text;
+  scheduleDelta(host, draft);
+}
+
+/** Takes the reserved message id when the stored assistant text is this draft. The caller finishes the turn. */
+export function claimStreamedAssistant(db: DatabaseSync, workerId: string, text: string): { messageId: string; turnId: string } | null {
+  const known = draftMap(db);
+  const draft = known.get(workerId);
+  // The stored row can include text the last delta has not sent yet. A prefix is the same reply.
+  if (draft !== undefined && draft.text.length > 0 && text.startsWith(draft.text)) {
+    clearTimer(draft);
+    known.delete(workerId);
+    return { messageId: draft.messageId, turnId: draft.turnId };
+  }
+  const waiting = parkedMap(db).get(workerId);
+  if (waiting === undefined) return null;
+  const index = waiting.findIndex((item) => item.text === text);
+  if (index < 0) return null;
+  const [claimed] = waiting.splice(index, 1);
+  return claimed === undefined ? null : { messageId: claimed.messageId, turnId: claimed.turnId };
+}
+
+export function finishClaimedTurn(db: DatabaseSync, turnId: string, now: string): void {
+  const updated = db
+    .prepare(
+      `UPDATE turns
+       SET status = 'done', ended_at = ?, partial_message_id = NULL, partial_text = NULL
+       WHERE id = ? AND status = 'running'`,
+    )
+    .run(now, turnId);
+  if (Number(updated.changes) === 0) return;
+  appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
+}
+
+/** Ends a live draft without storing it. Used when the agent is closed before the row is claimed. */
+export function cancelWorkerStream(db: DatabaseSync, workerId: string, now: string): void {
+  const draft = draftMap(db).get(workerId);
+  if (draft !== undefined) clearTimer(draft);
+  draftMap(db).delete(workerId);
+  const waiting = parkedMap(db).get(workerId) ?? [];
+  parkedMap(db).delete(workerId);
+  const turns = new Set<string>(waiting.map((item) => item.turnId));
+  if (draft !== undefined) turns.add(draft.turnId);
+  for (const turnId of turns) finishClaimedTurn(db, turnId, now);
+}
+
+/** Applies the latest assistant text from a joined device. The text is not an outbox row. */
+export function applyWorkerDeltas(host: StreamHost, deltas: readonly { worker: string; tmux: string; text: string }[] | undefined): void {
+  if (deltas === undefined) return;
+  for (const delta of deltas) {
+    const worker = readWorker(host.db, delta.worker);
+    if (worker === null || worker.tmux !== delta.tmux) continue;
+    streamWorkerAssistant(host, delta.worker, delta.text);
+  }
+}
+
+function openDraft(host: StreamHost, workerId: string): Draft | null {
+  const now = host.now().toISOString();
+  const draft = withTransaction(host.db, (): Draft | null => {
+    const worker = readWorker(host.db, workerId);
+    if (worker === null) return null;
+    const conversationId = worker.transcript ?? openConversation(host.db, worker, now);
+    const turnId = randomUUID();
+    const messageId = randomUUID();
+    host.db
+      .prepare(
+        `INSERT INTO turns (
+          id, conversation_id, trigger, status, started_at, ended_at, attempts, error, queued
+        ) VALUES (?, ?, 'worker', 'running', ?, NULL, '[]', NULL, 0)`,
+      )
+      .run(turnId, conversationId, now);
+    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: now });
+    return { workerId, conversationId, turnId, messageId, text: "", sent: "", lastEmit: null, timer: null };
+  });
+  if (draft !== null) host.hub.flush();
+  return draft;
+}
+
+function openConversation(db: DatabaseSync, worker: Worker, now: string): string {
+  const id = randomUUID();
+  db.prepare("INSERT INTO conversations (id, bot_id, kind, title, created_at) VALUES (?, ?, 'worker', ?, ?)").run(
+    id,
+    worker.bot,
+    worker.title,
+    now,
+  );
+  db.prepare("UPDATE workers SET transcript_conversation_id = ?, updated_at = ? WHERE id = ?").run(id, now, worker.id);
+  appendEvent(db, { type: "conversation", ref: id, createdAt: now });
+  appendEvent(db, { type: "worker", ref: worker.id, createdAt: now });
+  return id;
+}
+
+function scheduleDelta(host: StreamHost, draft: Draft): void {
+  if (draft.timer !== null) return;
+  const wait = draft.lastEmit === null ? 0 : Math.max(0, WORKER_DELTA_MS - (Date.now() - draft.lastEmit));
+  draft.timer = setTimeout(() => {
+    draft.timer = null;
+    emitDelta(host, draft.workerId);
+    const current = draftMap(host.db).get(draft.workerId);
+    if (current !== undefined && current.text !== current.sent) scheduleDelta(host, current);
+  }, wait);
+  draft.timer.unref();
+}
+
+function emitDelta(host: StreamHost, workerId: string): void {
+  const draft = draftMap(host.db).get(workerId);
+  if (draft === undefined) return;
+  if (!draft.text.startsWith(draft.sent)) draft.sent = "";
+  const piece = draft.text.slice(draft.sent.length);
+  if (piece.length === 0) return;
+  const next = draft.sent + piece;
+  const updated = host.db
+    .prepare("UPDATE turns SET partial_message_id = ?, partial_text = ? WHERE id = ? AND status = 'running'")
+    .run(draft.messageId, next, draft.turnId);
+  if (Number(updated.changes) === 0) {
+    clearTimer(draft);
+    draftMap(host.db).delete(workerId);
+    return;
+  }
+  draft.sent = next;
+  draft.lastEmit = Date.now();
+  host.hub.pass({
+    event: "message.delta",
+    seq: newestSeq(host.db),
+    data: { conversation: draft.conversationId, turn: draft.turnId, message: draft.messageId, text: piece },
+  });
+}
+
+function parkDraft(db: DatabaseSync, draft: Draft): void {
+  clearTimer(draft);
+  const waiting = parkedMap(db).get(draft.workerId) ?? [];
+  waiting.push({ messageId: draft.messageId, turnId: draft.turnId, text: draft.text });
+  parkedMap(db).set(draft.workerId, waiting);
+}
+
+function clearTimer(draft: Draft): void {
+  if (draft.timer === null) return;
+  clearTimeout(draft.timer);
+  draft.timer = null;
+}
+
+function draftMap(db: DatabaseSync): Map<string, Draft> {
+  const known = drafts.get(db) ?? new Map<string, Draft>();
+  drafts.set(db, known);
+  return known;
+}
+
+function parkedMap(db: DatabaseSync): Map<string, Claim[]> {
+  const known = parked.get(db) ?? new Map<string, Claim[]>();
+  parked.set(db, known);
+  return known;
+}

@@ -110,6 +110,10 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
           },
         ],
       },
+      {
+        events: [],
+        deltas: [{ worker: "wrk-1", tmux: "acp-01234567-89ab-4cde-8fab-0123456789ab", text: "working" }],
+      },
     ],
   },
   "worker.events.ack": {
