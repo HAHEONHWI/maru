@@ -121,12 +121,14 @@ export const SETTINGS_METHODS = [
   "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
+/** Methods with no `maru` command. `hello` and the note session are the connection. `import.upload.start` is the desktop upload ticket (spec 0041 §5.3). */
 export const HANDSHAKE_METHODS = [
   "hello",
   "note.sync",
   "note.push",
   "note.open",
   "note.close",
+  "import.upload.start",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {

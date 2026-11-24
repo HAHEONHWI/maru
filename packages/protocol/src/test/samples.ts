@@ -1291,12 +1291,23 @@ export const METHOD_SAMPLES: MethodSamples = {
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
   "primary.release": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
   "primary.abandon": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
+  "import.upload.start": {
+    params: [{ source: "codex" }, { source: "claude-code" }, { source: "grok-bot" }],
+    result: [
+      {
+        ticket: "a".repeat(43),
+        path: `/import/${"a".repeat(43)}`,
+        expiresAt: "2026-01-02T03:14:05.000Z",
+      },
+    ],
+  },
   "import.run": {
     params: [
       { source: "codex", bot: "bot-test", device: "dev-1", from: "/home/test/demo", dryRun: true },
       { source: "grok-bot", export: "/home/test/demo" },
       { source: "grok-bot", bundle: "/home/test/demo.zip", dryRun: true },
       { source: "claude-code", bot: "bot-test" },
+      { source: "codex", bot: "bot-test", device: `upload:${"a".repeat(43)}` },
     ],
     result: [
       {

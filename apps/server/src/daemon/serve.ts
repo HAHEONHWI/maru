@@ -70,6 +70,7 @@ import {
 } from "./listen.js";
 import { createLogger, type Logger } from "./log.js";
 import { runEnvOf } from "./run-env.js";
+import { createUploadStore, removeUploadRoot } from "../import/agents/upload.js";
 import { createTicketStore } from "../terminal/tickets.js";
 import { attachTerminals, loadNodePty, type SpawnPty } from "../terminal/attach.js";
 import {
@@ -123,6 +124,10 @@ export interface ServeOptions {
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
   readonly mediaLimitBytes?: number;
+  /** Clock for upload tickets and media signatures. Tests move it forward. */
+  readonly now?: () => Date;
+  /** Replaces the 2 GB import upload cap. Tests pass a small number. */
+  readonly importUploadLimitBytes?: number;
   /** Tool listing. Tests pass a fake. The default connects when a connection is used. */
   readonly mcp?: McpClient;
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
@@ -264,7 +269,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       },
     });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
-  const now = () => new Date();
+  const now = options.now ?? (() => new Date());
   const hub = new Hub(db, { dataDir: paths.root, runEnv });
   let move: MoveLock;
   try {
@@ -314,7 +319,9 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         }),
       ...(options.dialReach === undefined ? {} : { dial: options.dialReach }),
     },
+    uploads: createUploadStore(paths.root, now),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
+    ...(options.importUploadLimitBytes === undefined ? {} : { importUploadLimitBytes: options.importUploadLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,
     log: (level, event, fields) => {
@@ -342,6 +349,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     migrate(db);
     registerPrimary(db, services.now().toISOString());
     interruptRunningTurns(db, services.now().toISOString());
+    await removeUploadRoot(paths.root);
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch });
     sockets = attachWebSocket(tcp, logger, services, attachTerminals(services, options.loadPty ?? loadNodePty), options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
@@ -389,6 +397,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopCapacity();
         closeNoteStore(db);
         move.close();
+        services.uploads?.close();
       },
       stopWorkers: () => {
         stopWorkerEvents();
@@ -402,6 +411,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     if (previousRunner !== undefined) setToolRunner(previousRunner);
+    services.uploads?.close();
     await closeQuietly(() => mcp.close?.() ?? Promise.resolve());
     db.close();
     await closeQuietly(() => secrets.close());
