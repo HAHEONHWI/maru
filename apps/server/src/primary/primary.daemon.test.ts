@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
 import {
   beginTurnToken,
   endTurnToken,
@@ -17,6 +18,8 @@ import type { Services } from "../protocol/dispatch.js";
 import { newKey, TestClient } from "../protocol/test-client.test-util.js";
 import { KEY_BYTES } from "../secrets/format.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
+import { SCHEMA_VERSION } from "../db/schema.js";
+import type { CarryTarget } from "./carry.js";
 import { RESTARTED } from "./lock.js";
 
 const MOVING = "The main device is moving to test-box.";
@@ -167,6 +170,23 @@ describe("a move of the main device on the source", () => {
   });
 });
 
+/** A target that reports itself ready and is never carried to here. */
+const readyTarget: CarryTarget = {
+  probe: () =>
+    Promise.resolve({
+      platform: "linux",
+      node: "24.0.0",
+      tmux: "3.4",
+      freeBytes: 1024 ** 4,
+      protocol: PROTOCOL_VERSION,
+      schema: SCHEMA_VERSION,
+      sealing: "systemd",
+      holds: "nothing",
+    }),
+  prepare: () => Promise.reject(new Error("not carried in this test")),
+  receive: () => Promise.reject(new Error("not carried in this test")),
+};
+
 /** A daemon with a systemd credential, so its secret store is open. */
 async function serve(
   dataDir: string,
@@ -185,6 +205,7 @@ async function serve(
     platform: "linux",
     env: { CREDENTIALS_DIRECTORY: credentials },
     stderr: () => undefined,
+    carryTargets: () => readyTarget,
     ready: (ready) => {
       services = ready;
     },

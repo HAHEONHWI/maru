@@ -27,7 +27,14 @@ const EXCLUDED = [
   DATABASE_FILENAME,
 ] as const;
 
-export async function backupData(input: { readonly dataDir: string; readonly file: string }): Promise<void> {
+export interface BackupInput {
+  readonly dataDir: string;
+  readonly file: string;
+  /** Members a move adds after the data directory, such as `move/manifest.json`. */
+  readonly extra?: readonly ArchiveMember[];
+}
+
+export async function backupData(input: BackupInput): Promise<void> {
   const root = resolve(input.dataDir);
   const destination = resolve(input.file);
   if (!(await exists(root))) throw new Error("the data directory does not exist");
@@ -41,7 +48,7 @@ export async function backupData(input: { readonly dataDir: string; readonly fil
     snapshotDatabase(database, snapshot);
     const mode = permissionBits((await lstat(database)).mode);
     const members = await collect(root);
-    members.push({ kind: "file", path: DATABASE_FILENAME, mode, source: snapshot });
+    members.push({ kind: "file", path: DATABASE_FILENAME, mode, source: snapshot }, ...(input.extra ?? []));
     await writeArchive(partial, members);
     await rename(partial, destination);
   } finally {
@@ -50,7 +57,14 @@ export async function backupData(input: { readonly dataDir: string; readonly fil
   }
 }
 
-export async function restoreData(input: { readonly dataDir: string; readonly file: string }): Promise<void> {
+export interface RestoreInput {
+  readonly dataDir: string;
+  readonly file: string;
+  /** Runs on the checked stage before it replaces the data directory. A throw leaves the data directory as it was. */
+  readonly beforePublish?: (stage: string) => Promise<void>;
+}
+
+export async function restoreData(input: RestoreInput): Promise<void> {
   const root = resolve(input.dataDir);
   const archive = resolve(input.file);
   await assertStopped(root);
@@ -65,6 +79,7 @@ export async function restoreData(input: { readonly dataDir: string; readonly fi
     stage = await mkdtemp(join(dirname(root), `${basename(root)}.stage-`));
     await extractArchive(archive, stage, restoreSkipped);
     assertSnapshot(join(stage, DATABASE_FILENAME));
+    await input.beforePublish?.(stage);
     await assertStopped(root);
     const published = await publishStage(root, stage);
     committed = true;

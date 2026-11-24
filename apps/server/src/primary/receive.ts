@@ -1,0 +1,171 @@
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { restoreData } from "../backup/backup.js";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { DaemonError, errorCode } from "../daemon/errors.js";
+import { DATABASE_FILENAME, FILE_MODE } from "../daemon/paths.js";
+import {
+  arrivalFile,
+  arriveStage,
+  STAGE_KEY,
+  STAGE_SEALED,
+  writeArrival,
+  type ArrivalRecord,
+} from "./arrival.js";
+import { takeMoveMembers, type Manifest } from "./bundle.js";
+import { moveKeyFromPem, openEntries } from "./seal.js";
+import { holding } from "./target.js";
+
+/** Stops and starts Maru Server on the target. `start` installs the service and waits until it answers. */
+export interface TargetService {
+  readonly stop: () => Promise<void>;
+  readonly start: () => Promise<void>;
+}
+
+export interface ReceiveInput {
+  readonly dataDir: string;
+  readonly move: string;
+  /** `GET /move/<id>/bundle` on the source, reached through the reverse forward. */
+  readonly from: string;
+  readonly token: string;
+  readonly service: TargetService;
+  readonly fetch?: typeof fetch;
+}
+
+/**
+ * `maru primary receive`: pulls the bundle, checks it as `maru restore` does,
+ * restores it with the two device row changes and `arrival.json` with the hold,
+ * then starts the service. A second run replaces the held copy.
+ */
+export async function receiveBundle(
+  input: ReceiveInput,
+): Promise<ArrivalRecord> {
+  const holds = holding(input.dataDir);
+  if (holds === "primary")
+    throw new DaemonError(
+      "refused",
+      "this computer already holds a main device with its own data. Maru never overwrites it.",
+    );
+  if (holds === "joined")
+    throw new DaemonError(
+      "refused",
+      "this computer is a joined device. A move to a joined device is not built yet.",
+    );
+  const stage = arriveStage(input.dataDir);
+  const key = moveKeyFromPem(await readStageKey(stage));
+  const bundle = join(stage, "bundle.tar");
+  await download(input, bundle);
+  const result: { arrival?: ArrivalRecord } = {};
+  try {
+    await input.service.stop();
+    await restoreData({
+      dataDir: input.dataDir,
+      file: bundle,
+      beforePublish: async (restored) => {
+        const { manifest, sealed } = await takeMoveMembers(restored);
+        if (manifest.move.id !== input.move)
+          throw new DaemonError(
+            "refused",
+            `the bundle is for move ${manifest.move.id}, not ${input.move}`,
+          );
+        await keepSealed(stage, manifest, sealed, key.privateKey);
+        applyRowChanges(join(restored, DATABASE_FILENAME), manifest);
+        const arrival: ArrivalRecord = {
+          version: 1,
+          held: true,
+          move: { ...manifest.move, phase: "carried" },
+          source: manifest.source.device,
+          counts: manifest.counts,
+          sealKey: sealed === null ? null : manifest.sealKey,
+        };
+        await writeArrival(arrivalFile(restored), arrival);
+        result.arrival = arrival;
+      },
+    });
+  } finally {
+    await rm(bundle, { force: true });
+  }
+  if (result.arrival === undefined)
+    throw new DaemonError("internal", "the bundle was not restored");
+  await input.service.start();
+  return result.arrival;
+}
+
+async function readStageKey(stage: string): Promise<string> {
+  try {
+    return await readFile(join(stage, STAGE_KEY), "utf8");
+  } catch (error) {
+    if (errorCode(error) === "ENOENT")
+      throw new DaemonError(
+        "refused",
+        "no move is prepared here. Run maru primary prepare first.",
+      );
+    throw error;
+  }
+}
+
+async function download(input: ReceiveInput, file: string): Promise<void> {
+  const response = await (input.fetch ?? globalThis.fetch)(input.from, {
+    headers: { authorization: `Bearer ${input.token}` },
+  });
+  if (!response.ok)
+    throw new DaemonError(
+      "refused",
+      `the source refused the bundle (HTTP ${String(response.status)})`,
+    );
+  await writeFile(file, Buffer.from(await response.arrayBuffer()), {
+    mode: FILE_MODE,
+  });
+}
+
+/** Opens the blob once in memory to refuse a changed one, then keeps it sealed for the held daemon. */
+async function keepSealed(
+  stage: string,
+  manifest: Manifest,
+  sealed: Buffer | null,
+  privateKey: Parameters<typeof openEntries>[2],
+): Promise<void> {
+  if (sealed === null) return;
+  if (manifest.sealKey === null)
+    throw new DaemonError("refused", "the bundle has secrets but no seal key");
+  openEntries(sealed, manifest.sealKey, privateKey, manifest.move.id).clear();
+  await writeFile(join(stage, STAGE_SEALED), sealed, { mode: FILE_MODE });
+}
+
+/** The target's row becomes the primary and the source's row a joined device with its new key. No id changes. */
+function applyRowChanges(database: string, manifest: Manifest): void {
+  const db = new DatabaseSync(database);
+  try {
+    const now = new Date().toISOString();
+    withTransaction(db, () => {
+      const source = db
+        .prepare(
+          "UPDATE devices SET kind = 'joined', public_key = ? WHERE id = ? AND kind = 'primary'",
+        )
+        .run(manifest.source.publicKey, manifest.source.device);
+      const target = db
+        .prepare(
+          "UPDATE devices SET kind = 'primary', public_key = NULL, ssh_alias = NULL WHERE id = ? AND revoked_at IS NULL",
+        )
+        .run(manifest.move.target.device);
+      if (source.changes !== 1 || target.changes !== 1)
+        throw new DaemonError(
+          "refused",
+          "the bundle does not name this move's devices",
+        );
+      appendEvent(db, {
+        type: "device",
+        ref: manifest.source.device,
+        createdAt: now,
+      });
+      appendEvent(db, {
+        type: "device",
+        ref: manifest.move.target.device,
+        createdAt: now,
+      });
+    });
+  } finally {
+    db.close();
+  }
+}

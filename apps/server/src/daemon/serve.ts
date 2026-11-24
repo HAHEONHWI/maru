@@ -6,7 +6,10 @@ import { closeSignIns } from "../accounts/sign-in.js";
 import { createMcpClient } from "../connectors/client.js";
 import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
 import { migrate, newestSeq, openDatabase } from "../db/database.js";
+import { arrivalFile, importArrivedSecrets } from "../primary/arrival.js";
+import { BundleOffer, type CarryTargets } from "../primary/carry.js";
 import { MoveLock } from "../primary/lock.js";
+import { sshCarryTargets } from "../primary/ssh-carry.js";
 import { moveRecordFile } from "../primary/record.js";
 import {
   interruptRunningTurns,
@@ -120,6 +123,8 @@ export interface ServeOptions {
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
   readonly ready?: (services: Services) => void;
+  /** How the source reaches a move's target. Tests pass an in-process target. The default runs ssh. */
+  readonly carryTargets?: CarryTargets;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly workerWatchMs?: number;
   /**
@@ -254,6 +259,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   try {
     move = new MoveLock({
       file: moveRecordFile(paths.root),
+      arrivalFile: arrivalFile(paths.root),
       now,
       pass: (data) => {
         if (holder.services !== undefined) hub.pass({ event: "move", seq: newestSeq(db), data });
@@ -280,6 +286,11 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     runEnv,
     tickets: createTicketStore(now),
     move,
+    carry: {
+      targets: options.carryTargets ?? sshCarryTargets(options.env ?? process.env, options.home),
+      bundle: new BundleOffer(),
+      port: () => state.port,
+    },
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,
@@ -320,6 +331,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       socket: paths.socketPath,
       pid: state.pid,
     });
+    await importArrival(services, logger);
     options.ready?.(services);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
@@ -382,6 +394,18 @@ interface LiveStatus {
   protocol: number;
   schemaVersion: number;
   startedAt: string;
+}
+
+/** A held target seals the carried secrets under its own key at its first start (spec 0038, Secrets). */
+async function importArrival(services: Services, logger: Logger): Promise<void> {
+  const arrival = services.move.arrival();
+  if (arrival === null) return;
+  try {
+    const count = await importArrivedSecrets({ dataDir: services.dataDir, arrival, secrets: services.secrets });
+    if (count > 0) logger.write("info", "move.secrets", { move: arrival.move.id, count });
+  } catch (error) {
+    logger.write("error", "move.secrets", { move: arrival.move.id, message: error instanceof Error ? error.message : "failed" });
+  }
 }
 
 function snapshot(state: LiveStatus): DaemonStatus {

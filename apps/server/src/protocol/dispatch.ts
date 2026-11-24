@@ -73,7 +73,9 @@ import { skillLoopHost } from "../skills/host.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
-import { checkMove } from "../primary/check.js";
+import { startMove } from "../primary/move.js";
+import { checkWithTarget } from "../primary/target-check.js";
+import type { BundleOffer, CarryTargets } from "../primary/carry.js";
 import type { MoveLock } from "../primary/lock.js";
 import { MethodError } from "./errors.js";
 import type { Hub } from "./hub.js";
@@ -91,6 +93,12 @@ export interface Services {
   readonly tickets: TicketStore;
   /** The source's side of a move of the main device (spec 0038). */
   readonly move: MoveLock;
+  /** How the source carries a move to its target. Absent in tests that build `Services` by hand. */
+  readonly carry?: {
+    readonly targets: CarryTargets;
+    readonly bundle: BundleOffer;
+    readonly port: () => number;
+  };
   readonly mediaLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly loadProvider?: ProviderSource;
@@ -392,8 +400,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     installPlugin(db, dataDir, params, now().toISOString(), actorOf(caller)),
   "plugin.remove": ({ db, secrets, mcp, dataDir, now }, caller, params) =>
     removePlugin(db, secrets, dataDir, params.id, now().toISOString(), actorOf(caller), mcp),
-  "primary.check": ({ db, now, secrets, move }, _caller, params) =>
-    checkMove({ db, now, secretsLocked: secrets.locked(), moving: move.refusal() }, params),
+  "primary.check": ({ db, now, secrets, move, dataDir, carry }, _caller, params) =>
+    checkWithTarget(
+      { db, now, secretsLocked: secrets.locked(), moving: move.refusal(), dataDir, secrets, targets: carry?.targets ?? null },
+      params,
+    ),
+  "primary.move": (services, caller, params) => startMove(services, actorOf(caller), params),
   "primary.status": ({ move }) => ({ move: move.current() }),
 };
 

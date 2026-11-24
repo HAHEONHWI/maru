@@ -274,7 +274,22 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return await runWorker(parsed.worker, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "primary") {
-      return { ...(await runPrimary(parsed.primary, dataPaths(dataDir).socketPath, env)), stderr: "" };
+      const primary = parsed.primary;
+      if (primary.action === "prepare" || primary.action === "receive") {
+        const { runPrimaryHost } = await import("./primary-host.js");
+        const host = await runPrimaryHost(primary, {
+          dataDir,
+          platform: options.platform ?? process.platform,
+          ...(options.stdinText === undefined ? {} : { stdinText: options.stdinText }),
+          ...(options.runCommand === undefined ? {} : { run: options.runCommand }),
+          ...(options.uid === undefined ? {} : { uid: options.uid }),
+          installService: async () => {
+            await serviceInstallCommand(dataDir, home, env, options);
+          },
+        });
+        return { ...host, stderr: "" };
+      }
+      return { ...(await runPrimary(primary, dataPaths(dataDir).socketPath, env)), stderr: "" };
     }
     if (parsed.command === "run") {
       return { exitCode: 0, stdout: await runRuns(parsed.run, dataPaths(dataDir).socketPath, env), stderr: "" };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePrimaryArgs, parseReach } from "./primary.js";
+import { formatCheck, parsePrimaryArgs, parseReach } from "./primary.js";
 
 describe("maru primary", () => {
   it("reads a device and an optional reach", () => {
@@ -15,6 +15,67 @@ describe("maru primary", () => {
       reach: { kind: "ssh", host: "test-box", port: 9000 },
     });
     expect(parsePrimaryArgs(["status"])).toEqual({ action: "status" });
+  });
+
+  it("reads a move with its flags, and the commands the move runs on the target", () => {
+    expect(
+      parsePrimaryArgs([
+        "move",
+        "test-box",
+        "--reach",
+        "wss://maru.example.com",
+        "--without-secrets",
+        "--yes",
+      ]),
+    ).toEqual({
+      action: "move",
+      device: "test-box",
+      reach: { kind: "address", url: "wss://maru.example.com" },
+      withoutSecrets: true,
+      yes: true,
+    });
+    expect(parsePrimaryArgs(["move", "test-box"])).toEqual({
+      action: "move",
+      device: "test-box",
+      withoutSecrets: false,
+      yes: false,
+    });
+    expect(parsePrimaryArgs(["prepare", "--check"])).toEqual({
+      action: "prepare",
+      move: null,
+    });
+    expect(parsePrimaryArgs(["prepare", "--move", "move-1"])).toEqual({
+      action: "prepare",
+      move: "move-1",
+    });
+    expect(
+      parsePrimaryArgs([
+        "receive",
+        "--move",
+        "move-1",
+        "--from",
+        "http://127.0.0.1:40000/move/move-1/bundle",
+      ]),
+    ).toEqual({
+      action: "receive",
+      move: "move-1",
+      from: "http://127.0.0.1:40000/move/move-1/bundle",
+    });
+  });
+
+  it("prints what happens to the secrets", () => {
+    const base = { blockers: [], notes: [], signIns: [] };
+    expect(
+      formatCheck({ ...base, secrets: { carry: true, lost: [] } }),
+    ).toContain("Secrets carry sealed for the target.");
+    expect(
+      formatCheck({
+        ...base,
+        secrets: { carry: false, lost: ["account Test key", "hook Pushes"] },
+      }),
+    ).toContain(
+      "These need their key or sign-in again after the move:\n  account Test key\n  hook Pushes\n",
+    );
   });
 
   it("reads a reach as a URL or an ssh host with the default port", () => {
@@ -34,7 +95,20 @@ describe("maru primary", () => {
     expect(() => parsePrimaryArgs(["status", "x"])).toThrow(
       "takes no arguments",
     );
-    expect(() => parsePrimaryArgs(["move", "test-box"])).toThrow("usage");
+    expect(() => parsePrimaryArgs(["move"])).toThrow("usage");
+    expect(() => parsePrimaryArgs(["move", "test-box", "--force"])).toThrow(
+      "usage",
+    );
+    expect(() => parsePrimaryArgs(["prepare"])).toThrow("usage");
+    expect(() =>
+      parsePrimaryArgs([
+        "receive",
+        "--move",
+        "move-1",
+        "--from",
+        "http://example.com/move/move-1/bundle",
+      ]),
+    ).toThrow("usage");
     expect(() => parsePrimaryArgs(["check", "test-box", "--reach"])).toThrow(
       "usage",
     );
