@@ -238,4 +238,41 @@ describe("an ACP Worker on a joined device", () => {
     );
     expect(settled.capabilities).toEqual(["rerun"]);
   }, 90_000);
+
+  it("leaves a finished Worker unchanged when the joined link drops", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    writeFileSync(joined.hold, "1");
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-done",
+      title: "Finished",
+      kind: "local-agent",
+      prompt: "say hello",
+      bot: "bot-1",
+      engine: "grok",
+      folder: joined.work,
+      device: joined.device,
+    });
+    const done = await until(() => readWorker(world, "wrk-done"), (worker) => worker.status === "done", "the turn to finish");
+    const updatedAt = done.updatedAt;
+    const notices = noticeCount(world, "wrk-done");
+    dropLink(world);
+    await until(() => deviceAsks(world.services.db).online(joined.device), (online) => !online, "the joined device to drop");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const during = await readWorker(world, "wrk-done");
+    expect(during.status).toBe("done");
+    expect(during.updatedAt).toBe(updatedAt);
+    expect(noticeCount(world, "wrk-done")).toBe(notices);
+    await until(() => deviceAsks(world.services.db).online(joined.device), (online) => online, "the joined device to reconnect");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const after = await readWorker(world, "wrk-done");
+    expect(after.status).toBe("done");
+    expect(after.updatedAt).toBe(updatedAt);
+    expect(noticeCount(world, "wrk-done")).toBe(notices);
+  }, 90_000);
 });
+
+function noticeCount(world: TmuxWorld, id: string): number {
+  const value = world.services.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'worker-notice' AND ref = ?").get(id)?.n;
+  return typeof value === "number" ? value : 0;
+}

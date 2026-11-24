@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Message, Worker } from "@chaeyn/maru-protocol";
@@ -20,12 +20,14 @@ const remoteHome = join(dirname(fake), "remote-home");
 const args = process.argv.slice(2);
 appendFileSync(join(fake, "ssh-argv"), args.join("\\n") + "\\n---\\n");
 const command = args.at(-1) ?? "";
+const tmuxDir = join(fake, "tmux");
 const remoteEnv = {
   HOME: remoteHome,
   SHELL: join(remoteHome, "login-shell"),
   PATH: process.env.PATH ?? "/usr/bin:/bin",
   MARU_FAKE_DIR: fake,
   ACP_FAKE_MARK: marks,
+  TMUX_TMPDIR: tmuxDir,
   ...(process.env.ACP_FAKE_STREAM === undefined ? {} : { ACP_FAKE_STREAM: process.env.ACP_FAKE_STREAM }),
 };
 
@@ -39,39 +41,34 @@ if (command === "sh -s") {
   const result = spawnSync("sh", ["-c", command], { env: remoteEnv });
   process.exit(result.status ?? 1);
 } else {
+  if (existsSync(join(fake, "ssh-down"))) {
+    process.stderr.write("Connection timed out\\n");
+    process.exit(255);
+  }
+  if (existsSync(join(fake, "ssh-drop"))) {
+    process.stderr.write("Connection reset by peer\\n");
+    process.exit(255);
+  }
   const child = spawn("sh", ["-c", command], { env: remoteEnv, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin.on("error", () => undefined);
   process.stdin.pipe(child.stdin);
   child.stdout.pipe(process.stdout);
   child.stderr.pipe(process.stderr);
-  if (existsSync(join(fake, "ssh-drop"))) {
-    const timer = setInterval(() => {
-      if (!existsSync(join(marks, "prompts"))) return;
+  const timer = setInterval(() => {
+    if (existsSync(join(fake, "ssh-down"))) {
       clearInterval(timer);
-      let pid = "";
-      try {
-        pid = readFileSync(join(marks, "pid"), "utf8").trim();
-      } catch {
-        pid = "";
-      }
-      process.stderr.write("Connection reset by peer\\n");
-      const group = Number(pid);
-      if (Number.isInteger(group) && group > 1) {
-        try {
-          process.kill(-group, "SIGKILL");
-        } catch {
-          // The agent is already gone.
-        }
-      }
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // The shell is already gone.
-      }
+      process.stderr.write("Connection timed out\\n");
+      child.kill("SIGKILL");
       process.exit(255);
-    }, 30);
-    timer.unref();
-  }
+    }
+    if (existsSync(join(fake, "ssh-drop"))) {
+      clearInterval(timer);
+      process.stderr.write("Connection reset by peer\\n");
+      child.kill("SIGKILL");
+      process.exit(255);
+    }
+  }, 30);
+  timer.unref();
   process.on("SIGTERM", () => {
     try {
       child.kill("SIGTERM");
@@ -85,7 +82,12 @@ if (command === "sh -s") {
 }
 `;
 
+const tmuxDirs: string[] = [];
+
 afterEach(async () => {
+  for (const dir of tmuxDirs.splice(0)) {
+    spawnSync("tmux", ["-f", "/dev/null", "-u", "kill-server"], { env: { ...process.env, TMUX_TMPDIR: dir } });
+  }
   await closeCopilotWorlds();
 });
 
@@ -132,6 +134,9 @@ exit 2
       { mode: 0o755 },
     );
   }
+  const tmuxDir = join(world.fakeDir, "tmux");
+  mkdirSync(tmuxDir, { recursive: true });
+  tmuxDirs.push(tmuxDir);
   const bin = (world.runEnv["PATH"] ?? "").split(":")[0] ?? "";
   const script = join(world.fakeDir, "ssh.mjs");
   writeFileSync(script, DUMMY_SSH);
@@ -168,6 +173,19 @@ async function page(world: CopilotWorld, id: string) {
 function mark(world: CopilotWorld, name: string): string | null {
   const path = join(world.marks, name);
   return existsSync(path) ? readFileSync(path, "utf8") : null;
+}
+
+function tmuxWindows(dir: string): string {
+  const listed = spawnSync("tmux", ["-f", "/dev/null", "-u", "list-windows", "-t", "maru-runs", "-F", "#{window_name}"], {
+    env: { ...process.env, TMUX_TMPDIR: dir },
+    encoding: "utf8",
+  });
+  return listed.stdout;
+}
+
+function noticeCount(world: CopilotWorld, id: string): number {
+  const value = world.services.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'worker-notice' AND ref = ?").get(id)?.n;
+  return typeof value === "number" ? value : 0;
 }
 
 describe("ACP Workers on an ssh device", () => {
@@ -224,9 +242,10 @@ describe("ACP Workers on an ssh device", () => {
       () => ({
         kill: existsSync(join(world.fakeDir, "ssh-kill")) ? readFileSync(join(world.fakeDir, "ssh-kill"), "utf8") : "",
         gone: spawnSync("kill", ["-0", pid]).status !== 0,
+        windows: tmuxWindows(join(world.fakeDir, "tmux")),
       }),
-      (state) => state.kill.includes(`kill -TERM -${pid}`) && state.gone,
-      "the remote agent to exit",
+      (state) => state.kill.includes(`kill -TERM -${pid}`) && state.kill.includes("kill-window") && state.gone && !state.windows.includes("acp-wrk-ssh"),
+      "the remote agent and its tmux window to exit",
     );
 
     const rerun = await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-ssh", key: "k-rerun-1" });
@@ -234,10 +253,26 @@ describe("ACP Workers on an ssh device", () => {
     expect((await settled(world, "wrk-ssh", (worker) => worker.status === "done", "the rerun to end")).capabilities).toEqual(LIVE);
   }, 60_000);
 
-  it("ends the Worker failed when the ssh connection drops", async () => {
-    const world = await bootCopilotWorld(false, "hang", "grok");
+  it("keeps a running worker across an ssh drop and leaves a finished one unchanged", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok", {
+      MARU_ACP_RECONNECT_MIN_MS: "400",
+      MARU_ACP_RECONNECT_MAX_MS: "800",
+    });
     installSsh(world, true);
-    writeFileSync(join(world.fakeDir, "ssh-drop"), "");
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-done",
+      title: "Finished",
+      kind: "local-agent",
+      prompt: "say hello",
+      bot: "bot-1",
+      engine: "grok",
+      folder: world.work,
+      device: "dev-ssh",
+    });
+    const finished = await settled(world, "wrk-done", (worker) => worker.status === "done", "the finished worker");
+    const updatedAt = finished.updatedAt;
+    const notices = noticeCount(world, "wrk-done");
+    rmSync(join(world.marks, "prompts"), { force: true });
     await callMethod(world.daemon.socketPath, "worker.start", {
       id: "wrk-drop",
       title: "Dropped",
@@ -248,8 +283,58 @@ describe("ACP Workers on an ssh device", () => {
       folder: world.work,
       device: "dev-ssh",
     });
-    const failed = await settled(world, "wrk-drop", (worker) => worker.status === "failed", "the dropped connection");
-    expect(failed.progress).toBe("ssh to test-box failed: Connection reset by peer.");
+    await until(() => mark(world, "prompts"), (value) => value === "1", "the slow prompt to reach the agent");
+    const pid = mark(world, "pid") ?? "";
+    writeFileSync(join(world.fakeDir, "ssh-drop"), "");
+    const reconnecting = await settled(
+      world,
+      "wrk-drop",
+      (worker) => worker.status === "running" && worker.progress === "reconnecting to test-box…",
+      "the reconnecting progress",
+    );
+    expect(reconnecting.capabilities).toEqual(LIVE);
+    const same = await read(world, "wrk-done");
+    expect(same.status).toBe("done");
+    expect(same.updatedAt).toBe(updatedAt);
+    expect(noticeCount(world, "wrk-done")).toBe(notices);
+    expect(spawnSync("kill", ["-0", pid]).status).toBe(0);
+    rmSync(join(world.fakeDir, "ssh-drop"), { force: true });
+    await settled(world, "wrk-drop", (worker) => worker.status === "running" && worker.progress === null, "the bridge to return");
+    await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-drop", key: "k-next", text: "next" });
+    await settled(world, "wrk-drop", (worker) => worker.status === "done", "the steered turn to end");
+    const rows = await transcript(world, "wrk-drop");
+    const users = rows.filter((message) => message.kind === "user").map((message) => message.text);
+    const assistants = rows.filter((message) => message.kind === "assistant").map((message) => message.text);
+    expect(users.filter((text) => text === "SLOW")).toHaveLength(1);
+    expect(users.filter((text) => text === "next")).toHaveLength(1);
+    expect(assistants.join("\n")).toContain("waiting");
+    expect(assistants.filter((text) => text.includes("done"))).toHaveLength(1);
+    expect(assistants.join("\n").split("working waiting").length - 1).toBe(1);
+    expect(await read(world, "wrk-done")).toMatchObject({ status: "done", updatedAt, progress: finished.progress });
+    expect(noticeCount(world, "wrk-done")).toBe(notices);
+  }, 60_000);
+
+  it("ends the worker failed when the device stays unreachable", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok", {
+      MARU_ACP_RECONNECT_MIN_MS: "50",
+      MARU_ACP_RECONNECT_MAX_MS: "100",
+      MARU_ACP_RECONNECT_LIMIT_MS: "400",
+    });
+    installSsh(world, true);
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-down",
+      title: "Unreachable",
+      kind: "local-agent",
+      prompt: "SLOW",
+      bot: "bot-1",
+      engine: "grok",
+      folder: world.work,
+      device: "dev-ssh",
+    });
+    await until(() => mark(world, "prompts"), (value) => value === "1", "the prompt to reach the agent");
+    writeFileSync(join(world.fakeDir, "ssh-down"), "");
+    const failed = await settled(world, "wrk-down", (worker) => worker.status === "failed", "the unreachable device");
+    expect(failed.progress).toBe("ssh to test-box failed: Connection timed out.");
   }, 30_000);
 
   it("reports a CLI the ssh device does not have", async () => {

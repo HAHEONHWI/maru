@@ -10,7 +10,7 @@ import { agentsReady } from "../agents/detect.js";
 import { json, text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { ACP_ENGINE_NAMES, acpAuthMethod, acpEngineEntry, engineAuthSettingKey, type AcpEngineEntry } from "../engines/acp-engines.js";
-import { openSshAcpTransport } from "../engines/acp-transport.js";
+import { RECONNECTING_PREFIX, acpRelayWindow, openSshAcpTransport } from "../engines/acp-transport.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
@@ -22,7 +22,7 @@ import type { WorkerHost, WorkerPlace } from "./launch.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { cancelWorkerStream, streamWorkerAssistant } from "./stream.js";
 import { storeTranscriptRows } from "./transcript.js";
-import { ownedWorker, readWorker, remember, requireCapability, settleWorker, stopWorker, type WorkerPatch } from "./workers.js";
+import { FINISHED_WORKER_STATUSES, ownedWorker, readWorker, remember, requireCapability, settleWorker, stopWorker, type WorkerPatch } from "./workers.js";
 
 export const ACP_LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
 
@@ -82,7 +82,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   });
   try {
     const transport =
-      device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, device, entry, place.folder, env)) : undefined;
+      device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, worker, device, entry, place.folder, env)) : undefined;
     agent = await startAcpWorker(entry, {
       folder,
       prompt: worker.prompt,
@@ -271,6 +271,7 @@ function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null
       settleExit(host, worker, "stopped", null);
       return;
     }
+    if (FINISHED_WORKER_STATUSES.has(worker.status)) return;
     const link = live.agent.linkFailure();
     if (link !== null) {
       settleExit(host, worker, "failed", link);
@@ -368,8 +369,26 @@ function expandHome(folder: string, home: string): string {
   return folder;
 }
 
+function noteAcpLink(host: WorkerHost, id: string, progress: string | null): void {
+  try {
+    const worker = readWorker(host.db, id);
+    if (worker === null || FINISHED_WORKER_STATUSES.has(worker.status)) return;
+    const next = progress === null ? null : redactStoredText(progress).slice(0, PROGRESS_MAX);
+    if (next === null) {
+      if (worker.progress === null || !worker.progress.startsWith(RECONNECTING_PREFIX)) return;
+    } else if (worker.progress === next) {
+      return;
+    }
+    settleWorker(host, id, { progress: next });
+    host.hub.flush();
+  } catch {
+    return;
+  }
+}
+
 function sshTarget(
   host: WorkerHost,
+  worker: Worker,
   device: Extract<WorkerDevice, { kind: "ssh" }>,
   entry: AcpEngineEntry,
   folder: string,
@@ -384,6 +403,10 @@ function sshTarget(
     remoteEnv: remoteEnvOf(entry, env),
     localEnv: host.runEnv,
     label: entry.label,
+    window: acpRelayWindow(worker.id),
+    onLink: (progress) => {
+      noteAcpLink(host, worker.id, progress);
+    },
   };
 }
 
