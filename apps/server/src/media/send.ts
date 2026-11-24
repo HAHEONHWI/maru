@@ -6,7 +6,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
+import { isMarkdownSend, linkBotMarkdown } from "../documents/markdown-send.js";
 import { MethodError } from "../protocol/errors.js";
+import { Hub } from "../protocol/hub.js";
 import { secretsFile } from "../secrets/store.js";
 import { MEDIA_LIMIT_BYTES, mediaLabel, storeStream } from "./store.js";
 
@@ -70,6 +72,25 @@ export async function sendBotFile(input: {
     limit: source.limit,
   });
   const messageId = randomUUID();
+  const plain = { media: stored.id, name: stored.name, type: stored.type, size: stored.size };
+  const attachment = isMarkdownSend(plain)
+    ? await linkBotMarkdown({
+        db: input.db,
+        dataDir: input.dataDir,
+        now: () => new Date(input.now),
+        hub: new Hub(input.db),
+        caller: {
+          kind: "bot",
+          botId,
+          conversationId: input.conversationId,
+          turnId: messageId,
+          orchestrator: false,
+        },
+        conversationId: input.conversationId,
+        botId,
+        attachment: plain,
+      })
+    : plain;
   withTransaction(input.db, () => {
     if (stored.conversationId === null) {
       input.db
@@ -85,7 +106,7 @@ export async function sendBotFile(input: {
       text: input.text ?? "",
       data: {
         post: "file",
-        attachments: [{ media: stored.id, name: stored.name, type: stored.type, size: stored.size }],
+        attachments: [attachment],
         model: null,
       },
       createdAt: input.now,

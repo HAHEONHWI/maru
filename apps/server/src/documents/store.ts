@@ -98,7 +98,11 @@ class DocumentStore {
     }));
   }
 
-  create(params: Params<"document.create">, caller: Caller): Result<"document.create"> {
+  create(
+    params: Params<"document.create">,
+    caller: Caller,
+    link?: { readonly conversation: string; readonly name: string },
+  ): Result<"document.create"> {
     const remembered = this.#createKeys.get(params.key);
     if (remembered !== undefined) {
       const row = readDocumentRow(this.#db, remembered);
@@ -149,8 +153,9 @@ class DocumentStore {
         .prepare(
           `INSERT INTO documents (
             id, kind, parent, position, title, body, props, "schema", views,
-            ystate, update_seq, created, updated, updated_by, trashed_at, derived_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?)`,
+            ystate, update_seq, created, updated, updated_by, trashed_at, derived_at,
+            conversation, name
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?, ?)`,
         )
         .run(
           params.id,
@@ -167,6 +172,8 @@ class DocumentStore {
           at,
           origin,
           at,
+          link?.conversation ?? null,
+          link?.name ?? null,
         );
       propsJson = applyCollectionPlan(
         this.#db,
@@ -201,6 +208,8 @@ class DocumentStore {
       updateSeq: 0,
       updated: at,
       trashedAt: null,
+      conversation: link?.conversation ?? null,
+      name: link?.name ?? null,
     };
   }
 

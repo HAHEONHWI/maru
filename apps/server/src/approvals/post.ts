@@ -12,6 +12,7 @@ import type { Caller, Services } from "../protocol/dispatch.js";
 import { postRun } from "./run.js";
 import { endTurnWithChoice, hushRoutineTurn } from "../loop/engine.js";
 import { writeTurnNotice } from "../loop/notice.js";
+import { linkBotMarkdown } from "../documents/markdown-send.js";
 import { collectArtifactFolder } from "../media/artifactFolder.js";
 import { typeForName } from "../media/send.js";
 import { MEDIA_LIMIT_BYTES, MediaLimitError, mediaLabel, storeStream } from "../media/store.js";
@@ -30,7 +31,20 @@ export async function postConversation(
   if (params.post === "ask") return ask(services, caller, params, conversationId);
   if (params.post === "run") return postRun(services, caller, params, conversationId);
 
-  const file = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
+  const storedFile = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
+  const file =
+    storedFile === null
+      ? null
+      : await linkBotMarkdown({
+          db: services.db,
+          dataDir: services.dataDir,
+          now: services.now,
+          hub: services.hub,
+          caller,
+          conversationId,
+          botId: caller.botId,
+          attachment: storedFile,
+        });
   const body = params.text.length > 0 ? params.text : file?.name ?? "";
   const stored = withTransaction(services.db, () => {
     const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);

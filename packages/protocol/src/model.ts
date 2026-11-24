@@ -173,6 +173,12 @@ export const attachment = object(
      * this field until it is updated; the app ships before a server that sends it.
      */
     files: array(artifactFile, { min: 1, max: ARTIFACT_FILE_LIMIT }),
+    /**
+     * The document this file revises, when a bot sent Markdown as a document
+     * (spec 0035). Omitted for a file artifact. An older app rejects a message
+     * that includes this field until it is updated; the app ships first.
+     */
+    document: id,
   },
 );
 export type Attachment = Infer<typeof attachment>;
@@ -1201,19 +1207,31 @@ export const DOCUMENT_KINDS = ["page", "collection"] as const;
  * The list row of a document (spec 0040 §3.1). The body stays in the Yjs document
  * and is read with `document.sync`, so a stored event stays small.
  */
-export const documentRecord = object({
-  id,
-  kind: oneOf(DOCUMENT_KINDS),
-  parent: nullable(id),
-  position: string({ min: 1, max: 1024 }),
-  title: string({ max: 100_000 }),
-  props: jsonValue,
-  schema: nullable(jsonValue),
-  views: nullable(jsonValue),
-  updateSeq: seq,
-  updated: timestamp,
-  trashedAt: nullable(timestamp),
-});
+export const documentRecord = object(
+  {
+    id,
+    kind: oneOf(DOCUMENT_KINDS),
+    parent: nullable(id),
+    position: string({ min: 1, max: 1024 }),
+    title: string({ max: 100_000 }),
+    props: jsonValue,
+    schema: nullable(jsonValue),
+    views: nullable(jsonValue),
+    updateSeq: seq,
+    updated: timestamp,
+    trashedAt: nullable(timestamp),
+  },
+  {
+    /**
+     * The conversation and NFC file name of a document a bot sent (spec 0040 §2.2).
+     * Null for a document the person created. Optional so an older row still
+     * parses. Maru Server always sends both. An older app rejects a row that
+     * includes them until it is updated; the app ships before that server.
+     */
+    conversation: nullable(id),
+    name: nullable(label),
+  },
+);
 export type DocumentRecord = Infer<typeof documentRecord>;
 
 export const FILTER_OPERATORS = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "is_empty", "is_not_empty"] as const;

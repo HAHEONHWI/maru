@@ -58,6 +58,26 @@ describe('artifactVersionsOf', () => {
     })
   })
 
+  it('leaves a document attachment out of the version list', () => {
+    const versions = artifactVersionsOf([
+      message('m1', 'bot-1', [
+        {
+          name: 'plan.md',
+          mimeType: 'text/markdown',
+          size: 10,
+          ref: serverMediaRef(A),
+          document: 'doc-1',
+        },
+      ]),
+      message('m2', 'bot-1', [
+        { name: 'plan.md', mimeType: 'text/markdown', size: 10, ref: serverMediaRef(B) },
+      ]),
+    ])
+
+    expect(versions.has(A)).toBe(false)
+    expect(versions.get(B)).toMatchObject({ total: 1, index: 1 })
+  })
+
   it('separates the same file name from a different sender', () => {
     const versions = artifactVersionsOf([
       pageMessage('m1', 'bot-1', A),

@@ -659,6 +659,8 @@ function parseDocument(value: unknown): DocumentRecord | null {
   if (typeof row.updated !== 'string') return null
   const parent = typeof row.parent === 'string' ? row.parent : null
   const trashedAt = typeof row.trashedAt === 'string' ? row.trashedAt : null
+  const conversation = linkedText(row, 'conversation')
+  const name = linkedText(row, 'name')
   return {
     id: row.id,
     kind: row.kind,
@@ -671,7 +673,20 @@ function parseDocument(value: unknown): DocumentRecord | null {
     updateSeq: Number(row.updateSeq),
     updated: row.updated,
     trashedAt,
+    ...(conversation === undefined ? {} : { conversation }),
+    ...(name === undefined ? {} : { name }),
   }
+}
+
+/** Keep a link column only when the cache wrote it, so an older cache still loads. */
+function linkedText(
+  row: Record<string, unknown>,
+  key: 'conversation' | 'name',
+): string | null | undefined {
+  if (!Object.hasOwn(row, key)) return undefined
+  const value = row[key]
+  if (value === null) return null
+  return typeof value === 'string' ? value : null
 }
 
 function jsonOrNull(value: unknown): DocumentRecord['props'] {

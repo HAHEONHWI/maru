@@ -233,6 +233,7 @@ function toAttachment(file: Attachment, seq: number) {
     mimeType: file.type,
     size: file.size,
     ref: serverMediaRef(file.media),
+    ...(file.document === undefined ? {} : { document: file.document }),
   }
 }
 
