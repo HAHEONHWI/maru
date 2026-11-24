@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ImportApi, ImportRunRequest } from '../../shared/import'
+import type { ServerDevice, ServerDevicesSnapshot } from '../../shared/server-devices'
+import { FAKE_IMPORT_REPORT } from './fakeImport'
+import { ImportSettings } from './ImportSettings'
+
+afterEach(() => {
+  cleanup()
+})
+
+const BOTS = [{ id: 'chief', name: 'Chief of Staff' }]
+
+describe('Import settings', () => {
+  it('shows the report on Check and a done state on Import', async () => {
+    const calls: ImportRunRequest[] = []
+    render(
+      <ImportSettings
+        api={recordingApi(calls)}
+        bots={BOTS}
+        devices={ready([
+          device({ id: 'dev-primary', kind: 'primary', name: 'Home server' }),
+          device({ id: 'dev-app', kind: 'client', name: 'Maru (desktop)', self: true }),
+        ])}
+      />,
+    )
+    expect(button('Check').disabled).toBe(true)
+    expect(button('Import').disabled).toBe(true)
+    expect(screen.getByRole('option', { name: 'This computer' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Maru (desktop)' })).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Bot'), { target: { value: 'chief' } })
+    expect(button('Check').disabled).toBe(false)
+    fireEvent.click(button('Check'))
+    expect((await screen.findByRole('region', { name: 'Report' })).textContent).toContain(
+      'sessions',
+    )
+    expect(screen.queryByText('Imported.')).toBeNull()
+    expect(calls[0]?.dryRun).toBe(true)
+
+    fireEvent.click(button('Import'))
+    expect(await screen.findByText('Imported.')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Report' }).textContent).toContain('messages')
+    expect(calls[1]?.dryRun).toBe(false)
+    expect(calls[1]?.bot).toBe('chief')
+  })
+
+  it('lets Grok Bot start with no bot and shows the export skill', () => {
+    render(
+      <ImportSettings
+        api={recordingApi([])}
+        bots={BOTS}
+        devices={ready([
+          device({ id: 'dev-primary', kind: 'primary', name: 'Home server', self: true }),
+        ])}
+      />,
+    )
+    expect(button('Check').disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'grok-bot' } })
+    expect(screen.queryByLabelText('Bot')).toBeNull()
+    expect(button('Check').disabled).toBe(false)
+    expect(button('Import').disabled).toBe(false)
+    expect(button('Save the export skill').disabled).toBe(false)
+    expect(screen.getByText('In Grok Bot, ask "Export my bots for Maru".')).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'This computer' })).toBeNull()
+  })
+
+  it('keeps the form when an import is already running', async () => {
+    const run = vi.fn(
+      async (): Promise<Extract<Awaited<ReturnType<ImportApi['run']>>, { ok: false }>> => ({
+        ok: false,
+        conflict: true,
+      }),
+    )
+    render(
+      <ImportSettings
+        api={{ ...recordingApi([]), run }}
+        bots={BOTS}
+        devices={ready([device({ id: 'dev-primary', kind: 'primary', name: 'Home server' })])}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'codex' } })
+    fireEvent.change(screen.getByLabelText('Bot'), { target: { value: 'chief' } })
+    fireEvent.click(button('Import'))
+    expect((await screen.findByRole('alert')).textContent).toContain('An import is already running')
+    expect(field('Source').value).toBe('codex')
+    expect(field('Bot').value).toBe('chief')
+    expect(field('Place').value).toBe('dev-primary')
+  })
+})
+
+function button(name: string): HTMLButtonElement {
+  return screen.getByRole('button', { name }) as HTMLButtonElement
+}
+
+function field(name: string): HTMLSelectElement {
+  return screen.getByLabelText(name) as HTMLSelectElement
+}
+
+function recordingApi(calls: ImportRunRequest[]): ImportApi {
+  return {
+    run: vi.fn(async (request: ImportRunRequest) => {
+      calls.push(request)
+      return {
+        ok: true as const,
+        report: FAKE_IMPORT_REPORT,
+        folder: 'import/codex-2026-01-02',
+        done: !request.dryRun,
+      }
+    }),
+    saveSkill: vi.fn(async () => ({ ok: true as const, path: 'SKILL.md' })),
+    pickBundle: vi.fn(async () => ({ ok: true as const, path: 'maru-from-grok-bot.zip' })),
+    pickFolder: vi.fn(async () => ({ ok: true as const, path: 'export' })),
+  }
+}
+
+function ready(devices: ServerDevice[]): ServerDevicesSnapshot {
+  return {
+    state: 'ready',
+    devices,
+    main: { reach: null, previous: null, handover: null, move: null },
+  }
+}
+
+function device(
+  patch: Pick<ServerDevice, 'id' | 'kind' | 'name'> & { self?: boolean },
+): ServerDevice {
+  return {
+    sshAlias: null,
+    pairedAt: null,
+    lastSeenAt: null,
+    online: true,
+    self: false,
+    ...patch,
+  }
+}

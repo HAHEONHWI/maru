@@ -28,6 +28,19 @@ export const IMPORT_UPLOAD_TTL_MS = 10 * 60 * 1000;
 
 export const UPLOAD_DEVICE_PREFIX = "upload:";
 
+/** Member name of a bundle zip packed by Settings → Import on this computer. */
+export const UPLOAD_BUNDLE_NAME = "bundle.zip";
+
+/** Directory of `grok-bot-export-*.json` packed by that same upload. */
+export const UPLOAD_EXPORT_DIR = "export";
+
+const UPLOAD_EXPORT_FILE = /^export\/grok-bot-export-[^/]+\.json$/;
+
+/** Kept beside the allowlist, and only these two shapes (spec 0041 §5.3). */
+export function keptUploadPath(relativePath: string): boolean {
+  return relativePath === UPLOAD_BUNDLE_NAME || UPLOAD_EXPORT_FILE.test(relativePath);
+}
+
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 const SWEEP_MS = 60_000;
 const LIST_LIMIT_BYTES = 32 * 1024 * 1024;
@@ -338,12 +351,13 @@ async function assertArchive(file: string, env: NodeJS.ProcessEnv): Promise<void
 
 async function keepAllowlist(root: string, rules: readonly AllowRule[]): Promise<number> {
   const allowed = new Set(await listAllowlisted(root, rules));
-  await prune(root, root, allowed);
+  const kept = await prune(root, root, allowed);
   await chmod(root, DIRECTORY_MODE);
-  return allowed.size;
+  return kept;
 }
 
-async function prune(root: string, dir: string, allowed: ReadonlySet<string>): Promise<void> {
+async function prune(root: string, dir: string, allowed: ReadonlySet<string>): Promise<number> {
+  let kept = 0;
   const entries = await readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
     const absolute = join(dir, entry.name);
@@ -352,18 +366,20 @@ async function prune(root: string, dir: string, allowed: ReadonlySet<string>): P
       continue;
     }
     if (entry.isDirectory()) {
-      await prune(root, absolute, allowed);
+      kept += await prune(root, absolute, allowed);
       await chmod(absolute, DIRECTORY_MODE);
       await removeIfEmpty(absolute);
       continue;
     }
     const rel = relativePosix(root, absolute);
-    if (!entry.isFile() || rel === null || !allowed.has(rel)) {
+    if (!entry.isFile() || rel === null || (!allowed.has(rel) && !keptUploadPath(rel))) {
       await rm(absolute, { force: true });
       continue;
     }
     await chmod(absolute, FILE_MODE);
+    kept += 1;
   }
+  return kept;
 }
 
 function relativePosix(root: string, target: string): string | null {

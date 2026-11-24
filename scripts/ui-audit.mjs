@@ -429,6 +429,31 @@ export const STATES = [
     enter: ["settings", "Devices"],
   },
   {
+    id: "settings-import",
+    scenario: "devices",
+    enter: ["settings", "Import"],
+  },
+  {
+    id: "settings-import-grok",
+    scenario: "devices",
+    enter: ["import-settings", "grok"],
+  },
+  {
+    id: "settings-import-report",
+    scenario: "devices",
+    enter: ["import-settings", "report"],
+  },
+  {
+    id: "settings-import-done",
+    scenario: "devices",
+    enter: ["import-settings", "done"],
+  },
+  {
+    id: "settings-import-conflict",
+    scenario: "import-conflict",
+    enter: ["import-settings", "conflict"],
+  },
+  {
     id: "settings-devices-old-main",
     scenario: "devices-moved",
     enter: ["settings", "Devices"],
@@ -573,6 +598,10 @@ const SCENARIOS = {
   moved: { messages: 0, query: { fakeConnection: "moved" } },
   "moved-ssh": { messages: 0, query: { fakeConnection: "moved-ssh" } },
   devices: { messages: 0, query: { fakeServer: "1", fakeDevices: "ready" } },
+  "import-conflict": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "ready", fakeImport: "conflict" },
+  },
   "devices-blocked": {
     messages: 0,
     query: { fakeServer: "1", fakeDevices: "blocked" },
@@ -1966,6 +1995,76 @@ export async function enterState(action, arg, mac) {
         ),
     }[arg];
     await wait(ready, `Maru Server install ${arg}`);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "import-settings") {
+    await enterState("settings", "Import", mac);
+    const setSelect = (el, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const source = await wait(
+      () => document.querySelector(".modal select[aria-label='Source']"),
+      "import source",
+    );
+    if (arg === "grok") {
+      setSelect(source, "grok-bot");
+      await wait(
+        () =>
+          [...document.querySelectorAll(".modal button")].find(
+            (el) => el.textContent.trim() === "Save the export skill",
+          ),
+        "Save the export skill",
+      );
+      await wait(
+        () =>
+          [...document.querySelectorAll(".modal p")].some((el) =>
+            el.textContent.includes("Export my bots for Maru"),
+          ),
+        "export skill line",
+      );
+    } else {
+      const bot = await wait(
+        () => document.querySelector(".modal select[aria-label='Bot']"),
+        "import bot",
+      );
+      setSelect(bot, "chief");
+      const label = arg === "done" || arg === "conflict" ? "Import" : "Check";
+      const button = await wait(
+        () =>
+          [...document.querySelectorAll(".import-actions button")].find(
+            (el) => el.textContent.trim() === label && !el.disabled,
+          ) ?? null,
+        label,
+      );
+      button.click();
+      if (arg === "conflict") {
+        await wait(
+          () =>
+            [...document.querySelectorAll(".modal [role='alert']")].some(
+              (el) => el.textContent.trim() === "An import is already running",
+            ),
+          "import conflict",
+        );
+      } else {
+        await wait(
+          () => document.querySelector(".modal [aria-label='Report']"),
+          "import report",
+        );
+        if (arg === "done") {
+          await wait(
+            () =>
+              [...document.querySelectorAll(".modal [role='status']")].some(
+                (el) => el.textContent.trim() === "Imported.",
+              ),
+            "imported",
+          );
+        }
+      }
+    }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
