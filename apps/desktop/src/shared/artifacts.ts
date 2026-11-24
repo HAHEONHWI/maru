@@ -1,3 +1,5 @@
+import { nfc } from './nfc'
+
 export const ARTIFACT_SCHEME = 'maru-artifact'
 
 /** The session artifact pages run in. It holds no cookies or sign-ins from the browser pane. */
@@ -146,7 +148,7 @@ export function artifactPageName(title: string, url: string): string {
   if (!name || name === url || name.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`)) return 'Page'
   const id = artifactMediaId(url)
   if (id && name.toLowerCase().startsWith(id)) return 'Page'
-  return name
+  return nfc(name)
 }
 
 /**

@@ -111,6 +111,19 @@ describe('artifactResponse', () => {
     expect(body).toContain('location.reload()')
   })
 
+  it('shows an NFD page title as NFC and leaves the file bytes unchanged', async () => {
+    const composed = '계획'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    const html = `<!doctype html><title>${decomposed}</title><p>x</p>`
+    const page = await artifactResponse(artifactUrl(ID), depsFor(encode(html)))
+    expect(await page.text()).toBe(html)
+    const source = await artifactResponse(artifactSourceUrl(ID), depsFor(encode(html)))
+    const body = await source.text()
+    expect(body).toContain(`<title>${composed}</title>`)
+    expect(body).not.toContain(`<title>${decomposed}</title>`)
+  })
+
   it('renders Markdown, HTML, and SVG bytes for a file whose name is not ASCII', async () => {
     const markdown = await artifactResponse(
       artifactUrl(ID, ARTIFACT_MARKDOWN_PATH),

@@ -3,6 +3,7 @@ import type { AttachmentInfo } from '../../shared/assistant'
 import {
   fileKindIcon,
   fileKindOf,
+  fileToAttachment,
   isImageFile,
   isImageMime,
   isPreviewable,
@@ -133,5 +134,13 @@ describe('attachment preview helpers', () => {
         openUrl: null,
       },
     ])
+  })
+
+  it('shows an NFD Korean file name as NFC', () => {
+    const composed = '계획.html'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    const file = new File(['x'], decomposed, { type: 'text/html' })
+    expect(fileToAttachment(file, null).name).toBe(composed)
   })
 })

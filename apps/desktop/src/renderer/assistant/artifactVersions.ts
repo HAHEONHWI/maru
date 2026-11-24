@@ -1,5 +1,6 @@
 import type { Message } from '../../shared/assistant'
 import { artifactUrl, isArtifactFile } from '../../shared/artifacts'
+import { nfc } from '../../shared/nfc'
 import { parseServerMediaRef } from '../../shared/local-files'
 
 export type ArtifactVersion = {
@@ -29,7 +30,7 @@ export function artifactVersionsOf(messages: readonly Message[]): ArtifactVersio
       if (!isArtifactFile(attachment)) continue
       const mediaId = parseServerMediaRef(attachment.ref)
       if (!mediaId) continue
-      const key = `${sender}\u0000${attachment.name}`
+      const key = `${sender}\u0000${nfc(attachment.name)}`
       const entries = groups.get(key)
       const entry = { mediaId, url: artifactUrl(mediaId) }
       if (entries) entries.push(entry)

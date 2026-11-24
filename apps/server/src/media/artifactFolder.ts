@@ -1,6 +1,6 @@
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { ARTIFACT_FILE_LIMIT, artifactPath, parse } from "@chaeyn/maru-protocol";
+import { ARTIFACT_FILE_LIMIT, artifactPath, nfc, parse } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
 
 /** A regular file collected from a folder that has an index.html. */
@@ -118,7 +118,7 @@ function relativePosix(root: string, full: string): string {
   if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw new MethodError("forbidden", "the file is outside the bot folder");
   }
-  const parts = rel.split(sep);
+  const parts = rel.split(sep).map((part) => nfc(part));
   if (parts.some((part) => part.length === 0 || part === "." || part === "..")) {
     throw new MethodError("invalid_params", "a file path is not allowed");
   }

@@ -55,6 +55,14 @@ describe('artifactPageName', () => {
     expect(artifactPageName('  Sales report ', url)).toBe('Sales report')
   })
 
+  it('shows an NFD Korean title as NFC', () => {
+    const composed = '계획'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    expect(artifactPageName(decomposed, url)).toBe(composed)
+    expect(artifactTabName('', url, `${decomposed}.html`)).toBe(`${composed}.html`)
+  })
+
   it('is "Page" when the page has no title of its own', () => {
     expect(artifactPageName('', url)).toBe('Page')
     expect(artifactPageName(url, url)).toBe('Page')

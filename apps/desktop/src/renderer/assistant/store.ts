@@ -1,3 +1,4 @@
+import { nfc } from '../../shared/nfc'
 import {
   NO_NEW_BOT_MODELS,
   type ModelChainsView,
@@ -1233,7 +1234,7 @@ function errorText(error: unknown): string {
 
 async function toOutgoing(file: File): Promise<OutgoingFile> {
   return {
-    name: file.name,
+    name: nfc(file.name),
     mimeType: mimeTypeOfFile(file),
     data: new Uint8Array(await file.arrayBuffer()),
   }
@@ -1617,7 +1618,7 @@ export function createAssistantStore(
         attachments:
           options.attachments ??
           files.map((file) => ({
-            name: file.name,
+            name: nfc(file.name),
             mimeType: mimeTypeOfFile(file),
             size: file.size,
             ...(isImageFile(file) ? { url: URL.createObjectURL(file) } : {}),

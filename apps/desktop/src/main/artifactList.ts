@@ -1,4 +1,5 @@
 import type { Params, Result } from '@chaeyn/maru-protocol'
+import { nfc } from '../shared/nfc'
 import { MaruServerCallError } from './server/client'
 import { conversationSessionKey } from './server/roster'
 import type {
@@ -112,6 +113,7 @@ function decorate(
   const conversation = roster.conversations.find((candidate) => candidate.id === entry.conversation)
   return {
     ...entry,
+    name: nfc(entry.name),
     conversationTitle: conversation ? titleOf(conversation, roster.bots) : entry.conversation,
     sessionKey: conversation ? conversationSessionKey(conversation) : null,
   }
