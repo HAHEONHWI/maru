@@ -38,6 +38,14 @@ export function isAtTrueBottom(metrics: StickMetrics, slopPx = BOTTOM_SLOP_PX): 
   return distanceFromBottom(metrics) <= slopPx
 }
 
+/**
+ * Live following turns back on only at the true bottom.
+ * The 96px near-bottom band is not close enough: a short scroll up must stay paused.
+ */
+export function resumesFollowing(metrics: StickMetrics): boolean {
+  return isAtTrueBottom(metrics)
+}
+
 export function wheelScrollsAway(deltaY: number): boolean {
   return deltaY < 0
 }

@@ -2,13 +2,13 @@
 
 - Status: accepted (with first implementation)
 - Milestone: M2 Desktop workspace
-- Issue: #211, #269 (new-messages count), #368 (scroll to bottom), #408 (scroll-to-bottom overlap), #418 (true bottom, typing and the count), #456 (scroll position on show), #711 (round overlay button, no text label), #757 (no jump while scrolling up)
-- Related: DESIGN.md (Thread / Scroll to bottom), `Thread.tsx`, `stickToBottom.ts`
+- Issue: #211, #269 (new-messages count), #368 (scroll to bottom), #408 (scroll-to-bottom overlap), #418 (true bottom, typing and the count), #456 (scroll position on show), #711 (round overlay button, no text label), #757 (no jump while scrolling up), #853 (hold the view while a reply streams)
+- Related: DESIGN.md (Thread / Scroll to bottom), `Thread.tsx`, `stickToBottom.ts`, `streamScrollHold.ts`
 - Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
 ## Goal
 
-While an assistant reply streams, the conversation follows the growing tail only when the user is at (or near) the bottom. Scrolling up to read earlier messages must not be yanked back by every new chunk.
+While an assistant reply streams, the conversation follows the growing tail only when the user is at the true bottom. Scrolling up by any amount, with any input, must hold the view: later chunks must not pull it back.
 
 ## Problem
 
@@ -16,10 +16,10 @@ While an assistant reply streams, the conversation follows the growing tail only
 
 ## User stories
 
-- Auto-scroll follows the stream only while the viewport is within a small threshold of the bottom.
-- Any user scroll toward older content (wheel, trackpad, keyboard page/home, scrollbar drag, touch) immediately pauses auto-follow; later chunks must not move the view.
+- Auto-scroll follows the stream only while the viewport is at the true bottom (within `BOTTOM_SLOP_PX`, 4px). The 96px near-bottom band does not resume follow. A short scroll up stays paused.
+- Any user scroll toward older content (wheel, trackpad momentum, Arrow Up / Page Up / Home, scrollbar drag, touch) immediately pauses auto-follow and cancels a pending programmatic scroll. Later chunks, a new row, and layout growth below the viewport must not move the view. Follow resumes only at the true bottom, on Scroll to bottom, or when the user sends.
 - While the view is away from the bottom, one small round **Scroll to bottom** button floats at the bottom centre of the thread. It is absolutely positioned, so it takes no row and has no strip or background around it. Only the button itself can cover text. A down arrow is the icon. The accessible name is "Scroll to bottom".
-- Clicking it scrolls to the true bottom (`scrollHeight - clientHeight`, within a few pixels) and resumes following. The scroll is smooth, or an instant jump when the user prefers reduced motion. A scroll event during that animation does not pause follow and does not stop the jump. When the animation ends short, or the 1200ms deadline arrives first, the view finishes at the true bottom. A typing row or other growth during the jump retargets that same jump. The button hides once the view is following the bottom.
+- Clicking it scrolls to the true bottom (`scrollHeight - clientHeight`, within a few pixels) and resumes following. The scroll is smooth, or an instant jump when the user prefers reduced motion. A scroll event during that animation does not pause follow and does not stop the jump. A wheel, touch, scrolling key, or scrollbar drag does cancel it and holds the view. When the animation ends short, or the 1200ms deadline arrives first, the view finishes at the true bottom. A typing row or other growth during the jump retargets that same jump. The button hides once the view is following the bottom.
 - A new-content dot on the button marks streaming growth that arrived during the pause and is not a whole message yet. While a typing row is visible, that dot stays unlabeled. It does not say "new messages".
 - Sending a new message scrolls to the bottom and resumes following.
 - Height changes above the viewport (images loading, a work trace expanding) keep the reading position stable via overflow anchoring; the growing stream itself opts out of the anchor so the browser does not pin to the draft.
@@ -42,11 +42,11 @@ While an assistant reply streams, the conversation follows the growing tail only
 
 State lives in the thread scroller (`following`, `hasNew`, `unseen`), reduced by `stickToBottom.reduceStick`:
 
-- **user-scroll-away** — wheel / touch / keys that move toward older content; also when a non-programmatic scroll leaves the near-bottom threshold.
-- **content-grew** — tail signature changed; if paused, set `hasNew` and append the event's `newIds` to `unseen` (in order, once each). While following it changes nothing.
-- **near-bottom-changed** — scroll settles within the threshold → resume and clear `hasNew` and `unseen`.
+- **user-scroll-away** — wheel / touch / keys that move toward older content, and a scrollbar drag. Trackpad momentum is a scroll event, not a wheel: it pauses once the view leaves the true bottom.
+- **content-grew** — tail signature changed; if paused, set `hasNew` and append the event's `newIds` to `unseen` (in order, once each). While following it changes nothing. Growth of the streaming row is not a new id. While paused it must not scroll toward the bottom; `scrollAnchor` keeps an anchored row when something above it changes height.
+- **near-bottom-changed** — `near` is true only at the true bottom (`resumesFollowing` / `isAtTrueBottom`). That resumes and clears `hasNew` and `unseen`. Anywhere else, including inside the old 96px band, follow stays off.
 - **jump-to-latest** / **user-sent** → follow, clear `unseen`, and scroll to the bottom.
-- Programmatic scrolls set an ignore flag so their scroll events do not flip the near-bottom reducer. A jump to the bottom keeps that flag until `scrollTop` is within a few pixels of `scrollHeight - clientHeight`. `scrollend`, or a 1200ms deadline, finishes the jump when the view is still short. A newer jump replaces the one before it.
+- Programmatic scrolls set an ignore flag so their scroll events do not flip the reducer. A jump to the bottom keeps that flag until `scrollTop` is within a few pixels of `scrollHeight - clientHeight`. `scrollend`, or a 1200ms deadline, finishes the jump when the view is still short. A newer jump replaces the one before it. A wheel tick, a touch move, a scrollbar press, or a key that scrolls (Arrow Up/Down, Page Up/Down, Home, End) bumps that generation and clears the flag immediately, so an in-flight `scrollToBottom` cannot write `scrollTop` afterward. Keys and gestures toward older rows also pause follow before the next chunk. A zoom wheel (ctrl) is not scrolling.
 
 ### Scroll to bottom (#269, #368)
 
@@ -68,8 +68,8 @@ Chunked mount (#338) finishes the rows already loaded before the next page is re
 
 ## Test plan
 
-- Unit: near-bottom math, wheel/touch intent, reducer transitions (including `unseen` collection and every event that clears it), trailing user id for resume-on-send.
-- Component: streaming growth while paused does not change `scrollTop`; the button is hidden at the bottom, appears after scrolling up, and a click scrolls to the true bottom (smooth, instant under reduced motion) and hides it. A scroll event during the smooth jump still ends at `scrollHeight - clientHeight`, and the button stays unmounted. A typing row that grows the thread during that jump does the same. A new user bubble resumes. Count: two new bubbles while paused set that same button's accessible name and a numeric corner badge, with `scrollTop` unchanged, no second control, and no "N new messages" text; draft growth and re-renders show the dot and no badge; scrolling back to the bottom or sending clears it; following never shows the button. A visible typing row hides the badge. After the typing row is gone, a remembered badge shows again while the view is still away from the bottom. Following the bottom does not show the button when only a typing row appears. The button is a circle over the thread, not a strip below it.
+- Unit: near-bottom math, true-bottom resume (`resumesFollowing` is false inside the 96px band), wheel/touch/keyboard intent, scrollbar hit testing, cancelling a programmatic scroll, reducer transitions (including `unseen` collection and every event that clears it), trailing user id for resume-on-send.
+- Component: streaming growth while paused does not change `scrollTop`; a short scroll up inside the old 96px band stays paused; follow resumes only within `BOTTOM_SLOP_PX` of the bottom. A wheel, touch, Arrow Up / Page Up / Home, or scrollbar drag during a pending `scrollToBottom` leaves `scrollTop` where the user put it. Arrow Down and a ctrl-wheel do not pause. Two hundred streaming chunks while scrolled up leave `scrollTop` and the anchor row in place, and a new row below does too. A resize below the anchor, while paused, does not scroll toward the bottom. The button is hidden at the bottom, appears after scrolling up, and a click scrolls to the true bottom (smooth, instant under reduced motion) and hides it. A scroll event during the smooth jump still ends at `scrollHeight - clientHeight`, and the button stays unmounted. A typing row that grows the thread during that jump does the same. A new user bubble resumes. Count: two new bubbles while paused set that same button's accessible name and a numeric corner badge, with `scrollTop` unchanged, no second control, and no "N new messages" text; draft growth and re-renders show the dot and no badge; scrolling back to the bottom or sending clears it; following never shows the button. A visible typing row hides the badge. After the typing row is gone, a remembered badge shows again while the view is still away from the bottom. Following the bottom does not show the button when only a typing row appears. The button is a circle over the thread, not a strip below it.
 - Older pages: scrolling near the top requests the previous page once; prepending grows `scrollTop` by the added height; the loading row and the start marker show; a boundary id is kept once. A `before` cursor that does not advance stops the paging. Prepending or mounting older rows while `scrollTop` changes between the measurement and the correction keeps the row under the pointer at the same viewport offset. A height change above that row does the same. Finding that row does not measure the rows above it.
 - Show position (#456): hiding and showing a thread again without remounting ends at the true bottom when no NEW divider is present (not `scrollTop` 0), and with the divider in view when one is present (not at the oldest message and not forced to the bottom); opening a thread whose messages arrive after the first paint still lands at the bottom once rows are mounted.
 

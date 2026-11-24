@@ -783,6 +783,272 @@ describe('Thread stick-to-bottom', () => {
   })
 })
 
+describe('Thread stream scroll hold', () => {
+  function deferFrames(): () => void {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback)
+      return frames.length
+    })
+    return () => {
+      let guard = 0
+      while (frames.length > 0 && guard < 30) {
+        const pending = frames.splice(0, frames.length)
+        for (const frame of pending) frame(0)
+        guard += 1
+      }
+    }
+  }
+
+  function paintScrollbar(box: HTMLElement) {
+    Object.defineProperty(box, 'clientWidth', { configurable: true, value: 400 })
+    Object.defineProperty(box, 'offsetWidth', { configurable: true, value: 420 })
+    Object.defineProperty(box, 'clientHeight', { configurable: true, value: 400 })
+    Object.defineProperty(box, 'offsetHeight', { configurable: true, value: 400 })
+    box.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 420,
+        bottom: 400,
+        width: 420,
+        height: 400,
+        toJSON: () => ({}),
+      }) as DOMRect
+  }
+
+  function grow(rerenderItems: (next: ThreadItem[]) => void, draft: string, box: ScrollBox) {
+    box._scrollHeight = (box._scrollHeight ?? box.scrollHeight) + 80
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), streaming(draft)])
+    })
+  }
+
+  it('does not resume inside the near-bottom band after a short scroll up', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const bottom = box.scrollHeight - box.clientHeight
+    fireEvent.wheel(box, { deltaY: -24 })
+    box._scrollTop = bottom - 40
+    fireEvent.scroll(box)
+
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+    const held = box.scrollTop
+    grow(rerenderItems, 'Hi there, still writing', box)
+    expect(box.scrollTop).toBe(held)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+  })
+
+  it('resumes following only at the true bottom', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const bottom = box.scrollHeight - box.clientHeight
+    fireEvent.wheel(box, { deltaY: -24 })
+    box._scrollTop = bottom - 5
+    fireEvent.scroll(box)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+
+    box._scrollTop = bottom - 2
+    fireEvent.scroll(box)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    grow(rerenderItems, 'Hi there', box)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+  })
+
+  it('treats a momentum scroll inside the near-bottom band as leaving follow', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const bottom = box.scrollHeight - box.clientHeight
+    box._scrollTop = bottom - 36
+    fireEvent.scroll(box)
+    const held = box.scrollTop
+    grow(rerenderItems, 'Hi there, momentum', box)
+    expect(box.scrollTop).toBe(held)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+  })
+
+  it('a wheel during a pending follow is not snapped back to the bottom', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const flush = deferFrames()
+    grow(rerenderItems, 'Hi there', box)
+    fireEvent.wheel(box, { deltaY: -48 })
+    box._scrollTop = 220
+    act(() => flush())
+    expect(box.scrollTop).toBe(220)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+  })
+
+  it('a touch drag during a pending follow is not snapped back to the bottom', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const flush = deferFrames()
+    grow(rerenderItems, 'Hi there', box)
+    fireEvent.touchStart(box, { touches: [{ clientY: 80 }] })
+    fireEvent.touchMove(box, { touches: [{ clientY: 140 }] })
+    box._scrollTop = 240
+    act(() => flush())
+    expect(box.scrollTop).toBe(240)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+  })
+
+  it.each(['ArrowUp', 'PageUp', 'Home'])(
+    'a %s during a pending follow is not snapped back',
+    (key) => {
+      const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+      const flush = deferFrames()
+      grow(rerenderItems, 'Hi there', box)
+      fireEvent.keyDown(box, { key })
+      box._scrollTop = 180
+      act(() => flush())
+      expect(box.scrollTop).toBe(180)
+      expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+    },
+  )
+
+  it('keeps a PageUp pause when the key lands inside the near-bottom band', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const bottom = box.scrollHeight - box.clientHeight
+    fireEvent.keyDown(box, { key: 'PageUp' })
+    box._scrollTop = bottom - 40
+    fireEvent.scroll(box)
+    const held = box.scrollTop
+    grow(rerenderItems, 'Hi there', box)
+    expect(box.scrollTop).toBe(held)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+  })
+
+  it('stops following on ArrowUp before the next chunk', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    fireEvent.keyDown(box, { key: 'ArrowUp' })
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+    const bottom = box.scrollHeight - box.clientHeight
+    box._scrollTop = bottom - 20
+    fireEvent.scroll(box)
+    const held = box.scrollTop
+    grow(rerenderItems, 'Hi there', box)
+    expect(box.scrollTop).toBe(held)
+  })
+
+  it('a scrollbar drag cancels a pending follow and holds inside the near-bottom band', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    paintScrollbar(box)
+    const flush = deferFrames()
+    grow(rerenderItems, 'Hi there', box)
+    fireEvent.pointerDown(box, { clientX: 410, clientY: 160, button: 0 })
+    box._scrollTop = 200
+    act(() => flush())
+    expect(box.scrollTop).toBe(200)
+
+    const bottom = box.scrollHeight - box.clientHeight
+    box._scrollTop = bottom - 48
+    fireEvent.scroll(box)
+    const held = box.scrollTop
+    grow(rerenderItems, 'Hi there, more', box)
+    expect(box.scrollTop).toBe(held)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+  })
+
+  it('does not pause follow on ArrowDown or a zoom wheel', () => {
+    const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    fireEvent.wheel(box, { deltaY: -40, ctrlKey: true })
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+  })
+
+  it('does not leave the button up after a scrollbar press that stays at the bottom', () => {
+    const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    paintScrollbar(box)
+    expect(atTrueBottom(box)).toBe(true)
+    fireEvent.pointerDown(box, { clientX: 410, clientY: 160, button: 0 })
+    fireEvent.pointerUp(box, { clientX: 410, clientY: 160, button: 0 })
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('keeps scrollTop and the anchor row across 200 streaming chunks while scrolled up', () => {
+    const start = [
+      bubble('u1', 'user', 'Hello'),
+      bubble('a0', 'assistant', 'Earlier reply'),
+      streaming('Hi'),
+    ]
+    const { box, rerenderItems } = renderThread(start)
+    const anchor = document.querySelector<HTMLElement>('[data-message-id="a0"]')
+    if (!anchor) throw new Error('missing anchor row')
+    Object.defineProperty(anchor, 'offsetTop', { configurable: true, value: 480 })
+    const bottom = box.scrollHeight - box.clientHeight
+    fireEvent.wheel(box, { deltaY: -16 })
+    box._scrollTop = bottom - 32
+    fireEvent.scroll(box)
+    const heldTop = box.scrollTop
+    const heldGap = anchor.offsetTop - box.scrollTop
+    let draft = 'Hi'
+    for (let chunk = 0; chunk < 200; chunk += 1) {
+      draft += ' x'
+      box._scrollHeight = (box._scrollHeight ?? box.scrollHeight) + 12
+      act(() => {
+        rerenderItems([
+          bubble('u1', 'user', 'Hello'),
+          bubble('a0', 'assistant', 'Earlier reply'),
+          streaming(draft),
+        ])
+      })
+    }
+    expect(box.scrollTop).toBe(heldTop)
+    expect(anchor.offsetTop - box.scrollTop).toBe(heldGap)
+    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+
+    const beforeRow = box.scrollTop
+    act(() => {
+      rerenderItems([
+        bubble('u1', 'user', 'Hello'),
+        bubble('a0', 'assistant', 'Earlier reply'),
+        bubble('a1', 'assistant', 'A finished paragraph'),
+        streaming(draft),
+      ])
+    })
+    expect(box.scrollTop).toBe(beforeRow)
+    expect(anchor.offsetTop - box.scrollTop).toBe(heldGap)
+  })
+
+  it('does not scroll toward the bottom when a paused thread resizes below the anchor', () => {
+    let notify: ResizeObserverCallback | null = null
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        notify = callback
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        notify = null
+      }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const { box, rerenderItems } = renderThread([
+      bubble('u1', 'user', 'Hello'),
+      bubble('a0', 'assistant', 'Earlier reply'),
+      streaming('Hi'),
+    ])
+    const anchor = document.querySelector<HTMLElement>('[data-message-id="a0"]')
+    if (!anchor) throw new Error('missing anchor row')
+    Object.defineProperty(anchor, 'offsetTop', { configurable: true, value: 480 })
+    fireEvent.wheel(box, { deltaY: -40 })
+    box._scrollTop = 100
+    fireEvent.scroll(box)
+    const heldTop = box.scrollTop
+    const heldGap = anchor.offsetTop - box.scrollTop
+    box._scrollHeight = 4200
+    act(() => {
+      rerenderItems([
+        bubble('u1', 'user', 'Hello'),
+        bubble('a0', 'assistant', 'Earlier reply'),
+        streaming('Hi there, the row below grew'),
+      ])
+      notify?.([], {} as ResizeObserver)
+    })
+    expect(box.scrollTop).toBe(heldTop)
+    expect(anchor.offsetTop - box.scrollTop).toBe(heldGap)
+    expect(box.scrollTop).not.toBe(box.scrollHeight - box.clientHeight)
+  })
+})
+
 describe('Thread new-messages count', () => {
   const NEW_COUNT = /^(New message|\d+ new messages)$/
   const COUNTED = /Scroll to bottom, (New message|\d+ new messages)/

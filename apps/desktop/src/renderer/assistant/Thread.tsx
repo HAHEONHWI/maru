@@ -38,15 +38,22 @@ import {
 import type { TimelineItem, Work } from './timeline'
 import {
   isAtTrueBottom,
-  isNearBottom,
   PANE_SHOWN_EVENT,
   reduceStick,
-  touchScrollsAway,
+  resumesFollowing,
   trailingUserMessageId,
-  wheelScrollsAway,
   type StickEvent,
   type StickState,
 } from './stickToBottom'
+import {
+  cancelProgrammaticScroll,
+  createProgrammaticScroll,
+  keyboardScrollIntent,
+  pointerOnScrollbar,
+  touchScrollIntent,
+  wheelScrollIntent,
+  type ProgrammaticScroll,
+} from './streamScrollHold'
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
 import { captureAnchor, chunkWaitMs, correctionFor, type RowAnchor } from './scrollAnchor'
 import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
@@ -332,11 +339,6 @@ function prefersReducedMotion(): boolean {
 
 const FLASH_MS = 1600
 
-type ProgrammaticScroll = {
-  ignore: boolean
-  generation: number
-}
-
 function maxScrollTop(element: HTMLElement): number {
   return Math.max(0, element.scrollHeight - element.clientHeight)
 }
@@ -503,7 +505,7 @@ export function Thread({
   const scroller = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
-  const programmaticScroll = useRef<ProgrammaticScroll>({ ignore: false, generation: 0 })
+  const programmaticScroll = useRef<ProgrammaticScroll>(createProgrammaticScroll())
   const placedRef = useRef(false)
   const wasVisibleRef = useRef(false)
   const visibleRef = useRef(visible)
@@ -871,11 +873,18 @@ export function Thread({
     if (!element) return
 
     const pauseAway = () => applyStick({ type: 'user-scroll-away' })
+    const claimScroll = (away: boolean) => {
+      cancelProgrammaticScroll(programmaticScroll.current)
+      lastUserScroll.current = performance.now()
+      if (away) pauseAway()
+    }
+    let draggingScrollbar = false
 
     const onWheel = (event: WheelEvent) => {
       pointerY.current = event.clientY
-      lastUserScroll.current = performance.now()
-      if (wheelScrollsAway(event.deltaY)) pauseAway()
+      const intent = wheelScrollIntent(event.deltaY, event.ctrlKey)
+      if (!intent) return
+      claimScroll(intent.away)
     }
     const onTouchStart = (event: TouchEvent) => {
       touchStartY.current = event.touches[0]?.clientY ?? null
@@ -883,19 +892,38 @@ export function Thread({
     const onTouchMove = (event: TouchEvent) => {
       const start = touchStartY.current
       const current = event.touches[0]?.clientY
-      if (current != null) {
-        pointerY.current = current
-        lastUserScroll.current = performance.now()
-      }
-      if (start == null || current == null) return
-      if (touchScrollsAway(current - start)) pauseAway()
+      if (current != null) pointerY.current = current
+      const intent = touchScrollIntent(start == null || current == null ? null : current - start)
+      if (!intent) return
+      claimScroll(intent.away)
     }
     const onTouchEnd = () => {
       touchStartY.current = null
     }
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!element.contains(event.target as Node)) return
-      if (event.key === 'PageUp' || event.key === 'Home') pauseAway()
+      const intent = keyboardScrollIntent(event.key, event.altKey || event.ctrlKey || event.metaKey)
+      if (!intent) return
+      claimScroll(intent.away)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return
+      if (!pointerOnScrollbar(element, event.clientX, event.clientY)) return
+      draggingScrollbar = true
+      claimScroll(true)
+    }
+    const onPointerUp = () => {
+      if (!draggingScrollbar) return
+      draggingScrollbar = false
+      if (
+        resumesFollowing({
+          scrollTop: element.scrollTop,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+        })
+      ) {
+        applyStick({ type: 'near-bottom-changed', near: true })
+      }
     }
 
     element.addEventListener('wheel', onWheel, { passive: true })
@@ -903,12 +931,16 @@ export function Thread({
     element.addEventListener('touchmove', onTouchMove, { passive: true })
     element.addEventListener('touchend', onTouchEnd)
     element.addEventListener('keydown', onKey)
+    element.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('pointerup', onPointerUp)
     return () => {
       element.removeEventListener('wheel', onWheel)
       element.removeEventListener('touchstart', onTouchStart)
       element.removeEventListener('touchmove', onTouchMove)
       element.removeEventListener('touchend', onTouchEnd)
       element.removeEventListener('keydown', onKey)
+      element.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerUp)
     }
   }, [applyStick])
 
@@ -950,7 +982,7 @@ export function Thread({
     rememberAnchor(element)
     applyStick({
       type: 'near-bottom-changed',
-      near: isNearBottom({
+      near: resumesFollowing({
         scrollTop: element.scrollTop,
         scrollHeight: element.scrollHeight,
         clientHeight: element.clientHeight,
