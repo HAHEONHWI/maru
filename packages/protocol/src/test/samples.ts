@@ -1291,12 +1291,23 @@ export const METHOD_SAMPLES: MethodSamples = {
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
   "primary.release": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
   "primary.abandon": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
+  "import.upload.start": {
+    params: [{ source: "codex" }, { source: "claude-code" }, { source: "grok-bot" }],
+    result: [
+      {
+        ticket: "a".repeat(43),
+        path: `/import/${"a".repeat(43)}`,
+        expiresAt: "2026-01-02T03:14:05.000Z",
+      },
+    ],
+  },
   "import.run": {
     params: [
       { source: "codex", bot: "bot-test", device: "dev-1", from: "/home/test/demo", dryRun: true },
       { source: "grok-bot", export: "/home/test/demo" },
       { source: "grok-bot", bundle: "/home/test/demo.zip", dryRun: true },
       { source: "claude-code", bot: "bot-test" },
+      { source: "codex", bot: "bot-test", device: `upload:${"a".repeat(43)}` },
     ],
     result: [
       {
@@ -1342,8 +1353,37 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ notes: [{ id: "note-1", update: "AQ", stateVector: "AQ" }] }, { notes: [] }],
   },
   "note.push": {
-    params: [{ id: "note-1", update: "AQ", key: "k-push" }],
+    params: [
+      { id: "note-1", update: "AQ", key: "k-push" },
+      { id: "note-1", update: "AQ", key: "k-push", author: "local" },
+    ],
     result: [{ seq: 7 }],
+  },
+  "note.move": {
+    params: [
+      { id: "note-1", parent: "note-2", position: "a0", key: "k-move" },
+      { id: "note-1", parent: null, position: "a00", key: "k-move-root" },
+    ],
+    result: [sampleNote],
+  },
+  "note.trash": {
+    params: [{ id: "note-1", key: "k-trash" }],
+    result: [{ ...sampleNote, trashedAt: at }],
+  },
+  "note.restore": {
+    params: [{ id: "note-1", key: "k-restore" }],
+    result: [sampleNote],
+  },
+  "note.revisions": {
+    params: [{ id: "note-1" }],
+    result: [
+      { revisions: [{ id: "rev-1", author: "local", created: at, body: "Before.", props: {} }] },
+      { revisions: [] },
+    ],
+  },
+  "note.revert": {
+    params: [{ id: "note-1", revision: "rev-1", key: "k-revert" }],
+    result: [{ seq: 8 }],
   },
   "note.open": { params: [{ id: "note-1" }], result: [{}] },
   "note.close": { params: [{ id: "note-1" }], result: [{}] },

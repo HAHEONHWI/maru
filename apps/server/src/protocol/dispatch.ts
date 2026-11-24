@@ -79,6 +79,7 @@ import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
 import { grokBotExportSkillText } from "../import/agents/grok-bot-bundle.js";
 import { runImportMethod } from "../import/agents/run.js";
+import type { UploadStore } from "../import/agents/upload.js";
 import { startMove } from "../primary/move.js";
 import { checkWithTarget } from "../primary/target-check.js";
 import type { BundleOffer, CarryTargets } from "../primary/carry.js";
@@ -110,6 +111,9 @@ export interface Services {
     readonly dial?: DialReach;
   };
   readonly mediaLimitBytes?: number;
+  /** Import upload tickets. Absent when a test builds `Services` without a daemon. */
+  readonly uploads?: UploadStore;
+  readonly importUploadLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly loadProvider?: ProviderSource;
   readonly log?: AccountLog;
@@ -419,6 +423,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     if (caller.kind !== "device") throw new MethodError("forbidden", "only the source of the move may tell this device to stand down");
     return { move: move.abandon(params.move, caller.id) };
   },
+  "import.upload.start": (services, _caller, params) => {
+    if (services.uploads === undefined) throw new MethodError("unavailable", "import upload is not available");
+    return services.uploads.start(params.source);
+  },
   "import.run": (services, caller, params) => runImportMethod(services, actorOf(caller), params),
   "import.exportSkill": () => ({ text: grokBotExportSkillText() }),
   "note.list": ({ db, now, hub }) => noteStore(db, now, hub).list(),
@@ -431,6 +439,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
   "backup.status": (services) => backupStatus(services),
   "backup.schedule": (services, _caller, params) => setBackupSchedule(services, params),
+  "note.move": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).move(params, caller),
+  "note.trash": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).trash(params, caller),
+  "note.restore": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).restore(params, caller),
+  "note.revisions": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).revisions(params),
+  "note.revert": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).revert(params, caller),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

@@ -476,7 +476,11 @@ A new device request `import.files { source, from }` (a row in `DEVICE_REQUESTS`
 
 ### 5.3 This computer (desktop upload)
 
-When the person picks **This computer** and the app's machine is not the primary, a joined device, or an ssh device, the desktop main process makes the tar itself with the system `tar` (`bsdtar` on macOS, `tar.exe` on Windows 10 and later) from the same allowlist, and uploads it with `PUT /import/<ticket>`. The ticket comes from `import.upload.start { source }`, is valid for 10 minutes, and is signed like media uploads (spec 0027 §2.8). The body limit is 2 GB. Then `import.run` takes `device: "upload:<ticket>"`. The upload never leaves the primary's staging folder.
+When the person picks **This computer** and the app's machine is not the primary, a joined device, or an ssh device, the desktop main process makes the tar itself with the system `tar` (`bsdtar` on macOS, `tar.exe` on Windows 10 and later) from the same allowlist, and uploads it with `PUT /import/<ticket>`.
+
+`import.upload.start { source }` answers `{ ticket, path, expiresAt }`. `path` is `/import/<ticket>`. The ticket is valid for 10 minutes. `PUT /import/<ticket>` is signed like a media upload (spec 0027 §2.8): the `x-maru-device`, `x-maru-expires`, and `x-maru-signature` headers cover `mediaSignedText` for `PUT` and that pathname. A query string is ignored. The body limit is 2 GB. An unsigned, expired, or reused ticket is `401` on that `PUT`. A body over the limit is `413`, and nothing is left on disk.
+
+The bytes are unpacked into `import/upload/<ticket>` with the checks of §5. Member names are listed before unpack. An absolute path or `..` is refused. A symlink, a hard link, or any member that is not a regular file or a directory is refused. Paths outside the allowlist are dropped. The folder is mode 0700. `import.run` takes `device: "upload:<ticket>"`, reads that folder, and removes it when the run ends, including a dry run. It refuses an unknown, expired, reused, or not-yet-uploaded ticket, and a ticket issued for another source, and it leaves a folder it did not read. An unused ticket's folder is removed when the ticket expires. The upload never leaves the primary's staging folder.
 
 ## 6. Security
 
@@ -511,4 +515,5 @@ When the person picks **This computer** and the app's machine is not the primary
 - Dry run then real run: same report, and the dry run left no file or row.
 - Every source: `grep` the database and the data directory for the fixture's secret string and find nothing.
 - Staging: a dummy `ssh` in a temporary `PATH` streams a tar of a fixture root. A tar member with `..` or an absolute path is refused. A joined-device test uses the device request with a fake device.
+- Upload: an unsigned, expired, or reused ticket is refused. A body over the limit is `413` and leaves nothing on disk. A fixture tar uploaded with a signed ticket imports to the same report as a local import of that fixture.
 - Followers: the new record shapes of §3.1 and §3.2 produce the same rows when fed live as when fed by the importer.

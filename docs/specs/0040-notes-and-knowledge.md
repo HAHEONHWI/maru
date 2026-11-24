@@ -184,7 +184,7 @@ The default tokenizer splits on spaces, and Korean attaches particles to words, 
 
 #### 2.8 Revisions
 
-Before the server applies a write from MCP, from the `notes` connector, or from an import that changes an existing note, it stores the note's body and props in `note_revisions`. A person's own typing makes no revision. Their protection is Yjs and the backup.
+Before the server applies a write from MCP, from the `notes` connector, or from an import that changes an existing note, it stores the note's body and props in `note_revisions`. A person's own typing makes no revision. Their protection is Yjs and the backup. `maru note write` is that write on the command line: it sends `author: local` on `note.push`, and the server stores the revision when the body or the props change. A push with no author stores none.
 
 The note pane shows "Edited by `<author>` at `<time>`" with **Undo** while the newest revision is under 30 days old. **Undo** is `note.revert`, which applies the old text as a diff, so typing that came after the agent's write and outside its range survives. Revisions are trimmed after 30 days by the daily job.
 
@@ -199,13 +199,13 @@ The methods follow spec 0027 §2.4: JSON frames, client-made ids, and a `key` on
 | `note.list` | `{}` → every note's id, kind, parent, position, title, props, schema, views, update seq, updated, trashed at, plus `eventSeq`, `dataId`, and `backup: { at, notesSeq }` |
 | `note.create` | `{ id, kind, parent, position, title?, body?, props?, schema?, key }` → the list row |
 | `note.sync` | `{ notes: [{ id, stateVector }] }`, at most 100 → `{ notes: [{ id, update, stateVector }] }`, the update holding what the client lacks |
-| `note.push` | `{ id, update, key }` → `{ seq }` after the update is committed |
+| `note.push` | `{ id, update, key, author? }` → `{ seq }` after the update is committed. An `author` stores a revision first when the body or the props change (§2.8) |
 | `note.open`, `note.close` | `{ id }` → `{}`. Live updates for that note go to this connection while it is open |
-| `note.move` | `{ id, parent, position, key }`. Refused with `conflict` when it would make a cycle, or when it would put a row under a note that is not its collection |
-| `note.trash`, `note.restore` | `{ id, key }`. Trash takes the subtree |
+| `note.move` | `{ id, parent, position, key }` → the list row. Refused with `conflict` when it would make a cycle, or when it would put a row under a note that is not its collection. A missing note or parent is `not_found` |
+| `note.trash`, `note.restore` | `{ id, key }` → the list row. Trash and restore take the subtree. A note already in that state is left as it is |
 | `note.search` | `{ query, limit?, within? }` (§2.7) |
 | `note.backlinks` | `{ id }` |
-| `note.revisions`, `note.revert` | `{ id }`, `{ id, revision, key }` |
+| `note.revisions`, `note.revert` | `{ id }` → `{ revisions }` newest first, each with id, author, created, body, and props. `{ id, revision, key }` → `{ seq }`. Revert applies the old body as a diff |
 | `collection.query` | `{ id, view?, filters?, sorts?, limit?, cursor? }` |
 | `note.import` | the import batch (§7.2) |
 | `mcp.token.list / add / remove` | §6.2 |

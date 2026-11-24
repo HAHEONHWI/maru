@@ -5,7 +5,7 @@ import { runDueBackup } from "../backup/schedule.js";
 import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
 import { compactPending } from "../notes/compact.js";
 import { cleanBotFolder } from "./memory.js";
-import { collectMedia, pruneWorkers } from "./retention.js";
+import { collectMedia, pruneWorkers, retainNotes } from "./retention.js";
 
 export const DAILY_HOUR = 4;
 
@@ -128,7 +128,9 @@ const DEFAULT_PARTS: DailyParts = {
   },
   models: (host) => refreshModelListsDue(host),
   notes: (host) => {
+    const removed = retainNotes(host.db, host.now());
     compactPending(host.db);
+    if (removed.length > 0) host.hub.flush();
   },
 };
 

@@ -114,6 +114,11 @@ export const SETTINGS_METHODS = [
   "note.backlinks",
   "backup.status",
   "backup.schedule",
+  "note.move",
+  "note.trash",
+  "note.restore",
+  "note.revisions",
+  "note.revert",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -123,12 +128,14 @@ export const SETTINGS_METHODS = [
   "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
+/** Methods with no `maru` command. `hello` and the note session are the connection. `import.upload.start` is the desktop upload ticket (spec 0041 §5.3). */
 export const HANDSHAKE_METHODS = [
   "hello",
   "note.sync",
   "note.push",
   "note.open",
   "note.close",
+  "import.upload.start",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
@@ -277,6 +284,11 @@ export const MARU_COMMANDS = [
   { command: "maru note backlinks", method: "note.backlinks" },
   { command: "maru backup status", method: "backup.status" },
   { command: "maru backup schedule", method: "backup.schedule" },
+  { command: "maru note mv", method: "note.move" },
+  { command: "maru note rm", method: "note.trash" },
+  { command: "maru note restore", method: "note.restore" },
+  { command: "maru note revisions", method: "note.revisions" },
+  { command: "maru note revert", method: "note.revert" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(
