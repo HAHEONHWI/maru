@@ -19,6 +19,16 @@ describe("maru note", () => {
       body: "-hidden",
     });
     expect(parseNoteArgs(["new"])).toEqual({ action: "new", kind: "page" });
+    expect(
+      parseNoteArgs(["new", "--props", "{\"a\":1}", "--schema", "{\"status\":{\"type\":\"select\"}}", "--views", "[]"]),
+    ).toEqual({
+      action: "new",
+      kind: "page",
+      props: { a: 1 },
+      schema: { status: { type: "select" } },
+      views: [],
+    });
+    expect(() => parseNoteArgs(["new", "--props", "nope"])).toThrow(/--props/);
     expect(parseNoteArgs(["search", "--limit", "5", "--within", "note-1", "hello", "world"])).toEqual({
       action: "search",
       query: "hello world",

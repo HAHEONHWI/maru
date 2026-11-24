@@ -60,6 +60,18 @@ export function replaceProps(map: Y.Map<unknown>, props: Record<string, unknown>
   for (const [key, item] of Object.entries(props)) map.set(key, toShared(item));
 }
 
+/** Replace one property. The value is stored as JSON shared types. */
+export function setProp(map: Y.Map<unknown>, key: string, value: unknown): void {
+  map.set(key, toShared(value));
+}
+
+/** Replace a Y.Array with JSON values, in order. */
+export function replaceJsonArray(array: Y.Array<unknown>, items: readonly unknown[]): void {
+  if (array.length > 0) array.delete(0, array.length);
+  if (items.length === 0) return;
+  array.push(items.map((item) => toShared(item)));
+}
+
 /** The props column: stable JSON of the props map. */
 export function deriveProps(map: Y.Map<unknown>): string {
   return stableJson(yToJson(map));

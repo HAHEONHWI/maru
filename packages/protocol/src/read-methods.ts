@@ -40,6 +40,7 @@ export const READ_METHODS = [
   "note.sync",
   "note.open",
   "note.close",
+  "collection.query",
   "backup.status",
   "primary.check",
   "primary.status",

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as Y from "yjs";
 import { UsageError } from "../daemon/errors.js";
 import { decodeBase64Url, encodeBase64Url } from "../notes/bytes.js";
+import { replaceJsonArray } from "../notes/derive-props.js";
 import { aliasesOf, resolveWikiLinks } from "../notes/links.js";
 import { NOTE_WRITE_AUTHOR } from "../notes/revisions.js";
 import { applyTextDiff } from "../notes/text-diff.js";
@@ -15,6 +16,9 @@ export type NoteArgs =
       readonly body?: string;
       readonly parent?: string;
       readonly kind: "page" | "collection";
+      readonly props?: Record<string, unknown>;
+      readonly schema?: Record<string, unknown>;
+      readonly views?: readonly unknown[];
     }
   | { readonly action: "cat"; readonly id: string }
   | { readonly action: "write"; readonly id: string; readonly body: string }
@@ -28,6 +32,7 @@ export type NoteArgs =
 
 export const NOTE_USAGE = `  note ls                              list notes
   note new [--title <text>] [--body <text>] [--parent <id>] [--kind page|collection]
+       [--props <json>] [--schema <json>] [--views <json>]
                                        create a note
   note cat <id>                        print a note body
   note write <id> --body <text>        replace a note body
@@ -42,7 +47,8 @@ export const NOTE_USAGE = `  note ls                              list notes
   note revert <id> <revision>          revert one revision
 `;
 
-const NEW_USAGE = "usage: maru note new [--title <text>] [--body <text>] [--parent <id>] [--kind page|collection]";
+const NEW_USAGE =
+  "usage: maru note new [--title <text>] [--body <text>] [--parent <id>] [--kind page|collection] [--props <json>] [--schema <json>] [--views <json>]";
 const CAT_USAGE = "usage: maru note cat <id>";
 const WRITE_USAGE = "usage: maru note write <id> --body <text>";
 const SEARCH_USAGE = "usage: maru note search [--limit <n>] [--within <id>] <query>";
@@ -107,10 +113,13 @@ export async function runNote(args: NoteArgs, socketPath: string, env?: NodeJS.P
         key: randomUUID(),
         ...(args.title === undefined ? {} : { title: args.title }),
         ...(args.body === undefined ? {} : { body: args.body }),
+        ...(args.props === undefined ? {} : { props: args.props }),
+        ...(args.schema === undefined ? {} : { schema: args.schema }),
       },
       undefined,
       env,
     );
+    if (args.views !== undefined) await pushViews(socketPath, created.id, args.views, env);
     return `created ${created.id}\n`;
   }
   if (args.action === "cat") return readBody(socketPath, args.id, env);
@@ -241,6 +250,41 @@ async function readBody(socketPath: string, id: string, env: NodeJS.ProcessEnv |
   return doc.getText("body").toJSON();
 }
 
+async function pushViews(
+  socketPath: string,
+  id: string,
+  views: readonly unknown[],
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<void> {
+  const doc = await pullDoc(socketPath, id, env);
+  const before = Y.encodeStateVector(doc);
+  replaceJsonArray(doc.getArray("views"), views);
+  const update = Y.encodeStateAsUpdate(doc, before);
+  if (update.byteLength === 0) return;
+  await callMethod(socketPath, "note.push", { id, update: encodeBase64Url(update), key: randomUUID() }, undefined, env);
+}
+
+function jsonObject(value: string, flag: string): Record<string, unknown> {
+  const parsed = jsonValue(value, flag);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new UsageError(`${flag} is a JSON object`);
+  return Object.fromEntries(Object.entries(parsed));
+}
+
+function jsonArray(value: string, flag: string): readonly unknown[] {
+  const parsed = jsonValue(value, flag);
+  if (!Array.isArray(parsed)) throw new UsageError(`${flag} is a JSON array`);
+  return parsed;
+}
+
+function jsonValue(value: string, flag: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new UsageError(`${flag} is JSON`);
+  }
+}
+
 async function pullDoc(socketPath: string, id: string, env: NodeJS.ProcessEnv | undefined): Promise<Y.Doc> {
   const doc = new Y.Doc({ gc: true });
   const synced = await callMethod(
@@ -256,10 +300,21 @@ async function pullDoc(socketPath: string, id: string, env: NodeJS.ProcessEnv | 
   return doc;
 }
 
-function parseNew(argv: readonly string[]): { title?: string; body?: string; parent?: string; kind: "page" | "collection" } {
+function parseNew(argv: readonly string[]): {
+  title?: string;
+  body?: string;
+  parent?: string;
+  kind: "page" | "collection";
+  props?: Record<string, unknown>;
+  schema?: Record<string, unknown>;
+  views?: readonly unknown[];
+} {
   let title: string | undefined;
   let body: string | undefined;
   let parent: string | undefined;
+  let props: Record<string, unknown> | undefined;
+  let schema: Record<string, unknown> | undefined;
+  let views: readonly unknown[] | undefined;
   let kind: "page" | "collection" = "page";
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -293,6 +348,27 @@ function parseNew(argv: readonly string[]): { title?: string; body?: string; par
       index = read.next;
       continue;
     }
+    if (isFlag(token, "--props")) {
+      if (props !== undefined) throw new UsageError("--props was given twice");
+      const read = readFlag(argv, index, "--props", NEW_USAGE, true);
+      props = jsonObject(read.value, "--props");
+      index = read.next;
+      continue;
+    }
+    if (isFlag(token, "--schema")) {
+      if (schema !== undefined) throw new UsageError("--schema was given twice");
+      const read = readFlag(argv, index, "--schema", NEW_USAGE, true);
+      schema = jsonObject(read.value, "--schema");
+      index = read.next;
+      continue;
+    }
+    if (isFlag(token, "--views")) {
+      if (views !== undefined) throw new UsageError("--views was given twice");
+      const read = readFlag(argv, index, "--views", NEW_USAGE, true);
+      views = jsonArray(read.value, "--views");
+      index = read.next;
+      continue;
+    }
     throw new UsageError(token.startsWith("-") ? `unknown option ${token}` : NEW_USAGE);
   }
   return {
@@ -300,6 +376,9 @@ function parseNew(argv: readonly string[]): { title?: string; body?: string; par
     ...(title === undefined ? {} : { title }),
     ...(body === undefined ? {} : { body }),
     ...(parent === undefined ? {} : { parent }),
+    ...(props === undefined ? {} : { props }),
+    ...(schema === undefined ? {} : { schema }),
+    ...(views === undefined ? {} : { views }),
   };
 }
 

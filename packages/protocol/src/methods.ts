@@ -94,6 +94,10 @@ import {
   backupClock,
   backupRun,
   backupSchedule,
+  collectionFilter,
+  collectionGroup,
+  collectionRow,
+  collectionSort,
 } from "./model.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
@@ -804,6 +808,23 @@ export const METHODS = {
   "note.close": {
     params: object({ id }),
     result: empty,
+  },
+  "collection.query": {
+    params: object(
+      { id },
+      {
+        view: id,
+        filters: array(collectionFilter, { max: 20 }),
+        sorts: array(collectionSort, { max: 8 }),
+        limit: integer({ min: 1, max: 10_000 }),
+        cursor: string({ min: 1, max: 8_000 }),
+      },
+    ),
+    result: object({
+      rows: array(collectionRow, { max: 10_000 }),
+      groups: nullable(array(collectionGroup, { max: 500 })),
+      nextCursor: nullable(string({ max: 8_000 })),
+    }),
   },
   "note.search": {
     params: object({ query: string({ min: 1, max: 1000 }) }, { limit: integer({ min: 1, max: 100 }), within: id }),

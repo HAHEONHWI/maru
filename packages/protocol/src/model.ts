@@ -1167,3 +1167,30 @@ export const noteRecord = object({
   trashedAt: nullable(timestamp),
 });
 export type NoteRecord = Infer<typeof noteRecord>;
+
+export const FILTER_OPERATORS = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "is_empty", "is_not_empty"] as const;
+
+export const collectionFilter = object(
+  { property: string({ min: 1, max: 128 }), operator: oneOf(FILTER_OPERATORS) },
+  { value: jsonValue },
+);
+
+export const collectionSort = object({
+  property: string({ min: 1, max: 128 }),
+  direction: oneOf(["asc", "desc"] as const),
+});
+
+export const collectionRow = object({
+  id,
+  title: string({ max: 100_000 }),
+  position: string({ min: 1, max: 1024 }),
+  props: jsonValue,
+  created: timestamp,
+  updated: timestamp,
+});
+
+export const collectionGroup = object({
+  id: nullable(string({ min: 1, max: 200 })),
+  name: string({ max: 1_000 }),
+  rows: array(id, { max: 10_000 }),
+});

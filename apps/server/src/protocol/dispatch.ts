@@ -68,6 +68,7 @@ import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { backupStatus, setBackupSchedule, type DeviceOf } from "../backup/schedule.js";
+import { queryCollection } from "../notes/collections.js";
 import { backlinksFor, searchNotes } from "../notes/search.js";
 import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
@@ -435,6 +436,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.push": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).push(params, caller),
   "note.open": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).open(params, caller),
   "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
+  "collection.query": ({ db }, _caller, params) => queryCollection(db, params),
   "note.search": ({ db }, _caller, params) => searchNotes(db, params),
   "note.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
   "backup.status": (services) => backupStatus(services),
