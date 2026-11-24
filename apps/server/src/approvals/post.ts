@@ -1,14 +1,16 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
-import type { Attachment, Params, Result } from "@chaeyn/maru-protocol";
+import { CHOICE_KEYS, type Attachment, type Choice, type ChoiceRequest, type Params, type Result } from "@chaeyn/maru-protocol";
+import { choiceText } from "../conversations/choice.js";
 import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
-import { hushRoutineTurn } from "../loop/engine.js";
+import { endTurnWithChoice, hushRoutineTurn } from "../loop/engine.js";
+import { writeTurnNotice } from "../loop/notice.js";
 import { typeForName } from "../media/send.js";
 import { MEDIA_LIMIT_BYTES, MediaLimitError, mediaLabel, storeStream } from "../media/store.js";
 import { secretsFile } from "../secrets/store.js";
@@ -23,6 +25,7 @@ export async function postConversation(
   const conversationId = params.conversation ?? caller.conversationId;
   assertTurnConversation(caller.conversationId, conversationId);
   if (params.post === "quiet") return quiet(services, caller, params.id, conversationId);
+  if (params.post === "ask") return ask(services, caller, params, conversationId);
 
   const file = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
   const body = params.text.length > 0 ? params.text : file?.name ?? "";
@@ -56,6 +59,52 @@ export async function postConversation(
   });
   services.hub.flush();
   return { message: stored };
+}
+
+/** Posts a choice card and ends the turn. The person's answer starts the next one (spec 0039). */
+function ask(
+  services: Services,
+  caller: Extract<Caller, { kind: "bot" }>,
+  params: Params<"conversation.post">,
+  conversationId: string,
+): Result<"conversation.post"> {
+  if (params.choice === undefined) {
+    throw new MethodError("invalid_params", "maru ask needs a question and two to six options");
+  }
+  const card = keyedChoice(params.choice);
+  withTransaction(services.db, () => {
+    const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);
+    if (existing !== undefined) {
+      if (text(existing, "conversation_id") !== conversationId) {
+        throw new MethodError("conflict", "that message id belongs to another conversation");
+      }
+      return;
+    }
+    const now = services.now().toISOString();
+    insertMessage(services.db, {
+      id: params.id,
+      conversationId,
+      kind: "assistant",
+      authorBotId: caller.botId,
+      turnId: caller.turnId,
+      text: choiceText(card),
+      data: { post: "reply", attachments: [], model: null, choice: card },
+      createdAt: now,
+      unread: true,
+    });
+    appendEvent(services.db, { type: "message", ref: params.id, createdAt: now });
+    writeTurnNotice(services.db, conversationId, params.id, now);
+  });
+  services.hub.flush();
+  endTurnWithChoice(services, caller.turnId, params.id);
+  return { message: params.id };
+}
+
+function keyedChoice(request: ChoiceRequest): Choice {
+  return {
+    question: request.question,
+    options: request.options.map((option, index) => ({ ...option, key: CHOICE_KEYS[index] ?? "F" })),
+  };
 }
 
 function quiet(

@@ -168,6 +168,7 @@ export const MARU_COMMANDS = [
   { command: "maru conversation read", method: "conversation.read" },
   { command: "maru conversation send", method: "conversation.send" },
   { command: "maru send", method: "conversation.post" },
+  { command: "maru ask", method: "conversation.post" },
   { command: "maru conversation stop", method: "conversation.stop" },
   { command: "maru conversation retry", method: "conversation.retry" },
   { command: "maru conversation edit", method: "conversation.edit" },

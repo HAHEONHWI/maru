@@ -14,6 +14,7 @@ import {
   appearanceFields,
   chain,
   chainEntry,
+  choiceRequest,
   catalogPlugin,
   connection,
   connector,
@@ -181,8 +182,8 @@ export const METHODS = {
   },
   "conversation.post": {
     params: object(
-      { id, text, key, post: oneOf(["progress", "file", "quiet"]) },
-      { conversation: id, file: filePath },
+      { id, text, key, post: oneOf(["progress", "file", "quiet", "ask"]) },
+      { conversation: id, file: filePath, choice: choiceRequest },
     ),
     result: object({ message: nullable(id) }),
   },
