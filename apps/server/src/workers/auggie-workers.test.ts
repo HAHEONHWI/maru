@@ -99,8 +99,9 @@ describe("Auggie Workers over ACP", () => {
     const { devices } = await callMethod(missing.daemon.socketPath, "device.list", {});
     const primary = devices.find((device) => device.id === missing.primary);
     if (primary === undefined) throw new Error("no primary");
-    expect(agentProblem(missing.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "auggie")).toBe(
-      "Auggie runs Workers on the primary only, not on the device test-box",
+    expect(agentProblem(missing.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "auggie")).toBeNull();
+    expect(agentProblem(missing.services.db, { ...primary, kind: "joined", name: "test-box" }, "auggie")).toBe(
+      "Auggie runs Workers on the primary and ssh devices only, not on the device test-box",
     );
   }, 30_000);
 

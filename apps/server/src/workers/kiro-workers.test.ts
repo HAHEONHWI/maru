@@ -72,8 +72,9 @@ describe("Kiro Workers over ACP", () => {
     const { devices } = await callMethod(world.daemon.socketPath, "device.list", {});
     const primary = devices.find((device) => device.id === world.primary);
     if (primary === undefined) throw new Error("no primary");
-    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "kiro")).toBe(
-      "Kiro runs Workers on the primary only, not on the device test-box",
+    expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "kiro")).toBeNull();
+    expect(agentProblem(world.services.db, { ...primary, kind: "joined", name: "test-box" }, "kiro")).toBe(
+      "Kiro runs Workers on the primary and ssh devices only, not on the device test-box",
     );
 
     const missing = await bootCopilotWorld(false, "hang", "kiro");

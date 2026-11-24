@@ -402,7 +402,7 @@ describe("automatic placement from real data", () => {
     await expect(read(world, "wrk-pinned-off")).rejects.toThrow("no worker wrk-pinned-off");
   }, 60_000);
 
-  it("refuses a job pinned to a joined device for an engine that runs on the primary only", async () => {
+  it("refuses a job pinned to a joined device for an ACP engine", async () => {
     const world = await bootTmuxWorld();
     addJoinedDevice(world.services.db, "dev-joined", "Joined");
     const report = { cores: 8, load: 1, totalMemory: BIG_MEMORY, freeMemory: BIG_MEMORY, workers: 0 };
@@ -411,7 +411,7 @@ describe("automatic placement from real data", () => {
     const params = { ...BARE, id: "wrk-acp-joined", engine: "antigravity", folder: world.work, device: "dev-joined" } as const;
     const refused = await refusal(() => startWorkerNow(host, { kind: "local" }, params));
     expect(refused.code).toBe("conflict");
-    expect(refused.message).toContain("pinned for this job, but Antigravity runs Workers on the primary only, not on the device Joined");
+    expect(refused.message).toContain("pinned for this job, but Antigravity runs Workers on the primary and ssh devices only, not on the device Joined");
     await expect(read(world, "wrk-acp-joined")).rejects.toThrow("no worker wrk-acp-joined");
   }, 60_000);
 
