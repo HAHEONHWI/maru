@@ -24,10 +24,14 @@ export interface WorkerEngine extends EngineBinary {
   readonly modes: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
 }
 
-/** A screen the CLI stops on until a person answers, and what to tell that person. */
+/**
+ * A screen the CLI stops on until a person answers, and what to tell that person.
+ * With `accept`, Maru answers it itself by choosing the option line that matches.
+ */
 export interface EnginePrompt {
   readonly pattern: RegExp;
   readonly reason: string;
+  readonly accept?: RegExp;
 }
 
 const ACP_WORKER_ENGINES = Object.fromEntries(
@@ -49,6 +53,7 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
       {
         pattern: /Is this a project you created or one you trust|Yes, I trust this folder/,
         reason: "Claude Code asks whether to trust this folder. Open the terminal and answer it.",
+        accept: /Yes, I trust this folder/,
       },
       {
         pattern: /Do you want to (proceed|make this edit|create|overwrite|allow)/,
@@ -79,6 +84,7 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
       {
         pattern: /Do you trust the contents of this directory/,
         reason: "Codex asks whether to trust this folder. Open the terminal and answer it.",
+        accept: /\d\.\s+Yes\b/,
       },
       {
         pattern: /Would you like to run the following command|Allow command\?/,
@@ -217,10 +223,30 @@ export function modelArgs(engine: WorkerEngine, model: string | null | undefined
   return [engine.modelFlag, model];
 }
 
+/** The first prompt the screen shows, or null when the CLI is not waiting on a person. */
+export function screenMatch(engine: WorkerEngine, screen: string): EnginePrompt | null {
+  return (engine.prompts ?? []).find((prompt) => prompt.pattern.test(screen)) ?? null;
+}
+
 /** The reason of the first prompt the screen shows, or null when the CLI is not waiting on a person. */
 export function screenPrompt(engine: WorkerEngine, screen: string): string | null {
-  for (const prompt of engine.prompts ?? []) {
-    if (prompt.pattern.test(screen)) return prompt.reason;
-  }
-  return null;
+  return screenMatch(engine, screen)?.reason ?? null;
+}
+
+const CURSOR = /^\s*[❯›>]\s/;
+
+/**
+ * The tmux keys that move the menu cursor to the accepting option and confirm it,
+ * or null when the screen does not show both the cursor and that option.
+ */
+export function acceptKeys(prompt: EnginePrompt, screen: string): readonly string[] | null {
+  if (prompt.accept === undefined) return null;
+  const lines = screen.split("\n");
+  const target = lines.findIndex((line) => prompt.accept?.test(line) === true);
+  if (target < 0) return null;
+  const cursors = lines.flatMap((line, index) => (CURSOR.test(line) ? [index] : []));
+  if (cursors.length === 0) return null;
+  const cursor = cursors.reduce((best, index) => (Math.abs(index - target) < Math.abs(best - target) ? index : best));
+  const step = target > cursor ? "Down" : "Up";
+  return [...Array<string>(Math.abs(target - cursor)).fill(step), "Enter"];
 }

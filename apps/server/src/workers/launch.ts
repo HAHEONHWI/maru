@@ -30,7 +30,7 @@ import { agentsReady, recheckMissingAgent } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
 import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
-import { ENGINES, modelArgs, screenPrompt, type WorkerEngine } from "../engines/worker.js";
+import { acceptKeys, ENGINES, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
@@ -91,7 +91,14 @@ const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const rerunKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const stopping = new WeakMap<DatabaseSync, Set<string>>();
 const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
-const screens = new WeakMap<DatabaseSync, Map<string, { at: number; reason: string | null }>>();
+interface SeenScreen {
+  readonly at: number;
+  readonly reason: string | null;
+  /** Maru already answered the prompt on screen; if it is still there, a person has to. */
+  readonly answered: boolean;
+}
+
+const screens = new WeakMap<DatabaseSync, Map<string, SeenScreen>>();
 
 export interface LocalCapacity {
   readonly freeMemory: number;
@@ -158,16 +165,10 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     throw new MethodError("not_found", `no device ${params.device}`);
   }
   if (fresh && params.model !== undefined) assertTakesModel(params.engine);
-  if (launching && fresh) {
-    await agentsReady(host);
-    await recheckMissingAgent(host, params.engine);
-  }
+  const start = launching && fresh ? await placeStart(host, caller, params) : null;
   const worker = startWorker(host, caller, params);
-  if (!launching || !fresh) return worker;
-  const settings = readSettings(host.db);
-  const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
-  await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
-  const placement = placeWorker(placeInputOf(host, worker.bot, folder, params.device ?? null, settings.device, worker.engine));
+  if (start === null) return worker;
+  const { folder, placement } = start;
   if (!placement.placed) {
     const waiting = settleWorker(host, worker.id, {
       status: "needs-input",
@@ -187,6 +188,23 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     host.hub.flush();
     return failed;
   }
+}
+
+/** A job pinned to a device that cannot run it is refused here, so no Worker waits for an input that cannot help. */
+async function placeStart(
+  host: WorkerHost,
+  caller: Caller,
+  params: Params<"worker.start">,
+): Promise<{ readonly folder: string; readonly placement: Placement }> {
+  await agentsReady(host);
+  await recheckMissingAgent(host, params.engine);
+  const settings = readSettings(host.db);
+  const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
+  await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
+  const bot = caller.kind === "bot" ? caller.botId : (params.bot ?? "");
+  const placement = placeWorker(placeInputOf(host, bot, folder, params.device ?? null, settings.device, params.engine ?? null));
+  if (params.device !== undefined && !placement.placed) throw new MethodError("conflict", waitingProgressOf(placement));
+  return { folder, placement };
 }
 
 function engineOf(engine: string | null | undefined): WorkerEngine | null {
@@ -632,7 +650,9 @@ async function watchOne(host: WorkerHost, id: string): Promise<void> {
  * A CLI that stops on a question (trust this folder, allow this command) or on
  * an error it cannot leave (a model the account may not use) keeps its window
  * open, so the run still looks alive. The screen says so; the Worker then needs
- * input with the reason, and runs again once the screen moves on.
+ * input with the reason, and runs again once the screen moves on. A question
+ * Maru may answer (trusting the folder the Worker was started in) is answered
+ * once; only if it stays on screen does the Worker need input.
  */
 async function watchScreen(host: WorkerHost, worker: Worker): Promise<void> {
   const engine = engineOf(worker.engine);
@@ -650,14 +670,26 @@ async function watchScreen(host: WorkerHost, worker: Worker): Promise<void> {
   if (run === null) return;
   const shown = await run.source.tmux(["capture-pane", "-p", "-J", "-t", windowArg(run.target)]);
   if (!shown.ok) return;
-  const prompt = screenPrompt(engine, shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n"));
+  const screen = shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n");
+  const match = screenMatch(engine, screen);
+  const answered = match !== null && last?.answered === true;
+  if (match !== null && !answered && worker.status === "running" && (await answerScreen(run, acceptKeys(match, screen)))) {
+    seen.set(worker.id, { at: now, reason: null, answered: true });
+    return;
+  }
+  const prompt = match?.reason ?? null;
   const reason = prompt !== null && asked && (await readRunFact(host, worker))?.turnEnded === true ? null : prompt;
-  seen.set(worker.id, { at: now, reason });
+  seen.set(worker.id, { at: now, reason, answered });
   if (reason !== null && worker.status === "running") settleWorker(host, worker.id, { status: "needs-input", progress: reason });
   if (reason === null && asked) settleWorker(host, worker.id, { status: "running", progress: null });
 }
 
-function screensOf(db: DatabaseSync): Map<string, { at: number; reason: string | null }> {
+async function answerScreen(run: OpenRun, keys: readonly string[] | null): Promise<boolean> {
+  if (keys === null) return false;
+  return (await run.source.tmux(["send-keys", "-t", windowArg(run.target), ...keys])).ok;
+}
+
+function screensOf(db: DatabaseSync): Map<string, SeenScreen> {
   let map = screens.get(db);
   if (map === undefined) {
     map = new Map();

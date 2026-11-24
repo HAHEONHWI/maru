@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
@@ -365,19 +365,29 @@ describe("automatic placement from real data", () => {
     expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
   }, 60_000);
 
-  it("keeps a job pinned to an offline device there with the reason and the choices", async () => {
+  it("refuses a job pinned to an offline device with the reason and the choices, and creates no Worker", async () => {
     const world = await bootTmuxWorld();
     addSshDevice(world.services.db, "dev-box", "Box");
     const host = placeHost(world, { local: LOCAL, folder: false, probe: onlineProbe(null) });
-    const worker = await startWorkerNow(host, { kind: "local" }, { ...BARE, id: "wrk-pinned-off", folder: world.work, device: "dev-box" });
-    expect(worker).toMatchObject({
-      status: "needs-input",
-      device: "dev-box",
-      tmux: null,
-      capabilities: [],
-      placement: "pinned for this job, but the device Box is offline",
-      progress: "pinned for this job, but the device Box is offline. the device Box is offline; choose another device",
+    const params = { ...BARE, id: "wrk-pinned-off", folder: world.work, device: "dev-box" } as const;
+    expect(await refusal(() => startWorkerNow(host, { kind: "local" }, params))).toEqual({
+      code: "conflict",
+      message: "pinned for this job, but the device Box is offline. the device Box is offline; choose another device",
     });
+    await expect(read(world, "wrk-pinned-off")).rejects.toThrow("no worker wrk-pinned-off");
+  }, 60_000);
+
+  it("refuses a job pinned to a joined device for an engine that runs on the primary only", async () => {
+    const world = await bootTmuxWorld();
+    addJoinedDevice(world.services.db, "dev-joined", "Joined");
+    const report = { cores: 8, load: 1, totalMemory: BIG_MEMORY, freeMemory: BIG_MEMORY, workers: 0 };
+    applyReport(world.services.db, "dev-joined", report, world.services.now());
+    const host = placeHost(world, { local: LOCAL, folder: false, probe: onlineProbe(null) });
+    const params = { ...BARE, id: "wrk-acp-joined", engine: "antigravity", folder: world.work, device: "dev-joined" } as const;
+    const refused = await refusal(() => startWorkerNow(host, { kind: "local" }, params));
+    expect(refused.code).toBe("conflict");
+    expect(refused.message).toContain("pinned for this job, but Antigravity runs Workers on the primary only, not on the device Joined");
+    await expect(read(world, "wrk-acp-joined")).rejects.toThrow("no worker wrk-acp-joined");
   }, 60_000);
 
   it("prefers the primary when the workspace is already there", async () => {
@@ -390,6 +400,25 @@ describe("automatic placement from real data", () => {
 });
 
 describe("controls and the watcher", () => {
+  it("answers Claude Code's trust question for the Worker's folder and keeps it running", async () => {
+    const world = await bootTmuxWorld();
+    const bin = (world.runEnv["PATH"] ?? "").split(delimiter)[0] ?? "";
+    writeFileSync(join(bin, "claude"), TRUST_SCRIPT, { mode: 0o755 });
+    await record(world, "wrk-trust", "claude");
+    await launchWorker(world.services, "wrk-trust", { device: world.primary, folder: world.work });
+    const log = join(world.work, "trust.log");
+    const answer = await until(
+      async () => {
+        await checkWorker(world.services, "wrk-trust");
+        return existsSync(log) ? readFileSync(log, "utf8") : "";
+      },
+      (text) => text !== "",
+      "the trust answer",
+    );
+    expect(answer).toContain("[B");
+    expect(await checkWorker(world.services, "wrk-trust")).toMatchObject({ status: "running", progress: null });
+  }, 60_000);
+
   it("places a start by its pins and never moves a pin that cannot run the job", async () => {
     const world = await bootTmuxWorld();
     const socket = world.daemon.socketPath;
@@ -407,17 +436,18 @@ describe("controls and the watcher", () => {
     const job = await callMethod(socket, "worker.start", { ...bare, id: "wrk-job", folder: world.work, device: world.primary });
     expect(job).toMatchObject({ status: "running", device: world.primary, placement: "pinned for this job" });
 
-    const revoked = await callMethod(socket, "worker.start", { ...bare, id: "wrk-revoked", folder: world.work, device: "dev-old" });
-    expect(revoked).toMatchObject({
-      status: "needs-input",
-      device: "dev-old",
-      folder: world.work,
-      tmux: null,
-      capabilities: [],
-      placement: "pinned for this job, but the device Old is revoked",
-      progress:
+    const revoked = await refusal(() => callMethod(socket, "worker.start", { ...bare, id: "wrk-revoked", folder: world.work, device: "dev-old" }));
+    expect(revoked).toEqual({
+      code: "conflict",
+      message:
         "pinned for this job, but the device Old is revoked. the device Laptop cannot run Workers; the device Old is revoked; choose another device",
     });
+    const cli = await run(
+      ["worker", "start", "--id", "wrk-cli-old", "--bot", "bot-1", "--title", "Old", "--kind", "local-agent", "--prompt", "Say hello", "--engine", "claude", "--device", "dev-old"],
+      { home: world.home, env: { MARU_HOME: world.dataDir } },
+    );
+    expect(cli).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(cli.stderr).toContain("maru: pinned for this job, but the device Old is revoked");
 
     await callMethod(socket, "pin.set", { scope: "bot", target: "bot-1", device: world.primary, key: "k-pin-bot" });
     await callMethod(socket, "pin.set", { scope: "workspace", target: world.work, device: "dev-laptop", key: "k-pin-work" });
@@ -431,6 +461,14 @@ describe("controls and the watcher", () => {
     });
     expect(tmuxWindows(world.runEnv)).toEqual(before);
     expect(await read(world, "wrk-pinned")).toMatchObject({ status: "needs-input", device: "dev-laptop" });
+    await callMethod(socket, "worker.stop", { id: "wrk-pinned", key: "k-stop-pinned" });
+    expect(await read(world, "wrk-pinned")).toMatchObject({ status: "cancelled", device: "dev-laptop", capabilities: [] });
+    const waiting = await callMethod(socket, "worker.start", { ...bare, id: "wrk-waiting", folder: world.work });
+    expect(waiting).toMatchObject({ status: "needs-input", tmux: null, capabilities: [] });
+    expect(await callMethod(socket, "worker.dismiss", { id: "wrk-waiting", key: "k-dismiss-waiting" })).toMatchObject({
+      status: "cancelled",
+      seen: true,
+    });
 
     await callMethod(socket, "pin.clear", { scope: "workspace", target: world.work, key: "k-pin-clear" });
     const bot = await callMethod(socket, "worker.start", { ...bare, id: "wrk-bot", folder: world.work });
@@ -534,6 +572,14 @@ async function ready(world: TmuxWorld, worker: Worker): Promise<void> {
   const dir = join(world.dataDir, "runs", worker.tmux.slice("maru-runs:".length));
   await until(() => (existsSync(join(dir, "tty.log")) ? readFileSync(join(dir, "tty.log"), "utf8") : ""), (log) => log.includes("ready"), "the agent to be ready");
 }
+
+const TRUST_SCRIPT = `#!/bin/sh
+printf ' Quick safety check: Is this a project you created or one you trust?\\n ❯ No, exit\\n   Yes, I trust this folder\\n Enter to confirm\\n'
+IFS= read -r answer
+printf '%s\\n' "$answer" > trust.log
+printf '\\033[2J\\033[Hready\\n'
+while IFS= read -r line; do :; done
+`;
 
 async function record(world: TmuxWorld, id: string, engine: string): Promise<Worker> {
   return callMethod(world.daemon.socketPath, "worker.start", {
