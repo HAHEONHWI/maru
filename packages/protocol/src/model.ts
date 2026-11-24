@@ -264,6 +264,37 @@ export const choiceRequest = object({
 });
 export type ChoiceRequest = Infer<typeof choiceRequest>;
 
+export const RUN_COMMAND_MAX = 4000;
+export const RUN_REASON_MAX = 200;
+
+const runCommandText = string({ min: 1, max: RUN_COMMAND_MAX });
+const runReasonText = string({ min: 1, max: RUN_REASON_MAX });
+const runBindingText = string({
+  min: 64,
+  max: 64,
+  pattern: /^[0-9a-f]{64}$/,
+  message: "must be a sha256 hex digest",
+});
+
+/** How a run card ended. Absent while the person has not answered (spec 0042). */
+export const runOutcome = tagged("by", {
+  ran: object({ exitCode: integer({ min: 0, max: 255 }) }),
+  failed: object({ exitCode: integer({ min: 0, max: 255 }) }),
+  dismissed: object({}),
+});
+export type RunOutcome = Infer<typeof runOutcome>;
+
+/** A command the person can run with one press. `text` carries a plain-text copy for older clients. */
+export const runCard = object(
+  { command: runCommandText, reason: runReasonText, binding: runBindingText, approval: id },
+  { outcome: runOutcome },
+);
+export type RunCard = Infer<typeof runCard>;
+
+/** What `maru ask --run` sends. The server stores the binding hash of `command`. */
+export const runRequest = object({ command: runCommandText, reason: runReasonText });
+export type RunRequest = Infer<typeof runRequest>;
+
 /**
  * One bot-to-bot back-and-forth. `bots` is the two bot ids, sorted, so every
  * client groups the same rows. Absent on a message to the person.
@@ -284,7 +315,7 @@ export const message = tagged("kind", {
       attachments: array(attachment, { max: 20 }),
       model: nullable(chainEntry),
     },
-    { choice, exchange },
+    { choice, exchange, run: runCard },
   ),
   step: object(
     {
@@ -392,6 +423,7 @@ export type DraftPreview = Infer<typeof draftPreview>;
 export const approval = tagged("kind", {
   ask: object(approvalFields),
   draft: object({ ...approvalFields, preview: draftPreview }),
+  run: object({ ...approvalFields, command: runCommandText, binding: runBindingText }),
 });
 export type Approval = Infer<typeof approval>;
 

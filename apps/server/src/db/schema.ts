@@ -354,6 +354,36 @@ ALTER TABLE approvals ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask' CHECK (kind IN
 ALTER TABLE approvals ADD COLUMN preview TEXT CHECK (preview IS NULL OR json_valid(preview));
 `;
 
+/** SQLite cannot widen the kind check, so the table is rebuilt. Foreign keys are off for the swap. */
+const RUN_CARD_SQL = `
+CREATE TABLE approvals_run (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  tool TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  detail TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'allow-once', 'deny')),
+  expires_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT,
+  binding TEXT,
+  kind TEXT NOT NULL DEFAULT 'ask' CHECK (kind IN ('ask', 'draft', 'run')),
+  preview TEXT CHECK (preview IS NULL OR json_valid(preview))
+);
+
+INSERT INTO approvals_run (
+  id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding, kind, preview
+)
+SELECT
+  id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding, kind, preview
+FROM approvals;
+
+DROP TABLE approvals;
+ALTER TABLE approvals_run RENAME TO approvals;
+CREATE INDEX approvals_pending ON approvals (expires_at) WHERE status = 'pending';
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -1192,6 +1222,12 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 33,
     name: "notes",
     sql: NOTES_SQL,
+  },
+  {
+    version: 34,
+    name: "run_card",
+    sql: RUN_CARD_SQL,
+    foreignKeys: "off",
   },
 ];
 

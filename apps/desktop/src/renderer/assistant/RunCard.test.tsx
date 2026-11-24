@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Message, RunCard as RunCardData } from '../../shared/assistant'
+import type { ResolveResult } from '../../shared/approvals'
+import { RunCard } from './RunCard'
+import { buildTimeline } from './timeline'
+
+const COMMAND = 'maru profile write --text "Likes tea"'
+const REASON = 'Save a preference'
+const now = Date.now()
+
+const message = (
+  id: string,
+  role: Message['role'],
+  text: string,
+  minutesAgo: number,
+  extra: Partial<Message> = {},
+): Message => ({
+  id,
+  role,
+  text,
+  timestamp: now - minutesAgo * 60_000,
+  attachments: [],
+  error: false,
+  tool: null,
+  ...extra,
+})
+
+const card = (outcome: RunCardData['outcome']): RunCardData => ({
+  command: COMMAND,
+  reason: REASON,
+  binding: 'a'.repeat(64),
+  approval: 'appr-1',
+  outcome,
+})
+
+afterEach(() => {
+  cleanup()
+  Reflect.deleteProperty(window, 'maru')
+})
+
+function install(resolve: (id: string, decision: string) => Promise<ResolveResult>) {
+  Object.defineProperty(window, 'maru', {
+    configurable: true,
+    value: { approvals: { resolve } },
+  })
+}
+
+function renderCard(outcome: RunCardData['outcome']) {
+  const row = message('run-1', 'assistant', `${REASON}\n\n${COMMAND}`, 1, { run: card(outcome) })
+  render(<RunCard message={row} card={card(outcome)} />)
+  return screen.getByRole('article', { name: REASON })
+}
+
+describe('run card', () => {
+  it('shows the exact command and Run and Dismiss while it is open', () => {
+    const article = renderCard(null)
+    expect(article.getAttribute('data-state')).toBe('open')
+    expect(article.querySelector('pre.run-card-command')?.textContent).toBe(COMMAND)
+    expect(screen.getByRole('button', { name: 'Run' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy()
+  })
+
+  it('runs the bound approval once, even from a double click', async () => {
+    const resolve = vi.fn(async () => ({ ok: true as const }))
+    install(resolve)
+    renderCard(null)
+    const run = screen.getByRole('button', { name: 'Run' })
+    await act(async () => {
+      fireEvent.click(run)
+      fireEvent.click(run)
+    })
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(resolve).toHaveBeenCalledWith('appr-1', 'allow-once')
+    expect((screen.getByRole('button', { name: 'Running…' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
+  it('dismisses with deny', async () => {
+    const resolve = vi.fn(async () => ({ ok: true as const }))
+    install(resolve)
+    renderCard(null)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    })
+    expect(resolve).toHaveBeenCalledWith('appr-1', 'deny')
+    expect(screen.getByRole('button', { name: 'Dismissing…' })).toBeTruthy()
+  })
+
+  it('shows a refusal and lets the person try again', async () => {
+    const resolve = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false as const,
+        reason: 'failed' as const,
+        message: 'the command on this card changed',
+      })
+      .mockResolvedValueOnce({ ok: true as const })
+    install(resolve)
+    renderCard(null)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    })
+    expect(screen.getByRole('alert').textContent).toBe('the command on this card changed')
+    expect((screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(false)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    })
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it('locks a ran card with the exit code and no buttons', () => {
+    const article = renderCard({ by: 'ran', exitCode: 0 })
+    expect(article.getAttribute('data-state')).toBe('ran')
+    expect(screen.getByText('Exit 0')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('locks a failed card with its exit code', () => {
+    const article = renderCard({ by: 'failed', exitCode: 2 })
+    expect(article.getAttribute('data-state')).toBe('failed')
+    expect(screen.getByText('Exit 2')).toBeTruthy()
+  })
+
+  it('shows a dismissed card as Dismissed', () => {
+    const article = renderCard({ by: 'dismissed' })
+    expect(article.getAttribute('data-state')).toBe('dismissed')
+    expect(screen.getByText('Dismissed')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('is a timeline row in place of the bubble', () => {
+    const row = message('run-1', 'assistant', `${REASON}\n\n${COMMAND}`, 1, { run: card(null) })
+    const items = buildTimeline({
+      entries: [{ message: row, delivery: { state: 'delivered' } }],
+      firstUnreadId: null,
+      runs: [],
+      draft: null,
+      subagents: [],
+      now,
+    })
+    expect(items.some((item) => item.kind === 'bubble')).toBe(false)
+    const found = items.find((item) => item.kind === 'run-card')
+    expect(found?.kind === 'run-card' ? found.card.approval : null).toBe('appr-1')
+  })
+})

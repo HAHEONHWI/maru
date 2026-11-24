@@ -35,7 +35,8 @@ import {
   type McpClient,
 } from "../connectors/connectors.js";
 import { gateBot, noteBotChange } from "../approvals/gate.js";
-import { listApprovals, resolveApproval } from "../approvals/store.js";
+import { assertRunBinding, finishRunApproval } from "../approvals/run.js";
+import { listApprovals, resolveApprovalResult } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { listArtifacts } from "../media/artifact-list.js";
@@ -364,8 +365,9 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "worker.dismiss": (services, caller, params) => dismissWorker(services, caller, params),
   "adapter.key.set": (services, _caller, params) => setAdapterKey(services, params.name, params.apiKey),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
-  "approval.resolve": (services, caller, params) =>
-    resolveApproval(
+  "approval.resolve": async (services, caller, params) => {
+    if (params.decision === "allow-once") assertRunBinding(services.db, params.id);
+    const result = resolveApprovalResult(
       services.db,
       services.hub,
       params.id,
@@ -373,7 +375,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
       decidedByOf(caller),
       actorOf(caller),
       services.now().toISOString(),
-    ),
+    );
+    if (result.applied && result.approval.kind === "run" && params.decision === "allow-once") {
+      await finishRunApproval(services, result.approval);
+    }
+    return result.approval;
+  },
   "connector.list": ({ db }) => listConnectors(db),
   "connector.add": ({ db, now }, _caller, params) => addConnector(db, params, now().toISOString()),
   "connector.update": ({ db, mcp, now }, _caller, params) => updateConnector(db, params, now().toISOString(), mcp),

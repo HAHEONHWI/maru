@@ -147,6 +147,17 @@ export function toMessage(
         text: row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
+        ...(row.run
+          ? {
+              run: {
+                command: row.run.command,
+                reason: row.run.reason,
+                binding: row.run.binding,
+                approval: row.run.approval,
+                outcome: row.run.outcome ?? null,
+              },
+            }
+          : {}),
       }
     case 'step': {
       const bodies = stepBodies(row)

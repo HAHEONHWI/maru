@@ -1,12 +1,12 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ChoiceRequest } from "@chaeyn/maru-protocol";
+import { ASK_USAGE, parseAskArgs, runAsk, type AskArgs } from "./ask.js";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
 import { ARTIFACT_USAGE, parseArtifactArgs, runArtifact, type ArtifactArgs } from "./artifact.js";
 import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
-import { ASK_USAGE, parseAskArgs, runAsk } from "./ask.js";
+
 import { parseBackupCommand, parseBackupFile, runBackupSchedule, runBackupStatus, type BackupCommand } from "./backup.js";
 import { parseUsageCommand, runUsage, USAGE_COMMAND_USAGE, type UsageCommand } from "./usage.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
@@ -156,7 +156,7 @@ type Parsed =
   | { readonly command: "plugin"; readonly plugin: PluginArgs }
   | { readonly command: "model"; readonly model: ModelArgs }
   | { readonly command: "send"; readonly send: SendArgs }
-  | { readonly command: "ask"; readonly ask: ChoiceRequest }
+  | { readonly command: "ask"; readonly ask: AskArgs }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "routine"; readonly routine: RoutineArgs }
   | { readonly command: "hook"; readonly hook: HookArgs }

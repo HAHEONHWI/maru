@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { CHOICE_LABEL_MAX, type ChoiceRequest } from "@chaeyn/maru-protocol";
+import { CHOICE_LABEL_MAX, type ChoiceRequest, type RunRequest } from "@chaeyn/maru-protocol";
 import { TURN_TOKEN_ENV } from "../approvals/constants.js";
 import { UsageError } from "../daemon/errors.js";
+import { isRunRequest, parseRunAsk, runAskRun } from "./ask-run.js";
 import { callMethod } from "./client.js";
 import type { CliResult } from "./run.js";
 
@@ -10,9 +11,13 @@ const MAX_OPTIONS = 6;
 
 export const ASK_USAGE = `  ask --option <label>[=<description>] --option … <question>
                                        ask the person to pick one of 2 to 6 options, then end the turn
+  ask --run "<command>" "<why>"        post that maru command; Run runs it once, then end the turn
 `;
 
-export function parseAskArgs(argv: readonly string[]): ChoiceRequest {
+export type AskArgs = ChoiceRequest | RunRequest;
+
+export function parseAskArgs(argv: readonly string[]): AskArgs {
+  if (argv.some((token) => token === "--run" || token.startsWith("--run="))) return parseRunAsk(argv);
   const options: ChoiceRequest["options"][number][] = [];
   const words: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
@@ -50,7 +55,8 @@ function optionOf(value: string): ChoiceRequest["options"][number] {
   return description.length === 0 ? { label } : { label, description };
 }
 
-export async function runAsk(args: ChoiceRequest, socketPath: string, env: NodeJS.ProcessEnv): Promise<CliResult> {
+export async function runAsk(args: AskArgs, socketPath: string, env: NodeJS.ProcessEnv): Promise<CliResult> {
+  if (isRunRequest(args)) return runAskRun(args, socketPath, env);
   const token = env[TURN_TOKEN_ENV];
   if (typeof token !== "string" || token.length === 0) {
     return { exitCode: 1, stdout: "", stderr: "maru: maru ask runs inside a bot turn\n" };

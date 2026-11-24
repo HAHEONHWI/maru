@@ -6,6 +6,7 @@ import { text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
 import { Cancelled } from "../providers/index.js";
+import { markRunDismissed } from "../conversations/run-card.js";
 import { writeAudit } from "./audit.js";
 import { APPROVAL_TTL_MS, listenTurnEnd } from "./token.js";
 
@@ -169,18 +170,31 @@ export function resolveApproval(
   actor: string,
   now: string,
 ): Approval {
+  return resolveApprovalResult(db, hub, id, decision, decidedBy, actor, now).approval;
+}
+
+/** `applied` is true only for the caller that won the pending row. A second resolve does not run again. */
+export function resolveApprovalResult(
+  db: DatabaseSync,
+  hub: Hub,
+  id: string,
+  decision: ApprovalDecision,
+  decidedBy: string,
+  actor: string,
+  now: string,
+): { readonly approval: Approval; readonly applied: boolean } {
   const existing = readRow(db, id);
   if (existing === null) throw new MethodError("not_found", `no approval ${id}`);
-  if (text(existing, "status") !== "pending") return toApproval(existing);
+  if (text(existing, "status") !== "pending") return { approval: toApproval(existing), applied: false };
   if (!decisionFits(text(existing, "kind"), decision)) {
     throw new MethodError("invalid_params", "that decision does not match this approval");
   }
   const status = decision === "send" || decision === "allow-once" ? "allow-once" : "deny";
-  conclude(db, hub, id, status, decidedBy, now, actor, auditAction(decision));
+  const applied = conclude(db, hub, id, status, decidedBy, now, actor, auditAction(decision));
   const stored = readRow(db, id);
   if (stored === null) throw new MethodError("not_found", `no approval ${id}`);
   if (text(stored, "status") === "pending") throw new MethodError("unavailable", "the approval could not be saved");
-  return toApproval(stored);
+  return { approval: toApproval(stored), applied };
 }
 
 export function expireDue(db: DatabaseSync, hub: Hub, now: string): number {
@@ -247,6 +261,7 @@ function conclude(
       appendEvent(db, { type: "approval", ref: id, createdAt: now });
       const tool = target ?? auditTarget(db, id);
       writeAudit(db, now, actor, action, tool);
+      if (decision === "deny") markRunDismissed(db, id, now);
       return true;
     });
   } catch {
@@ -274,7 +289,7 @@ function readRow(db: DatabaseSync, id: string): Row | null {
 
 function decisionFits(kind: string, decision: ApprovalDecision): boolean {
   if (kind === "draft") return decision === "send" || decision === "discard";
-  if (kind === "ask") return decision === "allow-once" || decision === "deny";
+  if (kind === "ask" || kind === "run") return decision === "allow-once" || decision === "deny";
   return false;
 }
 
@@ -319,8 +334,21 @@ function toApproval(row: Row): Approval {
   };
   const kind = text(row, "kind");
   if (kind === "ask") return { kind, ...base };
+  if (kind === "run") return { kind, ...base, command: runCommand(row), binding: runBinding(row) };
   if (kind !== "draft") throw new Error(`unknown approval kind ${kind}`);
   return { kind, ...base, preview: readPreview(row) };
+}
+
+function runCommand(row: Row): string {
+  const command = textOrNull(row, "detail") ?? "";
+  if (command.length === 0 || command.length > 4000) throw new Error("run approval has no command");
+  return command;
+}
+
+function runBinding(row: Row): string {
+  const binding = textOrNull(row, "binding");
+  if (binding === null || !/^[0-9a-f]{64}$/.test(binding)) throw new Error("run approval has no binding");
+  return binding;
 }
 
 function readPreview(row: Row): DraftPreview {

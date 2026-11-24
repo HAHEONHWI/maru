@@ -6,6 +6,7 @@ import type {
   ChoiceCard,
   ConnectCard,
   DraftCard,
+  RunCard,
   Message,
   Routine,
   Run,
@@ -1099,6 +1100,7 @@ function seedServerThread(): Message[] {
     ),
     ...seedDraftCards(deploysAt + 60 * SECOND),
     ...seedChoiceCards(deploysAt + 5 * 60 * SECOND),
+    ...seedRunCards(deploysAt + 8 * 60 * SECOND),
   ]
 }
 
@@ -1111,6 +1113,43 @@ const CHOICE_OPTIONS: ChoiceCard['options'] = [
 function choiceCard(name: string, timestamp: number, answer: ChoiceCard['answer']): Message {
   const choice: ChoiceCard = { question: '하나 골라 주세요', options: CHOICE_OPTIONS, answer }
   return msg('assistant', choice.question, timestamp, { id: `choice:fake-${name}`, choice })
+}
+
+const RUN_COMMAND = 'maru profile write --text "Likes tea"'
+const RUN_LONG = `maru profile write --text "${'keep this preference on one line '.repeat(8).trim()}"`
+
+function runCard(
+  name: string,
+  timestamp: number,
+  command: string,
+  outcome: RunCard['outcome'],
+  reason: string,
+): Message {
+  const run: RunCard = {
+    command,
+    reason,
+    binding: 'a'.repeat(64),
+    approval: `appr-${name}`,
+    outcome,
+  }
+  return msg('assistant', `${reason}\n\n${command}`, timestamp, { id: `run:fake-${name}`, run })
+}
+
+function seedRunCards(start: number): Message[] {
+  return [
+    msg('user', 'Save that I like tea.', start),
+    runCard('ran', start + SECOND, RUN_COMMAND, { by: 'ran', exitCode: 0 }, 'Save a preference'),
+    msg('user', 'wrote profile', start + 30 * SECOND),
+    runCard(
+      'failed',
+      start + 60 * SECOND,
+      'maru not-a-command',
+      { by: 'failed', exitCode: 2 },
+      'Try an unknown command',
+    ),
+    runCard('dismissed', start + 90 * SECOND, RUN_COMMAND, { by: 'dismissed' }, 'Skip this one'),
+    runCard('open', start + 120 * SECOND, RUN_LONG, null, 'Save a long preference'),
+  ]
 }
 
 function seedChoiceCards(start: number): Message[] {

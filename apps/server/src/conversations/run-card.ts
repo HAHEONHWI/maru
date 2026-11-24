@@ -1,0 +1,83 @@
+import type { DatabaseSync } from "node:sqlite";
+import { isPlainObject, parse, runCard, type RunCard, type RunOutcome } from "@chaeyn/maru-protocol";
+import { appendEvent } from "../db/database.js";
+import { text, type Row } from "../db/rows.js";
+
+/** The stored run card of an assistant row, or null when the row has none or it does not parse. */
+export function runOf(value: unknown): RunCard | null {
+  if (value === undefined || value === null) return null;
+  const parsed = parse(runCard, value);
+  return parsed.ok ? parsed.value : null;
+}
+
+export interface StoredRunCard {
+  readonly messageId: string;
+  readonly command: string;
+  readonly binding: string;
+  readonly outcome: RunOutcome | null;
+}
+
+export function readRunCard(db: DatabaseSync, approvalId: string): StoredRunCard | null {
+  const found = findCard(db, approvalId);
+  if (found === null) return null;
+  return {
+    messageId: found.messageId,
+    command: found.card.command,
+    binding: found.card.binding,
+    outcome: found.card.outcome ?? null,
+  };
+}
+
+/** Locks the card with an exit code. A card that already has an outcome stays as it is. */
+export function writeRunOutcome(db: DatabaseSync, approvalId: string, outcome: RunOutcome, now: string): void {
+  storeOutcome(db, approvalId, outcome, now);
+}
+
+/** An unanswered run card becomes Dismissed. Expiry and a person's Dismiss both land here. */
+export function markRunDismissed(db: DatabaseSync, approvalId: string, now: string): void {
+  storeOutcome(db, approvalId, { by: "dismissed" }, now);
+}
+
+interface FoundCard {
+  readonly messageId: string;
+  readonly data: Record<string, unknown>;
+  readonly card: RunCard;
+}
+
+function findCard(db: DatabaseSync, approvalId: string): FoundCard | null {
+  const row = db
+    .prepare(
+      `SELECT id, data FROM messages
+       WHERE json_extract(data, '$.run.approval') = ?
+       ORDER BY rowid DESC
+       LIMIT 1`,
+    )
+    .get(approvalId);
+  if (row === undefined) return null;
+  return parseRow(row);
+}
+
+function parseRow(row: Row): FoundCard | null {
+  const raw = text(row, "data");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+  const card = runOf(parsed["run"]);
+  if (card === null) return null;
+  return { messageId: text(row, "id"), data: parsed, card };
+}
+
+function storeOutcome(db: DatabaseSync, approvalId: string, outcome: RunOutcome, now: string): void {
+  const found = findCard(db, approvalId);
+  if (found === null || found.card.outcome !== undefined) return;
+  const next = { ...found.data, run: { ...found.card, outcome } };
+  const updated = db
+    .prepare("UPDATE messages SET data = ? WHERE id = ? AND json_extract(data, '$.run.outcome') IS NULL")
+    .run(JSON.stringify(next), found.messageId);
+  if (Number(updated.changes) === 0) return;
+  appendEvent(db, { type: "message", ref: found.messageId, createdAt: now });
+}
