@@ -165,19 +165,18 @@ describe('tab groups in the layout document', () => {
     expect(parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(raw)))).toEqual(raw)
   })
 
-  it('reads a version 2 file, including note panes, as the current version', () => {
-    const tree = {
-      type: 'tabs' as const,
-      id: 'tabs-notes',
-      tabs: [
-        { type: 'pane' as const, id: 'notes-1', kind: 'notes' as const, ref: null },
-        { type: 'pane' as const, id: 'note-1', kind: 'note' as const, ref: 'note-plan' },
-      ],
-      activeId: 'note-1',
-    }
-    const parsed = parseWorkspaceLayoutDocument({
-      version: 2,
-      tree,
+  it('reads a version 2 or 3 file and renames note panes to artifact panes', () => {
+    const source = () => ({
+      tree: {
+        type: 'tabs' as const,
+        id: 'tabs-notes',
+        tabs: [
+          { type: 'pane' as const, id: 'notes-1', kind: 'notes' as const, ref: null },
+          { type: 'pane' as const, id: 'note-1', kind: 'note' as const, ref: 'note-plan' },
+          { type: 'pane' as const, id: 'note-3', kind: 'note' as const, ref: 'doc:note-plan' },
+        ],
+        activeId: 'note-1',
+      },
       focusedPaneId: 'note-1',
       maximizedPaneId: null,
       mainWindow: null,
@@ -191,13 +190,44 @@ describe('tab groups in the layout document', () => {
       ],
       paneZooms: {},
     })
-    expect(parsed).toMatchObject({
-      version: WORKSPACE_LAYOUT_VERSION,
-      tree,
+    for (const version of [2, 3]) {
+      const parsed = parseWorkspaceLayoutDocument({ version, ...source() })
+      expect(parsed).toMatchObject({
+        version: WORKSPACE_LAYOUT_VERSION,
+        tree: {
+          type: 'tabs',
+          id: 'tabs-notes',
+          tabs: [
+            { type: 'pane', id: 'notes-1', kind: 'artifact', ref: 'list' },
+            { type: 'pane', id: 'note-1', kind: 'artifact', ref: 'doc:note-plan' },
+            { type: 'pane', id: 'note-3', kind: 'artifact', ref: 'doc:note-plan' },
+          ],
+          activeId: 'note-1',
+        },
+        focusedPaneId: 'note-1',
+        poppedOut: [
+          {
+            id: 'pop-note',
+            pane: { type: 'pane', id: 'note-2', kind: 'artifact', ref: 'doc:note-other' },
+          },
+        ],
+      })
+      const again = parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(parsed)))
+      expect(again).toEqual(parsed)
+    }
+  })
+
+  it('rewrites an old pane kind in a patch so it is not stored again', () => {
+    const patch = parseWorkspaceLayoutPatch({
+      tree: { type: 'pane', id: 'note-1', kind: 'note', ref: 'note-plan' },
       focusedPaneId: 'note-1',
+      maximizedPaneId: null,
+      poppedOut: [],
+      paneZooms: {},
     })
-    const again = parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(parsed)))
-    expect(again).toEqual(parsed)
+    expect(patch).toMatchObject({
+      tree: { type: 'pane', id: 'note-1', kind: 'artifact', ref: 'doc:note-plan' },
+    })
   })
 
   it('lists every tab as a pane id', () => {

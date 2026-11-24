@@ -3,13 +3,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { mediaPath } from "../media/store.js";
-import { forgetNotes } from "../notes/store.js";
-import { trimNoteRevisions } from "../notes/revisions.js";
-import { purgeTrashedNotes } from "../notes/tree.js";
+import { forgetDocuments } from "../documents/store.js";
+import { trimDocumentRevisions } from "../documents/revisions.js";
+import { purgeTrashedDocuments } from "../documents/tree.js";
 
 export const WORKER_RETENTION_DAYS = 30;
 export const MEDIA_GRACE_HOURS = 24;
-export const NOTE_RETENTION_DAYS = 30;
+export const DOCUMENT_RETENTION_DAYS = 30;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -29,7 +29,7 @@ WHERE media.created_at < ?
       )
   )
   AND NOT EXISTS (
-    SELECT 1 FROM note_media WHERE note_media.media_id = media.id
+    SELECT 1 FROM document_media WHERE document_media.media_id = media.id
   )
 ORDER BY media.id`;
 
@@ -50,11 +50,11 @@ export function collectMedia(db: DatabaseSync, dataDir: string, now: Date, grace
   return ids.length;
 }
 
-/** Drop notes that have been in the trash for 30 days, and revisions older than that. */
-export function retainNotes(db: DatabaseSync, now: Date, days = NOTE_RETENTION_DAYS): readonly string[] {
-  trimNoteRevisions(db, now, days);
-  const removed = purgeTrashedNotes(db, now, days);
-  forgetNotes(db, removed);
+/** Drop documents that have been in the trash for 30 days, and revisions older than that. */
+export function retainDocuments(db: DatabaseSync, now: Date, days = DOCUMENT_RETENTION_DAYS): readonly string[] {
+  trimDocumentRevisions(db, now, days);
+  const removed = purgeTrashedDocuments(db, now, days);
+  forgetDocuments(db, removed);
   return removed;
 }
 

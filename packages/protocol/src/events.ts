@@ -37,7 +37,7 @@ import {
   text,
   turn,
   url,
-  noteRecord,
+  documentRecord,
   yjsUpdate,
   backupRun,
 } from "./model.js";
@@ -45,7 +45,7 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
- * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn`, `move`, `import`, and `note.update` are never stored:
+ * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn`, `move`, `import`, and `document.update` are never stored:
  * their frame carries the latest stored `seq` instead of a new one, and resume
  * does not replay them.
  */
@@ -115,11 +115,11 @@ export const EVENTS = {
   worker: workerRecord,
   move,
   import: object({ source: importSourceName, stage: importStage, done: count, total: count }),
-  note: tagged("change", {
-    upsert: object({ note: noteRecord }),
+  document: tagged("change", {
+    upsert: object({ document: documentRecord }),
     delete: object({ id }),
   }),
-  "note.update": object({ id, update: yjsUpdate, origin: string({ min: 1, max: 256 }) }),
+  "document.update": object({ id, update: yjsUpdate, origin: string({ min: 1, max: 256 }) }),
   backup: backupRun,
 } as const satisfies Record<string, Schema<unknown>>;
 

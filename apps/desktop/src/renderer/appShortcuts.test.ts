@@ -42,13 +42,13 @@ describe('matchGlobalAppShortcut', () => {
         key({ key: 'n', code: 'KeyN', metaKey: true, shiftKey: true }),
         'darwin',
       ),
-    ).toEqual({ type: 'new-note' })
+    ).toEqual({ type: 'new-document' })
     expect(
       matchGlobalAppShortcut(
         key({ key: 'f', code: 'KeyF', metaKey: true, shiftKey: true }),
         'darwin',
       ),
-    ).toEqual({ type: 'search-notes' })
+    ).toEqual({ type: 'search-documents' })
     expect(
       matchGlobalAppShortcut(
         key({ key: 'p', code: 'KeyP', metaKey: true, shiftKey: true }),
@@ -142,10 +142,10 @@ describe('tab and bot chords', () => {
         key({ key: 'n', code: 'KeyN', ctrlKey: true, shiftKey: true }),
         'linux',
       ),
-    ).toEqual({ type: 'new-note' })
+    ).toEqual({ type: 'new-document' })
     expect(
       matchGlobalAppShortcut(key({ key: 'f', code: 'KeyF', ctrlKey: true, altKey: true }), 'linux'),
-    ).toEqual({ type: 'search-notes' })
+    ).toEqual({ type: 'search-documents' })
     expect(
       matchGlobalAppShortcut(
         key({ key: 'f', code: 'KeyF', ctrlKey: true, shiftKey: true }),

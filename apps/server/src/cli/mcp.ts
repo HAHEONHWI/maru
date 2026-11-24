@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { UsageError } from "../daemon/errors.js";
-import { serveNotesMcp } from "../notes/mcp/stdio.js";
+import { serveDocumentsMcp } from "../documents/mcp/stdio.js";
 import { callMethod } from "./client.js";
 
-export const MCP_USAGE = `  mcp                                  serve notes over stdio
+export const MCP_USAGE = `  mcp                                  serve documents over stdio
   mcp token ls                         list agent tokens
   mcp token add <name> [--read-only]   create an agent token and show it once
   mcp token rm <id>                    revoke an agent token
@@ -42,7 +42,7 @@ export async function runMcp(
   signal?: AbortSignal,
 ): Promise<string> {
   if (args.action === "serve") {
-    await serveNotesMcp({
+    await serveDocumentsMcp({
       socketPath,
       ...(env === undefined ? {} : { env }),
       ...(signal === undefined ? {} : { signal }),

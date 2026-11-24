@@ -52,7 +52,12 @@ import {
   type NotificationSettings,
   type NotificationsApi,
 } from '../shared/notifications'
-import { NOTES_CHANNELS, type NoteSave, type NotesApi, type NotesSnapshot } from '../shared/notes'
+import {
+  DOCUMENTS_CHANNELS,
+  type DocumentSave,
+  type DocumentsApi,
+  type DocumentsSnapshot,
+} from '../shared/documents'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import {
   SERVER_SETTINGS_CHANNELS,
@@ -412,29 +417,30 @@ const notifications: NotificationsApi = {
   onChange: (listener) => listen<NotificationSettings>(NOTIFICATIONS_CHANNELS.changed, listener),
 }
 
-const notes: NotesApi = {
-  state: (id) => ipcRenderer.invoke(NOTES_CHANNELS.state, id),
-  apply: (id, update) => ipcRenderer.invoke(NOTES_CHANNELS.apply, id, update),
-  save: (id) => ipcRenderer.invoke(NOTES_CHANNELS.save, id),
-  index: () => ipcRenderer.invoke(NOTES_CHANNELS.index),
-  open: (id) => ipcRenderer.invoke(NOTES_CHANNELS.open, id),
-  close: (id) => ipcRenderer.invoke(NOTES_CHANNELS.close, id),
-  create: (input) => ipcRenderer.invoke(NOTES_CHANNELS.create, input),
-  move: (input) => ipcRenderer.invoke(NOTES_CHANNELS.move, input),
-  trash: (input) => ipcRenderer.invoke(NOTES_CHANNELS.trash, input),
-  restore: (input) => ipcRenderer.invoke(NOTES_CHANNELS.restore, input),
+const documents: DocumentsApi = {
+  state: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.state, id),
+  apply: (id, update) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.apply, id, update),
+  save: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.save, id),
+  index: () => ipcRenderer.invoke(DOCUMENTS_CHANNELS.index),
+  open: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.open, id),
+  close: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.close, id),
+  create: (input) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.create, input),
+  move: (input) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.move, input),
+  trash: (input) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.trash, input),
+  restore: (input) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.restore, input),
   stageMedia: (name, type, bytes) =>
-    ipcRenderer.invoke(NOTES_CHANNELS.stageMedia, name, type, bytes),
-  quarantine: () => ipcRenderer.invoke(NOTES_CHANNELS.quarantine),
-  quarantineState: (dataId, id) => ipcRenderer.invoke(NOTES_CHANNELS.quarantineState, dataId, id),
+    ipcRenderer.invoke(DOCUMENTS_CHANNELS.stageMedia, name, type, bytes),
+  quarantine: () => ipcRenderer.invoke(DOCUMENTS_CHANNELS.quarantine),
+  quarantineState: (dataId, id) =>
+    ipcRenderer.invoke(DOCUMENTS_CHANNELS.quarantineState, dataId, id),
   onUpdate: (listener) => {
     const forward = (_event: IpcRendererEvent, id: string, update: Uint8Array) =>
       listener(id, update)
-    ipcRenderer.on(NOTES_CHANNELS.update, forward)
-    return () => ipcRenderer.removeListener(NOTES_CHANNELS.update, forward)
+    ipcRenderer.on(DOCUMENTS_CHANNELS.update, forward)
+    return () => ipcRenderer.removeListener(DOCUMENTS_CHANNELS.update, forward)
   },
-  onSave: (listener) => listen<NoteSave>(NOTES_CHANNELS.saveChanged, listener),
-  onIndex: (listener) => listen<NotesSnapshot>(NOTES_CHANNELS.indexChanged, listener),
+  onSave: (listener) => listen<DocumentSave>(DOCUMENTS_CHANNELS.saveChanged, listener),
+  onIndex: (listener) => listen<DocumentsSnapshot>(DOCUMENTS_CHANNELS.indexChanged, listener),
 }
 
 const clipboardApi: ClipboardApi = {
@@ -517,7 +523,7 @@ const bridge: MaruBridge = {
   usage,
   updater,
   notifications,
-  notes,
+  documents,
   clipboard: clipboardApi,
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),

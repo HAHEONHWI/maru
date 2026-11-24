@@ -32,8 +32,8 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startDailyJob } from "../daily/daily.js";
-import { seedNotesPlugin } from "../notes/mcp/seed.js";
-import { closeNoteStore } from "../notes/store.js";
+import { seedDocumentsPlugin } from "../documents/mcp/seed.js";
+import { closeDocumentStore } from "../documents/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
@@ -354,10 +354,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     migrate(db);
     registerPrimary(db, services.now().toISOString());
     try {
-      seedNotesPlugin(db, paths.root, services.now().toISOString());
+      seedDocumentsPlugin(db, paths.root, services.now().toISOString());
     } catch (error) {
-      const message = error instanceof Error ? error.message : "the notes plugin was not installed";
-      logger.write("error", "notes plugin", { message });
+      const message = error instanceof Error ? error.message : "the documents plugin was not installed";
+      logger.write("error", "documents plugin", { message });
     }
     interruptRunningTurns(db, services.now().toISOString());
     await removeUploadRoot(paths.root);
@@ -415,7 +415,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopDaily();
         stopBackup();
         stopCapacity();
-        closeNoteStore(db);
+        closeDocumentStore(db);
         move.close();
         services.uploads?.close();
       },

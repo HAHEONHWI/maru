@@ -74,8 +74,9 @@ import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identi
 import { createMainLog } from './log'
 import { registerClipboardIpc } from './clipboard'
 import { registerNotificationsIpc } from './notifications/ipc'
-import { registerNotesIpc } from './notes/ipc'
-import { attachNotes } from './notes/session'
+import { registerDocumentsIpc } from './documents/ipc'
+import { documentsCacheRoot } from './documents/cache'
+import { attachDocuments } from './documents/session'
 import { createNotificationSettingsStore } from './notifications/settings'
 import {
   createPaneWindowManager,
@@ -595,19 +596,19 @@ async function runApp(): Promise<void> {
     },
   })
   app.on('will-quit', stopImportIpc)
-  const notesSync = attachNotes({
-    root: join(userData, 'notes'),
+  const documentsSync = attachDocuments({
+    root: documentsCacheRoot(userData),
     server: maruServer,
     upload: (file) => serverMedia.upload(file),
   })
-  const stopNotesIpc = registerNotesIpc({
+  const stopDocumentsIpc = registerDocumentsIpc({
     ipc: ipcMain,
-    notes: notesSync,
+    documents: documentsSync,
     getWindow: () => mainWindow,
   })
   app.on('will-quit', () => {
-    stopNotesIpc()
-    notesSync.stop()
+    stopDocumentsIpc()
+    documentsSync.stop()
   })
   const resolveArtifactMedia = async (
     mediaId: string,

@@ -1,4 +1,5 @@
 import { DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
+import { rewriteDocumentAddresses } from "./document-addresses.js";
 import { MIGRATIONS, type Migration } from "./schema.js";
 
 /**
@@ -228,6 +229,7 @@ function applyMigration(db: DatabaseSync, migration: Migration): void {
     db.exec("BEGIN IMMEDIATE");
     try {
       db.exec(migration.sql);
+      if (migration.name === "documents") rewriteDocumentAddresses(db);
       if (relaxed) {
         const violations = db.prepare("PRAGMA foreign_key_check").all();
         if (violations.length > 0) {

@@ -69,13 +69,13 @@ import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { backupStatus, setBackupSchedule, type DeviceOf } from "../backup/schedule.js";
-import { queryCollection } from "../notes/collections.js";
+import { queryCollection } from "../documents/collections.js";
 import { listUsage } from "../usage/list.js";
 import type { UsageDeps } from "../usage/read.js";
-import { backlinksFor, searchNotes } from "../notes/search.js";
-import { noteImport } from "../notes/import/core.js";
-import { addMcpToken, listMcpTokens, removeMcpToken } from "../notes/mcp/tokens.js";
-import { noteStore } from "../notes/store.js";
+import { backlinksFor, searchDocuments } from "../documents/search.js";
+import { documentImport } from "../documents/import/core.js";
+import { addMcpToken, listMcpTokens, removeMcpToken } from "../documents/mcp/tokens.js";
+import { documentStore } from "../documents/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
 import { approveProposal, listProposals, readLoop, reflectNow, rejectProposal, setLoop, listSkillLibrary } from "../skills/loop.js";
@@ -443,23 +443,23 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "import.run": (services, caller, params) => runImportMethod(services, actorOf(caller), params),
   "import.exportSkill": () => ({ text: grokBotExportSkillText() }),
-  "note.list": ({ db, now, hub }) => noteStore(db, now, hub).list(),
-  "note.create": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).create(params, caller),
-  "note.sync": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).sync(params),
-  "note.push": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).push(params, caller),
-  "note.open": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).open(params, caller),
-  "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
+  "document.list": ({ db, now, hub }) => documentStore(db, now, hub).list(),
+  "document.create": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).create(params, caller),
+  "document.sync": ({ db, now, hub }, _caller, params) => documentStore(db, now, hub).sync(params),
+  "document.push": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).push(params, caller),
+  "document.open": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).open(params, caller),
+  "document.close": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).closeDocument(params, caller),
   "collection.query": ({ db }, _caller, params) => queryCollection(db, params),
-  "note.search": ({ db }, _caller, params) => searchNotes(db, params),
-  "note.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
+  "document.search": ({ db }, _caller, params) => searchDocuments(db, params),
+  "document.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
   "backup.status": (services) => backupStatus(services),
   "backup.schedule": (services, _caller, params) => setBackupSchedule(services, params),
   "usage.list": (services, _caller, params) => listUsage(services, params),
-  "note.move": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).move(params, caller),
-  "note.trash": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).trash(params, caller),
-  "note.restore": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).restore(params, caller),
-  "note.revisions": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).revisions(params),
-  "note.revert": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).revert(params, caller),
+  "document.move": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).move(params, caller),
+  "document.trash": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).trash(params, caller),
+  "document.restore": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).restore(params, caller),
+  "document.revisions": ({ db, now, hub }, _caller, params) => documentStore(db, now, hub).revisions(params),
+  "document.revert": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).revert(params, caller),
   "mcp.token.list": ({ db }, caller) => {
     refuseMcpTokenCaller(caller);
     return listMcpTokens(db);
@@ -473,7 +473,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     removeMcpToken(db, now().toISOString(), params.id, params.key, actorOf(caller));
     return {};
   },
-  "note.import": ({ db, now, hub, dataDir }, _caller, params) => noteImport(db, dataDir, now, hub, params),
+  "document.import": ({ db, now, hub, dataDir }, _caller, params) => documentImport(db, dataDir, now, hub, params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

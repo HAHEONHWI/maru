@@ -31,7 +31,7 @@ import type {
 
 const at = "2026-01-02T03:04:05.000Z";
 
-const sampleNote = {
+const sampleDocument = {
   id: "note-1",
   kind: "page" as const,
   parent: null,
@@ -1353,18 +1353,18 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{}],
     result: [{ text: "Export the bots.\n" }],
   },
-  "note.list": {
+  "document.list": {
     params: [{}],
     result: [
       {
-        notes: [sampleNote],
+        documents: [sampleDocument],
         eventSeq: 4,
         dataId: "data-1",
-        backup: { at: null, notesSeq: 0 },
+        backup: { at: null, documentSeq: 0 },
       },
     ],
   },
-  "note.create": {
+  "document.create": {
     params: [
       { id: "note-1", kind: "page", parent: null, position: "a0", key: "k-note" },
       {
@@ -1379,42 +1379,42 @@ export const METHOD_SAMPLES: MethodSamples = {
         schema: { status: { type: "select" } },
       },
     ],
-    result: [sampleNote],
+    result: [sampleDocument],
   },
-  "note.sync": {
-    params: [{ notes: [{ id: "note-1", stateVector: "AQ" }] }, { notes: [] }],
-    result: [{ notes: [{ id: "note-1", update: "AQ", stateVector: "AQ" }] }, { notes: [] }],
+  "document.sync": {
+    params: [{ documents: [{ id: "note-1", stateVector: "AQ" }] }, { documents: [] }],
+    result: [{ documents: [{ id: "note-1", update: "AQ", stateVector: "AQ" }] }, { documents: [] }],
   },
-  "note.push": {
+  "document.push": {
     params: [
       { id: "note-1", update: "AQ", key: "k-push" },
       { id: "note-1", update: "AQ", key: "k-push", author: "local" },
     ],
     result: [{ seq: 7 }],
   },
-  "note.move": {
+  "document.move": {
     params: [
       { id: "note-1", parent: "note-2", position: "a0", key: "k-move" },
       { id: "note-1", parent: null, position: "a00", key: "k-move-root" },
     ],
-    result: [sampleNote],
+    result: [sampleDocument],
   },
-  "note.trash": {
+  "document.trash": {
     params: [{ id: "note-1", key: "k-trash" }],
-    result: [{ ...sampleNote, trashedAt: at }],
+    result: [{ ...sampleDocument, trashedAt: at }],
   },
-  "note.restore": {
+  "document.restore": {
     params: [{ id: "note-1", key: "k-restore" }],
-    result: [sampleNote],
+    result: [sampleDocument],
   },
-  "note.revisions": {
+  "document.revisions": {
     params: [{ id: "note-1" }],
     result: [
       { revisions: [{ id: "rev-1", author: "local", created: at, body: "Before.", props: {} }] },
       { revisions: [] },
     ],
   },
-  "note.revert": {
+  "document.revert": {
     params: [{ id: "note-1", revision: "rev-1", key: "k-revert" }],
     result: [{ seq: 8 }],
   },
@@ -1456,7 +1456,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "mcp1", key: "k-mcp-rm" }],
     result: [{}],
   },
-  "note.import": {
+  "document.import": {
     params: [
       { key: "k-import", kind: "notion", label: "Example", phase: "open" },
       {
@@ -1464,7 +1464,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         kind: "notion",
         label: "Example",
         phase: "batch",
-        notes: [
+        documents: [
           {
             sourceId: "page-plan",
             kind: "page",
@@ -1512,7 +1512,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         merged: 0,
         resumed: false,
         rootId: "note-1",
-        reportNoteId: null,
+        reportDocumentId: null,
         pass: null,
         report: null,
       },
@@ -1524,14 +1524,14 @@ export const METHOD_SAMPLES: MethodSamples = {
         merged: 1,
         resumed: false,
         rootId: "note-1",
-        reportNoteId: "note-2",
+        reportDocumentId: "note-2",
         pass: "PASS",
         report: "# Import report\n\nPASS\n",
       },
     ],
   },
-  "note.open": { params: [{ id: "note-1" }], result: [{}] },
-  "note.close": { params: [{ id: "note-1" }], result: [{}] },
+  "document.open": { params: [{ id: "note-1" }], result: [{}] },
+  "document.close": { params: [{ id: "note-1" }], result: [{}] },
   "collection.query": {
     params: [
       { id: "note-1" },
@@ -1568,12 +1568,12 @@ export const METHOD_SAMPLES: MethodSamples = {
       { rows: [], groups: null, nextCursor: null },
     ],
   },
-  "note.search": {
+  "document.search": {
     params: [{ query: "plan" }, { query: "plan", limit: 5, within: "note-1" }],
     result: [
-      { notes: [] },
+      { documents: [] },
       {
-        notes: [
+        documents: [
           {
             id: "note-1",
             title: "Plan",
@@ -1585,11 +1585,11 @@ export const METHOD_SAMPLES: MethodSamples = {
       },
     ],
   },
-  "note.backlinks": {
+  "document.backlinks": {
     params: [{ id: "note-1" }],
     result: [
       { links: [] },
-      { links: [{ id: "note-2", title: "Tasks", kind: "link", snippet: "see [Plan](maru://note/note-1)" }] },
+      { links: [{ id: "note-2", title: "Tasks", kind: "link", snippet: "see [Plan](maru://document/note-1)" }] },
     ],
   },
   "backup.status": {
@@ -1605,7 +1605,7 @@ export const METHOD_SAMPLES: MethodSamples = {
           finished: at,
           file: "/home/test/backups/maru-backup.tar",
           size: 10,
-          notesSeq: 4,
+          documentSeq: 4,
           error: null,
         },
       },
@@ -1618,7 +1618,7 @@ export const METHOD_SAMPLES: MethodSamples = {
           finished: at,
           file: "/home/test/data/maru-backup.tar",
           size: null,
-          notesSeq: null,
+          documentSeq: null,
           error: "the folder is missing",
         },
       },
@@ -1773,11 +1773,11 @@ export const EVENT_SAMPLES: EventSamples = {
     { source: "grok-bot", stage: "reading", done: 1, total: 1 },
     { source: "claude-code", stage: "writing", done: 2, total: 2 },
   ],
-  note: [
-    { change: "upsert", note: sampleNote },
+  document: [
+    { change: "upsert", document: sampleDocument },
     { change: "delete", id: "note-1" },
   ],
-  "note.update": [{ id: "note-1", update: "AQ", origin: "dev-1" }],
+  "document.update": [{ id: "note-1", update: "AQ", origin: "dev-1" }],
   backup: [
     {
       id: "bak-1",
@@ -1785,7 +1785,7 @@ export const EVENT_SAMPLES: EventSamples = {
       finished: at,
       file: "/home/test/backups/maru-backup.tar",
       size: 10,
-      notesSeq: 4,
+      documentSeq: 4,
       error: null,
     },
     {
@@ -1794,7 +1794,7 @@ export const EVENT_SAMPLES: EventSamples = {
       finished: at,
       file: "/home/test/data/maru-backup.tar",
       size: null,
-      notesSeq: null,
+      documentSeq: null,
       error: "the folder is missing",
     },
   ],

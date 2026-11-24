@@ -20,7 +20,7 @@ function localClock(msAhead: number): string {
 }
 
 describe("maru backup schedule", () => {
-  it("runs about a minute ahead and reports the notes seq", async () => {
+  it("runs about a minute ahead and reports the document seq", async () => {
     const { home, dataDir } = tempHome();
     const folder = join(home, "backups");
     mkdirSync(folder);
@@ -35,11 +35,11 @@ describe("maru backup schedule", () => {
     });
     running.push(daemon);
 
-    const created = await run(["note", "new", "--title", "Page"], { env, home, platform: "linux" });
+    const created = await run(["artifact", "new", "--title", "Page"], { env, home, platform: "linux" });
     expect(created.exitCode).toBe(0);
     const id = /^created (\S+)\n$/.exec(created.stdout)?.[1];
-    if (id === undefined) throw new Error("note was not created");
-    const wrote = await run(["note", "write", id, "--body", "hello"], { env, home, platform: "linux" });
+    if (id === undefined) throw new Error("document was not created");
+    const wrote = await run(["artifact", "write", id, "--body", "hello"], { env, home, platform: "linux" });
     expect(wrote.exitCode).toBe(0);
 
     const at = localClock(75_000);
@@ -57,12 +57,12 @@ describe("maru backup schedule", () => {
       const printed = await run(["backup", "status"], { env, home, platform: "linux" });
       expect(printed.exitCode).toBe(0);
       status = printed.stdout;
-      if (/notes seq: [1-9]\d*/.test(status)) break;
+      if (/document seq: [1-9]\d*/.test(status)) break;
       await new Promise((resolve) => {
         setTimeout(resolve, 2_000);
       });
     }
-    expect(status).toMatch(/notes seq: [1-9]\d*/);
+    expect(status).toMatch(/document seq: [1-9]\d*/);
     expect(status).toContain(folder);
     const runLine = /^run: (\S+)$/m.exec(status)?.[1];
     const clock = /^(\d{2}):(\d{2})$/.exec(at);

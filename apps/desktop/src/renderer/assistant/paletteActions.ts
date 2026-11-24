@@ -23,8 +23,8 @@ import {
   toggleMaximizeFocused,
 } from '../workspace/workspaceStore'
 import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
-import { noteShortcutLabel } from '../appShortcuts'
-import { createAndOpenNote, searchNotes } from '../notes/commands'
+import { documentShortcutLabel } from '../appShortcuts'
+import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import type { AssistantStore } from './store'
 
@@ -423,24 +423,24 @@ export function registerBuiltinPaletteActions(): void {
     run: () => setMaterial('transparent'),
   })
   registerPaletteAction({
-    id: 'open:new-note',
+    id: 'open:new-document',
     group: 'open',
-    title: 'New note',
+    title: 'New document',
     icon: 'fileText',
-    keywords: ['note', 'page', 'create'],
-    shortcut: (platform) => noteShortcutLabel('new-note', platform),
+    keywords: ['document', 'page', 'create'],
+    shortcut: (platform) => documentShortcutLabel('new-document', platform),
     run: () => {
-      void createAndOpenNote()
+      void createAndOpenDocument()
     },
   })
   registerPaletteAction({
-    id: 'open:search-notes',
+    id: 'open:search-documents',
     group: 'open',
-    title: 'Search notes',
+    title: 'Search documents',
     icon: 'search',
-    keywords: ['note', 'find', 'filter'],
-    shortcut: (platform) => noteShortcutLabel('search-notes', platform),
-    run: () => searchNotes(),
+    keywords: ['document', 'find', 'filter'],
+    shortcut: (platform) => documentShortcutLabel('search-documents', platform),
+    run: () => searchDocuments(),
   })
   registerPaletteAction({
     id: 'settings:clear-browsing-history',

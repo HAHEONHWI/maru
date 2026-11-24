@@ -31,8 +31,8 @@ import { useArtifactListSupport, useArtifactPaletteItems } from '../artifacts/us
 import type { ListedArtifact } from '../../shared/artifactList'
 import { locationLabel } from '../runs/format'
 import { useRuns } from '../runs/useRuns'
-import { listPaletteNotes, noteTabTitle, useNotesRevision } from '../notes/catalog'
-import { openNoteTab } from '../notes/commands'
+import { listPaletteDocuments, documentTabTitle, useDocumentsRevision } from '../artifacts/catalog'
+import { openDocumentTab } from '../artifacts/commands'
 import { openSessionInPane, getWorkspaceState } from '../workspace/workspaceStore'
 import { listPanes, type PaneNode } from '../workspace/splitTree'
 import { paneAccessibleName } from '../workspace/paneLabel'
@@ -87,9 +87,9 @@ type PaletteItem =
       icon: IconName
     }
   | {
-      kind: 'note'
+      kind: 'document'
       id: string
-      noteId: string
+      documentId: string
       title: string
       icon: IconName
     }
@@ -126,8 +126,11 @@ function paneTitle(pane: PaneNode, agents: readonly Agent[]): string {
     return id ? runName(id) : 'Run'
   }
   if (pane.kind === 'browser') return pane.ref ?? 'Browser'
-  if (pane.kind === 'notes') return 'Notes'
-  if (pane.kind === 'note') return noteTabTitle(pane.ref)
+  if (pane.kind === 'artifact' && pane.ref === 'list') return 'Artifacts'
+  if (pane.kind === 'artifact') {
+    const id = pane.ref?.startsWith('doc:') ? pane.ref.slice(4) : pane.ref
+    return documentTabTitle(id)
+  }
   return 'New pane'
 }
 
@@ -140,10 +143,8 @@ function paneIcon(pane: PaneNode): IconName {
       return 'terminal'
     case 'browser':
       return 'globe'
-    case 'note':
-      return 'fileText'
-    case 'notes':
-      return 'folder'
+    case 'artifact':
+      return pane.ref === 'list' ? 'folder' : 'fileText'
     default:
       return 'plus'
   }
@@ -170,7 +171,7 @@ function buildRootSections(
   rawQuery: string,
   platform: string,
   ctx: PaletteActionContext,
-  notesRevision: number,
+  documentsRevision: number,
 ): Section[] {
   const trimmed = rawQuery.trim()
   const actionsOnly = trimmed.startsWith('>')
@@ -237,19 +238,19 @@ function buildRootSections(
   const openActions = idle ? [] : allActions.filter((action) => action.group === 'open')
   const settingsActions = idle ? [] : allActions.filter((action) => action.group === 'settings')
 
-  // The catalog lives outside React state. notesRevision is its clock, and a
+  // The catalog lives outside React state. documentsRevision is its clock, and a
   // negative clock never happens, so this only keeps the list in the memo inputs.
-  const noteItems: PaletteItem[] =
-    actionsOnly || !query || notesRevision < 0
+  const documentItems: PaletteItem[] =
+    actionsOnly || !query || documentsRevision < 0
       ? []
-      : listPaletteNotes()
-          .filter((note) => matches(query, note.title, note.id))
+      : listPaletteDocuments()
+          .filter((document) => matches(query, document.title, document.id))
           .slice(0, 8)
-          .map((note) => ({
-            kind: 'note' as const,
-            id: `note:${note.id}`,
-            noteId: note.id,
-            title: note.title,
+          .map((document) => ({
+            kind: 'document' as const,
+            id: `document:${document.id}`,
+            documentId: document.id,
+            title: document.title,
             icon: 'fileText' as const,
           }))
 
@@ -270,7 +271,7 @@ function buildRootSections(
   return [
     { label: 'Bots', items: agentItems },
     { label: 'Chats', items: sessionItems },
-    { label: 'Notes', items: noteItems },
+    { label: 'Documents', items: documentItems },
     {
       label: 'Workspace',
       items: workspaceActions.map((action) => actionItem(action, platform, ctx)),
@@ -432,7 +433,7 @@ function Row({ item }: { item: PaletteItem }) {
     case 'move':
     case 'open-url':
     case 'artifact':
-    case 'note':
+    case 'document':
       return (
         <>
           <span className="palette-row-icon">
@@ -457,7 +458,7 @@ type Props = {
 
 export function CommandPalette({ onClose, onOpenSettings }: Props) {
   const { store, platform } = useAssistant()
-  const notesRevision = useNotesRevision()
+  const documentsRevision = useDocumentsRevision()
   const container = usePortalContainer()
   const state = useAssistantState()
   const { listing } = useRuns()
@@ -496,9 +497,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
     if (mode.kind === 'nested') {
       return buildNestedSections(mode.nested, query, platform, agents, listing)
     }
-    return buildRootSections(state, query, platform, ctx, notesRevision)
+    return buildRootSections(state, query, platform, ctx, documentsRevision)
   }, [
-    notesRevision,
+    documentsRevision,
     listingArtifacts,
     artifactRows,
     artifactSupport,
@@ -563,8 +564,8 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
       case 'open-url':
         openUrlFromPalette(item.url)
         return
-      case 'note':
-        openNoteTab(item.noteId)
+      case 'document':
+        openDocumentTab(item.documentId)
         return
       case 'artifact':
         openListedArtifact(item.entry, item.rows)

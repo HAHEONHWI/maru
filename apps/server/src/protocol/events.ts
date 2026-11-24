@@ -20,7 +20,7 @@ import { readEventRun, type RunsContext } from "../runs/runs.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
 import { parsePrefsRef, readAppearance, readGroups, readPins } from "../prefs/prefs.js";
-import { readNoteRow, toNoteRecord } from "../notes/record.js";
+import { readDocumentRow, toDocumentRecord } from "../documents/record.js";
 import { readBackupNotice, readBackupRun } from "../backup/schedule.js";
 
 export { newestSeq };
@@ -200,10 +200,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
         },
       };
     }
-    case "note": {
-      const row = readNoteRow(db, ref);
-      const data = row === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, note: toNoteRecord(row) };
-      return { event: "note", seq: event.seq, data };
+    case "document": {
+      const row = readDocumentRow(db, ref);
+      const data = row === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, document: toDocumentRecord(row) };
+      return { event: "document", seq: event.seq, data };
     }
     case "backup": {
       const run = readBackupRun(db, ref);

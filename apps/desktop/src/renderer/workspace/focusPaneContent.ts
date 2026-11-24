@@ -50,13 +50,13 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
     }
   }
 
-  if (kind === 'note') {
-    slot.querySelector<HTMLElement>('.notes-title')?.focus()
-    return
-  }
-
-  if (kind === 'notes') {
-    slot.querySelector<HTMLElement>('.notes-search')?.focus()
+  if (kind === 'artifact') {
+    const search = slot.querySelector<HTMLElement>('.documents-search')
+    if (search) {
+      search.focus()
+      return
+    }
+    slot.querySelector<HTMLElement>('.documents-title')?.focus()
     return
   }
 
