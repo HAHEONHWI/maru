@@ -198,7 +198,7 @@ describe('SettingsModal', () => {
   it('shows model accounts as shared across all bots', async () => {
     await renderSettings('account')
 
-    expect(screen.getByRole('tab', { name: 'Account', selected: true })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Models', selected: true })).toBeTruthy()
     const panel = screen.getByRole('tabpanel')
     expect(within(panel).getByText(/Shared across all bots/)).toBeTruthy()
   })

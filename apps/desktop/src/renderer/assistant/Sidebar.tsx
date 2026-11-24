@@ -49,7 +49,6 @@ import {
   type RosterLayout,
 } from './rosterLayout'
 import { selectAgentPending, selectAgents } from './store'
-import { SubscriptionsRail } from './SubscriptionsRail'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
 import { useJobSubtitles } from './useJobSubtitles'
@@ -1113,10 +1112,6 @@ export function Sidebar({
       <div className="sidebar-bottom">
         {layout === 'rail' ? (
           <div className="sidebar-rail-actions">
-            <SubscriptionsRail
-              layout={layout}
-              onOpenSubscriptions={() => onOpenSettings('account')}
-            />
             <IconButton
               label="Expand sidebar"
               icon="sidebar"
@@ -1134,10 +1129,6 @@ export function Sidebar({
           </div>
         ) : (
           <>
-            <SubscriptionsRail
-              layout={layout}
-              onOpenSubscriptions={() => onOpenSettings('account')}
-            />
             <UserChip layout={layout} onOpenSettings={onOpenSettings} />
           </>
         )}

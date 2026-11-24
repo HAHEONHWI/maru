@@ -3,7 +3,9 @@
 - Status: accepted (with first implementation; no value was checked against a live account)
 - Milestone: Maru Server, model accounts
 - Issue: none yet
-- Related: spec [0029](0029-subscription-engines.md) (Maru does not read, extract, or reuse a CLI's OAuth tokens), spec [0027](0027-maru-server.md) (§2.2 accounts, the wires, the vendor sign-in rule; §8), spec [0019](0019-model-accounts.md), spec [0026](0026-model-fallback-and-failed-turns.md), spec [0032](0032-get-started-and-bot-templates.md) (the reference app that reads usage with the CLI's token), DESIGN.md (Subscription rail, Subscription account card)
+- Related: spec [0029](0029-subscription-engines.md) (Maru does not read, extract, or reuse a CLI's OAuth tokens), spec [0027](0027-maru-server.md) (§2.2 accounts, the wires, the vendor sign-in rule; §8), spec [0019](0019-model-accounts.md), spec [0026](0026-model-fallback-and-failed-turns.md), spec [0032](0032-get-started-and-bot-templates.md) (the reference app that reads usage with the CLI's token), spec [0044](0044-models-page.md), DESIGN.md (Models page)
+
+Updated 2026-11-24: the usage ring no longer sits in the sidebar. It is the small ring on a Models provider row. Window text is behind that row's Usage action. Both still read the usage already on `account.list`. The page does not call `usage.list` or a vendor usage URL, and it keeps the last fraction in memory so a refresh that drops the field does not flash an empty ring.
 
 ## Goal
 

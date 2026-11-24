@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Account } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
@@ -224,7 +224,7 @@ describe('Subscriptions UI', () => {
     expect(within(teamDevices).getAllByRole('listitem')).toHaveLength(1)
   })
 
-  it('updates the sidebar rail ring live when an account event arrives without reload', async () => {
+  it('does not render subscription rings in the sidebar', async () => {
     const harness = createHarnessApi([
       {
         serverId: 'mac',
@@ -240,7 +240,6 @@ describe('Subscriptions UI', () => {
         },
       },
     ])
-    const onOpenSettings = vi.fn()
 
     await mountWithSubscriptions(
       harness.api,
@@ -248,7 +247,7 @@ describe('Subscriptions UI', () => {
         collapsed={false}
         onToggleCollapsed={() => undefined}
         onNewBot={() => undefined}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={() => undefined}
         width={272}
         widthMin={SIDEBAR_WIDTH.min}
         widthMax={SIDEBAR_WIDTH.max}
@@ -259,36 +258,12 @@ describe('Subscriptions UI', () => {
       />,
     )
 
-    const railRegion = await screen.findByRole('region', { name: 'Subscriptions' })
-    await vi.waitFor(() => {
-      const button = within(railRegion).getByRole('button', { name: /alex@example\.com/ })
-      expect(button.getAttribute('data-tone')).toBe('ok')
-    })
-
-    act(() => {
-      harness.pushAccount('mac', 'This Mac', {
-        kind: 'chatgpt',
-        id: 'plan-mac',
-        label: 'alex@example.com',
-        status: 'usage-limit-reached',
-        skipUntil: '2026-11-19T18:00:00.000Z',
-        error: 'Usage limit reached',
-        clientId: 'oaiapp_mac',
-      })
-    })
-
-    await vi.waitFor(() => {
-      const button = within(railRegion).getByRole('button', { name: /Usage limit reached/ })
-      expect(button.getAttribute('data-tone')).toBe('warn')
-    })
-
-    fireEvent.click(within(railRegion).getByRole('button', { name: /alex@example\.com/ }))
-    expect(onOpenSettings).toHaveBeenCalledWith('account')
+    await screen.findByRole('button', { name: 'Account menu' })
+    expect(screen.queryByRole('region', { name: 'Subscriptions' })).toBeNull()
   })
 
-  it('renders the collapsed sidebar rail and empty state cleanly', async () => {
+  it('does not render a collapsed subscription rail', async () => {
     const harness = createHarnessApi([])
-    const onOpenSettings = vi.fn()
 
     await mountWithSubscriptions(
       harness.api,
@@ -296,7 +271,7 @@ describe('Subscriptions UI', () => {
         collapsed
         onToggleCollapsed={() => undefined}
         onNewBot={() => undefined}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={() => undefined}
         width={272}
         widthMin={SIDEBAR_WIDTH.min}
         widthMax={SIDEBAR_WIDTH.max}
@@ -307,11 +282,9 @@ describe('Subscriptions UI', () => {
       />,
     )
 
-    const emptyButton = await screen.findByRole('button', {
-      name: /No connected subscriptions/i,
-    })
-    fireEvent.click(emptyButton)
-    expect(onOpenSettings).toHaveBeenCalledWith('account')
+    await screen.findByRole('button', { name: 'Account menu' })
+    expect(screen.queryByRole('button', { name: /No connected subscriptions/i })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Subscriptions' })).toBeNull()
   })
 
   it('shows empty state with add action in Settings and calls device sign-in/sign-out actions', async () => {
@@ -367,7 +340,7 @@ describe('Subscriptions UI', () => {
     })
   })
 
-  it('lists each usage window with its reset time on the account card and in the rail tooltip', async () => {
+  it('lists each usage window with its reset time on the account card', async () => {
     const started = Date.now()
     const reset = new Date(started + 2 * 60 * 60 * 1000)
     const week = new Date(started + 3 * 24 * 60 * 60 * 1000)
@@ -457,9 +430,9 @@ describe('Subscriptions UI', () => {
         onResizeDragChange={() => undefined}
       />,
     )
-    const railRegion = await screen.findByRole('region', { name: 'Subscriptions' })
-    const ring = await within(railRegion).findByRole('button', { name: /42% used/ })
-    expect(ring.querySelector('[data-ring-mode="usage"]')).toBeTruthy()
+    await screen.findByRole('button', { name: 'Account menu' })
+    expect(screen.queryByRole('region', { name: 'Subscriptions' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /42% used/ })).toBeNull()
   })
 
   it('keeps forced-colors outlines for subscription rings in panel.css', () => {

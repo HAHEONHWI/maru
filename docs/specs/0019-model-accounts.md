@@ -7,6 +7,8 @@
 
 Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
+Updated 2026-11-24: the Settings screen for these accounts is the Models page in spec [0044](0044-models-page.md). This spec still defines `account.add`, sign-in, and removal. The desktop derives a display name from the provider, so a person does not type a label.
+
 ## Goal
 
 Let a user register several model accounts on Maru Server from Maru Settings — a ChatGPT subscription signed in through the browser, a Claude subscription signed in with Claude Code's own login, and API keys (including OpenAI-compatible base URLs) — then see status, test connectivity, remove or rotate credentials, and use those accounts from the existing per-chat model picker.

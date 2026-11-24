@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account, SignInPhase, UsageWindow } from "@chaeyn/maru-protocol";
 import { AGENT_ENGINES, HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
+import { derivedAccountLabel, unsignedSignIn } from "../accounts/display-name.js";
 import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
 import { UsageError } from "../daemon/errors.js";
@@ -33,13 +34,14 @@ export type AccountArgs =
 type DeviceEngine = Exclude<(typeof SIGN_IN_ENGINES)[number], "claude">;
 
 export const ACCOUNT_USAGE = `  account ls                           list accounts
-  account add <id> --provider <name> --label <label> [--base-url <url>]
-                                       read an API key and store it
-  account add <id> --engine claude --label <label>
+  account add <id> --provider <name> [--label <label>] [--base-url <url>]
+                                       read an API key and store it; the label defaults to the provider
+  account add <id> --engine claude [--label <label>]
                                        add a Claude subscription that uses Claude Code on this server
   account rm <id>                      remove an account and its key
   account test <id>                    check that the key is accepted
-  account signin <id> --label <label>  sign in with ChatGPT
+  account signin <id> [--label <label>]
+                                       sign in with ChatGPT; an existing Claude subscription opens Claude's page
   account signin <id>                  sign in a Claude subscription: open the page, paste the code
   account signin <id> --cancel         end an open Claude sign-in
   account signin <device> --engine codex
@@ -191,23 +193,23 @@ function parseAdd(argv: readonly string[]): AccountArgs {
       continue;
     }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
-    if (id !== undefined) throw new UsageError("usage: maru account add <id> --provider <name> --label <label>");
+    if (id !== undefined) throw new UsageError("usage: maru account add <id> --provider <name> [--label <label>]");
     id = token;
   }
   if (engine !== undefined) {
-    if (id === undefined || label === undefined || provider !== undefined || baseUrl !== undefined) {
-      throw new UsageError("usage: maru account add <id> --engine claude --label <label>");
+    if (id === undefined || provider !== undefined || baseUrl !== undefined) {
+      throw new UsageError("usage: maru account add <id> --engine claude [--label <label>]");
     }
     const agent = AGENT_ENGINES.find((item) => item === engine);
     if (agent === undefined) throw new UsageError(`unknown engine ${engine}`);
-    return { action: "add-subscription", id, engine: agent, label };
+    return { action: "add-subscription", id, engine: agent, label: label ?? derivedAccountLabel(agent) };
   }
-  if (id === undefined || provider === undefined || label === undefined) {
-    throw new UsageError("usage: maru account add <id> --provider <name> --label <label> [--base-url <url>]");
+  if (id === undefined || provider === undefined) {
+    throw new UsageError("usage: maru account add <id> --provider <name> [--label <label>] [--base-url <url>]");
   }
   const known = HTTP_PROVIDERS.find((item) => item === provider);
   if (known === undefined) throw new UsageError(`unknown provider ${provider}`);
-  const parsed: AccountArgs = { action: "add", id, provider: known, label };
+  const parsed: AccountArgs = { action: "add", id, provider: known, label: label ?? derivedAccountLabel(known) };
   if (baseUrl !== undefined) return { ...parsed, baseUrl };
   return parsed;
 }
@@ -283,7 +285,7 @@ function parseSignin(argv: readonly string[]): AccountArgs {
       continue;
     }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
-    if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
+    if (id !== undefined) throw new UsageError("usage: maru account signin <id> [--label <label>]");
     id = token;
   }
   if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity|cursor] [--cancel]");
@@ -303,10 +305,9 @@ function parseSignin(argv: readonly string[]): AccountArgs {
 async function signInClaude(id: string, socketPath: string, options: RunOptions): Promise<CliResult> {
   const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
   const existing = accounts.find((account) => account.id === id);
-  if (existing?.kind === "chatgpt") return signIn({ action: "signin", id, label: existing.label }, socketPath, options);
-  if (existing?.kind !== "subscription") {
-    throw new UsageError(`no Claude subscription ${id}; a ChatGPT sign-in needs --label`);
-  }
+  const choice = unsignedSignIn(existing?.kind, existing?.label);
+  if (choice.kind === "api-key") throw new UsageError(`${id} is an API key`);
+  if (choice.kind === "chatgpt") return signIn({ action: "signin", id, label: choice.label }, socketPath, options);
   writePhase(options, "preparing");
   const { url } = await callMethod(socketPath, "account.signIn", { id }, SIGN_IN_TIMEOUT_MS, options.env);
   writePhase(options, "waiting-for-code");
