@@ -63,6 +63,9 @@ describe("maru import usage", () => {
     const unknown = await run(["import", "nope"], { env, home });
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toContain("unknown import source");
+    const synthetic = await run(["import", "synthetic"], { env, home });
+    expect(synthetic.exitCode).toBe(2);
+    expect(synthetic.stderr).toContain("--label");
   });
 
   it("writes the export skill without a daemon and rejects a bundle on a session import", async () => {

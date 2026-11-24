@@ -225,7 +225,7 @@ The methods follow spec 0027 §2.4: JSON frames, client-made ids, and a `key` on
 | `note.update` | no | `{ id, update, origin }`, only to connections that opened the note, and not to the connection that pushed it |
 | `backup` | yes | the newest `backups` row |
 
-Settings parity (spec 0027 §2.4) applies with one change: `note.sync`, `note.push`, `note.open`, and `note.close` move Yjs bytes and have no use on a command line. They join `hello` on the parity test's list of exceptions. Every other method has a `maru` command: `maru note ls / new / cat / write / edit / mv / rm / restore / search / backlinks / revisions / revert`, `maru collection query`, `maru mcp token ls / add / rm`, `maru backup status / schedule`, and `maru import notion / obsidian`.
+Settings parity (spec 0027 §2.4) applies with one change: `note.sync`, `note.push`, `note.open`, and `note.close` move Yjs bytes and have no use on a command line. They join `hello` on the parity test's list of exceptions. Every other method has a `maru` command: `maru note ls / new / cat / write / edit / mv / rm / restore / search / backlinks / revisions / revert`, `maru collection query`, `maru mcp token ls / add / rm`, `maru backup status / schedule`, and `maru import notion / obsidian / synthetic`.
 
 The move lock of spec 0038 needs no change. The read methods above join `READ_METHODS`, and the gate refuses the rest while the main device moves. A client keeps a refused push in its pending log and sends it again after the move.
 
@@ -422,6 +422,7 @@ Both importers read their source, convert it, and send batches of notes to the d
 - **Links are resolved after all items exist.** The importer writes each internal link as the id form when its target was imported, and lists the rest (§7.6).
 - **Duplicates.** Two items from any sources whose title and whitespace-normalized body are equal, and whose properties are equal, are one note. The second item's source id points to the same note, and the report lists the pair as merged. Items that share only a title are both imported and listed as possible duplicates with links to both, for the owner to merge in the app.
 - **Dates.** A note's `created` and `updated` come from the source.
+- **Runs.** `note.import` opens a run, writes one batch, or finishes it. The finish writes `report.json` and `report.md`, imports the report note, and returns `PASS` or the failing criteria of §7.6. An unfinished run for the same kind and label is resumed. `maru import synthetic --label <label>` sends the built-in synthetic reader (the interface Notion and the vault implement) and prints that result.
 
 #### 7.3 Notion: the API
 

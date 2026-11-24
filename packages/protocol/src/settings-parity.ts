@@ -124,6 +124,7 @@ export const SETTINGS_METHODS = [
   "mcp.token.list",
   "mcp.token.add",
   "mcp.token.remove",
+  "note.import",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -299,6 +300,7 @@ export const MARU_COMMANDS = [
   { command: "maru mcp token ls", method: "mcp.token.list" },
   { command: "maru mcp token add", method: "mcp.token.add" },
   { command: "maru mcp token rm", method: "mcp.token.remove" },
+  { command: "maru import synthetic", method: "note.import" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(
