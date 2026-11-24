@@ -1,0 +1,251 @@
+# 0038. Choose the main device and move it
+
+- Status: proposed (design only, no implementation yet)
+- Milestone: public alpha (first run with no setup, PRODUCT.md §14)
+- Issue: #666
+- Related: spec [0027](0027-maru-server.md) (§2.9 devices, §2.10 remote access, §3.1 layout, §3.2 backup), spec [0032](0032-get-started-and-bot-templates.md) (Get started, open question 3), spec [0022](0022-required-tools-setup.md) (Maru Server install), #665 and its pull request #676 (relative connector folder, Change address), #678 (Workers that never started), the task list in [0038-main-device-plan.md](0038-main-device-plan.md)
+
+## Goal
+
+Every install has one main device. It holds the bots, the conversations, and the settings, and it keeps working while the app is closed. Today a person never chooses it, and moving it takes a terminal on two machines.
+
+This spec decides three things:
+
+1. **First run.** The Get started step "Connect Maru Server" becomes "Choose where Maru lives", with three choices that the app carries out itself.
+2. **The move.** Settings → Devices marks the main device, and **Make this the main device…** moves it to another device. `maru primary move <device>` does the same.
+3. **Reach.** The app reaches a main device on another computer over an ssh port forward by default, or at an address the person gives.
+
+**Words.** The app says "main device". The protocol, the CLI, and the code say `primary`. Both mean the same machine. In a move, the **source** is the current main device and the **target** is the device that becomes the main device.
+
+## User stories
+
+- I install Maru on my laptop and pick my always-on computer from my ssh hosts. The app installs Maru Server there, connects, and I never open a terminal.
+- I started with the main device on my laptop. Later I open Settings → Devices, press **Make this the main device…** on my home server, read what will not carry over, and press **Move**. A few minutes later the app is connected to the home server and my bots are there.
+- The new main device does not work. I press **Go back** and the old one is the main device again.
+- My second laptop was closed during the move. When I open it, the app says that Maru moved and asks once before it switches.
+
+## Scope / non-goals
+
+| In | Out |
+| --- | --- |
+| The step "Choose where Maru lives" with three choices | Automatic hand-over when the main device goes down |
+| A reach record (`address` or `ssh`) for the app and for a joined device | Two main devices that stay in sync |
+| The ssh port forward, kept by the process that dials | Moving between accounts |
+| `primary.check`, `primary.move`, `primary.status`, and the `maru primary` commands | A client-only computer or a Windows host as the target |
+| Sealed secrets carried to the target, with a named fallback | Adding this computer as a joined device during first run (follow-up) |
+| The `moved` answer for other apps and joined devices | A server identity key, and a switch to a new address with no question |
+| Go back and the 7-day copy on the old main device | Carrying an agent CLI's own sign-in (spec 0029) |
+| | A move while a turn or a Worker runs. The person waits or stops it |
+| | ssh with a password. A key or an agent is required |
+
+## Design
+
+### The reach record
+
+One shape says how a process dials the main device. The desktop app stores it for its paired server. A joined device stores it in `join.json`. A move takes one as input.
+
+```json
+{ "kind": "address", "url": "wss://maru.example.com" }
+```
+
+```json
+{ "kind": "ssh", "host": "test-box", "port": 8787 }
+```
+
+- `address` is the base URL a client dials today (spec 0027 §2.9). The Cloudflare Access headers still apply to it.
+- `ssh` names a host or an alias from the ssh config of the machine that dials, and the loopback port of Maru Server on that host.
+- On the command line a reach is a URL, or `ssh:<host>` with an optional `:<port>`.
+- The app's stored file becomes `{ version: 2, server: { reach, device, previous } }`. `previous` is the reach before the last move, or null. A version 1 file with `url` is read as an `address` reach.
+- `join.json` gains `reach`. A file with only `primary` is read as an `address` reach.
+
+### The ssh port forward
+
+The process that dials keeps its own forward. The app keeps one for itself. A joined daemon with an `ssh` reach keeps one for itself. They share no port and no process, so one can stop without the other.
+
+- The forward is the system `ssh` with `-N`, `BatchMode=yes`, `ExitOnForwardFailure=yes`, `ServerAliveInterval=15`, `ServerAliveCountMax=3`, `ControlMaster=no`, and `-L 127.0.0.1:<local>:127.0.0.1:<port>`.
+- `<local>` is a free port that the operating system gives at each start. It is not stored. The client dials `ws://127.0.0.1:<local>`.
+- When `ssh` exits, the owner starts it again with the back-off of the join link (1 second, doubling, 30 seconds at most). The connection status shows the last line `ssh` printed.
+- `BatchMode` means `ssh` never asks for a password. A host that needs one fails the check with "ssh to `<host>` asks for a password. Set up a key, or use an address."
+- The code is one module in `packages/runner`, next to `sshOptions`. The desktop app and the server both import that package already.
+
+The forward is the default because it needs no extra software and reuses the access that installed the server. The server still listens on loopback only (spec 0027 §2.10).
+
+### First run: choose where Maru lives
+
+The step replaces "Connect Maru Server" in spec 0032. It shows one sentence, "The main device holds your bots and conversations and keeps working when this app is closed.", and three cards. No card is selected at first. A card opens a dialog that lists what the app will do, asks once, then shows one row per stage with the output. The step is done when the server status is connected, as today.
+
+| Choice | Checks | Does |
+| --- | --- | --- |
+| **This computer.** "Good for trying Maru. Bots stop when this computer sleeps." | Node 24 or newer, npm, tmux 3.2 or newer, 1 GB free | Runs the installer with `--server --service`, asks the server for a pairing code, and pairs at `ws://127.0.0.1:8787`. This is today's install (spec 0022), run from the step |
+| **Another computer I sign in to over ssh.** "Recommended when a computer stays on." | One probe script over ssh: the host answers with a key, Linux or macOS, Node 24 or newer, npm, tmux 3.2 or newer, 1 GB free, and whether Maru Server is already there. On Linux it also reads whether the user service outlives the ssh session | Installs over ssh, starts the service, runs `maru device pair <name>` over ssh for a code, starts the forward, pairs through it, and saves an `ssh` reach |
+| **A computer that already runs Maru.** | The address is `ws://` or `wss://` and answers. The code is accepted | Pairs with an address and a code, as today, and saves an `address` reach |
+
+- **The ssh host** is picked from the hosts of the ssh config (the list of spec 0025) or typed.
+- **A host that already runs Maru Server** skips the install. The dialog says "`<host>` already runs Maru. This app will pair with it." The app still gets the code over ssh, so the person types nothing.
+- **Lingering.** When the Linux user service would stop at sign-out, the dialog shows a warning with the command that fixes it. The warning does not block.
+- **This computer as a device.** The ssh choice does not add this computer as a joined device. That needs a second install on the laptop and doubles the ways first run can fail. Terminals on this computer work without it. Adding it is a follow-up in Settings → Devices.
+
+**Failure handling.** The stages are Check, Install, Start, and Connect. A failed stage shows the reason and stops. The reason is the installer's last `maru install:` line, or the last line of `ssh`. **Try again** reruns from the failed stage. Every stage is safe to rerun: the install is skipped when the probe finds it, and a new pairing code replaces the old one. **Choose another place** returns to the cards. The app writes its paired-server file only after the `hello` succeeds, so a failure never leaves a half-paired app. A server that was installed stays installed, and the next try uses it.
+
+### Settings → Devices
+
+- The main device is the first row and has a **Main device** pill. Its muted line says how this app reaches it: "This app reaches it over ssh to `<host>`" or "This app reaches it at `<address>`", with **Change**. Change is the **Change address** form of #676 with both reach kinds. It checks the new reach with a `hello` before it saves.
+- A row of kind `joined` that is online, and a row of kind `ssh`, has **Make this the main device…**. Client rows and offline rows do not.
+- After a move, the row of the old main device has a muted line "Was the main device until `<date>`. Its copy is kept until `<date>`.", with **Go back** and **Delete copy**.
+
+**Make this the main device…** opens a dialog with four steps.
+
+1. **Check.** The dialog asks one question, "How will Maru reach `<target>`?", with **Over ssh** (prefilled with the device's alias) and **At an address**. Then it shows the result of `primary.check`: blockers in the danger color, notes, and the sign-in table (below). **Move** is enabled when there is no blocker. It asks once, and the confirmation names what will not carry over.
+2. **Move.** One row per phase, updated from `move` events.
+3. **Reconnect.** The app switches to the reach from step 1 and keeps its device key. When that reach does not work from this app, the app shows the reach form.
+4. **Confirm or go back.** The dialog shows that the app is connected and that the counts of bots, conversations, routines, and skills match the source. **Send a test message** sends an ordinary message to the bot the person picks and shows the reply. **Done** closes the dialog. **Go back** is described below.
+
+### The move
+
+The source daemon runs every step. The app or the CLI only starts the move and watches it, so a closed app does not strand a move.
+
+**The device rows.** A device row stands for a machine, and `kind` is its role. The move changes two kinds and no id: the target's row becomes `primary`, and the source's row becomes `joined` with a new public key. Pins and Workers that name a device keep pointing at the same machine. An ssh row whose host is the target needs no revoke, because that row is now the primary. No migration is needed.
+
+**The record.** The source keeps `<data directory>.move.json` (mode 0600) beside its data directory, like the lock file of `maru restore`. It is outside the directory because the directory itself is renamed during the move.
+
+```json
+{
+  "version": 1,
+  "id": "…",
+  "target": { "device": "…", "name": "test-box" },
+  "reach": { "kind": "ssh", "host": "test-box", "port": 8787 },
+  "phase": "locked",
+  "startedAt": "…",
+  "handedOverAt": null,
+  "keepUntil": null,
+  "copyDeletedAt": null,
+  "devices": [{ "id": "…", "publicKey": "…" }],
+  "reason": null
+}
+```
+
+**Phases.** At most one of the two machines accepts writes in every phase.
+
+| Phase | Source | Target |
+| --- | --- | --- |
+| (none) | Main device | Joined or ssh device |
+| `locked` | Locked: reads only | Being prepared |
+| `carried` | Locked | Restored and **held**: reads only, scheduler off |
+| `handed-over` | Joined device. Answers `moved`. Keeps the copy | Main device |
+| `cancelled` | Main device again | Held copy that nothing uses |
+| `reverted` | Main device again | Told to stand down |
+
+**Check** changes nothing. `primary.check { target, reach }` returns blockers, notes, the sign-in table, and what happens to secrets.
+
+- Blockers on the source: a turn that is `queued` or `running`, a pending approval, a Worker that is `running`, `waiting`, or `blocked` on any device, another move, or a locked secret store. A Worker that never started (#678) does not block. It moves as a row.
+- Blockers on the target: it is not an online `joined` device or an `ssh` device, it is not Linux or macOS, Node is older than 24, tmux is older than 3.2, free disk is under twice the size of the source's data directory plus 1 GB, a joined target runs another Maru version, or an ssh target already holds a main device with its own data. That data is never overwritten.
+- Blocker on the reach: an `ssh` reach that does not connect from the source with a key.
+- **Sign-in table.** One line per agent CLI, with the version and the sign-in state on the source and on the target, side by side. A CLI that is signed in on the source and not on the target is marked "Sign in on `<target>` after the move". An agent CLI's sign-in never moves, because Maru does not read a CLI's credentials (spec 0029).
+- Notes: the joined devices and apps that will not follow by themselves (below), and that each ssh device is reached from the target after the move.
+
+**Lock.** `primary.move { id, target, reach, withoutSecrets? }` runs the check again and writes the record with `locked`. From then on one gate refuses every method that is not on the list of read methods in `packages/protocol`, with `unavailable` and "The main device is moving to `<target>`." A method that is added later is refused by default. The scheduler fires no routine and no wake. `POST /hooks/<id>` answers 503 with `Retry-After`. `POST /pair` is refused. Reads, `primary.status`, and the `move` events keep working.
+
+**Carry.**
+
+1. The source prepares the target with `maru primary prepare`. It runs over ssh for an ssh device, after the installer has put the source's Maru version there. A joined device runs it when the source asks `primary.prepare` over the link (spec 0027 §2.9, asking a joined device). Prepare makes a stage directory `<data directory>.arrive` (mode 0700), makes an X25519 key pair in it, and reports the public key, the sealing source, and the versions.
+2. The source writes the bundle: the archive of `maru backup` with two more members, `move/manifest.json` and `move/secrets.sealed`. The manifest has the move id, the row counts, the source's new joined public key, and the source's X25519 public key.
+3. The target pulls the bundle with `maru primary receive --from <url>`: `GET /move/<id>/bundle` with a one-time token that the source passes on the command's standard input or in the ask. An ssh target reaches the source through a reverse forward of the same ssh command. A joined target uses the reach it already has.
+4. Receive checks the archive as `maru restore` does and checks the move id. A joined target sets its joined directory aside as `<data directory>.joined`. Receive restores, writes the secrets into the target's own store, applies the two row changes, writes `arrival.json` with `held`, installs the service, starts it, and waits for `/healthz`. The phase is `carried`.
+
+Prepare and receive are safe to rerun. Each one reads what is on disk, and a second run replaces the stage or a held copy. Receive refuses a data directory that is neither joined nor held.
+
+**Hand over.**
+
+1. The source dials the target through the reach as the joined device it is about to be. `primary.status` there must name the same move and the same counts.
+2. The source writes `handed-over` with `keepUntil` seven days ahead. This write is the commit point. The record also stores the id and public key of every paired device, for the `moved` answer.
+3. The source calls `primary.release` on the target, which ends the hold and starts the scheduler.
+4. The source asks each online joined device `primary.moved`, closes every client connection with `moved`, and starts a detached `maru primary retire`. Retire stops the service, renames the data directory to `<data directory>.moved`, writes a joined data directory with the reach and the new key, installs the joined service, and starts it. It leaves the old sealing key in place, because Go back needs it.
+
+**When a step fails.** Before the commit point, the source unlocks, writes `cancelled` with the reason, and is the main device again. Nothing the person had is changed. The target's held copy does nothing and the next receive replaces it. The source also cancels a move that is still `locked` or `carried` after 30 minutes, or when the daemon restarts in one of those phases. After the commit point, a restart of the source finishes the remaining steps. Both `primary.release` and retire are safe to repeat.
+
+**A follow-up that was due** during the lock fires once on the target, and a check-in is skipped, by the start-up rules of spec 0037.
+
+### Secrets
+
+The move carries the sealed secrets, sealed for the target.
+
+- The source reads every entry of its store and seals them as one blob in the container format of `secrets.enc`, with a raw 32-byte key. The key is HKDF-SHA256 of an X25519 exchange between the target's prepare key and a key pair that the source makes for this move. The salt is the move id.
+- The target's public key reaches the source over ssh, or as the answer to the ask. A joined target also signs it with its device key, and the source checks the signature against the stored public key. A tunnel between the two machines cannot swap the key.
+- Receive opens the blob in memory, deletes the prepare key, and writes each entry with the target's own secret store. The entries are then sealed under the target's own systemd credential or Keychain item. The plain text is never written to disk, is never in the backup archive, and is never logged.
+- `maru backup` does not change. A backup still has no secrets.
+
+**The exact fallback.** When the target has no sealing source that works unattended (none, or one that needs `maru unlock`), the bundle has no `move/secrets.sealed`. The check then lists by name every model account, connector connection, and hook that has a stored secret. `primary.move` is refused with `confirmation_required` until the caller sends `withoutSecrets: true`. After the move those entries need their key or sign-in again, as after `maru restore` today.
+
+A ChatGPT plan token rotates on refresh. After the target has refreshed one, the copy on the old main device holds a dead token, so that account needs a new sign-in after a Go back.
+
+### How other paired apps and joined devices learn the new address
+
+The server cannot know the address each client uses. A tunnel host name that the person points at the target needs no change on any client, because the device keys moved with the database. For everything else there is one answer, `moved`.
+
+- **The answer.** While the record is `handed-over`, the old main device answers every `hello` on its loopback port with the error `moved`. It first checks the signature against the device keys in the record, so only a device that was paired at the move gets the answer. The error carries `moved { name, address, at }`. `address` is the URL of the move's reach when that reach is an `address`, and null when it is `ssh`, because an ssh alias means nothing on another machine. A joined daemon accepts a WebSocket on that port only for this answer.
+- **An app** that gets `moved` shows a banner: "Maru moved to `<name>` on `<date>`." With an address the banner has **Switch**, which checks the address with a `hello` and saves it. Without one it has **Choose how to reach it**, which opens the reach form. The app never switches without that one press, because the old machine could be taken over later and Maru Server has no identity key that an app could check.
+- **A joined device that is online at the move** is told over the link it already trusts, with the ask `primary.moved { address }`. With an address it checks it with a `hello`, rewrites `join.json`, and reconnects. This is no new trust: a joined device already runs what its primary asks.
+- **A joined device that is told later**, by a `moved` answer to its own dial, does not follow by itself. It logs the answer, and `maru status` shows "the primary moved to `<name>`". `maru primary follow <reach>` on that device checks the reach and rewrites `join.json`, keeping the device key.
+- **When the old main device is switched off**, nothing can answer. The app shows its ordinary "cannot connect" state, and the person uses **Change** in Settings → Devices or Settings → Connection. The check step names the apps and joined devices this applies to before the move, so the person sees it first.
+
+**Compatibility.** `moved` is a new error code in a closed schema. An app that does not know it shows a connection error. Update the apps before the first move.
+
+### Go back, and the copy on the old main device
+
+- **What is kept.** `<data directory>.moved` on the old main device, with its `secrets.enc` and its sealing key. A joined target also keeps `<data directory>.joined`.
+- **How long.** Seven days from the hand-over. The joined daemon on the old main device deletes the copy and the old sealing key at its first start or daily check after `keepUntil`. The record stays, so the `moved` answer keeps working.
+- **Where the person deletes it.** **Delete copy** on the device's row in Settings → Devices, or `maru primary forget` on that machine.
+- **Go back** is `maru primary back` on the old main device. It tells the target to stand down (`primary.abandon`), stops the joined service, puts `<data directory>.moved` back, installs the primary service, starts it, and writes `reverted`. The target stops acting as a main device. A target that was a joined device puts its joined directory back.
+- **What Go back loses.** The copy is as of the lock. Everything done on the new main device after the move is lost, and the confirmation says so. To keep that work, move again in the other direction instead.
+- **A target that does not answer.** Go back says "`<target>` could not be told to stop. If it still runs, it keeps acting as a main device. Stop Maru there first." and asks again before it continues.
+- **In the app.** The app runs `maru primary back` and `maru primary forget` for the person when the old main device is this computer or the ssh host of `previous`. Otherwise it shows the command to run there.
+
+### Protocol and commands
+
+| Method | Answered by | Meaning |
+| --- | --- | --- |
+| `primary.check { target, reach }` | Main device | Blockers, notes, sign-in table, secrets outcome. Changes nothing |
+| `primary.move { id, target, reach, withoutSecrets? }` | Main device | Starts the move. A repeated `id` returns the same move |
+| `primary.status {}` | Any daemon | The move in progress or the last one, the hold, and `keepUntil` |
+| `primary.release { move }`, `primary.abandon { move }` | Target | Only the source's device may call them |
+
+The `move` event is a passing event with the move and its phase, like `account.signIn`. It is not stored, because the source's database is frozen. Three device requests are added: `primary.prepare`, `primary.receive`, and `primary.moved`. The `hello` error gains the code `moved` and the optional `moved` object.
+
+| Command | Does |
+| --- | --- |
+| `maru primary check <device> [--reach <reach>]` | `primary.check` |
+| `maru primary move <device> [--reach <reach>] [--without-secrets] [--yes]` | Prints the check, asks once, runs `primary.move`, and prints each phase. The default reach of an ssh device is `ssh:<its alias>`. A joined device needs `--reach` |
+| `maru primary status` | `primary.status` |
+| `maru primary back`, `maru primary forget` | Host commands on the old main device, like `maru restore`. Not socket methods |
+| `maru primary follow <reach>` | Host command on a joined device |
+| `maru primary prepare`, `maru primary receive`, `maru primary retire` | Run by the move. Not listed in the help |
+
+`<device>` is a device id or a unique device name, resolved as in `maru worker start --device`.
+
+## Security and approvals
+
+- A move is a risky action (PRODUCT.md §4). `primary.move`, `maru primary back`, and `maru primary forget` each ask once and write an audit row. A bot's turn token cannot call any `primary.*` method.
+- The bundle route needs a one-time token, exists only while a move is `locked`, and serves one move. The token is never a command argument.
+- Secrets leave the source only sealed to a key that the target made for this move. The copy on the old main device stays sealed under its own key until it is deleted.
+- `moved` is answered only to a device whose signature matches a key that was paired at the move. An app asks before it follows the answer.
+- The server still binds loopback only. The forward and the reverse forward bind `127.0.0.1` on both ends.
+
+## Test plan
+
+- Reach: version 1 files and `join.json` without `reach` are read as addresses. The forward restarts after `ssh` exits. A password prompt fails with the named reason. Tests use a dummy `ssh` in a temporary folder.
+- First run: each choice per stage (pass, fail, try again, already installed) with a fake target. `npm run e2e:get-started` walks "This computer". UI audit states for the cards, the ssh check, and a failed stage.
+- Check: one test per blocker. A Worker that never started does not block. The sign-in table for a missing and a different sign-in.
+- Lock: a write method is refused and a read is answered. No routine fires. A restart while `locked` cancels the move.
+- Carry: two daemons in temporary folders move a database with bots, conversations, routines, skills, a plugin connector, and secrets. The target has the same counts, the connector starts, and the secrets open under the target's key. A bundle with a wrong token, a wrong move id, or a changed blob is refused. The fallback lists the right names and needs `withoutSecrets`.
+- Hand over: at no point do both daemons accept a write. A failure before the commit point leaves the source as it was. A restart after it finishes the move. The old main device answers `moved` to a paired key and refuses an unknown one.
+- Go back and forget: the old main device is the primary again with its data and secrets. The copy is deleted after `keepUntil`, and `moved` still answers.
+- Desktop: the Devices rows, the four dialog steps, the banner, and Go back with a local, an ssh, and an unreachable old main device.
+- Protocol samples and the settings parity list cover the new methods.
+
+## Open questions
+
+1. **Windows clients.** The forward is the default on every platform that has the system `ssh`. Nobody has run it on Windows OpenSSH yet. Until someone does, the Windows build should offer the address choice first.
+2. **A macOS target over ssh.** The Keychain is often closed to a session that has no window. If the target's store cannot seal there, the move uses the fallback. A real macOS target has to confirm which case applies.
+3. **Terminals on the old main device.** The move does not block on open terminals, and their tmux sessions keep running. Whether the app reattaches them once the machine is a joined device is not checked here.
+4. **The default folder.** A setting that means "a folder on the main device" names a path that may not exist on the target. The check does not test it yet.
+5. **Seven days** is a judgment. The owner may prefer a longer time or no automatic delete.
