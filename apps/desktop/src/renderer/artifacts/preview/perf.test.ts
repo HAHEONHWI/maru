@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
 import { documentEditorExtensions } from '../extensions'
 import { documentPreview } from './preview'
+import { setPreviewWorkTracking, takePreviewWork } from './previewWork'
 
 function installCodeMirrorDom(): void {
   const rect = {
@@ -33,6 +34,7 @@ function installCodeMirrorDom(): void {
 
 describe('document preview performance', () => {
   afterEach(() => {
+    setPreviewWorkTracking(false)
     document.body.replaceChildren()
   })
 
@@ -45,6 +47,7 @@ describe('document preview performance', () => {
     const body = lines.join('\n')
     const parent = document.createElement('div')
     document.body.append(parent)
+    setPreviewWorkTracking(true)
     const view = new EditorView({
       parent,
       state: EditorState.create({
@@ -53,17 +56,25 @@ describe('document preview performance', () => {
         extensions: [...documentEditorExtensions(), documentPreview()],
       }),
     })
+    const built = takePreviewWork()
     view.dispatch({ selection: { anchor: 0 } })
     view.dispatch({ changes: { from: 0, insert: 'a' }, selection: { anchor: 0 } })
-    const typeStart = performance.now()
+    takePreviewWork()
     view.dispatch({ changes: { from: 0, insert: 'b' }, selection: { anchor: 0 } })
-    const typed = performance.now() - typeStart
-    const moveStart = performance.now()
-    view.dispatch({ selection: { anchor: 0 } })
-    const moved = performance.now() - moveStart
+    const typed = takePreviewWork()
+    view.dispatch({ selection: { anchor: view.state.doc.length } })
+    const moved = takePreviewWork()
     expect(view.state.doc.lines).toBeGreaterThan(2000)
-    expect(typed).toBeLessThan(50)
-    expect(moved).toBeLessThan(50)
+    expect(view.state.doc.sliceString(0, 2)).toBe('ba')
+    expect(built.inline).toBeGreaterThan(view.state.doc.length / 2)
+    expect(typed.block).toBe(0)
+    expect(typed.line).toBe(0)
+    expect(typed.inline).toBeGreaterThan(0)
+    expect(typed.inline).toBeLessThan(built.inline / 20)
+    expect(moved.block).toBe(0)
+    expect(moved.line).toBe(0)
+    expect(moved.inline).toBeGreaterThan(0)
+    expect(moved.inline).toBeLessThan(built.inline / 20)
     view.destroy()
   })
 })

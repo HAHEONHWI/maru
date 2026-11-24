@@ -13,6 +13,7 @@ import type * as Y from 'yjs'
 import { nextPosition } from '../../../shared/document-tree'
 import { listDocuments, publishDocumentTitle, useDocumentsSnapshot } from '../catalog'
 import { titleFieldText } from '../titleField'
+import { useYText } from '../useYText'
 import { getDocumentsApi } from '../client'
 import { newDocumentId, openDocumentTab, setDocumentAlert, useDocumentAlert } from '../commands'
 import { releaseDocument, retainDocument, type DocumentHandle } from '../documents'
@@ -418,17 +419,6 @@ function collectionSnapshot(doc: Y.Doc): string {
     hasSchema: doc.share.has('schema'),
     hasViews: doc.share.has('views'),
   })
-}
-
-function useYText(text: Y.Text): string {
-  return useSyncExternalStore(
-    (listener) => {
-      text.observe(listener)
-      return () => text.unobserve(listener)
-    },
-    () => text.toString(),
-    () => text.toString(),
-  )
 }
 
 function replaceText(doc: Y.Doc, text: Y.Text, next: string): void {

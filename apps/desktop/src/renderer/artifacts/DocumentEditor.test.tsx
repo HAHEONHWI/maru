@@ -40,6 +40,40 @@ describe('DocumentEditor', () => {
     expect(screen.getAllByRole('button', { name: 'Add property' })).toHaveLength(2)
   })
 
+  it('shows a title typed before deferred effects in the other pane', async () => {
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([{ id: 'document-plan', title: 'Field', body: 'River' }])
+    startCatalog(api)
+    const seen = new Promise<HTMLInputElement>((resolve, reject) => {
+      let timeoutId = 0
+      const observer = new MutationObserver(() => {
+        const inputs = document.querySelectorAll('input[aria-label="Title"]')
+        const first = inputs[0]
+        if (inputs.length < 2 || !(first instanceof HTMLInputElement)) return
+        observer.disconnect()
+        clearTimeout(timeoutId)
+        resolve(first)
+      })
+      timeoutId = window.setTimeout(() => {
+        observer.disconnect()
+        reject(new Error('title input did not mount'))
+      }, 1000)
+      observer.observe(document.body, { childList: true, subtree: true })
+    })
+    render(
+      <>
+        <DocumentEditor documentId="document-plan" />
+        <DocumentEditor documentId="document-plan" />
+      </>,
+    )
+    const first = await seen
+    expect(first.value).toBe('Field')
+    fireEvent.change(first, { target: { value: 'River documents' } })
+    const after = screen.getAllByLabelText('Title') as HTMLInputElement[]
+    expect(after.map((input) => input.value)).toEqual(['River documents', 'River documents'])
+  })
+
   it('shows the parent collection schema instead of Add property', async () => {
     const api = createDocumentsMemory()
     setDocumentsApi(api)
