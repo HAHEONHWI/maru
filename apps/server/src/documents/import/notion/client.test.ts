@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createNotionClient, notionId, type Clock } from "./client.js";
+import { createNotionClient, notionId, transientNetworkError, type Clock } from "./client.js";
 
 const SECRET = "secret-canary-notion-7f3a";
 const PAGE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -142,5 +142,26 @@ describe("Notion client", () => {
       `POST https://notion.example/v1/databases/${PAGE_ID}/query`,
       `GET https://notion.example/v1/pages/${PAGE_ID}/properties/authors?page_size=100`,
     ]);
+  });
+});
+
+describe("a dropped connection", () => {
+  it("retries a reset socket and gives up on a refusal from Notion itself", async () => {
+    const reset = Object.assign(new Error("fetch failed"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
+    expect(transientNetworkError(reset)).toBe(true);
+    expect(transientNetworkError(new Error("Notion refused the integration secret"))).toBe(false);
+    let calls = 0;
+    const client = createNotionClient({
+      secret: "secret_test",
+      origin: "http://127.0.0.1:1",
+      clock: { now: () => 0, sleep: () => Promise.resolve() },
+      fetch: (() => {
+        calls += 1;
+        if (calls === 1) return Promise.reject(reset);
+        return Promise.resolve(new Response(JSON.stringify({ object: "block", id: "0".repeat(32), type: "paragraph", has_children: false, paragraph: { rich_text: [] } }), { status: 200 }));
+      }) as typeof fetch,
+    });
+    await client.block("0".repeat(32));
+    expect(calls).toBe(2);
   });
 });

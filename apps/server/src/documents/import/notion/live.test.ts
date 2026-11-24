@@ -54,7 +54,7 @@ describe("maru import notion", () => {
     };
 
     const dry = await cli(["import", "notion", "--label", LABEL, "--dry-run"], `${SECRET}\n`);
-    expect(dry.exitCode).toBe(0);
+    expect({ exitCode: dry.exitCode, stderr: dry.stderr }).toEqual({ exitCode: 0, stderr: "" });
     expect(dry.stdout).toBe(
       `Pages: ${String(server.pages)}\nAttachments: ${String(server.attachments)}\nExternal files: 1\ndry-run\n`,
     );
@@ -68,9 +68,10 @@ describe("maru import notion", () => {
     expect(first.stdout).toContain(attachments);
     expect(first.stdout).toContain("No failed download.");
     expect(first.stdout).toContain("## Text check\n\nNone.");
-    expect(first.exitCode).toBe(1);
+    expect({ exitCode: first.exitCode, stderr: first.stderr }).toEqual({ exitCode: 1, stderr: "" });
 
     const second = await cli(["import", "notion", "--label", LABEL]);
+    expect(second.stderr).toBe("");
     expect(second.stdout).toContain("Created: 0");
     expect(second.stdout).toContain("Updated: 0");
     expect(second.stdout).toContain(pages);
