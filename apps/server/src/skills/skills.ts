@@ -16,7 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorCode } from "../daemon/errors.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
@@ -184,8 +184,13 @@ export interface OwnedVersion {
   readonly hash: string;
 }
 
+export interface SkillExtraFile {
+  readonly path: string;
+  readonly bytes: Buffer;
+}
+
 export type SkillChange =
-  | { readonly kind: "create"; readonly name: string; readonly content: string }
+  | { readonly kind: "create"; readonly name: string; readonly content: string; readonly files?: readonly SkillExtraFile[] }
   | { readonly kind: "update"; readonly name: string; readonly content: string; readonly baseHash: string }
   | { readonly kind: "retire"; readonly name: string; readonly baseHash: string };
 
@@ -250,11 +255,23 @@ export function applySkillChange(
   const folder = join(skillsRoot(dataDir), change.name);
   const versions = join(dataDir, "skill-versions", change.name);
   if (change.kind === "create") {
+    const extras = change.files ?? [];
+    const targets: { readonly absolute: string; readonly bytes: Buffer }[] = [];
+    for (const file of extras) {
+      const absolute = skillExtraPath(folder, file.path);
+      if (absolute === null) return { ok: false, reason: "name" };
+      targets.push({ absolute, bytes: file.bytes });
+    }
     if (state.kind !== "none") return { ok: false, reason: "exists" };
     mkdirSync(versions, { recursive: true, mode: DIRECTORY_MODE });
     writeFileSync(join(versions, `${String(version)}.md`), change.content, { mode: FILE_MODE });
     mkdirSync(folder, { recursive: true, mode: DIRECTORY_MODE });
     writeAtomic(join(folder, "SKILL.md"), change.content);
+    for (const target of targets) {
+      mkdirSync(dirname(target.absolute), { recursive: true, mode: DIRECTORY_MODE });
+      writeAtomic(target.absolute, target.bytes);
+      chmodSync(target.absolute, FILE_MODE);
+    }
     return { ok: true, hash: skillHash(change.content), version };
   }
   if (state.kind === "none") return { ok: false, reason: "missing" };
@@ -270,10 +287,23 @@ export function applySkillChange(
   return { ok: true, hash: skillHash(change.content), version };
 }
 
-function writeAtomic(file: string, content: string): void {
+function writeAtomic(file: string, content: string | Buffer): void {
   const temporary = `${file}.${randomUUID()}.tmp`;
   writeFileSync(temporary, content, { mode: FILE_MODE });
   renameSync(temporary, file);
+}
+
+function skillExtraPath(folder: string, relativePath: string): string | null {
+  if (relativePath.length === 0 || relativePath === "SKILL.md" || relativePath.includes("\\") || relativePath.includes("\0")) {
+    return null;
+  }
+  if (relativePath.startsWith("/")) return null;
+  const parts = relativePath.split("/");
+  if (parts.some((part) => part.length === 0 || part === "." || part === "..")) return null;
+  const absolute = join(folder, ...parts);
+  const rel = relative(folder, absolute);
+  if (rel.startsWith("..") || isAbsolute(rel)) return null;
+  return absolute;
 }
 
 function lstatOrNull(path: string): ReturnType<typeof lstatSync> | null {

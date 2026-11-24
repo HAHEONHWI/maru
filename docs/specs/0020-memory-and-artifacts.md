@@ -58,6 +58,7 @@ memory/
   facts.md            # durable facts / decisions (~12 KB soft cap) — was MEMORY.md
   episodic/YYYY-MM-DD.md
   sites/<domain-or-tool>.md
+  imported/<source>/… # durable import (spec 0041); never loaded into the prompt
   history.log         # who / when / source for every Maru-visible change
 work/<task>/
   brief.md
@@ -72,6 +73,8 @@ shared/               # handoffs between bots + small manifest
 
 Maru Server builds the prompt for every turn from the bot's instructions file, the shared `profile.md`, and the bot's facts, applying the budget below (spec 0027 §2.2). Compaction stays a server concern in the same loop (spec 0027 §1 item 24); this spec does not change compaction policy. Dreaming is dropped from the migration (spec 0027 §1 item 30).
 
+`memory/imported/` holds memory and instruction files copied from another tool (spec 0041). It is durable: cleanup never removes it. It is not part of the injected set, so a turn does not load it into the prompt. The bot reads a file from it with its file tools when it needs to.
+
 ### File mapping and migration
 
 | Maru type | Legacy path | Target path | Migration |
@@ -84,6 +87,7 @@ Maru Server builds the prompt for every turn from the bot's instructions file, t
 | Artifacts | (session media) | `artifacts/{code,logs,cache}/` | Create on first write; media stays under `media/` (spec 0027 §2.8). |
 | History | (none) | `memory/history.log` | Append Maru-side mutations; keep a redacted local mirror under Electron userData for UI undo. |
 | Shared | (none) | `shared/` | Handoffs between bots. |
+| Imported | Claude Code, Codex, or Grok Bot | `memory/imported/<source>/` | Copy during import (spec 0041). Do not merge into Facts or Profile. |
 
 Migration is idempotent and non-destructive: never delete or empty a legacy file as part of laying out folders.
 
@@ -165,7 +169,7 @@ A Maru Server bot (spec 0027, task 1.11d) uses the same Settings → Memory and 
 | Cache | Drop unused >7 days or over 500 MB per bot, oldest first |
 | Logs | Keep 14 days, max 200 MB per bot; gzip after 2 days when the runtime can |
 | Episodic | Follow retention **after** a dreaming pass that has had a chance to promote keepers into Facts / sites |
-| Memory (Profile/Facts/sites), `work/`, `artifacts/code/` | **Never** auto-delete |
+| Memory (Profile/Facts/sites), `memory/imported/`, `work/`, `artifacts/code/` | **Never** auto-delete |
 
 Each run appends one line to `history.log` (or the local mirror). Thresholds are editable under Settings → Memory (and mirrored in cleanup settings storage). If cleanup would need protected paths or a bot exceeds **2 GB**, Maru asks via speaks-up instead of deleting.
 
