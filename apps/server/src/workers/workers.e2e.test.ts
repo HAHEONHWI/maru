@@ -130,7 +130,7 @@ describe("Workers end to end with a dummy agent CLI", () => {
     ok<"worker.steer">(await after.call("worker.steer", { id: "wrk-kept", key: "k-steer-2", text: "crash" }));
     const failed = await seen(after, "wrk-kept", (worker) => worker.status === "failed");
     expect(failed).toMatchObject({ bot: "bot-2", conversation, capabilities: ["rerun"] });
-    expect(workerTurns(world)).toEqual([conversation]);
+    expect(workerTurns(world)).toEqual([conversation, conversation]);
   }, 90_000);
 });
 
