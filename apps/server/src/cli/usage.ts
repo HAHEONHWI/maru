@@ -1,6 +1,10 @@
 import type { Result, UsageLimit } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
+import { READ_TIMEOUT_MS } from "../usage/read.js";
 import { callMethod } from "./client.js";
+
+/** Longer than one agent CLI read. The default RPC wait is 2 seconds, which returns no usage. */
+export const USAGE_CALL_TIMEOUT_MS = READ_TIMEOUT_MS + 15_000;
 
 export const USAGE_COMMAND_USAGE = "  usage [--refresh]                    print each agent's plan usage, one line per limit\n";
 
@@ -13,7 +17,9 @@ export function parseUsageCommand(argv: readonly string[]): UsageCommand {
 }
 
 export async function runUsage(refresh: boolean, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
-  return formatUsage(await callMethod(socketPath, "usage.list", refresh ? { refresh: true } : {}, undefined, env));
+  return formatUsage(
+    await callMethod(socketPath, "usage.list", refresh ? { refresh: true } : {}, USAGE_CALL_TIMEOUT_MS, env),
+  );
 }
 
 /** One line per limit, and one `unknown` line for an agent that reported none. */

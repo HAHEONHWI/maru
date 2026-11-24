@@ -27,7 +27,7 @@ Maru never does any of these, whatever the user asks:
 
 If the only way to get a figure for an account kind breaks the rule, that kind shows no usage.
 
-The Usage strip (spec [0027](0027-maru-server.md) §2.14) is a separate on-demand read of each agent CLI's own usage command, cached for five minutes, with an explicit refresh. It is not this account card. The card still has no refresh button and still changes only as a side effect of a turn. Neither path reads a credential file or calls `api.anthropic.com/api/oauth/usage` or `chatgpt.com/backend-api/wham/usage`.
+The Usage tab (spec [0027](0027-maru-server.md) §2.14) is a separate on-demand read of each agent CLI's own usage command, cached for five minutes, with an explicit refresh. It is not this account card. The card still has no refresh button and still changes only as a side effect of a turn. Neither path reads a credential file or calls `api.anthropic.com/api/oauth/usage` or `chatgpt.com/backend-api/wham/usage`.
 
 ## User stories
 

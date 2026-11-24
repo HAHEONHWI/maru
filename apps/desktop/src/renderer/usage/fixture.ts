@@ -7,16 +7,16 @@ function iso(now: number, offset: number): string {
   return new Date(now + offset).toISOString()
 }
 
+export type UsageLoad =
+  | { readonly ok: true; readonly list: UsageListView }
+  | { readonly ok: false; readonly reason: string }
+
 /** Synthetic preview for fake mode and tests. Not a reading from a signed-in account. */
 export function previewUsage(now: number): UsageListView {
   const checkedAt = new Date(now).toISOString()
+  const soon = iso(now, 3 * HOUR + 22 * 60 * 1000)
   const week = iso(now, 6 * DAY + 19 * HOUR)
-  const claudeReset = iso(now, 8 * DAY)
-  const soon = iso(now, DAY + 4 * HOUR)
-  const agent = {
-    device: 'This device',
-    checkedAt,
-  }
+  const agent = { device: 'This device', checkedAt }
   return {
     checkedAt,
     agents: [
@@ -26,30 +26,46 @@ export function previewUsage(now: number): UsageListView {
         plan: 'Team',
         unknown: null,
         limits: [
-          { name: 'All models', usedPercent: 55, resetsAt: claudeReset, window: 10_080 },
-          { name: 'Fable', usedPercent: 96, resetsAt: claudeReset, window: 10_080 },
+          { name: 'All models', usedPercent: 42, resetsAt: soon, window: 300 },
+          { name: 'All models', usedPercent: 18, resetsAt: week, window: 10_080 },
+          { name: 'Fable', usedPercent: 96, resetsAt: week, window: 10_080 },
         ],
+      },
+      {
+        ...agent,
+        agent: 'codex',
+        plan: null,
+        unknown: 'Not installed',
+        limits: [],
       },
       {
         ...agent,
         agent: 'cursor',
         plan: 'Unified Ultra',
         unknown: null,
-        limits: [{ name: 'Cursor', usedPercent: 18, resetsAt: week, window: null }],
+        limits: [
+          { name: 'Cursor Models', usedPercent: 28, resetsAt: week, window: null },
+          { name: 'Cursor', usedPercent: 12, resetsAt: week, window: 10_080 },
+        ],
       },
       {
         ...agent,
         agent: 'grok',
         plan: null,
         unknown: null,
-        limits: [{ name: 'Grok', usedPercent: 17, resetsAt: week, window: null }],
+        limits: [{ name: 'Grok', usedPercent: 17, resetsAt: week, window: 10_080 }],
       },
       {
         ...agent,
         agent: 'antigravity',
         plan: null,
         unknown: null,
-        limits: [{ name: 'Gemini', usedPercent: 13, resetsAt: soon, window: 1_440 }],
+        limits: [
+          { name: 'Gemini', usedPercent: 13, resetsAt: week, window: 10_080 },
+          { name: 'Gemini', usedPercent: 40, resetsAt: soon, window: 300 },
+          { name: 'Claude and GPT', usedPercent: 22, resetsAt: week, window: 10_080 },
+          { name: 'Claude and GPT', usedPercent: 8, resetsAt: soon, window: 300 },
+        ],
       },
     ],
   }
@@ -68,8 +84,12 @@ export function unknownPreview(now: number): UsageListView {
   }
 }
 
-export function readFakeUsage(search: string, now: number): UsageListView | null {
+export function readFakeUsage(search: string, now: number): UsageLoad | null {
   const params = new URLSearchParams(search)
   if (params.get('fake') !== '1') return null
-  return params.get('fakeUsage') === 'unknown' ? unknownPreview(now) : previewUsage(now)
+  if (params.get('fakeUsage') === 'error') {
+    return { ok: false, reason: "Couldn't read Grok usage: the CLI exited" }
+  }
+  const list = params.get('fakeUsage') === 'unknown' ? unknownPreview(now) : previewUsage(now)
+  return { ok: true, list }
 }
