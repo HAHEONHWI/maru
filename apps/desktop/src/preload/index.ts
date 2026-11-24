@@ -23,6 +23,7 @@ import {
   type ArtifactListQuery,
   type ArtifactListResult,
 } from '../shared/artifactList'
+import { USAGE_CHANNEL, type UsageApi, type UsageListResult } from '../shared/usage'
 import {
   ARTIFACT_IPC_CHANNELS,
   type ArtifactApi,
@@ -449,6 +450,10 @@ const artifactList: ArtifactListApi = {
     ipcRenderer.invoke(ARTIFACT_LIST_CHANNELS.list, query) as Promise<ArtifactListResult>,
 }
 
+const usage: UsageApi = {
+  list: (refresh) => ipcRenderer.invoke(USAGE_CHANNEL, refresh) as Promise<UsageListResult>,
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -480,6 +485,7 @@ const bridge: MaruBridge = {
   localFiles,
   artifacts,
   artifactList,
+  usage,
   updater,
   notifications,
   notes,

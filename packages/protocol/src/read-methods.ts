@@ -42,6 +42,7 @@ export const READ_METHODS = [
   "note.close",
   "collection.query",
   "backup.status",
+  "usage.list",
   "primary.check",
   "primary.status",
   "import.exportSkill",

@@ -98,6 +98,8 @@ import {
   collectionGroup,
   collectionRow,
   collectionSort,
+  usageAgent,
+  USAGE_AGENTS,
 } from "./model.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
@@ -870,6 +872,11 @@ export const METHODS = {
       schedule: nullable(backupSchedule),
       warning: nullable(text),
     }),
+  },
+  /** Plan usage of each agent CLI on the server's device, cached for five minutes. `refresh` reads again. */
+  "usage.list": {
+    params: object({}, { refresh: onlyTrue }),
+    result: object({ agents: array(usageAgent, { max: USAGE_AGENTS.length }), checkedAt: timestamp }),
   },
   "note.move": {
     params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),

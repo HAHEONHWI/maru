@@ -1,0 +1,88 @@
+import type { IpcMain } from 'electron'
+import { describe, expect, it, vi } from 'vitest'
+import type { Result } from '@chaeyn/maru-protocol'
+import { USAGE_CHANNEL } from '../shared/usage'
+import { MaruServerCallError } from './server/client'
+import { registerUsageIpc } from './usageIpc'
+
+type Handler = (event: { sender: unknown }, ...args: unknown[]) => unknown
+
+const LIST: Result<'usage.list'> = {
+  checkedAt: '2026-03-10T09:00:00.000Z',
+  agents: [
+    {
+      agent: 'claude',
+      device: 'This device',
+      plan: 'Team',
+      limits: [{ name: 'All models', usedPercent: 55, resetsAt: null, window: 10080 }],
+      unknown: null,
+      checkedAt: '2026-03-10T09:00:00.000Z',
+    },
+  ],
+}
+
+function setup(call: UsageIpcDepsCall) {
+  const handlers = new Map<string, Handler>()
+  const ipc = {
+    handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
+    removeHandler: (channel: string) => handlers.delete(channel),
+  } as unknown as Pick<IpcMain, 'handle' | 'removeHandler'>
+  const webContents = { id: 1 }
+  const stop = registerUsageIpc({
+    ipc,
+    getWindow: () => ({ isDestroyed: () => false, webContents }),
+    call,
+  })
+  async function invoke(sender: unknown = webContents, raw?: unknown) {
+    const fn = handlers.get(USAGE_CHANNEL)
+    if (!fn) throw new Error('missing usage handler')
+    return fn({ sender }, raw)
+  }
+  return { stop, invoke, webContents }
+}
+
+type UsageIpcDepsCall = (refresh: boolean) => Promise<Result<'usage.list'>>
+
+describe('usage ipc', () => {
+  it('returns the list and asks for a fresh read only when refresh is true', async () => {
+    const call = vi.fn(async () => LIST)
+    const t = setup(call)
+    try {
+      await expect(t.invoke(t.webContents, true)).resolves.toEqual({ ok: true, list: LIST })
+      await expect(t.invoke(t.webContents, false)).resolves.toEqual({ ok: true, list: LIST })
+      await expect(t.invoke(t.webContents, { refresh: true })).resolves.toEqual({
+        ok: true,
+        list: LIST,
+      })
+      expect(call.mock.calls).toEqual([[true], [false], [false]])
+    } finally {
+      t.stop()
+    }
+  })
+
+  it('hides a disconnected server and an unknown sender', async () => {
+    const call = vi.fn(async () => {
+      throw new MaruServerCallError('unavailable', 'Maru Server is not connected')
+    })
+    const t = setup(call)
+    try {
+      await expect(t.invoke()).resolves.toEqual({ ok: false })
+      await expect(t.invoke({ id: 99 }, true)).resolves.toEqual({ ok: false })
+      expect(call).toHaveBeenCalledTimes(1)
+    } finally {
+      t.stop()
+    }
+  })
+
+  it('hides a server that does not have the method', async () => {
+    const call = vi.fn(async () => {
+      throw new MaruServerCallError('unknown_method', 'unknown method')
+    })
+    const t = setup(call)
+    try {
+      await expect(t.invoke(t.webContents, true)).resolves.toEqual({ ok: false })
+    } finally {
+      t.stop()
+    }
+  })
+})

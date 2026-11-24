@@ -8,6 +8,7 @@ import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from ".
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
 import { ASK_USAGE, parseAskArgs, runAsk } from "./ask.js";
 import { parseBackupCommand, parseBackupFile, runBackupSchedule, runBackupStatus, type BackupCommand } from "./backup.js";
+import { parseUsageCommand, runUsage, USAGE_COMMAND_USAGE, type UsageCommand } from "./usage.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
 import { parseImportArgs, type ImportArgs } from "./import.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
@@ -44,6 +45,7 @@ export const COMMANDS = {
   serve: "daemon",
   status: "client",
   doctor: "client",
+  usage: "client",
   device: "client",
   agent: "client",
   team: "client",
@@ -86,7 +88,7 @@ commands:
   serve --join <primary> [--code <c>]  run as a joined device; --code on the first start
   status                               print daemon status
   doctor                               check the local daemon
-  unlock                               give the fallback passphrase
+${USAGE_COMMAND_USAGE}  unlock                               give the fallback passphrase
   service install                      install the user service
   backup <file>                        copy the data directory to a file
   backup status                        print the scheduled backup
@@ -174,6 +176,7 @@ type Parsed =
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
   | BackupCommand
+  | UsageCommand
   | { readonly command: "restore"; readonly file: string }
   | { readonly command: "import"; readonly importArgs: ImportArgs };
 
@@ -214,6 +217,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "artifact") return { command, artifact: parseArtifactArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "backup") return parseBackupCommand(argv.slice(1));
+  if (command === "usage") return parseUsageCommand(argv.slice(1));
   if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
   if (command === "import") return { command: "import", importArgs: parseImportArgs(argv.slice(1)) };
   if (command === "unlock") {
@@ -358,6 +362,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       const { backupData } = await import("../backup/backup.js");
       await backupData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (parsed.command === "usage") {
+      return { exitCode: 0, stdout: await runUsage(parsed.refresh, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "backup-status") {
       return { exitCode: 0, stdout: await runBackupStatus(dataPaths(dataDir).socketPath, env), stderr: "" };
