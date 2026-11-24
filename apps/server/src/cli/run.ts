@@ -22,6 +22,7 @@ import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.j
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
 import { COLLECTION_USAGE, parseCollectionArgs, runCollection, type CollectionArgs } from "./collection.js";
 import { NOTE_USAGE, parseNoteArgs, runNote, type NoteArgs } from "./note.js";
+import { MCP_USAGE, parseMcpArgs, runMcp, type McpArgs } from "./mcp.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from "./routine.js";
 import { HOOK_USAGE, parseHookArgs, runHook, type HookArgs } from "./hook.js";
@@ -69,6 +70,7 @@ export const COMMANDS = {
   bot: "client",
   profile: "client",
   note: "client",
+  mcp: "client",
   collection: "client",
   skill: "client",
   approval: "client",
@@ -99,7 +101,7 @@ ${USAGE_COMMAND_USAGE}  unlock                               give the fallback p
   import codex --bot <id> [--device <name>] [--from <dir>] [--dry-run]
   import grok-bot [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${NOTE_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${NOTE_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -168,6 +170,7 @@ type Parsed =
   | { readonly command: "bot"; readonly bot: BotArgs }
   | { readonly command: "profile"; readonly profile: ProfileArgs }
   | { readonly command: "note"; readonly note: NoteArgs }
+  | { readonly command: "mcp"; readonly mcp: McpArgs }
   | { readonly command: "collection"; readonly collection: CollectionArgs }
   | { readonly command: "skill"; readonly skill: SkillArgs }
   | { readonly command: "approval"; readonly approval: ApprovalArgs }
@@ -210,6 +213,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
   if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
   if (command === "note") return { command, note: parseNoteArgs(argv.slice(1)) };
+  if (command === "mcp") return { command, mcp: parseMcpArgs(argv.slice(1)) };
   if (command === "collection") return { command, collection: parseCollectionArgs(argv.slice(1)) };
   if (command === "skill") return { command, skill: parseSkillArgs(argv.slice(1)) };
   if (command === "approval") return { command, approval: parseApprovalArgs(argv.slice(1)) };
@@ -339,6 +343,13 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "note") {
       return { exitCode: 0, stdout: await runNote(parsed.note, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "mcp") {
+      return {
+        exitCode: 0,
+        stdout: await runMcp(parsed.mcp, dataPaths(dataDir).socketPath, env, options.signal),
+        stderr: "",
+      };
     }
     if (parsed.command === "collection") {
       return { exitCode: 0, stdout: await runCollection(parsed.collection, dataPaths(dataDir).socketPath, env), stderr: "" };

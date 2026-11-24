@@ -121,6 +121,9 @@ export const SETTINGS_METHODS = [
   "note.restore",
   "note.revisions",
   "note.revert",
+  "mcp.token.list",
+  "mcp.token.add",
+  "mcp.token.remove",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -293,6 +296,9 @@ export const MARU_COMMANDS = [
   { command: "maru note restore", method: "note.restore" },
   { command: "maru note revisions", method: "note.revisions" },
   { command: "maru note revert", method: "note.revert" },
+  { command: "maru mcp token ls", method: "mcp.token.list" },
+  { command: "maru mcp token add", method: "mcp.token.add" },
+  { command: "maru mcp token rm", method: "mcp.token.remove" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

@@ -72,6 +72,7 @@ import { queryCollection } from "../notes/collections.js";
 import { listUsage } from "../usage/list.js";
 import type { UsageDeps } from "../usage/read.js";
 import { backlinksFor, searchNotes } from "../notes/search.js";
+import { addMcpToken, listMcpTokens, removeMcpToken } from "../notes/mcp/tokens.js";
 import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
@@ -451,6 +452,19 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.restore": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).restore(params, caller),
   "note.revisions": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).revisions(params),
   "note.revert": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).revert(params, caller),
+  "mcp.token.list": ({ db }, caller) => {
+    refuseMcpTokenCaller(caller);
+    return listMcpTokens(db);
+  },
+  "mcp.token.add": ({ db, now }, caller, params) => {
+    refuseMcpTokenCaller(caller);
+    return addMcpToken(db, now().toISOString(), params.name, params.readOnly === true, params.key, actorOf(caller));
+  },
+  "mcp.token.remove": ({ db, now }, caller, params) => {
+    refuseMcpTokenCaller(caller);
+    removeMcpToken(db, now().toISOString(), params.id, params.key, actorOf(caller));
+    return {};
+  },
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
@@ -475,6 +489,10 @@ export async function dispatch(services: Services, caller: Caller, request: Requ
     const message = safeMessage(raw).slice(0, 2000);
     return { id: request.id, ok: false, error: { code: "internal", message: message.length > 0 ? message : "internal error" } };
   }
+}
+
+function refuseMcpTokenCaller(caller: Caller): void {
+  if (caller.kind === "bot") throw new MethodError("forbidden", "a bot cannot manage MCP tokens");
 }
 
 function actorOf(caller: Caller): string {

@@ -535,9 +535,9 @@ describe("daemon connector", () => {
     });
     running.push(daemon);
     await run(["unlock"], { env: { MARU_HOME: dataDir }, home, stdinText: PASSPHRASE, platform: "linux" });
-    await callMethod(daemon.socketPath, "connector.add", keyTarget("notes", fixture.url));
-    await callMethod(daemon.socketPath, "connection.add", keyFields("notes-work", "work"));
-    const tested = await callMethod(daemon.socketPath, "connection.test", { id: "notes-work" });
+    await callMethod(daemon.socketPath, "connector.add", keyTarget("desk", fixture.url));
+    await callMethod(daemon.socketPath, "connection.add", { ...keyFields("desk-work", "work"), connector: "desk" });
+    const tested = await callMethod(daemon.socketPath, "connection.test", { id: "desk-work" });
     expect(tested).toEqual({ outcome: "ok", tools: 1 });
     expect(seen).toContain(CANARY);
     const reader = openDatabase(dataPaths(dataDir).databasePath);

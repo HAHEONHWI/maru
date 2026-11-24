@@ -256,6 +256,25 @@ describe("plugins", () => {
     expect(flow.skills.map((skill) => skill.name)).toEqual(["flow"]);
     expect(readPlugin(join(optional, "maru-brief")).skills.map((skill) => skill.name)).toEqual(["maru-brief"]);
     expect(readPlugin(join(optional, "maru-mail-send")).skills.map((skill) => skill.name)).toEqual(["maru-mail-send"]);
+    const notes = readPlugin(join(optional, "notes"));
+    expect(notes.skills.map((skill) => skill.name)).toEqual(["notes"]);
+    expect(notes.connectors).toEqual([
+      expect.objectContaining({
+        id: "notes",
+        transport: "stdio",
+        command: "maru",
+        args: ["mcp"],
+        auth: "none",
+        toolRules: [
+          { name: "add_to_inbox", effect: "write" },
+          { name: "edit_note", effect: "write" },
+          { name: "list_notes", effect: "read" },
+          { name: "read_note", effect: "read" },
+          { name: "search_notes", effect: "read" },
+          { name: "write_note", effect: "write" },
+        ],
+      }),
+    ]);
   });
 
   it("installs a shipped catalog plugin without using the network", () => {

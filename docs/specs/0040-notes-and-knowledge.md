@@ -391,6 +391,8 @@ The tool names and their main arguments match the knowledge-vault MCP server, so
 | `edit_note` | `id`, `old_text`, `new_text` | Replaces one exact occurrence. Refused when the text occurs zero times or more than once |
 | `add_to_inbox` | `text`, `title?` | Appends a dated entry to the note **Inbox** at the root, created on first use |
 
+An add_to_inbox entry starts with a heading of the UTC date (`## YYYY-MM-DD`), then the title as a second heading when one was given, then the text. A non-empty inbox gets a blank line before the new entry. A write through a bearer token stores the revision under the token's name. A write through `maru mcp` stores it under `notes connector`.
+
 There is no delete tool. Trash is a person's action in the app or with `maru note rm`.
 
 Every write through MCP stores a revision first (§2.8) and is pushed through the same path as an edit, so open editors receive it live.

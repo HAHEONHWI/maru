@@ -74,11 +74,11 @@ describe("carrying the main device to a target", () => {
       held.services.db,
       held.services.secrets,
       held.services.mcp,
-      "notes-1",
+      "sample-1",
       new Date().toISOString(),
     );
     expect(tested.outcome).toBe("ok");
-    const pluginDir = join(target.dataDir, "plugins", "notes");
+    const pluginDir = join(target.dataDir, "plugins", "sample");
     expect(readFileSync(join(pluginDir, "cwd.txt"), "utf8")).toBe(
       realpathSync(pluginDir),
     );
@@ -246,21 +246,21 @@ describe("carrying the main device to a target", () => {
 
 /** A plugin's stdio connector whose folder is stored relative to the data directory. */
 async function addPluginConnector(source: Daemon): Promise<void> {
-  const pluginDir = join(source.services.dataDir, "plugins", "notes");
+  const pluginDir = join(source.services.dataDir, "plugins", "sample");
   mkdirSync(pluginDir, { recursive: true });
   writeFileSync(join(pluginDir, "serve.mjs"), serveScript());
   const now = new Date().toISOString();
   addConnector(
     source.services.db,
     {
-      id: "notes",
-      title: "Notes",
+      id: "sample",
+      title: "Sample",
       auth: "none",
       target: {
         transport: "stdio",
         command: process.execPath,
         args: ["serve.mjs"],
-        cwd: "plugins/notes",
+        cwd: "plugins/sample",
       },
     },
     now,
@@ -268,7 +268,7 @@ async function addPluginConnector(source: Daemon): Promise<void> {
   await addConnection(
     source.services.db,
     source.services.secrets,
-    { id: "notes-1", connector: "notes", label: "work" },
+    { id: "sample-1", connector: "sample", label: "work" },
     now,
   );
 }
