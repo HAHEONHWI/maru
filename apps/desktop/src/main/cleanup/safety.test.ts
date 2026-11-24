@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -76,6 +76,9 @@ describe('scanCleanup safety', () => {
     const worktree = join(repo, '.claude', 'worktrees', 'feature-a')
     await mkdir(worktree, { recursive: true })
     await writeFile(join(worktree, 'note.txt'), 'x')
+    // Old enough for the age rule on any day the test runs: only the dirty tree may refuse it.
+    const longAgo = new Date('2026-11-01T00:00:00.000Z')
+    await utimes(worktree, longAgo, longAgo)
 
     const runsRoot = join(root, 'runs')
     const running = join(runsRoot, '20261116-0900-live-job')
