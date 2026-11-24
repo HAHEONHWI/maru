@@ -98,6 +98,7 @@ export const GROK_KINDS = ["bots", "memories", "facts", "episodic days", "routin
 export const CLAUDE_CODE_ALLOW: readonly AllowRule[] = [
   { include: "CLAUDE.md" },
   { include: "projects/*/*.jsonl" },
+  { include: "projects/*/*/subagents/*.jsonl" },
   { include: "projects/*/memory/*.md" },
   { include: "skills/*/**", exclude: ["skills/synced/**"] },
   { include: "commands/**/*.md" },

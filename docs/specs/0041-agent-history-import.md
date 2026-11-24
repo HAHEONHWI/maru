@@ -180,12 +180,13 @@ Every reader is a pure function from files to planned items. JSON is parsed at t
 ```text
 CLAUDE.md
 projects/*/*.jsonl
+projects/*/*/subagents/*.jsonl
 projects/*/memory/*.md
 skills/*/**                 (not skills/synced/)
 commands/**/*.md            (not seen locally)
 ```
 
-Never read: `.credentials.json`, `settings.json`, `settings.local.json`, `remote-settings.json`, `policy-limits.json`, `history.jsonl`, `sessions/`, `session-env/`, `shell-snapshots/`, `file-history/`, `paste-cache/`, `plugins/`, `backups/`, `cache/`, `telemetry/`, `projects/*/<session>/tool-results/`, `projects/*/<session>/subagents/`, and any `*.jsonl.tmp`. `~/.claude.json` (outside the root) is not read either.
+Never read: `.credentials.json`, `settings.json`, `settings.local.json`, `remote-settings.json`, `policy-limits.json`, `history.jsonl`, `sessions/`, `session-env/`, `shell-snapshots/`, `file-history/`, `paste-cache/`, `plugins/`, `backups/`, `cache/`, `telemetry/`, `projects/*/<session>/tool-results/`, and any `*.jsonl.tmp`. Subagent files (`projects/*/<session>/subagents/*.jsonl`) are staged only so they can be counted, and their contents are not parsed. `~/.claude.json` (outside the root) is not read either.
 
 **Layout.** `projects/<project>/` has one folder per working folder. `<project>` is the absolute folder path with every `/` and `.` replaced by `-` (for example `-home-test-person-work-demo`). Do not decode it, because the mapping is lossy. Read `cwd` from the records instead. In each project folder:
 
