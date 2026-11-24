@@ -76,6 +76,7 @@ import { skillLoopHost } from "../skills/host.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
+import { grokBotExportSkillText } from "../import/agents/grok-bot-bundle.js";
 import { runImportMethod } from "../import/agents/run.js";
 import { startMove } from "../primary/move.js";
 import { checkWithTarget } from "../primary/target-check.js";
@@ -416,6 +417,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return { move: move.abandon(params.move, caller.id) };
   },
   "import.run": (services, caller, params) => runImportMethod(services, actorOf(caller), params),
+  "import.exportSkill": () => ({ text: grokBotExportSkillText() }),
   "note.list": ({ db, now, hub }) => noteStore(db, now, hub).list(),
   "note.create": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).create(params, caller),
   "note.sync": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).sync(params),

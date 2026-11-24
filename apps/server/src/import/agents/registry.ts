@@ -52,6 +52,30 @@ export interface PlannedSkillWrite {
   readonly files: readonly { readonly path: string; readonly bytes: Buffer }[];
 }
 
+/** A zip entry the bundle reader skipped before it planned the import. */
+export interface BundleSkip {
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** A new bot the bundle import will create. A reused bot is not in this list. */
+export interface PlannedBotWrite {
+  readonly id: string;
+  readonly name: string;
+  readonly color?: string;
+  readonly role?: string;
+  readonly instructions: string | null;
+  readonly avatar: { readonly name: string; readonly type: string; readonly bytes: Buffer } | null;
+}
+
+/** A new team the bundle import will create. A reused team is not in this list. */
+export interface PlannedTeamWrite {
+  readonly id: string;
+  readonly title: string;
+  readonly coordinator: string;
+  readonly members: readonly string[];
+}
+
 export interface AgentPlan {
   readonly counts: readonly NamedCount[];
   readonly skipped: readonly CountSkip[];
@@ -59,6 +83,8 @@ export interface AgentPlan {
   readonly copies?: readonly PlannedCopy[];
   readonly skillWrites?: readonly PlannedSkillWrite[];
   readonly sessions?: readonly ImportSessionPlan[];
+  readonly botWrites?: readonly PlannedBotWrite[];
+  readonly teamWrites?: readonly PlannedTeamWrite[];
 }
 
 export interface AgentReadInput {
@@ -70,6 +96,8 @@ export interface AgentReadInput {
   readonly folder: string;
   readonly db: DatabaseSync;
   readonly now: string;
+  readonly bundleDir?: string | null;
+  readonly bundleSkips?: readonly BundleSkip[];
 }
 
 export interface LandingPart {
@@ -85,6 +113,7 @@ export interface AgentSource {
   readonly name: string;
   readonly bot: "required" | "refused";
   readonly takesExport: boolean;
+  readonly takesBundle?: boolean;
   readonly kinds: readonly string[];
   readonly allow: readonly AllowRule[];
   readonly read: AgentReader;
@@ -283,10 +312,6 @@ export async function chooseRoot(
   return null;
 }
 
-function readNothing(kinds: readonly string[]): AgentReader {
-  return () => emptyPlan(kinds);
-}
-
 const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
   "claude-code": {
     name: "claude-code",
@@ -310,10 +335,11 @@ const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
     name: "grok-bot",
     bot: "refused",
     takesExport: true,
+    takesBundle: true,
     kinds: GROK_KINDS,
     allow: GROK_BOT_ALLOW,
     searchRoot: searchGrokRoot,
-    read: readNothing(GROK_KINDS),
+    read: (input) => import("./grok-bot-bundle.js").then((mod) => mod.readGrokBundle(input)),
   },
 };
 
