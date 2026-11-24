@@ -66,10 +66,10 @@ describe("Workers end to end with a dummy agent CLI", () => {
     expect(ok<"worker.stop">(await watcher.call("worker.stop", { id: "wrk-e2e", key: "k-stop-1" }))).toEqual({});
     await seen(watcher, "wrk-e2e", (worker) => worker.stopRequested && worker.status === "running");
     const cancelled = await seen(watcher, "wrk-e2e", (worker) => worker.status === "cancelled");
-    expect(cancelled).toMatchObject({ bot: "bot-1", conversation, capabilities: ["rerun"], seen: false });
+    expect(cancelled).toMatchObject({ bot: "bot-1", conversation, capabilities: ["rerun"], seen: true });
     await until(() => tmuxWindows(world.runEnv), (windows) => windows.length === 0, "the window to close");
     expect(await runState(actor, world, firstTarget)).toBe("stopped");
-    expect(await noticed(watcher, "Worker wrk-e2e cancelled. Echo worker")).toMatchObject({ kind: "worker", bot: "bot-1", conversation });
+    expect(watcher.events.some((event) => event.event === "notice" && event.data.text === "Worker wrk-e2e cancelled. Echo worker")).toBe(false);
 
     const rerun = ok<"worker.rerun">(await actor.call("worker.rerun", { id: "wrk-e2e", key: "k-rerun-1" }));
     expect(rerun).toMatchObject({ id: "wrk-e2e", bot: "bot-1", conversation, status: "running", stopRequested: false, capabilities: LIVE });
@@ -87,7 +87,7 @@ describe("Workers end to end with a dummy agent CLI", () => {
 
     expect(ok<"worker.list">(await actor.call("worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id)).toEqual(["wrk-e2e"]);
     expect(ok<"worker.list">(await actor.call("worker.list", { bot: "bot-2" })).workers).toEqual([]);
-    expect(workerTurns(world)).toEqual([conversation, conversation]);
+    expect(workerTurns(world)).toEqual([conversation]);
   }, 90_000);
 
   it("keeps a running Worker and its owner across a daemon restart", async () => {

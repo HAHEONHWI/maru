@@ -332,6 +332,21 @@ describe("workers", () => {
     );
   });
 
+  it("ends a Worker stopped on purpose quietly: no notice and no end turn", async () => {
+    const world = await boot("open");
+    ok<"worker.start">(
+      await world.a.call("worker.start", { id: "wrk-quiet", bot: "bot-1", title: "Quiet", kind: "cloud-agent", prompt: "work" }),
+    );
+    ok<"worker.stop">(await world.a.call("worker.stop", { id: "wrk-quiet", key: "k-quiet-stop" }));
+    const ended = ok<"worker.update">(
+      await world.a.call("worker.update", { id: "wrk-quiet", key: "k-quiet-end", status: "cancelled" }),
+    );
+    expect(ended).toMatchObject({ status: "cancelled", seen: true });
+    await pause(50);
+    expect(world.a.events.some((event) => event.event === "notice" && event.data.text.includes("wrk-quiet"))).toBe(false);
+    expect(turnIds(world.db, world.conversationA, "worker")).toEqual([]);
+  });
+
   it("notices input, failure, and cancellation without a second end turn", async () => {
     const world = await boot("open");
     ok<"worker.start">(
