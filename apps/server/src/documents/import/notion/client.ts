@@ -13,6 +13,7 @@ export const NOTION_REQUESTS_PER_SECOND = 3;
 
 const WINDOW_MS = 1000;
 const MAX_ATTEMPTS = 8;
+const NETWORK_RETRY_MS = 250;
 const MAX_RETRY_AFTER_MS = 120_000;
 const PAGE_SIZE = 100;
 
@@ -143,6 +144,11 @@ export function createNotionClient(options: NotionClientOptions): NotionClient {
           ...(body === undefined ? {} : { body }),
         });
       } catch (error) {
+        // A dropped keep-alive socket or a reset is worth one more try; the request is idempotent here.
+        if (attempt < MAX_ATTEMPTS && transientNetworkError(error)) {
+          await sleepFor(clock, NETWORK_RETRY_MS * attempt);
+          continue;
+        }
         const message = error instanceof Error ? error.message : "Notion request failed";
         throw new Error(scrub(message, secret), { cause: error });
       }
@@ -345,4 +351,16 @@ function scrub(value: string, secret: string): string {
 function clip(value: string): string {
   const flat = value.replace(/\s+/g, " ").trim();
   return flat.length > 180 ? flat.slice(0, 180) : flat;
+}
+
+/** fetch failures that come from the connection, not from Notion's answer. */
+export function transientNetworkError(error: unknown): boolean {
+  const codes = ["ECONNRESET", "EPIPE", "ECONNREFUSED", "ETIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_CLOSED"];
+  for (let cause: unknown = error, depth = 0; cause instanceof Error && depth < 4; depth += 1) {
+    const code = (cause as { code?: unknown }).code;
+    if (typeof code === "string" && codes.includes(code)) return true;
+    if (cause.message === "fetch failed" || /other side closed|socket hang up/i.test(cause.message)) return true;
+    cause = cause.cause;
+  }
+  return false;
 }
