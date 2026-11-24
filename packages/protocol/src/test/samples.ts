@@ -134,6 +134,24 @@ export const sampleMessages: readonly Message[] = [
   { ...messageBase, kind: "assistant", id: "msg-reply", seq: 2, text: "Hi", post: "reply", attachments: [], model: null },
   {
     ...messageBase,
+    kind: "assistant",
+    id: "msg-choice",
+    seq: 6,
+    text: "Pick one\n\nA. Merge\nB. Wait — until CI is green",
+    post: "reply",
+    attachments: [],
+    model: null,
+    choice: {
+      question: "Pick one",
+      options: [
+        { key: "A", label: "Merge" },
+        { key: "B", label: "Wait", description: "until CI is green" },
+      ],
+      answer: { by: "option", key: "B" },
+    },
+  },
+  {
+    ...messageBase,
     kind: "step",
     id: "msg-step",
     seq: 3,
@@ -632,6 +650,13 @@ export const METHOD_SAMPLES: MethodSamples = {
       { id: "msg-post", text: "working", key: "k-post", post: "progress" },
       { id: "msg-file", text: "notes.txt", key: "k-file", post: "file", conversation: "conv-main", file: "notes.txt" },
       { id: "msg-quiet", text: "", key: "k-quiet", post: "quiet" },
+      {
+        id: "msg-ask",
+        text: "",
+        key: "k-ask",
+        post: "ask",
+        choice: { question: "Pick one", options: [{ label: "Merge" }, { label: "Wait", description: "until CI is green" }] },
+      },
     ],
     result: [{ message: "msg-post" }, { message: null }],
   },

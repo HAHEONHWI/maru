@@ -167,15 +167,51 @@ export type ConnectionState = Infer<typeof connectionState>;
 
 export const CONNECT_REASONS = ["install", "sign-in", "permission"] as const;
 
+export const CHOICE_KEYS = ["A", "B", "C", "D", "E", "F"] as const;
+export const CHOICE_LABEL_MAX = 80;
+export const choiceKey = oneOf(CHOICE_KEYS);
+export type ChoiceKey = Infer<typeof choiceKey>;
+
+const choiceQuestion = string({ min: 1, max: 500 });
+const choiceLabel = string({ min: 1, max: CHOICE_LABEL_MAX });
+const choiceDescription = string({ min: 1, max: 200 });
+
+export const choiceOption = object({ key: choiceKey, label: choiceLabel }, { description: choiceDescription });
+export type ChoiceOption = Infer<typeof choiceOption>;
+
+/** How the person answered a choice card: a row, or a typed message instead (spec 0039). */
+export const choiceAnswer = tagged("by", {
+  option: object({ key: choiceKey }),
+  text: object({}),
+});
+export type ChoiceAnswer = Infer<typeof choiceAnswer>;
+
+/** A question with two to six options. The message's `text` carries a plain-text copy for older clients. */
+export const choice = object(
+  { question: choiceQuestion, options: array(choiceOption, { min: 2, max: 6 }) },
+  { answer: choiceAnswer },
+);
+export type Choice = Infer<typeof choice>;
+
+/** What `maru ask` sends: the server keys the options A, B, C, … in order. */
+export const choiceRequest = object({
+  question: choiceQuestion,
+  options: array(object({ label: choiceLabel }, { description: choiceDescription }), { min: 2, max: 6 }),
+});
+export type ChoiceRequest = Infer<typeof choiceRequest>;
+
 export const message = tagged("kind", {
   user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id }),
-  assistant: object({
-    ...messageCommon,
-    text,
-    post: oneOf(["reply", "progress", "file"]),
-    attachments: array(attachment, { max: 20 }),
-    model: nullable(chainEntry),
-  }),
+  assistant: object(
+    {
+      ...messageCommon,
+      text,
+      post: oneOf(["reply", "progress", "file"]),
+      attachments: array(attachment, { max: 20 }),
+      model: nullable(chainEntry),
+    },
+    { choice },
+  ),
   step: object(
     {
       ...messageCommon,

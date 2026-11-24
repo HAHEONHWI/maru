@@ -1,9 +1,11 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { ChoiceRequest } from "@chaeyn/maru-protocol";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
 import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
+import { ASK_USAGE, parseAskArgs, runAsk } from "./ask.js";
 import { parseBackupFile } from "./backup.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
 import { parseImportArgs, type ImportArgs } from "./import.js";
@@ -47,6 +49,7 @@ export const COMMANDS = {
   plugin: "client",
   model: "client",
   send: "client",
+  ask: "client",
   react: "client",
   routine: "client",
   hook: "client",
@@ -81,7 +84,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${PRIMARY_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${PRIMARY_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -135,6 +138,7 @@ type Parsed =
   | { readonly command: "plugin"; readonly plugin: PluginArgs }
   | { readonly command: "model"; readonly model: ModelArgs }
   | { readonly command: "send"; readonly send: SendArgs }
+  | { readonly command: "ask"; readonly ask: ChoiceRequest }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "routine"; readonly routine: RoutineArgs }
   | { readonly command: "hook"; readonly hook: HookArgs }
@@ -172,6 +176,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "plugin") return { command, plugin: parsePluginArgs(argv.slice(1)) };
   if (command === "model") return { command, model: parseModelArgs(argv.slice(1)) };
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
+  if (command === "ask") return { command, ask: parseAskArgs(argv.slice(1)) };
   if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
   if (command === "hook") return { command, hook: parseHookArgs(argv.slice(1)) };
@@ -249,6 +254,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "send") {
       return await runSend(parsed.send, dataPaths(dataDir).socketPath, env);
+    }
+    if (parsed.command === "ask") {
+      return await runAsk(parsed.ask, dataPaths(dataDir).socketPath, env);
     }
     if (parsed.command === "react") {
       return await runReact(parsed.react, dataPaths(dataDir).socketPath, env);

@@ -114,6 +114,17 @@ export type ConnectCard = {
   connected: boolean
 }
 
+export type ChoiceKey = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'
+
+export type ChoiceOption = { key: ChoiceKey; label: string; description?: string }
+
+/** A bot's one-pick question (spec 0039). `answer` is null while the card is open. */
+export type ChoiceCard = {
+  question: string
+  options: readonly ChoiceOption[]
+  answer: { by: 'option'; key: ChoiceKey } | { by: 'text' } | null
+}
+
 export type DraftState = 'pending' | 'allowed' | 'denied' | 'expired'
 
 export type DraftPreview =
@@ -253,6 +264,7 @@ export type Message = {
   card?: RoutineCard
   connect?: ConnectCard
   draft?: DraftCard
+  choice?: ChoiceCard
 }
 
 export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {

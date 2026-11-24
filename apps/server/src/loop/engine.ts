@@ -8,6 +8,7 @@ import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
 import { approveToolCall } from "../approvals/tool.js";
 import { readTurnSources } from "../bots/files.js";
+import { answerOpenChoices } from "../conversations/choice.js";
 import { editMessage } from "../conversations/edit.js";
 import {
   clipText,
@@ -264,6 +265,7 @@ function storeUserSend(
     unread: false,
   });
   appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
+  answerOpenChoices(host.db, conversationId, params, nowIso(host));
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
   if (queued) appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
   recordCorrection(host.db, { conversationId, newTurnId: turnId, messageId, text: params.text, now: nowIso(host) });
@@ -893,6 +895,8 @@ interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
   readonly byUser?: boolean;
   readonly hush?: boolean;
+  /** The choice card this turn posted with `maru ask`. The card is the reply, so no reply row follows. */
+  readonly asked?: string;
   readonly message?: string;
   readonly entry?: ChainEntry | null;
   readonly label?: string | null;
@@ -935,6 +939,12 @@ function replyToSender(host: LoopHost, turnId: string): void {
   const body = text(answer, "text");
   if (body.trim().length === 0) return;
   botTurnEnded(host, turnId, body);
+}
+
+/** Ends a turn that posted a choice card. The person's answer starts the next turn (spec 0039). */
+export function endTurnWithChoice(host: LoopHost, turnId: string, messageId: string): void {
+  endTurn(host, turnId, { state: "done", asked: messageId });
+  controllerFor(host.db, turnId)?.abort();
 }
 
 /** Ends a routine or wake turn that has nothing to say: no reply row, no unread (spec 0037). */
@@ -1001,6 +1011,10 @@ function writeEndRow(
     return;
   }
   if (trigger === "wake" && options.hush === true) return;
+  if (options.asked !== undefined) {
+    if (trigger === "routine") routineFinisher(db, now, { turnId, outcome: "done", card: options.asked });
+    return;
+  }
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
