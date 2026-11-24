@@ -102,6 +102,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 | --- | --- | --- | --- |
 | `@modelcontextprotocol/client` | 2.4.0 | Apache-2.0 | [https://github.com/modelcontextprotocol/typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk) |
 | `@modelcontextprotocol/core` | 2.4.0 | Apache-2.0 | [https://github.com/modelcontextprotocol/typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk) |
+| `@modelcontextprotocol/server` | 2.4.0 | Apache-2.0 | [https://github.com/modelcontextprotocol/typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk) |
 
 Copyright notices:
 
