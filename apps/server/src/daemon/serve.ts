@@ -32,6 +32,7 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startDailyJob } from "../daily/daily.js";
+import { seedNotesPlugin } from "../notes/mcp/seed.js";
 import { closeNoteStore } from "../notes/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
@@ -352,6 +353,12 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   try {
     migrate(db);
     registerPrimary(db, services.now().toISOString());
+    try {
+      seedNotesPlugin(db, paths.root, services.now().toISOString());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "the notes plugin was not installed";
+      logger.write("error", "notes plugin", { message });
+    }
     interruptRunningTurns(db, services.now().toISOString());
     await removeUploadRoot(paths.root);
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch });

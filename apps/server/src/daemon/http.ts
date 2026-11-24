@@ -6,6 +6,7 @@ import { pairDevice, parsePublicKey } from "../devices/devices.js";
 import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
 import { isImportUploadPath, putImport, type ImportRouteContext } from "../import/agents/upload.js";
 import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
+import { handleNotesMcp } from "../notes/mcp/http.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { DaemonError } from "./errors.js";
@@ -88,6 +89,10 @@ async function respond(
     getBundle(req, res, services, pathnameOf(req.url) ?? "");
     return;
   }
+  if (listener === "tcp" && isMcp(req)) {
+    await handleNotesMcp(req, res, services);
+    return;
+  }
   if (listener === "tcp" && req.method === "POST" && (pathnameOf(req.url) ?? "").startsWith(HOOK_ROUTE_PREFIX)) {
     if (refuseWhileMoving(res, services)) return;
     await postHook(req, res, services, pathnameOf(req.url) ?? "");
@@ -103,7 +108,7 @@ async function respond(
   }
   const routes = listener === "unix"
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
-    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, PUT /import/<ticket>, POST /hooks/<id>, GET /move/<id>/bundle";
+    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, PUT /import/<ticket>, POST /hooks/<id>, GET /move/<id>/bundle, GET/POST/DELETE /mcp";
   sendError(res, 404, "not_found", `only ${routes}`);
 }
 
@@ -293,6 +298,13 @@ export function pathnameOf(url: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** Streamable HTTP for notes. The Unix socket keeps serving `/rpc` only. */
+function isMcp(req: IncomingMessage): boolean {
+  const method = req.method ?? "";
+  if (method !== "GET" && method !== "POST" && method !== "DELETE") return false;
+  return pathnameOf(req.url) === "/mcp";
 }
 
 export function sendError(res: ServerResponse, status: number, code: ErrorCode, message: string): void {

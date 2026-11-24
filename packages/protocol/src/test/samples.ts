@@ -1394,6 +1394,44 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "note-1", revision: "rev-1", key: "k-revert" }],
     result: [{ seq: 8 }],
   },
+  "mcp.token.list": {
+    params: [{}],
+    result: [
+      { tokens: [] },
+      {
+        tokens: [
+          {
+            id: "mcp1",
+            name: "agent",
+            scope: "write",
+            created: at,
+            lastUsed: at,
+            revoked: null,
+          },
+        ],
+      },
+    ],
+  },
+  "mcp.token.add": {
+    params: [
+      { name: "agent", key: "k-mcp" },
+      { name: "agent", key: "k-mcp-ro", readOnly: true },
+    ],
+    result: [
+      {
+        token: `maru_mcp_${"A".repeat(43)}`,
+        record: { id: "mcp1", name: "agent", scope: "write", created: at, lastUsed: null, revoked: null },
+      },
+      {
+        token: `maru_mcp_${"B".repeat(43)}`,
+        record: { id: "mcp2", name: "agent", scope: "read", created: at, lastUsed: null, revoked: null },
+      },
+    ],
+  },
+  "mcp.token.remove": {
+    params: [{ id: "mcp1", key: "k-mcp-rm" }],
+    result: [{}],
+  },
   "note.open": { params: [{ id: "note-1" }], result: [{}] },
   "note.close": { params: [{ id: "note-1" }], result: [{}] },
   "collection.query": {

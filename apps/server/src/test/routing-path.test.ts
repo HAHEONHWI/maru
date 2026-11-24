@@ -48,7 +48,7 @@ describe("routing path", () => {
     );
     if (draft.event !== "approval" || draft.data.kind !== "draft") throw new Error("missing draft");
     expect(world.calls).toEqual(["read_item", "edit_item"]);
-    expect(draft.data.preview.address).toBe("notes/work");
+    expect(draft.data.preview.address).toBe("desk/work");
     ok<"approval.resolve">(
       await world.client.call("approval.resolve", { id: draft.data.id, decision: "discard", key: "discard-note" }),
     );
@@ -69,7 +69,7 @@ describe("routing path", () => {
     ]);
     expect(steps[0]?.step?.result).toContain("read_item");
     expect(steps[1]?.step?.result).toContain("page body");
-    expect(steps[1]?.step?.result).toContain("notes/work");
+    expect(steps[1]?.step?.result).toContain("desk/work");
     expect(steps[2]?.step?.status).toBe("done");
     expect(steps[3]?.step?.status).toBe("denied");
     expect(steps[3]?.step?.arguments).toContain("send_note");
@@ -89,7 +89,7 @@ describe("routing path", () => {
     );
     expect(signedPage.turns.find((turn) => turn.id === signed.turn)?.state).toBe("done");
     expect(signedPage.messages.find((message) => message.kind === "connect")).toMatchObject({
-      connector: "notes",
+      connector: "desk",
       label: "work",
       reason: "sign-in",
       state: "needs_auth",
@@ -100,7 +100,7 @@ describe("routing path", () => {
     expect(denied?.step?.result).toContain("The connection is needs_auth");
 
     ok<"connection.add">(
-      await world.client.call("connection.add", { id: "notes-work", connector: "notes", label: "work" }),
+      await world.client.call("connection.add", { id: "desk-work", connector: "desk", label: "work" }),
     );
     const connectId = await untilTriggerDone(world.db, "connect");
     const continued = ok<"conversation.read">(
@@ -113,7 +113,7 @@ describe("routing path", () => {
     expect(assistant?.kind === "assistant" ? assistant.text : null).toBe("continuing");
     expect(
       world.captured.some((request) =>
-        request.messages.some((message) => message.role === "user" && message.text === "notes/work is connected. Continue."),
+        request.messages.some((message) => message.role === "user" && message.text === "desk/work is connected. Continue."),
       ),
     ).toBe(true);
   });
@@ -160,7 +160,7 @@ async function boot(): Promise<World> {
     chain: [{ account: "acct-1", model: "model-a" }],
   });
   await callMethod(daemon.socketPath, "connector.add", {
-    id: "notes",
+    id: "desk",
     title: "Notes",
     auth: "none",
     target: { transport: "http", url },
@@ -170,8 +170,8 @@ async function boot(): Promise<World> {
       { name: "send_note", effect: "send", draft: { to: "to", body: "body", subject: "subject" } },
     ],
   });
-  await callMethod(daemon.socketPath, "connection.add", { id: "notes-work", connector: "notes", label: "work" });
-  const tested = await callMethod(daemon.socketPath, "connection.test", { id: "notes-work" });
+  await callMethod(daemon.socketPath, "connection.add", { id: "desk-work", connector: "desk", label: "work" });
+  const tested = await callMethod(daemon.socketPath, "connection.test", { id: "desk-work" });
   expect(tested.outcome).toBe("ok");
   const listed = await callMethod(daemon.socketPath, "bot.list", {});
   const conversation = listed.conversations.find((item) => item.bot === "bot-1")?.id;
@@ -384,7 +384,7 @@ function scripted(captured: ModelRequest[]): Provider {
 }
 
 function connectorCall(id: string, tool: string, args: Record<string, unknown>): ModelEvent {
-  return toolCall(id, "connector_call", JSON.stringify({ connection: "notes/work", tool, arguments: args }));
+  return toolCall(id, "connector_call", JSON.stringify({ connection: "desk/work", tool, arguments: args }));
 }
 
 function toolCall(id: string, name: string, argumentsText: string): ModelEvent {

@@ -487,8 +487,8 @@ describe("connector methods", () => {
       },
     });
     running.push(daemon);
-    await callMethod(daemon.socketPath, "connector.add", keyTarget("notes"));
-    const locked = await callMethod(daemon.socketPath, "connection.add", keyFields("notes-work", "work")).then(
+    await callMethod(daemon.socketPath, "connector.add", keyTarget("desk"));
+    const locked = await callMethod(daemon.socketPath, "connection.add", { ...keyFields("desk-work", "work"), connector: "desk" }).then(
       () => undefined,
       (error: unknown) => error,
     );
@@ -500,16 +500,16 @@ describe("connector methods", () => {
 
     const unlocked = await run(["unlock"], { env, home, stdinText: PASSPHRASE, platform: "linux" });
     expect(unlocked.exitCode).toBe(0);
-    const added = await callMethod(daemon.socketPath, "connection.add", keyFields("notes-work", "work"));
+    const added = await callMethod(daemon.socketPath, "connection.add", { ...keyFields("desk-work", "work"), connector: "desk" });
     expect(JSON.stringify(added)).not.toContain(CANARY);
-    expect(await daemon.secrets.get("notes-work")).toBeNull();
-    expect(await daemon.secrets.get(sealedId("notes-work"))).toContain(CANARY);
+    expect(await daemon.secrets.get("desk-work")).toBeNull();
+    expect(await daemon.secrets.get(sealedId("desk-work"))).toContain(CANARY);
     const listed = await callMethod(daemon.socketPath, "connector.list", {});
     expect(JSON.stringify(listed)).not.toContain(CANARY);
-    const tested = await callMethod(daemon.socketPath, "connection.test", { id: "notes-work" });
+    const tested = await callMethod(daemon.socketPath, "connection.test", { id: "desk-work" });
     expect(tested).toEqual({ outcome: "failed", error: "the MCP client is not available yet" });
     const after = await callMethod(daemon.socketPath, "connector.list", {});
-    expect(after.connectors[0]?.connections[0]?.state).toBe("needs_auth");
+    expect(after.connectors.find((item) => item.id === "desk")?.connections[0]?.state).toBe("needs_auth");
     expect(lines.join("\n")).not.toContain(CANARY);
     expect(unlocked.stdout).not.toContain(CANARY);
     expect(unlocked.stderr).not.toContain(CANARY);

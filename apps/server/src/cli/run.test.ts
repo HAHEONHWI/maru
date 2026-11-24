@@ -365,7 +365,7 @@ describe("maru commands", () => {
     const added = await cli([
       "connector",
       "add",
-      "notes",
+      "desk",
       "--title",
       "Notes",
       "--url",
@@ -378,30 +378,32 @@ describe("maru commands", () => {
       "extra:env:EXTRA:secret",
     ]);
     expect(added.exitCode).toBe(0);
-    expect(added.stdout).toBe("added notes\n");
+    expect(added.stdout).toBe("added desk\n");
 
-    const locked = await cli(["connector", "signin", "notes", "--label", "work"], `token=${CANARY}\nextra=side-value\n`);
+    const locked = await cli(["connector", "signin", "desk", "--label", "work"], `token=${CANARY}\nextra=side-value\n`);
     expect(locked.exitCode).toBe(1);
     expect(locked.stderr).toMatch(/no sealing key/);
     expect(locked.stdout).not.toContain(CANARY);
     expect(locked.stderr).not.toContain(CANARY);
 
     expect((await cli(["unlock"], PASSPHRASE)).exitCode).toBe(0);
-    const signed = await cli(["connector", "signin", "notes", "--label", "work"], `token=${CANARY}\nextra=side-value\n`);
+    const signed = await cli(["connector", "signin", "desk", "--label", "work"], `token=${CANARY}\nextra=side-value\n`);
     expect(signed.exitCode).toBe(0);
-    expect(signed.stdout).toBe("signed in notes/work\n");
+    expect(signed.stdout).toBe("signed in desk/work\n");
     expect(signed.stdout).not.toContain(CANARY);
     expect(signed.stderr).not.toContain(CANARY);
 
     const listed = await cli(["connector", "ls"]);
     expect(listed.exitCode).toBe(0);
-    expect(listed.stdout).toBe("notes  Notes  key  http  enabled\n  work  needs_auth  default\n");
+    expect(listed.stdout).toBe(
+      "desk  Notes  key  http  enabled\n  work  needs_auth  default\nnotes  Notes  none  stdio  enabled\n",
+    );
     expect(listed.stdout).not.toContain(CANARY);
     expect(listed.stdout).not.toContain("example.com");
-    expect(await daemon.secrets.get("notes-work")).toBeNull();
-    expect(await daemon.secrets.get("connection/notes-work")).toContain(CANARY);
+    expect(await daemon.secrets.get("desk-work")).toBeNull();
+    expect(await daemon.secrets.get("connection/desk-work")).toContain(CANARY);
 
-    const tested = await cli(["connector", "test", "notes/work"]);
+    const tested = await cli(["connector", "test", "desk/work"]);
     expect(tested.exitCode).toBe(1);
     expect(tested.stdout).toBe("failed: the MCP client is not available yet\n");
     expect(tested.stdout).not.toContain(CANARY);

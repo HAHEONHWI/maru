@@ -122,6 +122,23 @@ const onlyTrue: Schema<true> = {
   },
 };
 
+/** A bearer token for the notes MCP endpoint. Shown once; the server stores only its hash. */
+const mcpTokenSecret = string({
+  min: 52,
+  max: 52,
+  pattern: /^maru_mcp_[A-Za-z0-9_-]{43}$/,
+  message: "must be an MCP token",
+});
+
+const mcpToken = object({
+  id,
+  name: label,
+  scope: oneOf(["read", "write"] as const),
+  created: timestamp,
+  lastUsed: nullable(timestamp),
+  revoked: nullable(timestamp),
+});
+
 const botSettings = {
   appearance,
   chain,
@@ -897,6 +914,19 @@ export const METHODS = {
   "note.revert": {
     params: object({ id, revision: id, key }),
     result: object({ seq }),
+  },
+  /** Agent tokens for the notes MCP endpoint (spec 0040 §6.2). `add` returns the token once. */
+  "mcp.token.list": {
+    params: empty,
+    result: object({ tokens: array(mcpToken, { max: 10_000 }) }),
+  },
+  "mcp.token.add": {
+    params: object({ name: label, key }, { readOnly: onlyTrue }),
+    result: object({ token: mcpTokenSecret, record: mcpToken }),
+  },
+  "mcp.token.remove": {
+    params: object({ id, key }),
+    result: empty,
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

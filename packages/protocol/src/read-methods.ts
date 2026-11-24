@@ -38,6 +38,7 @@ export const READ_METHODS = [
   "note.backlinks",
   "note.revisions",
   "note.sync",
+  "mcp.token.list",
   "note.open",
   "note.close",
   "collection.query",
