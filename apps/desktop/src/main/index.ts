@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ClipboardItem,
   ipcMain,
   nativeImage,
@@ -13,6 +14,7 @@ import {
   session,
   shell,
 } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
@@ -579,6 +581,16 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     getWindow: () => mainWindow,
     resolve: resolveArtifactMedia,
+    chooseSavePath: async (name) => {
+      const window = mainWindow
+      const options = { defaultPath: name }
+      const result =
+        window && !window.isDestroyed()
+          ? await dialog.showSaveDialog(window, options)
+          : await dialog.showSaveDialog(options)
+      return result.canceled ? null : (result.filePath ?? null)
+    },
+    writeFile: (path, bytes) => writeFile(path, bytes),
   })
   app.on('will-quit', stopArtifactIpc)
   const stopArtifactListIpc = registerArtifactListIpc({

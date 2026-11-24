@@ -25,7 +25,7 @@ export const ARTIFACT_SVG_PATH = '/svg'
 /** The same bytes as escaped text with line numbers, where nothing in the file runs. */
 export const ARTIFACT_SOURCE_PATH = '/source'
 
-/** Every path the app answers for an artifact. Any other path is not found. */
+/** Paths answered for every artifact. A folder artifact also answers each path in its file list. */
 export const ARTIFACT_PATHS: readonly string[] = [
   ARTIFACT_PAGE_PATH,
   ARTIFACT_MARKDOWN_PATH,
@@ -38,12 +38,18 @@ export const ARTIFACT_TEXT_MAX_BYTES = 5 * 1024 * 1024
 
 export const ARTIFACT_IPC_CHANNELS = {
   readText: 'artifacts:read-text',
+  saveFolder: 'artifacts:save-folder',
 } as const
 
 export type ArtifactTextResult = { ok: true; text: string } | { ok: false; error: string }
 
+/** A folder save. `skipped` means this page is a single file, so the caller saves that file. */
+export type ArtifactSaveFolderResult =
+  { ok: true } | { ok: false; skipped: true } | { ok: false; error: string }
+
 export type ArtifactApi = {
   readText(mediaId: string): Promise<ArtifactTextResult>
+  saveFolder(mediaId: string, name: string): Promise<ArtifactSaveFolderResult>
 }
 
 export function artifactUrl(mediaId: string, path: string = ARTIFACT_PAGE_PATH): string {

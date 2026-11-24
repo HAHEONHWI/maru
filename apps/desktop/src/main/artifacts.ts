@@ -12,6 +12,7 @@ import {
   artifactRequestAllowed,
   isArtifactUrl,
 } from '../shared/artifacts'
+import { artifactFileResponse } from './artifactFiles'
 import { artifactSourcePage } from './artifactSource'
 import { BROWSER_CHANNELS, isHttpUrl } from '../shared/browser'
 import { markdownPage, svgPage } from './artifact-pages'
@@ -75,6 +76,8 @@ export async function artifactResponse(
   url: string,
   deps: Pick<ArtifactDeps, 'resolve' | 'read'>,
 ): Promise<Response> {
+  const listed = await artifactFileResponse(url, deps)
+  if (listed) return listed
   const id = artifactMediaId(url)
   if (!id) return notFound()
   const path = new URL(url).pathname
