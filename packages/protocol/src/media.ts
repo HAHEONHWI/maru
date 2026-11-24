@@ -1,3 +1,5 @@
+import { nfc } from "./unicode.js";
+
 export const MEDIA_URL_TTL_SECONDS = 600;
 
 export const MEDIA_DEVICE_HEADER = "x-maru-device";
@@ -24,17 +26,18 @@ export function decodeMediaName(value: string): string {
  * An ASCII name, including one with spaces, stays a quoted `filename` only.
  */
 export function contentDispositionInline(name: string): string {
-  const fallback = asciiDispositionName(name);
-  if (fallback === name) return `inline; filename="${name}"`;
-  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  const stored = nfc(name);
+  const fallback = asciiDispositionName(stored);
+  if (fallback === stored) return `inline; filename="${stored}"`;
+  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(stored)}`;
 }
 
 /** The file name a Content-Disposition header names. `filename*` wins over `filename`. */
 export function fileNameFromContentDisposition(header: string | null | undefined): string {
   if (!header) return "";
   const star = /filename\*\s*=\s*UTF-8''([^;\s]*)/i.exec(header);
-  if (star?.[1]) return decodeMediaName(star[1]);
-  return /filename\s*=\s*"([^"]*)"/.exec(header)?.[1] ?? "";
+  if (star?.[1]) return nfc(decodeMediaName(star[1]));
+  return nfc(/filename\s*=\s*"([^"]*)"/.exec(header)?.[1] ?? "");
 }
 
 function asciiDispositionName(name: string): string {

@@ -94,4 +94,33 @@ describe('createArtifactList', () => {
     const missing = await list.list({ sessionKey: 'agent:nope:main' })
     expect(missing).toEqual({ ok: true, page: { artifacts: [], more: false } })
   })
+
+  it('shows an NFD Korean file name as NFC', async () => {
+    const composed = '계획.html'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    const list = createArtifactList({
+      roster: () => roster,
+      call: (params): Promise<Result<'artifact.list'>> => {
+        if (params.limit === 1) return Promise.resolve({ artifacts: [], more: false })
+        return Promise.resolve({
+          artifacts: [
+            {
+              media: 'c'.repeat(64),
+              name: decomposed,
+              type: 'text/html',
+              size: 4,
+              conversation: 'conv-a',
+              message: 'msg-nfd',
+              sender: { kind: 'user' },
+              time: '2026-01-02T03:04:05.000Z',
+            },
+          ],
+          more: false,
+        })
+      },
+    })
+    const opened = await list.list({ sessionKey: mainSessionKey('bot-a') })
+    expect(opened).toMatchObject({ ok: true, page: { artifacts: [{ name: composed }] } })
+  })
 })

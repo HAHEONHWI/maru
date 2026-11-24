@@ -429,6 +429,31 @@ describe("media on the server", () => {
     expect(await malformed.json()).toMatchObject({ name: "100%.png" });
   });
 
+  it("stores an NFD Korean name as NFC and downloads that name", async () => {
+    const composed = "계획.png";
+    const decomposed = composed.normalize("NFD");
+    expect(decomposed).not.toBe(composed);
+    const fixture = await serve();
+    const device = await pairedDevice(fixture);
+    const body = Buffer.from("synthetic-nfd-name-bytes");
+    const uploaded = await signedPut(
+      fixture.daemon.port,
+      device.id,
+      device.key,
+      body,
+      encodeMediaName(decomposed),
+      "image/png",
+    );
+    expect(uploaded.status).toBe(201);
+    const media = (await uploaded.json()) as { id: string; name: string };
+    expect(media.name).toBe(composed);
+    const got = await signedGet(fixture.daemon.port, device.id, device.key, media.id, false);
+    expect(got.status).toBe(200);
+    const header = got.headers.get("content-disposition") ?? "";
+    expect(headerIsAscii(header)).toBe(true);
+    expect(fileNameFromContentDisposition(header)).toBe(composed);
+  });
+
   it("downloads a file whose name has Korean, spaces, or an emoji", async () => {
     const fixture = await serve();
     const device = await pairedDevice(fixture);

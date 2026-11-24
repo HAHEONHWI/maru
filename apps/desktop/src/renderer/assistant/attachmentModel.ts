@@ -1,4 +1,5 @@
 import type { AttachmentInfo } from '../../shared/assistant'
+import { nfc } from '../../shared/nfc'
 import { isHttpUrl } from '../../shared/browser'
 import { isRemoteMedia, parseLocalFilePath, THUMB_MAX_EDGE } from '../../shared/local-files'
 import type { IconName } from './icons'
@@ -188,7 +189,7 @@ export function fileToAttachment(
   localPath?: string | null,
 ): AttachmentInfo {
   return {
-    name: file.name,
+    name: nfc(file.name),
     mimeType: mimeTypeOfFile(file),
     size: file.size,
     ...(previewUrl ? { url: previewUrl } : {}),

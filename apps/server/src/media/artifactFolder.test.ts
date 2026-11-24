@@ -67,6 +67,18 @@ describe("collectArtifactFolder", () => {
     ).rejects.toThrow("the folder has no index.html");
   });
 
+  it("stores a Korean file name as NFC", async () => {
+    const composed = "계획.js";
+    const decomposed = composed.normalize("NFD");
+    expect(decomposed).not.toBe(composed);
+    const dir = scratch();
+    const root = folderWith(dir, { "index.html": "<p>hi</p>", [decomposed]: "1" });
+    const files = await collectArtifactFolder({ root, limitBytes: 100, secretsPath: join(dir, "missing.enc") });
+    expect(files.map((file) => file.path).sort()).toEqual(["index.html", composed]);
+    const korean = files.find((file) => file.path === composed);
+    expect(korean?.absolute.endsWith(decomposed)).toBe(true);
+  });
+
   it("refuses a folder over either limit", async () => {
     const dir = scratch();
     const root = folderWith(dir, { "index.html": "12345", "app.js": "123456" });

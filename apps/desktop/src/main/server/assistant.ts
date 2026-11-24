@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { nfc } from '../../shared/nfc'
 import type {
   Attachment,
   Attempt,
@@ -227,7 +228,12 @@ function toRunAttempt(attempt: Attempt): RunAttempt {
 
 function toAttachment(file: Attachment, seq: number) {
   noteArtifactAttachment(file.media, file.files, seq)
-  return { name: file.name, mimeType: file.type, size: file.size, ref: serverMediaRef(file.media) }
+  return {
+    name: nfc(file.name),
+    mimeType: file.type,
+    size: file.size,
+    ref: serverMediaRef(file.media),
+  }
 }
 
 function toStep(row: StepRow): RunStep {

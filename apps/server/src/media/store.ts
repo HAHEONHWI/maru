@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Attachment } from "@chaeyn/maru-protocol";
+import { nfc, type Attachment } from "@chaeyn/maru-protocol";
 import { int, text, textOrNull } from "../db/rows.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { MethodError } from "../protocol/errors.js";
@@ -39,7 +39,7 @@ export function mediaPath(dataDir: string, id: string): string {
 }
 
 export function mediaLabel(value: string, field: string): string {
-  const trimmed = value.trim();
+  const trimmed = nfc(value.trim());
   if (trimmed.length < 1 || trimmed.length > 200 || hasControl(trimmed)) {
     throw new MethodError("invalid_params", `${field} must be 1 to 200 characters`);
   }

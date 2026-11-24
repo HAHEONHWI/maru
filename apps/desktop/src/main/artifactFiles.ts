@@ -8,6 +8,7 @@ import {
   resolveArtifactFile,
 } from '../shared/artifacts'
 import { artifactLoadErrorPage } from './artifact-pages'
+import { nfc } from '../shared/nfc'
 
 export type ArtifactBundleFile = {
   readonly path: string
@@ -38,7 +39,7 @@ export function noteArtifactAttachment(
     bundles.set(mediaId, {
       seq,
       files: files.map((file) => ({
-        path: file.path,
+        path: nfc(file.path),
         mediaId: file.mediaId,
         mimeType: file.mimeType,
         size: file.size,
@@ -78,8 +79,8 @@ export async function artifactFileResponse(url: string, deps: FileDeps): Promise
   if (ARTIFACT_PATHS.includes(pathname)) return null
   const bundle = artifactBundle(id)
   if (!bundle) return null
-  const rel = pathname.startsWith('/') ? pathname.slice(1) : pathname
-  const file = bundle.find((item) => item.path === rel)
+  const rel = nfc(pathname.startsWith('/') ? pathname.slice(1) : pathname)
+  const file = bundle.find((item) => nfc(item.path) === rel)
   if (!file) return textResponse(404, 'Not found')
   const located = await resolveArtifactFile(deps.resolve, file.mediaId)
   if (!('path' in located)) return loadError(located.error)

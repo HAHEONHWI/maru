@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ArtifactListEntry, Params, Result } from "@chaeyn/maru-protocol";
+import { nfc, type ArtifactListEntry, type Params, type Result } from "@chaeyn/maru-protocol";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 
@@ -115,7 +115,7 @@ function senderOf(row: Row): ArtifactListEntry["sender"] {
 function toEntry(row: Row): ArtifactListEntry {
   return {
     media: text(row, "media"),
-    name: text(row, "name"),
+    name: nfc(text(row, "name")),
     type: text(row, "type"),
     size: int(row, "size"),
     conversation: text(row, "conversation_id"),

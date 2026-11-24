@@ -213,4 +213,24 @@ describe("artifact.list", () => {
       db.close();
     }
   });
+
+  it("returns an NFD Korean file name as NFC", () => {
+    const composed = "계획.html";
+    const decomposed = composed.normalize("NFD");
+    expect(decomposed).not.toBe(composed);
+    const db = open();
+    try {
+      createBot(db, { id: "bot-a", name: "Alpha", conversation: "conv-a" }, T1);
+      const conversationId = conversationOf(db, "bot-a");
+      attach(db, {
+        id: "msg-nfd",
+        conversationId,
+        at: T2,
+        attachments: [{ media: "media-nfd", name: decomposed, type: "text/html", size: 4 }],
+      });
+      expect(listArtifacts(db, {}).artifacts.map((entry) => entry.name)).toEqual([composed]);
+    } finally {
+      db.close();
+    }
+  });
 });

@@ -24,6 +24,13 @@ describe("content disposition", () => {
     expect(fileNameFromContentDisposition(null)).toBe("");
     expect(fileNameFromContentDisposition('inline; filename="kept.md"')).toBe("kept.md");
   });
+
+  it("returns an NFD Korean name as NFC", () => {
+    const composed = "계획.md";
+    const decomposed = composed.normalize("NFD");
+    expect(decomposed).not.toBe(composed);
+    expect(fileNameFromContentDisposition(contentDispositionInline(decomposed))).toBe(composed);
+  });
 });
 
 /** A Content-Disposition value must be ASCII or `setHeader` throws. */

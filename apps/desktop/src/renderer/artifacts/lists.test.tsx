@@ -77,6 +77,12 @@ describe('artifact lists', () => {
       filterListedArtifacts(rows, { sessionKey: 'agent:chief:main' }).map((entry) => entry.name),
     ).toEqual(['weekly-report.html'])
     expect(artifactPaletteRows(rows, 'battery').map((row) => row.title)).toEqual(['notes.md'])
+    const composed = '계획.html'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    expect(
+      artifactPaletteRows([{ ...html, name: decomposed }], composed).map((row) => row.title),
+    ).toEqual([composed])
     expect(
       filterListedArtifacts(PREVIEW_ARTIFACTS, { sessionKey: 'agent:chief:main' }),
     ).toHaveLength(2)

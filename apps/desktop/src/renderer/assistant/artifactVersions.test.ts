@@ -78,6 +78,19 @@ describe('artifactVersionsOf', () => {
     expect(versions.get(B)).toMatchObject({ total: 1 })
   })
 
+  it('groups an NFD Korean name with the same NFC name', () => {
+    const composed = '계획.html'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    const versions = artifactVersionsOf([
+      pageMessage('m1', 'bot-1', A, decomposed),
+      pageMessage('m2', 'bot-1', B, composed),
+    ])
+
+    expect(versions.get(A)).toMatchObject({ index: 1, total: 2, isLatest: false })
+    expect(versions.get(B)).toMatchObject({ index: 2, total: 2, isLatest: true })
+  })
+
   it('separates different file names from one sender', () => {
     const versions = artifactVersionsOf([
       pageMessage('m1', 'bot-1', A, 'page.html'),

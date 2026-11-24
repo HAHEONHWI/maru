@@ -65,6 +65,24 @@ describe('folder artifact files', () => {
     expect(png.headers.get('content-type')).toBe('image/png')
   })
 
+  it('serves a folder file stored under an NFD Korean name at the NFC path', async () => {
+    const composed = '계획.js'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    noteArtifactAttachment(
+      ENTRY,
+      [{ path: decomposed, mediaId: SCRIPT, mimeType: 'text/javascript', size: 1 }],
+      1,
+    )
+    expect(artifactBundle(ENTRY)?.map((file) => file.path)).toEqual([composed])
+    const response = await artifactResponse(
+      `maru-artifact://${ENTRY}/${encodeURIComponent(composed)}`,
+      depsFor({ [SCRIPT]: 'kept' }),
+    )
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('kept')
+  })
+
   it('serves a listed file whose name has Korean, spaces, or an emoji', async () => {
     const names = ['노트.js', 'my file.js', 'note 📄.js']
     noteArtifactAttachment(
@@ -175,5 +193,25 @@ describe('folder artifact files', () => {
       attachments: [{ media: ENTRY, name: 'index.html', type: 'text/html', size: 1 }],
     })
     expect(artifactBundle(ENTRY)).toBeNull()
+  })
+
+  it('shows an NFD Korean attachment name as NFC', () => {
+    const composed = '계획.html'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    const message = toMessage({
+      kind: 'assistant',
+      id: 'm-nfd',
+      conversation: 'c1',
+      seq: 1,
+      turn: null,
+      createdAt: '2026-01-02T03:04:05Z',
+      replaced: false,
+      text: '',
+      post: 'file',
+      model: null,
+      attachments: [{ media: ENTRY, name: decomposed, type: 'text/html', size: 1 }],
+    })
+    expect(message?.attachments[0]?.name).toBe(composed)
   })
 })

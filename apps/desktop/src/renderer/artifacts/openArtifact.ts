@@ -5,6 +5,7 @@ import {
   artifactKindOf,
   artifactUrl,
 } from '../../shared/artifacts'
+import { nfc } from '../../shared/nfc'
 import type { ListedArtifact } from '../../shared/artifactList'
 import { openArtifactVersion } from '../workspace/workspaceStore'
 
@@ -16,7 +17,8 @@ export function artifactPath(entry: { name: string; type: string }): string {
 }
 
 export function artifactDisplayName(name: string): string {
-  return name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || name
+  const normalized = nfc(name)
+  return normalized.replace(/\.(?:html?|md|markdown|svg)$/i, '') || normalized
 }
 
 export type ArtifactPaletteRow = {
@@ -31,11 +33,11 @@ export function artifactPaletteRows(
   rows: readonly ListedArtifact[],
   rawQuery: string,
 ): ArtifactPaletteRow[] {
-  const query = rawQuery.trim().toLowerCase()
+  const query = nfc(rawQuery.trim()).toLowerCase()
   return rows
     .map((entry, index) => ({
       id: `artifact:${String(index)}:${entry.message}:${entry.media}`,
-      title: entry.name,
+      title: nfc(entry.name),
       detail: `${entry.conversationTitle} · ${entry.time.slice(0, 10)}`,
       entry,
       rows,
@@ -53,7 +55,7 @@ export function openListedArtifact(entry: ListedArtifact, rows: readonly ListedA
     .filter(
       (other) =>
         other.conversation === entry.conversation &&
-        other.name === entry.name &&
+        nfc(other.name) === nfc(entry.name) &&
         !(other.message === entry.message && other.media === entry.media),
     )
     .map((other) => artifactUrl(other.media, artifactPath(other)))
