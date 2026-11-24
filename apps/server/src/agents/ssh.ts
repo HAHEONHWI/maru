@@ -24,6 +24,7 @@ const NOT_FOUND = 127;
 const PATH_PRELUDE = 'PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin"; export PATH\n';
 
 const refreshing = new WeakMap<DatabaseSync, Map<string, Promise<void>>>();
+const looked = new WeakMap<DatabaseSync, Set<string>>();
 
 export function agentCheckScript(bin: string, args: readonly string[]): string {
   const command = [bin, ...args].map(shellQuote).join(" ");
@@ -68,10 +69,21 @@ export function sshEngineRunner(host: string, run: SshScript): Runner {
  * Reads which agent CLIs each ssh device has, so `agent.list` shows them. A device that does not answer keeps the
  * agents it had.
  */
-export async function refreshSshAgents(host: SshAgentsHost, only?: string, run?: SshScript): Promise<void> {
+export async function refreshSshAgents(
+  host: SshAgentsHost,
+  only?: string,
+  run?: SshScript,
+  options: { readonly firstTimeOnly?: boolean } = {},
+): Promise<void> {
   const script = run ?? ((alias: string, body: string) => runSshScript(alias, host.dataDir, host.runEnv, body));
   const rows = host.db.prepare("SELECT id, ssh_alias FROM devices WHERE kind = 'ssh' AND revoked_at IS NULL").all();
-  const wanted = rows.filter((row) => only === undefined || text(row, "id") === only);
+  const seen = looked.get(host.db) ?? new Set<string>();
+  looked.set(host.db, seen);
+  const wanted = rows.filter((row) => {
+    const id = text(row, "id");
+    return (only === undefined || id === only) && !(options.firstTimeOnly === true && seen.has(id));
+  });
+  for (const row of wanted) seen.add(text(row, "id"));
   await Promise.all(wanted.map((row) => refreshOne(host, text(row, "id"), text(row, "ssh_alias"), script)));
 }
 

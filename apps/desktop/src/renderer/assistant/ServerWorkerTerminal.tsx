@@ -140,7 +140,9 @@ export function ServerWorkerTerminal({
         sizeRef.current = { cols, rows }
         if (sessionIdRef.current) api?.terminalResize?.(sessionIdRef.current, cols, rows)
       },
-      scroll: () => undefined,
+      scroll: (lines) => {
+        if (sessionIdRef.current) api?.terminalScroll?.(sessionIdRef.current, lines)
+      },
       onData: (callback) => {
         dataListenersRef.current.add(callback)
         return () => dataListenersRef.current.delete(callback)

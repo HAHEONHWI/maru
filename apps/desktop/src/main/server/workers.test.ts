@@ -440,6 +440,15 @@ describe('Workers from Maru Server', () => {
     await vi.waitFor(() =>
       expect(h.server.terminalResizes).toContainEqual({ workerId: 'term', cols: 100, rows: 30 }),
     )
+    h.api.terminalScroll?.(watched.sessionId, -3)
+    h.api.terminalScroll?.(watched.sessionId, 0)
+    h.api.terminalScroll?.(watched.sessionId, 5000)
+    await vi.waitFor(() =>
+      expect(h.server.terminalScrolls).toEqual([
+        { workerId: 'term', lines: -3 },
+        { workerId: 'term', lines: 500 },
+      ]),
+    )
     h.api.terminalInput?.(watched.sessionId, 'ignored\n')
     await new Promise((resolve) => setTimeout(resolve, 40))
     expect(h.server.terminalInputs).toEqual([])
