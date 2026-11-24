@@ -2,16 +2,24 @@ import { DaemonError } from "../daemon/errors.js";
 import { dataPaths } from "../daemon/paths.js";
 import { prepareArrival, probeTarget } from "../primary/target.js";
 import { receiveBundle, type TargetService } from "../primary/receive.js";
+import { forgetCopy, goBack } from "../primary/back.js";
+import { followPrimary } from "../primary/follow.js";
+import { moveRecordFile, readMoveRecord } from "../primary/record.js";
+import { retireSource } from "../primary/retire.js";
 import { readStdin } from "../secrets/passphrase.js";
 import { LAUNCHD_LABEL, SYSTEMD_UNIT } from "../service/install.js";
 import { runCommand, type CommandRunner } from "../secrets/command.js";
 import { fetchStatus } from "./client.js";
-import type { PrimaryHostArgs } from "./primary.js";
+import { askOnce, type PrimaryHostArgs } from "./primary.js";
 
 const WAIT_MS = 30_000;
 
 export interface PrimaryHostOptions {
   readonly dataDir: string;
+  readonly home: string;
+  readonly env: NodeJS.ProcessEnv;
+  /** Asks once on a terminal. Tests answer it. */
+  readonly ask?: (question: string) => Promise<boolean>;
   readonly platform: NodeJS.Platform;
   readonly stdinText?: string;
   readonly run?: CommandRunner;
@@ -20,13 +28,71 @@ export interface PrimaryHostOptions {
   readonly installService: () => Promise<void>;
 }
 
-/** `maru primary prepare` and `maru primary receive`, which the move runs on the target. */
+/**
+ * The host commands of a move: `prepare` and `receive` on the target,
+ * `retire` on the source, and `follow` on a joined device.
+ */
 export async function runPrimaryHost(
   args: PrimaryHostArgs,
   options: PrimaryHostOptions,
 ): Promise<{ readonly exitCode: number; readonly stdout: string }> {
   const run = options.run ?? runCommand;
   const probe = { dataDir: options.dataDir, platform: options.platform, run };
+  if (args.action === "retire") {
+    const joined = await retireSource({
+      dataDir: options.dataDir,
+      service: targetService(options, run),
+    });
+    return {
+      exitCode: 0,
+      stdout: `This computer is now a joined device of ${joined.primary}.\n`,
+    };
+  }
+  if (args.action === "back") {
+    const ask = options.ask ?? askOnce;
+    const record = readMoveRecord(moveRecordFile(options.dataDir));
+    const question = `Make this computer the main device again? Its copy is as of ${record?.startedAt ?? "the move"}. Everything done on ${record?.target.name ?? "the new main device"} since then is lost. [y/N] `;
+    if (!args.yes && !(await ask(question)))
+      return { exitCode: 1, stdout: "Not moved back.\n" };
+    const reverted = await goBack({
+      dataDir: options.dataDir,
+      service: targetService(options, run),
+      confirm: args.yes ? () => Promise.resolve(true) : ask,
+    });
+    return {
+      exitCode: 0,
+      stdout: `This computer is the main device again. ${reverted.target.name} stopped acting as one.\n`,
+    };
+  }
+  if (args.action === "forget") {
+    const ask = options.ask ?? askOnce;
+    if (
+      !args.yes &&
+      !(await ask(
+        "Delete the copy of the old main device and its sealing key? Go back is then no longer possible. [y/N] ",
+      ))
+    )
+      return { exitCode: 1, stdout: "Kept the copy.\n" };
+    await forgetCopy({
+      dataDir: options.dataDir,
+      sealingKey: {
+        platform: options.platform,
+        home: options.home,
+        env: options.env,
+        run,
+      },
+      actor: "local",
+    });
+    return { exitCode: 0, stdout: "Deleted the copy and its sealing key.\n" };
+  }
+  if (args.action === "follow") {
+    const primary = await followPrimary({
+      dataDir: options.dataDir,
+      reach: args.reach,
+      service: targetService(options, run),
+    });
+    return { exitCode: 0, stdout: `This device now follows ${primary}.\n` };
+  }
   if (args.action === "prepare") {
     const facts =
       args.move === null

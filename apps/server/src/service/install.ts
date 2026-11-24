@@ -244,6 +244,11 @@ function launchdPlist(options: InstallServiceOptions, path: string): string {
   ].join("\n");
 }
 
+/** The systemd credential that holds the sealing key of a primary's `secrets.enc` on Linux. */
+export function sealingCredentialFile(home: string, env: NodeJS.ProcessEnv): string {
+  return join(configHome(home, env), "systemd", "user", `${CREDENTIAL_NAME}.cred`);
+}
+
 function configHome(home: string, env: NodeJS.ProcessEnv): string {
   const xdg = env.XDG_CONFIG_HOME?.trim();
   if (xdg !== undefined && xdg.length > 0) return xdg;

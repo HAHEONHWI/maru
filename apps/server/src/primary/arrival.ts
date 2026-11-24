@@ -1,6 +1,6 @@
-import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import {
   base64url,
   boolean,
@@ -59,16 +59,14 @@ export function readArrival(file: string): ArrivalRecord | null {
   return parsed.value;
 }
 
-export async function writeArrival(
-  file: string,
-  record: ArrivalRecord,
-): Promise<void> {
+/** Synchronous, so the gate and the file agree before the caller is answered. */
+export function writeArrival(file: string, record: ArrivalRecord): void {
   const temporary = `${file}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, {
+  writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, {
     mode: FILE_MODE,
   });
-  await chmod(temporary, FILE_MODE);
-  await rename(temporary, file);
+  chmodSync(temporary, FILE_MODE);
+  renameSync(temporary, file);
 }
 
 /**

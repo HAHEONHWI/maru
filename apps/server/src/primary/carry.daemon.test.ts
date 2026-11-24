@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -10,62 +9,35 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Move } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
 import {
   addConnection,
   addConnector,
   testConnection,
 } from "../connectors/connectors.js";
-import { DATABASE_FILENAME } from "../daemon/paths.js";
-import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
-import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
-import { openDatabase } from "../db/database.js";
-import type { Services } from "../protocol/dispatch.js";
-import type { CommandRunner } from "../secrets/command.js";
-import { KEY_BYTES } from "../secrets/format.js";
-import { CREDENTIAL_NAME } from "../secrets/names.js";
-import { countData } from "./bundle.js";
-import type { CarryTarget } from "./carry.js";
-import { receiveBundle } from "./receive.js";
+import { removeTempHomes } from "../daemon/temp-home.test-util.js";
 import {
-  prepareArrival,
-  probeTarget,
-  type UnattendedSealing,
-} from "./target.js";
+  API_KEY,
+  carry,
+  countsOf,
+  serve,
+  sourceWithData,
+  SSH_REACH,
+  stopDaemon,
+  stopDaemons,
+  targetSide,
+  type Bend,
+  type Daemon,
+} from "./move.test-util.js";
+import { receiveBundle } from "./receive.js";
 
-const API_KEY = "test-api-key-0123456789abcdef";
 const HELD =
   "This device holds a copy of the main device and waits for the hand-over.";
-const SSH_REACH = { kind: "ssh", host: "test-box", port: 8787 } as const;
-const running: RunningDaemon[] = [];
 
 afterEach(async () => {
-  for (const daemon of running.splice(0)) await daemon.close();
+  await stopDaemons();
   removeTempHomes();
 });
-
-interface Daemon {
-  readonly daemon: RunningDaemon;
-  readonly services: Services;
-}
-
-interface TargetSide {
-  readonly home: string;
-  readonly dataDir: string;
-  /** The held daemon that receive started, once it has. */
-  daemon: Daemon | null;
-  /** Each bundle the target pulled, as bytes. */
-  readonly bundles: Buffer[];
-}
-
-/** How a test bends the target's side of the carry. */
-interface Bend {
-  sealing?: UnattendedSealing;
-  token?: (token: string) => string;
-  move?: (move: string) => string;
-  bundle?: (bytes: Buffer) => Buffer;
-}
 
 describe("carrying the main device to a target", () => {
   it("restores the same data on the target, holds it, and opens the secrets under the target's key", async () => {
@@ -190,8 +162,7 @@ describe("carrying the main device to a target", () => {
       id: "bot-other",
       name: "Other",
     });
-    await other.daemon.close();
-    running.splice(running.indexOf(other.daemon), 1);
+    await stopDaemon(other.daemon);
     const before = countsOf(target.dataDir);
     const source = await sourceWithData(target);
 
@@ -318,176 +289,6 @@ function serveScript(): string {
     "});",
     "",
   ].join("\n");
-}
-
-function targetSide(): TargetSide {
-  const { home, dataDir } = tempHome();
-  return { home, dataDir, daemon: null, bundles: [] };
-}
-
-/** The source with a bot, a routine, a skill, an API-key account, a hook, and an ssh device for the target. */
-async function sourceWithData(
-  target: TargetSide,
-  bend: Bend = {},
-): Promise<
-  Daemon & { readonly dataDirPath: string; readonly primary: string }
-> {
-  const { home, dataDir } = tempHome();
-  const source = await serve(dataDir, home, () => localTarget(target, bend));
-  const socket = source.daemon.socketPath;
-  await callMethod(socket, "bot.create", { id: "bot-1", name: "Test" });
-  await callMethod(socket, "routine.create", {
-    id: "routine-1",
-    bot: "bot-1",
-    name: "Morning",
-    prompt: "Check the inbox",
-    schedule: { kind: "every", minutes: 30 },
-    enabled: false,
-  });
-  await callMethod(socket, "hook.create", {
-    id: "hook-1",
-    bot: "bot-1",
-    name: "Pull requests",
-    kind: "github",
-    prompt: "Review the pull request",
-  });
-  const skill = join(dataDir, "skills", "test-skill");
-  mkdirSync(skill, { recursive: true });
-  writeFileSync(
-    join(skill, "SKILL.md"),
-    "---\nname: test-skill\ndescription: A test skill.\n---\nDo the test.\n",
-  );
-  const db = openDatabase(join(dataDir, DATABASE_FILENAME));
-  let primary = "";
-  try {
-    db.prepare(
-      "INSERT INTO accounts (id, provider, kind, label, status, model_list_state) VALUES ('acct-key', 'anthropic', 'api-key', 'Test key', 'ok', 'fresh')",
-    ).run();
-    db.prepare(
-      "INSERT INTO devices (id, name, kind, ssh_alias, paired_at) VALUES ('dev-ssh', 'test-box', 'ssh', 'test-box', ?)",
-    ).run(new Date().toISOString());
-    const row = db
-      .prepare("SELECT id FROM devices WHERE kind = 'primary'")
-      .get();
-    primary = typeof row?.id === "string" ? row.id : "";
-  } finally {
-    db.close();
-  }
-  await source.services.secrets.put("acct-key", API_KEY);
-  return { ...source, dataDirPath: dataDir, primary };
-}
-
-/** The target's side, run in this process instead of over ssh. */
-function localTarget(target: TargetSide, bend: Bend): CarryTarget {
-  const probe = {
-    dataDir: target.dataDir,
-    platform: "linux" as const,
-    run: fakeHost(bend.sealing ?? "systemd"),
-  };
-  return {
-    probe: () => probeTarget(probe),
-    prepare: () => prepareArrival(probe),
-    receive: async ({ move, port, path, token }) => {
-      await receiveBundle({
-        dataDir: target.dataDir,
-        move: bend.move?.(move) ?? move,
-        from: `http://127.0.0.1:${String(port)}${path}`,
-        token: bend.token?.(token) ?? token,
-        fetch: async (url, init) => {
-          const response = await fetch(url, init);
-          const bytes = Buffer.from(await response.arrayBuffer());
-          const served = response.ok ? (bend.bundle?.(bytes) ?? bytes) : bytes;
-          target.bundles.push(served);
-          return new Response(served, { status: response.status });
-        },
-        service: {
-          stop: async () => {
-            const held = target.daemon;
-            if (held === null) return;
-            target.daemon = null;
-            running.splice(running.indexOf(held.daemon), 1);
-            await held.daemon.close();
-          },
-          start: async () => {
-            target.daemon = await serve(target.dataDir, target.home);
-          },
-        },
-      });
-    },
-  };
-}
-
-/** tmux 3.4, and a systemd user manager when the target seals with systemd. */
-function fakeHost(sealing: UnattendedSealing): CommandRunner {
-  return (command) =>
-    Promise.resolve({
-      status: command === "tmux" || sealing === "systemd" ? 0 : 1,
-      stdout: Buffer.from(command === "tmux" ? "tmux 3.4\n" : ""),
-      stderr: Buffer.alloc(0),
-    });
-}
-
-async function carry(
-  source: Daemon,
-  id: string,
-  withoutSecrets = false,
-): Promise<Move> {
-  const started = await callMethod(source.daemon.socketPath, "primary.move", {
-    id,
-    target: "dev-ssh",
-    reach: SSH_REACH,
-    ...(withoutSecrets ? { withoutSecrets } : {}),
-  });
-  expect(started.move).toMatchObject({ id, phase: "locked" });
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    const { move } = await callMethod(
-      source.daemon.socketPath,
-      "primary.status",
-      {},
-    );
-    if (move !== null && move.phase !== "locked") return move;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error("the carry did not end");
-}
-
-/** A daemon with its own systemd credential, so each home seals under its own key. */
-async function serve(
-  dataDir: string,
-  home: string,
-  carryTargets?: () => CarryTarget,
-): Promise<Daemon> {
-  const credentials = join(home, "credentials");
-  mkdirSync(credentials, { recursive: true });
-  const key = join(credentials, CREDENTIAL_NAME);
-  if (!existsSync(key))
-    writeFileSync(key, randomBytes(KEY_BYTES), { mode: 0o600 });
-  let services: Services | undefined;
-  const daemon = await startDaemon({
-    dataDir,
-    port: 0,
-    home,
-    platform: "linux",
-    env: { CREDENTIALS_DIRECTORY: credentials },
-    stderr: () => undefined,
-    ...(carryTargets === undefined ? {} : { carryTargets }),
-    ready: (ready) => {
-      services = ready;
-    },
-  });
-  running.push(daemon);
-  if (services === undefined)
-    throw new Error("the daemon did not report ready");
-  return { daemon, services };
-}
-
-function countsOf(dataDir: string): ReturnType<typeof countData> {
-  const db = openDatabase(join(dataDir, DATABASE_FILENAME));
-  try {
-    return countData(db, dataDir);
-  } finally {
-    db.close();
-  }
 }
 
 function filesUnder(dir: string): string[] {

@@ -715,6 +715,14 @@ export const METHODS = {
     params: empty,
     result: object({ move: nullable(move) }),
   },
+  "primary.release": {
+    params: object({ move: id }),
+    result: object({ move }),
+  },
+  "primary.abandon": {
+    params: object({ move: id }),
+    result: object({ move }),
+  },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 
 export type Methods = typeof METHODS;

@@ -110,6 +110,8 @@ export const SETTINGS_METHODS = [
   "primary.check",
   "primary.move",
   "primary.status",
+  "primary.release",
+  "primary.abandon",
 ] as const satisfies readonly MethodName[];
 
 export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
@@ -246,6 +248,8 @@ export const MARU_COMMANDS = [
   { command: "maru primary check", method: "primary.check" },
   { command: "maru primary move", method: "primary.move" },
   { command: "maru primary status", method: "primary.status" },
+  { command: "maru primary move", method: "primary.release" },
+  { command: "maru primary back", method: "primary.abandon" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

@@ -22,7 +22,7 @@ const joinSchema = object({
   device: string({ min: 1, max: 128 }),
   state: oneOf(JOIN_STATES),
   lastSeq: nullable(integer({ min: 0 })),
-});
+}, { movedTo: string({ min: 1, max: 200 }) });
 
 const statusSchema = object({
   ok: boolean,
@@ -146,6 +146,7 @@ export function formatStatus(status: DaemonStatus): string {
       `device: ${status.join.device}`,
       `link: ${status.join.state}`,
       `last seq: ${status.join.lastSeq === null ? "none" : String(status.join.lastSeq)}`,
+      ...(status.join.movedTo === undefined ? [] : [`the primary moved to ${status.join.movedTo}. Run maru primary follow <reach> to follow it.`]),
     ]),
     "",
   ].join("\n");

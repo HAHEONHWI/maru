@@ -1228,6 +1228,8 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ move: sampleMove }],
   },
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
+  "primary.release": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
+  "primary.abandon": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };

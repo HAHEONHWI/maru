@@ -8,9 +8,13 @@ import { replaceCachedTools, type McpClient } from "../connectors/connectors.js"
 import { migrate, newestSeq, openDatabase } from "../db/database.js";
 import { arrivalFile, importArrivedSecrets } from "../primary/arrival.js";
 import { BundleOffer, type CarryTargets } from "../primary/carry.js";
+import type { DialReach } from "../primary/dial.js";
+import { handOver } from "../primary/handover.js";
 import { MoveLock } from "../primary/lock.js";
+import { handOverSource } from "../primary/move.js";
+import { startRetire } from "../primary/retire.js";
 import { sshCarryTargets } from "../primary/ssh-carry.js";
-import { moveRecordFile } from "../primary/record.js";
+import { moveRecordFile, toMove } from "../primary/record.js";
 import {
   interruptRunningTurns,
   setToolRunner,
@@ -125,6 +129,10 @@ export interface ServeOptions {
   readonly ready?: (services: Services) => void;
   /** How the source reaches a move's target. Tests pass an in-process target. The default runs ssh. */
   readonly carryTargets?: CarryTargets;
+  /** Starts `maru primary retire` after the hand-over. Tests pass their own. The default outlives the service. */
+  readonly retire?: () => void;
+  /** How the source dials a move's reach. The default runs an ssh forward for an ssh reach. */
+  readonly dialReach?: DialReach;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly workerWatchMs?: number;
   /**
@@ -290,6 +298,18 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       targets: options.carryTargets ?? sshCarryTargets(options.env ?? process.env, options.home),
       bundle: new BundleOffer(),
       port: () => state.port,
+      retire:
+        options.retire ??
+        (() => {
+          startRetire({
+            dataDir: paths.root,
+            platform: options.platform ?? process.platform,
+            env: options.env ?? process.env,
+            execPath: process.execPath,
+            scriptPath: process.argv[1] ?? "",
+          });
+        }),
+      ...(options.dialReach === undefined ? {} : { dial: options.dialReach }),
     },
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
@@ -333,6 +353,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     });
     await importArrival(services, logger);
     options.ready?.(services);
+    finishHandOver(services, logger);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const skills = skillLoopHost(services);
@@ -394,6 +415,15 @@ interface LiveStatus {
   protocol: number;
   schemaVersion: number;
   startedAt: string;
+}
+
+/** After the commit point a restart finishes the hand-over (spec 0038, When a step fails). */
+function finishHandOver(services: Services, logger: Logger): void {
+  const record = services.move.handedOver();
+  if (record === null) return;
+  void handOver(handOverSource(services), toMove(record)).catch((error: unknown) => {
+    logger.write("error", "move.handover", { move: record.id, message: error instanceof Error ? error.message : "failed" });
+  });
 }
 
 /** A held target seals the carried secrets under its own key at its first start (spec 0038, Secrets). */

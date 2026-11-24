@@ -1,6 +1,6 @@
 # 0038. Choose the main device and move it
 
-- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). First run, "Choose where Maru lives", is built (#682). Carry to an ssh device is built (#684): `primary.move` up to `carried`, the bundle, the sealed secrets, `maru primary prepare`, `maru primary receive`, and `maru primary move`. Hand over, Go back, the `moved` answer, and a joined device as the target are design only.
+- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). First run, "Choose where Maru lives", is built (#682). Carry to an ssh device is built (#684): `primary.move` up to `carried`, the bundle, the sealed secrets, `maru primary prepare`, `maru primary receive`, and `maru primary move`. Hand over and Go back are built (#685): the commit point, `primary.release`, `maru primary retire`, the `moved` answer, `primary.moved`, `maru primary follow`, `maru primary back` with `primary.abandon`, `maru primary forget`, and the delete after `keepUntil`. A joined device as the target, Settings → Devices, and the app's `moved` banner are design only.
 - Milestone: public alpha (first run with no setup, PRODUCT.md §14)
 - Issue: #666
 - Related: spec [0027](0027-maru-server.md) (§2.9 devices, §2.10 remote access, §3.1 layout, §3.2 backup), spec [0032](0032-get-started-and-bot-templates.md) (Get started, open question 3), spec [0022](0022-required-tools-setup.md) (Maru Server install), #665 and its pull request #676 (relative connector folder, Change address), #678 (Workers that never started), the task list in [0038-main-device-plan.md](0038-main-device-plan.md)
@@ -182,6 +182,14 @@ Prepare and receive are safe to rerun. Each one reads what is on disk, and a sec
 
 **When a step fails.** Before the commit point, the source unlocks, writes `cancelled` with the reason, and is the main device again. Nothing the person had is changed. The target's held copy does nothing and the next receive replaces it. The source also cancels a move that is still `locked` or `carried` after 30 minutes, or when the daemon restarts in one of those phases. After the commit point, a restart of the source finishes the remaining steps. Both `primary.release` and retire are safe to repeat.
 
+As built in #685:
+
+- `primary.move` hands over in the background after `carried` and ends `handed-over`. `maru primary move` waits for `handed-over` or `cancelled`.
+- The check before the commit point is the move id in the target's `primary.status`. The counts are checked by receive, from the manifest.
+- After the commit point the source refuses writes with "The main device moved to `<target>`." until retire stops it. A held target takes `primary.release` from the source's device and nothing else that writes.
+- Retire runs as its own transient user unit on Linux (`systemd-run --user`), because stopping the service ends every process in its group. On macOS it runs detached.
+- The source does not close client connections with `moved` itself. Retire stops the service, the clients dial again, and the joined daemon on the same port answers `moved`.
+
 **A follow-up that was due** during the lock fires once on the target, and a check-in is skipped, by the start-up rules of spec 0037.
 
 ### Secrets
@@ -217,6 +225,7 @@ The server cannot know the address each client uses. A tunnel host name that the
 - **Go back** is `maru primary back` on the old main device. It tells the target to stand down (`primary.abandon`), stops the joined service, puts `<data directory>.moved` back, installs the primary service, starts it, and writes `reverted`. The target stops acting as a main device. A target that was a joined device puts its joined directory back.
 - **What Go back loses.** The copy is as of the lock. Everything done on the new main device after the move is lost, and the confirmation says so. To keep that work, move again in the other direction instead.
 - **A target that does not answer.** Go back says "`<target>` could not be told to stop. If it still runs, it keeps acting as a main device. Stop Maru there first." and asks again before it continues.
+- **As built in #685.** Go back writes `reverted` before it starts the primary service, so the restarted daemon accepts writes at once and does not try to finish the hand-over. A target that was told to stand down keeps its data, answers reads, and refuses writes with "This device stopped acting as the main device. The main device went back to the computer it moved from." `maru primary back` and `maru primary forget` ask once on a terminal, or take `--yes`. Back writes its audit row into the restored database. Forget writes its row into the joined device's local database, and the delete after `keepUntil` writes one with the actor `maru`. On Linux the old sealing key is the systemd credential beside the user unit. On macOS it is the Keychain item.
 - **In the app.** The app runs `maru primary back` and `maru primary forget` for the person when the old main device is this computer or the ssh host of `previous`. Otherwise it shows the command to run there.
 
 ### Protocol and commands
