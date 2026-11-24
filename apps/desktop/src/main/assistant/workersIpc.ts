@@ -213,6 +213,11 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers:
     }
     workers.terminalResize(value.sessionId, value.cols, value.rows)
   })
+  ipc.on(WORKERS_CHANNELS.terminalScroll, (_event, raw: unknown) => {
+    const value = record(raw)
+    if (!value || typeof value.sessionId !== 'string' || typeof value.lines !== 'number') return
+    workers.terminalScroll?.(value.sessionId, value.lines)
+  })
   ipc.on(WORKERS_CHANNELS.terminalDetach, (_event, raw: unknown) => {
     if (typeof raw !== 'string' || raw === '') return
     untrackTerminal(raw)

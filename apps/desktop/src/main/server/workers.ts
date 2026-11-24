@@ -63,6 +63,7 @@ export type ServerWorkers = {
   ): Promise<WorkerTerminalAttachResult>
   terminalInput(sessionId: string, data: string): void
   terminalResize(sessionId: string, cols: number, rows: number): void
+  terminalScroll(sessionId: string, lines: number): void
   terminalDetach(sessionId: string): void
   dispose(): void
 }
@@ -432,6 +433,7 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
     terminalAttach: (input, sink) => terminals.attach(input, sink),
     terminalInput: (sessionId, data) => terminals.input(sessionId, data),
     terminalResize: (sessionId, cols, rows) => terminals.resize(sessionId, cols, rows),
+    terminalScroll: (sessionId, lines) => terminals.scroll(sessionId, lines),
     terminalDetach: (sessionId) => terminals.detach(sessionId),
     dispose: () => terminals.detachAll(),
   }

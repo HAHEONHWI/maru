@@ -160,6 +160,7 @@ export interface WorkersApi {
   terminalAttach?(input: WorkerTerminalAttachInput): Promise<WorkerTerminalAttachResult>
   terminalInput?(sessionId: string, data: string): void
   terminalResize?(sessionId: string, cols: number, rows: number): void
+  terminalScroll?(sessionId: string, lines: number): void
   terminalDetach?(sessionId: string): void
   onTerminalData?(sessionId: string, callback: (data: string) => void): () => void
   onTerminalStatus?(sessionId: string, callback: (status: WorkerTerminalStatus) => void): () => void
@@ -181,6 +182,7 @@ export const WORKERS_CHANNELS = {
   terminalAttach: 'workers:terminal-attach',
   terminalInput: 'workers:terminal-input',
   terminalResize: 'workers:terminal-resize',
+  terminalScroll: 'workers:terminal-scroll',
   terminalDetach: 'workers:terminal-detach',
   terminalData: 'workers:terminal-data',
   terminalStatus: 'workers:terminal-status',

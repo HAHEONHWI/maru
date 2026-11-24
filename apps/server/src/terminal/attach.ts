@@ -34,6 +34,9 @@ const MAX_SIZE = 500;
 
 const MAX_FRAME_BYTES = 1_000_000;
 
+/** The most lines one scroll message moves, as the desktop app caps a wheel burst. */
+const MAX_SCROLL_LINES = 500;
+
 const SOCKET_OPEN = 1;
 
 const CLOSE_NORMAL = 1000;
@@ -76,14 +79,22 @@ export function isTerminalPath(url: string | undefined): boolean {
 export async function loadNodePty(): Promise<SpawnPty> {
   const module = await import("node-pty");
   return (file, args, options) => {
-    const base = { name: options.name, cols: options.cols, rows: options.rows, env: options.env };
+    const base = {
+      name: options.name,
+      cols: options.cols,
+      rows: options.rows,
+      env: options.env,
+    };
     return options.cwd === undefined
       ? module.spawn(file, args, base)
       : module.spawn(file, args, { ...base, cwd: options.cwd });
   };
 }
 
-export function attachTerminals(services: TerminalServices, loadPty: () => Promise<SpawnPty>): TerminalHandler {
+export function attachTerminals(
+  services: TerminalServices,
+  loadPty: () => Promise<SpawnPty>,
+): TerminalHandler {
   const terminals = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_FRAME_BYTES,
@@ -91,7 +102,11 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
   });
   let closing: Promise<void> | undefined;
 
-  const session = (socket: WebSocket, grant: TerminalGrant, spawnPty: SpawnPty | null): void => {
+  const session = (
+    socket: WebSocket,
+    grant: TerminalGrant,
+    spawnPty: SpawnPty | null,
+  ): void => {
     const viewer = `${VIEWER_PREFIX}${randomBytes(8).toString("hex")}`;
     const source = grant.joined ? null : sourceOf(grant, services);
     const decoder = new StringDecoder("utf8");
@@ -100,9 +115,17 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
     let exited = false;
     let ended = false;
     const openSession = (): Promise<SessionPty | null> => {
-      if (grant.joined) return Promise.resolve(openRemotePty(services.db, grant, size));
+      if (grant.joined)
+        return Promise.resolve(openRemotePty(services.db, grant, size));
       if (source === null || spawnPty === null) return Promise.resolve(null);
-      return openViewer(source, grant, viewer, spawnPty, services.runEnv, () => size).catch(() => null);
+      return openViewer(
+        source,
+        grant,
+        viewer,
+        spawnPty,
+        services.runEnv,
+        () => size,
+      ).catch(() => null);
     };
     const opened = openSession();
     const end = (): void => {
@@ -115,10 +138,20 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
     };
     socket.on("message", (data, isBinary) => {
       if (isBinary) {
-        if (grant.mode === "control" && pty !== null && !exited) pty.write(decoder.write(bytesOf(data)));
+        if (grant.mode === "control" && pty !== null && !exited)
+          pty.write(decoder.write(bytesOf(data)));
         return;
       }
-      const next = readSize(bytesOf(data).toString("utf8"));
+      const text = bytesOf(data).toString("utf8");
+      const lines = readScroll(text);
+      if (lines !== null) {
+        if (source !== null && pty !== null && !exited)
+          void scrollViewer(source, viewer, lines, grant.mode).catch(
+            () => undefined,
+          );
+        return;
+      }
+      const next = readSize(text);
       if (next === null) return;
       size = next;
       if (pty !== null && !exited) pty.resize(next.cols, next.rows);
@@ -134,7 +167,8 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
       if (ended) return;
       pty = started;
       started.onData((chunk) => {
-        if (socket.readyState === SOCKET_OPEN) socket.send(Buffer.from(chunk, "utf8"), { binary: true });
+        if (socket.readyState === SOCKET_OPEN)
+          socket.send(Buffer.from(chunk, "utf8"), { binary: true });
       });
       started.onExit((event) => {
         exited = true;
@@ -144,7 +178,11 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
     });
   };
 
-  const start = async (request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
+  const start = async (
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): Promise<void> => {
     const drop = (): void => {
       socket.destroy();
     };
@@ -176,7 +214,8 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
 
   const close = (): Promise<void> => {
     if (closing !== undefined) return closing;
-    for (const socket of [...terminals.clients]) socket.close(CLOSE_GOING_AWAY, "going away");
+    for (const socket of [...terminals.clients])
+      socket.close(CLOSE_GOING_AWAY, "going away");
     closing = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         for (const socket of [...terminals.clients]) socket.terminate();
@@ -209,7 +248,10 @@ export function localSource(runEnv: NodeJS.ProcessEnv): Source {
 
 function sourceOf(grant: TerminalGrant, services: TerminalServices): Source {
   if (grant.sshAlias === null) return localSource(services.runEnv);
-  const target = { host: grant.sshAlias, socketDir: join(services.dataDir, "ssh") };
+  const target = {
+    host: grant.sshAlias,
+    socketDir: join(services.dataDir, "ssh"),
+  };
   return {
     tmux: sshTmux(createSshExec(target, undefined, services.runEnv)),
     ptyCommand: (args) => sshPtyCommand(target, ["tmux", TMUX_UTF8, ...args]),
@@ -227,8 +269,24 @@ export async function openViewer(
   const window = windowOf(target.tmuxTarget);
   if (window === null) throw new Error("the target has no tmux window");
   const steps = [
-    ["new-session", "-d", "-s", viewer, "-n", PLACEHOLDER_WINDOW, "sleep", "86400"],
-    ["link-window", "-k", "-s", window, "-t", `=${viewer}:=${PLACEHOLDER_WINDOW}`],
+    [
+      "new-session",
+      "-d",
+      "-s",
+      viewer,
+      "-n",
+      PLACEHOLDER_WINDOW,
+      "sleep",
+      "86400",
+    ],
+    [
+      "link-window",
+      "-k",
+      "-s",
+      window,
+      "-t",
+      `=${viewer}:=${PLACEHOLDER_WINDOW}`,
+    ],
     ["set-option", "-t", `=${viewer}:`, "status", "off"],
   ];
   for (const args of steps) {
@@ -236,13 +294,72 @@ export async function openViewer(
     if (!result.ok) throw new Error(`tmux ${args[0] ?? ""} failed`);
   }
   const flags = target.mode === "watch" ? ["-r"] : [];
-  const [file, args] = source.ptyCommand(["attach-session", ...flags, "-t", `=${viewer}`]);
+  const [file, args] = source.ptyCommand([
+    "attach-session",
+    ...flags,
+    "-t",
+    `=${viewer}`,
+  ]);
   const { cols, rows } = size();
-  return spawnPty(file, args, { name: "xterm-256color", cols, rows, env: ptyEnv(env) });
+  return spawnPty(file, args, {
+    name: "xterm-256color",
+    cols,
+    rows,
+    env: ptyEnv(env),
+  });
 }
 
-export async function killViewer(source: Source, viewer: string): Promise<void> {
-  await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
+/**
+ * Scrolls the viewer's pane: back through its history in tmux copy mode, which ends once it is back at
+ * the bottom. A program on the alternate screen gets arrow keys instead, and only in control.
+ */
+export async function scrollViewer(
+  source: Source,
+  viewer: string,
+  lines: number,
+  mode: ViewerTarget["mode"],
+): Promise<void> {
+  const pane = `=${viewer}:`;
+  const count = String(Math.abs(lines));
+  const up = lines < 0;
+  const alternate = await source.tmux([
+    "display-message",
+    "-p",
+    "-t",
+    pane,
+    "#{alternate_on}",
+  ]);
+  if (alternate.ok && alternate.stdout.trim() === "1") {
+    if (mode === "control")
+      await source.tmux([
+        "send-keys",
+        "-t",
+        pane,
+        "-N",
+        count,
+        up ? "Up" : "Down",
+      ]);
+    return;
+  }
+  if (up) await source.tmux(["copy-mode", "-e", "-t", pane]);
+  await source.tmux([
+    "send-keys",
+    "-t",
+    pane,
+    "-X",
+    "-N",
+    count,
+    up ? "scroll-up" : "scroll-down",
+  ]);
+}
+
+export async function killViewer(
+  source: Source,
+  viewer: string,
+): Promise<void> {
+  await source
+    .tmux(["kill-session", "-t", `=${viewer}`])
+    .catch(() => undefined);
 }
 
 function windowOf(tmuxTarget: string): string | null {
@@ -259,6 +376,21 @@ function ticketOf(url: string | undefined): string | null {
   return ticket === "" ? null : ticket;
 }
 
+function readScroll(text: string): number | null {
+  const json = parseJson(text);
+  if (!json.ok || !isPlainObject(json.value) || json.value.type !== "scroll")
+    return null;
+  const lines = json.value.lines;
+  if (
+    typeof lines !== "number" ||
+    !Number.isInteger(lines) ||
+    lines === 0 ||
+    Math.abs(lines) > MAX_SCROLL_LINES
+  )
+    return null;
+  return lines;
+}
+
 function readSize(text: string): TermSize | null {
   const json = parseJson(text);
   if (!json.ok || !isPlainObject(json.value)) return null;
@@ -270,7 +402,12 @@ function readSize(text: string): TermSize | null {
 }
 
 function isSize(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= MIN_SIZE && value <= MAX_SIZE;
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= MIN_SIZE &&
+    value <= MAX_SIZE
+  );
 }
 
 function bytesOf(data: RawData): Buffer {
@@ -283,5 +420,7 @@ function refuse(socket: Duplex, status: string): void {
   socket.once("finish", () => {
     socket.destroy();
   });
-  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  socket.end(
+    `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+  );
 }

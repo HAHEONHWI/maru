@@ -355,6 +355,7 @@ export class FakeMaruServer {
   readonly terminalOpens: { workerId: string; mode: 'watch' | 'control' }[] = []
   readonly terminalInputs: { workerId: string; mode: 'watch' | 'control'; data: string }[] = []
   readonly terminalResizes: { workerId: string; cols: number; rows: number }[] = []
+  readonly terminalScrolls: { workerId: string; lines: number }[] = []
   terminalBanner = 'worker terminal ready\r\n'
   readonly #terminalTickets = new Map<string, { workerId: string; mode: 'watch' | 'control' }>()
   readonly #terminalSockets = new Set<WebSocket>()
@@ -2727,7 +2728,15 @@ export class FakeMaruServer {
         }
         const parsed = parseJson(bytes.toString('utf8'))
         if (parsed.ok && typeof parsed.value === 'object' && parsed.value !== null) {
-          const msg = parsed.value as { type?: unknown; cols?: unknown; rows?: unknown }
+          const msg = parsed.value as {
+            type?: unknown
+            cols?: unknown
+            rows?: unknown
+            lines?: unknown
+          }
+          if (msg.type === 'scroll' && typeof msg.lines === 'number') {
+            this.terminalScrolls.push({ workerId: grant.workerId, lines: msg.lines })
+          }
           if (
             msg.type === 'resize' &&
             typeof msg.cols === 'number' &&
