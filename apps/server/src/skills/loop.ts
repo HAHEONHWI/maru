@@ -14,6 +14,7 @@ import type {
 import { providerAccountFor } from "../accounts/accounts.js";
 import { writeAudit } from "../approvals/audit.js";
 import { readBot } from "../bots/bots.js";
+import { backgroundTarget } from "../models/tasks.js";
 import { withTransaction } from "../db/database.js";
 import { int, json, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
 import { parseReview } from "../permissions/review.js";
@@ -475,6 +476,8 @@ function loopBot(
       if (requested !== undefined) throw new MethodError("not_found", `no bot ${id}`);
       continue;
     }
+    const fast = backgroundTarget(db);
+    if (fast !== null) return { id: bot.id, account: fast.account, model: fast.model };
     const entry = bot.chain[0];
     if (entry !== undefined) return { id: bot.id, account: entry.account, model: entry.model };
     if (requested !== undefined) return null;

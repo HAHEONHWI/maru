@@ -57,6 +57,8 @@ import { desktopConnectorSignIn } from './server/connector-signin'
 import { createServerConnectorsService } from './server/connectors'
 import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
+import { createTaskModelsService } from './server/task-models'
+import { registerTaskModelsIpc } from './server/task-models-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
 import { registerImportIpc } from './import/ipc'
@@ -492,7 +494,18 @@ async function runApp(): Promise<void> {
     service: serverSettings,
     getWindow: () => mainWindow,
   })
+  const taskModels = createTaskModelsService({
+    source: maruServerAccountSource(maruServer),
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopTaskModelsIpc = registerTaskModelsIpc({
+    ipc: ipcMain,
+    service: taskModels,
+    getWindow: () => mainWindow,
+  })
   app.on('will-quit', () => {
+    stopTaskModelsIpc()
+    taskModels.stop()
     stopServerSettingsIpc()
     serverSettings.stop()
     stopAppearanceIpc()

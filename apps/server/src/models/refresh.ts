@@ -10,6 +10,7 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { shippedModels } from "./catalog.js";
+import { syncTaskModels } from "./tasks.js";
 import {
   EMPTY_LIST_ERROR,
   MODEL_LIST_MAX_AGE_MS,
@@ -242,7 +243,8 @@ function writeFresh(deps: ModelDeps, id: string, models: readonly ModelInfo[], b
     return;
   }
   const changed = commitModelList(deps.db, id, { state: "fresh", error: null, models: stored, builtIn }, fetchedAt);
-  if (changed) deps.hub.flush();
+  const tasksChanged = syncTaskModels(deps.db, fetchedAt);
+  if (changed || tasksChanged) deps.hub.flush();
 }
 
 function writeFailed(deps: ModelDeps, id: string, error: string, models: "keep" | "replace"): void {
@@ -254,7 +256,8 @@ function writeFailed(deps: ModelDeps, id: string, error: string, models: "keep" 
     { state: "failed", error: clip(error), models: models === "keep" ? "keep" : [] },
     now,
   );
-  if (changed) deps.hub.flush();
+  const tasksChanged = syncTaskModels(deps.db, now);
+  if (changed || tasksChanged) deps.hub.flush();
 }
 
 function dueAccountIds(db: DatabaseSync, now: Date): string[] {

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import { chainEntry, parse, type Attempt, type ChainEntry } from "@chaeyn/maru-protocol";
+import type { Attempt, ChainEntry } from "@chaeyn/maru-protocol";
 import { clearExpiredUsageLimit, failureFlag, flagSkippedAccount } from "../accounts/accounts.js";
-import { readBot } from "../bots/bots.js";
+import { resolveTurn } from "../models/tasks.js";
 import { clipText } from "../conversations/messages.js";
 import { withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
@@ -118,25 +118,7 @@ export function skipUntilIso(now: Date, retryAfterSeconds: number | null): strin
 }
 
 export function chainFor(db: DatabaseSync, conversationId: string): ChainEntry[] {
-  const row = db.prepare("SELECT bot_id, model_override FROM conversations WHERE id = ?").get(conversationId);
-  if (row === undefined) return [];
-  const bot = readBot(db, text(row, "bot_id"));
-  const entries: ChainEntry[] = [];
-  const seen = new Set<string>();
-  const push = (entry: ChainEntry): void => {
-    const key = `${entry.account}\n${entry.model}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    entries.push(entry);
-  };
-  const raw = textOrNull(row, "model_override");
-  if (raw !== null) {
-    const parsed = parse(chainEntry, JSON.parse(raw) as unknown);
-    if (!parsed.ok) throw new Error("stored model override does not match the protocol");
-    push(parsed.value);
-  }
-  for (const entry of bot?.chain ?? []) push(entry);
-  return entries;
+  return resolveTurn(db, conversationId).chain;
 }
 
 export function entrySkipReason(db: DatabaseSync, entry: ChainEntry, now: Date): string | null {

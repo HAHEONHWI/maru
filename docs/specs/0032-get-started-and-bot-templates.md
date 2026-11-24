@@ -65,7 +65,7 @@ A template adds nothing the user could not type. It writes one file in the bot f
 
 Under the name field the dialog shows a "Start from" row: Blank, then one chip per template the server returned. Choosing a template fills the name with the template's name unless the user already typed one, and shows the template's description. Create sends `template` and the role title. A server that does not know `bot.templates` returns no templates and the row is hidden.
 
-A **Model** row follows. A bot with no fallback chain cannot answer ("this bot has no model"), and the server has no default model, so the dialog asks once. The menu lists every model of the server's accounts. It starts on the model the newest bot uses, or on the only usable model; otherwise it reads "Pick a model" and Create waits for a choice. Create sends the choice as a one-entry chain. With no model account the row is hidden and the bot starts with no model, as `maru bot add` without `--chain` does.
+A **Model** row follows. A bot with no fallback chain and no task tier uses the default task model when one is set (spec 0043). With none, it cannot answer ("this bot has no model"), so the dialog asks once. The menu lists every model of the server's accounts. It starts on the model the newest bot uses, or on the only usable model; otherwise it reads "Pick a model" and Create waits for a choice. Create sends the choice as a one-entry chain. With no model account the row is hidden and the bot starts with no model, as `maru bot add` without `--chain` does.
 
 ### Get started (desktop)
 

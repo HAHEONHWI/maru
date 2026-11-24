@@ -58,6 +58,7 @@ An API key is sealed in `secrets.enc` (AES-256-GCM) under the account id, and th
 4. ChatGPT sign-in runs on the computer with the browser, then `account.add` carries the credential to the primary (spec 0027 §2.2). The client keeps no copy.
 5. Claude sign-in opens a terminal pane running Claude Code's login command; the section then reads the sign-in state the CLI reports.
 6. The composer model picker reads `model.list`. Healthy accounts make models available; a missing key surfaces as the list's `reason` or `error` (spec 0009).
+7. A fresh or changed model list also fills task models (spec 0043). A tier the person set by hand is left in place.
 
 ### UI
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PERMISSION_MODES, type Appearance, type PermissionMode } from "@chaeyn/maru-protocol";
+import { PERMISSION_MODES, TASK_TIERS, type Appearance, type PermissionMode, type TaskTierName } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 
@@ -14,6 +14,7 @@ export type BotFields = {
   readonly template?: string;
   readonly checkIn?: number | null;
   readonly greet?: boolean;
+  readonly tier?: TaskTierName | null;
 };
 
 export type BotArgs =
@@ -30,7 +31,8 @@ export type BotArgs =
 
 export const BOT_USAGE = `  bot ls                               list bots
   bot add <id> <name> [--emoji <text>] [--color <#rrggbb>] [--avatar <id>]
-               [--role <text>] [--chain <account> <model>] [--effort <level> | --no-effort]
+               [--role <text>] [--chain <account> <model>] [--tier <tier> | --no-tier]
+               [--effort <level> | --no-effort]
                [--device <id> | --no-device] [--template <id>] [--greet]
   bot templates                        list the starter templates for bot add
   bot set <id> [--name <name>] [same flags as add, except --template and --greet]
@@ -172,7 +174,8 @@ function hasField(fields: BotFields): boolean {
     fields.chain !== undefined ||
     fields.effort !== undefined ||
     fields.device !== undefined ||
-    fields.checkIn !== undefined
+    fields.checkIn !== undefined ||
+    fields.tier !== undefined
   );
 }
 
@@ -197,6 +200,8 @@ function parseFlags(
   let checkIn: number | undefined;
   let clearCheckIn = false;
   let greet = false;
+  let tier: TaskTierName | undefined;
+  let clearTier = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -327,6 +332,20 @@ function parseFlags(
       clearCheckIn = true;
       continue;
     }
+    if (token === "--tier" || token.startsWith("--tier=")) {
+      if (tier !== undefined) throw new UsageError("--tier was given twice");
+      if (clearTier) throw new UsageError("--tier and --no-tier cannot be combined");
+      const read = readValue(argv, index, "--tier");
+      tier = tierOf(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--no-tier") {
+      if (clearTier) throw new UsageError("--no-tier was given twice");
+      if (tier !== undefined) throw new UsageError("--tier and --no-tier cannot be combined");
+      clearTier = true;
+      continue;
+    }
     if (token === "--greet") {
       if (allowName) throw new UsageError("unknown option --greet");
       greet = true;
@@ -353,8 +372,14 @@ function parseFlags(
       ...(template === undefined ? {} : { template }),
       ...(checkIn !== undefined ? { checkIn } : clearCheckIn ? { checkIn: null } : {}),
       ...(greet ? { greet: true } : {}),
+      ...(tier !== undefined ? { tier } : clearTier ? { tier: null } : {}),
     },
   };
+}
+
+function tierOf(value: string): TaskTierName {
+  if ((TASK_TIERS as readonly string[]).includes(value)) return value as TaskTierName;
+  throw new UsageError(`--tier must be one of ${TASK_TIERS.join(", ")}`);
 }
 
 function checkInOf(value: string): number {

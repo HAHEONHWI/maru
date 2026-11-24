@@ -70,6 +70,51 @@ export type ChainEntry = Infer<typeof chainEntry>;
 export const MAX_CHAIN_ENTRIES = 9;
 export const chain = array(chainEntry, { max: MAX_CHAIN_ENTRIES });
 
+/** Shared model slots. A bot, routine, or worker may name one instead of a model id. */
+export const TASK_TIERS = ["default", "fast", "standard", "deep", "visual"] as const;
+export const taskTierName = oneOf(TASK_TIERS);
+export type TaskTierName = Infer<typeof taskTierName>;
+
+export const taskTier = object({
+  model: nullable(chainEntry),
+  effort: nullable(effort),
+  chain: array(chainEntry, { max: MAX_CHAIN_ENTRIES - 1 }),
+  source: oneOf(["auto", "manual"] as const),
+  change: nullable(string({ max: 500 })),
+  followChat: boolean,
+});
+export type TaskTier = Infer<typeof taskTier>;
+
+/**
+ * Task models returned by settings. `imageTool` is derived. `image` is omitted
+ * until an image generation tool exists and a model is chosen for it.
+ */
+export const taskModels = object(
+  {
+    default: taskTier,
+    fast: taskTier,
+    standard: taskTier,
+    deep: taskTier,
+    visual: taskTier,
+    imageTool: boolean,
+  },
+  { image: nullable(chainEntry) },
+);
+export type TaskModels = Infer<typeof taskModels>;
+
+/** One tier change. `reset` returns that tier to automatic. */
+export const taskPatch = object(
+  { tier: taskTierName },
+  {
+    model: nullable(chainEntry),
+    effort: nullable(effort),
+    chain: array(chainEntry, { max: MAX_CHAIN_ENTRIES - 1 }),
+    followChat: boolean,
+    reset: boolean,
+  },
+);
+export type TaskPatch = Infer<typeof taskPatch>;
+
 export const appearance = object(
   {},
   {
@@ -97,7 +142,7 @@ export const bot = object({
   allowlist,
   device: nullable(id),
   createdAt: timestamp,
-}, { checkIn: nullable(checkInMinutes) });
+}, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName) });
 export type Bot = Infer<typeof bot>;
 
 export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
@@ -515,12 +560,15 @@ export const modelList = tagged("state", {
 });
 export type ModelList = Infer<typeof modelList>;
 
-export const settings = object({
-  permission: permissionMode,
-  effort: nullable(effort),
-  device: nullable(id),
-  folder: nullable(filePath),
-});
+export const settings = object(
+  {
+    permission: permissionMode,
+    effort: nullable(effort),
+    device: nullable(id),
+    folder: nullable(filePath),
+  },
+  { tasks: taskModels },
+);
 export type Settings = Infer<typeof settings>;
 
 export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
@@ -875,7 +923,10 @@ export const routine = object(
     lastRunAt: nullable(timestamp),
     nextRunAt: nullable(timestamp),
   },
-  { lastRun: object({ at: timestamp, result: oneOf(["ok", "failed", "quiet"]) }) },
+  {
+    lastRun: object({ at: timestamp, result: oneOf(["ok", "failed", "quiet"]) }),
+    tier: nullable(taskTierName),
+  },
 );
 export type Routine = Infer<typeof routine>;
 

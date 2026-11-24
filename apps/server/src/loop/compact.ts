@@ -47,6 +47,7 @@ export interface CompactRequest {
   readonly signal: AbortSignal;
   readonly reason: "near-window" | "too-long";
   readonly extraChars: number;
+  readonly effort?: string | null;
 }
 
 export function readCompaction(
@@ -113,6 +114,9 @@ async function readSummary(
       messages: [{ role: "user", text: source }],
       maxTokens: SUMMARY_MAX_TOKENS,
       signal: request.signal,
+      ...(request.effort === undefined || request.effort === null || request.effort.length === 0
+        ? {}
+        : { effort: request.effort }),
     },
     account,
     { fetch: request.fetch },
