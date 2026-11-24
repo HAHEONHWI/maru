@@ -111,7 +111,8 @@ test('server install from a local source is idempotent and leaves one maru', { s
   assert.match(second.stdout, /replacing the installed local source/)
 
   assert.deepEqual(readdirSync(box.binDir), ['maru'])
-  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'version'])
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
+  assert.equal(readFileSync(join(box.serverDir, 'install.sh'), 'utf8'), readFileSync(script, 'utf8'))
   assert.equal(lstatSync(box.link).isSymbolicLink(), true)
   assert.equal(readlinkSync(box.link), join(box.serverDir, 'bin', 'maru'))
   assert.equal(existsSync(join(box.serverDir, 'app', 'node_modules', 'left-behind')), false)
@@ -143,14 +144,16 @@ test('server install from a release archive checks the tag and the pin', { skip 
   const res = install(box, ['--server'], env)
   assert.equal(res.status, 0, res.stderr)
   assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v1.2.3\n')
-  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'version'])
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
+  assert.equal(readFileSync(join(box.serverDir, 'install.sh'), 'utf8'), readFileSync(script, 'utf8'))
 
   const otherBase = publishArchive(box, 'v9.9.9', '1.2.3')
   const mismatch = install(box, ['--server'], { MARU_VERSION: 'v9.9.9', MARU_SOURCE_BASE: otherBase })
   assert.notEqual(mismatch.status, 0)
   assert.match(mismatch.stderr, /is release v1\.2\.3, not v9\.9\.9/)
   assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v1.2.3\n')
-  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'version'])
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
+  assert.equal(readFileSync(join(box.serverDir, 'install.sh'), 'utf8'), readFileSync(script, 'utf8'))
 })
 
 test('server install refuses a Node older than 24', { skip }, (t) => {

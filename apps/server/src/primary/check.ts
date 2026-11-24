@@ -20,11 +20,14 @@ export interface CheckSource {
   readonly moving: string | null;
 }
 
+/** What the source knows by itself. `checkWithTarget` adds the target section and the secrets. */
+export type MoveCheck = Omit<Result<"primary.check">, "secrets">;
+
 /** `primary.check`: what stops a move now, what will not follow, and the sign-ins. Changes nothing. */
 export function checkMove(
   source: CheckSource,
   params: Params<"primary.check">,
-): Result<"primary.check"> {
+): MoveCheck {
   const target = readDevice(source.db, params.target);
   if (target === null || target.revoked)
     throw new MethodError("not_found", `no device ${params.target}`);

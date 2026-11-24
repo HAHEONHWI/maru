@@ -1,6 +1,6 @@
 # 0038. Choose the main device and move it
 
-- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The rest is design only.
+- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. Carry to an ssh device is built (#684): `primary.move` up to `carried`, the bundle, the sealed secrets, `maru primary prepare`, `maru primary receive`, and `maru primary move`. Hand over, Go back, the `moved` answer, and a joined device as the target are design only.
 - Milestone: public alpha (first run with no setup, PRODUCT.md §14)
 - Issue: #666
 - Related: spec [0027](0027-maru-server.md) (§2.9 devices, §2.10 remote access, §3.1 layout, §3.2 backup), spec [0032](0032-get-started-and-bot-templates.md) (Get started, open question 3), spec [0022](0022-required-tools-setup.md) (Maru Server install), #665 and its pull request #676 (relative connector folder, Change address), #678 (Workers that never started), the task list in [0038-main-device-plan.md](0038-main-device-plan.md)
@@ -153,6 +153,15 @@ As built in #683:
 - The target section has only what the source knows: the target is the primary, an app, or an offline joined device. The checks that run on the target, the reach check, and the secrets outcome come with the carry (#684).
 - `primary.move` is not a method yet, because a lock with no carry after it would only freeze the source for 30 minutes. The carry adds it on top of `MoveLock.lock`.
 
+As built in #684:
+
+- `primary.move` runs the check again with the target section, refuses a blocker with `conflict`, writes `locked` and an audit row, and carries in the background. The move ends `carried` or `cancelled` with the reason. Until the hand-over is built, a `carried` source stays locked and is cancelled after 30 minutes like any other hold.
+- The target section of `primary.check` comes from `maru primary prepare --check` on the target: the platform, Node, tmux, free disk, the protocol and schema versions, the sealing source, and what the data directory holds. The result gains `secrets: { carry, lost }`. `lost` names each account, connection, and hook with a stored secret when `carry` is false.
+- Only an ssh device is a target. A joined device gets the blocker "Moving to `<name>` is not built yet. Add it as an ssh device and move to that.", and `primary.prepare` and `primary.receive` are not device requests yet. The reach is not checked apart from the device's own ssh alias.
+- Over ssh the source runs `maru` from `~/.local/bin` with the forward options above. When the target has no `maru`, the source sends `<server install directory>/install.sh`, which `install.sh --server` now keeps, pinned to the release in `<server install directory>/version`.
+- The bundle is written to `<data directory>.move.bundle` and removed after the pull. The source's future joined key waits in `<data directory>.move.key` (mode 0600) for the hand-over.
+- `maru primary move` asks on a terminal, or takes `--yes`, and polls `primary.status` until the move leaves `locked`.
+
 **Carry.**
 
 1. The source prepares the target with `maru primary prepare`. It runs over ssh for an ssh device, after the installer has put the source's Maru version there. A joined device runs it when the source asks `primary.prepare` over the link (spec 0027 §2.9, asking a joined device). Prepare makes a stage directory `<data directory>.arrive` (mode 0700), makes an X25519 key pair in it, and reports the public key, the sealing source, and the versions.
@@ -179,7 +188,7 @@ The move carries the sealed secrets, sealed for the target.
 
 - The source reads every entry of its store and seals them as one blob in the container format of `secrets.enc`, with a raw 32-byte key. The key is HKDF-SHA256 of an X25519 exchange between the target's prepare key and a key pair that the source makes for this move. The salt is the move id.
 - The target's public key reaches the source over ssh, or as the answer to the ask. A joined target also signs it with its device key, and the source checks the signature against the stored public key. A tunnel between the two machines cannot swap the key.
-- Receive opens the blob in memory, deletes the prepare key, and writes each entry with the target's own secret store. The entries are then sealed under the target's own systemd credential or Keychain item. The plain text is never written to disk, is never in the backup archive, and is never logged.
+- Receive opens the blob in memory to refuse a changed one, and keeps the blob, still sealed, beside the prepare key in `<data directory>.arrive`. The held daemon opens it again at its first start, writes each entry with its own secret store, and deletes the stage. Only the running service has the systemd credential, so receive cannot seal under it. The entries are then sealed under the target's own systemd credential or Keychain item. The plain text is never written to disk, is never in the backup archive, and is never logged.
 - `maru backup` does not change. A backup still has no secrets.
 
 **The exact fallback.** When the target has no sealing source that works unattended (none, or one that needs `maru unlock`), the bundle has no `move/secrets.sealed`. The check then lists by name every model account, connector connection, and hook that has a stored secret. `primary.move` is refused with `confirmation_required` until the caller sends `withoutSecrets: true`. After the move those entries need their key or sign-in again, as after `maru restore` today.

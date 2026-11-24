@@ -278,6 +278,20 @@ server_write_launcher() {
   mv -f "${launcher_tmp}" "${SERVER_LAUNCHER}" || die "failed to install ${SERVER_LAUNCHER}"
 }
 
+# Keeps a copy of this installer beside the install, so a move of the main
+# device can send it over ssh to a computer that has no Maru yet (spec 0038).
+server_keep_installer() {
+  for candidate in "${SERVER_APP}/scripts/install.sh" "$0"; do
+    if [ -f "${candidate}" ] && grep -q 'Maru one-line installer' "${candidate}"; then
+      cp "${candidate}" "${SERVER_DIR}/install.sh.new" || die "failed to keep the installer in ${SERVER_DIR}"
+      chmod 0755 "${SERVER_DIR}/install.sh.new" || die "failed to keep the installer in ${SERVER_DIR}"
+      mv -f "${SERVER_DIR}/install.sh.new" "${SERVER_DIR}/install.sh" || die "failed to keep the installer in ${SERVER_DIR}"
+      return 0
+    fi
+  done
+  info "note: no installer copy kept; a move of the main device cannot install Maru on another computer from here"
+}
+
 server_place() {
   rm -rf "${SERVER_APP}.old"
   if [ -d "${SERVER_APP}" ]; then
@@ -291,6 +305,7 @@ server_place() {
   fi
   rm -rf "${SERVER_APP}.old"
   printf '%s\n' "${SERVER_LABEL}" >"${SERVER_DIR}/version"
+  server_keep_installer
 
   server_write_launcher
 

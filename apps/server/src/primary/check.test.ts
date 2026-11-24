@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Result } from "@chaeyn/maru-protocol";
 import { createBot, listBots } from "../bots/bots.js";
 import { migrate, openDatabase } from "../db/database.js";
 import {
@@ -8,7 +7,7 @@ import {
   tempDatabaseFile,
 } from "../db/temp-database.test-util.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
-import { checkMove, type CheckSource } from "./check.js";
+import { checkMove, type CheckSource, type MoveCheck } from "./check.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const LATER = "2026-01-02T04:04:05.000Z";
@@ -176,7 +175,7 @@ function check(
   db: DatabaseSync,
   source: Partial<CheckSource> = {},
   target = "dev-ssh",
-): Result<"primary.check"> {
+): MoveCheck {
   return checkMove(
     {
       db,

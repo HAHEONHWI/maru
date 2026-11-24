@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline/promises";
 import type { Move, MoveSignIn, Reach, Result } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { DEFAULT_PORT } from "../daemon/paths.js";
@@ -5,6 +7,7 @@ import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 
 const CHECK_TIMEOUT_MS = 60_000;
+const POLL_MS = 1000;
 
 export type PrimaryArgs =
   | {
@@ -12,7 +15,24 @@ export type PrimaryArgs =
       readonly device: string;
       readonly reach?: Reach;
     }
-  | { readonly action: "status" };
+  | {
+      readonly action: "move";
+      readonly device: string;
+      readonly reach?: Reach;
+      readonly withoutSecrets: boolean;
+      readonly yes: boolean;
+    }
+  | { readonly action: "status" }
+  | PrimaryHostArgs;
+
+/** Run by the move on the target, not listed in the help. */
+export type PrimaryHostArgs =
+  | { readonly action: "prepare"; readonly move: string | null }
+  | {
+      readonly action: "receive";
+      readonly move: string;
+      readonly from: string;
+    };
 
 export interface PrimaryOutput {
   readonly exitCode: number;
@@ -20,8 +40,12 @@ export interface PrimaryOutput {
 }
 
 export const PRIMARY_USAGE = `  primary check <device> [--reach <url>|ssh:<host>[:<port>]]   what stops moving the main device there
+  primary move <device> [--reach <reach>] [--without-secrets] [--yes]   carry the main device there
   primary status                       the move in progress or the last one
 `;
+
+const MOVE_USAGE =
+  "usage: maru primary move <device> [--reach <reach>] [--without-secrets] [--yes]";
 
 export function parsePrimaryArgs(argv: readonly string[]): PrimaryArgs {
   const [action, ...rest] = argv;
@@ -30,8 +54,11 @@ export function parsePrimaryArgs(argv: readonly string[]): PrimaryArgs {
       throw new UsageError("primary status takes no arguments");
     return { action };
   }
+  if (action === "move") return parseMove(rest);
+  if (action === "prepare") return parsePrepare(rest);
+  if (action === "receive") return parseReceive(rest);
   if (action !== "check")
-    throw new UsageError("usage: maru primary check | status");
+    throw new UsageError("usage: maru primary check | move | status");
   const [device, flag, value, ...extra] = rest;
   if (device === undefined || device.startsWith("--"))
     throw new UsageError(
@@ -44,6 +71,55 @@ export function parsePrimaryArgs(argv: readonly string[]): PrimaryArgs {
     );
   }
   return { action, device, reach: parseReach(value) };
+}
+
+function parseMove(argv: readonly string[]): PrimaryArgs {
+  const [device, ...flags] = argv;
+  if (device === undefined || device.startsWith("--"))
+    throw new UsageError(MOVE_USAGE);
+  let reach: Reach | undefined;
+  let withoutSecrets = false;
+  let yes = false;
+  for (let index = 0; index < flags.length; index += 1) {
+    const flag = flags[index];
+    if (flag === "--without-secrets") withoutSecrets = true;
+    else if (flag === "--yes") yes = true;
+    else if (flag === "--reach" && flags[index + 1] !== undefined) {
+      reach = parseReach(flags[index + 1] ?? "");
+      index += 1;
+    } else throw new UsageError(MOVE_USAGE);
+  }
+  return {
+    action: "move",
+    device,
+    withoutSecrets,
+    yes,
+    ...(reach === undefined ? {} : { reach }),
+  };
+}
+
+function parsePrepare(argv: readonly string[]): PrimaryHostArgs {
+  if (argv.length === 1 && argv[0] === "--check")
+    return { action: "prepare", move: null };
+  if (argv.length === 2 && argv[0] === "--move" && argv[1] !== undefined)
+    return { action: "prepare", move: argv[1] };
+  throw new UsageError("usage: maru primary prepare --check | --move <id>");
+}
+
+function parseReceive(argv: readonly string[]): PrimaryHostArgs {
+  const [moveFlag, move, fromFlag, from, ...extra] = argv;
+  if (
+    moveFlag !== "--move" ||
+    move === undefined ||
+    fromFlag !== "--from" ||
+    from === undefined ||
+    !/^http:\/\/127\.0\.0\.1:\d{1,5}\/move\/\S+$/.test(from) ||
+    extra.length > 0
+  )
+    throw new UsageError(
+      "usage: maru primary receive --move <id> --from http://127.0.0.1:<port>/move/<id>/bundle (the token on standard input)",
+    );
+  return { action: "receive", move, from };
 }
 
 /** A reach on the command line: a ws or wss URL, or `ssh:<host>` with an optional `:<port>`. */
@@ -60,9 +136,10 @@ export function parseReach(value: string): Reach {
 }
 
 export async function runPrimary(
-  args: PrimaryArgs,
+  args: Exclude<PrimaryArgs, PrimaryHostArgs>,
   socketPath: string,
   env?: NodeJS.ProcessEnv,
+  ask: (question: string) => Promise<boolean> = askOnce,
 ): Promise<PrimaryOutput> {
   if (args.action === "status") {
     const { move } = await callMethod(
@@ -83,10 +160,61 @@ export async function runPrimary(
     CHECK_TIMEOUT_MS,
     env,
   );
+  const report = formatCheck(checked);
+  if (args.action === "check" || checked.blockers.length > 0)
+    return { exitCode: checked.blockers.length > 0 ? 1 : 0, stdout: report };
+  const withoutSecrets = args.withoutSecrets || checked.secrets.carry;
+  if (
+    !checked.secrets.carry &&
+    !args.withoutSecrets &&
+    checked.secrets.lost.length > 0
+  )
+    return {
+      exitCode: 1,
+      stdout: `${report}Run again with --without-secrets to move without them.\n`,
+    };
+  if (!args.yes && !(await ask(`${report}Move the main device? [y/N] `)))
+    return { exitCode: 1, stdout: "Not moved.\n" };
+  const started = await callMethod(
+    socketPath,
+    "primary.move",
+    { id: randomUUID(), target, reach, withoutSecrets },
+    CHECK_TIMEOUT_MS,
+    env,
+  );
+  const ended = await waitForCarry(socketPath, env, started.move);
   return {
-    exitCode: checked.blockers.length > 0 ? 1 : 0,
-    stdout: formatCheck(checked),
+    exitCode: ended.phase === "carried" ? 0 : 1,
+    stdout: `${args.yes ? report : ""}${formatMove(ended)}`,
   };
+}
+
+/** Polls `primary.status` until the move leaves `locked`. */
+async function waitForCarry(
+  socketPath: string,
+  env: NodeJS.ProcessEnv | undefined,
+  move: Move,
+): Promise<Move> {
+  for (let current = move; ;) {
+    if (current.id !== move.id || current.phase !== "locked") return current;
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    current =
+      (await callMethod(socketPath, "primary.status", {}, undefined, env))
+        .move ?? current;
+  }
+}
+
+async function askOnce(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false;
+  const prompt = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    return /^y(es)?$/i.test((await prompt.question(question)).trim());
+  } finally {
+    prompt.close();
+  }
 }
 
 /** An ssh device is reached at its alias. Any other device needs `--reach`. */
@@ -123,6 +251,12 @@ export function formatCheck(checked: Result<"primary.check">): string {
     lines.push(
       "Sign-ins (source | target):",
       ...checked.signIns.map(formatSignIn),
+    );
+  if (checked.secrets.carry) lines.push("Secrets carry sealed for the target.");
+  else if (checked.secrets.lost.length > 0)
+    lines.push(
+      "Secrets do not carry. These need their key or sign-in again after the move:",
+      ...checked.secrets.lost.map((name) => `  ${name}`),
     );
   return `${lines.join("\n")}\n`;
 }

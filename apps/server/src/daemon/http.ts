@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
 import { callerFromToken, TURN_TOKEN_HEADER } from "../approvals/token.js";
@@ -73,6 +74,10 @@ async function respond(
     await getMedia(req, res, mediaContext(services));
     return;
   }
+  if (listener === "tcp" && req.method === "GET" && MOVE_BUNDLE.test(pathnameOf(req.url) ?? "")) {
+    getBundle(req, res, services, pathnameOf(req.url) ?? "");
+    return;
+  }
   if (listener === "tcp" && req.method === "POST" && (pathnameOf(req.url) ?? "").startsWith(HOOK_ROUTE_PREFIX)) {
     if (refuseWhileMoving(res, services)) return;
     await postHook(req, res, services, pathnameOf(req.url) ?? "");
@@ -88,8 +93,28 @@ async function respond(
   }
   const routes = listener === "unix"
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
-    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, POST /hooks/<id>";
+    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, POST /hooks/<id>, GET /move/<id>/bundle";
   sendError(res, 404, "not_found", `only ${routes}`);
+}
+
+const MOVE_BUNDLE = /^\/move\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/bundle$/;
+
+/** The move bundle, once, to the bearer of the one-time token, while the move is `locked` (spec 0038, Carry). */
+function getBundle(req: IncomingMessage, res: ServerResponse, services: Services, path: string): void {
+  const move = MOVE_BUNDLE.exec(path)?.[1] ?? "";
+  const bundle = services.carry?.bundle;
+  if (bundle === undefined || services.move.current()?.phase !== "locked" || !bundle.has(move)) {
+    sendError(res, 404, "not_found", "no bundle for that move");
+    return;
+  }
+  const token = /^Bearer (\S+)$/.exec(headerValue(req, "authorization") ?? "")?.[1] ?? "";
+  const file = bundle.take(move, token);
+  if (file === null) {
+    sendError(res, 401, "unauthorized", "the bundle token is wrong");
+    return;
+  }
+  res.writeHead(200, { "content-type": "application/x-tar", "cache-control": "no-store" });
+  createReadStream(file).on("error", () => res.destroy()).pipe(res);
 }
 
 /** While the main device is moving, a hook delivery or a pairing is refused, and the sender may try again later. */

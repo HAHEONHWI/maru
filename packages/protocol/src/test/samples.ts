@@ -1208,7 +1208,7 @@ export const METHOD_SAMPLES: MethodSamples = {
       { target: "dev-1", reach: { kind: "address", url: "wss://maru.example.com" } },
     ],
     result: [
-      { blockers: [], notes: [], signIns: [] },
+      { blockers: [], notes: [], signIns: [], secrets: { carry: true, lost: [] } },
       {
         blockers: [{ on: "source", text: "A turn of Test is running." }],
         notes: ["Laptop asks once before it switches to test-box."],
@@ -1216,8 +1216,16 @@ export const METHOD_SAMPLES: MethodSamples = {
           { name: "claude", source: { version: "2.0.0", signedIn: true }, target: { version: "2.0.0", signedIn: null }, signInAfter: true },
           { name: "codex", source: null, target: null, signInAfter: false },
         ],
+        secrets: { carry: false, lost: ["account Work key", "hook GitHub pushes"] },
       },
     ],
+  },
+  "primary.move": {
+    params: [
+      { id: "move-1", target: "dev-1", reach: { kind: "ssh", host: "test-box", port: 8787 } },
+      { id: "move-1", target: "dev-1", reach: { kind: "address", url: "wss://maru.example.com" }, withoutSecrets: true },
+    ],
+    result: [{ move: sampleMove }],
   },
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
 };

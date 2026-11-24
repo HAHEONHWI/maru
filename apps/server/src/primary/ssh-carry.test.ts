@@ -1,0 +1,101 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { sshCarryTarget, type SshResult, type SshRun } from "./ssh-carry.js";
+
+afterEach(() => {
+  removeTempHomes();
+});
+
+interface Call {
+  readonly args: readonly string[];
+  readonly stdin: string;
+}
+
+function recorder(answers: SshResult[]): { run: SshRun; calls: Call[] } {
+  const calls: Call[] = [];
+  return {
+    calls,
+    run: (args, stdin) => {
+      calls.push({ args, stdin });
+      return Promise.resolve(
+        answers.shift() ?? { status: 0, stdout: "{}", stderr: "" },
+      );
+    },
+  };
+}
+
+describe("carrying over ssh", () => {
+  it("passes the token on standard input and pulls through a loopback reverse forward", async () => {
+    const { run, calls } = recorder([]);
+    const target = sshCarryTarget({
+      host: "test-box",
+      serverDir: "/unused",
+      run,
+    });
+    await target.receive({
+      move: "move-1",
+      port: 8787,
+      path: "/move/move-1/bundle",
+      token: "test-token",
+    });
+    const [call] = calls;
+    expect(call?.stdin).toBe("test-token\n");
+    expect(call?.args.join(" ")).not.toContain("test-token");
+    expect(call?.args).toContain("BatchMode=yes");
+    expect(call?.args).toContain("ExitOnForwardFailure=yes");
+    const forward = call?.args[call.args.indexOf("-R") + 1] ?? "";
+    const far = /^127\.0\.0\.1:(\d+):127\.0\.0\.1:8787$/.exec(forward)?.[1];
+    expect(far).toBeDefined();
+    expect(call?.args.at(-2)).toBe("test-box");
+    expect(call?.args.at(-1)).toBe(
+      `PATH="$HOME/.local/bin:$PATH" maru primary receive --move move-1 --from http://127.0.0.1:${far ?? ""}/move/move-1/bundle`,
+    );
+  });
+
+  it("sends the installer copy, pinned to this release, when the target has no maru", async () => {
+    const { home } = tempHome();
+    const serverDir = join(home, "maru-server");
+    mkdirSync(serverDir);
+    writeFileSync(join(serverDir, "install.sh"), "# Maru one-line installer\n");
+    writeFileSync(join(serverDir, "version"), "release v1.2.3\n");
+    const { run, calls } = recorder([
+      { status: 127, stdout: "", stderr: "sh: maru: not found\n" },
+      { status: 0, stdout: "", stderr: "" },
+      { status: 0, stdout: '{"holds":"nothing"}', stderr: "" },
+    ]);
+    const target = sshCarryTarget({ host: "test-box", serverDir, run });
+    expect(await target.probe()).toEqual({ holds: "nothing" });
+    expect(calls[1]?.args.at(-1)).toBe("MARU_VERSION=v1.2.3 sh -s -- --server");
+    expect(calls[1]?.stdin).toBe("# Maru one-line installer\n");
+    expect(calls[2]?.args.at(-1)).toBe(
+      'PATH="$HOME/.local/bin:$PATH" maru primary prepare --check',
+    );
+  });
+
+  it("names the last line ssh printed when a step fails", async () => {
+    const { run } = recorder([
+      {
+        status: 1,
+        stdout: "",
+        stderr: "maru: this computer already holds a main device\n",
+      },
+    ]);
+    const target = sshCarryTarget({
+      host: "test-box",
+      serverDir: "/unused",
+      run,
+    });
+    await expect(target.prepare("move-1")).rejects.toThrow(
+      "ssh to test-box: this computer already holds a main device",
+    );
+  });
+
+  it("refuses to install when this computer kept no installer copy", async () => {
+    const { home } = tempHome();
+    const { run } = recorder([{ status: 127, stdout: "", stderr: "" }]);
+    const target = sshCarryTarget({ host: "test-box", serverDir: home, run });
+    await expect(target.probe()).rejects.toThrow("no installer copy");
+  });
+});

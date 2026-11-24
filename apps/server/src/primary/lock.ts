@@ -6,6 +6,7 @@ import {
   type Reach,
 } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
+import { readArrival, type ArrivalRecord } from "./arrival.js";
 import {
   readMoveRecord,
   toMove,
@@ -24,6 +25,8 @@ const HOLDING: ReadonlySet<MovePhase> = new Set(["locked", "carried"]);
 
 export interface MoveLockOptions {
   readonly file: string;
+  /** The target's `arrival.json`. While it is held, this daemon answers reads only. */
+  readonly arrivalFile?: string;
   readonly now: () => Date;
   /** Sends the passing `move` event. */
   readonly pass: (move: Move) => void;
@@ -44,24 +47,37 @@ export interface LockRequest {
 export class MoveLock {
   readonly #options: MoveLockOptions;
   #record: MoveRecord | null;
+  readonly #arrival: ArrivalRecord | null;
   #timer: NodeJS.Timeout | null = null;
 
   /** Reads the record and cancels a move that a restart interrupted before the commit point. */
   constructor(options: MoveLockOptions) {
     this.#options = options;
     this.#record = readMoveRecord(options.file);
+    this.#arrival =
+      options.arrivalFile === undefined
+        ? null
+        : readArrival(options.arrivalFile);
     if (this.#holding()) this.cancel(RESTARTED);
   }
 
   /** The move in progress or the last one. A hold past {@link MOVE_LIMIT_MS} is cancelled first. */
   current(): Move | null {
     this.#expire();
-    return this.#record === null ? null : toMove(this.#record);
+    if (this.#record !== null) return toMove(this.#record);
+    return this.#arrival?.move ?? null;
+  }
+
+  /** The move this daemon received, while it holds the copy. */
+  arrival(): ArrivalRecord | null {
+    return this.#arrival?.held === true ? this.#arrival : null;
   }
 
   /** The text a refused write gets, or null when the source accepts writes. */
   refusal(): string | null {
     this.#expire();
+    if (this.#arrival?.held === true)
+      return "This device holds a copy of the main device and waits for the hand-over.";
     if (!this.#holding() || this.#record === null) return null;
     return `The main device is moving to ${this.#record.target.name}.`;
   }
@@ -96,6 +112,13 @@ export class MoveLock {
     }, MOVE_LIMIT_MS);
     this.#timer.unref();
     return toMove(record);
+  }
+
+  /** The target holds the restored copy. The source stays locked until the hand-over or a cancel. */
+  carried(id: string): void {
+    const record = this.#record;
+    if (record?.id !== id || record.phase !== "locked") return;
+    this.#write({ ...record, phase: "carried" });
   }
 
   /** Before the commit point: the source is the main device again and nothing it had changed. */

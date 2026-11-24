@@ -703,7 +703,13 @@ export const METHODS = {
       blockers: array(moveBlocker, { max: 1000 }),
       notes: array(text, { max: 1000 }),
       signIns: array(moveSignIn, { max: 100 }),
+      /** Whether the secrets carry sealed, and otherwise every account, connection, and hook that needs its key again. */
+      secrets: object({ carry: boolean, lost: array(text, { max: 1000 }) }),
     }),
+  },
+  "primary.move": {
+    params: object({ id, target: id, reach }, { withoutSecrets: boolean }),
+    result: object({ move }),
   },
   "primary.status": {
     params: empty,

@@ -108,6 +108,7 @@ export const SETTINGS_METHODS = [
   "run.stop",
   "terminal.open",
   "primary.check",
+  "primary.move",
   "primary.status",
 ] as const satisfies readonly MethodName[];
 
@@ -243,6 +244,7 @@ export const MARU_COMMANDS = [
   { command: "maru run stop", method: "run.stop" },
   { command: "maru terminal open", method: "terminal.open" },
   { command: "maru primary check", method: "primary.check" },
+  { command: "maru primary move", method: "primary.move" },
   { command: "maru primary status", method: "primary.status" },
 ] as const satisfies readonly MaruCommand[];
 
