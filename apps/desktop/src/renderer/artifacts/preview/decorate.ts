@@ -10,6 +10,7 @@ import {
 } from '@codemirror/view'
 import { previewRefresh } from '../links/pendingPreview'
 import { documentMediaSignature, previewImageSource } from './mediaUrl'
+import { notePreviewWork } from './previewWork'
 import { rangeIsSource } from './source'
 import {
   DetailsWidget,
@@ -150,6 +151,7 @@ function mayHoldBlock(name: string): boolean {
 }
 
 function buildBlockDecorations(state: EditorState): DecorationSet {
+  notePreviewWork('block', state.doc.length)
   const open = state.field(detailsOpen, false) ?? new Set<number>()
   const pieces: Piece[] = []
   syntaxTree(state).iterate({
@@ -412,6 +414,7 @@ function scanInline(
   blocks: readonly BlockRange[],
   pieces: Piece[],
 ): void {
+  notePreviewWork('inline', to - from)
   syntaxTree(view.state).iterate({
     from,
     to,
@@ -535,6 +538,7 @@ function quoteClass(type: string | null): string {
 }
 
 function buildLines(state: EditorState): DecorationSet {
+  notePreviewWork('line', state.doc.length)
   const classes = new Map<number, string>()
   syntaxTree(state).iterate({
     enter: (node) => {

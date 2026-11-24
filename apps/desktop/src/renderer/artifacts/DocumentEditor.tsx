@@ -10,6 +10,7 @@ import {
   useDocumentsSnapshot,
 } from './catalog'
 import { titleFieldText } from './titleField'
+import { useYText } from './useYText'
 import { getDocumentsApi } from './client'
 import { releaseDocument, retainDocument, type DocumentHandle } from './documents'
 import { mountDocumentEditor } from './editorView'
@@ -52,17 +53,6 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
 
 function propsSnapshot(map: Y.Map<unknown>): string {
   return JSON.stringify([...map.keys()].sort().map((key) => [key, map.get(key)]))
-}
-
-function useYText(text: Y.Text): string {
-  return useSyncExternalStore(
-    (listener) => {
-      text.observe(listener)
-      return () => text.unobserve(listener)
-    },
-    () => text.toString(),
-    () => text.toString(),
-  )
 }
 
 function TitleField({ documentId, doc }: { documentId: string; doc: Y.Doc }) {
