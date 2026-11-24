@@ -697,6 +697,39 @@ const PAGE_INIT = `
 `;
 
 export async function enterState(action, arg, mac) {
+  const assertRoundScrollButton = (button) => {
+    const style = getComputedStyle(button);
+    const width = parseFloat(style.width);
+    const height = parseFloat(style.height);
+    if (!(width > 0) || Math.abs(width - height) > 1) {
+      throw new Error(
+        `scroll to bottom is ${style.width} by ${style.height}, expected a circle`,
+      );
+    }
+    const radius = parseFloat(style.borderTopLeftRadius || style.borderRadius);
+    if (!(radius >= width / 2)) {
+      throw new Error(
+        `scroll to bottom radius is ${style.borderRadius}, expected a circle`,
+      );
+    }
+    const bar = button.closest(".scroll-to-bottom-bar");
+    const barStyle = bar ? getComputedStyle(bar) : null;
+    if (!barStyle || barStyle.position !== "absolute") {
+      throw new Error("scroll to bottom is not an overlay");
+    }
+    const background = barStyle.backgroundColor || "";
+    if (
+      background &&
+      background !== "transparent" &&
+      background !== "rgba(0, 0, 0, 0)"
+    ) {
+      throw new Error(`scroll to bottom bar has a background: ${background}`);
+    }
+    const label = (button.textContent || "").replace(/\s+/g, " ").trim();
+    if (/new message/i.test(label)) {
+      throw new Error(`scroll to bottom shows a text label: ${label}`);
+    }
+  };
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
       const deadline = performance.now() + ms;
@@ -943,7 +976,10 @@ export async function enterState(action, arg, mac) {
         return wait(
           () => document.querySelector("button.scroll-to-bottom"),
           "scroll to bottom button",
-        ).then(() => true);
+        ).then((button) => {
+          assertRoundScrollButton(button);
+          return true;
+        });
       },
     );
   }
@@ -2038,6 +2074,14 @@ function inspect() {
           two.el.closest(".attachment-thumb-actions")) ||
           (two.el.classList.contains("attachment-thumb-button") &&
             one.el.closest(".attachment-thumb-actions")))
+      )
+        continue;
+      // The scroll button floats over the thread on purpose (#711). Still flag
+      // it when it covers a control outside the scroller, such as the composer.
+      const overThread = (el) => el.closest("button.scroll-to-bottom");
+      if (
+        (overThread(one.el) && two.el.closest(".thread-scroll")) ||
+        (overThread(two.el) && one.el.closest(".thread-scroll"))
       )
         continue;
       const w =

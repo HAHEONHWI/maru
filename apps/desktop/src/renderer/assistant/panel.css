@@ -1308,10 +1308,13 @@ html:lang(ko)
 }
 
 .scroll-to-bottom-bar {
+  position: absolute;
+  z-index: 1;
+  bottom: var(--space-3);
+  left: 50%;
   display: flex;
-  flex-shrink: 0;
-  justify-content: center;
-  padding: var(--space-1-5) var(--space-4) var(--space-2);
+  pointer-events: none;
+  transform: translateX(-50%);
 }
 
 .scroll-to-bottom {
@@ -1319,22 +1322,15 @@ html:lang(ko)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
-  max-width: 100%;
+  width: var(--size-control);
   height: var(--size-control);
-  min-width: var(--size-control);
   padding: 0;
   border-radius: var(--radius-full);
   background: var(--surface-overlay);
   box-shadow: var(--shadow-md);
   color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  pointer-events: auto;
   transition: opacity var(--duration-fast) var(--easing);
-}
-
-.scroll-to-bottom[data-count] {
-  padding: 0 var(--space-3) 0 var(--space-2);
 }
 
 .scroll-to-bottom:hover {
@@ -1342,19 +1338,33 @@ html:lang(ko)
 }
 
 .scroll-to-bottom-count {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--size-badge);
+  height: var(--size-badge);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transform: translate(40%, -40%);
 }
 
 .scroll-to-bottom-dot {
   position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
+  top: 0;
+  right: 0;
   width: var(--size-dot);
   height: var(--size-dot);
   border-radius: var(--radius-full);
   background: var(--accent);
+  box-shadow: 0 0 0 var(--hairline) var(--surface-overlay);
 }
 
 .day-stamp {

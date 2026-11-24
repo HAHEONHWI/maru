@@ -154,8 +154,9 @@ describe('shell layout CSS contracts', () => {
     )
   })
 
-  it('reserves a dedicated row below .thread-scroll for the scroll-to-bottom button', () => {
+  it('floats a round scroll-to-bottom button over the thread without a strip', () => {
     const frame = blockBody(panelCss, '.thread-frame')
+    expect(hasDecl(frame, 'position', 'relative')).toBe(true)
     expect(hasDecl(frame, 'display', 'flex')).toBe(true)
     expect(hasDecl(frame, 'flex-direction', 'column')).toBe(true)
 
@@ -165,14 +166,22 @@ describe('shell layout CSS contracts', () => {
     expect(hasDecl(scroller, 'overflow-y', 'auto')).toBe(true)
 
     const bar = blockBody(panelCss, '.scroll-to-bottom-bar')
-    expect(hasDecl(bar, 'flex-shrink', '0')).toBe(true)
-    expect(bar).not.toMatch(/position:\s*(?:absolute|fixed)/)
-    expect(bar).not.toMatch(/margin-top:\s*-/)
+    expect(hasDecl(bar, 'position', 'absolute')).toBe(true)
+    expect(bar).not.toMatch(/background/)
+    expect(bar).not.toMatch(/flex-shrink/)
+    expect(bar).not.toMatch(/padding/)
 
     const button = blockBody(panelCss, '.scroll-to-bottom')
-    expect(hasDecl(button, 'position', 'relative')).toBe(true)
+    expect(hasDecl(button, 'width', 'var(--size-control)')).toBe(true)
+    expect(hasDecl(button, 'height', 'var(--size-control)')).toBe(true)
+    expect(hasDecl(button, 'padding', '0')).toBe(true)
+    expect(hasDecl(button, 'border-radius', 'var(--radius-full)')).toBe(true)
     expect(button).not.toMatch(/position:\s*(?:absolute|fixed)/)
-    expect(button).not.toMatch(/margin-top:\s*-/)
+    expect(() => blockBody(panelCss, '.scroll-to-bottom[data-count]')).toThrow(/missing selector/)
+
+    const badge = blockBody(panelCss, '.scroll-to-bottom-count')
+    expect(hasDecl(badge, 'position', 'absolute')).toBe(true)
+    expect(badge).not.toMatch(/white-space:\s*nowrap/)
   })
 
   it('keeps the tab list visible and prevents merged terminal actions from collapsing it to zero width', () => {
