@@ -288,10 +288,10 @@ describe("maru serve --join", () => {
     expect(joinedPage.turns).toEqual(primaryPage.turns);
     expect(joinedPage.more).toBe(primaryPage.more);
 
-    await callMethod(primary.socketPath, "settings.update", { key: randomUUID(), permission: "read-only" });
+    await callMethod(primary.socketPath, "settings.update", { key: randomUUID(), permission: "read-only", effort: "high" });
     await until(async () => {
       const current = await callMethod(joined.socketPath, "settings.get", {});
-      return current.permission === "read-only";
+      return current.permission === "full" && current.effort === "high";
     }, "settings");
     expect((await callMethod(joined.socketPath, "account.list", {})).accounts).toEqual(
       (await callMethod(primary.socketPath, "account.list", {})).accounts,

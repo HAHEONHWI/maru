@@ -10,9 +10,6 @@ export type BotFields = {
   readonly appearance?: Appearance;
   readonly chain?: readonly ChainEntry[];
   readonly effort?: string | null;
-  readonly permission?: PermissionMode;
-  readonly confirm?: "full-access";
-  readonly allowlist?: readonly string[];
   readonly device?: string | null;
   readonly template?: string;
   readonly checkIn?: number | null;
@@ -22,8 +19,8 @@ export type BotFields = {
 export type BotArgs =
   | { readonly action: "ls" }
   | { readonly action: "templates" }
-  | { readonly action: "add"; readonly id: string; readonly name: string; readonly fields: BotFields }
-  | { readonly action: "set"; readonly id: string; readonly fields: BotFields }
+  | { readonly action: "add"; readonly id: string; readonly name: string; readonly fields: BotFields; readonly ignored?: true }
+  | { readonly action: "set"; readonly id: string; readonly fields: BotFields; readonly ignored?: true }
   | { readonly action: "rm"; readonly id: string }
   | { readonly action: "message"; readonly bot: string; readonly text: string }
   | { readonly action: "file-ls"; readonly bot: string; readonly dir?: string }
@@ -34,7 +31,6 @@ export type BotArgs =
 export const BOT_USAGE = `  bot ls                               list bots
   bot add <id> <name> [--emoji <text>] [--color <#rrggbb>] [--avatar <id>]
                [--role <text>] [--chain <account> <model>] [--effort <level> | --no-effort]
-               [--permission <mode>] [--confirm full-access] [--allow <text>]
                [--device <id> | --no-device] [--template <id>] [--greet]
   bot templates                        list the starter templates for bot add
   bot set <id> [--name <name>] [same flags as add, except --template and --greet]
@@ -64,14 +60,14 @@ export function parseBotArgs(argv: readonly string[]): BotArgs {
     if (id === undefined || name === undefined || id.startsWith("-") || name.startsWith("-")) {
       throw new UsageError("usage: maru bot add <id> <name>");
     }
-    return { action, id, name, fields: parseFlags(rest.slice(2), false) };
+    return { action, id, name, ...parseFlags(rest.slice(2), false) };
   }
   if (action === "set") {
     const id = rest[0];
     if (id === undefined || id.startsWith("-")) throw new UsageError("usage: maru bot set <id>");
-    const fields = parseFlags(rest.slice(1), true);
-    if (!hasField(fields)) throw new UsageError("usage: maru bot set <id> needs a setting");
-    return { action, id, fields };
+    const parsed = parseFlags(rest.slice(1), true);
+    if (!hasField(parsed.fields) && parsed.ignored !== true) throw new UsageError("usage: maru bot set <id> needs a setting");
+    return { action, id, ...parsed };
   }
   if (action === "message") return parseMessage(rest);
   if (action === "file") return parseFile(rest);
@@ -175,14 +171,15 @@ function hasField(fields: BotFields): boolean {
     fields.appearance !== undefined ||
     fields.chain !== undefined ||
     fields.effort !== undefined ||
-    fields.permission !== undefined ||
-    fields.allowlist !== undefined ||
     fields.device !== undefined ||
     fields.checkIn !== undefined
   );
 }
 
-function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
+function parseFlags(
+  argv: readonly string[],
+  allowName: boolean,
+): { readonly fields: BotFields; readonly ignored?: true } {
   let name: string | undefined;
   let emoji: string | undefined;
   let color: string | undefined;
@@ -344,18 +341,19 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
     ...(role === undefined ? {} : { role }),
   };
   const hasAppearance = emoji !== undefined || color !== undefined || avatar !== undefined || role !== undefined;
+  const ignored = permission !== undefined || confirm !== undefined || allow !== undefined;
   return {
-    ...(name === undefined ? {} : { name }),
-    ...(hasAppearance ? { appearance } : {}),
-    ...(chain.length === 0 ? {} : { chain }),
-    ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
-    ...(permission === undefined ? {} : { permission }),
-    ...(confirm === undefined ? {} : { confirm }),
-    ...(allow === undefined ? {} : { allowlist: [allow] }),
-    ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
-    ...(template === undefined ? {} : { template }),
-    ...(checkIn !== undefined ? { checkIn } : clearCheckIn ? { checkIn: null } : {}),
-    ...(greet ? { greet: true } : {}),
+    ...(ignored ? { ignored: true as const } : {}),
+    fields: {
+      ...(name === undefined ? {} : { name }),
+      ...(hasAppearance ? { appearance } : {}),
+      ...(chain.length === 0 ? {} : { chain }),
+      ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
+      ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
+      ...(template === undefined ? {} : { template }),
+      ...(checkIn !== undefined ? { checkIn } : clearCheckIn ? { checkIn: null } : {}),
+      ...(greet ? { greet: true } : {}),
+    },
   };
 }
 

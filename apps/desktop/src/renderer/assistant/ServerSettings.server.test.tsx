@@ -123,39 +123,24 @@ describe('Settings → General on Maru Server', () => {
     const first = openWindow(windowApi(await openDevice(server)), <ServerDefaults />)
     const second = openWindow(windowApi(await openDevice(server)), <ServerDefaults />)
 
-    expect(
-      await second.findByRole('button', { name: 'Server default permissions: Ask first' }),
-    ).toBeTruthy()
+    expect(second.queryByRole('button', { name: /^Server default permissions/ })).toBeNull()
 
-    await choose(first, /^Server default permissions/, 'Read only')
-    await first.findByRole('button', { name: 'Server default permissions: Read only' })
     await choose(first, /^Server default reasoning effort/, 'High')
 
     expect(
-      await second.findByRole('button', { name: 'Server default permissions: Read only' }),
-    ).toBeTruthy()
-    expect(
       await second.findByRole('button', { name: 'Server default reasoning effort: High' }),
     ).toBeTruthy()
-    expect(server.settings()).toMatchObject({ permission: 'read-only', effort: 'high' })
+    expect(server.settings()).toMatchObject({ effort: 'high' })
   })
 
-  it('asks before saving Full access and sends the confirmation', async () => {
+  it('does not offer a server permission picker', async () => {
     const server = await startServer()
     const view = openWindow(windowApi(await openDevice(server)), <ServerDefaults />)
 
-    await choose(view, /^Server default permissions/, 'Full access')
-    const dialog = await screen.findByRole('alertdialog')
-    expect(within(dialog).getByText(/on Maru Server without asking you/)).toBeTruthy()
-    expect(server.settings().permission).toBe('guarded')
-
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Allow full access' }))
-    })
-
-    await vi.waitFor(() => expect(server.settings().permission).toBe('full'))
-    const update = server.requests.find((request) => request.method === 'settings.update')
-    expect(update?.params).toMatchObject({ permission: 'full', confirm: 'full-access' })
+    await view.findByRole('button', { name: /^Server default reasoning effort/ })
+    expect(view.queryByRole('button', { name: /^Server default permissions/ })).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(server.requests.some((request) => request.method === 'settings.update')).toBe(false)
   })
 
   it('shows nothing when no server is paired', () => {

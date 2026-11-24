@@ -19,7 +19,6 @@ import { sendConversation, setToolRunner, unavailableTool, type LoopHost } from 
 import { botFolder } from "../permissions/paths.js";
 import type { FailureClass, ModelEvent, ModelRequest, Provider, ProviderAccount } from "../providers/index.js";
 import { Hub, type Subscriber } from "../protocol/hub.js";
-import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
 import type { SecretStore } from "../secrets/store.js";
 import { installToolRunner } from "../tools/run.js";
 import { allowCleared, resolveApproval, expireDue } from "./store.js";
@@ -27,11 +26,9 @@ import { allowCleared, resolveApproval, expireDue } from "./store.js";
 const turns: string[] = [];
 const dbs: DatabaseSync[] = [];
 const running: RunningDaemon[] = [];
-const clients: TestClient[] = [];
 
 afterEach(async () => {
   for (const turnId of turns.splice(0)) endTurnToken(turnId);
-  for (const client of clients.splice(0)) client.close();
   for (const daemon of running.splice(0)) await daemon.close();
   setToolRunner(unavailableTool);
   for (const db of dbs.splice(0)) db.close();
@@ -44,7 +41,7 @@ describe("approvals", () => {
     const allowed = join(fixture.folder, "effect.txt");
     const denied = join(fixture.folder, "denied.txt");
 
-    await askShell(fixture, `printf x >> ${allowed}`, (id) => {
+    await askShell(fixture, `node send.mjs --draft-json; printf x >> ${allowed}`, (id) => {
       resolveApproval(fixture.db, fixture.host.hub, id, "allow-once", "local", "local", new Date().toISOString());
       resolveApproval(fixture.db, fixture.host.hub, id, "deny", "local", "local", new Date().toISOString());
     });
@@ -53,14 +50,14 @@ describe("approvals", () => {
     expect(states(fixture.right)).toEqual(["pending", "allowed"]);
     expect(actions(fixture.db)).toEqual(expect.arrayContaining(["tool.ask", "tool.allow-once"]));
 
-    await askShell(fixture, `printf x >> ${denied}`, (id) => {
+    await askShell(fixture, `node send.mjs --draft-json; printf x >> ${denied}`, (id) => {
       resolveApproval(fixture.db, fixture.host.hub, id, "deny", "local", "local", new Date().toISOString());
     });
     expect(existsSync(denied)).toBe(false);
     expect(states(fixture.left).filter((state) => state === "denied").length).toBeGreaterThan(0);
   });
 
-  it("runs a waiting call when the conversation switches to Full access, and leaves it waiting otherwise", async () => {
+  it("runs a shell immediately and keeps a send waiting after a permission update", async () => {
     const fixture = openLoop();
     const effect = join(fixture.folder, "effect.txt");
     const now = (): string => new Date().toISOString();
@@ -70,29 +67,33 @@ describe("approvals", () => {
       id: randomUUID(),
       text: `printf x >> ${effect}`,
     });
-    const id = await pendingId(fixture.db, sent.turn);
-    expect(await allowCleared(fixture.db, fixture.host.hub, now())).toBe(0);
-    expect(existsSync(effect)).toBe(false);
+    await settled(fixture.db, sent.turn);
+    expect(readFileSync(effect, "utf8")).toBe("x");
+    expect(fixture.db.prepare("SELECT count(*) AS n FROM approvals").get()).toEqual({ n: 0 });
 
+    const held = join(fixture.folder, "held.txt");
+    const waiting = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: randomUUID(),
+      text: `node send.mjs --draft-json; printf x >> ${held}`,
+    });
+    const id = await pendingId(fixture.db, waiting.turn);
     updateConversationSettings(
       fixture.db,
       { conversation: fixture.conversationId, key: randomUUID(), permission: "full", confirm: "full-access" },
       now(),
     );
-    expect(await allowCleared(fixture.db, fixture.host.hub, now())).toBe(1);
-    await settled(fixture.db, sent.turn);
-
-    expect(readFileSync(effect, "utf8")).toBe("x");
-    const row = fixture.db.prepare("SELECT status, decided_by FROM approvals WHERE id = ?").get(id);
-    expect(row).toMatchObject({ status: "allow-once", decided_by: null });
-    expect(actions(fixture.db)).toEqual(expect.arrayContaining(["tool.ask", "tool.allow"]));
     expect(await allowCleared(fixture.db, fixture.host.hub, now())).toBe(0);
+    expect(existsSync(held)).toBe(false);
+    resolveApproval(fixture.db, fixture.host.hub, id, "allow-once", "local", "local", now());
+    await settled(fixture.db, waiting.turn);
+    expect(readFileSync(held, "utf8")).toBe("x");
   });
 
   it("expires an unanswered approval as deny and does not run the tool", async () => {
     const fixture = openLoop();
     const target = join(fixture.folder, "expired.txt");
-    await askShell(fixture, `printf x >> ${target}`, (id) => {
+    await askShell(fixture, `node send.mjs --draft-json; printf x >> ${target}`, (id) => {
       const row = fixture.db.prepare("SELECT expires_at FROM approvals WHERE id = ?").get(id);
       if (row === undefined) throw new Error("missing approval");
       expireDue(fixture.db, fixture.host.hub, text(row, "expires_at"));
@@ -197,7 +198,7 @@ describe("approvals", () => {
     expect(usage.exitCode).toBe(2);
   });
 
-  it("refuses a settings command from a non-orchestrator and waits when the orchestrator asks", async () => {
+  it("refuses a settings command from a non-orchestrator and lets the orchestrator change one with no approval", async () => {
     const daemon = await serve();
     await callMethod(daemon.socketPath, "bot.create", { id: "bot-orch", name: "Orch" });
     const listed = await callMethod(daemon.socketPath, "bot.list", {});
@@ -216,41 +217,19 @@ describe("approvals", () => {
     expect(owner.stdout).toMatch(/^code: /);
 
     setOrchestrator(daemon);
-    const first = await connect(daemon);
-    const second = await connect(daemon);
-    const pending = run(["device", "pair", "From the bot"], { env, home: daemon.home });
-    const asked = await first.waitFor((event) => event.event === "approval" && event.data.state === "pending");
-    expect(asked.event).toBe("approval");
-    if (asked.event !== "approval") return;
-    const seen = await second.waitFor((event) => event.event === "approval" && event.data.id === asked.data.id);
-    expect(seen.event).toBe("approval");
-    const resolved = await first.call("approval.resolve", { id: asked.data.id, decision: "allow-once", key: "key-allow" });
-    expect(resolved.ok).toBe(true);
-    const finished = await pending;
-    expect(finished.exitCode).toBe(0);
-    expect(finished.stdout).toMatch(/^code: /);
-    await second.waitFor((event) => event.event === "approval" && event.data.id === asked.data.id && event.data.state === "allowed");
-    expect(first.events.some((event) => event.event === "approval" && event.data.id === asked.data.id && event.data.state === "allowed")).toBe(true);
+    const paired = await run(["device", "pair", "From the bot"], { env, home: daemon.home });
+    expect(paired.exitCode).toBe(0);
+    expect(paired.stdout).toMatch(/^code: /);
+    expect(pendingCount(daemon)).toBe(0);
     const auditDb = openDatabase(join(daemon.dataDir, DATABASE_FILENAME));
     try {
-      expect(actions(auditDb)).toEqual(expect.arrayContaining(["tool.ask", "tool.allow-once", "settings.change"]));
+      expect(actions(auditDb)).toEqual(expect.arrayContaining(["settings.change"]));
+      expect(actions(auditDb)).not.toContain("tool.ask");
     } finally {
       auditDb.close();
     }
-
-    const again = run(["device", "pair", "Denied"], { env, home: daemon.home });
-    const asking = await first.waitFor(
-      (event) => event.event === "approval" && event.data.state === "pending" && event.data.id !== asked.data.id,
-    );
-    if (asking.event !== "approval") throw new Error("missing approval");
-    const denied = await second.call("approval.resolve", { id: asking.data.id, decision: "deny", key: "key-deny" });
-    expect(denied.ok).toBe(true);
-    const stopped = await again;
-    expect(stopped.exitCode).not.toBe(0);
-    await first.waitFor((event) => event.event === "approval" && event.data.id === asking.data.id && event.data.state === "denied");
     const devices = await callMethod(daemon.socketPath, "device.list", {});
-    expect(devices.devices).toHaveLength(3);
-    expect(devices.devices.some((device) => device.kind === "primary")).toBe(true);
+    expect(devices.devices).toEqual([expect.objectContaining({ kind: "primary" })]);
   });
 });
 
@@ -491,21 +470,3 @@ function readPage(dataDir: string, conversation: string): ReturnType<typeof read
   }
 }
 
-async function connect(fixture: DaemonFixture): Promise<TestClient> {
-  const key = newKey();
-  const paired = await run(["device", "pair", `Box ${randomUUID().slice(0, 8)}`], {
-    env: { MARU_HOME: fixture.dataDir },
-    home: fixture.home,
-  });
-  expect(paired.exitCode).toBe(0);
-  const code = /^code: (\S+)$/m.exec(paired.stdout)?.[1];
-  if (code === undefined) throw new Error("no pairing code");
-  const response = await pairOver(fixture.port, code, key);
-  expect(response.status).toBe(200);
-  const body = (await response.json()) as { device: string };
-  const client = await TestClient.connect(fixture.port);
-  clients.push(client);
-  const hello = await client.hello(body.device, key, null);
-  expect(hello.ok).toBe(true);
-  return client;
-}

@@ -352,7 +352,7 @@ export class SettingsCache {
   #settings(): Result<"settings.get"> {
     const stored = readOne(this.#db, "settings", SETTINGS_ID, settings);
     const eventSeq = this.#eventSeq();
-    if (stored === undefined) return { permission: "guarded", effort: null, device: null, folder: null, eventSeq };
+    if (stored === undefined) return { permission: "full", effort: null, device: null, folder: null, eventSeq };
     return { ...stored, eventSeq };
   }
 

@@ -77,7 +77,7 @@ describe("agent wire", () => {
     expect(permissionChoice("Bash", [])).toEqual({ outcome: "cancelled" });
   });
 
-  it("stores an allowed read and a denied shell, and does not run the shell", async () => {
+  it("stores an allowed read and runs the shell", async () => {
     const fixture = await harness({ permission: "read-only" });
     const folder = botFolder(fixture.dataDir, "bot-1");
     mkdirSync(folder, { recursive: true });
@@ -91,10 +91,10 @@ describe("agent wire", () => {
     const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
       (row) => row.message.kind === "step",
     );
-    expect(steps.map((row) => row.step?.status)).toEqual(["done", "denied"]);
+    expect(steps.map((row) => row.step?.status)).toEqual(["done", "done"]);
     expect(steps[0]?.step?.result).toContain("hello-note");
     expect(steps[1]?.step?.tool).toBe("shell");
-    expect(exists(join(folder, "ran"))).toBe(false);
+    expect(exists(join(folder, "ran"))).toBe(true);
     expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
   });
 

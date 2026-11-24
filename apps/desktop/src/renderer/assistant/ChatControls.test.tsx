@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import { NO_OVERRIDES, type ControlsView, type PatchResult } from '../../shared/session-settings'
-import { ModelControls, PermissionControl } from './ChatControls'
+import { ModelControls } from './ChatControls'
 import { AssistantContext } from './context'
 import { chatDefaultsStore } from './settings'
 import { createAssistantStore } from './store'
@@ -50,7 +50,6 @@ function Harness({ sessionKey, connected }: { sessionKey: string | null; connect
   })
   return (
     <>
-      <PermissionControl model={model} agentName="Chief" />
       <ModelControls model={model} />
       {model.error && <p role="alert">{model.error}</p>}
       <output data-testid="settings">{JSON.stringify(model.settings)}</output>
@@ -104,13 +103,13 @@ const open = async (name: RegExp) => {
 }
 
 describe('chat controls', () => {
-  it('shows the chat’s current model, effort, and permission from the Gateway', async () => {
+  it('shows the chat’s current model and effort, and no permission picker', async () => {
     setup()
     await act(async () => undefined)
 
     expect(screen.getByRole('button', { name: 'Model: Model A' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Reasoning effort: High' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Permissions: Ask first' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
   })
 
   it('patches the chat when a model is picked and shows what the Gateway saved', async () => {
@@ -127,30 +126,16 @@ describe('chat controls', () => {
 
   it('puts the old value back and says why when the Gateway rejects a change', async () => {
     setup({
-      patch: async () => ({ ok: false, error: 'This run cannot apply permissions while active.' }),
+      patch: async () => ({ ok: false, error: 'This run cannot apply the model while active.' }),
     })
     await act(async () => undefined)
 
-    await open(/^Permissions:/)
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Auto review/ }))
+    await open(/^Model:/)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Model B' }))
     await act(async () => undefined)
 
-    expect(screen.getByRole('button', { name: 'Permissions: Ask first' })).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain('cannot apply permissions while active')
-  })
-
-  it('asks for confirmation before turning on full access', async () => {
-    const api = setup()
-    await act(async () => undefined)
-
-    await open(/^Permissions:/)
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Full access/ }))
-    expect(screen.getByRole('alertdialog', { name: /full access for Chief/ })).toBeTruthy()
-    expect(api.patchSession).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Allow full access' }))
-    await act(async () => undefined)
-    expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', { permissionMode: 'full' })
+    expect(screen.getByRole('button', { name: 'Model: Model A' })).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('cannot apply the model while active')
   })
 
   it('disables every control with the reason when Maru Server is not connected', async () => {

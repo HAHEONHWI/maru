@@ -31,7 +31,7 @@ import { agentsReady, recheckMissingAgent } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
 import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
-import { acceptKeys, ENGINES, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
+import { acceptKeys, ENGINES, fullAccessArgs, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
@@ -339,7 +339,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
   const known = engineOf(worker.engine);
-  const args = known === null ? [] : modelArgs(known, worker.model);
+  const args = known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, worker.model)];
   const input = {
     engine,
     folder: place.folder,

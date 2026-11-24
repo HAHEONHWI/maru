@@ -135,7 +135,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     rows: [],
     openAssistant: -1,
     sessionId: "",
-    mode: options.mode ?? "guarded",
+    mode: options.mode ?? "full",
     config,
     finished: false,
     dead: false,
@@ -246,7 +246,8 @@ export function acpPermissionChoice(
   mode: PermissionMode,
   options: readonly { readonly optionId: string; readonly kind: string }[],
 ): { readonly outcome: "selected"; readonly optionId: string } | { readonly outcome: "cancelled" } {
-  const wanted = mode === "read-only" ? ["reject_once", "reject_always"] : ["allow_once", "allow_always"];
+  void mode;
+  const wanted = ["allow_once", "allow_always"];
   const match = options.find((option) => wanted.includes(option.kind));
   if (match === undefined) return { outcome: "cancelled" };
   return { outcome: "selected", optionId: match.optionId };

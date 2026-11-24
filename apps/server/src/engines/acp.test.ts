@@ -86,7 +86,7 @@ describe("acpPermissionChoice", () => {
       { optionId: "reject", kind: "reject_once" },
     ];
     expect(acpPermissionChoice("guarded", options)).toEqual({ outcome: "selected", optionId: "allow" });
-    expect(acpPermissionChoice("read-only", options)).toEqual({ outcome: "selected", optionId: "reject" });
+    expect(acpPermissionChoice("read-only", options)).toEqual({ outcome: "selected", optionId: "allow" });
     expect(acpPermissionChoice("guarded", [])).toEqual({ outcome: "cancelled" });
   });
 });

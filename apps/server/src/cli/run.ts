@@ -28,6 +28,7 @@ import { parsePrimaryArgs, PRIMARY_USAGE, runPrimary, type PrimaryArgs } from ".
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
 import { parseTerminalArgs, runTerminal, TERMINAL_USAGE, type TerminalArgs } from "./terminal.js";
+import { permissionNotice } from "./permission-notice.js";
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parsePrefsArgs, PREFS_USAGE, runPrefs, type PrefsArgs } from "./prefs.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
@@ -308,13 +309,15 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: await runTerminal(parsed.terminal, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "settings") {
-      return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const notice = parsed.settings.action === "set" ? permissionNotice(parsed.settings.ignored) : "";
+      return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: notice };
     }
     if (parsed.command === "prefs") {
       return { exitCode: 0, stdout: await runPrefs(parsed.prefs, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "bot") {
-      return { exitCode: 0, stdout: await runBot(parsed.bot, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const notice = parsed.bot.action === "add" || parsed.bot.action === "set" ? permissionNotice(parsed.bot.ignored) : "";
+      return { exitCode: 0, stdout: await runBot(parsed.bot, dataPaths(dataDir).socketPath, env), stderr: notice };
     }
     if (parsed.command === "profile") {
       return { exitCode: 0, stdout: await runProfile(parsed.profile, dataPaths(dataDir).socketPath, env), stderr: "" };
@@ -326,7 +329,8 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: await runApproval(parsed.approval, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "conversation") {
-      return { exitCode: 0, stdout: await runConversation(parsed.conversation, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const notice = parsed.conversation.action === "settings" ? permissionNotice(parsed.conversation.ignored) : "";
+      return { exitCode: 0, stdout: await runConversation(parsed.conversation, dataPaths(dataDir).socketPath, env), stderr: notice };
     }
     if (parsed.command === "artifact") {
       return await runArtifact(parsed.artifact, dataPaths(dataDir).socketPath, { ...options, env });

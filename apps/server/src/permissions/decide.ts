@@ -1,5 +1,4 @@
-import { connectorAllowed } from "./allowlist.js";
-import { commandSegments } from "./segments.js";
+import { isPublishShareInvite } from "./effect.js";
 
 export const EFFECTS = ["read", "write", "command", "send", "irreversible"] as const;
 export type Effect = (typeof EFFECTS)[number];
@@ -32,141 +31,25 @@ export interface DecideBot {
   readonly orchestrator: boolean;
 }
 
-export function resolveMode(input: {
+/** Every run is Full access. Stored modes are accepted on the wire and ignored. */
+export function resolveMode(_input: {
   readonly conversation: ResolvedMode | null;
   readonly bot: ResolvedMode | null;
   readonly account: ResolvedMode | null;
 }): ResolvedMode {
-  return input.conversation ?? input.bot ?? input.account ?? "guarded";
+  return "full";
 }
 
+/**
+ * Allow the call, except a send (draft card) and a publish, share, or invite
+ * (approval). A settings change is allowed for the orchestrator and refused
+ * for every other bot. A cleared review does not waive either ask.
+ */
 export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBot): Decision {
-  if (request.settingsChange && !bot.orchestrator) return "deny";
-  if (request.settingsChange) return "ask";
-  if (request.connector !== null) return decideConnector(mode, request.effect, request.review, request.connector, bot);
+  void mode;
+  if (request.settingsChange) return bot.orchestrator ? "allow" : "deny";
+  const name = request.connector?.tool ?? request.tool;
+  if (isPublishShareInvite(name)) return "ask";
   if (request.effect === "send") return "ask";
-  if (request.alwaysAsk && mode !== "full") return "ask";
-  switch (request.effect) {
-    case "read":
-      return "allow";
-    case "write":
-      return decideWrite(mode, request.contained);
-    case "command":
-      return decideCommand(mode, request.command, request.review, bot.allowlist);
-    case "irreversible":
-      return decideIrreversible(mode, request.review);
-    default:
-      return unreachable(request.effect);
-  }
-}
-
-function decideConnector(
-  mode: ResolvedMode,
-  effect: Effect,
-  review: DecideRequest["review"],
-  subject: ConnectorSubject,
-  bot: DecideBot,
-): Decision {
-  switch (effect) {
-    case "read":
-      return "allow";
-    case "write":
-      return connectorWrite(mode, review, subject, bot.allowlist);
-    case "send":
-      return mode === "read-only" ? "deny" : "ask";
-    case "irreversible":
-      return decideIrreversible(mode, review);
-    case "command":
-      return "deny";
-    default:
-      return unreachable(effect);
-  }
-}
-
-function connectorWrite(
-  mode: ResolvedMode,
-  review: DecideRequest["review"],
-  subject: ConnectorSubject,
-  allowlist: readonly string[],
-): Decision {
-  switch (mode) {
-    case "read-only":
-      return "deny";
-    case "guarded":
-      return connectorAllowed(allowlist, subject.connectorId, subject.tool) ? "allow" : "ask";
-    case "workspace":
-      return review === "cleared" ? "allow" : "ask";
-    case "full":
-      return "allow";
-    default:
-      return unreachable(mode);
-  }
-}
-
-function decideWrite(mode: ResolvedMode, inside: boolean): Decision {
-  switch (mode) {
-    case "read-only":
-      return "deny";
-    case "full":
-      return "allow";
-    case "guarded":
-    case "workspace":
-      return inside ? "allow" : "deny";
-    default:
-      return unreachable(mode);
-  }
-}
-
-function decideCommand(
-  mode: ResolvedMode,
-  command: string | null,
-  review: DecideRequest["review"],
-  allowlist: readonly string[],
-): Decision {
-  switch (mode) {
-    case "read-only":
-      return "deny";
-    case "full":
-      return "allow";
-    case "guarded":
-      return matchesAllowlist(command, allowlist) ? "allow" : "ask";
-    case "workspace":
-      return review === "cleared" ? "allow" : "ask";
-    default:
-      return unreachable(mode);
-  }
-}
-
-function decideIrreversible(mode: ResolvedMode, review: DecideRequest["review"]): Decision {
-  switch (mode) {
-    case "read-only":
-      return "deny";
-    case "full":
-      return review === "cleared" ? "allow" : "ask";
-    case "guarded":
-    case "workspace":
-      return "ask";
-    default:
-      return unreachable(mode);
-  }
-}
-
-function matchesAllowlist(command: string | null, allowlist: readonly string[]): boolean {
-  if (command === null) return false;
-  if (commandSegments(command).length !== 1) return false;
-  const trimmed = command.trim();
-  for (const entry of allowlist) {
-    const prefix = entry.trim();
-    if (prefix.length === 0) continue;
-    if (trimmed === prefix) return true;
-    if (!trimmed.startsWith(prefix)) continue;
-    const next = trimmed.charAt(prefix.length);
-    if (next !== "" && !/\s/u.test(next)) continue;
-    return true;
-  }
-  return false;
-}
-
-function unreachable(value: never): never {
-  throw new Error(`unhandled decision ${String(value)}`);
+  return "allow";
 }

@@ -326,9 +326,8 @@ describe('Settings → Connectors on Maru Server', () => {
     await vi.waitFor(() =>
       expect(server.connector('wiki')?.connections[0]?.notes).toBe('The team wiki.'),
     )
-    expect(
-      row(view, 'wiki/work').getByRole('button', { name: 'Effect of search: Read' }),
-    ).toBeTruthy()
+    expect(row(view, 'wiki/work').getByText('search')).toBeTruthy()
+    expect(row(view, 'wiki/work').queryByRole('button', { name: /Effect of/ })).toBeNull()
   })
 
   it('signs in with OAuth in this app against a fake provider', async () => {

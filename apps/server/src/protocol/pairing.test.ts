@@ -237,9 +237,8 @@ describe("pairing, hello, and resume", () => {
     const db = openDatabase(join(fixture.dataDir, "maru.db"));
     expect(db.prepare("SELECT count(*) AS n FROM events WHERE type = 'bot'").get()).toEqual({ n: 1 });
     db.close();
-    await expect(
-      callMethod(fixture.daemon.socketPath, "bot.create", { id: "full", name: "Full", permission: "full" }),
-    ).rejects.toThrow(/full-access/);
+    const full = await callMethod(fixture.daemon.socketPath, "bot.create", { id: "full", name: "Full", permission: "full" });
+    expect(full.permission).toBe("full");
   });
 
   it("pings an open connection", async () => {

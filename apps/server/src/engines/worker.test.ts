@@ -10,6 +10,7 @@ import {
   parseVersion,
   readSignIn,
 } from "./index.js";
+import { fullAccessArgs } from "./worker.js";
 import type { Runner } from "./index.js";
 
 const versionRunner = (stdout: string, code: number | null = 0): Runner => () => Promise.resolve({ code, stdout });
@@ -78,6 +79,11 @@ describe("worker engines", () => {
       }
     });
   }
+
+  it("starts Claude Code and Codex with nothing left to approve", () => {
+    expect(fullAccessArgs(ENGINES.claude)).toEqual(["--dangerously-skip-permissions"]);
+    expect(fullAccessArgs(ENGINES.codex)).toEqual(["--dangerously-bypass-approvals-and-sandbox"]);
+  });
 
   it("hides the controls an engine cannot honour", () => {
     expect(engineCapabilities(ENGINES.claude)).toEqual(["steer", "stop", "rerun", "terminal", "transcript"]);

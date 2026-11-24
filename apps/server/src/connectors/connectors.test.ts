@@ -549,6 +549,8 @@ describe("connector methods", () => {
 
     const allowlist = ["connector:mail/search", "connector:mail/keep", "npm test"];
     createBot(db, { id: "bot-1", name: "Bot", allowlist }, T1);
+    expect(readBot(db, "bot-1")?.allowlist).toEqual([]);
+    db.prepare("UPDATE bots SET allowlist = ? WHERE id = 'bot-1'").run(JSON.stringify(allowlist));
     expect(await testConnection(db, secrets, listed([search, keep]), "mail-work", T2)).toEqual({ outcome: "ok", tools: 2 });
     expect(readBot(db, "bot-1")?.allowlist).toEqual(allowlist);
     expect(readConnection(db, "mail-work")?.tools[0]?.definitionHash).toBe(searchHash);

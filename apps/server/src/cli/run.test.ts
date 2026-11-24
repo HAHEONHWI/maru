@@ -50,8 +50,13 @@ describe("maru commands", () => {
     expect(parseArgs(["settings", "get"])).toEqual({ command: "settings", settings: { action: "get" } });
     expect(parseArgs(["settings", "set", "--permission", "read-only", "--no-device"])).toEqual({
       command: "settings",
-      settings: { action: "set", permission: "read-only", device: null },
+      settings: { action: "set", ignored: true, device: null },
     });
+    expect(parseArgs(["settings", "set", "--permission", "full"])).toEqual({
+      command: "settings",
+      settings: { action: "set", ignored: true },
+    });
+    expect(() => parseArgs(["settings", "set", "--permission", "nope"])).toThrow(/permission must be one of/);
     expect(() => parseArgs(["settings", "set"])).toThrow(/needs a setting/);
     expect(() => parseArgs(["settings", "set", "--effort", "high", "--no-effort"])).toThrow(/cannot be combined/);
     expect(parseArgs(["bot", "add", "bot-1", "Ada", "--emoji", "tea", "--chain", "work", "model/a"])).toEqual({

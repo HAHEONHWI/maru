@@ -43,15 +43,6 @@ describe("routing path", () => {
         text: "find the page",
       }),
     );
-    const ask = await world.client.waitFor(
-      (event) => event.event === "approval" && event.data.state === "pending" && event.data.kind === "ask",
-    );
-    if (ask.event !== "approval" || ask.data.kind !== "ask") throw new Error("missing ask");
-    expect(world.calls).toEqual(["read_item"]);
-
-    ok<"approval.resolve">(
-      await world.client.call("approval.resolve", { id: ask.data.id, decision: "allow-once", key: "allow-edit" }),
-    );
     const draft = await world.client.waitFor(
       (event) => event.event === "approval" && event.data.state === "pending" && event.data.kind === "draft",
     );

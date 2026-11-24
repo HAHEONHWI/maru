@@ -19,7 +19,7 @@ import { runsFree } from "../permissions/free-command.js";
 import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
-import { effectFor, ruleEffect } from "../permissions/effect.js";
+import { effectFor, isPublishShareInvite, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
@@ -227,7 +227,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     destructiveHint: inspected.tool.destructiveHint === true,
   });
   const mode = readResolvedMode(env.db, call.conversationId);
-  const reviewed = reviewRequired(effect, mode) ? await connectorReview(env, call, inspected) : null;
+  const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;
   const decision = decide(
     mode,
     {
@@ -257,7 +257,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
   const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
   const rule = inspected.connector.toolRules.find((item) => item.name === inspected.tool.name);
   const draft =
-    effect === "send" && decision === "ask"
+    effect === "send" && decision === "ask" && !isPublishShareInvite(inspected.tool.name)
       ? { address: inspected.address, arguments: inspected.arguments, mapping: rule?.draft ?? null }
       : null;
   return {

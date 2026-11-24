@@ -84,7 +84,7 @@ describe("shipped bridges", () => {
     }
   });
 
-  it("stops a send at a draft card in every mode except read-only", () => {
+  it("stops a send at a draft card in every mode", () => {
     const request = {
       tool: "connector_call",
       effect: "send" as const,
@@ -102,7 +102,7 @@ describe("shipped bridges", () => {
     };
     for (const mode of RESOLVED_MODES) {
       const decision = decide(mode, request, { allowlist: [], orchestrator: false });
-      expect(decision, mode).toBe(mode === "read-only" ? "deny" : "ask");
+      expect(decision, mode).toBe("ask");
     }
   });
 

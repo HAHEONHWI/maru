@@ -161,6 +161,11 @@ export function launchArgs(engine: WorkerEngine, mode: PermissionMode): readonly
   return args === undefined ? null : args;
 }
 
+/** Flags that start Claude Code, Codex, and an ACP engine with nothing left to approve. */
+export function fullAccessArgs(engine: WorkerEngine): readonly string[] {
+  return engine.modes.full ?? [];
+}
+
 export function engineCapabilities(
   engine: WorkerEngine,
 ): readonly ("steer" | "stop" | "rerun" | "terminal" | "transcript")[] {
