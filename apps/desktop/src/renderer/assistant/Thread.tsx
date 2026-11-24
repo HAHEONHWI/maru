@@ -305,26 +305,18 @@ function newMessagesLabel(count: number): string {
 
 type ScrollCue = {
   label: string
-  count: string | null
+  /** Unseen whole messages. Shown as a corner badge, never as a sentence. */
+  count: number | null
   dot: boolean
-  pendingText: string | null
 }
 
 function scrollCue(unseen: number, hasNew: boolean, typing: boolean): ScrollCue {
-  if (typing) return { label: 'Scroll to bottom', count: null, dot: hasNew, pendingText: null }
+  if (typing) return { label: 'Scroll to bottom', count: null, dot: hasNew }
   if (unseen > 0) {
-    const count = newMessagesLabel(unseen)
-    return { label: `Scroll to bottom, ${count}`, count, dot: false, pendingText: null }
+    return { label: `Scroll to bottom, ${newMessagesLabel(unseen)}`, count: unseen, dot: false }
   }
-  if (hasNew) {
-    return {
-      label: 'Scroll to bottom, new messages',
-      count: null,
-      dot: true,
-      pendingText: 'New messages',
-    }
-  }
-  return { label: 'Scroll to bottom', count: null, dot: false, pendingText: null }
+  if (hasNew) return { label: 'Scroll to bottom, new messages', count: null, dot: true }
+  return { label: 'Scroll to bottom', count: null, dot: false }
 }
 
 function prefersReducedMotion(): boolean {
@@ -1014,9 +1006,12 @@ export function Thread({
               onClick={jumpToLatest}
             >
               <Icon name="arrowDown" size={16} />
-              {cue.count !== null && <span className="scroll-to-bottom-count">{cue.count}</span>}
+              {cue.count !== null && (
+                <span className="scroll-to-bottom-count" aria-hidden="true">
+                  {cue.count}
+                </span>
+              )}
               {cue.dot && <span className="scroll-to-bottom-dot" aria-hidden="true" />}
-              {cue.pendingText !== null && <span className="sr-only">{cue.pendingText}</span>}
             </button>
           </div>
         )}

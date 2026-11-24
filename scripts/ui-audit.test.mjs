@@ -347,6 +347,75 @@ test("routine-card open waits for the card's three steps", async () => {
   }
 });
 
+test("scroll-up accepts a round overlay button and rejects a text label", async () => {
+  const scrolled = STATES.find((state) => state.id === "chat-scrolled");
+  assert.equal(scrolled?.scenario, "long");
+  assert.deepEqual(scrolled?.enter, ["scroll-up"]);
+
+  const button = {
+    textContent: "",
+    closest: (selector) => (selector === ".scroll-to-bottom-bar" ? {} : null),
+  };
+  const box = {
+    scrollTop: 400,
+    scrollHeight: 2400,
+    clientHeight: 400,
+    dispatchEvent() {},
+  };
+  const previous = {
+    document: globalThis.document,
+    getComputedStyle: globalThis.getComputedStyle,
+    WheelEvent: globalThis.WheelEvent,
+    Event: globalThis.Event,
+  };
+  globalThis.WheelEvent = class WheelEvent {};
+  globalThis.Event = class Event {};
+  let buttonReady = false;
+  globalThis.document = {
+    querySelector: (selector) => {
+      if (selector === ".thread-scroll") return box;
+      if (selector === "button.scroll-to-bottom") return buttonReady ? button : null;
+      return null;
+    },
+  };
+  globalThis.getComputedStyle = (el) =>
+    el === button
+      ? {
+          width: "30px",
+          height: "30px",
+          borderRadius: "999px",
+          borderTopLeftRadius: "999px",
+        }
+      : { position: "absolute", backgroundColor: "rgba(0, 0, 0, 0)" };
+  const arm = setTimeout(() => {
+    buttonReady = true;
+  }, 30);
+  try {
+    assert.equal(await enterState("scroll-up"), true);
+    assert.equal(box.scrollTop, 0);
+
+    button.textContent = "2 new messages";
+    await assert.rejects(enterState("scroll-up"), /text label/);
+
+    button.textContent = "";
+    globalThis.getComputedStyle = (el) =>
+      el === button
+        ? { width: "160px", height: "30px", borderRadius: "999px", borderTopLeftRadius: "999px" }
+        : { position: "absolute", backgroundColor: "rgba(0, 0, 0, 0)" };
+    await assert.rejects(enterState("scroll-up"), /expected a circle/);
+  } finally {
+    clearTimeout(arm);
+    if (previous.document === undefined) delete globalThis.document;
+    else globalThis.document = previous.document;
+    if (previous.getComputedStyle === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = previous.getComputedStyle;
+    if (previous.WheelEvent === undefined) delete globalThis.WheelEvent;
+    else globalThis.WheelEvent = previous.WheelEvent;
+    if (previous.Event === undefined) delete globalThis.Event;
+    else globalThis.Event = previous.Event;
+  }
+});
+
 test("renderMarkdown lists findings by kind and every shot", () => {
   const results = [
     {

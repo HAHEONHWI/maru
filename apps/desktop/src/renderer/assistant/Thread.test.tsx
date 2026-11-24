@@ -582,8 +582,10 @@ describe('Thread stick-to-bottom', () => {
       rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there, friend')])
     })
     expect(box.scrollTop).toBe(pausedTop)
-    expect(screen.getByRole('button', { name: 'Scroll to bottom, new messages' })).toBeTruthy()
-    expect(screen.getByText('New messages')).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Scroll to bottom, new messages' })
+    expect(button.querySelector('.scroll-to-bottom-dot')).toBeTruthy()
+    expect(button.querySelector('.scroll-to-bottom-count')).toBeNull()
+    expect(button.textContent ?? '').not.toMatch(/new message/i)
   })
 
   it('scrolls smoothly to the bottom and hides when Scroll to bottom is pressed', () => {
@@ -717,7 +719,7 @@ describe('Thread stick-to-bottom', () => {
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 
-  it('places Scroll to bottom in its own flex row below the scroller so it cannot cover a link', async () => {
+  it('floats a round Scroll to bottom button over the thread without a strip', async () => {
     const readCss = (name: string) =>
       readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8')
     const style = document.createElement('style')
@@ -753,6 +755,7 @@ describe('Thread stick-to-bottom', () => {
       expect(
         box.compareDocumentPosition(bar as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
+      expect(button.textContent ?? '').not.toMatch(/new message/i)
 
       button.focus()
       expect(document.activeElement).toBe(button)
@@ -762,13 +765,14 @@ describe('Thread stick-to-bottom', () => {
       const barStyle = getComputedStyle(bar as HTMLElement)
       const buttonStyle = getComputedStyle(button)
 
-      expect(frameStyle.display).toBe('flex')
-      expect(frameStyle.flexDirection).toBe('column')
+      expect(frameStyle.position).toBe('relative')
       expect(scrollerStyle.overflowY).toBe('auto')
-      expect(scrollerStyle.minHeight).toBe('0px')
-      expect(barStyle.position).toBe('static')
-      expect(barStyle.flexShrink).toBe('0')
-      expect(buttonStyle.position).toBe('relative')
+      expect(barStyle.position).toBe('absolute')
+      expect(['', 'transparent', 'rgba(0, 0, 0, 0)']).toContain(barStyle.backgroundColor)
+      expect(barStyle.pointerEvents).toBe('none')
+      expect(buttonStyle.width).toBe(buttonStyle.height)
+      expect(buttonStyle.width).toBe('30px')
+      expect(parseFloat(buttonStyle.borderRadius)).toBeGreaterThanOrEqual(15)
     } finally {
       style.remove()
     }
@@ -778,6 +782,14 @@ describe('Thread stick-to-bottom', () => {
 describe('Thread new-messages count', () => {
   const NEW_COUNT = /^(New message|\d+ new messages)$/
   const COUNTED = /Scroll to bottom, (New message|\d+ new messages)/
+
+  function badge(name: string): HTMLElement {
+    const button = screen.getByRole('button', { name })
+    const node = button.querySelector('.scroll-to-bottom-count')
+    expect(node).toBeTruthy()
+    expect(button.textContent ?? '').not.toMatch(/new message/i)
+    return node as HTMLElement
+  }
 
   function pausedReading() {
     const start = [bubble('u1', 'user', 'Hello'), bubble('a0', 'assistant', 'Earlier reply')]
@@ -792,15 +804,15 @@ describe('Thread new-messages count', () => {
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One')])
     })
-    expect(screen.getByRole('button', { name: 'Scroll to bottom, New message' })).toBeTruthy()
-    expect(screen.getByText('New message')).toBeTruthy()
+    expect(badge('Scroll to bottom, New message').textContent).toBe('1')
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
 
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
     })
     expect(screen.getAllByRole('button', { name: SCROLL_BUTTON })).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Scroll to bottom, 2 new messages' })).toBeTruthy()
-    expect(screen.getByText('2 new messages')).toBeTruthy()
+    expect(badge('Scroll to bottom, 2 new messages').textContent).toBe('2')
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
     expect(box.scrollTop).toBe(100)
   })
 
@@ -902,7 +914,7 @@ describe('Thread new-messages count', () => {
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
     })
-    expect(screen.getByText('2 new messages')).toBeTruthy()
+    expect(badge('Scroll to bottom, 2 new messages').textContent).toBe('2')
 
     act(() => {
       rerenderItems([
@@ -922,8 +934,8 @@ describe('Thread new-messages count', () => {
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
     })
-    expect(screen.getByRole('button', { name: 'Scroll to bottom, 2 new messages' })).toBeTruthy()
-    expect(screen.getByText('2 new messages')).toBeTruthy()
+    expect(badge('Scroll to bottom, 2 new messages').textContent).toBe('2')
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
     expect(box.scrollTop).toBe(100)
   })
 
