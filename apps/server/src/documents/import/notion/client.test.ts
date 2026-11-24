@@ -166,7 +166,7 @@ describe("a dropped connection", () => {
         calls += 1;
         if (calls === 1) return Promise.reject(reset);
         return Promise.resolve(new Response(JSON.stringify({ object: "block", id: "0".repeat(32), type: "paragraph", has_children: false, paragraph: { rich_text: [] } }), { status: 200 }));
-      }) as typeof fetch,
+      }),
     });
     await client.block("0".repeat(32));
     expect(calls).toBe(2);
