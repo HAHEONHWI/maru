@@ -51,6 +51,7 @@ import {
   type NotificationSettings,
   type NotificationsApi,
 } from '../shared/notifications'
+import { NOTES_CHANNELS, type NoteSave, type NotesApi, type NotesSnapshot } from '../shared/notes'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import {
   SERVER_SETTINGS_CHANNELS,
@@ -404,6 +405,27 @@ const notifications: NotificationsApi = {
   onChange: (listener) => listen<NotificationSettings>(NOTIFICATIONS_CHANNELS.changed, listener),
 }
 
+const notes: NotesApi = {
+  state: (id) => ipcRenderer.invoke(NOTES_CHANNELS.state, id),
+  apply: (id, update) => ipcRenderer.invoke(NOTES_CHANNELS.apply, id, update),
+  save: (id) => ipcRenderer.invoke(NOTES_CHANNELS.save, id),
+  index: () => ipcRenderer.invoke(NOTES_CHANNELS.index),
+  open: (id) => ipcRenderer.invoke(NOTES_CHANNELS.open, id),
+  close: (id) => ipcRenderer.invoke(NOTES_CHANNELS.close, id),
+  stageMedia: (name, type, bytes) =>
+    ipcRenderer.invoke(NOTES_CHANNELS.stageMedia, name, type, bytes),
+  quarantine: () => ipcRenderer.invoke(NOTES_CHANNELS.quarantine),
+  quarantineState: (dataId, id) => ipcRenderer.invoke(NOTES_CHANNELS.quarantineState, dataId, id),
+  onUpdate: (listener) => {
+    const forward = (_event: IpcRendererEvent, id: string, update: Uint8Array) =>
+      listener(id, update)
+    ipcRenderer.on(NOTES_CHANNELS.update, forward)
+    return () => ipcRenderer.removeListener(NOTES_CHANNELS.update, forward)
+  },
+  onSave: (listener) => listen<NoteSave>(NOTES_CHANNELS.saveChanged, listener),
+  onIndex: (listener) => listen<NotesSnapshot>(NOTES_CHANNELS.indexChanged, listener),
+}
+
 const clipboardApi: ClipboardApi = {
   writeText: (text) => ipcRenderer.invoke(CLIPBOARD_CHANNELS.writeText, text),
   readText: () => ipcRenderer.invoke(CLIPBOARD_CHANNELS.readText),
@@ -460,6 +482,7 @@ const bridge: MaruBridge = {
   artifactList,
   updater,
   notifications,
+  notes,
   clipboard: clipboardApi,
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),

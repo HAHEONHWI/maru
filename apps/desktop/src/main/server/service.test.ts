@@ -117,6 +117,7 @@ describe('Maru Server reach', () => {
     expect(service.view().reach).toEqual({ kind: 'address', url: h.server.url })
     await until(() => service.view().status.kind === 'connected')
     expect(service.target()).toEqual({ url: h.server.url, device: h.device })
+    expect(service.hello()?.dataId).toBe('data-1')
   })
 
   it('moves to an ssh reach, saves it after a hello, and reconnects after ssh is killed', async () => {
