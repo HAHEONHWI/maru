@@ -899,7 +899,7 @@ Rollback in any phase: stop using the Maru Server bots. The Gateway and its data
 - A plugin or hook system for the loop, a sandbox, computer use, dreaming, bot packages: LATER rows in §1. Inbound webhooks were on this list and are now built as bot hooks (spec [0033](0033-bot-hooks.md)).
 - Moving a running Worker between devices, offline edits with merge, and automatic change of the primary.
 - Multi-user accounts, team permissions, scopes.
-- Notes, knowledge, calendar, and the MCP endpoint of PRODUCT.md M3–M4. They will live beside this server but are not designed here.
+- Calendar (PRODUCT.md M4). Notes, knowledge, and the MCP endpoint (M3) are a module of this server, designed in spec [0040](0040-notes-and-knowledge.md).
 - Web and iOS clients. The protocol is designed for them; building them stays in M5 and M6.
 - App code. This spec and ADR 0013 change documents only.
 

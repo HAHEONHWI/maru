@@ -186,7 +186,7 @@ flowchart LR
     MS["Maru Server (primary device: one daemon + maru CLI)<br/>bots, agent loop, conversations, Worker placement, routines, approvals, devices"]
     TM["tmux<br/>Workers (agent CLIs), terminals"]
     ST[("SQLite + files<br/>bot folders, media, runs")]
-    API["Maru data service (M3 onward)<br/>notes, knowledge, calendar, MCP, sync (Yjs)"]
+    API["Notes and knowledge (M3, a module of Maru Server)<br/>notes, collections, MCP endpoint, sync (Yjs)"]
   end
 
   DV["Other registered devices<br/>maru serve --join or ssh<br/>Workers, terminals, settings cache"]
@@ -219,7 +219,7 @@ flowchart LR
 - **Devices:** one primary device holds settings, data, and secrets. Other devices connect to the primary and cache the settings (readable offline, resumed on reconnect), and run Workers and terminals. Where work runs is decided by pin → the bot's choice → free memory and CPU.
 - **Workers and terminals:** the daemon on a device starts agent CLIs directly in tmux and watches them. Terminals on registered devices are attached from Web, iOS, and Desktop through the server. Sessions stay on the server, so they survive a dropped connection. Desktop also opens terminals on "this computer" with its own process.
 - **Storage:** structured data is one SQLite file. What people edit (instructions, profile, memory, working files) is files in the bot folder.
-- **Maru data service (M3 onward, unchanged):** the owner of note, knowledge, and calendar data. It also provides the **MCP endpoint** for agents, replacing a separate knowledge-base MCP server. The **Yjs sync concept** from the reference repository's PKMS is adopted, but storage and the server run on the home server. Whether it shares a process with Maru Server is decided in the M3 spec.
+- **Notes and knowledge (M3, decided 2026-11-24):** a module of Maru Server, not a separate service. It runs in the same process and stores notes in the same SQLite file through `node:sqlite`, so backup, the move of the main device, and event resume cover it. Each note is a Yjs document with a Markdown body (the **Yjs sync concept** of the reference repository's PKMS). Maru Server also serves the **MCP endpoint** for agents, replacing a separate knowledge-base MCP server. Design: spec [0040](specs/0040-notes-and-knowledge.md), ADR [0016](adr/0016-notes-in-maru-server.md). Calendar data (M4) is designed in its own spec.
 - **Google:** the bot uses Gmail, Calendar, and Drive on the connected accounts through CLIs and skill scripts on the home server (for example the optional `gog` CLI). Tokens stay on the home server.
 
 ### 5.1 External access — Cloudflare Tunnel + Access, Tailscale for administration
@@ -246,7 +246,7 @@ Legend: ● supported · ◐ reduced support · ○ not supported · (Mn) milest
 | Google integration | Gmail, Calendar, and Drive on more than one account (through assistant tools) | ● (M1) | ● (M5) | ● (M6) |
 | Workspace shell | Tiled panes (own split tree, [ADR 0010](adr/0010-tiled-pane-layout.md)), saved layouts, command palette | ◐ single window (M1) → ● (M2) | ◐ single/two-way split (M5) | ◐ tab switching (M6) |
 | Developer tools | Terminal (sessions kept), Claude Code runs, built-in browser pane | ● local + remote terminal (M2) | ● remote terminal (M5) | ● remote terminal (M6) |
-| Notes and knowledge | Markdown editing (CodeMirror + live preview), links/backlinks, search, database-style collections, sync (Yjs), MCP | ● (M3) | ● (M5) | ◐ reading and quick notes (M6) |
+| Notes and knowledge | Markdown editing (CodeMirror + live preview), links/backlinks, search, database-style collections, sync (Yjs), MCP. Stored in Maru Server's SQLite (spec [0040](specs/0040-notes-and-knowledge.md)) | ● (M3) | ● (M5) | ◐ reading and quick notes (M6) |
 | Calendar | Day/week/month views, Google Calendar sync, event suggestions from the assistant (applied after approval) | ● (M4) | ● (M5) | ● (M6) |
 | Integrations | Figma preview/MCP, local browser MCP, flow as an assistant tool (optional plugin) (v0.5: Discord removed) | ● | ◐ no local browser | ◐ mostly notifications |
 
@@ -274,6 +274,7 @@ Legend: ● supported · ◐ reduced support · ○ not supported · (Mn) milest
 | Devices | One primary device (settings and data) + registered devices (`maru serve --join` or ssh). Other devices cache the settings read-only |
 | Model accounts | Both subscriptions (the sign-in of that vendor's agent CLI is used as it is; Maru does not store subscription tokens) and API keys (BYOK). An ordered fallback chain per bot. The model list is fetched live per account and cached. Secrets live only in the sealed store on the primary device. If there is no way to seal, saving is refused (no plain-text storage) |
 | Client connection | Maru protocol (WebSocket + HTTP), with public-key pairing per device |
+| Notes and knowledge | A module of the same daemon (M3): notes as Yjs documents in the same SQLite file, FTS5 search, and the MCP endpoint for outside agents (spec [0040](specs/0040-notes-and-knowledge.md), ADR [0016](adr/0016-notes-in-maru-server.md)) |
 | Extensions | Standard Agent Skills (`SKILL.md`) and a **plugin system**. A plugin is an install unit that bundles connectors (one external service = one MCP server), skills, and settings. Plugins are found in a catalog, installed, and signed in to. A connector is attached to an account and shared by every bot, and one service can have several accounts (one default). A plugin does not run code inside the server and does not hook into the loop (spec [0028](specs/0028-connectors.md)). The built-in skills are `maru` and `maru-jobs`. The briefing and mail-send skills and the flow connector are optional plugins in this repository (`plugins/maru-brief/`, `plugins/maru-mail-send/`, `plugins/flow/`), installed with `maru plugin install --folder <path>` |
 
 ### Principles
@@ -384,8 +385,8 @@ The v0.1 questions on storage, local versus server source of truth, the external
 | # | Question | Options | Proposal (assumption) | Decide by |
 |---|---|---|---|---|
 | 1 | Details of external access subdomains and the Access policy | As proposed in §5.1 / change | The method is **decided** (Tunnel + Access, Tailscale for administration). Only the subdomain names and whether to use the emergency SSH path remain | M1 (before remote use starts) |
-| 2 | Migration tools and method | Notion API export → conversion script / Notion Markdown export / a mix · the Obsidian vault is imported directly | Decide how database properties, relations, attachments, and internal links are preserved, how duplicates across workspaces are handled, and the verification criteria (document count, broken links) | Before M3 starts |
-| 3 | Home server database engine and backup | Postgres / SQLite · external backup location (R2 and the like) | Assumption: Postgres + file storage, encrypted external backup | Before M3 starts |
+| 2 | Migration tools and method | Notion API export → conversion script / Notion Markdown export / a mix · the Obsidian vault is imported directly | **Proposed (2026-11-24), owner confirmation needed:** Notion through its API, with the workspace export as the inventory; the vault imported directly from its folder; properties, relations, attachments, internal links, duplicates, the missing-items report and its pass criteria, and the removal of both connections after 14 read-only days and a final re-import, as in spec [0040](specs/0040-notes-and-knowledge.md) §7 | Before M3 starts |
+| 3 | Home server database engine and backup | Postgres / SQLite · external backup location (R2 and the like) | **Decided (2026-11-24):** SQLite through `node:sqlite`, the engine of Maru Server, in the same file (ADR [0016](adr/0016-notes-in-maru-server.md)). Backup: a daily scheduled `maru backup` into a folder on another disk (spec [0040](specs/0040-notes-and-knowledge.md) §4.1). Encrypted off-site backup stays open | Decided |
 | 4 | Where memory and profile are stored | ~~Keep OpenClaw memory files as they are / move to the Maru database~~ | **Decided (v0.5):** Markdown files in the Maru Server data folder (a shared profile + per-bot memory, laid out as in spec 0020). Existing files are moved by the importer (spec 0027 §3) | Done |
 | 5 | Public name and package names | Keep `maru` + scoped packages / a different public name | See §11. Needed before the server and protocol packages are published (§14) (v0.5) | Public alpha (P) |
 | 6 | How performance is measured against comparable agent runtimes | Public benchmark / a set of real task scenarios / both | Assumption: a set of real task scenarios (briefing, mail, delegated coding) + a recorded success rate | Public alpha (P) |
