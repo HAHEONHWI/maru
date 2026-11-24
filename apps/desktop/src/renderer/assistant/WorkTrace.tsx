@@ -3,12 +3,12 @@ import { memo, useState } from 'react'
 import type { RunStep } from '../../shared/assistant'
 import { useAssistant, useNow } from './context'
 import { Icon } from './icons'
-import { StatusMark, SubagentList } from './Subagents'
+import { presentStep } from './stepLabel'
+import { SubagentList } from './Subagents'
 import type { Work } from './timeline'
 import {
-  currentLiveStep,
-  stepIcon,
   subagentGroupLabel,
+  traceLiveStep,
   visibleSteps,
   workLabel,
   type LiveStepSummary,
@@ -32,7 +32,6 @@ function LiveSubagentButton({
       <Icon name={liveStep.icon} size={14} />
       <span className="step-title">{liveStep.label}</span>
       {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
-      <StatusMark status="running" />
     </button>
   )
 }
@@ -49,19 +48,19 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
 }
 
 function StepRowView({ step }: { step: RunStep }) {
+  const face = presentStep(step)
   const hasDetail = step.input !== null || step.output !== null
   return (
     <Collapsible.Root asChild>
       <li className="step" data-status={step.status}>
         <Collapsible.Trigger className="step-row" disabled={!hasDetail}>
-          <Icon name={stepIcon(step.tool)} size={14} />
-          <span className="step-title">{step.title}</span>
+          <Icon name={face.icon} size={14} />
+          <span className="step-title">{face.label}</span>
           {hasDetail && <Icon name="chevronDown" size={12} />}
-          <StatusMark status={step.status} />
         </Collapsible.Trigger>
         <Collapsible.Content className="step-detail">
-          {step.input !== null && <CodeBlock label="Input" text={step.input} />}
-          {step.output !== null && <CodeBlock label="Output" text={step.output} />}
+          {step.input !== null && <CodeBlock label="Arguments" text={step.input} />}
+          {step.output !== null && <CodeBlock label="Result" text={step.output} />}
         </Collapsible.Content>
       </li>
     </Collapsible.Root>
@@ -72,6 +71,7 @@ const StepRow = memo(
   StepRowView,
   ({ step: a }, { step: b }) =>
     a.id === b.id &&
+    a.tool === b.tool &&
     a.status === b.status &&
     a.title === b.title &&
     a.input === b.input &&
@@ -110,7 +110,7 @@ export function WorkTrace({ work }: { work: Work }) {
   const steps = visibleSteps(work)
   const hasBody = steps.length > 0 || work.subagents.length > 0
   const label = workLabel(work, now)
-  const liveStep = live ? currentLiveStep(work) : null
+  const liveStep = live && !expanded ? traceLiveStep(work) : null
   return (
     <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
       <section className="work" data-run={work.state}>
@@ -122,19 +122,21 @@ export function WorkTrace({ work }: { work: Work }) {
           <span aria-hidden="true">{label}</span>
           {hasBody && <Icon name="chevronRight" size={14} />}
         </Collapsible.Trigger>
-        {live &&
-          !expanded &&
-          liveStep &&
-          (liveStep.subagentSessionKey ? (
-            <LiveSubagentButton liveStep={liveStep} sessionKey={liveStep.subagentSessionKey} />
-          ) : (
-            <div className="work-live-step" data-testid="work-live-step">
-              <Icon name={liveStep.icon} size={14} />
-              <span className="step-title">{liveStep.label}</span>
-              {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
-              <StatusMark status="running" />
-            </div>
-          ))}
+        {liveStep?.subagentSessionKey ? (
+          <LiveSubagentButton liveStep={liveStep} sessionKey={liveStep.subagentSessionKey} />
+        ) : null}
+        {liveStep && !liveStep.subagentSessionKey ? (
+          <div className="work-live-step" data-testid="work-live-step">
+            <Icon name={liveStep.icon} size={14} />
+            <span className="step-title">{liveStep.label}</span>
+            {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
+          </div>
+        ) : null}
+        {live && !expanded && !liveStep ? (
+          <div className="work-live-step work-live-thinking" data-testid="work-live-thinking">
+            <span className="step-title">Thinking</span>
+          </div>
+        ) : null}
         <Collapsible.Content className="work-body">
           <WorkBody work={work} now={now} />
         </Collapsible.Content>

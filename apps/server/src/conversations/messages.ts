@@ -246,6 +246,7 @@ function toMessage(row: Row): Message {
         summary: step.summary,
         narration: step.narration,
         ...(step.worker === undefined ? {} : { worker: step.worker }),
+        ...stepFields(step),
       };
       break;
     }
@@ -281,6 +282,15 @@ function toMessage(row: Row): Message {
       throw new Error(`unknown message kind ${kind}`);
   }
   return check(message, withExchange(value, data), "message");
+}
+
+function stepFields(step: StepData): { arguments?: string; result?: string } {
+  const args = step.arguments.trim();
+  const result = step.result?.trim() ?? "";
+  return {
+    ...(args.length > 0 && args !== "{}" ? { arguments: clipText(args) } : {}),
+    ...(result.length > 0 ? { result: clipText(result) } : {}),
+  };
 }
 
 function withExchange(value: Message, data: Readonly<Record<string, unknown>>): Message {

@@ -289,9 +289,9 @@ describe('Thread team activity row', () => {
       ],
       [{ id: 'research', name: 'Research' }],
     )
-    const button = screen.getByRole('button', { name: 'Research: Search GPU pricing' })
+    const button = screen.getByRole('button', { name: 'Research: Searching "gpu pricing"' })
     expect(button.closest('.typing-row')).toBeTruthy()
-    expect(button.textContent).toContain('Search GPU pricing')
+    expect(button.textContent).toContain('Searching "gpu pricing"')
     expect(button.textContent).not.toContain('is typing')
     expect(button.querySelector('.avatar svg')).toBeTruthy()
     expect(button.querySelector('.typing-row-dots')).toBeNull()
@@ -305,7 +305,7 @@ describe('Thread team activity row', () => {
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
     const stepsList = screen.getByRole('list', { name: 'Steps' })
-    expect(stepsList.textContent).toContain('Search GPU pricing')
+    expect(stepsList.textContent).toContain('Searching "gpu pricing"')
     expect(screen.queryByText(/Working for/)).toBeNull()
 
     fireEvent.click(button)
@@ -460,13 +460,17 @@ describe('Thread team activity row', () => {
       ],
       [{ id: 'writing', name: 'Writing' }],
     )
-    const button = screen.getByRole('button', { name: 'Writing: Read launch brief' })
+    const button = screen.getByRole('button', {
+      name: 'Writing: Searching memory for "launch brief"',
+    })
     expect(button.querySelector('.avatar svg')).toBeTruthy()
     expect(button.querySelectorAll('.typing-row-dots .typing-row-dot')).toHaveLength(3)
     expect(button.querySelector('.typing-row-label')).toBeNull()
     expect(button.textContent?.trim()).toBe('')
     fireEvent.click(button)
-    expect(screen.getByRole('list', { name: 'Steps' }).textContent).toContain('Read launch brief')
+    expect(screen.getByRole('list', { name: 'Steps' }).textContent).toContain(
+      'Searching memory for "launch brief"',
+    )
   })
 
   it('renders the step label and no typing dots during a tool call even when text was streaming', () => {
@@ -501,9 +505,9 @@ describe('Thread team activity row', () => {
       ],
       [{ id: 'writing', name: 'Writing' }],
     )
-    const button = screen.getByRole('button', { name: 'Writing: Search launch dates' })
+    const button = screen.getByRole('button', { name: 'Writing: Searching "launch dates"' })
     expect(button.querySelector('.typing-row-dots')).toBeNull()
-    expect(button.querySelector('.typing-row-label')?.textContent).toBe('Search launch dates')
+    expect(button.querySelector('.typing-row-label')?.textContent).toBe('Searching "launch dates"')
   })
 
   it('falls back to Working when no step label exists yet and reveals thinking on toggle', () => {

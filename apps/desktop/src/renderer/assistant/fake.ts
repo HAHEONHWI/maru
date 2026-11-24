@@ -32,6 +32,7 @@ import {
 } from '../../shared/session-settings'
 import { LONG_REPLY, LONG_THREAD_QUESTIONS, LONG_THREAD_REPLIES, REPLY } from './fakeText'
 import { saveBotGroups } from './groups'
+import { workStepsFixture } from './workStepsFixture'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -1285,6 +1286,7 @@ export type FakeAssistantOptions = {
   groupThread?: boolean
   serverBot?: boolean
   server?: MaruServerStatus
+  workSteps?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1608,6 +1610,13 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         },
       ],
     })
+  }
+  if (!empty && options.workSteps === true) {
+    const fixture = workStepsFixture(Date.now())
+    botList.push(...fixture.agents)
+    sessions.push(...fixture.sessions)
+    Object.assign(transcripts, fixture.transcripts)
+    runs.push(...fixture.runs)
   }
 
   const emit = (push: AssistantPush) => {

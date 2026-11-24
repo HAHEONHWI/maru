@@ -32,6 +32,7 @@ import {
 } from '../../shared/assistant'
 import type { BotTemplateView } from '../../shared/bot-templates'
 import { serverMediaRef } from '../../shared/local-files'
+import { stepBodies } from '../../shared/step-fields'
 import { noteArtifactAttachment } from '../artifactFiles'
 import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { workerTranscriptKey } from '../../shared/worker-transcript'
@@ -147,15 +148,22 @@ export function toMessage(
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
       }
-    case 'step':
+    case 'step': {
+      const bodies = stepBodies(row)
       return {
         ...base,
         role: 'tool',
         text: row.summary,
         attachments: [],
         error: row.status === 'failed' || row.status === 'denied',
-        tool: { tool: row.tool, title: row.summary || row.tool, input: null, output: row.summary },
+        tool: {
+          tool: row.tool,
+          title: row.summary || row.tool,
+          input: bodies.input,
+          output: bodies.output,
+        },
       }
+    }
     case 'event':
       return { ...base, role: 'system', text: row.text, attachments: [] }
     case 'card':
@@ -213,6 +221,7 @@ function toAttachment(file: Attachment, seq: number) {
 
 function toStep(row: StepRow): RunStep {
   const at = time(row.createdAt)
+  const bodies = stepBodies(row)
   return {
     id: row.id,
     tool: row.tool,
@@ -220,8 +229,8 @@ function toStep(row: StepRow): RunStep {
     status: stepStatus(row.status),
     startedAt: at,
     endedAt: row.status === 'running' ? null : at,
-    input: null,
-    output: row.summary || null,
+    input: bodies.input,
+    output: bodies.output,
   }
 }
 

@@ -1,0 +1,239 @@
+import type { Agent, Message, Run, RunStep, Session } from '../../shared/assistant'
+import { mainSessionKey } from '../../shared/assistant'
+
+export type WorkStepsFixture = {
+  agents: Agent[]
+  sessions: Session[]
+  transcripts: Record<string, Message[]>
+  runs: Run[]
+}
+
+const MINUTE = 60_000
+
+export function workStepsFixture(now: number): WorkStepsFixture {
+  const finishedStart = now - 10 * MINUTE
+  const finishedEnd = finishedStart + 2 * MINUTE + 25_000
+  const liveStart = now - 18_000
+  const ponderStart = now - 8_000
+  const stepsKey = mainSessionKey('steps')
+  const ponderKey = mainSessionKey('ponder')
+  const finishedSteps = [
+    toolStep(
+      'steps-read',
+      'read',
+      '1 PNG image data, 640 x 480',
+      finishedStart + 2_000,
+      {
+        path: 'notes/offsite.md',
+      },
+      'venue: lakeside',
+    ),
+    toolStep(
+      'steps-search',
+      'search',
+      'https://example.com/issues/14',
+      finishedStart + 8_000,
+      {
+        query: 'offsite venue',
+      },
+      'two halls are free',
+    ),
+    toolStep(
+      'steps-shell',
+      'shell',
+      'artifact-utf8 0',
+      finishedStart + 14_000,
+      {
+        command: 'rg -n venue notes',
+        description: 'Checking open tabs',
+      },
+      'notes/offsite.md:3',
+    ),
+    toolStep(
+      'steps-history',
+      'history',
+      '/notes/log',
+      finishedStart + 20_000,
+      { query: 'VPS' },
+      'no older notes',
+    ),
+    toolStep(
+      'steps-memory',
+      'memory_search',
+      'memory hit',
+      finishedStart + 26_000,
+      {
+        query: 'offsite',
+      },
+      'lodge fits 24',
+    ),
+    toolStep(
+      'steps-calendar',
+      'connector_call',
+      'calendar ok',
+      finishedStart + 32_000,
+      {
+        connection: 'calendar/work',
+        tool: 'list_events',
+      },
+      'Thursday 10:00',
+    ),
+    toolStep(
+      'steps-worker',
+      'worker',
+      'Started Worker',
+      finishedStart + 40_000,
+      {
+        title: 'Price check',
+      },
+      'wrk-price',
+    ),
+  ]
+  const liveSteps = [
+    toolStep(
+      'steps-live-read',
+      'read',
+      'notes/offsite.md',
+      liveStart + 1_000,
+      {
+        path: 'notes/offsite.md',
+      },
+      'venue: lakeside',
+    ),
+    {
+      ...toolStep(
+        'steps-live-search',
+        'search',
+        '1 PNG image data, 640 x 480',
+        liveStart + 4_000,
+        {
+          query: 'venue notes',
+        },
+        null,
+      ),
+      status: 'running' as const,
+      endedAt: null,
+      output: null,
+    },
+  ]
+  const ponderStep = toolStep(
+    'ponder-read',
+    'read',
+    '1 PNG image data, 640 x 480',
+    ponderStart + 1_000,
+    {
+      path: 'notes/layout.md',
+    },
+    'two columns',
+  )
+
+  return {
+    agents: [agent('steps', 'Steps', 'working'), agent('ponder', 'Ponder', 'thinking')],
+    sessions: [
+      session('steps', 'The lodge fits 24.', finishedEnd, true),
+      session('ponder', 'Thinking about the layout.', ponderStart, true),
+    ],
+    transcripts: {
+      [stepsKey]: [
+        message('steps-user-1', 'user', 'Find the note about the offsite.', finishedStart - 1_000),
+        message(
+          'steps-reply-1',
+          'assistant',
+          'The lakeside lodge still has Thursday free.',
+          finishedEnd,
+        ),
+        message('steps-user-2', 'user', 'Search the notes again.', liveStart - 1_000),
+      ],
+      [ponderKey]: [
+        message('ponder-user-1', 'user', 'Think about the layout.', ponderStart - 1_000),
+      ],
+    },
+    runs: [
+      run('steps-done', 'steps', 'done', finishedStart, finishedEnd, finishedSteps),
+      run('steps-live', 'steps', 'running', liveStart, null, liveSteps),
+      run('ponder-live', 'ponder', 'running', ponderStart, null, [ponderStep]),
+    ],
+  }
+}
+
+function agent(id: string, name: string, status: Agent['status']): Agent {
+  return {
+    id,
+    name,
+    emoji: null,
+    title: null,
+    isDefault: false,
+    status,
+    unread: 0,
+    activity: null,
+  }
+}
+
+function session(agentId: string, preview: string, updatedAt: number, running: boolean): Session {
+  return {
+    key: mainSessionKey(agentId),
+    agentId,
+    title: 'Main',
+    preview,
+    updatedAt,
+    unread: false,
+    unreadCount: 0,
+    readThrough: null,
+    running,
+    briefing: false,
+  }
+}
+
+function message(id: string, role: Message['role'], text: string, timestamp: number): Message {
+  return {
+    id,
+    role,
+    text,
+    timestamp,
+    attachments: [],
+    error: false,
+    tool: null,
+  }
+}
+
+function toolStep(
+  id: string,
+  tool: string,
+  title: string,
+  startedAt: number,
+  args: Record<string, unknown>,
+  output: string | null,
+): RunStep {
+  return {
+    id,
+    tool,
+    title,
+    status: 'done',
+    startedAt,
+    endedAt: startedAt + 1_000,
+    input: JSON.stringify(args),
+    output,
+  }
+}
+
+function run(
+  runId: string,
+  agentId: string,
+  state: Run['state'],
+  startedAt: number,
+  endedAt: number | null,
+  steps: RunStep[],
+): Run {
+  return {
+    runId,
+    sessionKey: mainSessionKey(agentId),
+    agentId,
+    state,
+    startedAt,
+    endedAt,
+    progress: null,
+    draft: '',
+    error: null,
+    steps,
+  }
+}

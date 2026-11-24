@@ -97,6 +97,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       importedHistory: query.get('fakeImported') === '1',
       groupThread: query.get('fakeGroup') === '1',
       serverBot: query.get('fakeServer') === '1',
+      workSteps: query.get('fakeWork') === '1',
       server: fakeServerStatus(query),
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),

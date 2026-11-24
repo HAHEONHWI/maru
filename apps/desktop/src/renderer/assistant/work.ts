@@ -1,33 +1,12 @@
 import type { RunState, RunStep, Subagent } from '../../shared/assistant'
 import { colorSlot, formatDuration } from './format'
 import type { IconName } from './icons'
+import { presentStep } from './stepLabel'
 import type { Work } from './timeline'
-
-const TOOL_ICONS: Record<string, IconName> = {
-  exec: 'terminal',
-  bash: 'terminal',
-  process: 'terminal',
-  browser: 'globe',
-  web_fetch: 'globe',
-  web_search: 'globe',
-  read: 'file',
-  write: 'compose',
-  edit: 'compose',
-  apply_patch: 'compose',
-  memory_search: 'search',
-  memory_get: 'search',
-  sessions_spawn: 'subagents',
-  worker: 'subagents',
-  sessions_yield: 'clock',
-}
 
 const SPAWN_TOOL = 'sessions_spawn'
 
 const DOT_COUNT = 6
-
-export function stepIcon(tool: string): IconName {
-  return TOOL_ICONS[tool] ?? 'tool'
-}
 
 export function visibleSteps(work: Work): RunStep[] {
   if (work.subagents.length === 0) return work.steps
@@ -41,35 +20,34 @@ export type LiveStepSummary = {
   subagentSessionKey: string | null
 }
 
+function stepSummary(step: RunStep): LiveStepSummary {
+  const face = presentStep(step)
+  return { icon: face.icon, label: face.label, detail: null, subagentSessionKey: null }
+}
+
+function runningSubagentSummary(work: Work): LiveStepSummary | null {
+  const subagent = work.subagents.find((candidate) => candidate.state === 'running')
+  if (!subagent) return null
+  return {
+    icon: 'subagents',
+    label: subagent.label,
+    detail: subagent.activity,
+    subagentSessionKey: subagent.sessionKey,
+  }
+}
+
+/** The step or subagent actually in progress. A finished step is not a live line. */
+export function traceLiveStep(work: Work): LiveStepSummary | null {
+  const runningStep = [...visibleSteps(work)].reverse().find((step) => step.status === 'running')
+  if (runningStep) return stepSummary(runningStep)
+  return runningSubagentSummary(work)
+}
+
 export function currentLiveStep(work: Work): LiveStepSummary | null {
-  const steps = visibleSteps(work)
-  const runningStep = [...steps].reverse().find((step) => step.status === 'running')
-  if (runningStep) {
-    return {
-      icon: stepIcon(runningStep.tool),
-      label: runningStep.title,
-      detail: null,
-      subagentSessionKey: null,
-    }
-  }
-  const runningSubagent = work.subagents.find((subagent) => subagent.state === 'running')
-  if (runningSubagent) {
-    return {
-      icon: 'subagents',
-      label: runningSubagent.label,
-      detail: runningSubagent.activity,
-      subagentSessionKey: runningSubagent.sessionKey,
-    }
-  }
-  const latestStep = steps.at(-1)
-  if (work.state === 'running' && latestStep) {
-    return {
-      icon: stepIcon(latestStep.tool),
-      label: latestStep.title,
-      detail: null,
-      subagentSessionKey: null,
-    }
-  }
+  const live = traceLiveStep(work)
+  if (live) return live
+  const latestStep = visibleSteps(work).at(-1)
+  if (work.state === 'running' && latestStep) return stepSummary(latestStep)
   return null
 }
 

@@ -1,0 +1,285 @@
+import type { IconName } from './icons'
+
+export type StepFace = {
+  icon: IconName
+  label: string
+}
+
+const QUERY_MAX = 48
+const COMMAND_MAX = 80
+const LABEL_MAX = 160
+const RAW_MAX = 140
+
+const SEARCH_TOOLS = new Set(['search', 'grep', 'rg', 'glob', 'web_search'])
+const SHELL_TOOLS = new Set(['shell', 'bash', 'exec', 'command', 'process', 'exec_command'])
+const EDIT_TOOLS = new Set(['edit', 'apply_patch', 'notebookedit'])
+const KNOWN_TOOLS = new Set([
+  ...SEARCH_TOOLS,
+  ...SHELL_TOOLS,
+  ...EDIT_TOOLS,
+  'connector_search',
+  'history',
+  'memory_search',
+  'memory_get',
+  'read',
+  'write',
+  'web_fetch',
+  'browser',
+  'connector_call',
+  'worker',
+  'sessions_spawn',
+])
+
+export function presentStep(step: { tool: string; title: string; input: string | null }): StepFace {
+  const tool = normalizeTool(step.tool)
+  const mcp = mcpFace(tool)
+  if (mcp) return bound(mcp)
+  const args = readArgs(step)
+  if (args) {
+    const labeled = labelFromArgs(tool, args)
+    if (labeled) return bound(labeled)
+  }
+  const title = step.title.trim()
+  if (title && !isRawOutput(title)) return bound({ icon: iconFor(tool), label: title })
+  return bound({ icon: iconFor(tool), label: genericLabel(tool) })
+}
+
+function bound(face: StepFace): StepFace {
+  return { icon: face.icon, label: clip(face.label, LABEL_MAX) }
+}
+
+function normalizeTool(tool: string): string {
+  const normalized = tool
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+  if (normalized === 'websearch') return 'web_search'
+  if (normalized === 'webfetch') return 'web_fetch'
+  return normalized
+}
+
+function mcpFace(tool: string): StepFace | null {
+  const parts = tool.split('__')
+  if (parts[0] !== 'mcp' || parts.length < 3) return null
+  const service = capitalize(parts[1] ?? '')
+  const action = parts.slice(2).join(' ').replace(/[_-]+/g, ' ').trim()
+  if (!service || !action) return null
+  return { icon: 'bolt', label: `${service}: ${action}` }
+}
+
+function readArgs(step: { title: string; input: string | null }): Record<string, unknown> | null {
+  const fromInput = parseObject(step.input)
+  if (fromInput) return fromInput
+  const trimmed = step.input?.trim() ?? ''
+  if (trimmed === '' || trimmed === '{}') return parseObject(step.title)
+  return null
+}
+
+function parseObject(value: string | null): Record<string, unknown> | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(trimmed) as unknown
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    if (Object.keys(parsed).length === 0) return null
+    return parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+function labelFromArgs(tool: string, args: Record<string, unknown>): StepFace | null {
+  const specific = specificLabel(tool, args)
+  if (specific) return { icon: iconFor(tool), label: specific }
+  const description = textArg(args, 'description')
+  if (description && !isRawOutput(description)) return { icon: iconFor(tool), label: description }
+  if (KNOWN_TOOLS.has(tool)) return { icon: iconFor(tool), label: genericLabel(tool) }
+  return null
+}
+
+function specificLabel(tool: string, args: Record<string, unknown>): string | null {
+  if (tool === 'connector_search') return searchLabel('Searching connectors for', args)
+  if (SEARCH_TOOLS.has(tool)) return searchLabel('Searching', args)
+  if (tool === 'history') return searchLabel('Searching history for', args)
+  if (tool === 'memory_search' || tool === 'memory_get') {
+    return searchLabel('Searching memory for', args) ?? memoryPathLabel(args)
+  }
+  if (SHELL_TOOLS.has(tool)) return shellLabel(tool, args)
+  if (tool === 'read') return fileLabel('Reading', args)
+  if (tool === 'write') return fileLabel('Writing', args)
+  if (EDIT_TOOLS.has(tool)) return fileLabel('Editing', args)
+  if (tool === 'web_fetch') return fetchLabel(args)
+  if (tool === 'browser') return browserLabel(args)
+  if (tool === 'connector_call') return connectorLabel(args)
+  if (tool === 'worker' || tool === 'sessions_spawn') return workerLabel(args)
+  return null
+}
+
+function searchLabel(prefix: string, args: Record<string, unknown>): string | null {
+  const query = textArg(args, 'query') ?? textArg(args, 'q') ?? textArg(args, 'pattern')
+  if (!query) return null
+  return `${prefix} ${quoted(query)}`
+}
+
+function memoryPathLabel(args: Record<string, unknown>): string | null {
+  const path = textArg(args, 'path') ?? textArg(args, 'file')
+  if (!path) return null
+  return `Searching memory for ${quoted(baseName(path))}`
+}
+
+function shellLabel(tool: string, args: Record<string, unknown>): string | null {
+  const description = textArg(args, 'description')
+  if (description && !isRawOutput(description)) return description
+  if (tool === 'process' && textArg(args, 'action') === 'poll' && !commandOf(args)) {
+    return 'Checking a running command'
+  }
+  const command = commandOf(args)
+  if (!command) return null
+  const line = command.split('\n')[0]?.replace(/\s+/g, ' ').trim() ?? ''
+  if (!line) return null
+  return `Running ${clip(line, COMMAND_MAX)}`
+}
+
+function fileLabel(verb: string, args: Record<string, unknown>): string | null {
+  const path = textArg(args, 'path') ?? textArg(args, 'file_path') ?? textArg(args, 'file')
+  if (!path) return null
+  return `${verb} ${baseName(path)}`
+}
+
+function fetchLabel(args: Record<string, unknown>): string | null {
+  const url = textArg(args, 'url') ?? textArg(args, 'uri')
+  if (!url) return null
+  return `Reading ${shortUrl(url)}`
+}
+
+function browserLabel(args: Record<string, unknown>): string {
+  const description = textArg(args, 'description')
+  if (description && !isRawOutput(description)) return description
+  const action = textArg(args, 'action') ?? ''
+  if (/tab/i.test(action)) return 'Checking open tabs'
+  return 'Using the browser'
+}
+
+function connectorLabel(args: Record<string, unknown>): string | null {
+  const connection = textArg(args, 'connection')
+  const toolName = textArg(args, 'tool')
+  if (!connection && !toolName) return null
+  const service = capitalize((connection ?? 'connector').split('/')[0] ?? 'connector')
+  const action = (toolName ?? 'call').replace(/[_-]+/g, ' ')
+  return `${service}: ${action}`
+}
+
+function workerLabel(args: Record<string, unknown>): string {
+  const title = textArg(args, 'title') ?? textArg(args, 'label') ?? textArg(args, 'name')
+  if (title && !isRawOutput(title)) return `Started Worker ${title}`
+  return 'Started Worker'
+}
+
+function commandOf(args: Record<string, unknown>): string | null {
+  for (const key of ['command', 'cmd', 'script']) {
+    const value = args[key]
+    if (typeof value === 'string' && value.trim()) return value
+    if (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((item) => typeof item === 'string')
+    ) {
+      return value.join(' ')
+    }
+  }
+  return null
+}
+
+function textArg(args: Record<string, unknown>, key: string): string | null {
+  const value = args[key]
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+function baseName(path: string): string {
+  const trimmed = path.trim()
+  if (trimmed.startsWith('skill:')) {
+    const name = trimmed.slice('skill:'.length).trim()
+    return name || 'skill'
+  }
+  const parts = trimmed.split(/[/\\]/).filter((part) => part.length > 0)
+  return parts.at(-1) ?? trimmed
+}
+
+function shortUrl(value: string): string {
+  try {
+    const url = new URL(value)
+    const path = url.pathname === '/' ? '' : url.pathname
+    return clip(`${url.host}${path}`, 60)
+  } catch {
+    return clip(value, 60)
+  }
+}
+
+function quoted(value: string): string {
+  const inner = clip(value.replaceAll('"', "'").replace(/\s+/g, ' ').trim(), QUERY_MAX)
+  return `"${inner}"`
+}
+
+function capitalize(value: string): string {
+  const words = value.replace(/[_-]+/g, ' ').trim()
+  if (!words) return words
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function clip(value: string, max: number): string {
+  const text = value.trim()
+  if (text.length <= max) return text
+  return `${text.slice(0, Math.max(0, max - 1))}…`
+}
+
+function isRawOutput(value: string): boolean {
+  const text = value.trim()
+  if (!text || text.length > RAW_MAX) return true
+  if (/^https?:\/\//i.test(text)) return true
+  if (/^(?:\/|~\/|\.\/|[A-Za-z]:\\)/.test(text)) return true
+  if (/PNG image data|JFIF|GIF89a|image data/i.test(text)) return true
+  if (/artifact-[\w-]+\s+\d/.test(text)) return true
+  if (/^Exit code\b/i.test(text)) return true
+  return isJsonBlob(text)
+}
+
+function isJsonBlob(value: string): boolean {
+  if (!value.startsWith('{') && !value.startsWith('[')) return false
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return typeof parsed === 'object' && parsed !== null
+  } catch {
+    return false
+  }
+}
+
+function iconFor(tool: string): IconName {
+  if (tool.startsWith('mcp__') || tool === 'connector_call') return 'bolt'
+  if (SEARCH_TOOLS.has(tool) || tool === 'connector_search') return 'search'
+  if (tool === 'history' || tool === 'sessions_yield') return 'clock'
+  if (tool === 'memory_search' || tool === 'memory_get') return 'chip'
+  if (tool === 'read') return 'file'
+  if (tool === 'write' || EDIT_TOOLS.has(tool)) return 'compose'
+  if (tool === 'web_fetch') return 'globe'
+  if (tool === 'worker' || tool === 'sessions_spawn') return 'subagents'
+  return 'fileCode'
+}
+
+function genericLabel(tool: string): string {
+  if (SEARCH_TOOLS.has(tool)) return 'Searching'
+  if (tool === 'connector_search') return 'Searching connectors'
+  if (tool === 'history') return 'Searching history'
+  if (tool === 'memory_search' || tool === 'memory_get') return 'Searching memory'
+  if (SHELL_TOOLS.has(tool)) return 'Running a command'
+  if (tool === 'read') return 'Reading a file'
+  if (tool === 'write') return 'Writing a file'
+  if (EDIT_TOOLS.has(tool)) return 'Editing a file'
+  if (tool === 'web_fetch') return 'Reading a page'
+  if (tool === 'browser') return 'Using the browser'
+  if (tool === 'connector_call') return 'Calling a connector'
+  if (tool === 'worker' || tool === 'sessions_spawn') return 'Started Worker'
+  return 'Working'
+}

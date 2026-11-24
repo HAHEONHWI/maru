@@ -1196,7 +1196,7 @@ describe('A terminal Worker in the Workers pane', () => {
     expect(within(pane()).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
   })
 
-  it('shows Thinking… while the live Worker is still at work', async () => {
+  it('shows the live step and no second thinking row while the Worker is at work', async () => {
     const { workers } = await renderApp()
     await withRuns(liveRuns)
     workers.update('chief', [
@@ -1204,7 +1204,7 @@ describe('A terminal Worker in the Workers pane', () => {
     ])
     const opened = await openWorker(/Fix login test/)
     const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
-    expect(within(log).getByText('Thinking…')).toBeTruthy()
+    expect(within(log).queryByText('Thinking…')).toBeNull()
     expect(within(log).getByTestId('work-live-step').textContent).toContain('Bash npm test')
   })
 

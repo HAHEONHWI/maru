@@ -607,9 +607,33 @@ export const STATES = [
   { id: "first-run-bot", scenario: "first-run-bot", enter: null },
   { id: "exchange-closed", scenario: "default", enter: ["exchange", "closed"], reveal: ".exchange-row" },
   { id: "exchange-open", scenario: "default", enter: ["exchange", "open"], reveal: ".exchange-row" },
+  {
+    id: "work-running-search",
+    scenario: "work-steps",
+    enter: ["work-steps", "search"],
+    reveal: ".work[data-run='running']",
+  },
+  {
+    id: "work-running-thinking",
+    scenario: "work-steps",
+    enter: ["work-steps", "thinking"],
+    reveal: ".work-live-thinking",
+  },
+  {
+    id: "work-finished",
+    scenario: "work-steps",
+    enter: ["work-steps", "finished"],
+    reveal: ".work[data-run='done']",
+  },
+  {
+    id: "work-finished-open",
+    scenario: "work-steps",
+    enter: ["work-steps", "open"],
+    reveal: ".step-list",
+  },
 ];
 
-const SCENARIOS = {
+export const SCENARIOS = {
   default: { messages: 0 },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "usage-error": { messages: 0, query: { fakeUsage: "error" } },
@@ -618,6 +642,7 @@ const SCENARIOS = {
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
+  "work-steps": { messages: 0, query: { fakeWork: "1" } },
   refused: { messages: 0, query: { fakeConnection: "refused" } },
   moved: { messages: 0, query: { fakeConnection: "moved" } },
   "moved-ssh": { messages: 0, query: { fakeConnection: "moved-ssh" } },
@@ -1657,6 +1682,53 @@ export async function enterState(action, arg, mac) {
       }),
     );
     await wait(() => document.querySelector(".menu .menu-group-label"), "grouped model menu");
+    return true;
+  }
+  if (action === "work-steps") {
+    const name = arg === "thinking" ? "Ponder" : "Steps";
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith(name),
+        ),
+      name,
+    );
+    bot.click();
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (arg === "search") {
+      await wait(
+        () =>
+          [...document.querySelectorAll(".work[data-run='running'] .work-live-step")].some((el) =>
+            (el.textContent || "").includes("Searching"),
+          ),
+        "live search step",
+      );
+    } else if (arg === "thinking") {
+      await wait(() => document.querySelector(".work-live-thinking"), "thinking line");
+    } else if (arg === "finished") {
+      await wait(() => document.querySelector(".work[data-run='done'] .work-toggle"), "finished work");
+    } else if (arg === "open") {
+      const toggle = await wait(
+        () => document.querySelector(".work[data-run='done'] .work-toggle"),
+        "finished work",
+      );
+      toggle.click();
+      await wait(() => document.querySelector(".step-list .step"), "open steps");
+      const row = document.querySelector(".step-list .step-row");
+      if (row instanceof HTMLElement && row.getAttribute("aria-expanded") !== "true" && !row.disabled) {
+        row.click();
+      }
+      await wait(() => document.querySelector(".step-detail .code-block"), "step arguments");
+    } else {
+      throw new Error(`unknown work step ${arg}`);
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "routine-card" || action === "routine-dialog") {

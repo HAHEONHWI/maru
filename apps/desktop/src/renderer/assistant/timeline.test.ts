@@ -289,8 +289,10 @@ describe('group timeline', () => {
   it('keeps the 1:1 work trace and turns a running draft into typing in a group', () => {
     const oneToOne = build(messages, null, { draft })
     expect(oneToOne.some((item) => item.kind === 'work')).toBe(true)
-    expect(oneToOne.some((item) => item.kind === 'streaming-run')).toBe(true)
+    expect(oneToOne.some((item) => item.kind === 'streaming-run')).toBe(false)
     expect(oneToOne.some((item) => item.kind === 'typing')).toBe(false)
+    const withText = build(messages, null, { draft: { ...draft, draft: 'Still checking.' } })
+    expect(withText.some((item) => item.kind === 'streaming-run')).toBe(true)
 
     const grouped = build(messages, null, { draft, group: { coordinatorId: 'chief' } })
     expect(grouped.map(describeItem)).toEqual([

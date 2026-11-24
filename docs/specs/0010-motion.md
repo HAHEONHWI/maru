@@ -13,7 +13,7 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 
 - I see the sidebar and right rail slide when they open or close.
 - Menus, dialogs, and the ⌘K palette scale and fade in and out.
-- New messages ease in; the live "Working for…" line shimmers while a run works.
+- New messages ease in; the live "Working for…" line shimmers while a run works. The Thinking line under it uses the same shimmer, and reduced motion stops both.
 - The rail tab indicator slides to the active tab; the connection banner slides in.
 - When I prefer reduced motion, non-essential motion stops.
 
@@ -44,7 +44,7 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 - **Sidebar / right rail.** Width or translate transitions on `data-sidebar` and `data-rail`. The right rail stays mounted so exit can run; closed is `aria-hidden` / `inert`.
 - **Menus, dialogs, palette.** Scale + fade on Radix `data-state="open"|"closed"`.
 - **Messages.** Short fade + translateY on enter.
-- **Working for…** Soft shimmer while `data-run="running"`.
+- **Working for…** Soft shimmer while `data-run="running"`, including the Thinking line under the header. Reduced motion stops the shimmer.
 - **Team typing dots.** Each dot dims and returns in turn, staggered by `--duration`, as a left-to-right wave.
 - **Tabs.** Sliding indicator driven by `--tab-index` / `--tab-count` on the rail tab list.
 - **Connection banner.** Slide + fade on appear.
