@@ -14,6 +14,8 @@ import {
   device,
   emoji,
   id,
+  importSourceName,
+  importStage,
   label,
   message,
   modelList,
@@ -40,7 +42,7 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
- * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn` and `move` are never stored:
+ * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn`, `move`, and `import` are never stored:
  * their frame carries the latest stored `seq` instead of a new one, and resume
  * does not replay them.
  */
@@ -109,6 +111,7 @@ export const EVENTS = {
   agent: object({ agents: array(agent, { max: 1000 }) }),
   worker: workerRecord,
   move,
+  import: object({ source: importSourceName, stage: importStage, done: count, total: count }),
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

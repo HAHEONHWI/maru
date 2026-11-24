@@ -419,7 +419,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
   - `events` keeps the type and the row id, not the payload (§2.11), so a replayed event carries its row as it is now. An event for a row that no longer exists is skipped, except a `bot` event, which becomes a delete.
   - The server pings every connection every 25 seconds and closes one that did not answer the previous ping.
   - When the daemon stops, it closes every connection with code 1001 (going away) and stops the ping timer. A client reconnects after 1001 the same way it does after any other drop.
-- **Stored and passing events.** `challenge`, `message.delta` and `account.signIn` are never stored. Their frame carries the newest stored `seq` instead of a new one, and resume does not replay them.
+- **Stored and passing events.** `challenge`, `message.delta`, `account.signIn`, and `import` are never stored. Their frame carries the newest stored `seq` instead of a new one, and resume does not replay them.
 - **Names.** The idempotency field is `key`. A message's `seq` is its position in its conversation; a result that reports the server-wide `seq` calls it `eventSeq`. `bot.list` returns the bots and their conversations, with each conversation's `readSeq` and unread count, and a `conversation` event carries a conversation whose settings changed.
 - **Settings parity.** Every method except `hello` has a `maru` command. The task that adds a method adds its command in the same change. `team.*`, `run.*`, and `pin.*` count when those methods exist. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a method other than `hello` has no `maru` command. `config.json` holds only the listen port. The data directory is chosen before that file is read (§3.1).
 
@@ -790,7 +790,7 @@ Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory
 
 ### 3.3 Import from OpenClaw
 
-`maru import openclaw` runs on the server host and reads the OpenClaw state directory **read-only**. It never changes or deletes it; that directory is the rollback. `--dry-run` prints the report without writing. The import can run again: every imported row carries its source id, so a second run adds only what is new.
+`maru import openclaw` runs on the server host and reads the OpenClaw state directory **read-only**. It never changes or deletes it; that directory is the rollback. `--dry-run` prints the report without writing. The import can run again: every imported row carries its source id, so a second run adds only what is new. Claude Code, Codex, and Grok Bot history use `import.run` instead (spec [0041](0041-agent-history-import.md)).
 
 | OpenClaw data | Becomes | Notes |
 | --- | --- | --- |

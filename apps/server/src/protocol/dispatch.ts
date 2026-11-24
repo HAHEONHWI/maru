@@ -73,6 +73,7 @@ import { skillLoopHost } from "../skills/host.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { SpawnPty } from "../terminal/attach.js";
 import { newestSeq, withTransaction } from "../db/database.js";
+import { runImportMethod } from "../import/agents/run.js";
 import { startMove } from "../primary/move.js";
 import { checkWithTarget } from "../primary/target-check.js";
 import type { BundleOffer, CarryTargets } from "../primary/carry.js";
@@ -419,6 +420,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     if (caller.kind !== "device") throw new MethodError("forbidden", "only the source of the move may tell this device to stand down");
     return { move: move.abandon(params.move, caller.id) };
   },
+  "import.run": (services, caller, params) => runImportMethod(services, actorOf(caller), params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

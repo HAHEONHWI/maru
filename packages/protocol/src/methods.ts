@@ -28,6 +28,7 @@ import {
   run,
   emoji,
   filePath,
+  importSourceName,
   fullAccessConfirmation,
   HTTP_PROVIDERS,
   id,
@@ -722,6 +723,13 @@ export const METHODS = {
   "primary.abandon": {
     params: object({ move: id }),
     result: object({ move }),
+  },
+  "import.run": {
+    params: object(
+      { source: importSourceName },
+      { bot: id, device: id, from: filePath, export: filePath, dryRun: boolean },
+    ),
+    result: object({ report: text, folder: filePath }),
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

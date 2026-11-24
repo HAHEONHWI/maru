@@ -112,6 +112,7 @@ export const SETTINGS_METHODS = [
   "primary.status",
   "primary.release",
   "primary.abandon",
+  "import.run",
 ] as const satisfies readonly MethodName[];
 
 export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
@@ -250,6 +251,9 @@ export const MARU_COMMANDS = [
   { command: "maru primary status", method: "primary.status" },
   { command: "maru primary move", method: "primary.release" },
   { command: "maru primary back", method: "primary.abandon" },
+  { command: "maru import claude-code", method: "import.run" },
+  { command: "maru import codex", method: "import.run" },
+  { command: "maru import grok-bot", method: "import.run" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

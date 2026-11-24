@@ -1230,6 +1230,19 @@ export const METHOD_SAMPLES: MethodSamples = {
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
   "primary.release": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
   "primary.abandon": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
+  "import.run": {
+    params: [
+      { source: "codex", bot: "bot-test", device: "dev-1", from: "/home/test/demo", dryRun: true },
+      { source: "grok-bot", export: "/home/test/demo" },
+      { source: "claude-code", bot: "bot-test" },
+    ],
+    result: [
+      {
+        report: "| Kind | Source | Imported |\n| --- | --- | --- |\n| sessions | 0 | 0 |\n\nSkipped:\n\n",
+        folder: "import/codex-2026-01-02",
+      },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -1336,5 +1349,10 @@ export const EVENT_SAMPLES: EventSamples = {
       keepUntil: at,
     },
     { ...sampleMove, phase: "cancelled", reason: "Maru Server restarted during the move." },
+  ],
+  import: [
+    { source: "codex", stage: "staging", done: 0, total: 1 },
+    { source: "grok-bot", stage: "reading", done: 1, total: 1 },
+    { source: "claude-code", stage: "writing", done: 2, total: 2 },
   ],
 };
