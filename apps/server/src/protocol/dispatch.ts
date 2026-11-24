@@ -67,6 +67,7 @@ import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
+import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
 import { approveProposal, listProposals, readLoop, reflectNow, rejectProposal, setLoop, listSkillLibrary } from "../skills/loop.js";
@@ -81,7 +82,7 @@ import type { BundleOffer, CarryTargets } from "../primary/carry.js";
 import type { MoveLock } from "../primary/lock.js";
 import type { DialReach } from "../primary/dial.js";
 import { MethodError } from "./errors.js";
-import type { Hub } from "./hub.js";
+import type { Hub, Subscriber } from "./hub.js";
 
 export interface Services {
   readonly db: DatabaseSync;
@@ -113,7 +114,7 @@ export interface Services {
 
 export type Caller =
   | { readonly kind: "local" }
-  | { readonly kind: "device"; readonly id: string }
+  | { readonly kind: "device"; readonly id: string; readonly connection?: Subscriber }
   | {
       readonly kind: "bot";
       readonly botId: string;
@@ -414,6 +415,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return { move: move.abandon(params.move, caller.id) };
   },
   "import.run": (services, caller, params) => runImportMethod(services, actorOf(caller), params),
+  "note.list": ({ db, now, hub }) => noteStore(db, now, hub).list(),
+  "note.create": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).create(params, caller),
+  "note.sync": ({ db, now, hub }, _caller, params) => noteStore(db, now, hub).sync(params),
+  "note.push": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).push(params, caller),
+  "note.open": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).open(params, caller),
+  "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

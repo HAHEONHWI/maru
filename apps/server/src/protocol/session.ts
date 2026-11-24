@@ -8,6 +8,8 @@ import {
 } from "@chaeyn/maru-protocol";
 import { checkHello } from "../devices/devices.js";
 import { deviceAsks, type DeviceConnection } from "../join/ask.js";
+import { readDataId } from "../notes/data-id.js";
+import { dropNoteConnection } from "../notes/store.js";
 import { dispatch, type Services } from "./dispatch.js";
 import { newestSeq, planResume } from "./events.js";
 import type { Subscriber } from "./hub.js";
@@ -62,7 +64,11 @@ export class Session {
         return;
       }
       if (!this.#services.hub.has(state.subscriber)) return;
-      const frame = await dispatch(this.#services, { kind: "device", id: state.subscriber.device }, request);
+      const frame = await dispatch(
+        this.#services,
+        { kind: "device", id: state.subscriber.device, connection: state.subscriber },
+        request,
+      );
       if (this.#state.kind === "closed") return;
       this.#send(frame);
       this.#services.hub.flush();
@@ -81,6 +87,7 @@ export class Session {
 
   closed(): void {
     if (this.#state.kind === "live") {
+      dropNoteConnection(this.#services.db, this.#state.subscriber);
       this.#services.hub.remove(this.#state.subscriber);
       deviceAsks(this.#services.db).detach(this.#state.connection);
     }
@@ -101,7 +108,7 @@ export class Session {
     }
     const eventSeq = newestSeq(db);
     const resume = planResume(db, params.lastSeq);
-    this.#send({ id, ok: true, result: { device: params.device, eventSeq } });
+    this.#send({ id, ok: true, result: { device: params.device, eventSeq, dataId: readDataId(db) } });
     if (resume.kind === "reset") this.#sendEvent({ event: "reset", seq: eventSeq, data: {} });
     const transport = this.#transport;
     const subscriber: Subscriber = {

@@ -108,6 +108,8 @@ export const SETTINGS_METHODS = [
   "run.start",
   "run.stop",
   "terminal.open",
+  "note.list",
+  "note.create",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -116,7 +118,13 @@ export const SETTINGS_METHODS = [
   "import.run",
 ] as const satisfies readonly MethodName[];
 
-export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
+export const HANDSHAKE_METHODS = [
+  "hello",
+  "note.sync",
+  "note.push",
+  "note.open",
+  "note.close",
+] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
   readonly command: string;
@@ -256,6 +264,9 @@ export const MARU_COMMANDS = [
   { command: "maru import claude-code", method: "import.run" },
   { command: "maru import codex", method: "import.run" },
   { command: "maru import grok-bot", method: "import.run" },
+  { command: "maru note ls", method: "note.list" },
+  { command: "maru note cat", method: "note.list" },
+  { command: "maru note new", method: "note.create" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

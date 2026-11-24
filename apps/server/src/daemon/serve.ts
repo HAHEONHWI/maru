@@ -31,6 +31,7 @@ import { refreshSshAgents } from "../agents/ssh.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startDailyJob } from "../daily/daily.js";
+import { closeNoteStore } from "../notes/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
@@ -386,6 +387,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopHooks();
         stopDaily();
         stopCapacity();
+        closeNoteStore(db);
         move.close();
       },
       stopWorkers: () => {

@@ -82,7 +82,11 @@ describe("pairing, hello, and resume", () => {
 
     const first = await connect(fixture);
     const hello = okResult(await first.hello(device.id, device.key, 0));
-    expect(hello).toEqual({ device: device.id, eventSeq: 2 });
+    expect(hello.device).toBe(device.id);
+    expect(hello.eventSeq).toBe(2);
+    if (typeof hello.dataId !== "string") throw new Error("dataId missing");
+    expect(hello.dataId).toMatch(/^[0-9a-f]{32}$/);
+    expect(Object.keys(hello).sort()).toEqual(["dataId", "device", "eventSeq"]);
     await first.waitFor((event) => event.event === "device");
 
     okResult(await first.call("bot.create", { id: "bot-a", name: "Bot A" }));
