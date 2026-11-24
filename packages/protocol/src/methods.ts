@@ -72,6 +72,9 @@ import {
   seq,
   settingValues,
   settings,
+  taskModels,
+  taskPatch,
+  taskTierName,
   SIGN_IN_ENGINES,
   skillEvidence,
   skillInfo,
@@ -207,6 +210,7 @@ const botSettings = {
   confirm: fullAccessConfirmation,
   allowlist,
   device: nullable(id),
+  tier: nullable(taskTierName),
 };
 
 /**
@@ -383,11 +387,17 @@ export const METHODS = {
     result: object({ routines: array(routine) }),
   },
   "routine.create": {
-    params: object({ id, bot: id, name: label, prompt: text, schedule }, { enabled: boolean }),
+    params: object(
+      { id, bot: id, name: label, prompt: text, schedule },
+      { enabled: boolean, tier: nullable(taskTierName) },
+    ),
     result: routine,
   },
   "routine.update": {
-    params: object({ id, key }, { name: label, prompt: text, enabled: boolean, schedule }),
+    params: object(
+      { id, key },
+      { name: label, prompt: text, enabled: boolean, schedule, tier: nullable(taskTierName) },
+    ),
     result: routine,
   },
   "routine.delete": {
@@ -621,7 +631,7 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
       },
-      watermark,
+      { ...watermark, tasks: taskModels },
     ),
   },
   "settings.update": {
@@ -633,6 +643,8 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
         confirm: fullAccessConfirmation,
+        task: taskPatch,
+        image: nullable(chainEntry),
       },
     ),
     result: settings,

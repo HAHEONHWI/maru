@@ -7,14 +7,17 @@ import {
   chainEntry,
   parse,
   type Bot,
+  TASK_TIERS,
   type ChainEntry,
   type Conversation,
   type Params,
   type Schema,
+  type TaskTierName,
   type TeamMember,
 } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
+import { rememberChatModel } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 
 const KEY_LIMIT = 256;
@@ -23,7 +26,7 @@ const settingsKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const BOT_COLUMNS =
-  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes";
+  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes, model_tier";
 
 const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND kind != 'step' AND replaced_by IS NULL
   ORDER BY seq DESC LIMIT 1`;
@@ -74,21 +77,24 @@ export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: s
       return bot;
     }
     if (params.device !== undefined && params.device !== null) assertDevice(db, params.device);
-    for (const entry of params.chain ?? []) assertAccount(db, entry.account);
+    const placed = placeBot(params.chain, params.tier);
+    for (const entry of placed.chain) assertAccount(db, entry.account);
 
     db.prepare(
-      `INSERT INTO bots (id, name, appearance, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO bots (
+        id, name, appearance, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, model_tier
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       params.id,
       params.name,
       JSON.stringify(params.appearance ?? {}),
-      JSON.stringify(params.chain ?? []),
+      JSON.stringify(placed.chain),
       params.effort ?? null,
       "full",
       "[]",
       params.device ?? null,
       now,
+      placed.tier,
     );
     const conversationId = params.conversation ?? randomUUID();
     if (db.prepare("SELECT 1 FROM conversations WHERE id = ?").get(conversationId) !== undefined) {
@@ -182,30 +188,33 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
   const bot = withTransaction(db, () => {
     const current = readBot(db, params.id);
     if (current === null) throw new MethodError("not_found", `no bot ${params.id}`);
-    const nextChain = params.chain ?? current.chain;
-    if (params.chain !== undefined) {
-      if (hasDuplicate(nextChain)) {
+    const placed = placeUpdate(current.chain, current.tier ?? null, params.chain, params.tier);
+    if (params.chain !== undefined || (params.tier !== undefined && params.tier !== null)) {
+      if (hasDuplicate(placed.chain)) {
         throw new MethodError("invalid_params", "the chain lists the same account and model twice");
       }
-      for (const entry of nextChain) assertAccount(db, entry.account);
+      for (const entry of placed.chain) assertAccount(db, entry.account);
     }
     const nextDevice = params.device === undefined ? current.device : params.device;
     if (nextDevice !== null) assertDevice(db, nextDevice);
     const next: Bot = {
-      ...current,
+      id: current.id,
       name: params.name ?? current.name,
       appearance: params.appearance === undefined ? current.appearance : { ...current.appearance, ...params.appearance },
-      chain: nextChain,
+      orchestrator: current.orchestrator,
+      chain: placed.chain,
       effort: params.effort === undefined ? current.effort : params.effort,
       permission: "full",
       allowlist: current.allowlist,
       device: nextDevice,
+      createdAt: current.createdAt,
       checkIn: params.checkIn === undefined ? current.checkIn ?? null : params.checkIn,
+      ...(placed.tier === null ? {} : { tier: placed.tier }),
     };
     if (!sameBot(current, next)) {
       db.prepare(
         `UPDATE bots
-         SET name = ?, appearance = ?, fallback_chain = ?, effort = ?, permission_mode = ?, allowlist = ?, device_pin = ?
+         SET name = ?, appearance = ?, fallback_chain = ?, effort = ?, permission_mode = ?, allowlist = ?, device_pin = ?, model_tier = ?
          WHERE id = ?`,
       ).run(
         next.name,
@@ -215,6 +224,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
         next.permission,
         JSON.stringify(next.allowlist),
         next.device,
+        placed.tier,
         current.id,
       );
       if ((current.checkIn ?? null) !== next.checkIn) writeCheckIn(db, current.id, next.checkIn ?? null, now);
@@ -254,6 +264,9 @@ export function updateConversationSettings(
       );
       appendEvent(db, { type: "conversation", ref: current.id, createdAt: now });
     }
+    if (params.model !== undefined && params.model !== null && !sameJson(current.model, params.model)) {
+      rememberChatModel(db, params.model, now);
+    }
     const stored = readConversation(db, current.id);
     if (stored === null) throw new Error("conversation update did not return a row");
     return stored;
@@ -291,6 +304,7 @@ function toBot(row: Row): Bot {
     device: textOrNull(row, "device_pin"),
     createdAt: text(row, "created_at"),
     checkIn: intOrNull(row, "check_in_minutes"),
+    ...tierField(textOrNull(row, "model_tier")),
   };
 }
 
@@ -366,8 +380,37 @@ function sameBot(current: Bot, next: Bot): boolean {
     current.permission === next.permission &&
     sameJson(current.allowlist, next.allowlist) &&
     current.device === next.device &&
-    (current.checkIn ?? null) === (next.checkIn ?? null)
+    (current.checkIn ?? null) === (next.checkIn ?? null) &&
+    (current.tier ?? null) === (next.tier ?? null)
   );
+}
+
+function placeBot(
+  chain: readonly ChainEntry[] | undefined,
+  tier: TaskTierName | null | undefined,
+): { readonly chain: ChainEntry[]; readonly tier: TaskTierName | null } {
+  if (tier !== undefined && tier !== null && (chain === undefined || chain.length === 0)) return { chain: [], tier };
+  if (chain !== undefined && chain.length > 0) return { chain: [...chain], tier: null };
+  return { chain: chain === undefined ? [] : [...chain], tier: null };
+}
+
+function placeUpdate(
+  currentChain: readonly ChainEntry[],
+  currentTier: TaskTierName | null,
+  chain: readonly ChainEntry[] | undefined,
+  tier: TaskTierName | null | undefined,
+): { readonly chain: ChainEntry[]; readonly tier: TaskTierName | null } {
+  let nextChain = chain === undefined ? [...currentChain] : [...chain];
+  let nextTier: TaskTierName | null = tier === undefined ? currentTier : tier;
+  if (tier !== undefined && tier !== null && chain === undefined) nextChain = [];
+  if (chain !== undefined && (chain.length > 0 || tier === undefined)) nextTier = null;
+  return { chain: nextChain, tier: nextTier };
+}
+
+function tierField(value: string | null): { tier: TaskTierName } | Record<string, never> {
+  if (value === null) return {};
+  if ((TASK_TIERS as readonly string[]).includes(value)) return { tier: value as TaskTierName };
+  throw new Error("stored model_tier does not match the protocol");
 }
 
 function sameJson(left: unknown, right: unknown): boolean {

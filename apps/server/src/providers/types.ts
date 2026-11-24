@@ -63,6 +63,8 @@ export type ModelRequest = {
   readonly tools?: readonly ModelTool[];
   readonly maxTokens?: number;
   readonly signal?: AbortSignal;
+  /** Sent only when a task, bot, or conversation set one. */
+  readonly effort?: string;
 };
 
 export type FetchLike = typeof fetch;

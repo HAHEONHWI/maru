@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Routine, Schedule } from "@chaeyn/maru-protocol";
+import { TASK_TIERS, type Routine, type Schedule, type TaskTierName } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
@@ -14,6 +14,7 @@ export type RoutineArgs =
       readonly prompt: string;
       readonly enabled?: boolean;
       readonly schedule: Schedule;
+      readonly tier?: TaskTierName | null;
     }
   | {
       readonly action: "edit";
@@ -22,6 +23,7 @@ export type RoutineArgs =
       readonly prompt?: string;
       readonly enabled?: boolean;
       readonly schedule?: Schedule;
+      readonly tier?: TaskTierName | null;
     }
   | { readonly action: "rm"; readonly id: string }
   | { readonly action: "run"; readonly id: string };
@@ -29,8 +31,8 @@ export type RoutineArgs =
 export const ROUTINE_USAGE = `  routine ls [--bot <id>]          list routines
   routine add --bot <id> --name <name> --prompt <text>
                                        (--every <minutes> | --once <iso> | --days <list> --at <HH:MM> [--at <HH:MM>]... --tz <zone>)
-                                       [--id <id>] [--enabled true|false]
-  routine edit <id> [--name <name>] [--prompt <text>] [--enabled true|false]
+                                       [--id <id>] [--enabled true|false] [--tier <tier> | --no-tier]
+  routine edit <id> [--name <name>] [--prompt <text>] [--enabled true|false] [--tier <tier> | --no-tier]
                                        [--every <minutes> | --once <iso> | --days <list> --at <HH:MM> [--at <HH:MM>]... --tz <zone>]
   routine rm <id>                      remove a routine
   routine run <id>                     run a routine now
@@ -54,6 +56,7 @@ type Bag = {
   times: Clock[];
   weekly: boolean;
   positionals: string[];
+  tier?: TaskTierName | null;
 };
 
 export function parseRoutineArgs(argv: readonly string[]): RoutineArgs {
@@ -89,6 +92,7 @@ export async function runRoutine(args: RoutineArgs, socketPath: string, options:
           prompt: args.prompt,
           schedule: args.schedule,
           ...(args.enabled === undefined ? {} : { enabled: args.enabled }),
+          ...(args.tier === undefined ? {} : { tier: args.tier }),
         },
         undefined,
         options.env,
@@ -106,6 +110,7 @@ export async function runRoutine(args: RoutineArgs, socketPath: string, options:
           ...(args.prompt === undefined ? {} : { prompt: args.prompt }),
           ...(args.enabled === undefined ? {} : { enabled: args.enabled }),
           ...(args.schedule === undefined ? {} : { schedule: args.schedule }),
+          ...(args.tier === undefined ? {} : { tier: args.tier }),
         },
         undefined,
         options.env,
@@ -129,6 +134,7 @@ function parseLs(argv: readonly string[]): RoutineArgs {
     bag.prompt !== undefined ||
     bag.id !== undefined ||
     bag.enabled !== undefined ||
+    bag.tier !== undefined ||
     bag.every !== undefined ||
     bag.once !== undefined ||
     bag.weekly;
@@ -151,6 +157,7 @@ function parseAdd(argv: readonly string[]): RoutineArgs {
     schedule,
     ...(bag.id === undefined ? {} : { id: bag.id }),
     ...(bag.enabled === undefined ? {} : { enabled: bag.enabled }),
+    ...(bag.tier === undefined ? {} : { tier: bag.tier }),
   };
 }
 
@@ -168,6 +175,7 @@ function parseEdit(argv: readonly string[]): RoutineArgs {
     ...(bag.prompt === undefined ? {} : { prompt: bag.prompt }),
     ...(bag.enabled === undefined ? {} : { enabled: bag.enabled }),
     ...(schedule === undefined ? {} : { schedule }),
+    ...(bag.tier === undefined ? {} : { tier: bag.tier }),
   };
 }
 
@@ -228,6 +236,18 @@ function parseFlags(argv: readonly string[]): Bag {
       index = read.index;
       continue;
     }
+    if (token === "--tier" || token.startsWith("--tier=")) {
+      const read = readOption(argv, index, "--tier");
+      if (bag.tier !== undefined) throw new UsageError("repeat --tier");
+      bag.tier = tierOf(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--no-tier") {
+      if (bag.tier !== undefined) throw new UsageError("--tier and --no-tier cannot be combined");
+      bag.tier = null;
+      continue;
+    }
     if (token === "--enabled" || token.startsWith("--enabled=")) {
       const read = readOption(argv, index, "--enabled");
       if (bag.enabled !== undefined) throw new UsageError("repeat --enabled");
@@ -281,6 +301,11 @@ function single(current: string | undefined, flag: string, value: string): strin
   if (current !== undefined) throw new UsageError(`repeat ${flag}`);
   if (value.length === 0) throw new UsageError(`missing value for ${flag}`);
   return value;
+}
+
+function tierOf(value: string): TaskTierName {
+  if ((TASK_TIERS as readonly string[]).includes(value)) return value as TaskTierName;
+  throw new UsageError(`--tier must be one of ${TASK_TIERS.join(", ")}`);
 }
 
 function parseEnabled(value: string): boolean {

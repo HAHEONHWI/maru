@@ -1,5 +1,6 @@
 import { ModelFallbackSettings } from './ModelFallbackSettings'
 import { SubscriptionsSettings } from './SubscriptionsSettings'
+import { TaskModelsSettings } from './TaskModelsSettings'
 
 export function AccountSettings({ onOpenConnection }: { onOpenConnection?(): void } = {}) {
   return (
@@ -7,6 +8,7 @@ export function AccountSettings({ onOpenConnection }: { onOpenConnection?(): voi
       <p className="settings-lede">Shared across all bots. Every bot uses these model accounts.</p>
       <SubscriptionsSettings onOpenConnection={onOpenConnection} />
       <ModelFallbackSettings />
+      <TaskModelsSettings />
     </>
   )
 }

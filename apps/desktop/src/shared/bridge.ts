@@ -17,6 +17,7 @@ import type { DocumentsApi } from './documents'
 import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
+import type { TaskModelsApi } from './task-models'
 import type { ImportApi } from './import'
 import type { ServerDevicesApi } from './server-devices'
 import type { ServerConnectorsApi } from './server-connectors'
@@ -44,6 +45,8 @@ export interface MaruBridge {
   readonly agentAppearance: AgentAppearanceApi
   readonly clientPrefs: ClientPrefsApi
   readonly serverSettings: ServerSettingsApi
+  /** Absent until the shell can ask the server for task models. */
+  readonly taskModels?: TaskModelsApi
   readonly serverDevices: ServerDevicesApi
   readonly import: ImportApi
   readonly serverConnectors: ServerConnectorsApi

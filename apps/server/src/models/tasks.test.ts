@@ -1,0 +1,307 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { createBot, listBots, updateBot, updateConversationSettings } from "../bots/bots.js";
+import { insertMessage } from "../conversations/messages.js";
+import { migrate, openDatabase } from "../db/database.js";
+import { int } from "../db/rows.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { updateSettings } from "../settings/settings.js";
+import {
+  backgroundTarget,
+  readTaskModels,
+  resolveTurn,
+  resolveWorkerModel,
+  syncTaskModels,
+  type ResolvedTurn,
+} from "./tasks.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const dbs: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+  removeTempDirs();
+});
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  dbs.push(db);
+  migrate(db);
+  return db;
+}
+
+function insertAccount(db: DatabaseSync, id: string, provider: string): void {
+  db.prepare(
+    `INSERT INTO accounts (
+      id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+    ) VALUES (?, ?, 'api-key', ?, NULL, 'unknown', NULL, 'fresh', NULL, NULL)`,
+  ).run(id, provider, id);
+}
+
+function insertModel(db: DatabaseSync, account: string, model: string): void {
+  db.prepare(
+    `INSERT INTO models (account_id, model_id, name, effort_levels, context_size, fetched_at)
+     VALUES (?, ?, ?, '[]', NULL, ?)`,
+  ).run(account, model, model, NOW);
+}
+
+function claude(db: DatabaseSync): void {
+  insertAccount(db, "acct-claude", "anthropic");
+  insertModel(db, "acct-claude", "claude-opus-4-6");
+  insertModel(db, "acct-claude", "claude-sonnet-4-6");
+  insertModel(db, "acct-claude", "claude-haiku-4-5");
+}
+
+function openai(db: DatabaseSync): void {
+  insertAccount(db, "acct-openai", "openai");
+  insertModel(db, "acct-openai", "gpt-5");
+  insertModel(db, "acct-openai", "gpt-4o-mini");
+}
+
+function removeAccount(db: DatabaseSync, id: string): void {
+  db.prepare("DELETE FROM models WHERE account_id = ?").run(id);
+  db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
+}
+
+function modelOf(db: DatabaseSync, tier: "default" | "fast" | "standard" | "deep" | "visual"): string | null {
+  return readTaskModels(db)[tier].model?.model ?? null;
+}
+
+describe("task model auto-fill", () => {
+  it("fills every tier from one Claude account at effort medium", () => {
+    const db = open();
+    claude(db);
+    expect(syncTaskModels(db, NOW)).toBe(true);
+    const tasks = readTaskModels(db);
+    expect(tasks.imageTool).toBe(false);
+    expect(tasks.deep.model).toEqual({ account: "acct-claude", model: "claude-opus-4-6" });
+    expect(tasks.visual.model).toEqual({ account: "acct-claude", model: "claude-opus-4-6" });
+    expect(tasks.standard.model).toEqual({ account: "acct-claude", model: "claude-sonnet-4-6" });
+    expect(tasks.default.model).toEqual({ account: "acct-claude", model: "claude-sonnet-4-6" });
+    expect(tasks.fast.model).toEqual({ account: "acct-claude", model: "claude-haiku-4-5" });
+    for (const tier of ["default", "fast", "standard", "deep", "visual"] as const) {
+      expect(tasks[tier].effort).toBe("medium");
+      expect(tasks[tier].chain).toEqual([]);
+      expect(tasks[tier].source).toBe("auto");
+      expect(tasks[tier].change).toBeNull();
+    }
+    expect(tasks.default.followChat).toBe(true);
+    expect(syncTaskModels(db, NOW)).toBe(false);
+  });
+
+  it("adds another provider to the fallback chain and keeps a usable primary", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    openai(db);
+    syncTaskModels(db, NOW);
+    const tasks = readTaskModels(db);
+    expect(modelOf(db, "fast")).toBe("claude-haiku-4-5");
+    expect(tasks.fast.chain).toEqual([{ account: "acct-openai", model: "gpt-4o-mini" }]);
+    expect(tasks.deep.chain).toEqual([{ account: "acct-openai", model: "gpt-5" }]);
+    expect(tasks.standard.chain).toEqual([{ account: "acct-openai", model: "gpt-5" }]);
+    expect(tasks.default.change).toBeNull();
+  });
+
+  it("picks the lightest model when both accounts are present on the first fill", () => {
+    const db = open();
+    claude(db);
+    openai(db);
+    syncTaskModels(db, NOW);
+    expect(modelOf(db, "fast")).toBe("gpt-4o-mini");
+    expect(readTaskModels(db).fast.chain).toEqual([{ account: "acct-claude", model: "claude-haiku-4-5" }]);
+    expect(modelOf(db, "deep")).toBe("claude-opus-4-6");
+  });
+
+  it("re-picks only the tiers that used a removed account", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    openai(db);
+    syncTaskModels(db, NOW);
+    removeAccount(db, "acct-openai");
+    syncTaskModels(db, NOW);
+    const tasks = readTaskModels(db);
+    expect(modelOf(db, "fast")).toBe("claude-haiku-4-5");
+    expect(modelOf(db, "deep")).toBe("claude-opus-4-6");
+    expect(tasks.fast.chain).toEqual([]);
+    expect(tasks.deep.change).toBeNull();
+    removeAccount(db, "acct-claude");
+    syncTaskModels(db, NOW);
+    expect(readTaskModels(db).deep.model).toBeNull();
+    expect(readTaskModels(db).deep.change).toContain("Switched from claude-opus-4-6");
+  });
+
+  it("keeps a hand-set tier and does not add fallbacks", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    updateSettings(
+      db,
+      { key: "hand", task: { tier: "deep", model: { account: "acct-claude", model: "claude-haiku-4-5" } } },
+      NOW,
+    );
+    openai(db);
+    syncTaskModels(db, NOW);
+    const deep = readTaskModels(db).deep;
+    expect(deep.model).toEqual({ account: "acct-claude", model: "claude-haiku-4-5" });
+    expect(deep.source).toBe("manual");
+    expect(deep.chain).toEqual([]);
+    expect(deep.change).toBeNull();
+  });
+
+  it("re-picks a hand-set model that is no longer usable", () => {
+    const db = open();
+    claude(db);
+    openai(db);
+    syncTaskModels(db, NOW);
+    updateSettings(
+      db,
+      { key: "hand", task: { tier: "deep", model: { account: "acct-claude", model: "claude-opus-4-6" } } },
+      NOW,
+    );
+    removeAccount(db, "acct-claude");
+    syncTaskModels(db, NOW);
+    const deep = readTaskModels(db).deep;
+    expect(deep.model).toEqual({ account: "acct-openai", model: "gpt-5" });
+    expect(deep.source).toBe("auto");
+    expect(deep.change).toBe("Switched from claude-opus-4-6 to gpt-5 because the previous model is unavailable.");
+  });
+
+  it("resets one tier to the automatic pick", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    updateSettings(
+      db,
+      { key: "hand", task: { tier: "fast", model: { account: "acct-claude", model: "claude-opus-4-6" } } },
+      NOW,
+    );
+    updateSettings(db, { key: "reset", task: { tier: "fast", reset: true } }, NOW);
+    const fast = readTaskModels(db).fast;
+    expect(fast.model?.model).toBe("claude-haiku-4-5");
+    expect(fast.source).toBe("auto");
+    expect(fast.change).toBeNull();
+  });
+});
+
+describe("task model resolution", () => {
+  function bot(db: DatabaseSync, chain: { account: string; model: string }[] = []): string {
+    createBot(db, { id: "bot-1", name: "Bot", ...(chain.length === 0 ? {} : { chain }) }, NOW);
+    const conversation = listBots(db).conversations[0];
+    if (conversation === undefined) throw new Error("no conversation");
+    return conversation.id;
+  }
+
+  it("uses Deep for a bot that names it, and a concrete chain wins", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    const conversationId = bot(db);
+    updateBot(db, { id: "bot-1", key: "tier", tier: "deep" }, NOW);
+    const resolved = resolveTurn(db, conversationId);
+    expect(resolved.chain[0]).toEqual({ account: "acct-claude", model: "claude-opus-4-6" });
+    expect(resolved.effort).toBe("medium");
+    updateBot(
+      db,
+      { id: "bot-1", key: "chain", chain: [{ account: "acct-claude", model: "claude-haiku-4-5" }] },
+      NOW,
+    );
+    const concrete = resolveTurn(db, conversationId);
+    expect(concrete.chain).toEqual([{ account: "acct-claude", model: "claude-haiku-4-5" }]);
+    expect(concrete.effort).toBeNull();
+  });
+
+  it("lets a routine tier win over the bot chain and keeps a conversation override as the head", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    const conversationId = bot(db, [{ account: "acct-claude", model: "claude-haiku-4-5" }]);
+    db.prepare(
+      `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at, model_tier)
+       VALUES ('routine-1', 'bot-1', 'Daily', 'Go', '{"kind":"every","minutes":60}', 1, NULL, NULL, ?, 'deep')`,
+    ).run(NOW);
+    db.prepare(
+      "INSERT INTO turns (id, conversation_id, trigger, status, started_at, routine_id) VALUES ('turn-1', ?, 'routine', 'running', ?, 'routine-1')",
+    ).run(conversationId, NOW);
+    expect(resolveTurn(db, conversationId).chain[0]?.model).toBe("claude-opus-4-6");
+    updateConversationSettings(
+      db,
+      { conversation: conversationId, key: "model", model: { account: "acct-claude", model: "claude-sonnet-4-6" } },
+      NOW,
+    );
+    const resolved = resolveTurn(db, conversationId);
+    expect(resolved.chain[0]?.model).toBe("claude-sonnet-4-6");
+    expect(resolved.chain.map((entry) => entry.model)).toContain("claude-opus-4-6");
+  });
+
+  it("falls back to the default model when the head account is gone", () => {
+    const db = open();
+    claude(db);
+    openai(db);
+    syncTaskModels(db, NOW);
+    const conversationId = bot(db, [{ account: "acct-openai", model: "gpt-5" }]);
+    removeAccount(db, "acct-openai");
+    expect(resolveTurn(db, conversationId).chain[0]).toEqual({ account: "acct-claude", model: "claude-sonnet-4-6" });
+  });
+
+  it("answers an image turn with Visual when the current model cannot see images", () => {
+    const db = open();
+    insertAccount(db, "acct-claude", "anthropic");
+    insertModel(db, "acct-claude", "claude-opus-4-6");
+    insertModel(db, "acct-claude", "o1");
+    syncTaskModels(db, NOW);
+    const conversationId = bot(db, [{ account: "acct-claude", model: "o1" }]);
+    insertMessage(db, {
+      id: "msg-1",
+      conversationId,
+      kind: "user",
+      authorBotId: null,
+      turnId: null,
+      text: "What is this?",
+      data: { attachments: [{ media: "media-1", name: "shot.png", type: "image/png", size: 4 }] },
+      createdAt: NOW,
+      unread: false,
+    });
+    const resolved: ResolvedTurn = resolveTurn(db, conversationId);
+    expect(resolved.chain[0]).toEqual({ account: "acct-claude", model: "claude-opus-4-6" });
+    expect(resolved.effort).toBe("medium");
+  });
+
+  it("uses Fast for compaction, a check-in, and the last chat model as the default", () => {
+    const db = open();
+    claude(db);
+    syncTaskModels(db, NOW);
+    const conversationId = bot(db, [{ account: "acct-claude", model: "claude-opus-4-6" }]);
+    expect(backgroundTarget(db)).toEqual({ account: "acct-claude", model: "claude-haiku-4-5", effort: "medium" });
+    expect(resolveWorkerModel(db, "fast")).toBe("claude-haiku-4-5");
+    expect(resolveWorkerModel(db, "claude-opus-4-6")).toBe("claude-opus-4-6");
+    db.prepare(
+      "INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES ('turn-1', ?, 'wake', 'running', ?)",
+    ).run(conversationId, NOW);
+    db.prepare(
+      `INSERT INTO wakes (id, bot_id, conversation_id, kind, due_at, created_at, state, turn_id)
+       VALUES ('wake-1', 'bot-1', ?, 'check-in', ?, ?, 'fired', 'turn-1')`,
+    ).run(conversationId, NOW, NOW);
+    expect(resolveTurn(db, conversationId).chain[0]?.model).toBe("claude-haiku-4-5");
+    db.prepare("UPDATE wakes SET kind = 'greeting' WHERE id = 'wake-1'").run();
+    expect(resolveTurn(db, conversationId).chain[0]?.model).toBe("claude-opus-4-6");
+    updateConversationSettings(
+      db,
+      { conversation: conversationId, key: "picked", model: { account: "acct-claude", model: "claude-haiku-4-5" } },
+      NOW,
+    );
+    const tasks = readTaskModels(db);
+    expect(tasks.default.model).toEqual({ account: "acct-claude", model: "claude-haiku-4-5" });
+    expect(tasks.default.source).toBe("auto");
+    const events = db.prepare("SELECT count(*) AS n FROM events WHERE type = 'settings'").get();
+    expect(int(events ?? {}, "n")).toBeGreaterThan(0);
+  });
+
+  it("leaves an empty chain when nothing is configured", () => {
+    const db = open();
+    insertAccount(db, "acct-claude", "anthropic");
+    const conversationId = bot(db);
+    expect(resolveTurn(db, conversationId).chain).toEqual([]);
+  });
+});

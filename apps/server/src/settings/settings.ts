@@ -10,6 +10,7 @@ import {
 } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
+import { applyImageModel, applyTaskUpdate, readTaskModels } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 
 const KEY_LIMIT = 256;
@@ -24,6 +25,7 @@ export function readSettings(db: DatabaseSync): Settings {
     effort: readNullable(effort, raw.get("effort")),
     device: readNullable(id, raw.get("device")),
     folder: readNullable(filePath, raw.get("folder")),
+    tasks: readTaskModels(db),
   };
 }
 
@@ -39,6 +41,8 @@ export function updateSettings(db: DatabaseSync, params: Params<"settings.update
       folder: params.folder === undefined ? current.folder : params.folder,
     };
     let changed = false;
+    if (params.task !== undefined && applyTaskUpdate(db, params.task)) changed = true;
+    if (params.image !== undefined && applyImageModel(db, params.image)) changed = true;
     if (params.effort !== undefined && params.effort !== current.effort) {
       writeKey(db, "effort", next.effort);
       changed = true;

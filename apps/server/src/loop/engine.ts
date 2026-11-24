@@ -26,6 +26,7 @@ import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { hookNameOf, hookTurnPrompt } from "../hooks/turn.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
+import { backgroundTarget, effortFor } from "../models/tasks.js";
 import { bindAttachments } from "../media/store.js";
 import type { TurnTrigger } from "../db/schema.js";
 import { botFolder } from "../permissions/paths.js";
@@ -641,6 +642,7 @@ async function collect(
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
   const newest = rows.at(-1);
   if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
+  const effort = effortFor(host.db, active.conversationId);
   const request: ModelRequest = {
     model: chain?.model ?? "",
     messages: await attachMedia({
@@ -652,6 +654,7 @@ async function collect(
     signal: attempt.signal,
     ...(system.length === 0 ? {} : { system }),
     ...(tools === undefined ? {} : { tools }),
+    ...(effort === null ? {} : { effort }),
   };
   let iterator: AsyncIterator<ModelEvent> | undefined;
   let finished = false;
@@ -1472,11 +1475,13 @@ function compactionRequest(
   reason: CompactRequest["reason"],
   lines: readonly string[],
 ): CompactRequest {
+  const fast = backgroundTarget(host.db);
   return {
     conversationId: active.conversationId,
     turnId: active.id,
-    account,
-    model,
+    account: fast?.account ?? account,
+    model: fast?.model ?? model,
+    ...(fast?.effort === undefined || fast.effort === null || fast.effort.length === 0 ? {} : { effort: fast.effort }),
     db: host.db,
     secrets: host.secrets,
     fetch: host.fetch,

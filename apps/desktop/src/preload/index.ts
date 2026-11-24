@@ -65,6 +65,11 @@ import {
   type ServerSettingsSnapshot,
 } from '../shared/server-settings'
 import {
+  TASK_MODEL_CHANNELS,
+  type TaskModelsApi,
+  type TaskModelsSnapshot,
+} from '../shared/task-models'
+import {
   IMPORT_CHANNELS,
   type ImportApi,
   type ImportPickResult,
@@ -246,6 +251,13 @@ const serverSettings: ServerSettingsApi = {
   writeProfile: (input) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.writeProfile, input),
   onChange: (listener) =>
     listen<ServerSettingsSnapshot>(SERVER_SETTINGS_CHANNELS.changed, listener),
+}
+
+const taskModels: TaskModelsApi = {
+  snapshot: () => ipcRenderer.invoke(TASK_MODEL_CHANNELS.snapshot),
+  update: (patch) => ipcRenderer.invoke(TASK_MODEL_CHANNELS.update, patch),
+  updateImage: (image) => ipcRenderer.invoke(TASK_MODEL_CHANNELS.updateImage, image),
+  onChange: (listener) => listen<TaskModelsSnapshot>(TASK_MODEL_CHANNELS.changed, listener),
 }
 
 const serverDevices: ServerDevicesApi = {
@@ -508,6 +520,7 @@ const bridge: MaruBridge = {
   agentAppearance,
   clientPrefs,
   serverSettings,
+  taskModels,
   serverDevices,
   import: importApi,
   serverConnectors,

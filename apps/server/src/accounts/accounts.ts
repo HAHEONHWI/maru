@@ -11,6 +11,7 @@ import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull, type Row } from "../db/rows.js";
 import { DaemonError } from "../daemon/errors.js";
 import { commitModelList } from "../models/store.js";
+import { syncTaskModels } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
 import { agentProvider, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
@@ -163,6 +164,7 @@ export async function removeAccount(
     db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
     appendEvent(db, { type: "account", ref: id, createdAt: now });
   });
+  syncTaskModels(db, now);
   return {};
 }
 
@@ -593,6 +595,7 @@ async function signOutChatGpt(db: DatabaseSync, secrets: SecretStore, id: string
     }
     commitModelList(db, id, { state: "failed", error: "signed out", models: [] }, now);
   });
+  syncTaskModels(db, now);
   return {};
 }
 

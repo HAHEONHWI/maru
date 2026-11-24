@@ -5,6 +5,7 @@ import { withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { startTurn, type LoopHost } from "../loop/engine.js";
 import { chainFor } from "../loop/fallback.js";
+import { backgroundTarget } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { CHECK_IN_PROMPT, followUpPrompt, GREETING_PROMPT, skillNoticePrompt } from "./prompts.js";
@@ -220,7 +221,7 @@ function fireCheckIn(host: LoopHost, row: Row, now: Date): void {
       .prepare("SELECT 1 FROM turns WHERE conversation_id = ? AND status = 'running' LIMIT 1")
       .get(conversationId);
     if (active !== undefined) return null;
-    if (chainFor(host.db, conversationId).length === 0) return null;
+    if (chainFor(host.db, conversationId).length === 0 && backgroundTarget(host.db) === null) return null;
     insertFired(host.db, id, botId, conversationId, "check-in", nowIso);
     return conversationId;
   });

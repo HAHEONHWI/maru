@@ -1305,6 +1305,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "document_conversation",
     sql: DOCUMENT_CONVERSATION_SQL,
   },
+  {
+    version: 38,
+    name: "task_models",
+    sql: "ALTER TABLE bots ADD COLUMN model_tier TEXT;\nALTER TABLE routines ADD COLUMN model_tier TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

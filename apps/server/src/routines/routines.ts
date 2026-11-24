@@ -14,7 +14,7 @@ const KEY_LIMIT = 256;
 const updateKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
-const COLUMNS = "id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at";
+const COLUMNS = "id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at, model_tier";
 
 export function listRoutinesFor(db: DatabaseSync, caller: Caller, bot: string | undefined): { routines: Routine[] } {
   if (caller.kind === "bot") {
@@ -36,12 +36,14 @@ export function insertRoutineRow(
     readonly enabled: boolean;
     readonly createdAt: string;
     readonly now: Date;
+    readonly tier?: string | null;
   },
 ): void {
   const schedule = canonicalize(input.schedule);
   db.prepare(
-    `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    `INSERT INTO routines (
+      id, bot_id, name, prompt, schedule, enabled, last_run_at, next_run_at, created_at, model_tier
+    ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
   ).run(
     input.id,
     input.botId,
@@ -51,6 +53,7 @@ export function insertRoutineRow(
     input.enabled ? 1 : 0,
     input.enabled ? nextRun(schedule, input.now) : null,
     input.createdAt,
+    input.tier ?? null,
   );
 }
 
@@ -75,6 +78,7 @@ export function createRoutine(db: DatabaseSync, caller: Caller, params: Params<"
       enabled,
       createdAt,
       now,
+      tier: params.tier ?? null,
     });
     writeNote(db, conversationId, "created", params.name, createdAt);
     appendEvent(db, { type: "routine", ref: params.id, createdAt });
@@ -105,21 +109,26 @@ export function updateRoutine(db: DatabaseSync, caller: Caller, params: Params<"
     const enabled = params.enabled ?? current.enabled;
     const name = params.name ?? current.name;
     const prompt = params.prompt ?? current.prompt;
+    const tier = params.tier === undefined ? current.tier ?? null : params.tier;
     const same =
       name === current.name &&
       prompt === current.prompt &&
       enabled === current.enabled &&
+      (current.tier ?? null) === tier &&
       JSON.stringify(schedule) === JSON.stringify(current.schedule);
     if (!same) {
       const createdAt = now.toISOString();
       const next =
         params.schedule !== undefined || params.enabled !== undefined ? due(schedule, enabled, now) : current.nextRunAt;
-      db.prepare("UPDATE routines SET name = ?, prompt = ?, schedule = ?, enabled = ?, next_run_at = ? WHERE id = ?").run(
+      db.prepare(
+        "UPDATE routines SET name = ?, prompt = ?, schedule = ?, enabled = ?, next_run_at = ?, model_tier = ? WHERE id = ?",
+      ).run(
         name,
         prompt,
         JSON.stringify(schedule),
         enabled ? 1 : 0,
         next,
+        tier,
         current.id,
       );
       writeNote(db, mainConversation(db, current.bot), "changed", name, createdAt);
@@ -220,7 +229,16 @@ function toRoutine(db: DatabaseSync, row: Row): Routine {
     lastRunAt: textOrNull(row, "last_run_at"),
     nextRunAt: textOrNull(row, "next_run_at"),
     ...(lastRun === null ? {} : { lastRun }),
+    ...tierField(textOrNull(row, "model_tier")),
   });
+}
+
+function tierField(value: string | null): { tier: "default" | "fast" | "standard" | "deep" | "visual" } | Record<string, never> {
+  if (value === null) return {};
+  if (value === "default" || value === "fast" || value === "standard" || value === "deep" || value === "visual") {
+    return { tier: value };
+  }
+  throw new Error("stored model_tier does not match the protocol");
 }
 
 function lastRunOf(db: DatabaseSync, routineId: string): { readonly at: string; readonly result: "ok" | "failed" | "quiet" } | null {

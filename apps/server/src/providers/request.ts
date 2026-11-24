@@ -29,6 +29,8 @@ export function buildRequest(wire: Wire, request: ModelRequest): BuiltRequest {
     if (request.system !== undefined && request.system.length > 0) body.system = request.system;
     const tools = request.tools?.map(messageTool);
     if (tools !== undefined && tools.length > 0) body.tools = tools;
+    const effort = effortOf(request);
+    if (effort !== null) body.output_config = { effort };
     return { path: WIRE_PATH.messages, body };
   }
   const body: Record<string, unknown> = {
@@ -42,10 +44,13 @@ export function buildRequest(wire: Wire, request: ModelRequest): BuiltRequest {
   if (request.system !== undefined && request.system.length > 0) body.instructions = request.system;
   const tools = request.tools?.map(responseTool);
   if (tools !== undefined && tools.length > 0) body.tools = tools;
+  const effort = effortOf(request);
+  if (effort !== null) body.reasoning = { effort };
   return { path: WIRE_PATH.responses, body };
 }
 
 function buildChatRequest(request: ModelRequest, maxTokens: number): BuiltRequest {
+  const effort = effortOf(request);
   return {
     path: WIRE_PATH["chat-completions"],
     body: {
@@ -55,8 +60,15 @@ function buildChatRequest(request: ModelRequest, maxTokens: number): BuiltReques
       stream_options: { include_usage: true },
       messages: chatMessagesOf(request),
       tools: request.tools?.map(chatTool) ?? [],
+      ...(effort === null ? {} : { reasoning_effort: effort }),
     },
   };
+}
+
+function effortOf(request: ModelRequest): string | null {
+  const effort = request.effort;
+  if (effort === undefined || effort.length === 0) return null;
+  return effort;
 }
 
 function chatTool(tool: ModelTool): Readonly<Record<string, unknown>> {

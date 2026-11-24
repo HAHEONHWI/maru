@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PERMISSION_MODES, type PermissionMode, type Settings } from "@chaeyn/maru-protocol";
+import { PERMISSION_MODES, TASK_TIERS, type PermissionMode, type Settings, type TaskTierName } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 
@@ -11,11 +11,21 @@ export type SettingsArgs =
       readonly effort?: string | null;
       readonly device?: string | null;
       readonly folder?: string | null;
+      readonly task?: {
+        readonly tier: TaskTierName;
+        readonly model?: { readonly account: string; readonly model: string } | null;
+        readonly effort?: string | null;
+        readonly followChat?: boolean;
+        readonly reset?: boolean;
+      };
     };
 
 export const SETTINGS_USAGE = `  settings get                         print account defaults
   settings set [--effort <level> | --no-effort]
                [--device <id> | --no-device] [--folder <path> | --no-folder]
+               [--task <tier> [--model <account> <model> | --no-model]
+                 [--task-effort <level> | --no-task-effort]
+                 [--follow-chat | --no-follow-chat] [--reset]]
 `;
 
 export function parseSettingsArgs(argv: readonly string[]): SettingsArgs {
@@ -38,6 +48,7 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
       ...(args.effort === undefined ? {} : { effort: args.effort }),
       ...(args.device === undefined ? {} : { device: args.device }),
       ...(args.folder === undefined ? {} : { folder: args.folder }),
+      ...(args.task === undefined ? {} : { task: args.task }),
     },
     undefined,
     env,
@@ -46,7 +57,15 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
 }
 
 function formatSettings(settings: Settings): string {
-  return `permission: ${settings.permission}\neffort: ${settings.effort ?? "-"}\ndevice: ${settings.device ?? "-"}\nfolder: ${settings.folder ?? "-"}\n`;
+  const head = `permission: ${settings.permission}\neffort: ${settings.effort ?? "-"}\ndevice: ${settings.device ?? "-"}\nfolder: ${settings.folder ?? "-"}\n`;
+  if (settings.tasks === undefined) return head;
+  const lines = TASK_TIERS.map((tier) => {
+    const row = settings.tasks?.[tier];
+    if (row === undefined) return `  ${tier}: -`;
+    const model = row.model === null ? "-" : `${row.model.account}/${row.model.model}`;
+    return `  ${tier}: ${model} ${row.source} effort ${row.effort ?? "-"}`;
+  });
+  return `${head}tasks:\n${lines.join("\n")}\n`;
 }
 
 function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action: "set" }>, "action"> {
@@ -58,6 +77,14 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
   let folder: string | undefined;
   let clearFolder = false;
   let confirm: "full-access" | undefined;
+  let task: TaskTierName | undefined;
+  let modelAccount: string | undefined;
+  let modelId: string | undefined;
+  let clearModel = false;
+  let taskEffort: string | undefined;
+  let clearTaskEffort = false;
+  let followChat: boolean | undefined;
+  let reset = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -110,6 +137,68 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
       clearFolder = true;
       continue;
     }
+    if (token === "--task" || token.startsWith("--task=")) {
+      if (task !== undefined) throw new UsageError("--task was given twice");
+      const read = readValue(argv, index, "--task");
+      task = tierOf(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--model") {
+      const account = argv[index + 1];
+      const model = argv[index + 2];
+      if (
+        account === undefined ||
+        model === undefined ||
+        account.length === 0 ||
+        model.length === 0 ||
+        account.startsWith("-") ||
+        model.startsWith("-")
+      ) {
+        throw new UsageError("usage: --model <account> <model>");
+      }
+      if (modelAccount !== undefined) throw new UsageError("--model was given twice");
+      if (clearModel) throw new UsageError("--model and --no-model cannot be combined");
+      modelAccount = account;
+      modelId = model;
+      index += 2;
+      continue;
+    }
+    if (token === "--no-model") {
+      if (clearModel) throw new UsageError("--no-model was given twice");
+      if (modelAccount !== undefined) throw new UsageError("--model and --no-model cannot be combined");
+      clearModel = true;
+      continue;
+    }
+    if (token === "--task-effort" || token.startsWith("--task-effort=")) {
+      if (taskEffort !== undefined) throw new UsageError("--task-effort was given twice");
+      if (clearTaskEffort) throw new UsageError("--task-effort and --no-task-effort cannot be combined");
+      const read = readValue(argv, index, "--task-effort");
+      taskEffort = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--no-task-effort") {
+      if (clearTaskEffort) throw new UsageError("--no-task-effort was given twice");
+      if (taskEffort !== undefined) throw new UsageError("--task-effort and --no-task-effort cannot be combined");
+      clearTaskEffort = true;
+      continue;
+    }
+    if (token === "--follow-chat") {
+      if (followChat !== undefined) throw new UsageError("--follow-chat was given twice");
+      followChat = true;
+      continue;
+    }
+    if (token === "--no-follow-chat") {
+      if (followChat !== undefined) throw new UsageError("--follow-chat and --no-follow-chat cannot be combined");
+      followChat = false;
+      continue;
+    }
+    if (token === "--reset") {
+      if (reset) throw new UsageError("--reset was given twice");
+      reset = true;
+      continue;
+    }
     if (token === "--confirm" || token.startsWith("--confirm=")) {
       if (confirm !== undefined) throw new UsageError("--confirm was given twice");
       const read = readValue(argv, index, "--confirm");
@@ -120,8 +209,10 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
     }
     throw new UsageError(`unknown option ${token}`);
   }
+  const taskFields = task !== undefined || modelAccount !== undefined || clearModel || taskEffort !== undefined || clearTaskEffort || followChat !== undefined || reset;
+  if (taskFields && task === undefined) throw new UsageError("--task <tier> is required");
   const ignored = permission !== undefined || confirm !== undefined;
-  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder) {
+  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder && !taskFields) {
     throw new UsageError("usage: maru settings set needs a setting");
   }
   return {
@@ -129,7 +220,24 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
     ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
     ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
     ...(folder !== undefined ? { folder } : clearFolder ? { folder: null } : {}),
+    ...(task === undefined
+      ? {}
+      : {
+          task: {
+            tier: task,
+            ...(reset ? { reset: true } : {}),
+            ...(modelAccount !== undefined && modelId !== undefined ? { model: { account: modelAccount, model: modelId } } : {}),
+            ...(clearModel ? { model: null } : {}),
+            ...(taskEffort !== undefined ? { effort: taskEffort } : clearTaskEffort ? { effort: null } : {}),
+            ...(followChat === undefined ? {} : { followChat }),
+          },
+        }),
   };
+}
+
+function tierOf(value: string): TaskTierName {
+  if ((TASK_TIERS as readonly string[]).includes(value)) return value as TaskTierName;
+  throw new UsageError(`--task must be one of ${TASK_TIERS.join(", ")}`);
 }
 
 function permissionOf(value: string): PermissionMode {

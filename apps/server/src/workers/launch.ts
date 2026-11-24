@@ -21,6 +21,7 @@ import {
 import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { resolveWorkerModel } from "../models/tasks.js";
 import { readBot } from "../bots/bots.js";
 import { text } from "../db/rows.js";
 import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../devices/capacity.js";
@@ -340,7 +341,8 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
   const known = engineOf(worker.engine);
-  const args = known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, worker.model)];
+  const model = resolveWorkerModel(host.db, worker.model);
+  const args = known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, model)];
   const input = {
     engine,
     folder: place.folder,

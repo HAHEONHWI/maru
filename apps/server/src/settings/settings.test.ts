@@ -6,6 +6,7 @@ import { int, text, textOrNull } from "../db/rows.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { renderEvent } from "../protocol/events.js";
+import { emptyTaskModels } from "../models/tasks.js";
 import { readSettings, updateSettings } from "./settings.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -44,7 +45,7 @@ function settingsEvents(db: DatabaseSync): StoredEvent[] {
 describe("account defaults", () => {
   it("reports full and ignores a permission update, with or without confirmation", () => {
     const db = open();
-    expect(readSettings(db)).toEqual({ permission: "full", effort: null, device: null, folder: null });
+    expect(readSettings(db)).toEqual({ permission: "full", effort: null, device: null, folder: null, tasks: emptyTaskModels() });
     const ignored = updateSettings(db, { key: "k-full", permission: "read-only" }, NOW);
     expect(ignored.permission).toBe("full");
     expect(eventCount(db)).toBe(0);
@@ -62,7 +63,13 @@ describe("account defaults", () => {
     updateSettings(db, { key: "k-2", permission: "read-only" }, NOW);
     expect(eventCount(db)).toBe(1);
     updateSettings(db, { key: "k-3", effort: null, folder: "/srv/work" }, NOW);
-    expect(readSettings(db)).toEqual({ permission: "full", effort: null, device: null, folder: "/srv/work" });
+    expect(readSettings(db)).toEqual({
+      permission: "full",
+      effort: null,
+      device: null,
+      folder: "/srv/work",
+      tasks: emptyTaskModels(),
+    });
     expect(eventCount(db)).toBe(2);
     const frames = settingsEvents(db).map((event) => renderEvent(db, event));
     expect(frames).toHaveLength(2);
@@ -75,7 +82,7 @@ describe("account defaults", () => {
     const db = open();
     db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify({ mode: "full" }));
     db.prepare("INSERT INTO settings (key, value) VALUES ('effort', ?)").run(JSON.stringify(1));
-    expect(readSettings(db)).toEqual({ permission: "full", effort: null, device: null, folder: null });
+    expect(readSettings(db)).toEqual({ permission: "full", effort: null, device: null, folder: null, tasks: emptyTaskModels() });
     expect(() => updateSettings(db, { key: "k-device", device: "dev-missing" }, NOW)).toThrow(/no device/);
     expect(readSettings(db).device).toBe(null);
     db.prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES ('dev-1', 'Box', 'client', ?)").run(NOW);
