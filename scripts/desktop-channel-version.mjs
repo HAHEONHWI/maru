@@ -7,7 +7,7 @@ export const CHANNELS = ['nightly', 'beta']
 export const RELEASES_URL = 'https://releases.maru.chaeyn.com/desktop'
 const FEED_DIRS = { nightly: 'nightly', beta: 'beta', stable: 'latest' }
 export const MORE_STABLE = { nightly: ['beta', 'stable'], beta: ['stable'] }
-const FEED_FILES = ['latest-mac.yml', 'latest-linux.yml']
+const FEED_FILES = ['latest-mac.yml']
 
 function parseBase(base) {
   const parts = String(base ?? '')

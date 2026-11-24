@@ -65,7 +65,6 @@ const signedMac: UpdateEligibility = {
   isPackaged: true,
   platform: 'darwin',
   isCodeSigned: true,
-  isAppImage: false,
 }
 
 describe('createUpdaterService', () => {

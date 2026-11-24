@@ -16,7 +16,7 @@
 #   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
 # Flags:
 #   --dry-run            print the plan; do not download or install
-#   --no-deps            skip host tool installs (tmux, libfuse2, …)
+#   --no-deps            skip host tool installs (tmux)
 #   --server             install Maru Server (built from the release source) instead of the desktop app
 #   --service            with --server: run "maru service install" after the install
 
@@ -35,7 +35,6 @@ DRY_RUN=0
 NO_DEPS=0
 INSTALL_TARGET="desktop"
 RUN_SERVICE_INSTALL=0
-LINUX_INSTALL_MODE=""
 
 SERVER_LAUNCHER_MARK="# maru-server-launcher"
 SERVER_NODE_MAJOR=24
@@ -63,7 +62,7 @@ Env (--server only):
 
 Flags:
   --dry-run            print the plan; do not download, install, or change packages
-  --no-deps            skip installing host tools (tmux, libfuse2 on Linux, …)
+  --no-deps            skip installing host tools (tmux)
   --server             install Maru Server instead of the desktop app (needs Node 24+ and npm)
   --service            with --server: run "maru service install" after the install
 EOF
@@ -456,16 +455,11 @@ case "${os}:${arch}" in
   Darwin:x86_64 | Darwin:amd64)
     die "unsupported OS/arch: ${os}/${arch} (desktop publishes macOS arm64 DMG/ZIP only)"
     ;;
-  Linux:x86_64 | Linux:amd64)
-    PLATFORM="linux-x64"
-    KIND="appimage"
-    ASSET_NAME="Maru-linux-x86_64.AppImage"
-    ;;
-  Linux:aarch64 | Linux:arm64)
-    die "unsupported OS/arch: ${os}/${arch} (desktop publishes Linux x86_64 AppImage only)"
+  Linux:*)
+    die "the desktop app is macOS arm64 only. On Linux, install Maru Server with: sh install.sh --server"
     ;;
   *)
-    die "unsupported OS/arch: ${os}/${arch} (supported when published: macOS arm64, Linux x86_64)"
+    die "unsupported OS/arch: ${os}/${arch} (desktop publishes macOS arm64 only)"
     ;;
 esac
 
@@ -523,13 +517,6 @@ default_install_dir() {
         printf '%s\n' "${HOME}/Applications"
       fi
       ;;
-    appimage)
-      if [ -n "${MARU_INSTALL_DIR}" ]; then
-        printf '%s\n' "${MARU_INSTALL_DIR}"
-      else
-        printf '%s\n' "${HOME}/.local/bin"
-      fi
-      ;;
     *)
       die "internal error: unknown kind ${KIND}"
       ;;
@@ -538,41 +525,9 @@ default_install_dir() {
 
 DEST_DIR="$(default_install_dir)"
 
-# AppImage runtime needs libfuse.so.2. libfuse3 alone is not enough.
-linux_has_fuse2() {
-  if command -v ldconfig >/dev/null 2>&1; then
-    if ldconfig -p 2>/dev/null | grep -E 'libfuse\.so\.2($| )' >/dev/null 2>&1; then
-      return 0
-    fi
-  fi
-  for libdir in \
-    /lib /lib64 /usr/lib /usr/lib64 \
-    /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu \
-    /lib/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu; do
-    if [ -e "${libdir}/libfuse.so.2" ]; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-fuse_fix_hint="Install libfuse2 (e.g. sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2) and re-run."
-
 info "asset=${ASSET_URL}"
 info "install-dir=${DEST_DIR}"
 info "checksum=${CHECKSUM_URL}"
-
-if [ "${KIND}" = "appimage" ]; then
-  if linux_has_fuse2; then
-    LINUX_INSTALL_MODE="appimage"
-  else
-    LINUX_INSTALL_MODE="extract"
-    info "libfuse.so.2 not found; will extract AppImage and install a launcher"
-  fi
-  if is_server_command "${DEST_DIR}/maru"; then
-    die "${DEST_DIR}/maru is the Maru Server command. Set MARU_INSTALL_DIR to another directory for the desktop app."
-  fi
-fi
 
 detect_linux_pkg() {
   if command -v apt-get >/dev/null 2>&1; then
@@ -639,12 +594,7 @@ install_host_deps() {
     need_tmux=1
   fi
 
-  need_fuse=0
-  if [ "${os}" = "Linux" ] && ! linux_has_fuse2; then
-    need_fuse=1
-  fi
-
-  if [ "${need_tmux}" -eq 0 ] && [ "${need_fuse}" -eq 0 ]; then
+  if [ "${need_tmux}" -eq 0 ]; then
     info "host tools: required tools already present"
     return 0
   fi
@@ -665,44 +615,19 @@ install_host_deps() {
       pkg="$(detect_linux_pkg)"
       case "${pkg}" in
         apt)
-          if [ "${need_tmux}" -eq 1 ]; then
-            run_dep_cmd "sudo apt-get install -y tmux"
-          fi
-          if [ "${need_fuse}" -eq 1 ]; then
-            run_dep_cmd "sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2"
-          fi
+          run_dep_cmd "sudo apt-get install -y tmux"
           ;;
         dnf)
-          if [ "${need_tmux}" -eq 1 ]; then
-            run_dep_cmd "sudo dnf install -y tmux"
-          fi
-          if [ "${need_fuse}" -eq 1 ]; then
-            run_dep_cmd "sudo dnf install -y fuse"
-          fi
+          run_dep_cmd "sudo dnf install -y tmux"
           ;;
         pacman)
-          if [ "${need_tmux}" -eq 1 ]; then
-            run_dep_cmd "sudo pacman -S --noconfirm tmux"
-          fi
-          if [ "${need_fuse}" -eq 1 ]; then
-            run_dep_cmd "sudo pacman -S --noconfirm fuse2"
-          fi
+          run_dep_cmd "sudo pacman -S --noconfirm tmux"
           ;;
         zypper)
-          if [ "${need_tmux}" -eq 1 ]; then
-            run_dep_cmd "sudo zypper install -y tmux"
-          fi
-          if [ "${need_fuse}" -eq 1 ]; then
-            run_dep_cmd "sudo zypper install -y libfuse2"
-          fi
+          run_dep_cmd "sudo zypper install -y tmux"
           ;;
         *)
-          if [ "${need_tmux}" -eq 1 ]; then
-            info "tmux is missing; install it with your package manager"
-          fi
-          if [ "${need_fuse}" -eq 1 ]; then
-            info "libfuse.so.2 is missing; ${fuse_fix_hint}"
-          fi
+          info "tmux is missing; install it with your package manager"
           ;;
       esac
       ;;
@@ -720,11 +645,7 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     info "dry-run: asset probe returned HTTP ${HTTP_CODE:-000} (publish may not have run yet)"
   fi
   info "dry-run: would download ${ASSET_URL}"
-  if [ "${KIND}" = "appimage" ] && [ "${LINUX_INSTALL_MODE}" = "extract" ]; then
-    info "dry-run: would extract AppImage to ${DEST_DIR}/maru.AppDir and write launcher ${DEST_DIR}/maru"
-  else
-    info "dry-run: would install into ${DEST_DIR}"
-  fi
+  info "dry-run: would install into ${DEST_DIR}"
   install_host_deps
   info "done (dry-run)"
   exit 0
@@ -807,98 +728,8 @@ install_macos_dmg() {
   info "open with: open -a Maru"
 }
 
-write_maru_launcher() {
-  launcher_path="$1"
-  launcher_tmp="${launcher_path}.new.$$"
-  # shellcheck disable=SC2016
-  printf '%s\n' \
-    '#!/bin/sh' \
-    'set -eu' \
-    'APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")/maru.AppDir" && pwd)' \
-    'exec "${APPDIR}/AppRun" "$@"' >"${launcher_tmp}" \
-    || die "failed to write launcher ${launcher_path}"
-  chmod +x "${launcher_tmp}" || die "failed to chmod launcher ${launcher_path}"
-  mv -f "${launcher_tmp}" "${launcher_path}" || die "failed to install launcher ${launcher_path}"
-}
-
-install_linux_appimage_direct() {
-  DEST="${DEST_DIR}/maru"
-  TMP_DEST="${DEST_DIR}/.maru.new.$$"
-  if mkdir -p "${DEST_DIR}" 2>/dev/null \
-    && cp "${ARTIFACT_PATH}" "${TMP_DEST}" \
-    && chmod +x "${TMP_DEST}" \
-    && mv -f "${TMP_DEST}" "${DEST}"; then
-    :
-  else
-    rm -f "${TMP_DEST}" 2>/dev/null || true
-    confirm_sudo
-    sudo mkdir -p "${DEST_DIR}"
-    sudo cp "${ARTIFACT_PATH}" "${TMP_DEST}" || die "failed to copy AppImage"
-    sudo chmod +x "${TMP_DEST}" || die "failed to chmod AppImage"
-    sudo mv -f "${TMP_DEST}" "${DEST}" || die "failed to install to ${DEST}"
-  fi
-}
-
-install_linux_appimage_extracted() {
-  DEST="${DEST_DIR}/maru"
-  APPDIR="${DEST_DIR}/maru.AppDir"
-  EXTRACT_ROOT="${WORK_DIR}/extract"
-  mkdir -p "${EXTRACT_ROOT}"
-  chmod +x "${ARTIFACT_PATH}" || die "failed to chmod AppImage before extract"
-
-  info "extracting AppImage (no libfuse.so.2)"
-  (
-    cd "${EXTRACT_ROOT}" || exit 1
-    # AppImage writes ./squashfs-root relative to cwd.
-    "${ARTIFACT_PATH}" --appimage-extract >/dev/null
-  ) || die "AppImage extract failed. ${fuse_fix_hint}"
-
-  SQUASH="${EXTRACT_ROOT}/squashfs-root"
-  [ -d "${SQUASH}" ] || die "AppImage extract produced no squashfs-root. ${fuse_fix_hint}"
-  [ -e "${SQUASH}/AppRun" ] || die "AppImage extract missing AppRun. ${fuse_fix_hint}"
-
-  if mkdir -p "${DEST_DIR}" 2>/dev/null \
-    && rm -rf "${APPDIR}" \
-    && cp -a "${SQUASH}" "${APPDIR}"; then
-    write_maru_launcher "${DEST}"
-  else
-    confirm_sudo
-    sudo mkdir -p "${DEST_DIR}"
-    sudo rm -rf "${APPDIR}"
-    sudo cp -a "${SQUASH}" "${APPDIR}" || die "failed to copy extracted AppImage to ${APPDIR}"
-    LAUNCH_TMP="${WORK_DIR}/maru.launcher"
-    # shellcheck disable=SC2016
-    printf '%s\n' \
-      '#!/bin/sh' \
-      'set -eu' \
-      'APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")/maru.AppDir" && pwd)' \
-      'exec "${APPDIR}/AppRun" "$@"' >"${LAUNCH_TMP}" \
-      || die "failed to write launcher"
-    chmod +x "${LAUNCH_TMP}"
-    sudo mv -f "${LAUNCH_TMP}" "${DEST}" || die "failed to install launcher to ${DEST}"
-  fi
-}
-
-install_linux_appimage() {
-  if [ "${LINUX_INSTALL_MODE}" = "extract" ]; then
-    install_linux_appimage_extracted
-  else
-    install_linux_appimage_direct
-  fi
-
-  info "installed ${DEST_DIR}/maru"
-  case ":${PATH}:" in
-    *":${DEST_DIR}:"*) ;;
-    *)
-      info "note: add ${DEST_DIR} to PATH to run maru from any shell"
-      ;;
-  esac
-  info "run with: ${DEST_DIR}/maru"
-}
-
 case "${KIND}" in
   dmg) install_macos_dmg ;;
-  appimage) install_linux_appimage ;;
   *) die "internal error: unknown kind ${KIND}" ;;
 esac
 

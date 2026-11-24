@@ -209,7 +209,8 @@ runners:
 | `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-build.yml` (mac, release published or manual) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
-| Linux AppImage jobs of the desktop builds | GitHub-hosted `ubuntu-latest` | n/a |
+
+Desktop release jobs are macOS only. They do not use a GitHub-hosted runner.
 
 One runner with the labels `maru-mac,maru-ci` runs every mac job, one at a
 time. A second instance with `maru-ci` only lets a build's version job start

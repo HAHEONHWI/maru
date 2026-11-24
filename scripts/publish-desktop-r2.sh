@@ -4,8 +4,8 @@ set -euo pipefail
 TAG="${1:-}"
 PLATFORM="${2:-}"
 CHANNEL="${3:-latest}"
-if [ -z "${TAG}" ] || { [ "${PLATFORM}" != "mac" ] && [ "${PLATFORM}" != "linux" ]; }; then
-  printf 'usage: %s <tag> <mac|linux> [latest|nightly|beta]\n' "$0" >&2
+if [ -z "${TAG}" ] || [ "${PLATFORM}" != "mac" ]; then
+  printf 'usage: %s <tag> mac [latest|nightly|beta]\n' "$0" >&2
   exit 2
 fi
 # The installer asks for desktop/v<version>/, so a bare version from a channel build gets the same v.
@@ -71,21 +71,6 @@ case "${PLATFORM}" in
     if [ -f "${RELEASE_DIR}/nightly-mac.yml" ]; then upload "${RELEASE_DIR}/nightly-mac.yml"; fi
     if [ -f "${RELEASE_DIR}/beta-mac.yml" ]; then upload "${RELEASE_DIR}/beta-mac.yml"; fi
     for f in "${RELEASE_DIR}"/*.zip "${RELEASE_DIR}"/*.blockmap; do
-      upload "${f}"
-    done
-    ;;
-  linux)
-    test -f "${RELEASE_DIR}/latest-linux.yml"
-    test -f "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
-    test -f "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
-    upload "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
-    upload "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
-    upload "${RELEASE_DIR}/latest-linux.yml"
-    if [ -f "${RELEASE_DIR}/dev-linux.yml" ]; then upload "${RELEASE_DIR}/dev-linux.yml"; fi
-    if [ -f "${RELEASE_DIR}/nightly-linux.yml" ]; then upload "${RELEASE_DIR}/nightly-linux.yml"; fi
-    if [ -f "${RELEASE_DIR}/beta-linux.yml" ]; then upload "${RELEASE_DIR}/beta-linux.yml"; fi
-    # Versioned AppImage name (and blockmap) so latest-linux.yml paths resolve.
-    for f in "${RELEASE_DIR}"/*.AppImage "${RELEASE_DIR}"/*.blockmap; do
       upload "${f}"
     done
     ;;

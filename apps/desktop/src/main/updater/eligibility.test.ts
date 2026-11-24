@@ -29,20 +29,17 @@ describe('macAppBundleFromExecPath', () => {
 })
 
 describe('readUpdateEligibility', () => {
-  it('marks a packaged AppImage as eligible on Linux', () => {
-    const eligibility = readUpdateEligibility({ isPackaged: true }, 'linux', {
-      APPIMAGE: '/home/test/Maru.AppImage',
-    })
+  it('does not treat a packaged Linux process as code-signed', () => {
+    const eligibility = readUpdateEligibility({ isPackaged: true }, 'linux')
     expect(eligibility).toEqual({
       isPackaged: true,
       platform: 'linux',
       isCodeSigned: false,
-      isAppImage: true,
     })
   })
 
   it('does not treat unpackaged mac as signed', () => {
-    const eligibility = readUpdateEligibility({ isPackaged: false }, 'darwin', {})
+    const eligibility = readUpdateEligibility({ isPackaged: false }, 'darwin')
     expect(eligibility.isCodeSigned).toBe(false)
     expect(eligibility.isPackaged).toBe(false)
   })

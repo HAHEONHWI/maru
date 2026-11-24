@@ -50,15 +50,3 @@ mac:
   # exists in the login keychain is not ambiguous. See docs/self-hosted-mac-runner.md.
   sign: scripts/sign-mac-with-hash.cjs
   notarize: true
-
-linux:
-  category: Office
-  executableName: Maru
-  desktop:
-    entry:
-      Name: Maru
-      StartupWMClass: Maru
-  target:
-    - target: AppImage
-      arch:
-        - x64

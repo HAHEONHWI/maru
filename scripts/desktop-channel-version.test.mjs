@@ -83,19 +83,17 @@ function fakeFetch(responses) {
   return { impl, seen }
 }
 
-test('reads both platform feeds of the channel', async () => {
+test('reads the mac feed of the channel', async () => {
   const { impl, seen } = fakeFetch({
     'latest-mac.yml': { status: 200, body: 'version: 0.7.0-nightly.28\nfiles: []\n' },
-    'latest-linux.yml': { status: 200, body: "version: '0.7.0-nightly.29'\n" },
   })
-  assert.deepEqual(await fetchPublishedVersions('nightly', impl), ['0.7.0-nightly.28', '0.7.0-nightly.29'])
-  assert.ok(seen.every((url) => url.includes('/desktop/nightly/')))
+  assert.deepEqual(await fetchPublishedVersions('nightly', impl), ['0.7.0-nightly.28'])
+  assert.deepEqual(seen, ['https://releases.maru.chaeyn.com/desktop/nightly/latest-mac.yml'])
 })
 
 test('clean 404 on every feed file means nothing published', async () => {
   const { impl } = fakeFetch({
     'latest-mac.yml': { status: 404, body: '<!doctype html>' },
-    'latest-linux.yml': { status: 404 },
   })
   assert.deepEqual(await fetchPublishedVersions('beta', impl), [])
 })
@@ -103,7 +101,6 @@ test('clean 404 on every feed file means nothing published', async () => {
 test('network error fails', async () => {
   const { impl } = fakeFetch({
     'latest-mac.yml': new TypeError('fetch failed'),
-    'latest-linux.yml': { status: 404 },
   })
   await assert.rejects(fetchPublishedVersions('nightly', impl), /fetch failed/)
 })
@@ -111,7 +108,6 @@ test('network error fails', async () => {
 test('non-404 error status fails', async () => {
   const { impl } = fakeFetch({
     'latest-mac.yml': { status: 503 },
-    'latest-linux.yml': { status: 404 },
   })
   await assert.rejects(fetchPublishedVersions('nightly', impl), /HTTP 503/)
 })
@@ -119,7 +115,6 @@ test('non-404 error status fails', async () => {
 test('feed without a version field fails', async () => {
   const { impl } = fakeFetch({
     'latest-mac.yml': { status: 200, body: 'files: []\n' },
-    'latest-linux.yml': { status: 404 },
   })
   await assert.rejects(fetchPublishedVersions('nightly', impl), /no version field/)
 })
@@ -138,8 +133,8 @@ function feedFetch(feeds) {
 
 test('stable feed is read from desktop/latest', async () => {
   const { impl, seen } = feedFetch({ latest: '0.6.0' })
-  assert.deepEqual(await fetchPublishedVersions('stable', impl), ['0.6.0', '0.6.0'])
-  assert.ok(seen.every((url) => url.includes('/desktop/latest/')))
+  assert.deepEqual(await fetchPublishedVersions('stable', impl), ['0.6.0'])
+  assert.deepEqual(seen, ['https://releases.maru.chaeyn.com/desktop/latest/latest-mac.yml'])
 })
 
 test('after 0.7.0-beta.1 the next nightly is 0.7.1-nightly.1', async () => {

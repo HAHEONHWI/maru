@@ -680,7 +680,7 @@ async function runApp(): Promise<void> {
   })
   app.on('will-quit', stopClipboardIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
-  const updaterEligibility = readUpdateEligibility(app, process.platform, process.env)
+  const updaterEligibility = readUpdateEligibility(app, process.platform)
   const updater = createUpdaterService({
     eligibility: updaterEligibility,
     currentVersion: app.getVersion(),

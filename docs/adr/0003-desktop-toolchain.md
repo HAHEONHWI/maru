@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-15
+- Updated: 2026-11-24. Decision 7 still records the original Linux x64 AppImage. That package is no longer built. The desktop app ships macOS arm64 only. Maru Server on Linux is unchanged.
 
 ## Context
 

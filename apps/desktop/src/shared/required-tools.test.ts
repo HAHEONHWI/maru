@@ -19,9 +19,9 @@ describe('required-tools catalog', () => {
     expect(tmux?.platforms).toEqual(['darwin', 'linux'])
   })
 
-  it('lists libfuse2 as required on Linux only', () => {
-    expect(toolsForOs('linux').some((tool) => tool.id === 'libfuse2')).toBe(true)
-    expect(toolsForOs('darwin').some((tool) => tool.id === 'libfuse2')).toBe(false)
+  it('requires tmux on Linux and does not ask for libfuse', () => {
+    expect(toolsForOs('linux').map((tool) => tool.id)).toEqual(['tmux', 'claude-code', 'cursor'])
+    expect(setupProbeScript()).not.toContain('libfuse')
   })
 
   it('picks package-manager install commands', () => {
@@ -47,14 +47,12 @@ describe('parseSetupProbe', () => {
 os Darwin
 pkg brew
 tool tmux present
-tool libfuse2 missing
 tool claude-code missing
 tool cursor present
 `)
     expect(result.os).toBe('darwin')
     expect(result.packageManager).toBe('brew')
     expect(result.tools.tmux).toBe(true)
-    expect(result.tools.libfuse2).toBe(false)
     expect(result.tools.cursor).toBe(true)
   })
 
@@ -66,7 +64,7 @@ tool cursor present
 
   it('builds rows and missing required list', () => {
     const probe = parseSetupProbe(
-      `os Linux\npkg apt\ntool tmux missing\ntool libfuse2 present\ntool claude-code missing\ntool cursor missing\n`,
+      `os Linux\npkg apt\ntool tmux missing\ntool claude-code missing\ntool cursor missing\n`,
     )
     const rows = setupRowsFor(probe)
     expect(rows.find((row) => row.tool.id === 'tmux')?.command).toBe('sudo apt-get install -y tmux')
@@ -75,7 +73,7 @@ tool cursor present
 
   it('marks brew-needed when Homebrew is absent on macOS', () => {
     const probe = parseSetupProbe(
-      `os Darwin\npkg none\ntool tmux missing\ntool libfuse2 missing\ntool claude-code missing\ntool cursor missing\n`,
+      `os Darwin\npkg none\ntool tmux missing\ntool claude-code missing\ntool cursor missing\n`,
     )
     const tmux = setupRowsFor(probe).find((row) => row.tool.id === 'tmux')
     expect(tmux?.needsHomebrew).toBe(true)
@@ -89,6 +87,5 @@ describe('setupProbeScript', () => {
     const script = setupProbeScript()
     expect(script).toContain("echo 'tool tmux present'")
     expect(script).toContain("echo 'tool claude-code missing'")
-    expect(script).toContain("echo 'tool libfuse2 present'")
   })
 })

@@ -1,4 +1,4 @@
-# 0022. Required tools setup (tmux, libfuse2)
+# 0022. Required tools setup (tmux)
 
 - Status: accepted
 - Milestone: M2 Desktop workspace
@@ -7,11 +7,11 @@
 
 ## Goal
 
-After installing Maru, and again inside the desktop app, the user can see which host tools Runs / terminals / AppImage need, install the missing ones with an explicit command, or copy that command. Detection and install recipes live in one shared catalog used by `scripts/install.sh` and the app.
+After installing Maru, and again inside the desktop app, the user can see which host tools Runs and terminals need, install the missing ones with an explicit command, or copy that command. Detection and install recipes live in one shared catalog used by `scripts/install.sh` and the app.
 
 ## User stories
 
-- I run the one-liner installer and, unless I pass `--no-deps`, missing tools such as `tmux` (and on Linux `libfuse2` when needed) are installed or I am told the exact command.
+- I run the one-liner installer and, unless I pass `--no-deps`, a missing `tmux` is installed or I am told the exact command.
 - On macOS, Maru uses Homebrew when it is present; when it is missing, the installer prints the Homebrew install one-liner and continues without installing Homebrew itself.
 - On first launch (and later via Settings → Setup check) I see required and optional tools for this computer and each configured runs location, with Install or Copy command for anything missing.
 - When a run cannot start because `tmux` is missing, the UI links me to Setup check instead of a bare error.
@@ -35,7 +35,6 @@ After installing Maru, and again inside the desktop app, the user can see which 
 | Tool | Level | Platforms | Detect |
 |---|---|---|---|
 | `tmux` | required | darwin, linux | `command -v tmux` |
-| `libfuse2` | required (Linux AppImage host) | linux | `libfuse.so.2` present |
 | Claude Code CLI | optional | darwin, linux | `command -v claude` |
 | Cursor CLI | optional | darwin, linux | `command -v cursor-agent` |
 

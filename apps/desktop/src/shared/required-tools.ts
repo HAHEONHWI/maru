@@ -1,4 +1,4 @@
-export type ToolId = 'tmux' | 'libfuse2' | 'claude-code' | 'cursor'
+export type ToolId = 'tmux' | 'claude-code' | 'cursor'
 
 export type ToolLevel = 'required' | 'optional'
 
@@ -6,8 +6,7 @@ export type HostOs = 'darwin' | 'linux' | 'windows' | 'unknown'
 
 export type PackageManager = 'brew' | 'apt' | 'dnf' | 'pacman' | 'zypper' | 'none'
 
-export type ToolDetect =
-  { readonly kind: 'bin'; readonly name: string } | { readonly kind: 'libfuse2' }
+export type ToolDetect = { readonly kind: 'bin'; readonly name: string }
 
 export interface ToolInstallRecipes {
   readonly brew?: string
@@ -45,20 +44,6 @@ export const REQUIRED_TOOLS: readonly RequiredTool[] = [
       dnf: 'sudo dnf install -y tmux',
       pacman: 'sudo pacman -S --noconfirm tmux',
       zypper: 'sudo zypper install -y tmux',
-    },
-  },
-  {
-    id: 'libfuse2',
-    label: 'libfuse2',
-    why: 'Linux AppImage needs libfuse.so.2 unless Maru extracted the image.',
-    level: 'required',
-    platforms: ['linux'],
-    detect: { kind: 'libfuse2' },
-    install: {
-      apt: 'sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2',
-      dnf: 'sudo dnf install -y fuse',
-      pacman: 'sudo pacman -S --noconfirm fuse2',
-      zypper: 'sudo zypper install -y libfuse2',
     },
   },
   {
@@ -133,8 +118,8 @@ export interface ToolPresence {
 }
 
 export function setupProbeScript(): string {
-  const bins = REQUIRED_TOOLS.filter((tool) => tool.detect.kind === 'bin').map((tool) => {
-    const name = tool.detect.kind === 'bin' ? tool.detect.name : ''
+  const bins = REQUIRED_TOOLS.map((tool) => {
+    const name = tool.detect.name
     return `if command -v ${shellToken(name)} >/dev/null 2>&1; then echo 'tool ${tool.id} present'; else echo 'tool ${tool.id} missing'; fi`
   })
   return `set -u
@@ -157,13 +142,6 @@ case "$(uname -s 2>/dev/null || true)" in
 esac
 echo "pkg $pkg"
 ${bins.join('\n')}
-if command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -E 'libfuse\\.so\\.2($| )' >/dev/null 2>&1; then
-  echo 'tool libfuse2 present'
-elif [ -e /lib/libfuse.so.2 ] || [ -e /lib64/libfuse.so.2 ] || [ -e /usr/lib/libfuse.so.2 ] || [ -e /usr/lib64/libfuse.so.2 ] || [ -e /lib/x86_64-linux-gnu/libfuse.so.2 ] || [ -e /usr/lib/x86_64-linux-gnu/libfuse.so.2 ] || [ -e /lib/aarch64-linux-gnu/libfuse.so.2 ] || [ -e /usr/lib/aarch64-linux-gnu/libfuse.so.2 ]; then
-  echo 'tool libfuse2 present'
-else
-  echo 'tool libfuse2 missing'
-fi
 exit 0
 `
 }
@@ -181,7 +159,6 @@ export interface SetupProbeResult {
 
 const EMPTY_TOOLS: Record<ToolId, boolean> = {
   tmux: false,
-  libfuse2: false,
   'claude-code': false,
   cursor: false,
 }
@@ -197,7 +174,7 @@ export function parseSetupProbe(stdout: string, problem: string | null = null): 
     if (tag === 'os') os = parseHostOs(a)
     else if (tag === 'pkg') packageManager = parsePackageManager(a)
     else if (tag === 'tool' && (b === 'present' || b === 'missing')) {
-      if (a === 'tmux' || a === 'libfuse2' || a === 'claude-code' || a === 'cursor') {
+      if (a === 'tmux' || a === 'claude-code' || a === 'cursor') {
         tools[a] = b === 'present'
       }
     }

@@ -86,12 +86,11 @@ publishes to R2 (`desktop/<tag>/` and `desktop/latest/`):
 | Platform | electron-builder name (example) | Stable name + checksum |
 |---|---|---|
 | macOS arm64 | `Maru-<ver>-arm64.dmg`, `Maru-<ver>-arm64-mac.zip` | `Maru-mac-arm64.dmg` + `.sha256` |
-| Linux x86_64 | `Maru-<ver>.AppImage` | `Maru-linux-x86_64.AppImage` + `.sha256` |
 
-Also on R2 for auto-update: `latest-mac.yml` / `latest-linux.yml` and blockmaps.
+Also on R2 for auto-update: `latest-mac.yml` and blockmaps.
 
 Not produced (installer must refuse with a clear error): macOS x64, Linux
-arm64, `.deb`, `.tar`.
+desktop, `.deb`, `.tar`. Linux installs Maru Server with `--server`.
 
 The installer downloads the stable name and its `.sha256` companion.
 
@@ -100,15 +99,8 @@ The installer downloads the stable name and its `.sha256` companion.
 - macOS: attach DMG with `hdiutil attach -nobrowse`, copy `Maru.app` to
   `/Applications` (or `MARU_INSTALL_DIR`, else `~/Applications` if
   `/Applications` is not writable), detach, print open hint.
-- Linux: copy AppImage to `~/.local/bin/maru` (or `MARU_INSTALL_DIR/maru`),
-  `chmod +x`. AppImages need `libfuse.so.2`. When that library is missing,
-  the installer runs `--appimage-extract`, installs `maru.AppDir` next to the
-  binary, and writes a small `maru` launcher that execs `AppRun`. If extract
-  fails, it prints a one-line fix (`sudo apt install libfuse2t64` /
-  `libfuse2`). `--dry-run` reports extract vs direct install.
-
-- Linux, when `~/.local/bin/maru` (or `MARU_INSTALL_DIR/maru`) is the Maru
-  Server command: refuse and name `MARU_INSTALL_DIR`. See the next section.
+- Linux: refuse the desktop install and tell the user to run
+  `sh install.sh --server`. The desktop app is macOS arm64 only.
 
 No silent sudo. If the destination is not writable and stdin is a TTY, ask
 before using `sudo`; otherwise fail and suggest `MARU_INSTALL_DIR`.
@@ -120,7 +112,7 @@ tools such as `tmux` unless `--no-deps` is set ([0022](0022-required-tools-setup
 ### Maru Server (`--server`)
 
 No release workflow produces a server asset: `desktop-build` and its beta and
-dev variants publish only the desktop DMG, ZIP and AppImage. Maru Server is
+dev variants publish only the desktop DMG and ZIP. Maru Server is
 not an npm package (spec 0027 plan, decision 10). So the installer builds the
 server from the source of a release tag.
 
@@ -130,7 +122,7 @@ server from the source of a release tag.
 | `--service` | After the install, run `maru service install`. Refused without `--server` |
 | `MARU_VERSION` | `latest` (default) or a tag such as `v0.7.0` / `0.7.0` |
 | `MARU_SERVER_DIR` | Install directory. Default `${XDG_DATA_HOME:-~/.local/share}/maru-server` |
-| `MARU_BIN_DIR` | Directory that gets `maru`. Default `~/.local/bin`, the directory the Linux desktop install already uses |
+| `MARU_BIN_DIR` | Directory that gets `maru`. Default `~/.local/bin` |
 | `MARU_SOURCE_BASE` | Source repository URL. Default `https://github.com/chaeyn/maru` |
 | `MARU_SERVER_SOURCE` | A local source directory to build instead of a release tag. For development and for a host that cannot read the repository |
 | `MARU_SERVER_SHA256` | Expected SHA-256 of the source archive. Optional |
@@ -210,8 +202,8 @@ link to the same launcher.
 - **What plan row 1.17s still decides.** How `maru` reaches `PATH` on a client
   host that only has the desktop app. Whether the CLI bundled in the desktop
   app, a Homebrew formula, or this installer owns the command when more than
-  one is present. What the Linux desktop launcher is called, since it shares
-  the name `maru` today. Whether `~/.local/bin` is put on `PATH` for the user.
+  one is present. The desktop app no longer ships a Linux launcher named
+  `maru`. Whether `~/.local/bin` is put on `PATH` for the user.
   This installer's answer for the server host is the link in `MARU_BIN_DIR`;
   1.17s may replace it.
 
@@ -225,8 +217,8 @@ attach them to the GitHub Release, and sync them to R2 with
 ## Security
 
 - Fail closed on checksum mismatch.
-- Do not execute downloaded content before checksum verification (AppImage is
-  only made executable after verify; DMG is only attached after verify).
+- Do not execute downloaded content before checksum verification (the DMG is
+  only attached after verify).
 - Script contains no secrets; landing page and R2 are HTTPS.
 
 Maru Server (`--server`):
