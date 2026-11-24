@@ -240,6 +240,18 @@ export function matchChain(
   return { chain, unmatched, overflow };
 }
 
+export interface NamedCount {
+  readonly kind: string;
+  readonly source: number;
+  readonly imported: number;
+}
+
+export interface CountSkip {
+  readonly kind: string;
+  readonly item: string;
+  readonly reason: string;
+}
+
 export function renderReport(plan: ImportPlan): string {
   const lines = [
     "# OpenClaw import",
@@ -259,9 +271,21 @@ export function renderReport(plan: ImportPlan): string {
     "",
   ];
   const skipped = [...plan.skipped].sort(compareSkipped);
-  for (const item of skipped) {
-    lines.push(`- ${item.kind} ${item.sourceId}: ${item.reason}`);
-  }
+  for (const item of skipped) lines.push(skippedLine(item.kind, item.sourceId, item.reason));
+  return `${lines.join("\n")}\n`;
+}
+
+export function renderCountReport(counts: readonly NamedCount[], skipped: readonly CountSkip[]): string {
+  const lines = [
+    "| Kind | Source | Imported |",
+    "| --- | --- | --- |",
+    ...counts.map((count) => `| ${count.kind} | ${String(count.source)} | ${String(count.imported)} |`),
+    "",
+    "Skipped:",
+  ];
+  const items = [...skipped].sort(compareCountSkip);
+  if (items.length === 0) lines.push("");
+  else for (const item of items) lines.push(skippedLine(item.kind, item.item, item.reason));
   return `${lines.join("\n")}\n`;
 }
 
@@ -273,13 +297,24 @@ function countLine(name: string, count: ImportCount): string {
   return `| ${name} | ${String(count.source)} | ${String(count.imported)} |`;
 }
 
+function skippedLine(kind: string, item: string, reason: string): string {
+  return `- ${kind} ${item}: ${reason}`;
+}
+
+function compareCountSkip(left: CountSkip, right: CountSkip): number {
+  return compareText(left.kind, right.kind) || compareText(left.item, right.item) || compareText(left.reason, right.reason);
+}
+
 function compareSkipped(left: Skipped, right: Skipped): number {
-  if (left.kind < right.kind) return -1;
-  if (left.kind > right.kind) return 1;
-  if (left.sourceId < right.sourceId) return -1;
-  if (left.sourceId > right.sourceId) return 1;
-  if (left.reason < right.reason) return -1;
-  if (left.reason > right.reason) return 1;
+  return compareCountSkip(
+    { kind: left.kind, item: left.sourceId, reason: left.reason },
+    { kind: right.kind, item: right.sourceId, reason: right.reason },
+  );
+}
+
+function compareText(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
   return 0;
 }
 

@@ -83,10 +83,14 @@ commands:
   service install                      install the user service
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
+  import claude-code --bot <id> [--device <name>] [--from <dir>] [--dry-run]
+  import codex --bot <id> [--device <name>] [--from <dir>] [--dry-run]
+  import grok-bot [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
 ${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${PRIMARY_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
+Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 A joined device stores no secrets: maru unlock and maru account add run on the primary.
 A sealing key comes from a systemd credential, the Keychain, or maru unlock.

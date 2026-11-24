@@ -43,6 +43,14 @@ export const base64url = string({
 export const label = string({ min: 1, max: 200 });
 export const text = string({ max: 1_000_000 });
 export const filePath = string({ min: 1, max: 1024 });
+
+export const IMPORT_SOURCES = ["claude-code", "codex", "grok-bot"] as const;
+export const importSourceName = oneOf(IMPORT_SOURCES);
+export type ImportSourceName = Infer<typeof importSourceName>;
+
+export const IMPORT_STAGES = ["staging", "reading", "writing"] as const;
+export const importStage = oneOf(IMPORT_STAGES);
+export type ImportStage = Infer<typeof importStage>;
 export const url = string({ min: 1, max: 2048, pattern: /^https?:\/\/\S+$/, message: "must be an http or https URL" });
 export const modelId = string({ min: 1, max: 200 });
 export const effort = string({ min: 1, max: 32 });
