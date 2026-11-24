@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,16 +16,31 @@ import { createBot, listBots } from "../../bots/bots.js";
 import { listStoredMessages } from "../../conversations/messages.js";
 import { migrate, openDatabase } from "../../db/database.js";
 import { text } from "../../db/rows.js";
-import { removeTempDirs, tempDatabaseFile } from "../../db/temp-database.test-util.js";
+import {
+  removeTempDirs,
+  tempDatabaseFile,
+} from "../../db/temp-database.test-util.js";
 import { removeTempHomes, tempHome } from "../../daemon/temp-home.test-util.js";
-import { sendConversation, setToolRunner, stopConversation, unavailableTool, type LoopHost, type ToolOutcome } from "../../loop/engine.js";
+import {
+  sendConversation,
+  setToolRunner,
+  stopConversation,
+  unavailableTool,
+  type LoopHost,
+  type ToolOutcome,
+} from "../../loop/engine.js";
 import { botFolder } from "../../permissions/paths.js";
 import { Hub } from "../../protocol/hub.js";
 import type { ModelEvent, Provider } from "../types.js";
 import type { SecretStore } from "../../secrets/store.js";
 import { installToolRunner } from "../../tools/run.js";
+import { setAgentWritingBeatMs } from "./pool.js";
 import { runAgentTool } from "./turn.js";
-import { closeAgentProcesses, createAgentProvider, permissionChoice } from "./index.js";
+import {
+  closeAgentProcesses,
+  createAgentProvider,
+  permissionChoice,
+} from "./index.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
@@ -27,10 +48,12 @@ const dbs: DatabaseSync[] = [];
 const dirs: string[] = [];
 
 afterEach(async () => {
+  setAgentWritingBeatMs(null);
   setToolRunner(unavailableTool);
   await closeAgentProcesses();
   for (const db of dbs.splice(0)) db.close();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
   removeTempDirs();
   removeTempHomes();
 });
@@ -41,8 +64,14 @@ describe("agent wire", () => {
       { optionId: "allow", kind: "allow_once" },
       { optionId: "reject", kind: "reject_once" },
     ];
-    expect(permissionChoice("Bash", options)).toEqual({ outcome: "selected", optionId: "reject" });
-    expect(permissionChoice("mcp__maru__read", options)).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(permissionChoice("Bash", options)).toEqual({
+      outcome: "selected",
+      optionId: "reject",
+    });
+    expect(permissionChoice("mcp__maru__read", options)).toEqual({
+      outcome: "selected",
+      optionId: "allow",
+    });
     expect(permissionChoice("Bash", [])).toEqual({ outcome: "cancelled" });
   });
 
@@ -57,7 +86,9 @@ describe("agent wire", () => {
       text: "MARU_FAKE_READ note.txt\nMARU_FAKE_SHELL touch ran",
     });
     expect(await settle(fixture.db, sent.turn)).toBe("done");
-    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.message.kind === "step");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
+      (row) => row.message.kind === "step",
+    );
     expect(steps.map((row) => row.step?.status)).toEqual(["done", "denied"]);
     expect(steps[0]?.step?.result).toContain("hello-note");
     expect(steps[1]?.step?.tool).toBe("shell");
@@ -81,8 +112,12 @@ describe("agent wire", () => {
     expect(await settle(fixture.db, sent.turn)).toBe("done");
     const folder = botFolder(fixture.dataDir, "bot-1");
     expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x");
-    expect(assistantText(fixture.db, fixture.conversationId)).toBe("from the next model");
-    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.step?.tool === "shell");
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe(
+      "from the next model",
+    );
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
+      (row) => row.step?.tool === "shell",
+    );
     expect(steps).toHaveLength(1);
     expect(accountStatus(fixture.db, "acct-claude")).toBe("needs-sign-in");
     expect(readAccount(fixture.db, "acct-claude")).toMatchObject({
@@ -100,7 +135,10 @@ describe("agent wire", () => {
       text: "MARU_FAKE_WAIT",
     });
     await waitFor(() => exists(join(fixture.fakeDir, "ready")));
-    stopConversation(fixture.host, { conversation: fixture.conversationId, key: "stop-1" });
+    stopConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      key: "stop-1",
+    });
     expect(await settle(fixture.db, sent.turn)).toBe("stopped");
     await waitFor(() => exists(join(fixture.fakeDir, "cancel")));
     await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
@@ -108,22 +146,38 @@ describe("agent wire", () => {
 
   it("stops an idle process and starts another for the next turn", async () => {
     const fixture = await harness({ idleMs: 300 });
-    const first = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-1", text: "hello" });
+    const first = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "hello",
+    });
     expect(await settle(fixture.db, first.turn)).toBe("done");
     const firstPid = pidOf(fixture.fakeDir);
     await waitFor(() => !processAlive(firstPid));
-    const second = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-2", text: "again" });
+    const second = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-2",
+      text: "again",
+    });
     expect(await settle(fixture.db, second.turn)).toBe("done");
     expect(pidOf(fixture.fakeDir)).not.toBe(firstPid);
   });
 
   it("keeps one process for two turns while it is not idle", async () => {
     const fixture = await harness({ idleMs: 60_000 });
-    const first = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-1", text: "hello" });
+    const first = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "hello",
+    });
     expect(await settle(fixture.db, first.turn)).toBe("done");
     const pid = pidOf(fixture.fakeDir);
     expect(processAlive(pid)).toBe(true);
-    const second = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-2", text: "again" });
+    const second = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-2",
+      text: "again",
+    });
     expect(await settle(fixture.db, second.turn)).toBe("done");
     expect(pidOf(fixture.fakeDir)).toBe(pid);
     expect(processAlive(pid)).toBe(true);
@@ -132,7 +186,12 @@ describe("agent wire", () => {
   it("keeps the plan window Claude Code reports with a turn", async () => {
     const fixture = await harness({});
     const reset = Math.floor(Date.now() / 1000) + 3600;
-    const info = { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.9, resetsAt: reset };
+    const info = {
+      status: "allowed_warning",
+      rateLimitType: "five_hour",
+      utilization: 0.9,
+      resetsAt: reset,
+    };
     const sent = sendConversation(fixture.host, {
       conversation: fixture.conversationId,
       id: "msg-1",
@@ -142,7 +201,14 @@ describe("agent wire", () => {
     expect(readAccount(fixture.db, "acct-claude")).toMatchObject({
       kind: "subscription",
       usage: {
-        windows: [{ id: "five-hour", label: "5-hour limit", usedPercent: 90, resetsAt: new Date(reset * 1000).toISOString() }],
+        windows: [
+          {
+            id: "five-hour",
+            label: "5-hour limit",
+            usedPercent: 90,
+            resetsAt: new Date(reset * 1000).toISOString(),
+          },
+        ],
         updatedAt: NOW,
       },
     });
@@ -157,21 +223,36 @@ describe("agent wire", () => {
       ],
     });
     const reset = Math.floor(Date.now() / 1000) + 2 * 24 * 3600;
-    const info = { status: "rejected", rateLimitType: "seven_day", resetsAt: reset };
+    const info = {
+      status: "rejected",
+      rateLimitType: "seven_day",
+      resetsAt: reset,
+    };
     const sent = sendConversation(fixture.host, {
       conversation: fixture.conversationId,
       id: "msg-1",
       text: `MARU_FAKE_RATE_REJECT ${JSON.stringify(info)}`,
     });
     expect(await settle(fixture.db, sent.turn)).toBe("done");
-    expect(assistantText(fixture.db, fixture.conversationId)).toBe("from the next model");
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe(
+      "from the next model",
+    );
     expect(readAccount(fixture.db, "acct-claude")?.usage?.windows).toEqual([
-      { id: "seven-day", label: "Weekly limit", usedPercent: 100, resetsAt: new Date(reset * 1000).toISOString() },
+      {
+        id: "seven-day",
+        label: "Weekly limit",
+        usedPercent: 100,
+        resetsAt: new Date(reset * 1000).toISOString(),
+      },
     ]);
   });
 
   it("ends the turn as an error when the CLI stays quiet", async () => {
-    const fixture = await harness({ idleMs: 60_000, streamIdleMs: 150, wait: () => Promise.resolve() });
+    const fixture = await harness({
+      idleMs: 60_000,
+      streamIdleMs: 150,
+      wait: () => Promise.resolve(),
+    });
     const sent = sendConversation(fixture.host, {
       conversation: fixture.conversationId,
       id: "msg-1",
@@ -182,7 +263,12 @@ describe("agent wire", () => {
   });
 
   it("does not call the CLI quiet while a tool call of the turn is still running", async () => {
-    const fixture = await harness({ permission: "full", idleMs: 60_000, streamIdleMs: 300, wait: () => Promise.resolve() });
+    const fixture = await harness({
+      permission: "full",
+      idleMs: 60_000,
+      streamIdleMs: 300,
+      wait: () => Promise.resolve(),
+    });
     mkdirSync(botFolder(fixture.dataDir, "bot-1"), { recursive: true });
     const sent = sendConversation(fixture.host, {
       conversation: fixture.conversationId,
@@ -190,8 +276,54 @@ describe("agent wire", () => {
       text: "MARU_FAKE_SHELL sleep 1.2",
     });
     expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
-    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.message.kind === "step");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
+      (row) => row.message.kind === "step",
+    );
     expect(steps.map((row) => row.step?.status)).toEqual(["done"]);
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
+  });
+
+  it("keeps a turn while the model writes a long tool input", async () => {
+    setAgentWritingBeatMs(100);
+    const fixture = await harness({
+      permission: "full",
+      idleMs: 60_000,
+      streamIdleMs: 300,
+      wait: () => Promise.resolve(),
+    });
+    mkdirSync(botFolder(fixture.dataDir, "bot-1"), { recursive: true });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_SLOW_WRITE 1200",
+    });
+    expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
+      (row) => row.message.kind === "step",
+    );
+    expect(steps.map((row) => [row.step?.tool, row.step?.status])).toEqual([
+      ["write", "done"],
+    ]);
+    expect(
+      readFileSync(
+        join(botFolder(fixture.dataDir, "bot-1"), "slow.txt"),
+        "utf8",
+      ),
+    ).toBe("written");
+  });
+
+  it("keeps a turn while the model thinks", async () => {
+    const fixture = await harness({
+      idleMs: 60_000,
+      streamIdleMs: 300,
+      wait: () => Promise.resolve(),
+    });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_THINK",
+    });
+    expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
     expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
   });
 
@@ -203,22 +335,36 @@ describe("agent wire", () => {
       text: "MARU_FAKE_LIMIT",
     });
     expect(await settle(fixture.db, sent.turn)).toBe("error");
-    const row = fixture.db.prepare("SELECT error FROM turns WHERE id = ?").get(sent.turn);
+    const row = fixture.db
+      .prepare("SELECT error FROM turns WHERE id = ?")
+      .get(sent.turn);
     if (row === undefined) throw new Error("no turn");
     expect(text(row, "error")).toContain("step limit");
     expect(exists(join(fixture.fakeDir, "cancel"))).toBe(true);
     const folder = botFolder(fixture.dataDir, "bot-1");
     expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(19));
-    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.message.kind === "step");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
+      (row) => row.message.kind === "step",
+    );
     expect(steps.filter((row) => row.step?.status === "done")).toHaveLength(19);
-    expect(steps.filter((row) => row.step?.status === "failed")).toHaveLength(1);
+    expect(steps.filter((row) => row.step?.status === "failed")).toHaveLength(
+      1,
+    );
   });
 
   it("stores a failed step at the limit and does not run that call", async () => {
     const db = open();
     const { dataDir } = tempHome();
     insertAccount(db, "acct-claude", "claude", "Claude");
-    createBot(db, { id: "bot-1", name: "Bot", chain: [{ account: "acct-claude", model: "synthetic-claude" }] }, NOW);
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [{ account: "acct-claude", model: "synthetic-claude" }],
+      },
+      NOW,
+    );
     const conversationId = conversationOf(db);
     db.prepare(
       `INSERT INTO turns (
@@ -232,7 +378,12 @@ describe("agent wire", () => {
       return Promise.resolve({ status: "done", summary: "ran", text: "ran" });
     };
     const budget = { n: 0 };
-    const call = { name: "shell", arguments: { command: "true" }, callId: "c1", narration: "" };
+    const call = {
+      name: "shell",
+      arguments: { command: "true" },
+      callId: "c1",
+      narration: "",
+    };
     const first = await runAgentTool({
       host,
       botId: "bot-1",
@@ -258,9 +409,14 @@ describe("agent wire", () => {
       execute,
     });
     expect(first.isError).toBe(false);
-    expect(second).toEqual({ text: "the step limit was reached", isError: true });
+    expect(second).toEqual({
+      text: "the step limit was reached",
+      isError: true,
+    });
     expect(ran).toBe(1);
-    const failed = listStoredMessages(db, conversationId).find((row) => row.step?.callId === "c2");
+    const failed = listStoredMessages(db, conversationId).find(
+      (row) => row.step?.callId === "c2",
+    );
     expect(failed?.step?.status).toBe("failed");
     expect(failed?.step?.result).toBe("the step limit was reached");
   });
@@ -276,8 +432,14 @@ describe("agent wire", () => {
     });
     const loaded = await providerAccountFor(db, secrets, "acct-claude");
     expect(asked).toBe(false);
-    expect(loaded.account).toEqual({ id: "acct-claude", provider: "claude", wire: "agent" });
-    await expect(providerAccountFor(db, secrets, "acct-codex")).rejects.toThrow(/Codex is not an engine/);
+    expect(loaded.account).toEqual({
+      id: "acct-claude",
+      provider: "claude",
+      wire: "agent",
+    });
+    await expect(providerAccountFor(db, secrets, "acct-codex")).rejects.toThrow(
+      /Codex is not an engine/,
+    );
   });
 
   it("lists the model from session config and leaves the process up", async () => {
@@ -288,15 +450,24 @@ describe("agent wire", () => {
       env: { MARU_FAKE_DIR: fakeDir },
       idleMs: 60_000,
     });
-    const catalog = await provider.models({ id: "acct-models", provider: "claude", wire: "agent" });
-    expect(catalog.models.map((model) => model.id)).toEqual(["synthetic-claude"]);
+    const catalog = await provider.models({
+      id: "acct-models",
+      provider: "claude",
+      wire: "agent",
+    });
+    expect(catalog.models.map((model) => model.id)).toEqual([
+      "synthetic-claude",
+    ]);
     expect(processAlive(pidOf(fakeDir))).toBe(true);
   });
 });
 
 async function harness(options: {
   readonly permission?: "read-only" | "full";
-  readonly chain?: readonly { readonly account: string; readonly model: string }[];
+  readonly chain?: readonly {
+    readonly account: string;
+    readonly model: string;
+  }[];
   readonly idleMs?: number;
   readonly streamIdleMs?: number;
   readonly wait?: LoopHost["wait"];
@@ -313,14 +484,18 @@ async function harness(options: {
   dirs.push(fakeDir);
   insertAccount(db, "acct-claude", "claude", "Claude");
   insertAccount(db, "acct-backup", "anthropic", "Backup");
-  const chain = options.chain ?? [{ account: "acct-claude", model: "synthetic-claude" }];
+  const chain = options.chain ?? [
+    { account: "acct-claude", model: "synthetic-claude" },
+  ];
   createBot(
     db,
     {
       id: "bot-1",
       name: "Bot",
       permission: options.permission ?? "read-only",
-      ...(options.permission === "full" ? { confirm: "full-access" as const } : {}),
+      ...(options.permission === "full"
+        ? { confirm: "full-access" as const }
+        : {}),
       chain: [...chain],
     },
     NOW,
@@ -333,7 +508,9 @@ async function harness(options: {
   });
   const backup = scriptedProvider();
   const host = baseHost(db, dataDir, {
-    ...(options.streamIdleMs === undefined ? {} : { streamIdleMs: options.streamIdleMs }),
+    ...(options.streamIdleMs === undefined
+      ? {}
+      : { streamIdleMs: options.streamIdleMs }),
     ...(options.wait === undefined ? {} : { wait: options.wait }),
     loadProvider: (_database, _secrets, accountId) => {
       if (accountId === "acct-claude") {
@@ -344,7 +521,13 @@ async function harness(options: {
       }
       return Promise.resolve({
         provider: backup,
-        account: { id: accountId, provider: "anthropic", wire: "messages", baseUrl: "https://example.test/v1", apiKey: "test-key" },
+        account: {
+          id: accountId,
+          provider: "anthropic",
+          wire: "messages",
+          baseUrl: "https://example.test/v1",
+          apiKey: "test-key",
+        },
       });
     },
   });
@@ -358,9 +541,21 @@ function scriptedProvider(): Provider {
     stream: () =>
       events([
         { type: "text", text: "from the next model" },
-        { type: "done", stop: "end", rawStop: "end", refusal: "", output: [], error: undefined },
+        {
+          type: "done",
+          stop: "end",
+          rawStop: "end",
+          refusal: "",
+          output: [],
+          error: undefined,
+        },
       ]),
-    classify: () => ({ failure: "network", action: "retry", retryAfterSeconds: null, message: "unused" }),
+    classify: () => ({
+      failure: "network",
+      action: "retry",
+      retryAfterSeconds: null,
+      message: "unused",
+    }),
   };
 }
 
@@ -371,7 +566,8 @@ function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
       return {
         next: () => {
           const value = list[index];
-          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          if (value === undefined)
+            return Promise.resolve({ done: true, value: undefined });
           index += 1;
           return Promise.resolve({ done: false, value });
         },
@@ -380,7 +576,11 @@ function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
   };
 }
 
-function baseHost(db: DatabaseSync, dataDir: string, extra: Partial<LoopHost> = {}): LoopHost {
+function baseHost(
+  db: DatabaseSync,
+  dataDir: string,
+  extra: Partial<LoopHost> = {},
+): LoopHost {
   return {
     db,
     hub: new Hub(db),
@@ -414,7 +614,12 @@ function open(): DatabaseSync {
   return db;
 }
 
-function insertAccount(db: DatabaseSync, id: string, provider: string, label: string): void {
+function insertAccount(
+  db: DatabaseSync,
+  id: string,
+  provider: string,
+  label: string,
+): void {
   const kind = provider === "anthropic" ? "api-key" : "agent";
   db.prepare(
     `INSERT INTO accounts (
@@ -430,8 +635,11 @@ function conversationOf(db: DatabaseSync): string {
 }
 
 function assistantText(db: DatabaseSync, conversationId: string): string {
-  const reply = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant");
-  if (reply === undefined || reply.message.kind !== "assistant") throw new Error("no assistant reply");
+  const reply = listStoredMessages(db, conversationId).find(
+    (row) => row.message.kind === "assistant",
+  );
+  if (reply === undefined || reply.message.kind !== "assistant")
+    throw new Error("no assistant reply");
   return reply.message.text;
 }
 
@@ -475,7 +683,11 @@ async function waitFor(check: () => boolean): Promise<void> {
   throw new Error("timed out");
 }
 
-async function settle(db: DatabaseSync, turnId: string, ms = 8_000): Promise<string> {
+async function settle(
+  db: DatabaseSync,
+  turnId: string,
+  ms = 8_000,
+): Promise<string> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     const state = turnState(db, turnId);

@@ -82,6 +82,10 @@ import {
   toolRule,
   turn,
   url,
+  move,
+  moveBlocker,
+  moveSignIn,
+  reach,
 } from "./model.js";
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
@@ -691,6 +695,19 @@ export const METHODS = {
   "plugin.remove": {
     params: object({ id: slug, key }),
     result: empty,
+  },
+
+  "primary.check": {
+    params: object({ target: id, reach }),
+    result: object({
+      blockers: array(moveBlocker, { max: 1000 }),
+      notes: array(text, { max: 1000 }),
+      signIns: array(moveSignIn, { max: 100 }),
+    }),
+  },
+  "primary.status": {
+    params: empty,
+    result: object({ move: nullable(move) }),
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

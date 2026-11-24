@@ -39,6 +39,8 @@ interface Session {
   readonly host: LoopHost;
   readonly later: Later;
   readonly jobs: readonly SchedulerJob[];
+  /** True while the main device is moving: nothing fires until {@link noteSchedule} runs after the move ends. */
+  readonly paused: () => boolean;
   timer: Timer | null;
   stopped: boolean;
 }
@@ -63,7 +65,12 @@ interface RoutineEnd {
 const sessions = new WeakMap<DatabaseSync, Session>();
 const runKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
-export function startScheduler(host: LoopHost, later?: Later, jobs: readonly SchedulerJob[] = []): () => void {
+export function startScheduler(
+  host: LoopHost,
+  later?: Later,
+  jobs: readonly SchedulerJob[] = [],
+  paused: () => boolean = () => false,
+): () => void {
   const existing = sessions.get(host.db);
   if (existing !== undefined && !existing.stopped) {
     return () => {
@@ -78,6 +85,7 @@ export function startScheduler(host: LoopHost, later?: Later, jobs: readonly Sch
     host,
     later: later ?? defaultLater,
     jobs,
+    paused,
     timer: null,
     stopped: false,
   };
@@ -167,6 +175,7 @@ function stopSession(session: Session): void {
 }
 
 function catchUp(session: Session): void {
+  if (session.paused()) return;
   const now = session.host.now();
   const nowIso = now.toISOString();
   const rows = session.host.db
@@ -191,7 +200,7 @@ function catchUp(session: Session): void {
 function arm(session: Session): void {
   session.timer?.cancel();
   session.timer = null;
-  if (session.stopped) return;
+  if (session.stopped || session.paused()) return;
   const nowIso = session.host.now().toISOString();
   const row = session.host.db
     .prepare(

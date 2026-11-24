@@ -17,6 +17,7 @@ import {
   label,
   message,
   modelList,
+  move,
   pinnedBots,
   NOTICE_KINDS,
   pin,
@@ -39,7 +40,7 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
- * 0028, with its `data`. `challenge`, `message.delta` and `account.signIn` are never stored:
+ * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn` and `move` are never stored:
  * their frame carries the latest stored `seq` instead of a new one, and resume
  * does not replay them.
  */
@@ -107,6 +108,7 @@ export const EVENTS = {
   pin: object({ pins: array(pin, { max: 1000 }) }),
   agent: object({ agents: array(agent, { max: 1000 }) }),
   worker: workerRecord,
+  move,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

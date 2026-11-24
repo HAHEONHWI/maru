@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -76,6 +76,9 @@ describe('scanCleanup safety', () => {
     const worktree = join(repo, '.claude', 'worktrees', 'feature-a')
     await mkdir(worktree, { recursive: true })
     await writeFile(join(worktree, 'note.txt'), 'x')
+    // Old enough for the age rule on any day the test runs, so only the rule under test may refuse an item.
+    const longAgo = new Date('2026-11-01T00:00:00.000Z')
+    await utimes(worktree, longAgo, longAgo)
 
     const runsRoot = join(root, 'runs')
     const running = join(runsRoot, '20261116-0900-live-job')
@@ -87,6 +90,7 @@ describe('scanCleanup safety', () => {
     await writeFile(join(finished, 'started_at'), '2026-11-01T00:00:00.000Z\n')
     await writeFile(join(finished, 'ended_at'), '2026-11-01T01:00:00.000Z\n')
     await writeFile(join(finished, 'result.md'), 'done\n')
+    await utimes(finished, longAgo, longAgo)
     const now = Date.parse('2026-12-01T00:00:00.000Z')
 
     const git: GitRunner = async (args, cwd) => {

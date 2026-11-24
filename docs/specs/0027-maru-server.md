@@ -341,7 +341,7 @@ If none of these is available, the daemon still starts. Storing a secret fails, 
 
 | Failure | Examples | What the loop does |
 | --- | --- | --- |
-| Transient | rate limit with a short wait, overload, 5xx, network error, cut stream, no event for 120 seconds (time a tool call of the turn spends running or waiting for an approval does not count) | Retry the same entry up to 3 times: wait 2 seconds, doubling to 30, or the provider's `Retry-After` up to 60 seconds. Then the next entry. |
+| Transient | rate limit with a short wait, overload, 5xx, network error, cut stream, no event for 120 seconds (time a tool call of the turn spends running or waiting for an approval does not count; on the `agent` wire every `session/update` counts as an event, and while the model writes a tool call's input, which Claude Code does not stream, the turn hears from it every 20 seconds for up to 15 minutes) | Retry the same entry up to 3 times: wait 2 seconds, doubling to 30, or the provider's `Retry-After` up to 60 seconds. Then the next entry. |
 | Entry unusable | sign-in expired, key rejected, plan or quota limit, billing, model not found | The next entry at once. The entry is skipped until the provider's reset time, or for 10 minutes when none is given; an account that needs sign-in is skipped until it is fixed and is flagged in Settings. |
 | Context too long | | Compact once and retry the same entry, then the next entry. |
 | Request rejected | content refusal, invalid request | No fallback. The turn ends as `error`. |
