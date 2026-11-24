@@ -632,6 +632,50 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ conversation: "conv-main" }, { conversation: "conv-main", before: 40, limit: 50 }],
     result: [{ eventSeq: 42, messages: sampleMessages, turns: [sampleTurn], more: true }],
   },
+  "artifact.list": {
+    params: [
+      {},
+      {
+        conversationId: "conv-main",
+        botId: "bot-test",
+        limit: 50,
+        before: "2026-01-02T03:04:05.000Z\tmsg-1\t0",
+      },
+    ],
+    result: [
+      {
+        artifacts: [
+          {
+            media: "media-1",
+            name: "report.html",
+            type: "text/html",
+            size: 12,
+            conversation: "conv-main",
+            message: "msg-1",
+            sender: { kind: "bot", id: "bot-test" },
+            time: at,
+          },
+        ],
+        more: false,
+      },
+      {
+        artifacts: [
+          {
+            media: "media-2",
+            name: "notes.md",
+            type: "text/markdown",
+            size: 4,
+            conversation: "conv-main",
+            message: "msg-2",
+            sender: { kind: "user" },
+            time: at,
+          },
+        ],
+        more: true,
+        next: "2026-01-02T03:04:05.000Z\tmsg-2\t0",
+      },
+    ],
+  },
   "conversation.send": {
     params: [
       { conversation: "conv-main", id: "msg-new", text: "Hi" },

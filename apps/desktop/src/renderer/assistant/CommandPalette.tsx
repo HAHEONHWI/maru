@@ -26,6 +26,9 @@ import {
 } from './paletteActions'
 import { selectAgents, selectAgentSessions, type AssistantState } from './store'
 import type { SettingsSection } from './Sidebar'
+import { artifactPaletteRows, openListedArtifact } from '../artifacts/openArtifact'
+import { useArtifactListSupport, useArtifactPaletteItems } from '../artifacts/useArtifactList'
+import type { ListedArtifact } from '../../shared/artifactList'
 import { locationLabel } from '../runs/format'
 import { useRuns } from '../runs/useRuns'
 import { openSessionInPane, getWorkspaceState } from '../workspace/workspaceStore'
@@ -80,6 +83,15 @@ type PaletteItem =
       title: string
       url: string
       icon: IconName
+    }
+  | {
+      kind: 'artifact'
+      id: string
+      title: string
+      detail: string
+      icon: IconName
+      entry: ListedArtifact
+      rows: readonly ListedArtifact[]
     }
 
 type Section = { label: string; items: PaletteItem[] }
@@ -386,6 +398,7 @@ function Row({ item }: { item: PaletteItem }) {
     case 'run-session':
     case 'move':
     case 'open-url':
+    case 'artifact':
       return (
         <>
           <span className="palette-row-icon">
@@ -431,13 +444,36 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
   )
 
   const agents = selectAgents(state)
+  const artifactSupport = useArtifactListSupport()
+  const listingArtifacts = mode.kind === 'nested' && mode.nested === 'open-artifact'
+  const artifactRows = useArtifactPaletteItems(listingArtifacts)
 
   const sections = useMemo(() => {
+    if (listingArtifacts) {
+      if (artifactSupport !== 'yes') return []
+      const items = artifactPaletteRows(artifactRows ?? [], query).map((row) => ({
+        kind: 'artifact' as const,
+        icon: 'file' as const,
+        ...row,
+      }))
+      return items.length > 0 ? [{ label: 'Artifacts', items }] : []
+    }
     if (mode.kind === 'nested') {
       return buildNestedSections(mode.nested, query, platform, agents, listing)
     }
     return buildRootSections(state, query, platform, ctx)
-  }, [mode, query, platform, agents, listing, state, ctx])
+  }, [
+    listingArtifacts,
+    artifactRows,
+    artifactSupport,
+    mode,
+    query,
+    platform,
+    agents,
+    listing,
+    state,
+    ctx,
+  ])
 
   const items = sections.flatMap((section) => section.items)
   const activeItem = items[Math.min(active, Math.max(0, items.length - 1))]
@@ -490,6 +526,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
         return
       case 'open-url':
         openUrlFromPalette(item.url)
+        return
+      case 'artifact':
+        openListedArtifact(item.entry, item.rows)
         return
     }
   }

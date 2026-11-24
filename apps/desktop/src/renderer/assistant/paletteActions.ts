@@ -1,3 +1,4 @@
+import { artifactListSupport } from '../artifacts/listClient'
 import type { IconName } from './icons'
 import type { SettingsSection } from './Sidebar'
 import { appearanceStore, type ThemePreference, type WindowMaterial } from './settings'
@@ -27,7 +28,8 @@ import type { AssistantStore } from './store'
 
 export type PaletteActionGroup = 'workspace' | 'open' | 'settings'
 
-export type PaletteNestedKind = 'focus-pane' | 'move-pane' | 'open-session' | 'open-url'
+export type PaletteNestedKind =
+  'focus-pane' | 'move-pane' | 'open-session' | 'open-url' | 'open-artifact'
 
 export type PaletteActionContext = {
   readonly platform: string
@@ -308,6 +310,15 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'globe',
     keywords: ['browser', 'url', 'http', 'https', 'web'],
     nested: 'open-url',
+  })
+  registerPaletteAction({
+    id: 'open:artifact',
+    group: 'open',
+    title: 'Open artifact…',
+    icon: 'file',
+    keywords: ['artifact', 'page', 'html', 'markdown', 'svg', 'file'],
+    nested: 'open-artifact',
+    disabled: () => artifactListSupport() !== 'yes',
   })
 
   registerPaletteAction({

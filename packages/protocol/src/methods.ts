@@ -4,6 +4,7 @@ import {
   allowlist,
   appearance,
   approval,
+  artifactListEntry,
   attachment,
   base64url,
   bot,
@@ -176,6 +177,21 @@ export const METHODS = {
   "conversation.read": {
     params: object({ conversation: id }, { before: seq, limit: integer({ min: 1, max: 500 }) }),
     result: object({ eventSeq: seq, messages: array(message), turns: array(turn), more: boolean }),
+  },
+  "artifact.list": {
+    params: object(
+      {},
+      {
+        conversationId: id,
+        botId: id,
+        limit: integer({ min: 1, max: 200 }),
+        before: string({ min: 1, max: 400 }),
+      },
+    ),
+    result: object(
+      { artifacts: array(artifactListEntry, { max: 200 }), more: boolean },
+      { next: string({ min: 1, max: 400 }) },
+    ),
   },
   "conversation.send": {
     params: object(

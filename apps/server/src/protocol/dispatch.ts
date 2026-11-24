@@ -38,6 +38,7 @@ import { gateBot, noteBotChange } from "../approvals/gate.js";
 import { allowCleared, listApprovals, resolveApproval } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
+import { listArtifacts } from "../media/artifact-list.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
@@ -276,6 +277,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "prefs.groups.set": ({ db, now }, _caller, params) => setGroups(db, params, now().toISOString()),
   "prefs.appearance.set": ({ db, now }, _caller, params) => setAppearance(db, params, now().toISOString()),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
+  "artifact.list": ({ db }, _caller, params) => listArtifacts(db, params),
   "conversation.send": (services, _caller, params) => {
     const result = sendConversation(services, params);
     markConversationWorkersSeen(services.db, params.conversation, services.now().toISOString());

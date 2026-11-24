@@ -41,6 +41,8 @@ export const STATES = [
   { id: "chat-server-refused", scenario: "refused", enter: null },
   { id: "chat-bot3", scenario: "default", enter: ["bot", 3] },
   { id: "palette", scenario: "default", enter: ["palette"] },
+  { id: "palette-artifacts", scenario: "default", enter: ["palette-artifacts"] },
+  { id: "chat-artifacts", scenario: "default", enter: ["chat-artifacts"] },
   {
     id: "workspace-tabs",
     scenario: "default",
@@ -970,6 +972,45 @@ export async function enterState(action, arg, mac) {
     return wait(() => document.querySelector(".palette"), "palette").then(
       () => true,
     );
+  }
+  if (action === "palette-artifacts") {
+    const search = document.querySelector(
+      ".titlebar button[aria-label^='Search']",
+    );
+    if (search) search.click();
+    else chord("k", "KeyK");
+    const input = await wait(() => document.querySelector(".palette-input"), "palette");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (setter) setter.call(input, "artifact");
+    else input.value = "artifact";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const option = await wait(
+      () =>
+        [...document.querySelectorAll(".palette [role='option']")].find((row) =>
+          (row.textContent || "").includes("Open artifact"),
+        ),
+      "Open artifact",
+    );
+    option.click();
+    return wait(
+      () =>
+        [...document.querySelectorAll(".palette [role='option']")].find((row) =>
+          (row.textContent || "").includes("weekly-report.html"),
+        ),
+      "artifact list",
+    ).then(() => true);
+  }
+  if (action === "chat-artifacts") {
+    const button = await wait(
+      () => document.querySelector("button[aria-label='Artifacts']"),
+      "Artifacts",
+    );
+    button.click();
+    return wait(() => {
+      const dialog = document.querySelector(".pane-library-dialog");
+      if (!dialog) return null;
+      return (dialog.textContent || "").includes("weekly-report.html") ? true : null;
+    }, "conversation artifacts");
   }
   if (action === "group-live" || action === "group-live-reply") {
     const writing = action === "group-live-reply";
