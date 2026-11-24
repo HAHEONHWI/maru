@@ -175,15 +175,14 @@ previous install and the previous `maru` in place. `--dry-run` runs steps 1 to
 
 #### One `maru`
 
-On Linux the desktop app is also installed as `~/.local/bin/maru`. The two
-installs must not overwrite each other without saying so.
+The desktop app is not installed on Linux. `install.sh` without `--server`
+refuses and tells the user to pass `--server`, so it does not write
+`~/.local/bin/maru`.
 
 - The server launcher carries the line `# maru-server-launcher`. A `maru`
   that is a symbolic link to a file with that line is the server command.
 - `--server` replaces only the server command. Any other `maru` in
   `MARU_BIN_DIR` makes it refuse and name `MARU_BIN_DIR`.
-- The Linux desktop install refuses to replace the server command and names
-  `MARU_INSTALL_DIR`.
 - After the install, when another `maru` comes first on `PATH`, the installer
   says which one. It does not remove files it did not write.
 
@@ -255,8 +254,8 @@ Maru Server (`--server`):
   dry-run writes nothing; two installs leave one `maru`, a link to the
   launcher, and the launcher runs the built CLI; the tag check and the
   checksum pin; refusing Node older than 24; refusing to replace a `maru` it
-  did not write; the Linux desktop install refusing to replace the server
-  command.
+  did not write; a Linux desktop install refusing and leaving the server
+  `maru` link in place.
 - By hand before a release: a real `--server` install into a temporary `HOME`
   from a checkout (`MARU_SERVER_SOURCE`), then `maru serve`, `maru status` and
   `maru doctor` against a temporary `MARU_HOME`.

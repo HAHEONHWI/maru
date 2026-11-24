@@ -176,13 +176,14 @@ test('server install refuses to replace a maru it did not write', { skip }, (t) 
   assert.equal(existsSync(box.serverDir), false)
 })
 
-test('desktop install refuses to replace the server command', { skip: skip || !linuxDesktop }, (t) => {
+test('desktop install on Linux points at Maru Server', { skip: skip || !linuxDesktop }, (t) => {
   const box = sandbox(t)
   const server = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
   assert.equal(server.status, 0, server.stderr)
   const res = install(box, ['--dry-run', '--no-deps'])
   assert.notEqual(res.status, 0)
-  assert.match(res.stderr, /is the Maru Server command/)
+  assert.match(res.stderr, /macOS arm64 only/)
+  assert.match(res.stderr, /--server/)
   assert.equal(readlinkSync(box.link), join(box.serverDir, 'bin', 'maru'))
 })
 
