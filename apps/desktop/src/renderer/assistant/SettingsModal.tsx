@@ -36,6 +36,7 @@ import { useServerConnectors, useServerConnectorsApi } from './useServerConnecto
 import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
+import { UsageSettings } from '../usage/UsageSettings'
 
 const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -234,13 +235,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
 }
 
 function Usage() {
-  return (
-    <Group title="This month">
-      <Row label="Tokens" description="Per-agent token use, once the server reports it.">
-        <span className="settings-value">Not available yet</span>
-      </Row>
-    </Group>
-  )
+  return <UsageSettings />
 }
 
 function BriefingsSettings() {

@@ -62,7 +62,11 @@ describe("listUsage", () => {
     const { services } = setup(["claude", "agy", "grok"], { "/fake/agy -p /quota": "Signed out\n" });
     const { agents } = await listUsage(services, {});
     const unknown = Object.fromEntries(agents.map((agent) => [agent.agent, agent.unknown]));
-    expect(unknown).toMatchObject({ claude: "Could not read usage", antigravity: "No usage reported", grok: "Could not read usage" });
+    expect(unknown).toMatchObject({
+      claude: "Couldn't read Claude usage: failed",
+      antigravity: "No usage reported",
+      grok: "Couldn't read Grok usage: failed",
+    });
     expect(agents.every((agent) => agent.unknown === null || agent.limits.length === 0)).toBe(true);
   });
 
@@ -95,6 +99,18 @@ describe("listUsage", () => {
     const phrase = "Error: `grok usage` can't show your plan's usage here yet.";
     const { services } = setup(["grok"], {}, { "/fake/grok usage --json": phrase });
     const { agents } = await listUsage(services, {});
-    expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe("Grok cannot report usage here");
+    expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe(
+      "Couldn't read Grok usage: Grok cannot report usage here",
+    );
+  });
+
+  it("keeps a CLI's file path out of the failure phrase", async () => {
+    const message = "Command failed: /tmp/secret/claude -p /usage\nbad token at /tmp/secret/claude";
+    const { services } = setup(["claude"], {}, { "/fake/claude -p /usage": message });
+    const { agents } = await listUsage(services, {});
+    const unknown = agents.find((agent) => agent.agent === "claude")?.unknown ?? "";
+    expect(unknown.startsWith("Couldn't read Claude usage:")).toBe(true);
+    expect(unknown).not.toMatch(/[/\\]/);
+    expect(unknown.length).toBeLessThanOrEqual(200);
   });
 });

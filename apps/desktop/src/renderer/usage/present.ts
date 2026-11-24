@@ -11,19 +11,10 @@ export const AGENT_LABEL: Record<UsageAgentName, string> = {
 export const USAGE_SORTS = ['used', 'resets', 'name'] as const
 export type UsageSort = (typeof USAGE_SORTS)[number]
 
-/** A bar at or above this percent uses the warning colour. Chips stay neutral. */
+/** A bar at or above this percent uses the warning colour. */
 export const WARNING_AT = 90
 
-const GENERIC = new Set([
-  'all models',
-  'claude',
-  'codex',
-  'cursor',
-  'grok',
-  'antigravity',
-  'gemini',
-  'usage',
-])
+const GENERIC = new Set(['all models', 'claude', 'codex', 'cursor', 'grok', 'antigravity', 'usage'])
 
 const FIVE_HOURS = 300
 const DAY = 1_440
@@ -69,36 +60,54 @@ export function windowLabel(minutes: number | null): string | null {
   return `${minutes} min`
 }
 
-export type Headline = {
-  readonly meter: UsageLimitView
-  readonly percent: number
-  readonly warn: boolean
-  readonly callout: string
-  readonly chip: string
+/** A generic limit is named by its window. A name shared by two windows keeps both. */
+export function barLabel(limit: UsageLimitView, siblings: readonly UsageLimitView[]): string {
+  const family = limit.name.replace(/ and /gi, '/')
+  const win = shortWindow(limit.window)
+  if (isGeneric(limit.name)) return win ?? family
+  const same = siblings.filter((item) => item.name === limit.name).length
+  if (same > 1 && win) return `${family} ${win}`
+  return family
 }
 
-/** Meter is the fullest generic limit. Callout names a specific limit only when it is hotter. */
-export function headline(agent: UsageAgentView, now: number): Headline | null {
+export function topLimit(agent: UsageAgentView): UsageLimitView | null {
   if (agent.unknown !== null || agent.limits.length === 0) return null
-  const generic = agent.limits.filter((limit) => isGeneric(limit.name))
-  const meter = fullest(generic.length > 0 ? generic : agent.limits)
-  if (meter === null) return null
-  const percent = roundPercent(meter.usedPercent)
-  const hottest = fullest(agent.limits.filter((limit) => !isGeneric(limit.name)))
-  const hotPercent = hottest === null ? null : roundPercent(hottest.usedPercent)
-  const soon = countdown(soonestReset(agent.limits), now)
-  const callout =
-    hottest !== null && hotPercent !== null && hotPercent > percent
-      ? `${hottest.name} ${hotPercent}%`
-      : (soon ?? meter.name)
-  const top = fullest(agent.limits)
-  const chip =
-    top !== null && !isGeneric(top.name)
-      ? `${roundPercent(top.usedPercent)}% ${top.name}`
-      : soon
-        ? `${percent}% ${soon}`
-        : `${percent}%`
-  return { meter, percent, warn: percent >= WARNING_AT, callout, chip }
+  return fullest(agent.limits)
+}
+
+export function resetsIn(limits: readonly UsageLimitView[], now: number): string | null {
+  const left = countdown(soonestReset(limits), now)
+  if (left === null) return null
+  if (left === 'now') return 'Resets now'
+  return `Resets in ${left}`
+}
+
+export function limitCaption(
+  limit: UsageLimitView,
+  siblings: readonly UsageLimitView[],
+  now: number,
+): string {
+  const name = barLabel(limit, siblings)
+  const left = countdown(limit.resetsAt, now)
+  if (left === null) return name
+  if (left === 'now') return `${name} · resets now`
+  return `${name} · resets in ${left}`
+}
+
+export function updatedLabel(checkedAt: string, now: number): string {
+  const at = Date.parse(checkedAt)
+  if (!Number.isFinite(at)) return 'Updated'
+  const age = Math.max(0, now - at)
+  if (age < MINUTE) return 'Updated just now'
+  const left = countdown(new Date(now + age).toISOString(), now)
+  return left ? `Updated ${left} ago` : 'Updated just now'
+}
+
+function shortWindow(minutes: number | null): string | null {
+  if (minutes === FIVE_HOURS) return '5h'
+  if (minutes === DAY) return 'day'
+  if (minutes === WEEK) return 'wk'
+  return windowLabel(minutes)
 }
 
 export function sortAgents(agents: readonly UsageAgentView[], sort: UsageSort): UsageAgentView[] {

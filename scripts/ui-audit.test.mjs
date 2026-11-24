@@ -84,6 +84,7 @@ test("every state has a unique id and a known scenario", () => {
         "devices-moved-far",
         "import-conflict",
         "usage-unknown",
+        "usage-error",
       ].includes(state.scenario),
       state.id,
     );

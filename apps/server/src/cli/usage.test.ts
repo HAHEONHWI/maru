@@ -1,7 +1,24 @@
-import { describe, expect, it } from "vitest";
-import { formatUsage, parseUsageCommand } from "./usage.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { formatUsage, parseUsageCommand, runUsage, USAGE_CALL_TIMEOUT_MS } from "./usage.js";
+
+const callMethod = vi.hoisted(() => vi.fn());
+
+vi.mock("./client.js", () => ({ callMethod }));
 
 const AT = "2026-03-10T09:00:00.000Z";
+
+describe("runUsage", () => {
+  beforeEach(() => {
+    callMethod.mockReset();
+  });
+
+  it("waits longer than one agent CLI read", async () => {
+    callMethod.mockResolvedValue({ agents: [], checkedAt: AT });
+    await runUsage(true, "test.sock");
+    expect(callMethod).toHaveBeenCalledWith("test.sock", "usage.list", { refresh: true }, USAGE_CALL_TIMEOUT_MS, undefined);
+    expect(USAGE_CALL_TIMEOUT_MS).toBeGreaterThan(45_000);
+  });
+});
 
 describe("parseUsageCommand", () => {
   it("reads --refresh and refuses anything else", () => {

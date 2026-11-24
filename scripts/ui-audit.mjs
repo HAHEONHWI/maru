@@ -597,13 +597,14 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "stream"],
   },
-  { id: "usage-strip", scenario: "default", enter: null },
-  { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
   { id: "usage-detailed", scenario: "default", enter: ["usage", "detailed"] },
+  { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
+  { id: "usage-detail", scenario: "default", enter: ["usage", "detail"] },
+  { id: "usage-error", scenario: "usage-error", enter: ["usage", "error"] },
   {
     id: "usage-unknown",
     scenario: "usage-unknown",
-    enter: ["usage", "compact"],
+    enter: ["usage", "unknown"],
   },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
@@ -617,6 +618,7 @@ export const STATES = [
 const SCENARIOS = {
   default: { messages: 0 },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
+  "usage-error": { messages: 0, query: { fakeUsage: "error" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
@@ -2113,20 +2115,56 @@ export async function enterState(action, arg, mac) {
     return true;
   }
   if (action === "usage") {
-    const openUsage = await wait(
-      () => document.querySelector("button[aria-label='Usage, all agents']"),
-      "usage strip",
+    chord(",", "Comma");
+    const tab = await wait(
+      () =>
+        [...document.querySelectorAll(".modal [role='tab']")].find(
+          (el) => el.textContent.trim() === "Usage",
+        ),
+      "usage tab",
     );
-    openUsage.click();
-    await wait(() => document.querySelector(".usage-popover"), "usage popover");
-    if (arg === "detailed") {
-      const detailed = [...document.querySelectorAll(".usage-popover .segment")].find(
-        (el) => (el.textContent || "").trim() === "Detailed",
+    tab.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+    );
+    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    tab.click();
+    await wait(
+      () => tab.getAttribute("aria-selected") === "true",
+      "usage tab selected",
+    );
+    const panel = await wait(
+      () => document.querySelector(".usage-panel"),
+      "usage panel",
+    );
+    if (arg === "compact") {
+      const compact = [...panel.querySelectorAll(".segment")].find(
+        (el) => (el.textContent || "").trim() === "Compact",
       );
-      if (!detailed) throw new Error("missing Detailed segment");
-      detailed.click();
+      if (!compact) throw new Error("missing Compact segment");
+      compact.click();
       await wait(
-        () => document.querySelector(".usage-popover[data-view='detailed']"),
+        () => document.querySelector(".usage-panel[data-view='compact']"),
+        "compact usage",
+      );
+    } else if (arg === "detail") {
+      const row = await wait(
+        () => document.querySelector("button[aria-label='Claude usage']"),
+        "claude usage",
+      );
+      row.click();
+      await wait(
+        () => document.querySelector(".usage-panel[data-view='detail']"),
+        "usage detail",
+      );
+    } else if (arg === "error") {
+      await wait(
+        () =>
+          document.querySelector(".usage-panel[data-view='error'] [role='alert']"),
+        "usage error",
+      );
+    } else {
+      await wait(
+        () => document.querySelector(".usage-panel[data-view='detailed']"),
         "detailed usage",
       );
     }
