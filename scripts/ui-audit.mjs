@@ -72,6 +72,7 @@ export const STATES = [
   },
   { id: "artifacts-list", scenario: "default", enter: ["artifacts", "list"] },
   { id: "artifacts-document", scenario: "default", enter: ["artifacts", "document"] },
+  { id: "artifacts-empty", scenario: "default", enter: ["artifacts", "empty"] },
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
   {
     id: "new-bot",
@@ -2320,6 +2321,9 @@ export async function enterState(action, arg, mac) {
         },
       ]);
       await hook.openDocument("document-plan");
+    } else if (arg === "empty") {
+      hook.seed([{ id: "document-empty", title: "" }]);
+      await hook.openDocument("document-empty");
     } else {
       await hook.openHome();
     }
