@@ -1,7 +1,14 @@
 import type { NotificationSettings } from '../../shared/notifications'
 
 export type NoticeKind =
-  'reply' | 'worker-done' | 'worker-failed' | 'needs-input' | 'turn-failed' | 'worker' | 'approval'
+  | 'reply'
+  | 'worker-done'
+  | 'worker-failed'
+  | 'needs-input'
+  | 'turn-failed'
+  | 'worker'
+  | 'approval'
+  | 'backup'
 
 export type Notice = {
   kind: NoticeKind
@@ -21,6 +28,7 @@ const QUIET_BODY: Record<NoticeKind, string> = {
   'turn-failed': 'Reply failed',
   worker: 'Worker update',
   approval: 'Needs your approval',
+  backup: 'Backup failed',
 }
 
 export type NoticeContext = {

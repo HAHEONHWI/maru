@@ -30,6 +30,7 @@ import { startCapacitySweep } from "../devices/capacity.js";
 import { refreshSshAgents } from "../agents/ssh.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
+import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startDailyJob } from "../daily/daily.js";
 import { closeNoteStore } from "../notes/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
@@ -136,6 +137,8 @@ export interface ServeOptions {
   readonly dialReach?: DialReach;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly workerWatchMs?: number;
+  /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
+  readonly deviceOf?: DeviceOf;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -315,6 +318,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       ...(options.dialReach === undefined ? {} : { dial: options.dialReach }),
     },
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
+    ...(options.deviceOf === undefined ? {} : { deviceOf: options.deviceOf }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,
     log: (level, event, fields) => {
@@ -364,6 +368,14 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     const reflector = createSkillReflector(skills);
     const stopHooks = startHooks(services);
     const stopDaily = startDailyJob(services);
+    const stopBackup = startBackupSchedule({
+      ...services,
+      logger: {
+        warn(message) {
+          logger.write("error", "backup", { message });
+        },
+      },
+    });
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
     watcher.start();
     const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
@@ -386,6 +398,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopScheduler();
         stopHooks();
         stopDaily();
+        stopBackup();
         stopCapacity();
         closeNoteStore(db);
         move.close();

@@ -2,6 +2,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { restoreData } from "../backup/backup.js";
+import { clearBackupSchedule } from "../backup/schedule.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { DATABASE_FILENAME, FILE_MODE } from "../daemon/paths.js";
@@ -164,6 +165,7 @@ function applyRowChanges(database: string, manifest: Manifest): void {
         ref: manifest.move.target.device,
         createdAt: now,
       });
+      clearBackupSchedule(db);
     });
   } finally {
     db.close();

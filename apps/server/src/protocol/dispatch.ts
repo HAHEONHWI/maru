@@ -67,6 +67,7 @@ import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
+import { backupStatus, setBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { backlinksFor, searchNotes } from "../notes/search.js";
 import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
@@ -112,6 +113,8 @@ export interface Services {
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly loadProvider?: ProviderSource;
   readonly log?: AccountLog;
+  /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
+  readonly deviceOf?: DeviceOf;
 }
 
 export type Caller =
@@ -426,6 +429,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
   "note.search": ({ db }, _caller, params) => searchNotes(db, params),
   "note.backlinks": ({ db }, _caller, params) => backlinksFor(db, params.id),
+  "backup.status": (services) => backupStatus(services),
+  "backup.schedule": (services, _caller, params) => setBackupSchedule(services, params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

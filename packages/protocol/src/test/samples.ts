@@ -1371,6 +1371,51 @@ export const METHOD_SAMPLES: MethodSamples = {
       { links: [{ id: "note-2", title: "Tasks", kind: "link", snippet: "see [Plan](maru://note/note-1)" }] },
     ],
   },
+  "backup.status": {
+    params: [{}],
+    result: [
+      { schedule: null, warning: null, run: null },
+      {
+        schedule: { folder: "/home/test/backups", at: "03:00", keep: 14, sameDisk: false },
+        warning: null,
+        run: {
+          id: "bak-1",
+          started: at,
+          finished: at,
+          file: "/home/test/backups/maru-backup.tar",
+          size: 10,
+          notesSeq: 4,
+          error: null,
+        },
+      },
+      {
+        schedule: { folder: "/home/test/data", at: "03:00", keep: 14, sameDisk: true },
+        warning: "Backups are on the same disk as the data",
+        run: {
+          id: "bak-2",
+          started: at,
+          finished: at,
+          file: "/home/test/data/maru-backup.tar",
+          size: null,
+          notesSeq: null,
+          error: "the folder is missing",
+        },
+      },
+    ],
+  },
+  "backup.schedule": {
+    params: [
+      { key: "k-backup", folder: "/home/test/backups", at: "03:00", keep: 14 },
+      { key: "k-backup-off", off: true },
+    ],
+    result: [
+      {
+        schedule: { folder: "/home/test/backups", at: "03:00", keep: 14, sameDisk: false },
+        warning: null,
+      },
+      { schedule: null, warning: null },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -1417,6 +1462,7 @@ export const EVENT_SAMPLES: EventSamples = {
     { kind: "worker", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 done. Review" },
     { kind: "failed", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 failed. Review" },
     { kind: "input", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 needs-input. Review" },
+    { kind: "backup", bot: "backup", conversation: "backup", seq: 0, title: "Backup failed", text: "the folder is missing" },
   ],
   connector: [
     { change: "upsert", connector: sampleConnector },
@@ -1488,4 +1534,24 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "delete", id: "note-1" },
   ],
   "note.update": [{ id: "note-1", update: "AQ", origin: "dev-1" }],
+  backup: [
+    {
+      id: "bak-1",
+      started: at,
+      finished: at,
+      file: "/home/test/backups/maru-backup.tar",
+      size: 10,
+      notesSeq: 4,
+      error: null,
+    },
+    {
+      id: "bak-2",
+      started: at,
+      finished: at,
+      file: "/home/test/data/maru-backup.tar",
+      size: null,
+      notesSeq: null,
+      error: "the folder is missing",
+    },
+  ],
 };

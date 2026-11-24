@@ -21,6 +21,7 @@ import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
 import { parsePrefsRef, readAppearance, readGroups, readPins } from "../prefs/prefs.js";
 import { readNoteRow, toNoteRecord } from "../notes/record.js";
+import { readBackupNotice, readBackupRun } from "../backup/schedule.js";
 
 export { newestSeq };
 
@@ -203,6 +204,14 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
       const row = readNoteRow(db, ref);
       const data = row === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, note: toNoteRecord(row) };
       return { event: "note", seq: event.seq, data };
+    }
+    case "backup": {
+      const run = readBackupRun(db, ref);
+      return run === null ? null : { event: "backup", seq: event.seq, data: run };
+    }
+    case "backup-notice": {
+      const data = readBackupNotice(db, ref);
+      return data === null ? null : { event: "notice", seq: event.seq, data };
     }
     default:
       return null;

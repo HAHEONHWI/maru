@@ -457,6 +457,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "import":
     case "note":
     case "note.update":
+    case "backup":
     case "reaction":
     case "approval":
     case "notice":

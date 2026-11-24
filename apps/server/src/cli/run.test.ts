@@ -219,9 +219,22 @@ describe("maru commands", () => {
     expect(() => parseArgs(["service"])).toThrow(/maru service install/);
     expect(() => parseArgs(["service", "install", "--now"])).toThrow(/no arguments/);
     expect(parseArgs(["backup", "snap.tar"])).toEqual({ command: "backup", file: "snap.tar" });
+    expect(parseArgs(["backup", "status"])).toEqual({ command: "backup-status" });
+    expect(parseArgs(["backup", "schedule", "--off"])).toEqual({ command: "backup-schedule", off: true });
+    expect(parseArgs(["backup", "schedule", "--folder", "backups", "--at", "03:00", "--keep", "2"])).toEqual({
+      command: "backup-schedule",
+      folder: "backups",
+      at: "03:00",
+      keep: 2,
+    });
     expect(parseArgs(["restore", "snap.tar"])).toEqual({ command: "restore", file: "snap.tar" });
     expect(() => parseArgs(["backup"])).toThrow(/usage: maru backup <file>/);
     expect(() => parseArgs(["backup", "snap.tar", "extra"])).toThrow(/usage: maru backup <file>/);
+    expect(() => parseArgs(["backup", "status", "extra"])).toThrow(/no arguments/);
+    expect(() => parseArgs(["backup", "schedule"])).toThrow(/--folder/);
+    expect(() => parseArgs(["backup", "schedule", "--off", "--folder", "backups"])).toThrow(/--off/);
+    expect(() => parseArgs(["backup", "schedule", "--folder", "backups", "--at", "25:00"])).toThrow(/HH:MM/);
+    expect(() => parseArgs(["backup", "schedule", "--folder", "backups", "--keep", "0"])).toThrow(/1 to 1000/);
     expect(() => parseArgs(["restore"])).toThrow(/usage: maru restore <file>/);
     expect(() => parseArgs(["restore", "snap.tar", "extra"])).toThrow(/usage: maru restore <file>/);
     expect(parseArgs(["run", "ls"])).toEqual({ command: "run", run: { action: "ls" } });
