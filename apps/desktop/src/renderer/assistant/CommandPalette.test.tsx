@@ -2,6 +2,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/assistant'
+import { resetCatalog, startCatalog } from '../artifacts/catalog'
+import { setDocumentsApi } from '../artifacts/client'
+import { createDocumentsMemory } from '../artifacts/memory'
 import { AssistantApp } from './AssistantPanel'
 import { resetPaletteActions } from './paletteActions'
 import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
@@ -11,6 +14,8 @@ afterEach(() => {
   cleanup()
   resetPaletteActions()
   resetWorkspaceState()
+  setDocumentsApi(null)
+  resetCatalog()
 })
 
 const agent = (id: string, name: string, isDefault = false): Agent => ({
@@ -146,6 +151,47 @@ describe('CommandPalette', () => {
     press('k')
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+  })
+
+  it('lists documents by title and offers New document and Search documents', async () => {
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([
+      { id: 'document-field', title: 'Field report' },
+      { id: 'document-empty', title: '' },
+    ])
+    startCatalog(api)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+
+    fireEvent.change(input, { target: { value: 'new document' } })
+    expect(
+      optionNames().some(
+        (name) => name?.includes('New document') && name?.includes('Ctrl+Shift+N'),
+      ),
+    ).toBe(true)
+
+    fireEvent.change(input, { target: { value: 'search documents' } })
+    expect(
+      optionNames().some(
+        (name) => name?.includes('Search documents') && name?.includes('Ctrl+Alt+F'),
+      ),
+    ).toBe(true)
+
+    fireEvent.change(input, { target: { value: 'field report' } })
+    expect(optionNames().some((name) => name?.includes('Field report'))).toBe(true)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(
+      listPanes(getWorkspaceState().tree).some((pane) => pane.ref === 'doc:document-field'),
+    ).toBe(true)
+
+    press('k')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search bots, chats, actions' }), {
+      target: { value: 'untitled' },
+    })
+    expect(optionNames().some((name) => name?.includes('Untitled'))).toBe(true)
   })
 
   it('lists workspace actions and runs Split right', async () => {

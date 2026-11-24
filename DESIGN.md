@@ -427,7 +427,7 @@ The editor has a one-line title, a properties header on pages (**Add property**,
 
 Search documents opens the documents home and focuses the title filter. That filter matches titles on this device. Full-text search is a later change. The command palette also lists documents by title.
 
-An empty documents home says there are no documents yet. A tree shows nested titles. An open document shows the title and the body. Trash lists trashed documents.
+An empty documents home says there are no documents yet. A tree shows nested titles. An open document shows the title and the body. An empty title is shown as **Untitled** in the tab, the palette, and the list. The stored title stays empty. Trash lists trashed documents.
 
 ## Components
 

@@ -35,6 +35,21 @@ describe('paletteActions registry', () => {
     expect(listPaletteActions().some((action) => action.title === 'New topic')).toBe(false)
   })
 
+  it('lists New document and Search documents with their chords', () => {
+    const created = listPaletteActions().find((entry) => entry.id === 'open:new-document')
+    const search = listPaletteActions().find((entry) => entry.id === 'open:search-documents')
+    expect(created?.title).toBe('New document')
+    expect(search?.title).toBe('Search documents')
+    expect(created?.group).toBe('open')
+    expect(search?.group).toBe('open')
+    expect(created?.shortcut?.('darwin')).toBe('⌘⇧N')
+    expect(created?.shortcut?.('linux')).toBe('Ctrl+Shift+N')
+    expect(created?.shortcut?.('win32')).toBe('Ctrl+Shift+N')
+    expect(search?.shortcut?.('darwin')).toBe('⌘⇧F')
+    expect(search?.shortcut?.('linux')).toBe('Ctrl+Alt+F')
+    expect(search?.shortcut?.('win32')).toBe('Ctrl+Alt+F')
+  })
+
   it('lists New tab with the platform shortcut and opens a picker pane', () => {
     const action = listPaletteActions().find((entry) => entry.id === 'workspace:new-tab')
     expect(action?.shortcut?.('darwin')).toBe('⌘T')

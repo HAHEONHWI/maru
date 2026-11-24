@@ -120,9 +120,29 @@ export async function restoreDocument(id: string): Promise<void> {
   setDocumentAlert(result.ok ? null : result.message)
 }
 
+const FILTER_FOCUS_FRAMES = 8
+
+function focusListFilter(paneId: string): void {
+  const attempt = (): boolean => {
+    if (typeof document === 'undefined') return false
+    const slot = document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
+    const field = slot?.querySelector<HTMLElement>('.documents-search')
+    if (!field) return false
+    field.focus()
+    return true
+  }
+  if (attempt()) return
+  if (typeof requestAnimationFrame !== 'function') return
+  let frames = 0
+  const retry = () => {
+    if (attempt()) return
+    frames += 1
+    if (frames >= FILTER_FOCUS_FRAMES) return
+    requestAnimationFrame(retry)
+  }
+  requestAnimationFrame(retry)
+}
+
 export function searchDocuments(): void {
-  openArtifactsHome()
-  const focus = () => document.querySelector<HTMLElement>('.documents-search')?.focus()
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focus)
-  else focus()
+  focusListFilter(openArtifactsHome())
 }
