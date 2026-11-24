@@ -62,6 +62,7 @@ import {
   type WorkerWatch,
   type WorkerWatchTimer,
 } from "./worker-events.js";
+import { acpRequestHandlers, closeJoinedAcp, settleRestartedAcpWorkers } from "./acp-requests.js";
 import { workerRequestHandlers } from "./worker-requests.js";
 import { terminalRequestHandlers } from "./terminal-requests.js";
 import { reportOwnAgents } from "./agents.js";
@@ -118,6 +119,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   const requests = createDeviceRequests({
     "device.ping": pingHandler(record.device),
     ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...acpRequestHandlers({ db, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...workerEventHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...terminalRequestHandlers({
       dataDir: paths.root,
@@ -224,6 +226,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     forward?.stop();
     stopExpiry?.();
     watch?.stop();
+    await closeQuietly(() => closeJoinedAcp());
     reporter.stop();
     await closeQuietly(() => link.stop());
     await closeQuietly(() => saver.flush());
@@ -235,6 +238,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   };
   try {
     migrate(db);
+    settleRestartedAcpWorkers(db);
     watch = startWorkerWatch({
       db,
       dataDir: paths.root,

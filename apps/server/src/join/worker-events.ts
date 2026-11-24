@@ -1,10 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { DeviceParams, DeviceResult } from "@chaeyn/maru-protocol";
+import type { RowChange } from "../engines/rows.js";
 import { parseWorkerTarget, readSourceRunFact } from "../workers/launch.js";
 import { openLocalSource } from "../runs/runs.js";
 import type { DeviceRequestHandlers } from "./requests.js";
 
 export const WORKER_WATCH_MS = 5_000;
+
+/** One answer stays under the one-megabyte frame, so a batch stops around here and the next pull continues. */
+const EVENT_FRAME_BUDGET = 700_000;
 
 export type WorkerWatchTimer = (run: () => void, intervalMs: number) => () => void;
 
@@ -21,6 +25,18 @@ export interface WorkerEventRow {
   readonly time: string;
   readonly run: string;
   readonly turnEnded: boolean;
+  readonly rows: readonly RowChange[];
+  readonly progress: string | null;
+}
+
+export interface RecordedWorkerEvent {
+  readonly worker: string;
+  readonly tmux: string;
+  readonly time: string;
+  readonly run: string;
+  readonly turnEnded: boolean;
+  readonly rows: readonly RowChange[];
+  readonly progress: string | null;
 }
 
 interface DeviceWorkerRow {
@@ -69,7 +85,7 @@ export async function checkDeviceWorkers(deps: WorkerEventDeps, now: Date): Prom
 
 export function readWorkerEvents(db: DatabaseSync, after: number | null, limit: number): WorkerEventRow[] {
   const rows = db
-    .prepare("SELECT id, worker, tmux, time, run, turn_ended FROM worker_outbox WHERE id > ? ORDER BY id LIMIT ?")
+    .prepare("SELECT id, worker, tmux, time, run, turn_ended, rows, progress FROM worker_outbox WHERE id > ? ORDER BY id LIMIT ?")
     .all(after ?? 0, limit);
   return rows.map((row) => ({
     id: Number(row["id"]),
@@ -78,7 +94,39 @@ export function readWorkerEvents(db: DatabaseSync, after: number | null, limit: 
     time: String(row["time"]),
     run: String(row["run"]),
     turnEnded: Number(row["turn_ended"]) !== 0,
+    rows: rowsOf(row["rows"]),
+    progress: typeof row["progress"] === "string" ? row["progress"] : null,
   }));
+}
+
+export function recordWorkerEvent(db: DatabaseSync, event: RecordedWorkerEvent): void {
+  db.prepare("INSERT INTO worker_outbox (worker, tmux, time, run, turn_ended, rows, progress) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+    event.worker,
+    event.tmux,
+    event.time,
+    event.run,
+    event.turnEnded ? 1 : 0,
+    event.rows.length === 0 ? null : JSON.stringify(event.rows),
+    event.progress,
+  );
+}
+
+export function forgetWatchedWorker(db: DatabaseSync, worker: string): void {
+  forgetDeviceWorker(db, worker);
+}
+
+/** Keeps at least one event. A shorter batch ends this pull; the next one continues from the cursor. */
+export function limitWorkerEvents<T>(events: readonly T[]): T[] {
+  const kept: T[] = [];
+  let size = 2;
+  for (const event of events) {
+    const next = Buffer.byteLength(JSON.stringify(event));
+    const extra = kept.length === 0 ? next : next + 1;
+    if (kept.length > 0 && size + extra > EVENT_FRAME_BUDGET) break;
+    kept.push(event);
+    size += extra;
+  }
+  return kept;
 }
 
 export function ackWorkerEvents(db: DatabaseSync, through: number): void {
@@ -88,7 +136,7 @@ export function ackWorkerEvents(db: DatabaseSync, through: number): void {
 export function workerEventHandlers(deps: WorkerEventDeps): DeviceRequestHandlers {
   return {
     "worker.events": (params: DeviceParams<"worker.events">): DeviceResult<"worker.events"> => ({
-      events: readWorkerEvents(deps.db, params.after, params.limit),
+      events: limitWorkerEvents(readWorkerEvents(deps.db, params.after, params.limit)),
     }),
     "worker.events.ack": (params: DeviceParams<"worker.events.ack">): Record<string, never> => {
       ackWorkerEvents(deps.db, params.through);
@@ -123,13 +171,17 @@ function appendWorkerEvent(
   turnEnded: boolean,
   now: Date,
 ): void {
-  db.prepare("INSERT INTO worker_outbox (worker, tmux, time, run, turn_ended) VALUES (?, ?, ?, ?, ?)").run(
-    row.worker,
-    row.tmux,
-    now.toISOString(),
-    run,
-    turnEnded ? 1 : 0,
-  );
+  recordWorkerEvent(db, { worker: row.worker, tmux: row.tmux, time: now.toISOString(), run, turnEnded, rows: [], progress: null });
+}
+
+function rowsOf(value: unknown): readonly RowChange[] {
+  if (typeof value !== "string" || value.length === 0) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as readonly RowChange[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 function updateDeviceWorker(db: DatabaseSync, worker: string, run: string, turnEnded: boolean): void {

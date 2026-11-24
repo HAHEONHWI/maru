@@ -127,8 +127,9 @@ describe("migrate from an empty file", () => {
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
+        { version: 31, name: "worker_outbox_rows" },
       ]);
-      expect(SCHEMA_VERSION).toBe(30);
+      expect(SCHEMA_VERSION).toBe(31);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -227,6 +228,7 @@ describe("migrate from an empty file", () => {
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
+        { version: 31, name: "worker_outbox_rows" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -362,6 +364,7 @@ describe("migrate from an empty file", () => {
         { version: 28, name: "wakes" },
         { version: 29, name: "skill_loop_on" },
         { version: 30, name: "plugin_cwd" },
+        { version: 31, name: "worker_outbox_rows" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

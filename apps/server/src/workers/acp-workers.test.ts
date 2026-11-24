@@ -109,7 +109,7 @@ describe("GitHub Copilot Workers over ACP", () => {
     expect(lost).toMatchObject({ status: "done", capabilities: ["rerun"], progress: "Maru Server restarted, so the worker's agent process ended" });
   }, 30_000);
 
-  it("refuses an agent that is not installed or not connected, and any device but the primary", async () => {
+  it("refuses an agent that is not installed or not connected", async () => {
     const missing = await bootCopilotWorld(false);
     const absent = await start(missing, "wrk-absent", "hello");
     expect(absent.status).not.toBe("running");
@@ -127,7 +127,7 @@ describe("GitHub Copilot Workers over ACP", () => {
     if (primary === undefined) throw new Error("no primary");
     expect(agentProblem(world.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "copilot")).toBeNull();
     expect(agentProblem(world.services.db, { ...primary, kind: "joined", name: "test-box" }, "copilot")).toBe(
-      "GitHub Copilot runs Workers on the primary and ssh devices only, not on the device test-box",
+      "the agent copilot is not connected on the device test-box",
     );
   }, 30_000);
 

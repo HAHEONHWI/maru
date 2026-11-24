@@ -90,7 +90,7 @@ describe("Auggie Workers over ACP", () => {
     expect(failed).toMatchObject({ capabilities: ["rerun"], progress: "Auggie exited with code 3" });
   }, 30_000);
 
-  it("refuses an agent that is not installed, and any device but the primary", async () => {
+  it("refuses an agent that is not installed", async () => {
     const missing = await bootAuggieWorld(false);
     const absent = await start(missing, "wrk-absent", "hello");
     expect(absent.status).not.toBe("running");
@@ -101,7 +101,7 @@ describe("Auggie Workers over ACP", () => {
     if (primary === undefined) throw new Error("no primary");
     expect(agentProblem(missing.services.db, { ...primary, kind: "ssh", sshAlias: "test-box", name: "test-box" }, "auggie")).toBeNull();
     expect(agentProblem(missing.services.db, { ...primary, kind: "joined", name: "test-box" }, "auggie")).toBe(
-      "Auggie runs Workers on the primary and ssh devices only, not on the device test-box",
+      "the agent auggie is not installed on the device test-box",
     );
   }, 30_000);
 

@@ -4,11 +4,14 @@ import { withTransaction } from "../db/database.js";
 import { deviceAsks } from "../join/ask.js";
 import { MethodError } from "../protocol/errors.js";
 import type { LoopHost } from "../loop/engine.js";
+import { redactStoredText } from "../tools/redact.js";
 import { applyRunFact } from "./apply.js";
 import type { RunFact } from "./status.js";
-import { readWorker } from "./workers.js";
+import { relayTranscriptRows } from "./transcript.js";
+import { readWorker, settleWorker } from "./workers.js";
 
 export const EVENT_BATCH = 200;
+const PROGRESS_MAX = 2000;
 
 const pulls = new WeakMap<DatabaseSync, Map<string, Promise<void>>>();
 
@@ -19,7 +22,14 @@ export function applyWorkerEvent(host: LoopHost, event: WorkerEvent): void {
   if (worker === null || worker.tmux !== event.tmux) return;
   const run = runFactOf(event.run);
   if (run === null) return;
+  if (event.rows !== undefined && event.rows.length > 0) relayTranscriptRows(host, event.worker, event.tmux, event.rows);
   applyRunFact(host, event.worker, { run, turnEnded: event.turnEnded });
+  if (event.progress === undefined || event.progress === null || event.progress.length === 0) return;
+  const progress = redactStoredText(event.progress).slice(0, PROGRESS_MAX);
+  const current = readWorker(host.db, event.worker);
+  if (current === null || current.progress === progress) return;
+  settleWorker(host, event.worker, { progress });
+  host.hub.flush();
 }
 
 function runFactOf(run: string): RunFact | null {
@@ -54,7 +64,14 @@ export function devicesWithRunningWorker(db: DatabaseSync): string[] {
       `SELECT DISTINCT workers.device_id AS device FROM workers
        JOIN devices ON devices.id = workers.device_id
        WHERE devices.kind = 'joined' AND devices.revoked_at IS NULL
-         AND workers.status = 'running' AND workers.tmux_target IS NOT NULL
+         AND workers.tmux_target IS NOT NULL
+         AND (
+           workers.status = 'running'
+           OR (
+             workers.tmux_target LIKE 'acp-%'
+             AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')
+           )
+         )
        ORDER BY workers.device_id`,
     )
     .all();
