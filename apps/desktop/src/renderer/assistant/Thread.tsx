@@ -22,6 +22,7 @@ import { BriefingCard } from './BriefingCard'
 import { ChoiceCard } from './ChoiceCard'
 import { ConnectCard } from './ConnectCard'
 import { DraftCard } from './DraftCard'
+import { ExchangeRow } from './ExchangeRow'
 import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
@@ -260,6 +261,8 @@ const Item = memo(function Item({
       return <DraftCard message={item.message} card={item.card} />
     case 'choice-card':
       return <ChoiceCard message={item.message} card={item.card} keys={item.keys} />
+    case 'exchange':
+      return <ExchangeRow item={item} />
   }
 })
 

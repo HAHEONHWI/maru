@@ -265,11 +265,22 @@ export type Message = {
   connect?: ConnectCard
   draft?: DraftCard
   choice?: ChoiceCard
+  /** Set on rows that belong to one bot-to-bot exchange. `bots` is the two bot ids, sorted. */
+  exchange?: BotExchange
+}
+
+export type BotExchange = {
+  id: string
+  bots: readonly string[]
 }
 
 export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {
   const index = messages.findIndex(
-    (message) => message.role === 'assistant' && message.seq !== undefined && message.seq > readSeq,
+    (message) =>
+      message.role === 'assistant' &&
+      message.exchange === undefined &&
+      message.seq !== undefined &&
+      message.seq > readSeq,
   )
   return index > 0 ? (messages[index]?.id ?? null) : null
 }

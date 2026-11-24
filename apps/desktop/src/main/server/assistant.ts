@@ -128,6 +128,7 @@ export function toMessage(
     timestamp: time(row.createdAt),
     error: false,
     tool: null,
+    ...(row.exchange ? { exchange: { id: row.exchange.id, bots: [...row.exchange.bots] } } : {}),
   }
   switch (row.kind) {
     case 'user':

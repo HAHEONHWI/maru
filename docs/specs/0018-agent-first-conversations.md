@@ -113,7 +113,7 @@ Transcript rows (not assistant bubbles) for at least:
 | --- | --- |
 | Routine created / changed | User or bot defines or edits a routine |
 | Settings changed | Relevant bot or account setting change that should be visible in context |
-| Bot-to-bot message | A bot messages another (summary + open) |
+| Bot-to-bot message | In a 1:1 chat, one closed row for the whole exchange (`Messages from {bot} ↔ {bot} · {count}`); opening it shows each message with its sender and time. A team thread still draws a `bot-message` row as a message from the sending bot. |
 | Background task notice | Background run started / finished / failed for this bot ([0005](0005-background-runs.md)) |
 
 Events are readable, actionable where useful (open routine, open other bot, open run), and never embed secrets or personal payloads.
@@ -137,9 +137,9 @@ Events are readable, actionable where useful (open routine, open other bot, open
 | Addressing | `@` plus the bot id or name, outside a word, an email address, and a line that starts with `>`; or the member's name at the start of the post followed by a comma or colon. The longest name wins. A name that is not a member names nobody. Naming the leader routes to the leader's `main`. |
 | Direct preamble | None. The server stores the user's post as written and the model reads no preamble. |
 | Why `main`, not a new session | `main` is the bot's one conversation, so it answers with the same memory and context as in 1:1 and remembers the exchange. Copying the reply into the team conversation would write a second copy and split one bot's context in two. So the team conversation holds only coordinator traffic, and the team thread is a merged view. |
-| Team thread | The team view joins the team conversation with each named member's `main`: a user row there that names the member, and that bot's answers after it (spec 0027 §2.3). A `bot-message` event row draws as a message from the sending bot. Rows are sorted by time; each reply carries its author. Live replies show as soon as they arrive. |
+| Team thread | The team view joins the team conversation with each named member's `main`: a user row there that names the member, and that bot's answers after it (spec 0027 §2.3). A `bot-message` event row draws as a message from the sending bot. The 1:1 exchange fold does not apply in the team thread. Rows are sorted by time; each reply carries its author. Live replies show as soon as they arrive. |
 | Attribution | In the team thread, each entry renders as an attributed bubble (avatar + name) from its author, or as the owner's bubble for a user row. Working-for headers, standalone tool steps, the Thinking line, and No reply are omitted. At most one collapsible activity row per working bot sits after the messages, showing the bot's avatar and, while it streams, a typing pill; activating it reveals that bot's steps for the current turn. |
-| Direct bot-to-bot | `bot.message` writes an `event` row of type `bot-message` in the recipient's `main` and starts a turn; a client draws it as a system event `Message from <bot>` (spec 0027 §2.3). In a member's own 1:1 chat, a row that came from a team conversation draws as a compact `from team <name>` system event. |
+| Direct bot-to-bot | `bot.message` writes an `event` row of type `bot-message` in the recipient's `main` and starts a turn; the whole exchange is one closed row in that 1:1 chat (spec 0027 §2.3). In a member's own 1:1 chat, a row that came from a team conversation draws as a compact `from team <name>` system event. |
 | Agent-to-agent policy | There is no switch. Bot-to-bot messages are always available (spec 0027 §1 item 65). |
 | Caps | UI enforces 2–6 members inclusive of the coordinator; the protocol refuses a team outside that range. |
 

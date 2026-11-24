@@ -86,6 +86,7 @@ import {
   type ConversationItem,
   type LocalSystemEvent,
 } from './conversationFeed'
+import { exchangeNames, foldExchanges } from './exchangeFold'
 import {
   buildTimeline,
   firstUnreadId,
@@ -1157,12 +1158,15 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   if (view.kind === 'group') {
     return groupTimelineFor(state, view.groupId, view.coordinatorId, session.key, unreadId, now)
   }
-  return mergeConversationFeed({
-    mainItems: timelineFor(state, session.key, unreadId, now),
-    routineRuns: openMainAgent(state) ? collectRoutineRuns(state, view.agentId) : [],
-    localEvents: state.localEvents.filter((event) => event.agentId === view.agentId),
-    now,
-  })
+  return foldExchanges(
+    mergeConversationFeed({
+      mainItems: timelineFor(state, session.key, unreadId, now),
+      routineRuns: openMainAgent(state) ? collectRoutineRuns(state, view.agentId) : [],
+      localEvents: state.localEvents.filter((event) => event.agentId === view.agentId),
+      now,
+    }),
+    exchangeNames(state.index.agents, view.agentId),
+  )
 }
 
 const NO_TEAMS: TeamResult = { ok: false, error: 'Maru Server teams need the desktop app.' }

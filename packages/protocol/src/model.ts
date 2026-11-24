@@ -264,8 +264,18 @@ export const choiceRequest = object({
 });
 export type ChoiceRequest = Infer<typeof choiceRequest>;
 
+/**
+ * One bot-to-bot back-and-forth. `bots` is the two bot ids, sorted, so every
+ * client groups the same rows. Absent on a message to the person.
+ */
+export const exchange = object({
+  id,
+  bots: array(id, { min: 2, max: 2 }),
+});
+export type Exchange = Infer<typeof exchange>;
+
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange }),
   assistant: object(
     {
       ...messageCommon,
@@ -274,7 +284,7 @@ export const message = tagged("kind", {
       attachments: array(attachment, { max: 20 }),
       model: nullable(chainEntry),
     },
-    { choice },
+    { choice, exchange },
   ),
   step: object(
     {
@@ -284,22 +294,25 @@ export const message = tagged("kind", {
       summary: text,
       narration: nullable(text),
     },
-    { worker: id },
+    { worker: id, exchange },
   ),
-  event: object({ ...messageCommon, type: label, text }),
+  event: object({ ...messageCommon, type: label, text }, { exchange }),
   card: object(
     { ...messageCommon, text, routine: nullable(id) },
-    { routineName: label, error: object({ code: label, message: text }) },
+    { routineName: label, error: object({ code: label, message: text }), exchange },
   ),
-  connect: object({
-    ...messageCommon,
-    text,
-    plugin: nullable(slug),
-    connector: nullable(slug),
-    label: nullable(slug),
-    reason: oneOf(CONNECT_REASONS),
-    state: connectionState,
-  }),
+  connect: object(
+    {
+      ...messageCommon,
+      text,
+      plugin: nullable(slug),
+      connector: nullable(slug),
+      label: nullable(slug),
+      reason: oneOf(CONNECT_REASONS),
+      state: connectionState,
+    },
+    { exchange },
+  ),
 });
 export type Message = Infer<typeof message>;
 
