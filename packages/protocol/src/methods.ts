@@ -849,6 +849,7 @@ export const METHODS = {
       schedule: nullable(backupSchedule),
       warning: nullable(text),
     }),
+  },
   "note.move": {
     params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),
     result: noteRecord,
