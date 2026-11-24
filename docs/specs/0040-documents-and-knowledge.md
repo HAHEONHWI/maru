@@ -380,7 +380,7 @@ The toolbar is **Add view**, **New**, **Filter**, **Sort**, **Columns**, and **S
 
 #### 5.4 Search
 
-The search box of the artifact list calls `document.search` and lists results with their path and a snippet. Enter opens the first result as `doc:<id>`. When offline it searches titles only and says so. The title filter compares NFC.
+The search box of the artifact list calls `document.search` and lists results with their path and a snippet. Enter opens the first result as `doc:<id>`. When offline it searches titles only and says "Full text search needs the server." Titles are compared as NFC.
 
 #### 5.5 Design rules
 

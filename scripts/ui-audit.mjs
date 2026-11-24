@@ -118,6 +118,26 @@ export const STATES = [
     reveal: ".cm-md-table",
   },
   {
+    id: "artifacts-link-completion",
+    scenario: "default",
+    enter: ["artifacts", "link-completion"],
+  },
+  {
+    id: "artifacts-backlinks",
+    scenario: "default",
+    enter: ["artifacts", "backlinks"],
+  },
+  {
+    id: "artifacts-search-results",
+    scenario: "default",
+    enter: ["artifacts", "search-results"],
+  },
+  {
+    id: "artifacts-search-offline",
+    scenario: "default",
+    enter: ["artifacts", "search-offline"],
+  },
+  {
     id: "new-bot",
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
@@ -1969,6 +1989,17 @@ export async function enterState(action, arg, mac) {
       ];
     };
     const textHas = (needle) => (document.body.textContent || "").includes(needle);
+    const setSearch = (value) => {
+      const box = document.querySelector(".documents-search");
+      if (!(box instanceof HTMLInputElement)) throw new Error("no search box");
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      if (!setter) throw new Error("no search box");
+      setter.call(box, value);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     const field = {
       id: "document-plan",
       title: "Field report",
@@ -2173,6 +2204,57 @@ export async function enterState(action, arg, mac) {
     } else if (arg === "collection-empty") {
       hook.seed(collectionSeed("table", false));
       await hook.openDocument("collection-tasks");
+    } else if (arg === "link-completion") {
+      hook.seed([
+        {
+          id: "document-plan",
+          title: "Project plan",
+          props: { aliases: ["roadmap"] },
+        },
+        { id: "document-source", title: "Source", body: "" },
+      ]);
+      await hook.openDocument("document-source");
+      await wait(() => document.querySelector(".cm-content"), "editor");
+      hook.typeLinks("[[Pro");
+      await wait(() => textHas('Create "Pro"'), "link completion");
+    } else if (arg === "backlinks") {
+      hook.seed([
+        { id: "document-plan", title: "Project plan", body: "" },
+        {
+          id: "document-source",
+          title: "Source",
+          body: "[Project plan](maru://document/document-plan)",
+        },
+      ]);
+      await hook.openDocument("document-plan");
+      await wait(() => textHas("Linked from 1 documents"), "backlinks");
+    } else if (arg === "search-results") {
+      hook.seed([
+        { id: "document-other", title: "Other", body: "padding" },
+        {
+          id: "document-gauge",
+          title: "Gauge",
+          body: "The 하천 reading is high.",
+        },
+      ]);
+      await hook.openHome();
+      await wait(() => document.querySelector(".documents-search"), "search box");
+      setSearch("하천");
+      await wait(() => textHas("The 하천 reading is high."), "search snippet");
+    } else if (arg === "search-offline") {
+      hook.seed([{ id: "document-plan", title: "계획" }]);
+      hook.show({
+        id: "document-plan",
+        offline: true,
+        backup: { at: null, documentSeq: 0 },
+      });
+      await hook.openHome();
+      await wait(() => document.querySelector(".documents-search"), "search box");
+      setSearch("계획".normalize("NFD"));
+      await wait(
+        () => textHas("Full text search needs the server."),
+        "offline search",
+      );
     } else {
       await hook.openHome();
     }

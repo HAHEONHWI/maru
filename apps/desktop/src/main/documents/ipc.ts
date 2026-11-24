@@ -119,6 +119,21 @@ export function registerDocumentsIpc({
     if (bytes === null) throw new Error('Update is empty.')
     return documents.stageMedia(name, type, bytes)
   })
+  ipc.handle(DOCUMENTS_CHANNELS.search, (event, query: unknown) => {
+    guard(event.sender)
+    if (typeof query !== 'string') throw new Error('Unknown document.')
+    return documents.search(query)
+  })
+  ipc.handle(DOCUMENTS_CHANNELS.backlinks, (event, id: unknown) => {
+    guard(event.sender)
+    if (typeof id !== 'string' || !isCacheId(id)) throw new Error('Unknown document.')
+    return documents.backlinks(id)
+  })
+  ipc.handle(DOCUMENTS_CHANNELS.readPendingMedia, (event, id: unknown) => {
+    guard(event.sender)
+    if (typeof id !== 'string') throw new Error('Unknown document.')
+    return documents.readPendingMedia(id)
+  })
   ipc.handle(DOCUMENTS_CHANNELS.quarantine, (event) => {
     guard(event.sender)
     return documents.quarantine()

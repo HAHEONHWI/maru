@@ -1,0 +1,31 @@
+.cm-md-doc-link {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--accent, currentColor);
+}
+
+.cm-md-doc-link-unresolved {
+  text-decoration-style: dotted;
+  text-decoration-color: var(--warning, var(--text-weak, currentColor));
+}
+
+.cm-md-link-offer {
+  display: inline-flex;
+  gap: var(--space-2, 8px);
+  margin-left: var(--space-2, 8px);
+}
+
+.cm-md-link-offer button {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  padding: 0 var(--space-1, 4px);
+  cursor: pointer;
+}

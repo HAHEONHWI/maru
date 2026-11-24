@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
+import type { EditorView } from '@codemirror/view'
 import type * as Y from 'yjs'
-import { publishDocumentTitle, useDocumentsSnapshot } from './catalog'
+import { linkTargetsFrom } from '../../shared/document-links'
+import {
+  documentRawTitle,
+  listDocuments,
+  publishDocumentTitle,
+  useDocumentsRevision,
+  useDocumentsSnapshot,
+} from './catalog'
 import { titleFieldText } from './titleField'
 import { getDocumentsApi } from './client'
 import { releaseDocument, retainDocument, type DocumentHandle } from './documents'
 import { mountDocumentEditor } from './editorView'
+import { DocumentBacklinks } from './links/backlinks'
+import { setDocumentLinkTargets } from './links/draw'
+import { hydratePendingImages } from './links/pendingPreview'
 import { RowProperties } from './collections/cells'
 import { parseSchema } from './collections/model'
 import { propertyKey, propertyText, schemaFields } from './properties'
@@ -34,7 +45,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
       <DocumentStatus documentId={documentId} />
       <TitleField documentId={documentId} doc={handle.doc} />
       <PropertiesHeader documentId={documentId} doc={handle.doc} />
-      <DocumentBody doc={handle.doc} undo={handle.undo} />
+      <DocumentBody documentId={documentId} doc={handle.doc} undo={handle.undo} />
     </div>
   )
 }
@@ -167,13 +178,34 @@ function AddProperty({ onAdd }: { onAdd: (name: string) => void }) {
   )
 }
 
-function DocumentBody({ doc, undo }: DocumentHandle) {
+function DocumentBody({
+  documentId,
+  doc,
+  undo,
+}: { documentId: string } & Pick<DocumentHandle, 'doc' | 'undo'>) {
   const parent = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
+  const revision = useDocumentsRevision()
   useEffect(() => {
     const node = parent.current
     if (!node) return
     const view = mountDocumentEditor(node, doc, undo)
-    return () => view.destroy()
+    viewRef.current = view
+    void hydratePendingImages(view, (id) => getDocumentsApi().readPendingMedia(id))
+    return () => {
+      viewRef.current = null
+      view.destroy()
+    }
   }, [doc, undo])
-  return <div className="documents-body" ref={parent} />
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    setDocumentLinkTargets(view, linkTargetsFrom(listDocuments(), documentRawTitle))
+  }, [documentId, revision])
+  return (
+    <>
+      <div className="documents-body" ref={parent} />
+      <DocumentBacklinks documentId={documentId} />
+    </>
+  )
 }

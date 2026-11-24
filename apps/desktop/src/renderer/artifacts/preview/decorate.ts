@@ -8,6 +8,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view'
+import { previewRefresh } from '../links/pendingPreview'
 import { documentMediaSignature, previewImageSource } from './mediaUrl'
 import { rangeIsSource } from './source'
 import {
@@ -258,6 +259,7 @@ function pushMarks(
 }
 
 function pushLink(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): void {
+  if (isDocumentUrl(state, node)) return
   const raw = state.doc.sliceString(node.from, node.to)
   if (/^\[![\w-]+\]$/.test(raw)) return
   const marks = node.node.getChildren('LinkMark')
@@ -270,7 +272,14 @@ function pushLink(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): voi
   hide(pieces, close.from, node.to)
 }
 
+function isDocumentUrl(state: EditorState, node: SyntaxNodeRef): boolean {
+  const url = node.node.getChild('URL')
+  if (!url) return false
+  return state.doc.sliceString(url.from, url.to).startsWith('maru://document/')
+}
+
 function pushImage(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): void {
+  if (isDocumentUrl(state, node)) return
   if (rangeIsSource(state, node.from, node.to)) return
   const url = node.node.getChild('URL')
   if (!url) return
@@ -491,6 +500,13 @@ export const inlineDecorations = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate): void {
+      const refresh = update.transactions.some((transaction) =>
+        transaction.effects.some((effect) => effect.is(previewRefresh)),
+      )
+      if (refresh) {
+        this.decorations = buildInline(update.view)
+        return
+      }
       if (!update.docChanged && !update.selectionSet) return
       const blocks = blockRanges(update.view.state)
       let decorations = this.decorations.map(update.changes)
