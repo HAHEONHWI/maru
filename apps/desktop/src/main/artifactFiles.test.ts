@@ -65,6 +65,23 @@ describe('folder artifact files', () => {
     expect(png.headers.get('content-type')).toBe('image/png')
   })
 
+  it('serves a listed file whose name has Korean, spaces, or an emoji', async () => {
+    const names = ['노트.js', 'my file.js', 'note 📄.js']
+    noteArtifactAttachment(
+      ENTRY,
+      names.map((path) => ({ path, mediaId: SCRIPT, mimeType: 'text/javascript', size: 1 })),
+      3,
+    )
+    const deps = depsFor({ [SCRIPT]: 'kept' })
+    for (const name of names) {
+      const encoded = `maru-artifact://${ENTRY}/${encodeURIComponent(name)}`
+      const response = await artifactResponse(encoded, deps)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('kept')
+      expect(deps.resolve).toHaveBeenCalledWith(SCRIPT)
+    }
+  })
+
   it('answers 404 for a path that is not in the list', async () => {
     remember()
     const response = await artifactResponse(artifactUrl(ENTRY, '/nope.txt'), depsFor({}))

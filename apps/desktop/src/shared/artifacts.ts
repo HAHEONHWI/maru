@@ -56,6 +56,45 @@ export function artifactUrl(mediaId: string, path: string = ARTIFACT_PAGE_PATH):
   return `${ARTIFACT_SCHEME}://${mediaId}${path}`
 }
 
+/**
+ * The path of an artifact URL. `URL.pathname` leaves a space or a non-ASCII name percent-encoded,
+ * so `노트.js` would not match the file that was stored under that name. One decode restores it.
+ * A `..` segment is refused on the raw URL before this path is used.
+ */
+export function artifactPathname(raw: string): string {
+  let pathname: string
+  try {
+    pathname = new URL(raw).pathname
+  } catch {
+    return ''
+  }
+  try {
+    return decodeURIComponent(pathname)
+  } catch {
+    return pathname
+  }
+}
+
+/** What `resolve` may answer: a cache path, nothing, or the reason the file could not be read. */
+export type ArtifactResolveResult = string | null | { readonly error: string }
+
+/** The stored file, or the reason it could not be read. */
+export async function resolveArtifactFile(
+  resolve: (mediaId: string) => Promise<ArtifactResolveResult>,
+  mediaId: string,
+): Promise<{ path: string } | { error: string }> {
+  try {
+    const found = await resolve(mediaId)
+    if (typeof found === 'string' && found !== '') return { path: found }
+    if (found && typeof found === 'object' && found.error.trim() !== '')
+      return { error: found.error }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.trim() : ''
+    if (message) return { error: message }
+  }
+  return { error: 'This page could not be loaded.' }
+}
+
 /** The address of an artifact's source. It carries the view it came from, so the pane can go back to it. */
 export function artifactSourceUrl(mediaId: string, view: string = ARTIFACT_PAGE_PATH): string {
   const source = artifactUrl(mediaId, ARTIFACT_SOURCE_PATH)

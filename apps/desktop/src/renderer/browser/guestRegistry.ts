@@ -14,6 +14,7 @@ export type BrowserGuestElement = HTMLElement & {
   loadURL(url: string): void
   getWebContentsId(): number
   send?(channel: string, payload: unknown): void
+  executeJavaScript?(code: string): Promise<unknown>
   addEventListener(type: string, listener: (event: Event) => void): void
   removeEventListener(type: string, listener: (event: Event) => void): void
 }

@@ -43,7 +43,7 @@ async function storedFile(text: string): Promise<string> {
 }
 
 async function readTextOf(
-  resolve: (mediaId: string) => Promise<string | null>,
+  resolve: (mediaId: string) => Promise<string | null | { error: string }>,
 ): Promise<ArtifactTextResult> {
   const { ipc, handlers } = fakeIpc()
   registerArtifactIpc({ ipc, getWindow: () => null, resolve })
@@ -82,6 +82,10 @@ describe('registerArtifactIpc', () => {
     await expect(readTextOf(async () => null)).resolves.toEqual({
       ok: false,
       error: 'This page could not be loaded.',
+    })
+    await expect(readTextOf(async () => ({ error: 'no media' }))).resolves.toEqual({
+      ok: false,
+      error: 'no media',
     })
   })
 })
