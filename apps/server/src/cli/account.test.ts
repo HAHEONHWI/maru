@@ -22,12 +22,27 @@ describe("maru account add", () => {
     });
   });
 
-  it("refuses --engine with a provider, a base URL, an unknown engine, or no label", () => {
+  it("derives the provider name when --label is omitted", () => {
+    expect(parseAccountArgs(["add", "acct-key", "--provider", "anthropic"])).toEqual({
+      action: "add",
+      id: "acct-key",
+      provider: "anthropic",
+      label: "Anthropic",
+    });
+    expect(parseAccountArgs(["add", "acct-plan", "--engine", "claude"])).toEqual({
+      action: "add-subscription",
+      id: "acct-plan",
+      engine: "claude",
+      label: "Claude",
+    });
+    expect(parseAccountArgs(["signin", "acct"])).toEqual({ action: "signin-claude", id: "acct" });
+  });
+
+  it("refuses --engine with a provider, a base URL, or an unknown engine", () => {
     const bad = [
       ["add", "acct-plan", "--engine", "claude", "--label", "Plan", "--provider", "anthropic"],
       ["add", "acct-plan", "--engine", "claude", "--label", "Plan", "--base-url", "https://example.com/v1"],
       ["add", "acct-plan", "--engine", "cursor", "--label", "Plan"],
-      ["add", "acct-plan", "--engine", "claude"],
     ];
     for (const argv of bad) expect(() => parseAccountArgs(argv)).toThrow(UsageError);
   });

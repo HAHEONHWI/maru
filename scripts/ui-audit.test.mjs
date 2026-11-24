@@ -139,15 +139,18 @@ test("every state has a unique id and a known scenario", () => {
   const longTab = STATES.find((state) => state.id === "workspace-long-tab");
   assert.equal(longTab?.scenario, "default");
   assert.deepEqual(longTab?.enter, ["long-tab"]);
-  const railExpanded = STATES.find((state) => state.id === "subscriptions-rail");
-  assert.equal(railExpanded?.scenario, "default");
-  assert.deepEqual(railExpanded?.enter, ["subscriptions-rail", "expanded"]);
-  const railCollapsed = STATES.find((state) => state.id === "subscriptions-rail-collapsed");
-  assert.equal(railCollapsed?.scenario, "default");
-  assert.deepEqual(railCollapsed?.enter, ["subscriptions-rail", "collapsed"]);
-  const settingsSubs = STATES.find((state) => state.id === "subscriptions-settings");
-  assert.equal(settingsSubs?.scenario, "default");
-  assert.deepEqual(settingsSubs?.enter, ["subscriptions-settings"]);
+  const models = STATES.find((state) => state.id === "models-providers");
+  assert.equal(models?.scenario, "default");
+  assert.deepEqual(models?.enter, ["models-page"]);
+  const connect = STATES.find((state) => state.id === "models-connect");
+  assert.equal(connect?.scenario, "default");
+  assert.deepEqual(connect?.enter, ["models-page", "connect"]);
+  const usage = STATES.find((state) => state.id === "models-usage");
+  assert.equal(usage?.scenario, "default");
+  assert.deepEqual(usage?.enter, ["models-page", "usage"]);
+  const status = STATES.find((state) => state.id === "models-needs-sign-in");
+  assert.equal(status?.scenario, "default");
+  assert.deepEqual(status?.enter, ["models-page", "status"]);
   for (const [id, scenario] of [
     ["settings-connection", "default"],
     ["settings-connection-paired", "server"],

@@ -26,7 +26,7 @@ const SETTINGS_TABS = [
   "General",
   "Notifications",
   "Connection",
-  "Account",
+  "Models",
   "Memory",
   "Briefings",
   "Workspaces",
@@ -189,227 +189,26 @@ export const STATES = [
     hover: ".message[data-role='assistant'] .message-images .attachment-thumb-button",
   },
   {
-    id: "subscriptions-rail",
+    id: "models-providers",
     scenario: "default",
-    enter: ["subscriptions-rail", "expanded"],
+    enter: ["models-page"],
   },
   {
-    id: "subscriptions-rail-collapsed",
+    id: "models-connect",
     scenario: "default",
-    enter: ["subscriptions-rail", "collapsed"],
+    enter: ["models-page", "connect"],
+    reveal: ".models-connect",
   },
   {
-    id: "subscriptions-settings",
+    id: "models-usage",
     scenario: "default",
-    enter: ["subscriptions-settings"],
+    enter: ["models-page", "usage"],
+    reveal: ".models-usage",
   },
   {
-    id: "subscriptions-chatgpt-signing-in",
+    id: "models-needs-sign-in",
     scenario: "default",
-    enter: ["subscriptions-settings", "chatgpt-signing-in"],
-    reveal: ".subscription-device-row[data-signing-in]",
-  },
-  {
-    id: "subscriptions-claude-code",
-    scenario: "default",
-    enter: ["subscriptions-settings", "claude-code"],
-    reveal: ".subscription-signin-panel",
-  },
-  {
-    id: "subscriptions-claude-preparing",
-    scenario: "signin-preparing",
-    enter: ["subscriptions-settings", "claude-preparing"],
-    reveal: ".subscription-device-row[data-signing-in]",
-  },
-  {
-    id: "subscriptions-device-code",
-    scenario: "signin-device-code",
-    enter: ["subscriptions-settings", "device-code"],
-    reveal: ".subscription-device-row:has([data-panel='device-code'])",
-  },
-  {
-    id: "subscriptions-codex-device-code",
-    scenario: "default",
-    enter: ["subscriptions-settings", "codex-device-code"],
-    reveal: ".subscription-account-card:has([data-panel='device-code'])",
-  },
-  {
-    id: "subscriptions-codex-api-key",
-    scenario: "default",
-    enter: ["subscriptions-settings", "codex-api-key"],
-    reveal: ".subscription-account-card:has([data-panel='api-key'])",
-  },
-  {
-    id: "subscriptions-codex-signed-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "codex-signed-in"],
-    reveal: ".subscription-account-card:has(.subscription-device-notice)",
-  },
-  {
-    id: "subscriptions-codex-error",
-    scenario: "signin-codex-failed",
-    enter: ["subscriptions-settings", "codex-error"],
-    reveal: ".subscription-account-card:has(.subscription-device-notice)",
-  },
-  {
-    id: "subscriptions-copilot-signed-out",
-    scenario: "default",
-    enter: ["subscriptions-settings", "copilot-signed-out"],
-    reveal: ".subscription-account-card[data-provider='copilot']",
-  },
-  {
-    id: "subscriptions-copilot-signing-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "copilot-signing-in"],
-    reveal: ".subscription-account-card[data-provider='copilot']",
-  },
-  {
-    id: "subscriptions-copilot-signed-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "copilot-signed-in"],
-    reveal: ".subscription-account-card[data-provider='copilot']",
-  },
-  {
-    id: "subscriptions-kiro-signed-out",
-    scenario: "default",
-    enter: ["subscriptions-settings", "kiro-signed-out"],
-    reveal: ".subscription-account-card[data-provider='kiro']",
-  },
-  {
-    id: "subscriptions-kiro-signing-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "kiro-signing-in"],
-    reveal: ".subscription-account-card[data-provider='kiro']",
-  },
-  {
-    id: "subscriptions-kiro-signed-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "kiro-signed-in"],
-    reveal: ".subscription-account-card[data-provider='kiro']",
-  },
-  {
-    id: "subscriptions-auggie-signed-out",
-    scenario: "default",
-    enter: ["subscriptions-settings", "auggie-signed-out"],
-    reveal: ".subscription-account-card[data-provider='auggie']",
-  },
-  {
-    id: "subscriptions-auggie-signing-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "auggie-signing-in"],
-    reveal: ".subscription-account-card[data-provider='auggie']",
-  },
-  {
-    id: "subscriptions-auggie-signed-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "auggie-signed-in"],
-    reveal: ".subscription-account-card[data-provider='auggie']",
-  },
-  {
-    id: "subscriptions-grok-not-reported",
-    scenario: "default",
-    enter: ["subscriptions-settings", "grok-not-reported"],
-    reveal: ".subscription-account-card[data-provider='grok']",
-  },
-  {
-    id: "subscriptions-grok-signing-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "grok-signing-in"],
-    reveal: ".subscription-account-card[data-provider='grok']",
-  },
-  {
-    id: "subscriptions-grok-done",
-    scenario: "default",
-    enter: ["subscriptions-settings", "grok-done"],
-    reveal: ".subscription-account-card[data-provider='grok']",
-  },
-  {
-    id: "subscriptions-antigravity-signed-out",
-    scenario: "default",
-    enter: ["subscriptions-settings", "antigravity-signed-out"],
-    reveal: ".subscription-account-card[data-provider='antigravity']",
-  },
-  {
-    id: "subscriptions-antigravity-signing-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "antigravity-signing-in"],
-    reveal: ".subscription-account-card[data-provider='antigravity']",
-  },
-  {
-    id: "subscriptions-antigravity-done",
-    scenario: "default",
-    enter: ["subscriptions-settings", "antigravity-done"],
-    reveal: ".subscription-account-card[data-provider='antigravity']",
-  },
-  {
-    id: "subscriptions-antigravity-failed",
-    scenario: "default",
-    enter: ["subscriptions-settings", "antigravity-failed"],
-    reveal: ".subscription-account-card[data-provider='antigravity']",
-  },
-  {
-    id: "subscriptions-cursor-signed-out",
-    scenario: "default",
-    enter: ["subscriptions-settings", "cursor-signed-out"],
-    reveal: ".subscription-account-card[data-provider='cursor']",
-  },
-  {
-    id: "subscriptions-cursor-signing-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "cursor-signing-in"],
-    reveal: ".subscription-account-card[data-provider='cursor']",
-  },
-  {
-    id: "subscriptions-cursor-signed-in",
-    scenario: "default",
-    enter: ["subscriptions-settings", "cursor-signed-in"],
-    reveal: ".subscription-account-card[data-provider='cursor']",
-  },
-  {
-    id: "subscriptions-couldnt-check",
-    scenario: "signin-check-timeout",
-    enter: ["subscriptions-settings", "couldnt-check"],
-    reveal: ".subscription-device-row:has(.subscription-device-notice)",
-  },
-  {
-    id: "subscriptions-add-chatgpt",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-chatgpt"],
-  },
-  {
-    id: "subscriptions-add-api-key",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-api-key"],
-  },
-  {
-    id: "subscriptions-add-compatible",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-compatible"],
-  },
-  {
-    id: "subscriptions-add-kind-menu",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-kind-menu"],
-  },
-  {
-    id: "subscriptions-add-claude",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-kind:Claude subscription"],
-  },
-  {
-    id: "subscriptions-add-auggie",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-kind:Auggie"],
-  },
-  {
-    id: "subscriptions-add-antigravity",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-kind:Antigravity"],
-  },
-  {
-    id: "subscriptions-add-error",
-    scenario: "default",
-    enter: ["subscriptions-settings", "add-error"],
+    enter: ["models-page", "status"],
   },
   {
     id: "composer-model-menu-server",
@@ -1459,343 +1258,59 @@ export async function enterState(action, arg, mac) {
       "mention picker",
     ).then(() => true);
   }
-  if (action === "subscriptions-rail") {
-    await wait(
-      () => document.querySelector(".subscriptions-rail .subscription-rail-item"),
-      "subscriptions rail",
+  if (action === "models-page") {
+    chord(",", "Comma");
+    const tab = await wait(
+      () =>
+        [...document.querySelectorAll(".modal [role='tab']")].find(
+          (item) => item.textContent.trim() === "Models",
+        ),
+      "Models tab",
     );
-    if (arg === "collapsed") {
-      const toggle = document.querySelector(
-        ".titlebar button[aria-label='Collapse sidebar']",
-      );
-      if (toggle) toggle.click();
-      await wait(
-        () =>
-          document.querySelector(
-            ".assistant[data-sidebar='collapsed'] .subscriptions-rail .subscription-rail-item",
-          ),
-        "collapsed subscriptions rail",
-      );
-    }
-    return true;
-  }
-  if (action === "subscriptions-settings") {
-    const first = await wait(
-      () => document.querySelector(".subscriptions-rail .subscription-rail-item"),
-      "subscriptions rail item",
-    );
-    first.click();
+    tab.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    tab.click();
     await wait(
       () =>
-        document.querySelectorAll(
-          ".subscription-account-card .subscription-device-row",
-        ).length >= 2,
-      "subscription account cards",
+        tab.getAttribute("aria-selected") === "true" &&
+        document.querySelector(".models-providers"),
+      "Models providers",
     );
-    const card = (label) =>
-      [...document.querySelectorAll(".subscription-account-card")].find(
-        (el) => el.querySelector(".settings-row-label")?.textContent === label,
+    if (arg === "connect") {
+      const connect = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === "+ Connect",
       );
-    const press = (root, name) => {
-      const button = [...root.querySelectorAll("button")].find(
-        (el) => el.textContent.trim() === name,
+      if (!connect) throw new Error("no Connect button");
+      connect.click();
+      await wait(() => document.querySelector(".models-connect"), "connect popover");
+    } else if (arg === "usage") {
+      const menu = document.querySelector("button[aria-label='ChatGPT actions']");
+      if (!menu) throw new Error("no ChatGPT actions");
+      menu.focus();
+      menu.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
       );
-      if (!button) throw new Error(`no ${name} button`);
-      button.click();
-      return button;
-    };
-    if (arg === "chatgpt-signing-in") {
-      const team = card("team@example.com");
-      press(team, "Sign in");
-      await wait(
-        () => team.querySelector(".subscription-device-row[data-signing-in]"),
-        "ChatGPT signing in",
-      );
-    }
-    if (arg === "claude-code") {
-      const max = card("Claude Max");
-      press(max, "Sign in");
-      await wait(() => max.querySelector(".subscription-signin-panel"), "Claude sign-in code panel");
-    }
-    if (arg === "claude-preparing") {
-      const max = card("Claude Max");
-      press(max, "Sign in");
-      await wait(
-        () => max.querySelector(".subscription-device-row[data-signing-in]"),
-        "Claude preparing row",
-      );
-    }
-    if (arg === "device-code") {
-      const max = card("Claude Max");
-      press(max, "Sign in");
-      await wait(
-        () => max.querySelector(".subscription-signin-panel[data-panel='device-code']"),
-        "device-code panel",
-      );
-    }
-    if (arg === "codex-device-code") {
-      const codex = card("Codex");
-      press(codex, "Sign in");
-      await wait(
-        () => codex.querySelector(".subscription-signin-panel[data-panel='device-code']"),
-        "Codex device-code panel",
-      );
-    }
-    if (arg === "codex-api-key") {
-      const codex = card("Codex");
-      press(codex, "Use an API key");
-      await wait(
-        () => codex.querySelector(".subscription-signin-panel[data-panel='api-key']"),
-        "Codex API key panel",
-      );
-    }
-    if (arg === "codex-signed-in") {
-      const codex = card("Codex");
-      press(codex, "Sign in");
-      await wait(
-        () => codex.querySelector(".subscription-signin-panel[data-panel='device-code']"),
-        "Codex device-code panel",
-      );
-      press(codex, "Check again");
-      await wait(
-        () => codex.querySelector(".subscription-device-notice"),
-        "Codex signed-in notice",
-      );
-    }
-    if (arg === "codex-error") {
-      const codex = card("Codex");
-      press(codex, "Sign in");
-      await wait(
-        () => codex.querySelector(".subscription-device-notice"),
-        "Codex error notice",
-      );
-    }
-    const engineAudit = [
-      ["copilot", "GitHub Copilot", "device-code"],
-      ["kiro", "Kiro", "device-code"],
-      ["auggie", "Auggie", "code"],
-      ["cursor", "Cursor CLI", "device-code"],
-    ];
-    for (const [id, label, panel] of engineAudit) {
-      if (arg === `${id}-signed-out`) {
-        await wait(() => card(label), `${label} card`);
-      }
-      if (arg === `${id}-signing-in`) {
-        const target = card(label);
-        press(target, "Sign in");
-        await wait(
-          () => target.querySelector(`.subscription-signin-panel[data-panel='${panel}']`),
-          `${label} ${panel} panel`,
-        );
-      }
-      if (arg === `${id}-signed-in`) {
-        const target = card(label);
-        press(target, "Sign in");
-        await wait(
-          () => target.querySelector(`.subscription-signin-panel[data-panel='${panel}']`),
-          `${label} ${panel} panel`,
-        );
-        press(target, "Check again");
-        await wait(
-          () => target.querySelector(".subscription-device-notice"),
-          `${label} signed-in notice`,
-        );
-      }
-    }
-    const setInputValue = (el, value) => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      if (setter) setter.call(el, value);
-      else el.value = value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    if (arg === "grok-not-reported") {
-      await wait(() => card("Grok Build"), "Grok Build card");
-    }
-    if (arg === "grok-signing-in") {
-      const target = card("Grok Build");
-      press(target, "Sign in");
-      await wait(
-        () => target.querySelector(".subscription-signin-panel[data-panel='device-code']"),
-        "Grok Build device-code panel",
-      );
-    }
-    if (arg === "grok-done") {
-      const target = card("Grok Build");
-      press(target, "Use an API key");
-      const input = await wait(
-        () => target.querySelector("input[type='password']"),
-        "Grok Build API key input",
-      );
-      setInputValue(input, "test-xai-key-synthetic");
-      await wait(
+      const usage = await wait(
         () =>
-          [...target.querySelectorAll("button")].find(
-            (el) => el.textContent.trim() === "Submit key" && !el.disabled,
+          [...document.querySelectorAll("[role='menuitem']")].find(
+            (item) => item.textContent.trim() === "Usage",
           ),
-        "enabled Submit key button",
+        "Usage item",
       );
-      press(target, "Submit key");
+      usage.click();
+      await wait(() => document.querySelector(".models-usage"), "usage list");
+    } else if (arg === "status") {
       await wait(
-        () => target.querySelector(".subscription-device-notice"),
-        "Grok Build done notice",
+        () => (document.body.textContent || "").includes("Signed out"),
+        "provider status",
       );
     }
-    if (arg === "antigravity-signed-out") {
-      await wait(() => {
-        const target = card("Antigravity");
-        return (
-          target &&
-          [...target.querySelectorAll(".subscription-device-status")].some((el) =>
-            el.textContent.includes("Signed out"),
-          )
-        );
-      }, "Antigravity signed out");
-    }
-    if (arg === "antigravity-signing-in") {
-      const target = card("Antigravity");
-      press(target, "Sign in");
-      await wait(
-        () => target.querySelector(".subscription-signin-panel[data-panel='code']"),
-        "Antigravity code panel",
-      );
-    }
-    if (arg === "antigravity-done") {
-      const target = card("Antigravity");
-      press(target, "Sign in");
-      const input = await wait(
-        () => target.querySelector(".subscription-signin-panel[data-panel='code'] input"),
-        "Antigravity code input",
-      );
-      setInputValue(
-        input,
-        "https://antigravity.example.test/oauth/callback?code=synthetic-auth-code&state=synthetic",
-      );
-      await wait(
-        () =>
-          [...target.querySelectorAll("button")].find(
-            (el) => el.textContent.trim() === "Submit code" && !el.disabled,
-          ),
-        "enabled Submit code button",
-      );
-      press(target, "Submit code");
-      await wait(() => {
-        const next = card("Antigravity");
-        return (
-          next &&
-          [...next.querySelectorAll(".subscription-device-status")].some((el) =>
-            el.textContent.includes("Signed in as person@example.com"),
-          )
-        );
-      }, "Antigravity signed in");
-    }
-    if (arg === "antigravity-failed") {
-      const target = card("Antigravity");
-      press(target, "Sign in");
-      const input = await wait(
-        () => target.querySelector(".subscription-signin-panel[data-panel='code'] input"),
-        "Antigravity code input",
-      );
-      setInputValue(input, "4/0wrong-authorization-code-9876543210");
-      await wait(
-        () =>
-          [...target.querySelectorAll("button")].find(
-            (el) => el.textContent.trim() === "Submit code" && !el.disabled,
-          ),
-        "enabled Submit code button",
-      );
-      press(target, "Submit code");
-      await wait(
-        () => target.querySelector(".subscription-device-notice"),
-        "Antigravity failure notice",
-      );
-    }
-    if (arg === "couldnt-check") {
-      const backup = card("Anthropic backup");
-      press(backup, "Test");
-      await wait(() => backup.querySelector(".subscription-device-notice"), "Couldn't check notice");
-    }
-    if (arg === "add-chatgpt") {
-      press(document.querySelector(".subscriptions-settings-header"), "Add subscription");
-      const kind = await wait(
-        () => document.querySelector("button[aria-label^='Subscription kind']"),
-        "Subscription kind menu",
-      );
-      kind.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      const item = await wait(
-        () =>
-          [...document.querySelectorAll("[role='menuitemradio']")].find(
-            (el) => el.textContent.trim() === "ChatGPT subscription",
-          ),
-        "ChatGPT subscription item",
-      );
-      item.click();
-      await wait(
-        () =>
-          [...document.querySelectorAll("button")].some(
-            (el) => el.textContent.trim() === "Sign in with ChatGPT",
-          ),
-        "Sign in with ChatGPT",
-      );
-    }
-    if (typeof arg === "string" && arg.startsWith("add-") && arg !== "add-chatgpt") {
-      press(document.querySelector(".subscriptions-settings-header"), "Add subscription");
-      const menuButton = (name) =>
-        wait(() => document.querySelector(`button[aria-label^='${name}']`), `${name} menu`);
-      const open = async (name) => {
-        const button = await menuButton(name);
-        button.scrollIntoView({ block: "center" });
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-        await wait(() => document.querySelector("[role='menuitemradio']"), `${name} items`);
-      };
-      const pick = async (name, label) => {
-        await open(name);
-        const item = await wait(
-          () =>
-            [...document.querySelectorAll("[role='menuitemradio']")].find(
-              (el) => el.textContent.trim() === label,
-            ),
-          `${label} item`,
-        );
-        item.click();
-        await wait(() => !document.querySelector("[role='menuitemradio']"), "menu closed");
-      };
-      const type = (label, value) => {
-        const field = document.querySelector(`input[aria-label='${label}']`);
-        if (!field) throw new Error(`no ${label} field`);
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
-          field,
-          value,
-        );
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      };
-      await menuButton("Subscription kind");
-      if (arg === "add-kind-menu") {
-        await open("Subscription kind");
-        return true;
-      }
-      if (arg.startsWith("add-kind:")) await pick("Subscription kind", arg.slice(9));
-      if (arg === "add-compatible") {
-        await pick("API key provider", "OpenAI-compatible");
-        type("Subscription label", "team-research-backup@example.com (shared, read-only budget)");
-        type("Subscription API key", "sk-test-0000000000000000000000000000000000000000");
-        type(
-          "Subscription base URL",
-          "https://models.internal.example.com/gateway/openai-compatible/v1/deployments/research",
-        );
-      }
-      if (arg === "add-error") {
-        type("Subscription label", "error");
-        type("Subscription API key", "sk-test-000000000000");
-        press(document.querySelector(".subscription-add-actions"), "Save");
-        await wait(
-          () => document.querySelector(".subscription-feedback .status-line[data-tone='error']"),
-          "add error line",
-        );
-      }
-    }
-    if (document.activeElement instanceof HTMLElement)
-      document.activeElement.blur();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "server-model-menu") {

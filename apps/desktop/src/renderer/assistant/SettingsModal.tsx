@@ -55,7 +55,7 @@ const SECTIONS: {
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'notifications', label: 'Notifications', icon: 'inbox' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
-  { id: 'account', label: 'Account', icon: 'bolt' },
+  { id: 'account', label: 'Models', icon: 'bolt' },
   { id: 'memory', label: 'Memory', icon: 'file' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'devices', label: 'Devices', icon: 'computer' },

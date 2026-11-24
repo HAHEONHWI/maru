@@ -1,0 +1,61 @@
+# 0044. Models page
+
+- Status: accepted (with the implementation PR)
+- Milestone: P (public alpha) / desktop
+- Issue: #840
+- Related: spec [0019](0019-model-accounts.md), spec [0034](0034-account-usage.md), spec [0043](0043-task-models.md)
+
+## Goal
+
+Replace Settings → Account with a Models page. Providers is one card: each connected account is a row, and the last row connects another provider. Task models stay in this same settings section and are specified by spec 0043.
+
+## User stories
+
+- I connect a Claude subscription and an API key from the app, without a terminal and without typing a label.
+- One account of a provider shows only the provider name. A second account of that provider adds the email or the plan so I can tell them apart.
+- Each subscription row has a small usage ring. An API key or a plan with no reported usage has an empty ring. Needs sign-in, signed out, or an error replaces the ring with the reason.
+- Usage windows are behind the row menu. The ring uses the usage already on the account snapshot, including the last fraction from this session when a refresh has not brought a new one.
+- Sign out and Sign in again are on the row menu. The sidebar does not show usage rings.
+
+## Scope
+
+| In | Out |
+| --- | --- |
+| Providers card, Connect popover, monochrome marks, row menu | Task model tiers (spec 0043) |
+| Derived display name on the desktop and in `maru account` when `--label` is omitted | A new protocol field. `account.add` still requires a label; the app sends the derived name |
+| Sign-out for every engine `maru account signin` supports, from the desktop | Vendor CLI logout. The desktop disconnects the agent, drops the sealed `engine:<engine>` secret, and keeps or hides the row locally |
+| Usage ring from the account snapshot, with a session cache | Calling `usage.list` or a vendor usage URL from this page |
+
+## Providers
+
+One `.settings-card`. One row per grouped account (same identity on two devices is one row).
+
+The row shows a monochrome mark in `currentColor` at one size, the short provider name, and `Subscription` or `API key`. When that provider key appears more than once, the kind line adds the email, or the plan when the label is not an email and is not the provider name. A single account does not show a stored label such as "Anthropic backup".
+
+The right side is a usage ring or a status. The ring is empty when the kind is an API key or usage is null. `needs-sign-in`, `signed-out`, `unusable`, and `plan-sharing-not-granted` show the status instead of the ring. An error with no usage shows the error. `usage-limit-reached` can still show the ring when a fraction is known.
+
+The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is off for an API key and while a sign-in is open. Sign out is off for an API key and when every device is signed out. Usage lists windows with `formatUsageWindow`, or "No usage reported yet." Remove hides an agent-engine row; other accounts use `account.remove`.
+
+The last control is `+ Connect`.
+
+## Connect
+
+The popover opens under `+ Connect`. Search is at the top. Groups are Subscription (Claude, ChatGPT, Codex, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
+
+Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
+
+If no Maru Server is connected, the popover says to connect one.
+
+## Sign-in and sign-out
+
+`maru account add` and `maru account signin` take an optional `--label`. When it is omitted, the label is the short provider name. `maru account signin <id>` with no engine and no label still parses as the Claude command. At runtime, a missing account starts ChatGPT with the label "ChatGPT". An existing Claude subscription stays on Claude's page. An existing ChatGPT account uses its stored label. An API key is refused.
+
+Agent engines (Codex, GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor) sign out with `agent.disconnect` and `account.remove` of `engine:<engine>`. The row stays signed out so Sign in again works. Remove hides it until Connect adds it again. The override is in memory for the session.
+
+## Marks
+
+Marks live in `apps/desktop/src/renderer/assistant/provider-marks.tsx`, with the path strings in `provider-mark-paths.ts`. Each is one filled path, `currentColor`, 20 by 20. They are original drawings, recorded in `docs/PROVENANCE.md`. They are not press-kit files.
+
+## Sidebar
+
+`SubscriptionsRail` is not mounted. The sidebar footer keeps the account chip. Opening Models uses the existing settings section id `account`, labeled Models.

@@ -1,3 +1,4 @@
+import { derivedAccountLabel } from '../../shared/provider-rows'
 import {
   buildSubscriptionsSnapshot,
   isAgentStorageEngine,
@@ -448,14 +449,13 @@ export function createFakeSubscriptions(
       emit()
       return { ok: true }
     },
-    async signOut({ serverId, accountId }) {
-      const index = entries.findIndex(
-        (entry) => entry.serverId === serverId && entry.account.id === accountId,
-      )
+    async signOut(input) {
+      const index = entries.findIndex((entry) => matchesEntry(entry, input))
       if (index < 0) return { ok: false, error: 'Account not found.' }
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
-      if (target.account.kind === 'chatgpt') {
+      const drop = input.intent === 'remove' || target.account.kind === 'api-key'
+      if (!drop && (target.account.kind === 'chatgpt' || target.account.kind === 'subscription')) {
         const account = {
           ...target.account,
           status: 'signed-out' as const,
@@ -463,11 +463,12 @@ export function createFakeSubscriptions(
           skipUntil: null,
         }
         entries = entries.map((entry, idx) => (idx === index ? { ...entry, account } : entry))
-      } else {
-        entries = entries.filter((_, idx) => idx !== index)
+        emit()
+        return { ok: true, message: 'Signed out.' }
       }
+      entries = entries.filter((_, idx) => idx !== index)
       emit()
-      return { ok: true, message: 'Signed out.' }
+      return { ok: true, message: 'Removed.' }
     },
     async test({ serverId, accountId }) {
       const index = entries.findIndex(
@@ -499,8 +500,13 @@ export function createFakeSubscriptions(
     async add(input) {
       const server = FAKE_SERVERS.find((candidate) => candidate.serverId === input.serverId)
       if (!server) return { ok: false, error: 'Server not found.' }
-      const label = input.label.trim()
-      if (!label) return { ok: false, error: 'Enter a label for this account.' }
+      const provider =
+        input.kind === 'chatgpt'
+          ? 'chatgpt'
+          : input.kind === 'subscription'
+            ? input.engine
+            : input.provider
+      const label = input.label.trim() || derivedAccountLabel(provider)
       if (label === 'error') {
         return {
           ok: false,

@@ -13,6 +13,8 @@ import {
 } from '@chaeyn/maru-protocol'
 import type { ChatGptCredential } from '@chaeyn/maru-sign-in'
 import { isLoopbackUrl, maruServerReachUrl } from '../../shared/connection'
+import { derivedAccountLabel } from '../../shared/provider-rows'
+import { engineRowVisibility, engineSignOutParams } from './engine-sign-out'
 import {
   AGENT_ENGINE_SPECS,
   buildSubscriptionsSnapshot,
@@ -233,6 +235,8 @@ export function createServerAccountsService(
   const tracked = new Map<string, TrackedServer>()
   const pending = new Map<string, PendingSignIn>()
   const notices = new Map<string, SignInNotice>()
+  const quietEngines = new Map<string, 'out' | 'hidden'>()
+  const quietKey = (serverId: string, engine: string) => `${serverId}\u0000${engine}`
   const cancelling = new Set<string>()
   const cancelledSignIns = new Set<string>()
   const pendingKey = (serverId: string, accountId: string, engine?: SubscriptionEngine) =>
@@ -278,7 +282,12 @@ export function createServerAccountsService(
           const addedLabel = isAgentStorageEngine(spec.id)
             ? state.addedEngines.get(spec.id)
             : undefined
-          if (agent === null && addedLabel === undefined) continue
+          const quiet = isAgentStorageEngine(spec.id)
+            ? quietEngines.get(quietKey(state.source.serverId, spec.id))
+            : undefined
+          const visibility = engineRowVisibility(agent?.signedIn, quiet)
+          if (visibility === 'hidden') continue
+          if (agent === null && addedLabel === undefined && quiet !== 'out') continue
           entries.push({
             serverId: state.source.serverId,
             deviceName,
@@ -288,7 +297,7 @@ export function createServerAccountsService(
               id: state.primaryId,
               label: addedLabel ?? spec.label,
               engine: spec.id,
-              status: agent?.signedIn === true ? 'signed-in' : 'signed-out',
+              status: visibility === 'signed-in' ? 'signed-in' : 'signed-out',
               skipUntil: null,
               error: null,
             },
@@ -780,6 +789,27 @@ export function createServerAccountsService(
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
       if (setNotice(input, null)) emit()
+      if (isAgentStorageEngine(input.engine)) {
+        if (state.primaryId === null) {
+          return { ok: false, error: 'Primary device not found on that server.' }
+        }
+        const params = engineSignOutParams(input.engine, state.primaryId, newId(), newId())
+        try {
+          await state.source.call('agent.disconnect', params.disconnect)
+        } catch (error) {
+          deps.log?.(`engine disconnect failed: ${errorText(error)}`)
+        }
+        try {
+          await state.source.call('account.remove', params.remove)
+        } catch (error) {
+          deps.log?.(`engine token remove failed: ${errorText(error)}`)
+        }
+        const mode = input.intent === 'remove' ? 'hidden' : 'out'
+        quietEngines.set(quietKey(input.serverId, input.engine), mode)
+        if (mode === 'hidden') state.addedEngines.delete(input.engine)
+        emit()
+        return { ok: true, message: mode === 'hidden' ? 'Removed.' : 'Signed out.' }
+      }
       try {
         const apiKey = state.accounts.get(input.accountId)?.kind === 'api-key'
         await state.source.call('account.remove', { id: input.accountId, key: newId() })
@@ -805,6 +835,7 @@ export function createServerAccountsService(
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
       if (isAgentStorageEngine(input.engine)) {
+        quietEngines.delete(quietKey(input.serverId, input.engine))
         const spec = subscriptionEngineSpec(input.engine)
         if (spec.signIn === 'api-key-only') {
           return { ok: false, error: `${spec.label} signs in with an API key.` }
@@ -1057,8 +1088,17 @@ export function createServerAccountsService(
       if (!parse(protocolId, input.id).ok) {
         return { ok: false, error: 'Account id may use only letters, digits, and . _ : -.' }
       }
-      const label = input.label.trim()
-      if (label.length === 0) return { ok: false, error: 'Enter a label for this account.' }
+      const trimmed = input.label.trim()
+      const label =
+        trimmed.length > 0
+          ? trimmed
+          : derivedAccountLabel(
+              input.kind === 'chatgpt'
+                ? 'chatgpt'
+                : input.kind === 'subscription'
+                  ? input.engine
+                  : input.provider,
+            )
       if (input.kind === 'chatgpt') {
         const existing = state.accounts.get(input.id)
         if (existing && existing.kind !== 'chatgpt') {
@@ -1109,6 +1149,7 @@ export function createServerAccountsService(
                 )
               }
             }
+            quietEngines.delete(quietKey(input.serverId, input.engine))
             state.addedEngines.set(input.engine, label)
             emit()
             return { ok: true, message: `Added ${spec.label}.` }

@@ -338,6 +338,7 @@ export type SubscriptionActionInput = {
   readonly serverId: string
   readonly accountId: string
   readonly engine?: SubscriptionEngine
+  readonly intent?: 'remove'
 }
 
 export type SignInPhase =
