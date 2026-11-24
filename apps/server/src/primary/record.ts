@@ -31,6 +31,11 @@ export function moveRecordFile(dataDir: string): string {
   return `${resolve(dataDir)}.move.json`;
 }
 
+/** The key the source will use as a joined device after the hand-over, written by the carry. */
+export function joinedKeyFile(dataDir: string): string {
+  return `${resolve(dataDir)}.move.key`;
+}
+
 export function readMoveRecord(file: string): MoveRecord | null {
   let text: string;
   try {

@@ -2,13 +2,16 @@ import type { Params, Result } from "@chaeyn/maru-protocol";
 import { readDevice } from "../devices/devices.js";
 import type { Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { deviceAsks } from "../join/ask.js";
 import { carryMove } from "./carry.js";
+import { handOver, type HandOverSource } from "./handover.js";
 import { checkWithTarget } from "./target-check.js";
 
 /**
- * `primary.move`: checks again, locks the source, and carries the data to the
- * target in the background. The move ends `carried`, with the target held, or
- * `cancelled` with the reason. A repeated id returns the same move.
+ * `primary.move`: checks again, locks the source, carries the data to the
+ * target, and hands over, in the background. The move ends `handed-over`, or
+ * `cancelled` with the reason when a step before the commit point fails. A
+ * repeated id returns the same move.
  */
 export async function startMove(
   services: Services,
@@ -75,17 +78,37 @@ export async function startMove(
     move,
     target,
     withoutSecrets,
-  ).then(
-    () => {
+  )
+    .then(async () => {
       services.move.carried(move.id);
-    },
-    (error: unknown) => {
-      services.move.cancel(
+      await handOver(handOverSource(services), move);
+    })
+    .catch((error: unknown) => {
+      const reason =
         error instanceof Error
           ? error.message.slice(0, 2000)
-          : "the carry failed",
-      );
-    },
-  );
+          : "the move failed";
+      // After the commit point cancel does nothing, and a restart finishes the move.
+      services.move.cancel(reason);
+      services.log?.("error", "move.handover", {
+        move: move.id,
+        message: reason,
+      });
+    });
   return { move };
+}
+
+/** The hand-over for the daemon's services. Throws when this server cannot carry. */
+export function handOverSource(services: Services): HandOverSource {
+  const carry = services.carry;
+  if (carry === undefined)
+    throw new MethodError("unavailable", "this server cannot carry a move");
+  return {
+    db: services.db,
+    dataDir: services.dataDir,
+    move: services.move,
+    asks: deviceAsks(services.db),
+    retire: carry.retire,
+    ...(carry.dial === undefined ? {} : { dial: carry.dial }),
+  };
 }

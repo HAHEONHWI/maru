@@ -59,6 +59,11 @@ export const DEVICE_REQUESTS = {
     part: object({}),
     result: object({}),
   },
+  "primary.moved": {
+    params: object({ name: string({ min: 1, max: 200 }), address: nullable(string({ min: 1, max: 2048, pattern: /^wss?:\/\/\S+$/, message: "must be a ws or wss URL" })) }),
+    part: object({}),
+    result: object({}),
+  },
   "terminal.resize": {
     params: object({ terminal: id, cols: integer({ min: 1, max: 1000 }), rows: integer({ min: 1, max: 1000 }) }),
     part: object({}),

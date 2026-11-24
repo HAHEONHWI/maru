@@ -77,6 +77,7 @@ import { startMove } from "../primary/move.js";
 import { checkWithTarget } from "../primary/target-check.js";
 import type { BundleOffer, CarryTargets } from "../primary/carry.js";
 import type { MoveLock } from "../primary/lock.js";
+import type { DialReach } from "../primary/dial.js";
 import { MethodError } from "./errors.js";
 import type { Hub } from "./hub.js";
 
@@ -98,6 +99,9 @@ export interface Services {
     readonly targets: CarryTargets;
     readonly bundle: BundleOffer;
     readonly port: () => number;
+    /** Starts `maru primary retire` apart from the daemon after the hand-over. */
+    readonly retire: () => void;
+    readonly dial?: DialReach;
   };
   readonly mediaLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;
@@ -407,6 +411,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     ),
   "primary.move": (services, caller, params) => startMove(services, actorOf(caller), params),
   "primary.status": ({ move }) => ({ move: move.current() }),
+  "primary.release": ({ move }, caller, params) => {
+    if (caller.kind !== "device") throw new MethodError("forbidden", "only the source of the move may release it");
+    return { move: move.release(params.move, caller.id) };
+  },
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { hostname } from "node:os";
-import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
-import type { SpawnPty } from "@chaeyn/maru-runner";
+import { PROTOCOL_VERSION, type EventFrame, type MovedTo, type Reach } from "@chaeyn/maru-protocol";
+import { startSshForward, type SpawnPty, type SshForward } from "@chaeyn/maru-runner";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { loadConfig } from "../daemon/config.js";
@@ -20,7 +20,7 @@ import {
   unlinkIfPresent,
   writeStderr,
 } from "../daemon/listen.js";
-import { createLogger } from "../daemon/log.js";
+import { createLogger, type Logger } from "../daemon/log.js";
 import { runEnvOf } from "../daemon/run-env.js";
 import { readLocalCapacity } from "../devices/capacity.js";
 import {
@@ -47,7 +47,10 @@ import { handleJoinedHttp } from "./http.js";
 import { PrimaryLink } from "./link.js";
 import { createDeviceRequests, pingHandler, type DeviceRequestHandlers } from "./requests.js";
 import { pairWithPrimary } from "./pair.js";
-import { parsePrimary, type PrimaryAddress } from "./primary.js";
+import { parseJoinReach, parsePrimary, reachText } from "./primary.js";
+import { answerMoved, movedTo } from "./moved.js";
+import { checkReach } from "../primary/dial.js";
+import { moveRecordFile, readMoveRecord } from "../primary/record.js";
 import { startCapacityReports, type ReportTimer } from "./report.js";
 import { joinedSecretStore } from "./secrets.js";
 import {
@@ -94,11 +97,12 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   assertLoopbackHost(host);
   if (options.port !== undefined) assertListenPort(options.port);
   assertDataDirAllowed(options.dataDir, options.home);
-  const primary = parsePrimary(options.join);
   const paths = dataPaths(options.dataDir);
   assertSocketPathLength(paths.socketPath);
-  const record = await joinRecord(paths, primary, options);
+  let record = await joinRecord(paths, options);
   const privateKey = await readDeviceKey(paths.root, record.publicKey);
+  const handedOver = readMoveRecord(moveRecordFile(paths.root));
+  const moved = handedOver === null ? null : movedTo(handedOver);
 
   const { listenPort } = await loadConfig(paths.configPath, options.port);
   const logger = await createLogger(paths.logFile, options.stderr ?? writeStderr);
@@ -108,6 +112,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     logger.write("error", "join-save", { message });
   });
   let cache: SettingsCache | null = null;
+  let movedAway: MovedTo | null = null;
   const requests = createDeviceRequests({
     "device.ping": pingHandler(record.device),
     ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
@@ -117,10 +122,26 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       runEnv: runEnvOf(options.runEnv ?? process.env),
       ...(options.loadPty === undefined ? {} : { loadPty: options.loadPty }),
     }),
+    "primary.moved": async (params) => {
+      if (params.address === null) {
+        logger.write("info", "join-moved", { name: params.name });
+        return {};
+      }
+      const next: Reach = { kind: "address", url: params.address };
+      await checkReach(next, { device: record.device, privateKey });
+      record = { ...record, primary: reachText(next), reach: next, lastSeq: link.lastSeq() };
+      await writeJoin(paths.root, record);
+      logger.write("info", "join-followed", { name: params.name, primary: record.primary });
+      setImmediate(() => {
+        link.retarget(next.url);
+      });
+      return {};
+    },
     ...options.deviceRequests,
   });
+  const reach = record.reach ?? parseJoinReach(record.primary);
   const link = new PrimaryLink({
-    socketUrl: primary.socketUrl,
+    socketUrl: reach.kind === "address" ? reach.url : "ws://127.0.0.1:0/",
     device: record.device,
     privateKey,
     lastSeq: record.lastSeq,
@@ -140,6 +161,9 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     onAsk: requests.receive,
     onDropped: requests.dropped,
+    onHalted: (_state, to) => {
+      movedAway = to;
+    },
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });
@@ -169,14 +193,23 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   const status = (): DaemonStatus => ({
     ...base,
     port,
-    join: { primary: record.primary, device: record.device, state: link.state(), lastSeq: link.lastSeq() },
+    join: {
+      primary: record.primary,
+      device: record.device,
+      state: link.state(),
+      lastSeq: link.lastSeq(),
+      ...(movedAway === null ? {} : { movedTo: movedAway.name }),
+    },
   });
   const tcp = createServer(handleJoinedHttp(status, "tcp", gate));
   const unix = createServer(handleJoinedHttp(status, "unix", gate));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
+  if (handedOver !== null && moved !== null) answerMoved(tcp, handedOver, moved);
   let watch: WorkerWatch | null = null;
+  let forward: SshForward | null = null;
   const shutdown = async (): Promise<void> => {
+    forward?.stop();
     watch?.stop();
     reporter.stop();
     await closeQuietly(() => link.stop());
@@ -211,7 +244,8 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     throw error;
   }
   logger.write("info", "listening", { host, port, socket: paths.socketPath, pid: base.pid, primary: record.primary });
-  link.start();
+  if (reach.kind === "address") link.start();
+  else forward = forwardLink(reach, link, logger);
 
   let closed = false;
   const close = async (): Promise<void> => {
@@ -224,13 +258,16 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   return { ...status(), secrets, status, close };
 }
 
-async function joinRecord(paths: DataPaths, primary: PrimaryAddress, options: JoinOptions): Promise<JoinRecord> {
+async function joinRecord(paths: DataPaths, options: JoinOptions): Promise<JoinRecord> {
+  const asked = parseJoinReach(options.join);
+  const askedText = asked.kind === "ssh" ? reachText(asked) : parsePrimary(options.join).origin;
   const existing = await readJoin(paths.root);
   if (existing !== null) {
     if (options.code !== undefined) {
       throw new DaemonError("refused", `this data directory already joined ${existing.primary}; drop --code`);
     }
-    if (existing.primary !== primary.origin) {
+    // A record with a reach was rewritten by a move or a follow, and it names the primary from then on.
+    if (existing.reach === undefined && existing.primary !== askedText) {
       throw new DaemonError("refused", `this data directory joined ${existing.primary}; join another primary from a new data directory`);
     }
     await ensureLayout(paths);
@@ -242,6 +279,7 @@ async function joinRecord(paths: DataPaths, primary: PrimaryAddress, options: Jo
   if (options.code === undefined) {
     throw new DaemonError("refused", "this data directory has not joined a primary; add --code <code> from maru device pair <name> --joined");
   }
+  const primary = parsePrimary(options.join);
   await ensureLayout(paths);
   const key = newDeviceKey();
   const device = await pairWithPrimary({
@@ -255,6 +293,18 @@ async function joinRecord(paths: DataPaths, primary: PrimaryAddress, options: Jo
   const record: JoinRecord = { primary: primary.origin, device, publicKey: key.publicKey, lastSeq: null };
   await writeJoin(paths.root, record);
   return record;
+}
+
+/** A joined device with an ssh reach keeps its own forward and dials its local port (spec 0038, The ssh port forward). */
+function forwardLink(reach: Extract<Reach, { kind: "ssh" }>, link: PrimaryLink, logger: Logger): SshForward {
+  return startSshForward({
+    host: reach.host,
+    port: reach.port,
+    onStatus: (status) => {
+      if (status.kind === "down") logger.write("error", "join-forward", { message: status.reason });
+      if (status.kind === "up") link.retarget(`ws://127.0.0.1:${String(status.port)}/`);
+    },
+  });
 }
 
 function deviceName(): string {

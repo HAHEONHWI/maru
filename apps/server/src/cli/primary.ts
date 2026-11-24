@@ -25,9 +25,11 @@ export type PrimaryArgs =
   | { readonly action: "status" }
   | PrimaryHostArgs;
 
-/** Run by the move on the target, not listed in the help. */
+/** Host commands that run on this computer, not over the socket. Only `follow` is listed in the help. */
 export type PrimaryHostArgs =
   | { readonly action: "prepare"; readonly move: string | null }
+  | { readonly action: "retire" }
+  | { readonly action: "follow"; readonly reach: Reach }
   | {
       readonly action: "receive";
       readonly move: string;
@@ -40,8 +42,9 @@ export interface PrimaryOutput {
 }
 
 export const PRIMARY_USAGE = `  primary check <device> [--reach <url>|ssh:<host>[:<port>]]   what stops moving the main device there
-  primary move <device> [--reach <reach>] [--without-secrets] [--yes]   carry the main device there
+  primary move <device> [--reach <reach>] [--without-secrets] [--yes]   make that device the main device
   primary status                       the move in progress or the last one
+  primary follow <reach>               on a joined device: follow the main device that moved
 `;
 
 const MOVE_USAGE =
@@ -57,8 +60,21 @@ export function parsePrimaryArgs(argv: readonly string[]): PrimaryArgs {
   if (action === "move") return parseMove(rest);
   if (action === "prepare") return parsePrepare(rest);
   if (action === "receive") return parseReceive(rest);
+  if (action === "retire") {
+    if (rest.length > 0)
+      throw new UsageError("primary retire takes no arguments");
+    return { action };
+  }
+  if (action === "follow") {
+    const [value, ...extra] = rest;
+    if (value === undefined || extra.length > 0)
+      throw new UsageError(
+        "usage: maru primary follow <url>|ssh:<host>[:<port>]",
+      );
+    return { action, reach: parseReach(value) };
+  }
   if (action !== "check")
-    throw new UsageError("usage: maru primary check | move | status");
+    throw new UsageError("usage: maru primary check | move | status | follow");
   const [device, flag, value, ...extra] = rest;
   if (device === undefined || device.startsWith("--"))
     throw new UsageError(
@@ -182,21 +198,25 @@ export async function runPrimary(
     CHECK_TIMEOUT_MS,
     env,
   );
-  const ended = await waitForCarry(socketPath, env, started.move);
+  const ended = await waitForMove(socketPath, env, started.move);
   return {
-    exitCode: ended.phase === "carried" ? 0 : 1,
+    exitCode: ended.phase === "handed-over" ? 0 : 1,
     stdout: `${args.yes ? report : ""}${formatMove(ended)}`,
   };
 }
 
-/** Polls `primary.status` until the move leaves `locked`. */
-async function waitForCarry(
+/** Polls `primary.status` until the move is handed over or cancelled. */
+async function waitForMove(
   socketPath: string,
   env: NodeJS.ProcessEnv | undefined,
   move: Move,
 ): Promise<Move> {
   for (let current = move; ;) {
-    if (current.id !== move.id || current.phase !== "locked") return current;
+    if (
+      current.id !== move.id ||
+      (current.phase !== "locked" && current.phase !== "carried")
+    )
+      return current;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     current =
       (await callMethod(socketPath, "primary.status", {}, undefined, env))

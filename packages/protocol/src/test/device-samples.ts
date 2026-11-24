@@ -80,6 +80,14 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "primary.moved": {
+    params: [
+      { name: "test-box", address: "wss://maru.example.com" },
+      { name: "test-box", address: null },
+    ],
+    part: [{}],
+    result: [{}],
+  },
   "terminal.resize": {
     params: [{ terminal: "term-1", cols: 120, rows: 40 }],
     part: [{}],

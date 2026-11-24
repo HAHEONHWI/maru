@@ -79,7 +79,7 @@ export async function receiveBundle(
           counts: manifest.counts,
           sealKey: sealed === null ? null : manifest.sealKey,
         };
-        await writeArrival(arrivalFile(restored), arrival);
+        writeArrival(arrivalFile(restored), arrival);
         result.arrival = arrival;
       },
     });

@@ -9,6 +9,7 @@ import { readPrimary } from "../devices/devices.js";
 import { newDeviceKey } from "../join/files.js";
 import type { SecretStore } from "../secrets/store.js";
 import { countData, writeBundle } from "./bundle.js";
+import { joinedKeyFile } from "./record.js";
 import { sealEntries } from "./seal.js";
 import type { Prepared, TargetFacts } from "./target.js";
 
@@ -151,7 +152,7 @@ async function readEntries(secrets: SecretStore): Promise<Map<string, string>> {
 async function joinedKey(dataDir: string): Promise<string> {
   const key = newDeviceKey();
   await writeFile(
-    `${resolve(dataDir)}.move.key`,
+    joinedKeyFile(dataDir),
     key.privateKey.export({ format: "pem", type: "pkcs8" }),
     { mode: FILE_MODE },
   );

@@ -1,19 +1,23 @@
 import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { chmod, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { base64url, id, integer, nullable, object, parse, parseJson, string, type Infer } from "@chaeyn/maru-protocol";
+import { base64url, id, integer, nullable, object, parse, parseJson, reach, string, type Infer } from "@chaeyn/maru-protocol";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { FILE_MODE } from "../daemon/paths.js";
 
 export const JOIN_FILENAME = "join.json";
 export const DEVICE_KEY_FILENAME = "device.key";
 
-const joinRecord = object({
-  primary: string({ min: 1, max: 2048 }),
-  device: id,
-  publicKey: base64url,
-  lastSeq: nullable(integer({ min: 0 })),
-});
+/** A record without `reach` was written before moves and is read as an address. A move or a follow writes `reach`. */
+const joinRecord = object(
+  {
+    primary: string({ min: 1, max: 2048 }),
+    device: id,
+    publicKey: base64url,
+    lastSeq: nullable(integer({ min: 0 })),
+  },
+  { reach },
+);
 
 export type JoinRecord = Infer<typeof joinRecord>;
 

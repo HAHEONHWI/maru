@@ -1,11 +1,12 @@
 import { EVENTS, isEventName, type EventData, type EventName } from "./events.js";
 import { isMethodName, METHODS, type MethodName, type Params, type Result } from "./methods.js";
-import { seq } from "./model.js";
+import { label, seq, timestamp } from "./model.js";
 import {
   at,
   boolean,
   integer,
   isPlainObject,
+  nullable,
   object,
   oneOf,
   parse,
@@ -34,10 +35,18 @@ export const ERROR_CODES = [
   "no_key_source",
   "unavailable",
   "internal",
+  "moved",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-export const protocolError = object({ code: oneOf(ERROR_CODES), message: string({ max: 2000 }) });
+/**
+ * Where the main device went, as the old main device answers a `hello` after a
+ * move (spec 0038). `address` is null when the new main device is reached over ssh.
+ */
+export const movedTo = object({ name: label, address: nullable(string({ min: 1, max: 2048 })), at: timestamp });
+export type MovedTo = Infer<typeof movedTo>;
+
+export const protocolError = object({ code: oneOf(ERROR_CODES), message: string({ max: 2000 }) }, { moved: movedTo });
 export type ProtocolError = Infer<typeof protocolError>;
 
 const requestId = integer({ min: 0 });

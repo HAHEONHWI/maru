@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION,
   type EventFrame,
   type MethodName,
+  type MovedTo,
   type ResponseFrame,
 } from "@chaeyn/maru-protocol";
 import { WebSocket, type RawData } from "ws";
@@ -34,6 +35,8 @@ export interface LinkOptions {
   readonly onConnected?: (resumed: boolean) => void;
   readonly onAsk?: (value: unknown, send: (frame: object) => void) => void;
   readonly onDropped?: () => void;
+  /** The link stopped dialing for good. `moved` is set when the old main device answered that it moved. */
+  readonly onHalted?: (state: JoinState, moved: MovedTo | null) => void;
   readonly retryMs?: number;
   readonly maxRetryMs?: number;
   readonly idleMs?: number;
@@ -41,6 +44,7 @@ export interface LinkOptions {
 
 export class PrimaryLink {
   readonly #options: LinkOptions;
+  #socketUrl: string;
   #state: JoinState = "connecting";
   #lastSeq: number | null;
   #socket: WebSocket | null = null;
@@ -54,6 +58,7 @@ export class PrimaryLink {
 
   constructor(options: LinkOptions) {
     this.#options = options;
+    this.#socketUrl = options.socketUrl;
     this.#lastSeq = options.lastSeq;
     this.#delay = options.retryMs ?? RETRY_MS;
   }
@@ -93,6 +98,19 @@ export class PrimaryLink {
     this.#dial();
   }
 
+  /** Dials `url` from now on: after a move, or when an ssh forward restarts on a new local port. */
+  retarget(url: string): void {
+    this.#socketUrl = url;
+    if (this.#stopped) return;
+    this.#halted = false;
+    this.#delay = this.#options.retryMs ?? RETRY_MS;
+    if (this.#retry !== null) clearTimeout(this.#retry);
+    this.#retry = null;
+    const socket = this.#socket;
+    if (socket === null) this.#dial();
+    else socket.terminate();
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#clearTimers();
@@ -118,7 +136,7 @@ export class PrimaryLink {
     if (this.#stopped || this.#halted) return;
     this.#retry = null;
     if (this.#state !== "offline") this.#state = "connecting";
-    const socket = new WebSocket(this.#options.socketUrl, { perMessageDeflate: false, handshakeTimeout: 10_000 });
+    const socket = new WebSocket(this.#socketUrl, { perMessageDeflate: false, handshakeTimeout: 10_000 });
     this.#socket = socket;
     this.#touch(socket);
     socket.on("message", (data) => {
@@ -212,7 +230,8 @@ export class PrimaryLink {
       return;
     }
     const code = frame.error.code;
-    if (code === "revoked") this.#halt("revoked");
+    if (code === "moved") this.#halt("moved", frame.error.moved ?? null);
+    else if (code === "revoked") this.#halt("revoked");
     else if (code === "unauthorized") this.#halt("unauthorized");
     else if (code === "version_mismatch") this.#halt("version-mismatch");
     else socket.terminate();
@@ -223,12 +242,17 @@ export class PrimaryLink {
     this.#options.onSeq(seq);
   }
 
-  #halt(state: JoinState): void {
+  #halt(state: JoinState, moved: MovedTo | null = null): void {
     if (this.#halted) return;
     this.#halted = true;
     this.#state = state;
     this.#clearTimers();
-    this.#options.log("error", "join-stopped", { state });
+    this.#options.log(
+      "error",
+      "join-stopped",
+      moved === null ? { state } : { state, movedTo: moved.name },
+    );
+    this.#options.onHalted?.(state, moved);
   }
 
   #closed(socket: WebSocket, code: number): void {
