@@ -153,6 +153,8 @@ Eleven issues that build spec 0041, in dependency order. Each one is one agent r
 
 ## 6. feat(server): import Grok Bot bots and workflows
 
+> Changed after review: the main Grok Bot input is the export bundle of spec 0041 §3.4. Issue 6 ships the export skill and reads the bundle's bots, instructions, skills, files, and groups; issue 7 lands its facts, episodes, profile, and routines; the app folder and the older export JSON become a follow-up issue. The tracking issues carry the current text.
+
 **Problem.** A person moving from Grok Bot has to recreate each bot by hand.
 
 **Proposal.** Spec 0041 §1.3, §2.5 (Bots), §3.3 (the app data folder).
