@@ -24,6 +24,7 @@ export const READ_METHODS = [
   "settings.get",
   "prefs.get",
   "conversation.read",
+  "artifact.list",
   "conversation.queue.list",
   "routine.list",
   "hook.list",

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ChoiceRequest } from "@chaeyn/maru-protocol";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
+import { ARTIFACT_USAGE, parseArtifactArgs, runArtifact, type ArtifactArgs } from "./artifact.js";
 import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
 import { ASK_USAGE, parseAskArgs, runAsk } from "./ask.js";
@@ -65,6 +66,7 @@ export const COMMANDS = {
   skill: "client",
   approval: "client",
   conversation: "client",
+  artifact: "client",
   unlock: "client",
   service: "local",
   backup: "local",
@@ -87,7 +89,7 @@ commands:
   import codex --bot <id> [--device <name>] [--from <dir>] [--dry-run]
   import grok-bot [--from <dir>] [--export <dir>] [--device <name>] [--dry-run]
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${PRIMARY_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -158,6 +160,7 @@ type Parsed =
   | { readonly command: "skill"; readonly skill: SkillArgs }
   | { readonly command: "approval"; readonly approval: ApprovalArgs }
   | { readonly command: "conversation"; readonly conversation: ConversationArgs }
+  | { readonly command: "artifact"; readonly artifact: ArtifactArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
   | { readonly command: "backup"; readonly file: string }
@@ -196,6 +199,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "skill") return { command, skill: parseSkillArgs(argv.slice(1)) };
   if (command === "approval") return { command, approval: parseApprovalArgs(argv.slice(1)) };
   if (command === "conversation") return { command, conversation: parseConversationArgs(argv.slice(1)) };
+  if (command === "artifact") return { command, artifact: parseArtifactArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "backup") return { command, file: parseBackupFile(argv.slice(1), "backup") };
   if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
@@ -323,6 +327,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "conversation") {
       return { exitCode: 0, stdout: await runConversation(parsed.conversation, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "artifact") {
+      return await runArtifact(parsed.artifact, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);

@@ -18,6 +18,12 @@ import {
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
 import {
+  ARTIFACT_LIST_CHANNELS,
+  type ArtifactListApi,
+  type ArtifactListQuery,
+  type ArtifactListResult,
+} from '../shared/artifactList'
+import {
   ARTIFACT_IPC_CHANNELS,
   type ArtifactApi,
   type ArtifactTextResult,
@@ -408,6 +414,12 @@ const artifacts: ArtifactApi = {
     ipcRenderer.invoke(ARTIFACT_IPC_CHANNELS.readText, mediaId) as Promise<ArtifactTextResult>,
 }
 
+const artifactList: ArtifactListApi = {
+  support: () => ipcRenderer.invoke(ARTIFACT_LIST_CHANNELS.support),
+  list: (query: ArtifactListQuery) =>
+    ipcRenderer.invoke(ARTIFACT_LIST_CHANNELS.list, query) as Promise<ArtifactListResult>,
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -438,6 +450,7 @@ const bridge: MaruBridge = {
   },
   localFiles,
   artifacts,
+  artifactList,
   updater,
   notifications,
   clipboard: clipboardApi,

@@ -1,0 +1,63 @@
+import {
+  ARTIFACT_MARKDOWN_PATH,
+  ARTIFACT_PAGE_PATH,
+  ARTIFACT_SVG_PATH,
+  artifactKindOf,
+  artifactUrl,
+} from '../../shared/artifacts'
+import type { ListedArtifact } from '../../shared/artifactList'
+import { openArtifactVersion } from '../workspace/workspaceStore'
+
+export function artifactPath(entry: { name: string; type: string }): string {
+  const kind = artifactKindOf({ name: entry.name, mimeType: entry.type })
+  if (kind === 'markdown') return ARTIFACT_MARKDOWN_PATH
+  if (kind === 'svg') return ARTIFACT_SVG_PATH
+  return ARTIFACT_PAGE_PATH
+}
+
+export function artifactDisplayName(name: string): string {
+  return name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || name
+}
+
+export type ArtifactPaletteRow = {
+  id: string
+  title: string
+  detail: string
+  entry: ListedArtifact
+  rows: readonly ListedArtifact[]
+}
+
+export function artifactPaletteRows(
+  rows: readonly ListedArtifact[],
+  rawQuery: string,
+): ArtifactPaletteRow[] {
+  const query = rawQuery.trim().toLowerCase()
+  return rows
+    .map((entry, index) => ({
+      id: `artifact:${String(index)}:${entry.message}:${entry.media}`,
+      title: entry.name,
+      detail: `${entry.conversationTitle} · ${entry.time.slice(0, 10)}`,
+      entry,
+      rows,
+    }))
+    .filter((row) =>
+      [row.title, row.detail, row.entry.conversationTitle].some((field) =>
+        field.toLowerCase().includes(query),
+      ),
+    )
+}
+
+export function openListedArtifact(entry: ListedArtifact, rows: readonly ListedArtifact[]): void {
+  const path = artifactPath(entry)
+  const siblingUrls = rows
+    .filter(
+      (other) =>
+        other.conversation === entry.conversation &&
+        other.name === entry.name &&
+        !(other.message === entry.message && other.media === entry.media),
+    )
+    .map((other) => artifactUrl(other.media, artifactPath(other)))
+  openArtifactVersion(artifactUrl(entry.media, path), siblingUrls, {
+    name: artifactDisplayName(entry.name),
+  })
+}

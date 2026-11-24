@@ -23,6 +23,7 @@ import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
 import { openNewTerminal } from '../runs/newTerminal'
 import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/SessionTerminal'
 import { refreshRuns, sessionOpened, useRuns } from '../runs/useRuns'
+import { ChatArtifactsMenu } from '../artifacts/ChatArtifactsMenu'
 import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
@@ -334,6 +335,7 @@ function ChatPaneBody({
   const title = appearance.displayName || sessionTitle || 'Chat'
   const secondary = sessionTitle && sessionTitle !== title ? sessionTitle : undefined
   const closePane = useClosePane(pane.id)
+  const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
 
   return (
     <PaneShell
@@ -344,7 +346,12 @@ function ChatPaneBody({
       title={title}
       accessibleName={paneAccessibleName('chat', title)}
       secondary={secondary}
-      leadingActions={<ChatLibraryMenu />}
+      leadingActions={
+        <>
+          <ChatLibraryMenu />
+          <ChatArtifactsMenu sessionKey={sessionKey} />
+        </>
+      }
       onClose={closePane}
     >
       <Conversation

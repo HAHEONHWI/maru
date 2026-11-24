@@ -1,5 +1,6 @@
 import type { AgentAppearanceApi } from './agent-appearance'
 import type { AppMenuApi } from './app-menu'
+import type { ArtifactListApi } from './artifactList'
 import type { ArtifactApi } from './artifacts'
 import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
@@ -52,6 +53,8 @@ export interface MaruBridge {
   readonly zoom: { get(): number; set(factor: number): void }
   readonly localFiles: LocalFilesApi
   readonly artifacts: ArtifactApi
+  /** Absent until the shell can ask the server for `artifact.list`. */
+  readonly artifactList?: ArtifactListApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
   readonly clipboard: ClipboardApi

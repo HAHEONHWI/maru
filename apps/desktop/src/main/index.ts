@@ -60,6 +60,7 @@ import { registerServerDevicesIpc } from './server/devices-ipc'
 import { createServerMedia } from './server/media'
 import { configureArtifacts, registerArtifactScheme } from './artifacts'
 import { registerArtifactIpc } from './artifactIpc'
+import { registerArtifactListIpc } from './artifactListIpc'
 import { serverMediaRef } from '../shared/local-files'
 import { createMaruServerService, type MaruServerService } from './server/service'
 import { diagnosticsReport } from './diagnostics'
@@ -580,6 +581,13 @@ async function runApp(): Promise<void> {
     resolve: resolveArtifactMedia,
   })
   app.on('will-quit', stopArtifactIpc)
+  const stopArtifactListIpc = registerArtifactListIpc({
+    ipc: ipcMain,
+    getWindow: () => mainWindow,
+    call: (params) => maruServer.call('artifact.list', params),
+    roster: () => maruServer.roster(),
+  })
+  app.on('will-quit', stopArtifactListIpc)
   const notificationSettings = createNotificationSettingsStore(
     join(userData, 'notifications.json'),
     (message) => log.warn('notifications', message),

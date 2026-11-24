@@ -144,6 +144,29 @@ export const attachment = object({
 });
 export type Attachment = Infer<typeof attachment>;
 
+/** Who attached an artifact: the signed-in user, or a bot. */
+export const artifactSender = tagged("kind", {
+  user: object({}),
+  bot: object({ id }),
+});
+export type ArtifactSender = Infer<typeof artifactSender>;
+
+/**
+ * One artifact in `artifact.list`. The fields are the stored attachment plus
+ * where it sits, so an older app that never calls the method is unchanged.
+ */
+export const artifactListEntry = object({
+  media: id,
+  name: label,
+  type: string({ min: 1, max: 200 }),
+  size: count,
+  conversation: id,
+  message: id,
+  sender: artifactSender,
+  time: timestamp,
+});
+export type ArtifactListEntry = Infer<typeof artifactListEntry>;
+
 const messageCommon = {
   id,
   conversation: id,
