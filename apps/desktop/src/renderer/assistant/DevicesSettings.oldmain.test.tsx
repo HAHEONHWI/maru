@@ -93,6 +93,9 @@ describe('the old main device', () => {
     const dialog = within(await screen.findByRole('alertdialog'))
     expect(dialog.getByText('Go back to Laptop?')).toBeTruthy()
     expect(dialog.getByText(/Everything done on Home server since then is lost/)).toBeTruthy()
+    expect(
+      dialog.getByText(/Document edits this app still holds are kept and sent back/),
+    ).toBeTruthy()
     expect(dialog.getByText('maru primary back')).toBeTruthy()
     expect(dialog.queryByRole('button', { name: 'Go back' })).toBeNull()
     expect(oldMain).not.toHaveBeenCalled()

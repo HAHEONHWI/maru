@@ -1,13 +1,15 @@
 import { startCatalog } from './catalog'
 import { getDocumentsApi, getDocumentsMemory, documentsAreFake } from './client'
-import { openDocumentWhenReady, openArtifactsHomeWhenReady } from './commands'
-import type { SeedDocument } from './memory'
+import { openDocumentWhenReady, openArtifactsHomeWhenReady, setDocumentAlert } from './commands'
+import type { DocumentStatusSeed, SeedDocument } from './memory'
 
 type DocumentsAuditHook = {
   reset(): void
   seed(documents: SeedDocument[]): void
   openHome(): Promise<string>
   openDocument(id: string): Promise<string>
+  show(status: DocumentStatusSeed): void
+  warn(message: string): void
 }
 
 declare global {
@@ -36,6 +38,12 @@ export function bootDocuments(): void {
     },
     openDocument(id) {
       return openDocumentWhenReady(id)
+    },
+    show(status) {
+      memory.show(status)
+    },
+    warn(message) {
+      setDocumentAlert(message)
     },
   }
 }

@@ -6,7 +6,11 @@ import type {
   DocumentIdInput,
   DocumentMoveInput,
   DocumentMutation,
+  DocumentRevertInput,
+  DocumentRevertResult,
+  DocumentRevision,
   DocumentSave,
+  DocumentsBackup,
   DocumentsSnapshot,
   QuarantinedDocument,
 } from '../../shared/documents'
@@ -61,6 +65,8 @@ export type DocumentsSync = {
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
   quarantine(): Promise<QuarantinedDocument[]>
   quarantineState(dataId: string, id: string): Promise<Uint8Array | null>
+  revisions(id: string): Promise<DocumentRevision[]>
+  revert(input: DocumentRevertInput): Promise<DocumentRevertResult>
   onUpdate(listener: (id: string, update: Uint8Array) => void): () => void
   onSave(listener: (save: DocumentSave) => void): () => void
   onIndex(listener: (snapshot: DocumentsSnapshot) => void): () => void
@@ -194,6 +200,7 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
       eventSeq: list.eventSeq,
       backup: list.backup,
     })
+    await applyBackupStatus(gen)
     if (full) await dropMissing(new Set(list.documents.map((document) => document.id)))
     await syncIds(collectIds(), gen)
     await uploadMedia(gen)
@@ -365,6 +372,7 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
       return
     }
     await cache.ack(id, flight.bytes, flight.count)
+    await cache.setAckSeq(id, result.seq)
     inflight.delete(id)
     serverSv.delete(id)
     emitSave(id)
@@ -449,6 +457,21 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
         })
         return
       }
+      if (frame.event === 'backup') {
+        const run = frame.data
+        enqueue(async () => {
+          if (cache.dataId() === null) return
+          if (run.error !== null || run.finished === null || run.documentSeq === null) return
+          const current = cache.snapshot().backup
+          await cache.setBackup({
+            at: run.finished,
+            documentSeq: run.documentSeq,
+            sameDisk: current.sameDisk === true,
+          })
+          emitIndex()
+        })
+        return
+      }
       if (frame.event === 'document.update') {
         const id = frame.data.id
         const update = decodeBase64Url(frame.data.update)
@@ -505,6 +528,14 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
     stageMedia: (name, type, bytes) => cache.stageMedia(name, type, bytes),
     quarantine: () => cache.quarantineList(),
     quarantineState: (dataId, id) => cache.quarantineEncoded(dataId, id),
+    async revisions(id) {
+      if (stopped || mode !== 'online' || !isCacheId(id)) return []
+      const result = await call('document.revisions', { id }).catch(() => null)
+      return [...(result?.revisions ?? [])]
+    },
+    revert(input) {
+      return revertDocument(input)
+    },
     onUpdate: (listener) => subscribe(updateListeners, listener),
     onSave: (listener) => subscribe(saveListeners, listener),
     onIndex: (listener) => subscribe(indexListeners, listener),
@@ -514,6 +545,45 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
       generation += 1
       clearTimers()
     },
+  }
+
+  async function applyBackupStatus(gen: number): Promise<void> {
+    if (!current(gen)) return
+    const status = await call('backup.status', {}).catch(() => null)
+    if (status === null || !current(gen)) return
+    const run = status.run
+    const covered =
+      run !== null && run.error === null && run.finished !== null && run.documentSeq !== null
+    const currentBackup = cache.snapshot().backup
+    const backup: DocumentsBackup = {
+      at: covered && run?.finished ? run.finished : currentBackup.at,
+      documentSeq:
+        covered && run?.documentSeq !== null && run?.documentSeq !== undefined
+          ? run.documentSeq
+          : currentBackup.documentSeq,
+      sameDisk: status.schedule?.sameDisk === true,
+    }
+    await cache.setBackup(backup)
+  }
+
+  function revertDocument(input: DocumentRevertInput): Promise<DocumentRevertResult> {
+    if (stopped || mode !== 'online') {
+      return Promise.resolve({ ok: false, message: 'Maru Server is not connected' })
+    }
+    if (!isCacheId(input.id)) return Promise.resolve({ ok: false, message: 'Unknown document.' })
+    return afterQueue(async () => {
+      if (stopped || mode !== 'online') {
+        return { ok: false, message: 'Maru Server is not connected' }
+      }
+      try {
+        await call('document.revert', input)
+        await syncIds([input.id], generation)
+        emitIndex()
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, message: messageOf(error) }
+      }
+    })
   }
 
   function mutate(run: () => Promise<Result<'document.create'>>): Promise<DocumentMutation> {

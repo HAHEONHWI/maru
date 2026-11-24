@@ -5,6 +5,7 @@ import { getDocumentsApi } from './client'
 import { releaseDocument, retainDocument, type DocumentHandle } from './documents'
 import { mountDocumentEditor } from './editorView'
 import { propertyKey, propertyText, schemaFields } from './properties'
+import { DocumentStatus } from './status/DocumentStatus'
 import './artifacts.css'
 
 export function DocumentEditor({ documentId }: { documentId: string }) {
@@ -27,6 +28,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   if (!handle) return <p className="documents-empty">Opening document…</p>
   return (
     <div className="documents-editor">
+      <DocumentStatus documentId={documentId} />
       <TitleField documentId={documentId} doc={handle.doc} />
       <PropertiesHeader documentId={documentId} doc={handle.doc} />
       <DocumentBody doc={handle.doc} undo={handle.undo} />
