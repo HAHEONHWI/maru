@@ -32,6 +32,7 @@ import { TabStrip } from './TabStrip'
 import { cancelTabDrag, useTabDrag } from './tabDrag'
 import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
+import { workspaceFits } from './workspaceFit'
 import {
   bindChatPane,
   dismissWorkspaceLoadNotice,
@@ -280,6 +281,28 @@ export function Workspace({
   const chatRestoreDone = useRef(false)
   const keyshortcuts = useWorkspaceKeyboard()
   const [hosts] = useState(createPaneHosts)
+  const root = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+
+  // The tree needs its leaves at --pane-min-width; below that it cannot divide the space, so it
+  // shows the focused pane alone instead of letting tracks paint over each other (#835).
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!element || typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver((entries) => {
+      const box = entries.at(-1)?.contentRect
+      if (!box) return
+      setSize((previous) =>
+        previous.width === box.width && previous.height === box.height
+          ? previous
+          : { width: box.width, height: box.height },
+      )
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  const tooSmall = !workspace.maximizedPaneId && !workspaceFits(workspace.tree, size)
 
   useEffect(() => cancelTabDrag, [])
 
@@ -341,6 +364,7 @@ export function Workspace({
 
   return (
     <div
+      ref={root}
       className="workspace"
       role="group"
       aria-label="Workspace"
@@ -350,6 +374,7 @@ export function Workspace({
       data-resizing={resizing || undefined}
       data-tab-dragging={tabDrag ? tabDrag.source.kind : undefined}
       data-maximized={workspace.maximizedPaneId || undefined}
+      data-too-small={tooSmall || undefined}
     >
       {workspace.loadNotice && (
         <div className="workspace-layout-notice" role="status">
@@ -378,7 +403,9 @@ export function Workspace({
             focused={pane.id === workspace.focusedPaneId}
             maximized={maximized}
             concealed={
-              (Boolean(workspace.maximizedPaneId) && !maximized) || hiddenTabIds.has(pane.id)
+              (Boolean(workspace.maximizedPaneId) && !maximized) ||
+              hiddenTabIds.has(pane.id) ||
+              (tooSmall && pane.id !== workspace.focusedPaneId)
             }
             pointerPassthrough={dragging}
             onOpenConnection={onOpenConnection}

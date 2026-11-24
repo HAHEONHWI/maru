@@ -114,6 +114,49 @@
   content-visibility: hidden;
 }
 
+/*
+ * Narrower than the tree's minimums a split cannot give every leaf --pane-min-width, so tracks would
+ * paint over each other (#835). The focused pane takes the whole workspace instead, as when
+ * maximized, and the rest stay in the tree.
+ */
+.workspace[data-too-small] {
+  position: relative;
+  overflow: hidden;
+}
+
+.workspace[data-too-small] .workspace-slot,
+.workspace[data-too-small] .workspace-tabs {
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace[data-too-small] .workspace-slot[data-focused],
+.workspace[data-too-small] .workspace-tabs[data-focused] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: auto;
+  height: auto;
+}
+
+/* As when maximized, a tab group fills as a whole so its strip stays above the pane. */
+.workspace[data-too-small] .workspace-tabs[data-focused] .workspace-slot[data-focused] {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+}
+
+.workspace[data-too-small] .workspace-slot:not([data-focused]) {
+  visibility: hidden;
+  pointer-events: none;
+  content-visibility: hidden;
+}
+
+/* No split is on screen to resize, so the splitters leave the tab order with it. */
+.workspace[data-too-small] .pane-split-handle {
+  display: none;
+}
+
 .workspace-tabs {
   position: relative;
   display: flex;
