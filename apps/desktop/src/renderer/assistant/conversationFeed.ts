@@ -19,6 +19,7 @@ function itemTimestamp(item: ConversationItem): number | null {
     case 'connect-card':
     case 'draft-card':
     case 'choice-card':
+    case 'run-card':
     case 'system-event':
     case 'no-reply':
       return item.message.timestamp

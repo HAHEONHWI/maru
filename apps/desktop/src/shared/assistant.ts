@@ -125,6 +125,19 @@ export type ChoiceCard = {
   answer: { by: 'option'; key: ChoiceKey } | { by: 'text' } | null
 }
 
+/** How a run card ended. Null while the person has not answered (spec 0042). */
+export type RunOutcome =
+  { by: 'ran'; exitCode: number } | { by: 'failed'; exitCode: number } | { by: 'dismissed' }
+
+/** A command the person can run with one press. `outcome` is null while the card is open. */
+export type RunCard = {
+  command: string
+  reason: string
+  binding: string
+  approval: string
+  outcome: RunOutcome | null
+}
+
 export type DraftState = 'pending' | 'allowed' | 'denied' | 'expired'
 
 export type DraftPreview =
@@ -265,6 +278,8 @@ export type Message = {
   connect?: ConnectCard
   draft?: DraftCard
   choice?: ChoiceCard
+  /** A command the person can run with one press (spec 0042). */
+  run?: RunCard
   /** Set on rows that belong to one bot-to-bot exchange. `bots` is the two bot ids, sorted. */
   exchange?: BotExchange
 }

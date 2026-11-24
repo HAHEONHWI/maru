@@ -14,6 +14,7 @@ import {
   type Attachment,
   type Choice,
   type ConnectionState,
+  type RunCard,
   type Message,
   type Schema,
   type Turn,
@@ -23,6 +24,7 @@ import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import { readExchange } from "../bots/exchange.js";
 import { choiceOf } from "./choice.js";
+import { runOf } from "./run-card.js";
 import { recountUnread } from "./read.js";
 
 export const PAGE_LIMIT = 50;
@@ -234,6 +236,7 @@ function toMessage(row: Row): Message {
         attachments: attachmentsOf(data["attachments"]),
         model: modelOf(data["model"]),
         ...withChoice(kind === "assistant" ? choiceOf(data["choice"]) : null),
+        ...withRun(kind === "assistant" ? runOf(data["run"]) : null),
       };
       break;
     case "step": {
@@ -377,6 +380,10 @@ function modelOf(value: unknown): { readonly account: string; readonly model: st
 
 function withChoice(card: Choice | null): { readonly choice?: Choice } {
   return card === null ? {} : { choice: card };
+}
+
+function withRun(card: RunCard | null): { readonly run?: RunCard } {
+  return card === null ? {} : { run: card };
 }
 
 function postOf(value: unknown): "reply" | "progress" | "file" {

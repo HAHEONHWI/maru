@@ -1,0 +1,178 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { Approval, Params, Result } from "@chaeyn/maru-protocol";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { text, textOrNull } from "../db/rows.js";
+import { sendConversation, endTurnWithChoice, type LoopHost } from "../loop/engine.js";
+import { writeTurnNotice } from "../loop/notice.js";
+import { insertMessage } from "../conversations/messages.js";
+import {
+  RunCommandError,
+  commandArgv,
+  prepareRun,
+  presentOutput,
+  runBindingOf,
+  runText,
+} from "../conversations/run-command.js";
+import { readRunCard, writeRunOutcome } from "../conversations/run-card.js";
+import { MethodError } from "../protocol/errors.js";
+import type { Caller } from "../protocol/dispatch.js";
+import { writeAudit } from "./audit.js";
+import { APPROVAL_TTL_MS, TURN_TOKEN_ENV } from "./constants.js";
+
+type RunApproval = Extract<Approval, { kind: "run" }>;
+
+/** A host that can both end the turn and run the command as the person. */
+export type RunHost = LoopHost & { readonly dataDir: string; readonly runEnv: NodeJS.ProcessEnv };
+
+const CHANGED = "the command on this card changed";
+
+/**
+ * Posts the card and its approval row. The row is not a `requestApproval`: that waiter
+ * denies itself when the turn ends, and a run card ends the turn immediately.
+ */
+export function postRun(
+  host: LoopHost,
+  caller: Extract<Caller, { kind: "bot" }>,
+  params: Params<"conversation.post">,
+  conversationId: string,
+): Result<"conversation.post"> {
+  if (params.run === undefined) throw new MethodError("invalid_params", "maru ask --run needs a command and a one-line reason");
+  const prepared = prepareOrThrow(params.run.command, params.run.reason);
+  const approvalId = randomUUID();
+  withTransaction(host.db, () => {
+    const existing = host.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);
+    if (existing !== undefined) {
+      if (text(existing, "conversation_id") !== conversationId) {
+        throw new MethodError("conflict", "that message id belongs to another conversation");
+      }
+      return;
+    }
+    const now = host.now().toISOString();
+    const expiresAt = new Date(Date.parse(now) + APPROVAL_TTL_MS).toISOString();
+    host.db
+      .prepare(
+        `INSERT INTO approvals (
+          id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding, kind, preview
+        ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, ?, 'run', NULL)`,
+      )
+      .run(
+        approvalId,
+        caller.botId,
+        conversationId,
+        clipTool(prepared.command),
+        prepared.reason,
+        prepared.command,
+        expiresAt,
+        prepared.binding,
+      );
+    insertMessage(host.db, {
+      id: params.id,
+      conversationId,
+      kind: "assistant",
+      authorBotId: caller.botId,
+      turnId: caller.turnId,
+      text: runText(prepared.reason, prepared.command),
+      data: {
+        post: "reply",
+        attachments: [],
+        model: null,
+        run: { command: prepared.command, reason: prepared.reason, binding: prepared.binding, approval: approvalId },
+      },
+      createdAt: now,
+      unread: true,
+    });
+    appendEvent(host.db, { type: "approval", ref: approvalId, createdAt: now });
+    appendEvent(host.db, { type: "message", ref: params.id, createdAt: now });
+    writeAudit(host.db, now, `bot:${caller.botId}`, "tool.ask", `${approvalId} ${clipTool(prepared.command)}`);
+    writeTurnNotice(host.db, conversationId, params.id, now);
+  });
+  host.hub.flush();
+  endTurnWithChoice(host, caller.turnId, params.id);
+  return { message: params.id };
+}
+
+/**
+ * Refuses Run when the stored command no longer matches the hash taken at post time.
+ * Dismiss does not call this. `invalid_params` keeps the card pending on the desktop,
+ * which treats `conflict` as already resolved.
+ */
+export function assertRunBinding(db: DatabaseSync, id: string): void {
+  const row = db.prepare("SELECT kind, detail, binding, status FROM approvals WHERE id = ?").get(id);
+  if (row === undefined || text(row, "kind") !== "run" || text(row, "status") !== "pending") return;
+  const command = textOrNull(row, "detail") ?? "";
+  const binding = textOrNull(row, "binding") ?? "";
+  if (binding !== runBindingOf(command)) throw new MethodError("invalid_params", CHANGED);
+  const card = readRunCard(db, id);
+  if (card === null || card.command !== command || card.binding !== binding) {
+    throw new MethodError("invalid_params", CHANGED);
+  }
+}
+
+/** Runs the bound command once, as the person, then posts the output and locks the card. */
+export async function finishRunApproval(host: RunHost, approval: RunApproval): Promise<void> {
+  if (approval.conversation === null) return;
+  if (runBindingOf(approval.command) !== approval.binding) return;
+  const executed = await execute(host, approval.command);
+  const output = presentOutput(executed.stdout, executed.stderr);
+  const now = host.now().toISOString();
+  try {
+    sendConversation(host, { conversation: approval.conversation, id: randomUUID(), text: output });
+  } catch {
+    // The command already ran. The card still locks below.
+  }
+  const outcome =
+    executed.exitCode === 0
+      ? { by: "ran" as const, exitCode: executed.exitCode }
+      : { by: "failed" as const, exitCode: executed.exitCode };
+  withTransaction(host.db, () => {
+    writeRunOutcome(host.db, approval.id, outcome, now);
+  });
+  host.hub.flush();
+}
+
+async function execute(
+  host: RunHost,
+  command: string,
+): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
+  try {
+    const argv = commandArgv(command);
+    const env = personEnv(host);
+    const { run } = await import("../cli/run.js");
+    const result = await run(argv.slice(1), { env });
+    return { exitCode: clampExit(result.exitCode), stdout: result.stdout, stderr: result.stderr };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "the command failed";
+    return { exitCode: 1, stdout: "", stderr: message };
+  }
+}
+
+function prepareOrThrow(command: string, reason: string): ReturnType<typeof prepareRun> {
+  try {
+    return prepareRun(command, reason);
+  } catch (error) {
+    if (error instanceof RunCommandError) throw new MethodError("invalid_params", error.message);
+    throw error;
+  }
+}
+
+/** The person's environment: the daemon's env, this data dir, and no bot turn token. */
+function personEnv(host: RunHost): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { MARU_HOME: host.dataDir };
+  for (const [key, value] of Object.entries(host.runEnv)) {
+    if (key === TURN_TOKEN_ENV || key === "MARU_HOME") continue;
+    env[key] = value;
+  }
+  return env;
+}
+
+function clampExit(code: number): number {
+  if (!Number.isInteger(code) || code < 0) return 1;
+  if (code > 255) return 255;
+  return code;
+}
+
+function clipTool(value: string): string {
+  const clipped = value.slice(0, 200);
+  return clipped.length > 0 ? clipped : "tool";
+}

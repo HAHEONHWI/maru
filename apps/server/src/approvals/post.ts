@@ -9,6 +9,7 @@ import { text } from "../db/rows.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
+import { postRun } from "./run.js";
 import { endTurnWithChoice, hushRoutineTurn } from "../loop/engine.js";
 import { writeTurnNotice } from "../loop/notice.js";
 import { collectArtifactFolder } from "../media/artifactFolder.js";
@@ -27,6 +28,7 @@ export async function postConversation(
   assertTurnConversation(caller.conversationId, conversationId);
   if (params.post === "quiet") return quiet(services, caller, params.id, conversationId);
   if (params.post === "ask") return ask(services, caller, params, conversationId);
+  if (params.post === "run") return postRun(services, caller, params, conversationId);
 
   const file = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
   const body = params.text.length > 0 ? params.text : file?.name ?? "";

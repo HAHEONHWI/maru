@@ -3,6 +3,7 @@ import {
   type ChoiceCard,
   type ConnectCard,
   type DraftCard,
+  type RunCard,
   isSilentAssistantText,
   type Message,
   type Run,
@@ -52,6 +53,7 @@ export type TimelineItem =
   | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
   | { kind: 'draft-card'; key: string; message: Message; card: DraftCard }
   | { kind: 'choice-card'; key: string; message: Message; card: ChoiceCard; keys: boolean }
+  | { kind: 'run-card'; key: string; message: Message; card: RunCard }
   | {
       kind: 'system-event'
       key: string
@@ -490,6 +492,8 @@ export function buildTimeline(input: {
     } else if (message.choice) {
       const keys = message.id === lastOpenChoice
       items.push({ kind: 'choice-card', key: message.id, message, card: message.choice, keys })
+    } else if (message.run) {
+      items.push({ kind: 'run-card', key: message.id, message, card: message.run })
     } else if (message.card) {
       items.push({
         kind: 'briefing-card',

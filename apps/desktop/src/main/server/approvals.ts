@@ -92,7 +92,8 @@ export function createServerApprovalsService(
   }
 
   const apply = (approval: Approval, announce: boolean) => {
-    if (approval.kind === 'draft') {
+    // A run card is answered from the transcript, like a draft, and never joins the ask dock.
+    if (approval.kind === 'draft' || approval.kind === 'run') {
       if (approval.state === 'pending') drafts.add(approval.id)
       else drafts.delete(approval.id)
       return

@@ -714,6 +714,34 @@ export class FakeMaruServer {
     return approval
   }
 
+  requestRun(input: {
+    id: string
+    bot: string
+    command: string
+    reason: string
+    binding: string
+    conversation?: string | null
+  }): Approval {
+    const approval: Approval = {
+      kind: 'run',
+      id: input.id,
+      bot: input.bot,
+      conversation: input.conversation === undefined ? `${input.bot}-main` : input.conversation,
+      tool: input.command.slice(0, 200),
+      summary: input.reason,
+      detail: input.command,
+      command: input.command,
+      binding: input.binding,
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      state: 'pending',
+      decidedBy: null,
+      decidedAt: null,
+    }
+    this.#approvals.set(approval.id, approval)
+    this.#store({ event: 'approval', seq: 0, data: approval })
+    return approval
+  }
+
   approval(id: string): Approval | undefined {
     return this.#approvals.get(id)
   }

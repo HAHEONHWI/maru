@@ -16,6 +16,7 @@ import {
   chain,
   chainEntry,
   choiceRequest,
+  runRequest,
   catalogPlugin,
   connection,
   connector,
@@ -223,8 +224,8 @@ export const METHODS = {
   },
   "conversation.post": {
     params: object(
-      { id, text, key, post: oneOf(["progress", "file", "quiet", "ask"]) },
-      { conversation: id, file: filePath, choice: choiceRequest },
+      { id, text, key, post: oneOf(["progress", "file", "quiet", "ask", "run"]) },
+      { conversation: id, file: filePath, choice: choiceRequest, run: runRequest },
     ),
     result: object({ message: nullable(id) }),
   },

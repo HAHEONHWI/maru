@@ -155,4 +155,24 @@ describe('Maru Server approvals', () => {
     expect(h.approvals.snapshot().pending).toEqual([])
     expect(await h.approvals.resolve('ap-5', 'deny')).toEqual({ ok: false, reason: 'not-pending' })
   })
+
+  it('resolves a run card without putting it in the ask dock', async () => {
+    const h = await setup((server) => {
+      server.requestApproval({ id: 'ap-ask', bot: 'scout', tool: 'shell', summary: 'ls' })
+      server.requestRun({
+        id: 'ap-run',
+        bot: 'scout',
+        command: 'maru profile write --text "Likes tea"',
+        reason: 'Save a preference',
+        binding: 'a'.repeat(64),
+      })
+    })
+    await vi.waitFor(() => expect(h.approvals.has('ap-run')).toBe(true))
+    expect(h.approvals.snapshot().pending.map((request) => request.id)).toEqual(['ap-ask'])
+    expect(h.notified).toEqual([])
+    expect(await h.approvals.resolve('ap-run', 'allow-once')).toEqual({ ok: true })
+    expect(h.approvals.has('ap-run')).toBe(false)
+    expect(h.approvals.snapshot().pending.map((request) => request.id)).toEqual(['ap-ask'])
+    expect(h.server.approval('ap-run')).toMatchObject({ kind: 'run', state: 'allowed' })
+  })
 })
