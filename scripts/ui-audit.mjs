@@ -446,6 +446,7 @@ export const STATES = [
     id: "settings-import-grok",
     scenario: "devices",
     enter: ["import-settings", "grok"],
+    reveal: ".import-skill",
   },
   {
     id: "settings-import-report",
@@ -2041,7 +2042,7 @@ export async function enterState(action, arg, mac) {
       );
       await wait(
         () =>
-          [...document.querySelectorAll(".modal p")].some((el) =>
+          [...document.querySelectorAll(".modal .settings-row-description")].some((el) =>
             el.textContent.includes("Export my bots for Maru"),
           ),
         "export skill line",

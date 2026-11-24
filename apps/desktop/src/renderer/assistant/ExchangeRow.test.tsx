@@ -11,7 +11,11 @@ const item: ExchangeItem = {
   kind: 'exchange',
   key: 'exchange-ex-1',
   at: new Date(2026, 10, 17, 15, 2).getTime(),
-  label: 'Messages from Research ↔ Writing · 2',
+  label: 'Research ↔ Writing',
+  parties: [
+    { id: 'research', name: 'Research' },
+    { id: 'writing', name: 'Writing' },
+  ],
   lines: [
     {
       id: 'e1',
@@ -33,6 +37,11 @@ describe('ExchangeRow', () => {
     render(<ExchangeRow item={item} />)
 
     const toggle = screen.getByRole('button', { name: item.label })
+    expect(toggle.textContent).not.toMatch(/Messages from|·/)
+    expect(toggle.querySelectorAll('.avatar')).toHaveLength(2)
+    expect(
+      [...toggle.querySelectorAll('.exchange-row-name')].map((node) => node.textContent),
+    ).toEqual(['Research', 'Writing'])
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelector('.exchange-row')?.getAttribute('data-state')).toBe('closed')
     expect(screen.queryByText('Can you check the draft length?')).toBeNull()

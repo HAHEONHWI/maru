@@ -113,7 +113,7 @@ Transcript rows (not assistant bubbles) for at least:
 | --- | --- |
 | Routine created / changed | User or bot defines or edits a routine |
 | Settings changed | Relevant bot or account setting change that should be visible in context |
-| Bot-to-bot message | In a 1:1 chat, one closed row for the whole exchange (`Messages from {bot} ↔ {bot} · {count}`); opening it shows each message with its sender and time. A team thread still draws a `bot-message` row as a message from the sending bot. |
+| Bot-to-bot message | In a 1:1 chat, one closed row for the whole exchange (each bot's avatar and name, `{avatar} {bot} ↔ {avatar} {bot}`, with no count); opening it shows each message with its sender and time. A team thread still draws a `bot-message` row as a message from the sending bot. |
 | Background task notice | Background run started / finished / failed for this bot ([0005](0005-background-runs.md)) |
 
 Events are readable, actionable where useful (open routine, open other bot, open run), and never embed secrets or personal payloads.

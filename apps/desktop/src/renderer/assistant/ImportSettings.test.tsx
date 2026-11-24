@@ -61,8 +61,18 @@ describe('Import settings', () => {
     expect(screen.queryByLabelText('Bot')).toBeNull()
     expect(button('Check').disabled).toBe(false)
     expect(button('Import').disabled).toBe(false)
-    expect(button('Save the export skill').disabled).toBe(false)
-    expect(screen.getByText('In Grok Bot, ask "Export my bots for Maru".')).toBeTruthy()
+    const save = button('Save the export skill')
+    expect(save.disabled).toBe(false)
+    const note = screen.getByText('In Grok Bot, ask "Export my bots for Maru".')
+    const skillRow = note.closest('.settings-row')
+    expect(skillRow).toBeTruthy()
+    expect(save.closest('.settings-row')).toBe(skillRow)
+    expect(save.closest('.settings-row-control')).toBeTruthy()
+    expect(screen.getByLabelText('Source').classList.contains('import-field')).toBe(true)
+    for (const pick of screen.getAllByRole('button', { name: 'Choose a folder' })) {
+      expect(pick.classList.contains('text-button')).toBe(true)
+      expect(pick.closest('.settings-row-control')).toBeTruthy()
+    }
     expect(screen.queryByRole('option', { name: 'This computer' })).toBeNull()
   })
 
