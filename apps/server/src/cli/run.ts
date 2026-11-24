@@ -7,7 +7,7 @@ import { ARTIFACT_USAGE, parseArtifactArgs, runArtifact, type ArtifactArgs } fro
 import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
 import { ASK_USAGE, parseAskArgs, runAsk } from "./ask.js";
-import { parseBackupFile } from "./backup.js";
+import { parseBackupCommand, parseBackupFile, runBackupSchedule, runBackupStatus, type BackupCommand } from "./backup.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
 import { parseImportArgs, type ImportArgs } from "./import.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
@@ -89,6 +89,9 @@ commands:
   unlock                               give the fallback passphrase
   service install                      install the user service
   backup <file>                        copy the data directory to a file
+  backup status                        print the scheduled backup
+  backup schedule --folder <path> [--at HH:MM] [--keep <n>]
+                                       copy there each day; --off turns it off
   restore <file>                       replace the data directory from a file
   import claude-code --bot <id> [--device <name>] [--from <dir>] [--dry-run]
   import codex --bot <id> [--device <name>] [--from <dir>] [--dry-run]
@@ -170,7 +173,7 @@ type Parsed =
   | { readonly command: "artifact"; readonly artifact: ArtifactArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
-  | { readonly command: "backup"; readonly file: string }
+  | BackupCommand
   | { readonly command: "restore"; readonly file: string }
   | { readonly command: "import"; readonly importArgs: ImportArgs };
 
@@ -210,7 +213,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "conversation") return { command, conversation: parseConversationArgs(argv.slice(1)) };
   if (command === "artifact") return { command, artifact: parseArtifactArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
-  if (command === "backup") return { command, file: parseBackupFile(argv.slice(1), "backup") };
+  if (command === "backup") return parseBackupCommand(argv.slice(1));
   if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
   if (command === "import") return { command: "import", importArgs: parseImportArgs(argv.slice(1)) };
   if (command === "unlock") {
@@ -355,6 +358,25 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       const { backupData } = await import("../backup/backup.js");
       await backupData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (parsed.command === "backup-status") {
+      return { exitCode: 0, stdout: await runBackupStatus(dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "backup-schedule") {
+      return {
+        exitCode: 0,
+        stdout: await runBackupSchedule(
+          {
+            ...(parsed.folder === undefined ? {} : { folder: parsed.folder }),
+            ...(parsed.at === undefined ? {} : { at: parsed.at }),
+            ...(parsed.keep === undefined ? {} : { keep: parsed.keep }),
+            ...(parsed.off === undefined ? {} : { off: parsed.off }),
+          },
+          dataPaths(dataDir).socketPath,
+          env,
+        ),
+        stderr: "",
+      };
     }
     if (parsed.command === "restore") {
       const { restoreData } = await import("../backup/backup.js");

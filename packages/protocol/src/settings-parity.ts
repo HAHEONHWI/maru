@@ -111,20 +111,32 @@ export const SETTINGS_METHODS = [
   "note.list",
   "note.create",
   "collection.query",
+  "note.search",
+  "note.backlinks",
+  "backup.status",
+  "backup.schedule",
+  "note.move",
+  "note.trash",
+  "note.restore",
+  "note.revisions",
+  "note.revert",
   "primary.check",
   "primary.move",
   "primary.status",
   "primary.release",
   "primary.abandon",
   "import.run",
+  "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
+/** Methods with no `maru` command. `hello` and the note session are the connection. `import.upload.start` is the desktop upload ticket (spec 0041 §5.3). */
 export const HANDSHAKE_METHODS = [
   "hello",
   "note.sync",
   "note.push",
   "note.open",
   "note.close",
+  "import.upload.start",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
@@ -265,10 +277,20 @@ export const MARU_COMMANDS = [
   { command: "maru import claude-code", method: "import.run" },
   { command: "maru import codex", method: "import.run" },
   { command: "maru import grok-bot", method: "import.run" },
+  { command: "maru import grok-bot --save-skill", method: "import.exportSkill" },
   { command: "maru note ls", method: "note.list" },
   { command: "maru note cat", method: "note.list" },
   { command: "maru note new", method: "note.create" },
   { command: "maru collection query", method: "collection.query" },
+  { command: "maru note search", method: "note.search" },
+  { command: "maru note backlinks", method: "note.backlinks" },
+  { command: "maru backup status", method: "backup.status" },
+  { command: "maru backup schedule", method: "backup.schedule" },
+  { command: "maru note mv", method: "note.move" },
+  { command: "maru note rm", method: "note.trash" },
+  { command: "maru note restore", method: "note.restore" },
+  { command: "maru note revisions", method: "note.revisions" },
+  { command: "maru note revert", method: "note.revert" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

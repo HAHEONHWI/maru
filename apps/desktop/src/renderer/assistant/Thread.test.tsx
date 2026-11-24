@@ -1009,6 +1009,63 @@ describe('Thread following report', () => {
   })
 })
 
+/** Laid-out rows, so a prepend changes offsetTop the way a browser would. */
+function installRowLayout(box: ScrollBox, rowHeight: number) {
+  const rowSelector = '.message, .history-older, .history-start, .new-divider'
+  const previous = {
+    offsetTop: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop'),
+    offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight'),
+    scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'),
+  }
+  let armed = false
+  let seen = -1
+  let drifts = 0
+  const rowsOf = () => box.querySelectorAll(rowSelector)
+  const indexOf = (element: Element) => Array.prototype.indexOf.call(rowsOf(), element)
+  Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+    configurable: true,
+    get() {
+      const index = indexOf(this)
+      return index < 0 ? 0 : index * rowHeight
+    },
+  })
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get() {
+      return indexOf(this) < 0 ? 0 : rowHeight
+    },
+  })
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get() {
+      if (this !== box) return (this as ScrollBox)._scrollHeight ?? 2000
+      const count = rowsOf().length
+      // Momentum applied while the thread measures the growth.
+      if (armed && seen >= 0 && count > seen) {
+        this._scrollTop += 37
+        drifts += 1
+      }
+      seen = count
+      return count * rowHeight + this.clientHeight
+    },
+  })
+  return {
+    arm() {
+      armed = true
+      seen = rowsOf().length
+    },
+    get drifts() {
+      return drifts
+    },
+    restore() {
+      for (const [name, descriptor] of Object.entries(previous)) {
+        if (!descriptor) continue
+        Object.defineProperty(HTMLElement.prototype, name, descriptor)
+      }
+    },
+  }
+}
+
 describe('Thread long history', () => {
   const rowCount = () => document.querySelectorAll('[data-message-id]').length
   const allRows = (count: number) =>
@@ -1075,6 +1132,35 @@ describe('Thread long history', () => {
     renderThread(long(60))
     expect(rowCount()).toBe(60)
   })
+
+  it(
+    'keeps the visible row in place when older rows mount while scrollTop moves',
+    { timeout: 30_000 },
+    async () => {
+      const { box } = renderThread(long(150))
+      const layout = installRowLayout(box, 50)
+      try {
+        const row = document.querySelector<HTMLElement>('[data-message-id="m120"]')
+        if (!row) throw new Error('missing anchored row')
+        fireEvent.wheel(box, { deltaY: -40 })
+        box._scrollTop = row.offsetTop - 40
+        fireEvent.scroll(box)
+        const held = row.offsetTop - box.scrollTop
+        const offsetBefore = row.offsetTop
+        const scrollBefore = box.scrollTop
+        layout.arm()
+        await allRows(150)
+        const anchored = document.querySelector<HTMLElement>('[data-message-id="m120"]')
+        if (!anchored) throw new Error('anchored row unmounted')
+        expect(layout.drifts).toBeGreaterThan(0)
+        expect(anchored.offsetTop).toBeGreaterThan(offsetBefore)
+        expect(anchored.offsetTop - box.scrollTop).toBe(held)
+        expect(box.scrollTop - scrollBefore).toBe(anchored.offsetTop - offsetBefore)
+      } finally {
+        layout.restore()
+      }
+    },
+  )
 })
 
 describe('Thread older history', () => {
@@ -1116,6 +1202,34 @@ describe('Thread older history', () => {
       )
     })
     expect(box.scrollTop).toBe(490)
+  })
+
+  it('keeps the visible row in place when an older page is prepended while scrollTop moves', () => {
+    const start = long(20)
+    const { box, rerenderItems } = renderThread(start, { older: 'more', onLoadOlder: vi.fn() })
+    const layout = installRowLayout(box, 80)
+    try {
+      const row = document.querySelector<HTMLElement>('[data-message-id="m4"]')
+      if (!row) throw new Error('missing anchored row')
+      fireEvent.wheel(box, { deltaY: -40 })
+      box._scrollTop = row.offsetTop - 30
+      fireEvent.scroll(box)
+      const held = row.offsetTop - box.scrollTop
+      const offsetBefore = row.offsetTop
+      box._scrollTop += 37
+      act(() => {
+        rerenderItems(
+          [bubble('old-a', 'user', 'Older A'), bubble('old-b', 'assistant', 'Older B'), ...start],
+          { older: 'loading' },
+        )
+      })
+      const anchored = document.querySelector<HTMLElement>('[data-message-id="m4"]')
+      if (!anchored) throw new Error('anchored row unmounted')
+      expect(anchored.offsetTop).toBeGreaterThan(offsetBefore)
+      expect(anchored.offsetTop - box.scrollTop).toBe(held)
+    } finally {
+      layout.restore()
+    }
   })
 
   it('shows a loading row, then the start of the conversation', () => {

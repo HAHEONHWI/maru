@@ -30,6 +30,7 @@ import { startCapacitySweep } from "../devices/capacity.js";
 import { refreshSshAgents } from "../agents/ssh.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
+import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startDailyJob } from "../daily/daily.js";
 import { closeNoteStore } from "../notes/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
@@ -70,6 +71,7 @@ import {
 } from "./listen.js";
 import { createLogger, type Logger } from "./log.js";
 import { runEnvOf } from "./run-env.js";
+import { createUploadStore, removeUploadRoot } from "../import/agents/upload.js";
 import { createTicketStore } from "../terminal/tickets.js";
 import { attachTerminals, loadNodePty, type SpawnPty } from "../terminal/attach.js";
 import {
@@ -123,6 +125,10 @@ export interface ServeOptions {
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
   readonly mediaLimitBytes?: number;
+  /** Clock for upload tickets and media signatures. Tests move it forward. */
+  readonly now?: () => Date;
+  /** Replaces the 2 GB import upload cap. Tests pass a small number. */
+  readonly importUploadLimitBytes?: number;
   /** Tool listing. Tests pass a fake. The default connects when a connection is used. */
   readonly mcp?: McpClient;
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
@@ -136,6 +142,8 @@ export interface ServeOptions {
   readonly dialReach?: DialReach;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly workerWatchMs?: number;
+  /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
+  readonly deviceOf?: DeviceOf;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -264,7 +272,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       },
     });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
-  const now = () => new Date();
+  const now = options.now ?? (() => new Date());
   const hub = new Hub(db, { dataDir: paths.root, runEnv });
   let move: MoveLock;
   try {
@@ -314,7 +322,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         }),
       ...(options.dialReach === undefined ? {} : { dial: options.dialReach }),
     },
+    uploads: createUploadStore(paths.root, now),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
+    ...(options.deviceOf === undefined ? {} : { deviceOf: options.deviceOf }),
+    ...(options.importUploadLimitBytes === undefined ? {} : { importUploadLimitBytes: options.importUploadLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,
     log: (level, event, fields) => {
@@ -342,6 +353,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     migrate(db);
     registerPrimary(db, services.now().toISOString());
     interruptRunningTurns(db, services.now().toISOString());
+    await removeUploadRoot(paths.root);
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch });
     sockets = attachWebSocket(tcp, logger, services, attachTerminals(services, options.loadPty ?? loadNodePty), options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
@@ -364,6 +376,14 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     const reflector = createSkillReflector(skills);
     const stopHooks = startHooks(services);
     const stopDaily = startDailyJob(services);
+    const stopBackup = startBackupSchedule({
+      ...services,
+      logger: {
+        warn(message) {
+          logger.write("error", "backup", { message });
+        },
+      },
+    });
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
     watcher.start();
     const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
@@ -386,9 +406,11 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopScheduler();
         stopHooks();
         stopDaily();
+        stopBackup();
         stopCapacity();
         closeNoteStore(db);
         move.close();
+        services.uploads?.close();
       },
       stopWorkers: () => {
         stopWorkerEvents();
@@ -402,6 +424,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     if (previousRunner !== undefined) setToolRunner(previousRunner);
+    services.uploads?.close();
     await closeQuietly(() => mcp.close?.() ?? Promise.resolve());
     db.close();
     await closeQuietly(() => secrets.close());

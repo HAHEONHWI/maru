@@ -1,0 +1,260 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { MaruServerClient } from '../server/client'
+import { connectMaruServer } from '../server/client'
+import { FakeMaruServer } from '../server/fake-server'
+import { testDevice } from '../server/test-device'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as Y from 'yjs'
+import { decodeBase64Url } from './bytes'
+import { createNotesSync, type NotesSync } from './sync'
+
+const servers: FakeMaruServer[] = []
+const clients: MaruServerClient[] = []
+const syncs: NotesSync[] = []
+const dirs: string[] = []
+
+afterEach(async () => {
+  for (const sync of syncs.splice(0)) sync.stop()
+  for (const client of clients.splice(0)) client.stop()
+  for (const server of servers.splice(0)) await server.close()
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+function bodyOf(bytes: Uint8Array): string {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, bytes)
+  const text = doc.getText('body').toString()
+  doc.destroy()
+  return text
+}
+
+function edit(base: Uint8Array, write: (body: Y.Text) => void): Uint8Array {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, base)
+  const before = Y.encodeStateVector(doc)
+  doc.transact(() => write(doc.getText('body')))
+  const update = Y.encodeStateAsUpdate(doc, before)
+  doc.destroy()
+  return update
+}
+
+async function serverBody(client: MaruServerClient, id: string): Promise<string> {
+  const result = await client.call('note.sync', { notes: [{ id, stateVector: '' }] })
+  const row = result.notes[0]
+  if (!row) throw new Error('missing note')
+  return bodyOf(decodeBase64Url(row.update))
+}
+
+type Hold = { sync: NotesSync | null }
+
+async function pair(
+  existing?: FakeMaruServer,
+  pushDelayMs = 40,
+): Promise<{
+  server: FakeMaruServer
+  client: MaruServerClient
+  sync: NotesSync
+  root: string
+  hold: Hold
+}> {
+  const server = existing ?? (await FakeMaruServer.start())
+  if (!existing) servers.push(server)
+  const root = await mkdtemp(join(tmpdir(), 'maru-notes-sync-'))
+  dirs.push(root)
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
+  const hold: Hold = { sync: null }
+  let client: MaruServerClient | null = null
+  client = connectMaruServer({
+    url: server.url,
+    device,
+    sign: keys.sign,
+    headers: () => undefined,
+    delay: () => 5,
+    onStatus: (status) => {
+      const sync = hold.sync
+      if (!sync || !client) return
+      if (status.kind === 'connected') sync.online(client.hello()?.dataId)
+      else if (status.kind !== 'connecting') sync.offline()
+    },
+    onRoster: () => undefined,
+    onEvent: (frame) => hold.sync?.event(frame),
+  })
+  clients.push(client)
+  const sync = createNotesSync({
+    root,
+    call: (method, params) => {
+      if (!client) throw new Error('No notes cache yet.')
+      return client.call(method, params)
+    },
+    pushDelayMs,
+  })
+  syncs.push(sync)
+  hold.sync = sync
+  if (client.status().kind === 'connected') sync.online(client.hello()?.dataId)
+  return { server, client, sync, root, hold }
+}
+
+async function connected(client: MaruServerClient): Promise<void> {
+  await vi.waitFor(() => expect(client.status().kind).toBe('connected'))
+}
+
+async function create(client: MaruServerClient, id: string, body: string): Promise<void> {
+  await client.call('note.create', {
+    id,
+    kind: 'page',
+    parent: null,
+    position: 'a0',
+    key: randomUUID(),
+    title: 'Note',
+    body,
+  })
+}
+
+async function waitBody(sync: NotesSync, id: string, text: string): Promise<Uint8Array> {
+  let found: Uint8Array | null = null
+  await vi.waitFor(
+    async () => {
+      const bytes = await sync.state(id)
+      if (bytes === null) throw new Error('missing state')
+      expect(bodyOf(bytes)).toContain(text)
+      found = bytes
+    },
+    { timeout: 5000 },
+  )
+  if (found === null) throw new Error('missing state')
+  return found
+}
+
+function pushKeys(server: FakeMaruServer): string[] {
+  return server.requests.flatMap((request) =>
+    request.method === 'note.push' ? [request.params.key] : [],
+  )
+}
+
+describe('notes sync', () => {
+  it('pushes an offline edit after the app starts again', async () => {
+    const { client, sync, root, hold } = await pair()
+    await connected(client)
+    expect(client.hello()?.dataId).toBe('data-1')
+    await create(client, 'note-1', 'Base')
+    await waitBody(sync, 'note-1', 'Base')
+    sync.offline()
+    const current = await sync.state('note-1')
+    if (current === null) throw new Error('missing state')
+    await sync.apply(
+      'note-1',
+      edit(current, (body) => body.insert(body.length, ' offline-edit')),
+    )
+    expect(sync.save('note-1').level).toBe('device')
+
+    sync.stop()
+    const next = createNotesSync({
+      root,
+      call: (method, params) => client.call(method, params),
+      pushDelayMs: 20,
+    })
+    syncs.push(next)
+    hold.sync = next
+    next.online(client.hello()?.dataId)
+
+    await vi.waitFor(async () => {
+      expect(await serverBody(client, 'note-1')).toContain('offline-edit')
+    })
+  })
+
+  it('ends with the same text after two offline editors reconnect', async () => {
+    const first = await pair()
+    const second = await pair(first.server)
+    await connected(first.client)
+    await connected(second.client)
+    await create(first.client, 'note-1', 'Base')
+    const baseA = await waitBody(first.sync, 'note-1', 'Base')
+    const baseB = await waitBody(second.sync, 'note-1', 'Base')
+    first.sync.offline()
+    second.sync.offline()
+    await first.sync.apply(
+      'note-1',
+      edit(baseA, (body) => body.insert(0, 'A')),
+    )
+    await second.sync.apply(
+      'note-1',
+      edit(baseB, (body) => body.insert(0, 'B')),
+    )
+    first.sync.online(first.client.hello()?.dataId)
+    second.sync.online(second.client.hello()?.dataId)
+
+    await vi.waitFor(
+      async () => {
+        const left = await first.sync.state('note-1')
+        const right = await second.sync.state('note-1')
+        if (left === null || right === null) throw new Error('missing state')
+        const text = bodyOf(left)
+        expect(text).toBe(bodyOf(right))
+        expect(text).toContain('A')
+        expect(text).toContain('B')
+      },
+      { timeout: 5000 },
+    )
+  })
+
+  it('quarantines pending logs when the data id changes and pushes nothing', async () => {
+    const { server, client, sync } = await pair()
+    await connected(client)
+    await create(client, 'note-1', 'Base')
+    const current = await waitBody(sync, 'note-1', 'Base')
+    sync.offline()
+    await sync.apply(
+      'note-1',
+      edit(current, (body) => body.insert(body.length, ' secret-word')),
+    )
+    const before = pushKeys(server).length
+    server.notes.dataId = 'data-2'
+    sync.online('data-2')
+
+    await vi.waitFor(async () => {
+      expect(await sync.quarantine()).toEqual([
+        { dataId: 'data-1', id: 'note-1', reason: 'connected to another install' },
+      ])
+    })
+    expect(pushKeys(server)).toHaveLength(before)
+    expect(await serverBody(client, 'note-1')).not.toContain('secret-word')
+  })
+
+  it('sends one push for a burst of edits and retries that push with the same key', async () => {
+    const { server, client, sync } = await pair(undefined, 300)
+    await connected(client)
+    await create(client, 'note-1', 'Base')
+    const current = await waitBody(sync, 'note-1', 'Base')
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, current)
+    const firstMark = Y.encodeStateVector(doc)
+    doc.transact(() => doc.getText('body').insert(doc.getText('body').length, ' one'))
+    const first = Y.encodeStateAsUpdate(doc, firstMark)
+    const secondMark = Y.encodeStateVector(doc)
+    doc.transact(() => doc.getText('body').insert(doc.getText('body').length, ' two'))
+    const second = Y.encodeStateAsUpdate(doc, secondMark)
+    doc.destroy()
+    server.failNext = 'note.push'
+    await sync.apply('note-1', first)
+    await sync.apply('note-1', second)
+
+    await vi.waitFor(
+      () => {
+        const keys = pushKeys(server)
+        expect(keys.length).toBeGreaterThanOrEqual(2)
+        expect(keys[0]).toBe(keys[1])
+      },
+      { timeout: 5000 },
+    )
+    await vi.waitFor(async () => {
+      const text = await serverBody(client, 'note-1')
+      expect(text).toContain('one')
+      expect(text).toContain('two')
+    })
+    expect(new Set(pushKeys(server)).size).toBe(1)
+  })
+})

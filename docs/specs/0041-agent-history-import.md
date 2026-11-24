@@ -180,12 +180,13 @@ Every reader is a pure function from files to planned items. JSON is parsed at t
 ```text
 CLAUDE.md
 projects/*/*.jsonl
+projects/*/*/subagents/*.jsonl
 projects/*/memory/*.md
 skills/*/**                 (not skills/synced/)
 commands/**/*.md            (not seen locally)
 ```
 
-Never read: `.credentials.json`, `settings.json`, `settings.local.json`, `remote-settings.json`, `policy-limits.json`, `history.jsonl`, `sessions/`, `session-env/`, `shell-snapshots/`, `file-history/`, `paste-cache/`, `plugins/`, `backups/`, `cache/`, `telemetry/`, `projects/*/<session>/tool-results/`, `projects/*/<session>/subagents/`, and any `*.jsonl.tmp`. `~/.claude.json` (outside the root) is not read either.
+Never read: `.credentials.json`, `settings.json`, `settings.local.json`, `remote-settings.json`, `policy-limits.json`, `history.jsonl`, `sessions/`, `session-env/`, `shell-snapshots/`, `file-history/`, `paste-cache/`, `plugins/`, `backups/`, `cache/`, `telemetry/`, `projects/*/<session>/tool-results/`, and any `*.jsonl.tmp`. Subagent files (`projects/*/<session>/subagents/*.jsonl`) are staged only so they can be counted, and their contents are not parsed. `~/.claude.json` (outside the root) is not read either.
 
 **Layout.** `projects/<project>/` has one folder per working folder. `<project>` is the absolute folder path with every `/` and `.` replaced by `-` (for example `-home-test-person-work-demo`). Do not decode it, because the mapping is lossy. Read `cwd` from the records instead. In each project folder:
 
@@ -396,7 +397,7 @@ Every text field and every copied file goes through `containsSecret` (§2.6) eve
 
 ### 4.1 Server method
 
-`import.run { source, bot?, device?, from?, export?, dryRun }` on the primary. It answers `{ report, folder }`, with the report as Markdown and `folder` relative to the data directory.
+`import.run { source, bot?, device?, from?, export?, bundle?, dryRun }` on the primary. It answers `{ report, folder }`, with the report as Markdown and `folder` relative to the data directory.
 
 - `source`: `claude-code`, `codex`, or `grok-bot`.
 - `bot`: required for `claude-code` and `codex`. It must exist and must not be archived, else `invalid_params`. Refused for `grok-bot`.
@@ -405,6 +406,8 @@ Every text field and every copied file goes through `containsSecret` (§2.6) eve
 - `export`: `grok-bot` only, a folder on the same device.
 - `bundle`: `grok-bot` only, a zip made by the export skill (§3.4), on the same device or uploaded with the ticket of §5.3.
 - `dryRun`: plan and report, write nothing. This includes no staging leftovers, no report folder, and no `import_sources` rows. The dry-run report equals the report of the real run that follows it, line for line.
+
+`import.exportSkill` takes no parameters and answers `{ text }`, the same text as `skills/grok-bot-export/SKILL.md`. It writes nothing. Settings → Import reads it. `maru import grok-bot --save-skill <dir>` writes that text to `<dir>/SKILL.md` and does not call the daemon.
 
 One import runs at a time on a primary. A second call gets `conflict` with the source that is running. While it runs, the server sends `import` events `{ source, stage, done, total }`, where `stage` is `staging`, `reading`, or `writing`, at most twice a second. A client that is not listening loses nothing. The method writes in one transaction per session, per bot, and per file, so a crash leaves whole items, and the next run converges (§2.2). The staging folder from a crashed run is removed at the start of the next one.
 
@@ -473,7 +476,11 @@ A new device request `import.files { source, from }` (a row in `DEVICE_REQUESTS`
 
 ### 5.3 This computer (desktop upload)
 
-When the person picks **This computer** and the app's machine is not the primary, a joined device, or an ssh device, the desktop main process makes the tar itself with the system `tar` (`bsdtar` on macOS, `tar.exe` on Windows 10 and later) from the same allowlist, and uploads it with `PUT /import/<ticket>`. The ticket comes from `import.upload.start { source }`, is valid for 10 minutes, and is signed like media uploads (spec 0027 §2.8). The body limit is 2 GB. Then `import.run` takes `device: "upload:<ticket>"`. The upload never leaves the primary's staging folder.
+When the person picks **This computer** and the app's machine is not the primary, a joined device, or an ssh device, the desktop main process makes the tar itself with the system `tar` (`bsdtar` on macOS, `tar.exe` on Windows 10 and later) from the same allowlist, and uploads it with `PUT /import/<ticket>`.
+
+`import.upload.start { source }` answers `{ ticket, path, expiresAt }`. `path` is `/import/<ticket>`. The ticket is valid for 10 minutes. `PUT /import/<ticket>` is signed like a media upload (spec 0027 §2.8): the `x-maru-device`, `x-maru-expires`, and `x-maru-signature` headers cover `mediaSignedText` for `PUT` and that pathname. A query string is ignored. The body limit is 2 GB. An unsigned, expired, or reused ticket is `401` on that `PUT`. A body over the limit is `413`, and nothing is left on disk.
+
+The bytes are unpacked into `import/upload/<ticket>` with the checks of §5. Member names are listed before unpack. An absolute path or `..` is refused. A symlink, a hard link, or any member that is not a regular file or a directory is refused. Paths outside the allowlist are dropped. The folder is mode 0700. `import.run` takes `device: "upload:<ticket>"`, reads that folder, and removes it when the run ends, including a dry run. It refuses an unknown, expired, reused, or not-yet-uploaded ticket, and a ticket issued for another source, and it leaves a folder it did not read. An unused ticket's folder is removed when the ticket expires. The upload never leaves the primary's staging folder.
 
 ## 6. Security
 
@@ -508,4 +515,5 @@ When the person picks **This computer** and the app's machine is not the primary
 - Dry run then real run: same report, and the dry run left no file or row.
 - Every source: `grep` the database and the data directory for the fixture's secret string and find nothing.
 - Staging: a dummy `ssh` in a temporary `PATH` streams a tar of a fixture root. A tar member with `..` or an absolute path is refused. A joined-device test uses the device request with a fake device.
+- Upload: an unsigned, expired, or reused ticket is refused. A body over the limit is `413` and leaves nothing on disk. A fixture tar uploaded with a signed ticket imports to the same report as a local import of that fixture.
 - Followers: the new record shapes of §3.1 and §3.2 produce the same rows when fed live as when fed by the importer.

@@ -553,7 +553,33 @@ export const botTemplate = object({
 });
 export type BotTemplate = Infer<typeof botTemplate>;
 
-export const NOTICE_KINDS = ["reply", "failed", "worker", "input", "approval"] as const;
+export const NOTICE_KINDS = ["reply", "failed", "worker", "input", "approval", "backup"] as const;
+
+/** A time of day for `backup.schedule`, `HH:MM` in 24-hour local time. */
+export const backupClock = string({
+  pattern: /^([01]\d|2[0-3]):[0-5]\d$/,
+  message: "must be a time of day HH:MM",
+});
+
+export const backupSchedule = object({
+  folder: filePath,
+  at: backupClock,
+  keep: integer({ min: 1, max: 1000 }),
+  sameDisk: boolean,
+});
+export type BackupSchedule = Infer<typeof backupSchedule>;
+
+/** One `backups` row. `notesSeq` is the highest `note_updates.seq` in that copy. */
+export const backupRun = object({
+  id,
+  started: timestamp,
+  finished: nullable(timestamp),
+  file: filePath,
+  size: nullable(count),
+  notesSeq: nullable(seq),
+  error: nullable(text),
+});
+export type BackupRun = Infer<typeof backupRun>;
 
 export const CONNECTOR_AUTHS = ["oauth", "key", "none", "local"] as const;
 export const connectorAuth = oneOf(CONNECTOR_AUTHS);

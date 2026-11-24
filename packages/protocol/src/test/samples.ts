@@ -1291,11 +1291,23 @@ export const METHOD_SAMPLES: MethodSamples = {
   "primary.status": { params: [{}], result: [{ move: null }, { move: sampleMove }] },
   "primary.release": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
   "primary.abandon": { params: [{ move: "move-1" }], result: [{ move: sampleMove }] },
+  "import.upload.start": {
+    params: [{ source: "codex" }, { source: "claude-code" }, { source: "grok-bot" }],
+    result: [
+      {
+        ticket: "a".repeat(43),
+        path: `/import/${"a".repeat(43)}`,
+        expiresAt: "2026-01-02T03:14:05.000Z",
+      },
+    ],
+  },
   "import.run": {
     params: [
       { source: "codex", bot: "bot-test", device: "dev-1", from: "/home/test/demo", dryRun: true },
       { source: "grok-bot", export: "/home/test/demo" },
+      { source: "grok-bot", bundle: "/home/test/demo.zip", dryRun: true },
       { source: "claude-code", bot: "bot-test" },
+      { source: "codex", bot: "bot-test", device: `upload:${"a".repeat(43)}` },
     ],
     result: [
       {
@@ -1303,6 +1315,10 @@ export const METHOD_SAMPLES: MethodSamples = {
         folder: "import/codex-2026-01-02",
       },
     ],
+  },
+  "import.exportSkill": {
+    params: [{}],
+    result: [{ text: "Export the bots.\n" }],
   },
   "note.list": {
     params: [{}],
@@ -1337,8 +1353,37 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ notes: [{ id: "note-1", update: "AQ", stateVector: "AQ" }] }, { notes: [] }],
   },
   "note.push": {
-    params: [{ id: "note-1", update: "AQ", key: "k-push" }],
+    params: [
+      { id: "note-1", update: "AQ", key: "k-push" },
+      { id: "note-1", update: "AQ", key: "k-push", author: "local" },
+    ],
     result: [{ seq: 7 }],
+  },
+  "note.move": {
+    params: [
+      { id: "note-1", parent: "note-2", position: "a0", key: "k-move" },
+      { id: "note-1", parent: null, position: "a00", key: "k-move-root" },
+    ],
+    result: [sampleNote],
+  },
+  "note.trash": {
+    params: [{ id: "note-1", key: "k-trash" }],
+    result: [{ ...sampleNote, trashedAt: at }],
+  },
+  "note.restore": {
+    params: [{ id: "note-1", key: "k-restore" }],
+    result: [sampleNote],
+  },
+  "note.revisions": {
+    params: [{ id: "note-1" }],
+    result: [
+      { revisions: [{ id: "rev-1", author: "local", created: at, body: "Before.", props: {} }] },
+      { revisions: [] },
+    ],
+  },
+  "note.revert": {
+    params: [{ id: "note-1", revision: "rev-1", key: "k-revert" }],
+    result: [{ seq: 8 }],
   },
   "note.open": { params: [{ id: "note-1" }], result: [{}] },
   "note.close": { params: [{ id: "note-1" }], result: [{}] },
@@ -1376,6 +1421,75 @@ export const METHOD_SAMPLES: MethodSamples = {
         nextCursor: "next",
       },
       { rows: [], groups: null, nextCursor: null },
+    ],
+  },
+  "note.search": {
+    params: [{ query: "plan" }, { query: "plan", limit: 5, within: "note-1" }],
+    result: [
+      { notes: [] },
+      {
+        notes: [
+          {
+            id: "note-1",
+            title: "Plan",
+            path: "Projects",
+            snippet: "see the «plan»",
+            updated: at,
+          },
+        ],
+      },
+    ],
+  },
+  "note.backlinks": {
+    params: [{ id: "note-1" }],
+    result: [
+      { links: [] },
+      { links: [{ id: "note-2", title: "Tasks", kind: "link", snippet: "see [Plan](maru://note/note-1)" }] },
+    ],
+  },
+  "backup.status": {
+    params: [{}],
+    result: [
+      { schedule: null, warning: null, run: null },
+      {
+        schedule: { folder: "/home/test/backups", at: "03:00", keep: 14, sameDisk: false },
+        warning: null,
+        run: {
+          id: "bak-1",
+          started: at,
+          finished: at,
+          file: "/home/test/backups/maru-backup.tar",
+          size: 10,
+          notesSeq: 4,
+          error: null,
+        },
+      },
+      {
+        schedule: { folder: "/home/test/data", at: "03:00", keep: 14, sameDisk: true },
+        warning: "Backups are on the same disk as the data",
+        run: {
+          id: "bak-2",
+          started: at,
+          finished: at,
+          file: "/home/test/data/maru-backup.tar",
+          size: null,
+          notesSeq: null,
+          error: "the folder is missing",
+        },
+      },
+    ],
+  },
+  "backup.schedule": {
+    params: [
+      { key: "k-backup", folder: "/home/test/backups", at: "03:00", keep: 14 },
+      { key: "k-backup-off", off: true },
+    ],
+    result: [
+      {
+        schedule: { folder: "/home/test/backups", at: "03:00", keep: 14, sameDisk: false },
+        warning: null,
+      },
+      { schedule: null, warning: null },
     ],
   },
 };
@@ -1424,6 +1538,7 @@ export const EVENT_SAMPLES: EventSamples = {
     { kind: "worker", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 done. Review" },
     { kind: "failed", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 failed. Review" },
     { kind: "input", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 needs-input. Review" },
+    { kind: "backup", bot: "backup", conversation: "backup", seq: 0, title: "Backup failed", text: "the folder is missing" },
   ],
   connector: [
     { change: "upsert", connector: sampleConnector },
@@ -1495,4 +1610,24 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "delete", id: "note-1" },
   ],
   "note.update": [{ id: "note-1", update: "AQ", origin: "dev-1" }],
+  backup: [
+    {
+      id: "bak-1",
+      started: at,
+      finished: at,
+      file: "/home/test/backups/maru-backup.tar",
+      size: 10,
+      notesSeq: 4,
+      error: null,
+    },
+    {
+      id: "bak-2",
+      started: at,
+      finished: at,
+      file: "/home/test/data/maru-backup.tar",
+      size: null,
+      notesSeq: null,
+      error: "the folder is missing",
+    },
+  ],
 };

@@ -34,12 +34,17 @@ export const READ_METHODS = [
   "connector.list",
   "plugin.catalog",
   "note.list",
+  "note.search",
+  "note.backlinks",
+  "note.revisions",
   "note.sync",
   "note.open",
   "note.close",
   "collection.query",
+  "backup.status",
   "primary.check",
   "primary.status",
+  "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
 const READS: ReadonlySet<string> = new Set(READ_METHODS);

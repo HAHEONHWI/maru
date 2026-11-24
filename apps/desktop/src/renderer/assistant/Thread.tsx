@@ -46,6 +46,7 @@ import {
   type StickState,
 } from './stickToBottom'
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
+import { captureAnchor, chunkWaitMs, correctionFor, type RowAnchor } from './scrollAnchor'
 import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
 import { currentLiveStep, visibleSteps } from './work'
@@ -506,6 +507,9 @@ export function Thread({
     scrollHeight: 0,
     scrollTop: 0,
   })
+  const anchorRef = useRef<RowAnchor | null>(null)
+  const pointerY = useRef<number | null>(null)
+  const lastUserScroll = useRef(0)
   const olderLock = useRef(false)
   const olderBurst = useRef(0)
   const onLoadOlderRef = useRef(onLoadOlder)
@@ -516,29 +520,34 @@ export function Thread({
     return start === 0 ? items : items.slice(start)
   }, [items, fromKey])
   const rowsRef = useRef(rows)
-  const mountFrom = useCallback((next: string | null) => {
-    if (fromKeyRef.current === null) return
-    fromKeyRef.current = next
-    const element = scroller.current
-    const height = element?.scrollHeight ?? 0
-    const top = element?.scrollTop ?? 0
-    flushSync(() => setFromKey(next))
-    if (!element || !visibleRef.current || !isScrollerVisible(element)) return
-    if (stickRef.current.following) {
-      scrollToBottom(element, programmaticScroll.current)
-      return
-    }
-    const grew = element.scrollHeight - height
-    if (grew > 0 && element.scrollTop === top) {
+  const rememberAnchor = useCallback((element: HTMLElement) => {
+    topEdge.current.scrollTop = element.scrollTop
+    topEdge.current.scrollHeight = element.scrollHeight
+    const next = captureAnchor(element, pointerY.current)
+    if (next) anchorRef.current = next
+  }, [])
+  const holdReadingPosition = useCallback(
+    (element: HTMLElement, allowGrowthFallback: boolean) => {
       const generation = ++programmaticScroll.current.generation
       programmaticScroll.current.ignore = true
-      element.scrollTop = top + grew
+      const next = correctionFor(element, topEdge.current, anchorRef.current, allowGrowthFallback)
+      if (next !== null) element.scrollTop = next
+      rememberAnchor(element)
       requestAnimationFrame(() => {
         if (programmaticScroll.current.generation === generation) {
           programmaticScroll.current.ignore = false
         }
       })
-    }
+    },
+    [rememberAnchor],
+  )
+  const mountFrom = useCallback((next: string | null) => {
+    if (fromKeyRef.current === null) return
+    fromKeyRef.current = next
+    const element = scroller.current
+    flushSync(() => setFromKey(next))
+    if (!element || !visibleRef.current || !isScrollerVisible(element)) return
+    if (stickRef.current.following) scrollToBottom(element, programmaticScroll.current)
   }, [])
   const mountAll = useCallback(() => mountFrom(null), [mountFrom])
   const touchStartY = useRef<number | null>(null)
@@ -575,14 +584,11 @@ export function Thread({
       lastUserId.current = trailingUserMessageId(itemsRef.current)
       seenIds.current = new Set(incomingIds(itemsRef.current))
       lastTailRef.current = tailRef.current
-      topEdge.current = {
-        first: rowsRef.current[0]?.key ?? null,
-        last: rowsRef.current.at(-1)?.key ?? null,
-        scrollHeight: element.scrollHeight,
-        scrollTop: element.scrollTop,
-      }
+      topEdge.current.first = rowsRef.current[0]?.key ?? null
+      topEdge.current.last = rowsRef.current.at(-1)?.key ?? null
+      rememberAnchor(element)
     },
-    [applyStick],
+    [applyStick, rememberAnchor],
   )
   const syncVisibility = useCallback(
     (force = false) => {
@@ -732,13 +738,14 @@ export function Thread({
           syncVisibility()
           return
         }
-        if (
-          stickRef.current.following &&
-          !programmaticScroll.current.ignore &&
-          !isAtBottom(element)
-        ) {
-          scrollToBottom(element, programmaticScroll.current)
+        if (programmaticScroll.current.ignore) return
+        if (stickRef.current.following) {
+          if (!isAtBottom(element)) scrollToBottom(element, programmaticScroll.current)
+          return
         }
+        // A row above the viewport got its real height (or an image loaded).
+        // Hold the visible row. This is not a prepend, so do not invent growth.
+        holdReadingPosition(element, false)
       })
       resizeObserver.observe(element)
       if (contentRef.current) resizeObserver.observe(contentRef.current)
@@ -774,7 +781,7 @@ export function Thread({
       intersectionObserver?.disconnect()
       host?.removeEventListener(PANE_SHOWN_EVENT, onPaneShown)
     }
-  }, [syncVisibility])
+  }, [holdReadingPosition, syncVisibility])
 
   useLayoutEffect(() => {
     if (!placedRef.current) return
@@ -811,31 +818,13 @@ export function Thread({
     const first = rows[0]?.key ?? null
     const last = rows.at(-1)?.key ?? null
     const before = topEdge.current
-    const grew = element.scrollHeight - before.scrollHeight
     const prepended =
       before.first !== null && first !== null && first !== before.first && last === before.last
-    if (
-      prepended &&
-      !stickRef.current.following &&
-      grew > 0 &&
-      element.scrollTop === before.scrollTop
-    ) {
-      const generation = ++programmaticScroll.current.generation
-      programmaticScroll.current.ignore = true
-      element.scrollTop = before.scrollTop + grew
-      requestAnimationFrame(() => {
-        if (programmaticScroll.current.generation === generation) {
-          programmaticScroll.current.ignore = false
-        }
-      })
-    }
-    topEdge.current = {
-      first,
-      last,
-      scrollHeight: element.scrollHeight,
-      scrollTop: element.scrollTop,
-    }
-  }, [rows])
+    if (prepended && !stickRef.current.following) holdReadingPosition(element, true)
+    else rememberAnchor(element)
+    topEdge.current.first = first
+    topEdge.current.last = last
+  }, [holdReadingPosition, rememberAnchor, rows])
 
   useEffect(() => {
     onFollowingChange?.(stick.following)
@@ -848,13 +837,22 @@ export function Thread({
       return
     }
     let timer = 0
+    const mount = () => {
+      const wait = chunkWaitMs(
+        performance.now() - lastUserScroll.current,
+        stickRef.current.following,
+      )
+      if (wait > 0) {
+        timer = window.setTimeout(mount, wait)
+        return
+      }
+      const started = performance.now()
+      const mounting = chunkRows.current
+      mountFrom(nextMountedKey(itemsRef.current, fromKey, mounting))
+      chunkRows.current = nextChunkRows(mounting, performance.now() - started)
+    }
     const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(() => {
-        const started = performance.now()
-        const mounting = chunkRows.current
-        mountFrom(nextMountedKey(itemsRef.current, fromKey, mounting))
-        chunkRows.current = nextChunkRows(mounting, performance.now() - started)
-      }, 0)
+      timer = window.setTimeout(mount, 0)
     })
     return () => {
       cancelAnimationFrame(frame)
@@ -869,6 +867,8 @@ export function Thread({
     const pauseAway = () => applyStick({ type: 'user-scroll-away' })
 
     const onWheel = (event: WheelEvent) => {
+      pointerY.current = event.clientY
+      lastUserScroll.current = performance.now()
       if (wheelScrollsAway(event.deltaY)) pauseAway()
     }
     const onTouchStart = (event: TouchEvent) => {
@@ -877,6 +877,10 @@ export function Thread({
     const onTouchMove = (event: TouchEvent) => {
       const start = touchStartY.current
       const current = event.touches[0]?.clientY
+      if (current != null) {
+        pointerY.current = current
+        lastUserScroll.current = performance.now()
+      }
       if (start == null || current == null) return
       if (touchScrollsAway(current - start)) pauseAway()
     }
@@ -924,13 +928,20 @@ export function Thread({
 
   const onScroll = () => {
     const element = scroller.current
-    if (!element || programmaticScroll.current.ignore) return
+    if (!element) return
+    // A correction writes scrollTop while ignore is set. Keep measuring so the
+    // next correction does not undo a wheel that landed in between, and do not
+    // count that write as the user scrolling.
+    if (programmaticScroll.current.ignore) {
+      rememberAnchor(element)
+      return
+    }
     if (!visibleRef.current || !isScrollerVisible(element)) {
       wasVisibleRef.current = false
       return
     }
-    topEdge.current.scrollTop = element.scrollTop
-    topEdge.current.scrollHeight = element.scrollHeight
+    lastUserScroll.current = performance.now()
+    rememberAnchor(element)
     applyStick({
       type: 'near-bottom-changed',
       near: isNearBottom({

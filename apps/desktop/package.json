@@ -42,7 +42,8 @@
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
-    "ws": "8.23.0"
+    "ws": "8.23.0",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

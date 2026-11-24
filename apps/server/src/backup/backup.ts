@@ -34,7 +34,8 @@ export interface BackupInput {
   readonly extra?: readonly ArchiveMember[];
 }
 
-export async function backupData(input: BackupInput): Promise<void> {
+/** Copies the data directory and returns the highest `note_updates.seq` in that copy. */
+export async function backupData(input: BackupInput): Promise<number> {
   const root = resolve(input.dataDir);
   const destination = resolve(input.file);
   if (!(await exists(root))) throw new Error("the data directory does not exist");
@@ -46,11 +47,13 @@ export async function backupData(input: BackupInput): Promise<void> {
   try {
     const snapshot = join(scratch, DATABASE_FILENAME);
     snapshotDatabase(database, snapshot);
+    const notesSeq = notesSeqIn(snapshot);
     const mode = permissionBits((await lstat(database)).mode);
     const members = await collect(root);
     members.push({ kind: "file", path: DATABASE_FILENAME, mode, source: snapshot }, ...(input.extra ?? []));
     await writeArchive(partial, members);
     await rename(partial, destination);
+    return notesSeq;
   } finally {
     await rm(partial, { force: true });
     await rm(scratch, { recursive: true, force: true });
@@ -126,6 +129,17 @@ async function walk(dir: string, relativePath: string, members: ArchiveMember[])
     }
     if (!info.isFile()) continue;
     members.push({ kind: "file", path, mode, source: full });
+  }
+}
+
+function notesSeqIn(database: string): number {
+  const db = new DatabaseSync(database, { readOnly: true, timeout: DEFAULT_BUSY_TIMEOUT_MS });
+  try {
+    const row = db.prepare("SELECT MAX(seq) AS seq FROM note_updates").get();
+    const seq = row?.seq;
+    return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 ? seq : 0;
+  } finally {
+    db.close();
   }
 }
 

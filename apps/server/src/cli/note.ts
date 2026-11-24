@@ -3,6 +3,8 @@ import * as Y from "yjs";
 import { UsageError } from "../daemon/errors.js";
 import { decodeBase64Url, encodeBase64Url } from "../notes/bytes.js";
 import { replaceJsonArray } from "../notes/derive-props.js";
+import { aliasesOf, resolveWikiLinks } from "../notes/links.js";
+import { NOTE_WRITE_AUTHOR } from "../notes/revisions.js";
 import { applyTextDiff } from "../notes/text-diff.js";
 import { callMethod } from "./client.js";
 
@@ -19,7 +21,14 @@ export type NoteArgs =
       readonly views?: readonly unknown[];
     }
   | { readonly action: "cat"; readonly id: string }
-  | { readonly action: "write"; readonly id: string; readonly body: string };
+  | { readonly action: "write"; readonly id: string; readonly body: string }
+  | { readonly action: "search"; readonly query: string; readonly limit?: number; readonly within?: string }
+  | { readonly action: "backlinks"; readonly id: string }
+  | { readonly action: "mv"; readonly id: string; readonly parent?: string | null; readonly position?: string }
+  | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "restore"; readonly id: string }
+  | { readonly action: "revisions"; readonly id: string }
+  | { readonly action: "revert"; readonly id: string; readonly revision: string };
 
 export const NOTE_USAGE = `  note ls                              list notes
   note new [--title <text>] [--body <text>] [--parent <id>] [--kind page|collection]
@@ -27,12 +36,26 @@ export const NOTE_USAGE = `  note ls                              list notes
                                        create a note
   note cat <id>                        print a note body
   note write <id> --body <text>        replace a note body
+  note search [--limit <n>] [--within <id>] <query>
+                                       find notes
+  note backlinks <id>                  list notes that link here
+  note mv <id> [--parent <id>|--root] [--position <text>]
+                                       move a note
+  note rm <id>                         move a note to the trash
+  note restore <id>                    restore a note from the trash
+  note revisions <id>                  list revisions
+  note revert <id> <revision>          revert one revision
 `;
 
 const NEW_USAGE =
   "usage: maru note new [--title <text>] [--body <text>] [--parent <id>] [--kind page|collection] [--props <json>] [--schema <json>] [--views <json>]";
 const CAT_USAGE = "usage: maru note cat <id>";
 const WRITE_USAGE = "usage: maru note write <id> --body <text>";
+const SEARCH_USAGE = "usage: maru note search [--limit <n>] [--within <id>] <query>";
+const BACKLINKS_USAGE = "usage: maru note backlinks <id>";
+const MOVE_USAGE = "usage: maru note mv <id> [--parent <id>|--root] [--position <text>]";
+const REVERT_USAGE = "usage: maru note revert <id> <revision>";
+const COMMANDS = "usage: maru note ls | new | cat | write | search | backlinks | mv | rm | restore | revisions | revert";
 
 interface Placed {
   readonly parent: string | null;
@@ -60,7 +83,14 @@ export function parseNoteArgs(argv: readonly string[]): NoteArgs {
   if (action === "new") return { action, ...parseNew(rest) };
   if (action === "cat") return { action, id: oneId(rest, CAT_USAGE) };
   if (action === "write") return parseWrite(rest);
-  throw new UsageError("usage: maru note ls | new | cat | write");
+  if (action === "search") return parseSearch(rest);
+  if (action === "backlinks") return { action, id: oneId(rest, BACKLINKS_USAGE) };
+  if (action === "mv") return parseMove(rest);
+  if (action === "rm") return { action, id: oneId(rest, "usage: maru note rm <id>") };
+  if (action === "restore") return { action, id: oneId(rest, "usage: maru note restore <id>") };
+  if (action === "revisions") return { action, id: oneId(rest, "usage: maru note revisions <id>") };
+  if (action === "revert") return parseRevert(rest);
+  throw new UsageError(COMMANDS);
 }
 
 export async function runNote(args: NoteArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -93,24 +123,121 @@ export async function runNote(args: NoteArgs, socketPath: string, env?: NodeJS.P
     return `created ${created.id}\n`;
   }
   if (args.action === "cat") return readBody(socketPath, args.id, env);
+  if (args.action === "search") return runSearch(socketPath, args, env);
+  if (args.action === "backlinks") {
+    const listed = await callMethod(socketPath, "note.backlinks", { id: args.id }, undefined, env);
+    return formatBacklinks(listed.links);
+  }
+  if (args.action === "mv") return moveNote(args, socketPath, env);
+  if (args.action === "rm") {
+    await callMethod(socketPath, "note.trash", { id: args.id, key: randomUUID() }, undefined, env);
+    return `trashed ${args.id}\n`;
+  }
+  if (args.action === "restore") {
+    await callMethod(socketPath, "note.restore", { id: args.id, key: randomUUID() }, undefined, env);
+    return `restored ${args.id}\n`;
+  }
+  if (args.action === "revisions") return listRevisions(socketPath, args.id, env);
+  if (args.action === "revert") {
+    await callMethod(
+      socketPath,
+      "note.revert",
+      { id: args.id, revision: args.revision, key: randomUUID() },
+      undefined,
+      env,
+    );
+    return `reverted ${args.id}\n`;
+  }
+  return writeBody(socketPath, args, env);
+}
+
+async function writeBody(
+  socketPath: string,
+  args: { readonly id: string; readonly body: string },
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<string> {
+  const listed = await callMethod(socketPath, "note.list", {}, undefined, env);
+  const body = resolveWikiLinks(
+    args.body,
+    listed.notes.map((note) => ({ id: note.id, title: note.title, aliases: aliasesOf(note.props) })),
+  );
   const doc = await pullDoc(socketPath, args.id, env);
   const text = doc.getText("body");
   // Yjs encodes "nothing changed" as bytes, so an equal body must not be pushed.
-  if (text.toJSON() !== args.body) {
+  if (text.toJSON() !== body) {
     const before = Y.encodeStateVector(doc);
-    applyTextDiff(text, args.body);
+    applyTextDiff(text, body);
     const update = Y.encodeStateAsUpdate(doc, before);
     if (update.byteLength > 0) {
       await callMethod(
         socketPath,
         "note.push",
-        { id: args.id, update: encodeBase64Url(update), key: randomUUID() },
+        { id: args.id, update: encodeBase64Url(update), key: randomUUID(), author: NOTE_WRITE_AUTHOR },
         undefined,
         env,
       );
     }
   }
   return `wrote ${args.id}\n`;
+}
+
+async function runSearch(
+  socketPath: string,
+  args: { readonly query: string; readonly limit?: number; readonly within?: string },
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<string> {
+  const started = performance.now();
+  const found = await callMethod(
+    socketPath,
+    "note.search",
+    {
+      query: args.query,
+      ...(args.limit === undefined ? {} : { limit: args.limit }),
+      ...(args.within === undefined ? {} : { within: args.within }),
+    },
+    undefined,
+    env,
+  );
+  const elapsed = Math.round(performance.now() - started);
+  return formatSearch(found.notes, elapsed);
+}
+
+function formatSearch(
+  notes: readonly { readonly id: string; readonly title: string; readonly path: string; readonly snippet: string }[],
+  elapsed: number,
+): string {
+  const lines = notes.length === 0 ? "no matches\n" : notes.map((note) => formatHit(note)).join("");
+  return `${lines}in ${String(elapsed)} ms\n`;
+}
+
+function formatHit(note: { readonly id: string; readonly title: string; readonly path: string; readonly snippet: string }): string {
+  const place = note.path.length === 0 ? "" : `  ${note.path}\n`;
+  return `${note.id} ${note.title}\n${place}  ${note.snippet}\n`;
+}
+
+function formatBacklinks(links: readonly { readonly id: string; readonly title: string; readonly snippet: string }[]): string {
+  if (links.length === 0) return "no backlinks\n";
+  return links.map((link) => `${link.id} ${link.title}\n  ${link.snippet}\n`).join("");
+}
+
+async function moveNote(
+  args: { readonly id: string; readonly parent?: string | null; readonly position?: string },
+  socketPath: string,
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<string> {
+  const listed = await callMethod(socketPath, "note.list", {}, undefined, env);
+  const current = listed.notes.find((note) => note.id === args.id);
+  const parent = args.parent === undefined ? (current?.parent ?? null) : args.parent;
+  const siblings = listed.notes.filter((note) => note.id !== args.id);
+  const position = args.position ?? nextPosition(siblings, parent);
+  await callMethod(socketPath, "note.move", { id: args.id, parent, position, key: randomUUID() }, undefined, env);
+  return `moved ${args.id}\n`;
+}
+
+async function listRevisions(socketPath: string, id: string, env: NodeJS.ProcessEnv | undefined): Promise<string> {
+  const listed = await callMethod(socketPath, "note.revisions", { id }, undefined, env);
+  if (listed.revisions.length === 0) return "no revisions\n";
+  return listed.revisions.map((revision) => `${revision.id} ${revision.created} ${revision.author}\n`).join("");
 }
 
 function place(notes: readonly { readonly parent: string | null; readonly position: string }[], parent: string | undefined): Placed {
@@ -253,6 +380,102 @@ function parseNew(argv: readonly string[]): {
     ...(schema === undefined ? {} : { schema }),
     ...(views === undefined ? {} : { views }),
   };
+}
+
+function parseSearch(argv: readonly string[]): { action: "search"; query: string; limit?: number; within?: string } {
+  let limit: number | undefined;
+  let within: string | undefined;
+  const words: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (isFlag(token, "--limit")) {
+      if (limit !== undefined) throw new UsageError("--limit was given twice");
+      const read = readFlag(argv, index, "--limit", SEARCH_USAGE, false);
+      if (!/^[0-9]+$/u.test(read.value)) throw new UsageError(SEARCH_USAGE);
+      const parsed = Number(read.value);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) throw new UsageError(SEARCH_USAGE);
+      limit = parsed;
+      index = read.next;
+      continue;
+    }
+    if (isFlag(token, "--within")) {
+      if (within !== undefined) throw new UsageError("--within was given twice");
+      const read = readFlag(argv, index, "--within", SEARCH_USAGE, false);
+      if (read.value.length === 0) throw new UsageError(SEARCH_USAGE);
+      within = read.value;
+      index = read.next;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    words.push(token);
+  }
+  const query = words.join(" ");
+  if (query.length === 0 || query.length > 1000) throw new UsageError(SEARCH_USAGE);
+  return {
+    action: "search",
+    query,
+    ...(limit === undefined ? {} : { limit }),
+    ...(within === undefined ? {} : { within }),
+  };
+}
+
+function parseMove(argv: readonly string[]): { action: "mv"; id: string; parent?: string | null; position?: string } {
+  let id: string | undefined;
+  let parent: string | null | undefined;
+  let position: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "--root") {
+      if (parent !== undefined) throw new UsageError(MOVE_USAGE);
+      parent = null;
+      continue;
+    }
+    if (isFlag(token, "--parent")) {
+      if (parent !== undefined) throw new UsageError(MOVE_USAGE);
+      const read = readFlag(argv, index, "--parent", MOVE_USAGE, false);
+      if (read.value.length === 0) throw new UsageError(MOVE_USAGE);
+      parent = read.value;
+      index = read.next;
+      continue;
+    }
+    if (isFlag(token, "--position")) {
+      if (position !== undefined) throw new UsageError("--position was given twice");
+      const read = readFlag(argv, index, "--position", MOVE_USAGE, false);
+      if (read.value.length === 0) throw new UsageError(MOVE_USAGE);
+      position = read.value;
+      index = read.next;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    if (id !== undefined) throw new UsageError(MOVE_USAGE);
+    id = token;
+  }
+  if (id === undefined || id.length === 0 || (parent === undefined && position === undefined)) throw new UsageError(MOVE_USAGE);
+  return {
+    action: "mv",
+    id,
+    ...(parent === undefined ? {} : { parent }),
+    ...(position === undefined ? {} : { position }),
+  };
+}
+
+function parseRevert(argv: readonly string[]): { action: "revert"; id: string; revision: string } {
+  const id = argv[0];
+  const revision = argv[1];
+  if (
+    id === undefined ||
+    revision === undefined ||
+    id.length === 0 ||
+    revision.length === 0 ||
+    id.startsWith("-") ||
+    revision.startsWith("-") ||
+    argv.length !== 2
+  ) {
+    throw new UsageError(REVERT_USAGE);
+  }
+  return { action: "revert", id, revision };
 }
 
 function parseWrite(argv: readonly string[]): { action: "write"; id: string; body: string } {

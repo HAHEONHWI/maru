@@ -1,5 +1,5 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
-import { id, permissionMode, timestamp, workerPrompt } from "./model.js";
+import { id, importSourceName, permissionMode, timestamp, workerPrompt } from "./model.js";
 import { array, boolean, integer, isPlainObject, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
 
 const workerEventRow = tagged("kind", {
@@ -24,6 +24,12 @@ export const DEVICE_REQUESTS = {
     params: object({}, { count: integer({ min: 0, max: 16 }) }),
     part: object({ index: integer({ min: 0, max: 15 }) }),
     result: object({ device: id, time: timestamp }),
+  },
+  "import.files": {
+    params: object({ source: importSourceName }, { from: string({ min: 1, max: 4096 }) }),
+    // Base64 of at most 512 KiB. 512 KiB is 699052 characters, under the 1 MB frame limit.
+    part: object({ data: string({ min: 1, max: 699_052 }) }),
+    result: object({ files: integer({ min: 0 }), bytes: integer({ min: 0 }) }),
   },
   "worker.start": {
     params: object({

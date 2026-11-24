@@ -11,9 +11,14 @@ import { text, textOrNull } from "../../db/rows.js";
 import { errorCode } from "../../daemon/errors.js";
 import { FILE_MODE } from "../../daemon/paths.js";
 import { readDevice, readPrimary } from "../../devices/devices.js";
+import { deviceAsks } from "../../join/ask.js";
 import { renderCountReport, type NamedCount } from "../model.js";
 import { MethodError } from "../../protocol/errors.js";
 import type { Services } from "../../protocol/dispatch.js";
+import { stageFromDevice, type RemotePlace } from "./remote.js";
+import { uploadDevice, uploadTicketOf, type UploadImport } from "./upload.js";
+import { writePlannedCopies } from "./files.js";
+import { extractExportZip, writePlannedBots, writePlannedTeams } from "./grok-bot-bundle.js";
 import {
   agentReader,
   agentSource,
@@ -21,7 +26,10 @@ import {
   type AgentPlan,
   type AgentRecord,
   type AgentSource,
+  type BundleSkip,
 } from "./registry.js";
+import { writeImportSessions } from "./sessions.js";
+import { writePlannedSkills } from "./skills.js";
 import {
   copyRegularFile,
   dataPath,
@@ -44,8 +52,11 @@ export interface RunAgentImportInput {
   readonly deviceId: string;
   readonly root: string | null;
   readonly exportDir: string | null;
+  readonly bundle?: string | null;
   readonly dryRun: boolean;
   readonly botId: string | null;
+  readonly place?: { readonly kind: "local" } | RemotePlace | UploadImport;
+  readonly env?: NodeJS.ProcessEnv;
   readonly emit: (stage: ImportStage, done: number, total: number) => void;
 }
 
@@ -61,23 +72,28 @@ export async function runImportMethod(
   if (!source.takesExport && params.export !== undefined) {
     throw new MethodError("invalid_params", `import ${source.name} does not take an export folder`);
   }
-  const deviceId = deviceForImport(services.db, params.device);
+  if (params.bundle !== undefined && source.takesBundle !== true) {
+    throw new MethodError("invalid_params", `import ${source.name} does not take a bundle`);
+  }
   const exportDir = params.export === undefined ? null : await inspectExport(params.export);
+  const bundle = params.bundle === undefined ? null : await inspectBundle(params.bundle);
   const env = services.runEnv;
-  const chosen = await chooseRoot(source, params.from, env, homeOf(env), process.platform);
-  if (chosen === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
-  const root = await inspectRoot(chosen);
+  const ticket = uploadTicketOf(params.device);
+  const located = await placeForImport(services, source, params, ticket, bundle);
   return runAgentImport({
     db: services.db,
     dataDir: services.dataDir,
     now: services.now().toISOString(),
     actor,
     source,
-    deviceId,
-    root,
+    deviceId: located.deviceId,
+    root: located.root,
     exportDir,
+    bundle,
     dryRun: params.dryRun === true,
     botId,
+    place: located.place,
+    env,
     emit(stage, done, total) {
       services.hub.pass({
         event: "import",
@@ -86,6 +102,44 @@ export async function runImportMethod(
       });
     },
   });
+}
+
+async function placeForImport(
+  services: Services,
+  source: AgentSource,
+  params: Params<"import.run">,
+  ticket: string | null,
+  bundle: string | null,
+): Promise<{
+  readonly deviceId: string;
+  readonly root: string | null;
+  readonly place: { readonly kind: "local" } | RemotePlace | UploadImport;
+}> {
+  if (ticket !== null) {
+    const uploads = services.uploads;
+    if (uploads === undefined) throw new MethodError("unavailable", "import upload is not available");
+    const ready = await uploads.staged(ticket, params.source);
+    return {
+      deviceId: uploadDevice(ticket),
+      root: ready.dir,
+      place: {
+        kind: "upload",
+        relativeDir: ready.relativeDir,
+        begin() {
+          uploads.beginRead(ticket);
+        },
+        finish() {
+          return uploads.finish(ticket);
+        },
+      },
+    };
+  }
+  const device = deviceForImport(services.db, params.device);
+  if (device.kind === "joined" && !deviceAsks(services.db).online(device.id)) {
+    throw new MethodError("unavailable", `device ${device.id} is offline`);
+  }
+  const located = await locateSource(source, device, params.from, services.runEnv, bundle);
+  return { deviceId: device.id, root: located.root, place: located.place };
 }
 
 export async function runAgentImport(input: RunAgentImportInput): Promise<{ report: string; folder: string }> {
@@ -102,24 +156,49 @@ export async function runAgentImport(input: RunAgentImportInput): Promise<{ repo
 async function perform(input: RunAgentImportInput): Promise<{ report: string; folder: string }> {
   const source = sourceName(input.source.name);
   const folder = storedReportFolder(input.db, source) ?? datedFolder(source, input.now);
-  const segment = deviceSegment(input.deviceId);
-  const stagingRelative = `${folder}/staging/${segment}`;
+  const place = input.place ?? { kind: "local" };
+  const upload = place.kind === "upload" ? place : null;
+  const stagingRelative = upload !== null ? upload.relativeDir : `${folder}/staging/${deviceSegment(input.deviceId)}`;
   const stagingAbs = dataPath(input.dataDir, stagingRelative);
+  let claimed = false;
   try {
+    if (upload !== null) {
+      upload.begin();
+      claimed = true;
+    }
     await removeLeftoverStaging(input.dataDir, source);
     await makePrivateDir(input.dataDir, stagingRelative);
-    const files = input.root === null ? [] : await listAllowlisted(input.root, input.source.allow);
     const exportNames = input.exportDir === null ? [] : await listExportNames(input.exportDir);
-    const tickStage = track(files.length + exportNames.length, (done, total) => {
+    let remoteCount = 0;
+    let files: string[] = [];
+    if (place.kind === "ssh" || place.kind === "joined") {
+      remoteCount = await stageFromDevice({
+        place,
+        source: input.source,
+        dest: stagingAbs,
+        dataDir: input.dataDir,
+        deviceId: input.deviceId,
+        db: input.db,
+        env: input.env ?? process.env,
+      });
+    } else if (place.kind === "local" && input.root !== null) {
+      files = await listAllowlisted(input.root, input.source.allow);
+    } else if (place.kind === "upload") {
+      files = await listAllowlisted(stagingAbs, input.source.allow);
+    }
+    const tickStage = track(files.length + remoteCount + exportNames.length, (done, total) => {
       input.emit("staging", done, total);
     });
     let staged = 0;
-    if (input.root !== null) {
+    if (place.kind === "local" && input.root !== null) {
       for (const file of files) {
         await copyRegularFile(join(input.root, ...file.split("/")), join(stagingAbs, ...file.split("/")), stagingAbs);
         staged += 1;
         tickStage(staged);
       }
+    } else if ((place.kind === "upload" && files.length > 0) || remoteCount > 0) {
+      staged = place.kind === "upload" ? files.length : remoteCount;
+      tickStage(staged);
     }
     let stagedExport: string | null = null;
     if (input.exportDir !== null) {
@@ -130,18 +209,50 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
         tickStage(staged);
       }
     }
+    const bundle = await stageBundle(input, stagingRelative);
     const tickRead = track(1, (done, total) => {
       input.emit("reading", done, total);
     });
-    const plan = await agentReader(input.source)({ root: stagingAbs, exportDir: stagedExport, botId: input.botId });
+    const plan = await agentReader(input.source)({
+      root: stagingAbs,
+      exportDir: stagedExport,
+      botId: input.botId,
+      dataDir: input.dataDir,
+      deviceId: input.deviceId,
+      folder,
+      db: input.db,
+      now: input.now,
+      bundleDir: bundle.dir,
+      bundleSkips: bundle.skips,
+    });
     tickRead(1);
     const counts = fillCounts(input.source.kinds, plan.counts);
     const report = renderCountReport(counts, plan.skipped);
-    if (!input.dryRun) await commitImport(input, folder, counts, plan, report);
+    if (!input.dryRun) {
+      await writePlannedBots(input.db, input.dataDir, input.now, plan.botWrites ?? []);
+      await writePlannedCopies(input.dataDir, plan.copies ?? []);
+      writePlannedSkills(input.dataDir, plan.skillWrites ?? []);
+      const botId = input.botId;
+      if (botId !== null) {
+        writeImportSessions({
+          db: input.db,
+          botId,
+          deviceId: input.deviceId,
+          now: input.now,
+          sessions: plan.sessions ?? [],
+        });
+      }
+      writePlannedTeams(input.db, input.now, plan.teamWrites ?? []);
+      await commitImport(input, folder, counts, plan, report);
+    }
     return { report, folder };
   } finally {
-    await rm(stagingAbs, { recursive: true, force: true });
-    await removeIfEmpty(dirname(stagingAbs));
+    if (upload !== null) {
+      if (claimed) await upload.finish();
+    } else {
+      await rm(stagingAbs, { recursive: true, force: true });
+      await removeIfEmpty(dirname(stagingAbs));
+    }
     await removeIfEmpty(dataPath(input.dataDir, folder));
     await removeIfEmpty(dataPath(input.dataDir, "import"));
   }
@@ -227,15 +338,37 @@ function botForImport(db: DatabaseSync, source: AgentSource, botId: string | und
   return botId;
 }
 
-function deviceForImport(db: DatabaseSync, requested: string | undefined): string {
+function deviceForImport(db: DatabaseSync, requested: string | undefined): Exclude<ReturnType<typeof readDevice>, null> {
   const primary = readPrimary(db);
   const deviceId = requested ?? primary;
   if (deviceId === null) throw new MethodError("invalid_params", "no primary device");
   const device = readDevice(db, deviceId);
   if (device === null) throw new MethodError("invalid_params", `no device ${deviceId}`);
   if (device.revoked) throw new MethodError("invalid_params", `device ${deviceId} is revoked`);
-  if (device.kind !== "primary") throw new MethodError("unavailable", "import from another device is not available yet");
-  return deviceId;
+  if (device.kind !== "primary" && device.kind !== "ssh" && device.kind !== "joined") {
+    throw new MethodError("invalid_params", `device ${deviceId} cannot be read`);
+  }
+  return device;
+}
+
+async function locateSource(
+  source: AgentSource,
+  device: Exclude<ReturnType<typeof readDevice>, null>,
+  from: string | undefined,
+  env: NodeJS.ProcessEnv,
+  bundle: string | null,
+): Promise<{ readonly root: string | null; readonly place: { readonly kind: "local" } | RemotePlace }> {
+  if (device.kind === "ssh") {
+    if (from === undefined && source.defaultRoot === undefined && bundle === null) {
+      throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
+    }
+    return { root: null, place: { kind: "ssh", host: device.sshAlias, from: from ?? null } };
+  }
+  if (device.kind === "joined") return { root: null, place: { kind: "joined", from: from ?? null } };
+  if (device.kind !== "primary") throw new MethodError("invalid_params", `device ${device.id} cannot be read`);
+  const chosen = await chooseRoot(source, from, env, homeOf(env), process.platform);
+  if (chosen === null && bundle === null) throw new MethodError("invalid_params", "pass --from with the Grok Bot data folder");
+  return { root: chosen === null ? null : await inspectRoot(chosen), place: { kind: "local" } };
 }
 
 async function inspectRoot(from: string): Promise<string | null> {
@@ -248,6 +381,31 @@ async function inspectRoot(from: string): Promise<string | null> {
   } catch (error) {
     if (error instanceof MethodError) throw error;
     if (errorCode(error) === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function stageBundle(
+  input: RunAgentImportInput,
+  stagingRelative: string,
+): Promise<{ readonly dir: string | null; readonly skips: readonly BundleSkip[] }> {
+  const bundle = input.bundle ?? null;
+  if (bundle === null) return { dir: null, skips: [] };
+  if (input.source.takesBundle !== true) {
+    throw new MethodError("invalid_params", `import ${input.source.name} does not take a bundle`);
+  }
+  const dir = await makePrivateDir(input.dataDir, `${stagingRelative}/bundle`);
+  return { dir, skips: extractExportZip(bundle, dir) };
+}
+
+async function inspectBundle(file: string): Promise<string> {
+  try {
+    const info = await lstat(file);
+    if (info.isSymbolicLink() || !info.isFile()) throw new MethodError("invalid_params", "the bundle is not a zip file");
+    return file;
+  } catch (error) {
+    if (error instanceof MethodError) throw error;
+    if (errorCode(error) === "ENOENT") throw new MethodError("invalid_params", "the bundle is not a zip file");
     throw error;
   }
 }

@@ -165,6 +165,12 @@ export function applyDocPatch(doc: Y.Doc, patch: DocPatch): void {
   setProp(doc.getMap("props"), patch.propertyId, patch.value);
 }
 
+interface PropsBefore {
+  readonly title: string;
+  readonly body: string;
+  readonly props: string;
+}
+
 /** Apply link and document edits. Returns the props column for this row. */
 export function applyCollectionPlan(
   db: DatabaseSync,
@@ -172,6 +178,7 @@ export function applyCollectionPlan(
   plan: CollectionPlan,
   at: string,
   withDoc: (id: string, change: (doc: Y.Doc) => void) => void,
+  onProps: (id: string, before: PropsBefore) => void,
 ): string {
   for (const patch of plan.docPatches) {
     withDoc(patch.id, (doc) => {
@@ -180,10 +187,10 @@ export function applyCollectionPlan(
   }
   for (const link of plan.links) replaceEdges(db, link.from, link.propertyId, link.targets);
   for (const column of plan.columns) {
-    if (column.id !== row.id) writePropsKey(db, column.id, column.key, column.value, at);
+    if (column.id !== row.id) writePropsKey(db, column.id, column.key, column.value, at, onProps);
   }
   for (const id of plan.affected) {
-    if (id !== row.id) fillReverseRow(db, id, at);
+    if (id !== row.id) fillReverseRow(db, id, at, onProps);
   }
   if (!plan.fillReverse) return plan.props;
   const parsed = JSON.parse(plan.props) as unknown;
@@ -591,8 +598,15 @@ function replaceEdges(db: DatabaseSync, from: string, propertyId: string, target
   for (const edge of desired) insert.run(from, edge.to, edge.target, propertyId);
 }
 
-function writePropsKey(db: DatabaseSync, id: string, key: string, value: unknown, at: string): void {
-  const row = db.prepare("SELECT props FROM notes WHERE id = ?").get(id);
+function writePropsKey(
+  db: DatabaseSync,
+  id: string,
+  key: string,
+  value: unknown,
+  at: string,
+  onProps: (id: string, before: PropsBefore) => void,
+): void {
+  const row = db.prepare("SELECT title, body, props FROM notes WHERE id = ?").get(id);
   if (row === undefined) return;
   const raw = text(row, "props");
   const parsed = JSON.parse(raw) as unknown;
@@ -602,10 +616,11 @@ function writePropsKey(db: DatabaseSync, id: string, key: string, value: unknown
   if (next === raw) return;
   db.prepare("UPDATE notes SET props = ?, updated = ?, derived_at = ? WHERE id = ?").run(next, at, at, id);
   appendEvent(db, { type: "note", ref: id, createdAt: at });
+  onProps(id, { title: text(row, "title"), body: text(row, "body"), props: raw });
 }
 
-function fillReverseRow(db: DatabaseSync, id: string, at: string): void {
-  const row = db.prepare("SELECT parent, props FROM notes WHERE id = ?").get(id);
+function fillReverseRow(db: DatabaseSync, id: string, at: string, onProps: (id: string, before: PropsBefore) => void): void {
+  const row = db.prepare("SELECT title, body, parent, props FROM notes WHERE id = ?").get(id);
   if (row === undefined) return;
   const raw = text(row, "props");
   const parsed = JSON.parse(raw) as unknown;
@@ -614,6 +629,7 @@ function fillReverseRow(db: DatabaseSync, id: string, at: string): void {
   if (next === raw) return;
   db.prepare("UPDATE notes SET props = ?, updated = ?, derived_at = ? WHERE id = ?").run(next, at, at, id);
   appendEvent(db, { type: "note", ref: id, createdAt: at });
+  onProps(id, { title: text(row, "title"), body: text(row, "body"), props: raw });
 }
 
 function fillReverseRecord(

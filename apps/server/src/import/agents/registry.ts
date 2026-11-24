@@ -1,8 +1,12 @@
 import { lstat, readdir } from "node:fs/promises";
 import { posix, win32 } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import type { ImportSourceName } from "@chaeyn/maru-protocol";
 import { errorCode } from "../../daemon/errors.js";
 import type { CountSkip, NamedCount } from "../model.js";
+import { readClaudeCode } from "./claude-code.js";
+import { readCodex } from "./codex.js";
+import type { ImportSessionPlan } from "./sessions.js";
 
 export interface AllowRule {
   readonly include: string;
@@ -33,16 +37,74 @@ export interface AgentRecord {
   readonly rowId: string;
 }
 
+/** A file the import will write. `botId` selects the bot file writer. */
+export interface PlannedCopy {
+  readonly destination: string;
+  readonly bytes: Buffer;
+  readonly botId?: string;
+  readonly botPath?: string;
+}
+
+/** A skill the import will create. `files` are the regular files beside `SKILL.md`. */
+export interface PlannedSkillWrite {
+  readonly name: string;
+  readonly content: string;
+  readonly files: readonly { readonly path: string; readonly bytes: Buffer }[];
+}
+
+/** A zip entry the bundle reader skipped before it planned the import. */
+export interface BundleSkip {
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** A new bot the bundle import will create. A reused bot is not in this list. */
+export interface PlannedBotWrite {
+  readonly id: string;
+  readonly name: string;
+  readonly color?: string;
+  readonly role?: string;
+  readonly instructions: string | null;
+  readonly avatar: { readonly name: string; readonly type: string; readonly bytes: Buffer } | null;
+}
+
+/** A new team the bundle import will create. A reused team is not in this list. */
+export interface PlannedTeamWrite {
+  readonly id: string;
+  readonly title: string;
+  readonly coordinator: string;
+  readonly members: readonly string[];
+}
+
 export interface AgentPlan {
   readonly counts: readonly NamedCount[];
   readonly skipped: readonly CountSkip[];
   readonly records: readonly AgentRecord[];
+  readonly copies?: readonly PlannedCopy[];
+  readonly skillWrites?: readonly PlannedSkillWrite[];
+  readonly sessions?: readonly ImportSessionPlan[];
+  readonly botWrites?: readonly PlannedBotWrite[];
+  readonly teamWrites?: readonly PlannedTeamWrite[];
 }
 
 export interface AgentReadInput {
   readonly root: string;
   readonly exportDir: string | null;
   readonly botId: string | null;
+  readonly dataDir: string;
+  readonly deviceId: string;
+  readonly folder: string;
+  readonly db: DatabaseSync;
+  readonly now: string;
+  readonly bundleDir?: string | null;
+  readonly bundleSkips?: readonly BundleSkip[];
+}
+
+export interface LandingPart {
+  readonly source: number;
+  readonly imported: number;
+  readonly skipped: readonly CountSkip[];
+  readonly records: readonly AgentRecord[];
 }
 
 export type AgentReader = (input: AgentReadInput) => AgentPlan | Promise<AgentPlan>;
@@ -51,6 +113,7 @@ export interface AgentSource {
   readonly name: string;
   readonly bot: "required" | "refused";
   readonly takesExport: boolean;
+  readonly takesBundle?: boolean;
   readonly kinds: readonly string[];
   readonly allow: readonly AllowRule[];
   readonly read: AgentReader;
@@ -64,6 +127,7 @@ export const GROK_KINDS = ["bots", "memories", "facts", "episodic days", "routin
 export const CLAUDE_CODE_ALLOW: readonly AllowRule[] = [
   { include: "CLAUDE.md" },
   { include: "projects/*/*.jsonl" },
+  { include: "projects/*/*/subagents/*.jsonl" },
   { include: "projects/*/memory/*.md" },
   { include: "skills/*/**", exclude: ["skills/synced/**"] },
   { include: "commands/**/*.md" },
@@ -94,6 +158,24 @@ export function emptyPlan(kinds: readonly string[]): AgentPlan {
     counts: kinds.map((kind) => ({ kind, source: 0, imported: 0 })),
     skipped: [],
     records: [],
+  };
+}
+
+export function buildSourcePlan(
+  kinds: readonly string[],
+  memory: LandingPart & { readonly copies: readonly PlannedCopy[] },
+  skills: LandingPart & { readonly writes: readonly PlannedSkillWrite[] },
+): AgentPlan {
+  return {
+    counts: kinds.map((kind) => {
+      if (kind === "memory files") return { kind, source: memory.source, imported: memory.imported };
+      if (kind === "skills") return { kind, source: skills.source, imported: skills.imported };
+      return { kind, source: 0, imported: 0 };
+    }),
+    skipped: [...memory.skipped, ...skills.skipped],
+    records: [...memory.records, ...skills.records],
+    copies: memory.copies,
+    skillWrites: skills.writes,
   };
 }
 
@@ -230,10 +312,6 @@ export async function chooseRoot(
   return null;
 }
 
-function readNothing(kinds: readonly string[]): AgentReader {
-  return () => emptyPlan(kinds);
-}
-
 const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
   "claude-code": {
     name: "claude-code",
@@ -242,7 +320,7 @@ const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
     kinds: SESSION_KINDS,
     allow: CLAUDE_CODE_ALLOW,
     defaultRoot: defaultClaudeRoot,
-    read: readNothing(SESSION_KINDS),
+    read: readClaudeCode,
   },
   codex: {
     name: "codex",
@@ -251,16 +329,17 @@ const AGENT_SOURCES: Readonly<Record<ImportSourceName, AgentSource>> = {
     kinds: SESSION_KINDS,
     allow: CODEX_ALLOW,
     defaultRoot: defaultCodexRoot,
-    read: readNothing(SESSION_KINDS),
+    read: readCodex,
   },
   "grok-bot": {
     name: "grok-bot",
     bot: "refused",
     takesExport: true,
+    takesBundle: true,
     kinds: GROK_KINDS,
     allow: GROK_BOT_ALLOW,
     searchRoot: searchGrokRoot,
-    read: readNothing(GROK_KINDS),
+    read: (input) => import("./grok-bot-bundle.js").then((mod) => mod.readGrokBundle(input)),
   },
 };
 

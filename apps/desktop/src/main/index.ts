@@ -71,6 +71,8 @@ import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identi
 import { createMainLog } from './log'
 import { registerClipboardIpc } from './clipboard'
 import { registerNotificationsIpc } from './notifications/ipc'
+import { registerNotesIpc } from './notes/ipc'
+import { attachNotes } from './notes/session'
 import { createNotificationSettingsStore } from './notifications/settings'
 import {
   createPaneWindowManager,
@@ -558,6 +560,20 @@ async function runApp(): Promise<void> {
     sign: (text) => loaded.devices.sign(text),
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     fetch: (url, init) => net.fetch(url, init),
+  })
+  const notesSync = attachNotes({
+    root: join(userData, 'notes'),
+    server: maruServer,
+    upload: (file) => serverMedia.upload(file),
+  })
+  const stopNotesIpc = registerNotesIpc({
+    ipc: ipcMain,
+    notes: notesSync,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopNotesIpc()
+    notesSync.stop()
   })
   const resolveArtifactMedia = async (mediaId: string): Promise<string | null> => {
     const result = await serverMedia.resolve(serverMediaRef(mediaId))

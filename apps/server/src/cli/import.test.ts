@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
@@ -9,6 +9,7 @@ import { DaemonError } from "../daemon/errors.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { grokBotExportSkillText } from "../import/agents/grok-bot-bundle.js";
 import { clearAgentReaders, emptyPlan, SESSION_KINDS, setAgentReader } from "../import/agents/registry.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
@@ -62,6 +63,24 @@ describe("maru import usage", () => {
     const unknown = await run(["import", "nope"], { env, home });
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toContain("unknown import source");
+  });
+
+  it("writes the export skill without a daemon and rejects a bundle on a session import", async () => {
+    const { home, dataDir } = tempHome();
+    const env = { MARU_HOME: dataDir, HOME: home };
+    const dir = join(home, "skill-out");
+    const saved = await run(["import", "grok-bot", "--save-skill", dir], { env, home });
+    expect(saved.exitCode).toBe(0);
+    expect(saved.stdout).toBe(`${join(dir, "SKILL.md")}\n`);
+    const written = readFileSync(join(dir, "SKILL.md"), "utf8");
+    expect(written).toBe(grokBotExportSkillText());
+    expect(written).toContain("maru-export.json");
+    const mixed = await run(["import", "grok-bot", "--save-skill", dir, "--bundle", "bundle.zip"], { env, home });
+    expect(mixed.exitCode).toBe(2);
+    expect(mixed.stderr).toContain("--save-skill is used on its own");
+    const codex = await run(["import", "codex", "--bot", "bot-test", "--bundle", "bundle.zip"], { env, home });
+    expect(codex.exitCode).toBe(2);
+    expect(codex.stderr).toContain("does not take --bundle");
   });
 });
 
@@ -145,6 +164,9 @@ describe("import.run", () => {
     expect(missing.exitCode).toBe(0);
     expect(missing.stdout).toContain("| bots | 0 | 0 |");
     expect(missing.stdout).toContain("| skills | 0 | 0 |");
+    const skill = await callMethod(daemon.socketPath, "import.exportSkill", {});
+    expect(skill.text).toBe(grokBotExportSkillText());
+    expect(skill.text).toContain("maru-export.json");
   });
 
   it("prints a zero Codex report from the socket and writes it once", async () => {
@@ -247,7 +269,7 @@ describe("import.run", () => {
     db.close();
     await expect(
       callMethod(daemon.socketPath, "import.run", { source: "codex", bot: "bot-test", device: "dev-other", dryRun: true }),
-    ).rejects.toMatchObject({ code: "unavailable", message: "import from another device is not available yet" });
+    ).rejects.toMatchObject({ code: "invalid_params", message: "device dev-other cannot be read" });
     await expect(
       callMethod(daemon.socketPath, "import.run", { source: "codex", bot: "bot-test", device: "dev-revoked", dryRun: true }),
     ).rejects.toMatchObject({ code: "invalid_params", message: "device dev-revoked is revoked" });

@@ -91,6 +91,9 @@ import {
   NOTE_KINDS,
   noteRecord,
   yjsUpdate,
+  backupClock,
+  backupRun,
+  backupSchedule,
   collectionFilter,
   collectionGroup,
   collectionRow,
@@ -100,6 +103,14 @@ import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, ta
 
 const empty = object({});
 const watermark = { eventSeq: seq };
+
+const noteRevision = object({
+  id,
+  author: string({ min: 1, max: 200 }),
+  created: timestamp,
+  body: string({ max: 2_097_152 }),
+  props: jsonValue,
+});
 
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
@@ -747,12 +758,24 @@ export const METHODS = {
     params: object({ move: id }),
     result: object({ move }),
   },
+  "import.upload.start": {
+    params: object({ source: importSourceName }),
+    result: object({
+      ticket: string({ min: 43, max: 43, pattern: /^[A-Za-z0-9_-]+$/, message: "must be an upload ticket" }),
+      path: string({ min: 1, max: 256 }),
+      expiresAt: timestamp,
+    }),
+  },
   "import.run": {
     params: object(
       { source: importSourceName },
-      { bot: id, device: id, from: filePath, export: filePath, dryRun: boolean },
+      { bot: id, device: id, from: filePath, export: filePath, bundle: filePath, dryRun: boolean },
     ),
     result: object({ report: text, folder: filePath }),
+  },
+  "import.exportSkill": {
+    params: empty,
+    result: object({ text }),
   },
   "note.list": {
     params: empty,
@@ -775,7 +798,7 @@ export const METHODS = {
     result: object({ notes: array(object({ id, update: yjsUpdate, stateVector: yjsUpdate }), { max: 100 }) }),
   },
   "note.push": {
-    params: object({ id, update: yjsUpdate, key }),
+    params: object({ id, update: yjsUpdate, key }, { author: string({ min: 1, max: 200 }) }),
     result: object({ seq }),
   },
   "note.open": {
@@ -802,6 +825,71 @@ export const METHODS = {
       groups: nullable(array(collectionGroup, { max: 500 })),
       nextCursor: nullable(string({ max: 8_000 })),
     }),
+  },
+  "note.search": {
+    params: object({ query: string({ min: 1, max: 1000 }) }, { limit: integer({ min: 1, max: 100 }), within: id }),
+    result: object({
+      notes: array(
+        object({
+          id,
+          title: string({ max: 100_000 }),
+          path: string({ max: 100_000 }),
+          snippet: string({ max: 2000 }),
+          updated: timestamp,
+        }),
+        { max: 100 },
+      ),
+    }),
+  },
+  "note.backlinks": {
+    params: object({ id }),
+    result: object({
+      links: array(
+        object({
+          id,
+          title: string({ max: 100_000 }),
+          kind: oneOf(["link", "embed", "relation"] as const),
+          snippet: string({ max: 2000 }),
+        }),
+        { max: 10_000 },
+      ),
+    }),
+  },
+  "backup.status": {
+    params: empty,
+    result: object({
+      schedule: nullable(backupSchedule),
+      /** Set when the folder is on the data directory's file system. */
+      warning: nullable(text),
+      run: nullable(backupRun),
+    }),
+  },
+  "backup.schedule": {
+    params: object({ key }, { folder: filePath, at: backupClock, keep: integer({ min: 1, max: 1000 }), off: onlyTrue }),
+    result: object({
+      schedule: nullable(backupSchedule),
+      warning: nullable(text),
+    }),
+  },
+  "note.move": {
+    params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),
+    result: noteRecord,
+  },
+  "note.trash": {
+    params: object({ id, key }),
+    result: noteRecord,
+  },
+  "note.restore": {
+    params: object({ id, key }),
+    result: noteRecord,
+  },
+  "note.revisions": {
+    params: object({ id }),
+    result: object({ revisions: array(noteRevision, { max: 10_000 }) }),
+  },
+  "note.revert": {
+    params: object({ id, revision: id, key }),
+    result: object({ seq }),
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 
