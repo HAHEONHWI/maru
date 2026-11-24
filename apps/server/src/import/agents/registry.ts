@@ -1,7 +1,7 @@
 import { lstat, readdir } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { ImportSourceName } from "@chaeyn/maru-protocol";
+import type { ImportSourceName, Schedule } from "@chaeyn/maru-protocol";
 import { errorCode } from "../../daemon/errors.js";
 import type { CountSkip, NamedCount } from "../model.js";
 import { readClaudeCode } from "./claude-code.js";
@@ -76,6 +76,20 @@ export interface PlannedTeamWrite {
   readonly members: readonly string[];
 }
 
+/** The shared profile, written only when `profile.md` is absent. */
+export interface PlannedProfileWrite {
+  readonly bytes: Buffer;
+}
+
+/** A disabled routine row. The id is stable for the bot, the name, and the prompt. */
+export interface PlannedRoutineWrite {
+  readonly id: string;
+  readonly botId: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly schedule: Schedule;
+}
+
 export interface AgentPlan {
   readonly counts: readonly NamedCount[];
   readonly skipped: readonly CountSkip[];
@@ -85,6 +99,8 @@ export interface AgentPlan {
   readonly sessions?: readonly ImportSessionPlan[];
   readonly botWrites?: readonly PlannedBotWrite[];
   readonly teamWrites?: readonly PlannedTeamWrite[];
+  readonly profileWrites?: readonly PlannedProfileWrite[];
+  readonly routineWrites?: readonly PlannedRoutineWrite[];
 }
 
 export interface AgentReadInput {

@@ -56,13 +56,18 @@ describe("grok bot bundle", () => {
       const dry = await importBundle(home, dataDir, db, true);
       expect(dry.report).toContain("| bots | 2 | 2 |");
       expect(dry.report).toContain("| skills | 1 | 1 |");
-      expect(dry.report).toContain("| facts | 0 | 0 |");
-      expect(dry.report).toContain("| routines | 0 | 0 |");
+      expect(dry.report).toContain("| facts | 2 | 2 |");
+      expect(dry.report).toContain("| episodic days | 1 | 1 |");
+      expect(dry.report).toContain("| routines | 1 | 1 |");
+      expect(dry.report).toContain("- trigger research/New mail: no equivalent");
+      expect(dry.report).toContain("- routine research/Morning digest: on");
       expect(existsSync(join(dataDir, "bots"))).toBe(false);
       expect(existsSync(join(dataDir, "skills"))).toBe(false);
       expect(existsSync(join(dataDir, "media"))).toBe(false);
+      expect(existsSync(join(dataDir, "profile.md"))).toBe(false);
       expect(existsSync(join(dataDir, "import"))).toBe(false);
       expect(db.prepare("SELECT COUNT(*) AS n FROM bots").get()).toEqual({ n: 0 });
+      expect(db.prepare("SELECT COUNT(*) AS n FROM routines").get()).toEqual({ n: 0 });
 
       const real = await importBundle(home, dataDir, db, false);
       expect(real.report).toBe(dry.report);
@@ -89,11 +94,30 @@ describe("grok bot bundle", () => {
       expect(readFileSync(join(dataDir, "bots", "notes", "work", "imported", "grok-bot", "brief.md"), "utf8")).toBe(
         "Bring the notes.\n",
       );
-      expect(readFileSync(join(dataDir, "bots", "research", "memory", "facts.md"), "utf8")).toBe("");
-      expect(existsSync(join(dataDir, "bots", "research", "memory", "episodic", "2025-12-30.md"))).toBe(false);
-      expect(readdirSync(join(dataDir, "bots", "research", "memory", "episodic"))).toEqual([]);
-      expect(existsSync(join(dataDir, "profile.md"))).toBe(false);
-      expect(db.prepare("SELECT COUNT(*) AS n FROM routines").get()).toEqual({ n: 0 });
+      expect(readFileSync(join(dataDir, "bots", "research", "memory", "facts.md"), "utf8")).toBe(
+        "- Reports are in EUR.\n- Competitors to watch: Acme, Globex.\n",
+      );
+      expect(readFileSync(join(dataDir, "bots", "research", "memory", "episodic", "2025-12-30.md"), "utf8")).toBe(
+        `- ${EPISODE}\n`,
+      );
+      expect(readFileSync(join(dataDir, "profile.md"), "utf8")).toBe("- Prefers short answers.\n- Works in UTC+1.\n");
+      expect(readFileSync(join(dataDir, "bots", "research", "memory", "imported", "grok-bot", "launch-room.md"), "utf8")).toBe(
+        "# Launch room\n\n## Instructions\n\nPlan the launch.\n\n## Facts\n\n- Launch date is in March.\n",
+      );
+      expect(db.prepare("SELECT name, prompt, schedule, enabled, next_run_at FROM routines").all()).toEqual([
+        {
+          name: ROUTINE,
+          prompt: "Send the news digest.",
+          schedule: JSON.stringify({
+            kind: "weekly",
+            days: [1, 2, 3, 4, 5],
+            times: [{ hour: 8, minute: 0 }],
+            tz: "Europe/Berlin",
+          }),
+          enabled: 0,
+          next_run_at: null,
+        },
+      ]);
       expect(db.prepare("SELECT id, title, bot_id FROM conversations WHERE kind = 'team'").all()).toEqual([
         { id: "launch-room", title: "Launch room", bot_id: "research" },
       ]);
@@ -112,33 +136,33 @@ describe("grok bot bundle", () => {
           { kind: "media", source_id: `grok-bot:bundle:avatar:${hash}` },
         ]),
       );
-      expect(treeHas(dataDir, FACT)).toBe(false);
-      expect(treeHas(dataDir, PROFILE)).toBe(false);
-      expect(treeHas(dataDir, EPISODE)).toBe(false);
-      expect(treeHas(dataDir, ROUTINE)).toBe(false);
+      expect(treeHas(dataDir, FACT)).toBe(true);
+      expect(treeHas(dataDir, PROFILE)).toBe(true);
+      expect(treeHas(dataDir, EPISODE)).toBe(true);
+      expect(treeHas(dataDir, ROUTINE)).toBe(true);
       expect(treeHas(dataDir, TRIGGER)).toBe(false);
-      expect(treeHas(dataDir, GROUP_FACT)).toBe(false);
+      expect(treeHas(dataDir, GROUP_FACT)).toBe(true);
 
-      const stamps = [
+      const stamped = [
         join(dataDir, "bots", "research", "instructions.md"),
+        join(dataDir, "bots", "research", "memory", "facts.md"),
+        join(dataDir, "bots", "research", "memory", "episodic", "2025-12-30.md"),
+        join(dataDir, "bots", "research", "memory", "imported", "grok-bot", "launch-room.md"),
         join(dataDir, "bots", "notes", "work", "imported", "grok-bot", "brief.md"),
+        join(dataDir, "profile.md"),
         join(dataDir, "skills", "weekly-digest", "SKILL.md"),
         join(dataDir, real.folder, "report.md"),
-      ].map((file) => readFileSync(file));
+      ];
+      const stamps = stamped.map((file) => readFileSync(file));
       const again = await importBundle(home, dataDir, db, false);
       expect(again.report).toBe(real.report);
       expect(again.folder).toBe(real.folder);
       expect(db.prepare("SELECT COUNT(*) AS n FROM bots").get()).toEqual({ n: 2 });
+      expect(db.prepare("SELECT COUNT(*) AS n FROM routines").get()).toEqual({ n: 1 });
       expect(db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE kind = 'team'").get()).toEqual({ n: 1 });
       expect(readdirSync(join(dataDir, "skills")).sort()).toEqual(["weekly-digest"]);
       stamps.forEach((bytes, index) => {
-        const file = [
-          join(dataDir, "bots", "research", "instructions.md"),
-          join(dataDir, "bots", "notes", "work", "imported", "grok-bot", "brief.md"),
-          join(dataDir, "skills", "weekly-digest", "SKILL.md"),
-          join(dataDir, real.folder, "report.md"),
-        ][index];
-        expect(readFileSync(file ?? "")).toEqual(bytes);
+        expect(readFileSync(stamped[index] ?? "")).toEqual(bytes);
       });
     } finally {
       db.close();

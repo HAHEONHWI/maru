@@ -389,7 +389,9 @@ Fields: `name` (required, 1 to 80 characters), `title` (up to 80), `color` (`#rr
 | Trigger | A report line `trigger <bot>/<name>: no equivalent` |
 | Group | A team (`team.create`) with `lead` as coordinator and `members`; its `instructions` and `facts` go to the coordinator's `memory/imported/grok-bot/<group>.md` |
 
-Source ids: `grok-bot:bundle:<lowercase bot name>` for a bot, so a bundle bot and an app-folder bot of the same name are the same bot only when the person maps them; `grok-bot:bundle:<bot>:routine:<sha256 of name and prompt, 12 hex>`; `grok-bot:bundle:group:<lowercase name>`. A rerun with a newer bundle reuses bots and teams, adds new routines and skills, and puts changed text under the import folder by §2.3.
+Source ids: `grok-bot:bundle:<lowercase bot name>` for a bot, so a bundle bot and an app-folder bot of the same name are the same bot only when the person maps them; `grok-bot:bundle:<lowercase bot name>:routine:<sha256>`, where the hash is the first 12 hex characters of the UTF-8 name, a NUL byte, and the UTF-8 prompt; `grok-bot:bundle:group:<lowercase name>`. A rerun with a newer bundle reuses bots and teams, adds new routines and skills, and puts changed text under the import folder by §2.3.
+
+Facts, profile lines, and the entries of one episode day are a Markdown list, one item per line, each starting with `-` and a space. Episodes that share a date share `memory/episodic/YYYY-MM-DD.md`. A group file is the group name, then `## Instructions` and `## Facts` when those fields are present. `on` is reported as `routine <bot key>/<name>: on` or `off` and the row stays disabled. A profile whose UTF-8 form is over 4 KB (4096 bytes) is reported as `file profile.md: over 4 KB` and is written only under the import folder.
 
 Every text field and every copied file goes through `containsSecret` (§2.6) even though the skill is told to leave secrets out. The zip is read with size limits: 200 MB in total, 10,000 entries, 20 MB per file outside `files/`.
 

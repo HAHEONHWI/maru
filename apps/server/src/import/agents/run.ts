@@ -19,6 +19,7 @@ import { stageFromDevice, type RemotePlace } from "./remote.js";
 import { uploadDevice, uploadTicketOf, type UploadImport } from "./upload.js";
 import { writePlannedCopies } from "./files.js";
 import { extractExportZip, writePlannedBots, writePlannedTeams } from "./grok-bot-bundle.js";
+import { writePlannedProfiles, writePlannedRoutines } from "./grok-bot-memory.js";
 import {
   agentReader,
   agentSource,
@@ -231,6 +232,8 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
     if (!input.dryRun) {
       await writePlannedBots(input.db, input.dataDir, input.now, plan.botWrites ?? []);
       await writePlannedCopies(input.dataDir, plan.copies ?? []);
+      await writePlannedProfiles(input.dataDir, plan.profileWrites ?? []);
+      writePlannedRoutines(input.db, input.now, plan.routineWrites ?? []);
       writePlannedSkills(input.dataDir, plan.skillWrites ?? []);
       const botId = input.botId;
       if (botId !== null) {
