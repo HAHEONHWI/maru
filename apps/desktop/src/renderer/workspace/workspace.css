@@ -559,6 +559,9 @@
 }
 
 .pane-header-button {
+  /* Centre the icon: an inline svg sits on the text baseline, a little above the middle of the button. */
+  display: inline-grid;
+  place-items: center;
   width: var(--size-control-sm);
   height: var(--size-control-sm);
   padding: 0;
