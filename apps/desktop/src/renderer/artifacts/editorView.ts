@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view'
 import * as Y from 'yjs'
 import { yCollab } from 'y-codemirror.next'
 import { documentEditorExtensions } from './extensions'
+import { documentPreview } from './preview/preview'
 
 export function mountDocumentEditor(
   parent: HTMLElement,
@@ -14,7 +15,11 @@ export function mountDocumentEditor(
     parent,
     state: EditorState.create({
       doc: text.toString(),
-      extensions: [...documentEditorExtensions(), yCollab(text, null, { undoManager: undo })],
+      extensions: [
+        ...documentEditorExtensions(),
+        documentPreview(),
+        yCollab(text, null, { undoManager: undo }),
+      ],
     }),
   })
 }

@@ -85,6 +85,25 @@ export const STATES = [
   { id: "artifacts-not-saved", scenario: "default", enter: ["artifacts", "not-saved"] },
   { id: "artifacts-move-refused", scenario: "default", enter: ["artifacts", "move-refused"] },
   { id: "artifacts-pending", scenario: "default", enter: ["artifacts", "pending"] },
+  { id: "artifacts-preview", scenario: "default", enter: ["artifacts", "preview"] },
+  {
+    id: "artifacts-preview-callout",
+    scenario: "default",
+    enter: ["artifacts", "preview"],
+    reveal: ".cm-md-callout",
+  },
+  {
+    id: "artifacts-preview-details",
+    scenario: "default",
+    enter: ["artifacts", "preview"],
+    reveal: ".cm-md-details",
+  },
+  {
+    id: "artifacts-preview-table",
+    scenario: "default",
+    enter: ["artifacts", "preview"],
+    reveal: ".cm-md-table",
+  },
   {
     id: "new-bot",
     scenario: "default",
@@ -2446,6 +2465,60 @@ export async function enterState(action, arg, mac) {
         backup: { at: null, documentSeq: 0 },
       });
       await hook.openHome();
+    } else if (arg === "preview") {
+      const svg = encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="36"><rect width="96" height="36" fill="#3b82f6"/><text x="8" y="24" fill="#ffffff" font-size="14" font-family="sans-serif">Map</text></svg>',
+      );
+      hook.seed([
+        {
+          id: "document-preview",
+          title: "Field report",
+          body: [
+            "",
+            "# River",
+            "",
+            "The **bank** is *high* and `cold`.",
+            "",
+            "[Gauge](https://example.com/gauge)",
+            "",
+            `![Map](data:image/svg+xml,${svg})`,
+            "",
+            "- [ ] Sample the bank",
+            "- [x] Read the gauge",
+            "",
+            "---",
+            "",
+            "> Quoted water.",
+            "",
+            "> [!info] High water",
+            "> Stay off the bank.",
+            "",
+            "<details>",
+            "<summary>Samples</summary>",
+            "Folded reading.",
+            "</details>",
+            "",
+            "| Name | Value |",
+            "| --- | --- |",
+            "| River | high |",
+            "",
+          ].join("\n"),
+        },
+      ]);
+      await hook.openDocument("document-preview");
+      await wait(() => document.querySelector(".cm-md-h1"), "preview heading");
+      const scroller = document.querySelector(".documents-body .cm-scroller");
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const summary = await wait(
+        () => document.querySelector(".cm-md-details summary"),
+        "details summary",
+      );
+      summary.click();
+      await wait(
+        () => document.querySelector(".cm-md-details-body"),
+        "details body",
+      );
+      if (scroller) scroller.scrollTop = 0;
     } else {
       await hook.openHome();
     }
