@@ -48,6 +48,11 @@ export const STATES = [
     hover: ".workspace-tab:not([data-active])",
   },
   {
+    id: "workspace-long-tab",
+    scenario: "default",
+    enter: ["long-tab"],
+  },
+  {
     id: "workspace-terminal-tab",
     scenario: "default",
     enter: ["terminal-tab"],
@@ -810,6 +815,48 @@ export async function enterState(action, arg, mac) {
       `bot ${arg} message images`,
     );
     return true;
+  }
+  if (action === "long-tab") {
+    const pick = async (label) => {
+      chord("t", "KeyT");
+      const option = await wait(
+        () =>
+          [...document.querySelectorAll(".pane-new-option")].find((button) =>
+            button.textContent.includes(label),
+          ),
+        `new tab ${label}`,
+      );
+      option.click();
+    };
+    await pick("Chat");
+    await pick("Open URL");
+    const address = await wait(
+      () => document.querySelector(".browser-view-address"),
+      "browser address",
+    );
+    const host = "quarterly-budget-review.north-campus-library.example.com";
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set;
+    setter.call(address, `https://${host}/`);
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    address.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    return wait(
+      () => {
+        const titles = [
+          ...document.querySelectorAll(".workspace-tab-title"),
+        ].map((el) => el.textContent || "");
+        return (
+          titles.some((title) => title.includes("quarterly-budget-review")) &&
+          titles.some((title) => title.trim() === "Chat")
+        );
+      },
+      "a long browser tab beside a short chat tab",
+    );
   }
   if (action === "tabs") {
     const pick = async (label) => {
