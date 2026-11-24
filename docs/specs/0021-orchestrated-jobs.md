@@ -126,7 +126,7 @@ Agents and launchers report through the CLI: `maru worker start / update / finis
 
 ### Finishing without a supervisor
 
-The daemon is the only writer of a Worker's status (spec 0027 §2.3): a tmux window that is gone or an agent that exited ends the Worker as `done` (`failed` on a non-zero exit), and an agent turn that ended marks it `done`. The launcher's detached supervisor and its `job.mjs reconcile` pass are no longer needed, because the server survives a desktop restart and reattaches by tmux target.
+The daemon is the only writer of a Worker's status (spec 0027 §2.3): a tmux window that is gone or an agent that exited ends the Worker as `done` (`failed` on a non-zero exit). A Claude Code turn ends when `result.md` or `.done` is present, or when the transcript says the turn ended and the screen shows the empty input box with no spinner. For any other engine, an agent turn that ended marks the Worker `done`. The launcher's detached supervisor and its `job.mjs reconcile` pass are no longer needed, because the server survives a desktop restart and reattaches by tmux target.
 
 ### UI (phase 3)
 

@@ -136,6 +136,10 @@ export async function followWorkerTranscript(
   remember(host.db, worker.id, { ...follow, offset: appended.offset, state, ids });
 }
 
+export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean {
+  return follows.get(db)?.get(workerId)?.state.turnEnded === true;
+}
+
 export function forgetTranscript(db: DatabaseSync, workerId: string): void {
   follows.get(db)?.delete(workerId);
 }

@@ -16,6 +16,7 @@ import {
   type RunsSource,
   type TmuxTarget,
   windowArg,
+  windowKey,
 } from "@chaeyn/maru-runner";
 import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
@@ -39,8 +40,9 @@ import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerOnJoined, stop
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
 import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
+import { claudeWatch, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
-import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
+import { followWorkerTranscript, forgetTranscript, transcriptTurnEnded, type TranscriptRun } from "./transcript.js";
 import {
   FINISHED_WORKER_STATUSES,
   listWatchedWorkerIds,
@@ -99,6 +101,7 @@ interface SeenScreen {
 }
 
 const screens = new WeakMap<DatabaseSync, Map<string, SeenScreen>>();
+const resumes = new WeakMap<DatabaseSync, Map<string, boolean>>();
 
 export interface LocalCapacity {
   readonly freeMemory: number;
@@ -117,6 +120,7 @@ export interface WorkerHost extends LoopHost, PlaceHost {
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
   readonly probeCapacity?: CapacityProbe;
+  readonly log?: (level: "info" | "error", event: string, fields: Readonly<Record<string, string>>) => void;
 }
 
 export interface WorkerPlace {
@@ -404,6 +408,23 @@ export function runFactOf(run: { readonly state: RunState; readonly live: boolea
   return { run: run.state === "interrupted" ? "interrupted" : "gone", turnEnded: false };
 }
 
+/**
+ * `liveWindows` reports every window dead when `list-windows` fails.
+ * `listed` null means that second look did not answer, so the caller leaves the Worker alone.
+ */
+export function correctDeadWindow(
+  summary: { readonly state: RunState; readonly live: boolean },
+  probe: RunProbe,
+  listed: boolean | null,
+): RunView | null {
+  const preliminary = runFactOf(summary, probe);
+  if (preliminary.run !== "interrupted" && preliminary.run !== "gone") return preliminary;
+  if (listed === null) return null;
+  if (!listed) return preliminary;
+  const state = summary.state === "interrupted" ? "running" : summary.state;
+  return runFactOf({ state, live: true }, probe);
+}
+
 export function parseRunProbe(stdout: string): RunProbe {
   const lines = stdout.split("\n").map((line) => line.trim());
   const exit = lines.find((line) => line.startsWith("exit "));
@@ -411,31 +432,141 @@ export function parseRunProbe(stdout: string): RunProbe {
 }
 
 export async function readRunFact(host: WorkerHost, worker: Worker): Promise<RunView | null> {
-  try {
-    const run = openRun(host, worker);
-    if (run === null) return null;
-    return await readSourceRunFact(run.source, run.id);
-  } catch {
-    return null;
-  }
+  const reading = await readRunReading(host, worker);
+  return reading === null ? null : reading.view;
 }
 
 export async function readSourceRunFact(source: RunsSource, id: RunId): Promise<RunView | null> {
-  const record = await source.find(id);
-  if (record === null) return runFactOf(null, { exitCode: null, reopened: false });
-  const probed = await source.exec("sh -s", probeScript(record.dir));
-  if (!probed.ok) return null;
-  return runFactOf(record.summary, parseRunProbe(probed.stdout));
+  const reading = await readSourceReading(source, id);
+  return reading === null ? null : reading.view;
 }
 
 export async function checkWorker(host: WorkerHost, id: string, followUp = false): Promise<Worker | null> {
   const seen = readWorker(host.db, id);
   if (seen === null || seen.tmux === null) return seen;
   if (joinedDeviceOf(host.db, seen) !== null) return seen;
-  const view = await readRunFact(host, seen);
+  const reading = await readRunReading(host, seen);
   const worker = readWorker(host.db, id);
-  if (worker === null || view === null || worker.tmux !== seen.tmux) return worker;
-  return applyRunFact(host, id, view, followUp);
+  if (worker === null || reading === null || worker.tmux !== seen.tmux) return worker;
+  if (workerEngineName(worker.engine) !== "claude") return settleFact(host, worker, reading.view, followUp, "run-fact", factDetail(reading.view));
+  return settleClaude(host, worker, reading, followUp);
+}
+
+interface RunReading {
+  readonly view: RunView;
+  readonly reopened: boolean;
+}
+
+async function readRunReading(host: WorkerHost, worker: Worker): Promise<RunReading | null> {
+  try {
+    const run = openRun(host, worker);
+    if (run === null) return null;
+    return await readSourceReading(run.source, run.id);
+  } catch {
+    return null;
+  }
+}
+
+async function readSourceReading(source: RunsSource, id: RunId): Promise<RunReading | null> {
+  const record = await source.find(id);
+  if (record === null) return { view: runFactOf(null, { exitCode: null, reopened: false }), reopened: false };
+  const probed = await source.exec("sh -s", probeScript(record.dir));
+  if (!probed.ok) return null;
+  const probe = parseRunProbe(probed.stdout);
+  const preliminary = runFactOf(record.summary, probe);
+  if ((preliminary.run !== "interrupted" && preliminary.run !== "gone") || record.target === null) {
+    return { view: preliminary, reopened: probe.reopened };
+  }
+  const view = correctDeadWindow(record.summary, probe, await confirmWindow(source, record.target));
+  return view === null ? null : { view, reopened: probe.reopened };
+}
+
+async function confirmWindow(source: RunsSource, target: TmuxTarget): Promise<boolean | null> {
+  const listed = await source.tmux(["list-windows", "-a", "-F", "#{session_name}\t#{window_name}"]);
+  if (!listed.ok) return listed.unanswered === true ? null : false;
+  const key = windowKey(target.session, target.window);
+  return listed.stdout.split("\n").some((line) => line.trim() === key);
+}
+
+function factDetail(view: RunView): string {
+  return view.turnEnded ? "result" : view.run;
+}
+
+function settleFact(
+  host: WorkerHost,
+  before: Worker,
+  view: RunView,
+  followUp: boolean,
+  signal: TurnSignal | null,
+  detail: string | null,
+): Worker | null {
+  const settled = applyRunFact(host, before.id, view, followUp);
+  if (settled !== null && before.status !== "done" && settled.status === "done" && signal !== null && detail !== null) {
+    const log = host.log;
+    if (log !== undefined) log("info", "worker-turn-end", { worker: before.id, signal, detail });
+  }
+  return settled;
+}
+
+async function settleClaude(host: WorkerHost, worker: Worker, reading: RunReading, followUp: boolean): Promise<Worker | null> {
+  const held = followUp || reading.reopened;
+  if (reading.view.turnEnded) {
+    resumes.get(host.db)?.delete(worker.id);
+    return settleFact(host, worker, reading.view, followUp, "run-fact", "result");
+  }
+  const transcriptEnded = transcriptTurnEnded(host.db, worker.id);
+  noteHeldResume(host.db, worker.id, held, transcriptEnded);
+  const needsScreen =
+    transcriptEnded || worker.status === "done" || reading.view.run === "interrupted" || reading.view.run === "gone";
+  if (!needsScreen) return settleFact(host, worker, reading.view, followUp, "run-fact", factDetail(reading.view));
+  const decision = claudeWatch({
+    status: worker.status,
+    run: reading.view.run,
+    resultEnded: false,
+    transcriptEnded,
+    screen: await captureClaudeScreen(host, worker),
+    followUp: held,
+    resumed: resumes.get(host.db)?.get(worker.id) === true,
+  });
+  noteResume(host.db, worker.id, decision.resumed);
+  if (decision.reopen) {
+    const settled = settleWorker(host, worker.id, { status: "running", capabilities: LIVE_CAPABILITIES });
+    if (settled.updatedAt !== worker.updatedAt) host.hub.flush();
+    return settled;
+  }
+  return settleFact(host, worker, { run: decision.run, turnEnded: decision.turnEnded }, followUp, decision.signal, decision.detail);
+}
+
+async function captureClaudeScreen(host: WorkerHost, worker: Worker): Promise<ClaudeScreen> {
+  const run = openRun(host, worker);
+  if (run === null) return "unknown";
+  const shown = await run.source.tmux(["capture-pane", "-p", "-J", "-t", windowArg(run.target)]);
+  if (!shown.ok) return "unknown";
+  return readClaudeScreen(shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n"));
+}
+
+function noteHeldResume(db: DatabaseSync, id: string, held: boolean, transcriptEnded: boolean): void {
+  const map = resumeMap(db);
+  if (!held) {
+    map.delete(id);
+    return;
+  }
+  if (!transcriptEnded) map.set(id, true);
+}
+
+function noteResume(db: DatabaseSync, id: string, resumed: boolean): void {
+  const map = resumeMap(db);
+  if (resumed) map.set(id, true);
+  else map.delete(id);
+}
+
+function resumeMap(db: DatabaseSync): Map<string, boolean> {
+  let map = resumes.get(db);
+  if (map === undefined) {
+    map = new Map();
+    resumes.set(db, map);
+  }
+  return map;
 }
 
 export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.steer">): Promise<void> {
@@ -635,12 +766,26 @@ async function pullJoinedWorkerEvents(host: WorkerHost): Promise<void> {
 
 async function watchOne(host: WorkerHost, id: string): Promise<void> {
   try {
+    await followClaudeTurn(host, id);
     const worker = await checkWorker(host, id);
     if (worker === null) return;
     if (worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
     await watchScreen(host, worker);
+    if (workerEngineName(worker.engine) !== "claude") await followWorkerTranscript(host, worker, () => localRun(host, worker));
+    if (!worker.capabilities.includes("terminal")) {
+      forgetTranscript(host.db, id);
+      resumes.get(host.db)?.delete(id);
+    }
+  } catch {
+    return;
+  }
+}
+
+async function followClaudeTurn(host: WorkerHost, id: string): Promise<void> {
+  const worker = readWorker(host.db, id);
+  if (worker === null || workerEngineName(worker.engine) !== "claude") return;
+  try {
     await followWorkerTranscript(host, worker, () => localRun(host, worker));
-    if (!worker.capabilities.includes("terminal")) forgetTranscript(host.db, id);
   } catch {
     return;
   }
