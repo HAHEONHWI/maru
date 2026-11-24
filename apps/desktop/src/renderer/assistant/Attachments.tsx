@@ -18,6 +18,7 @@ import {
 } from '../../shared/local-files'
 import { openArtifactVersion, openUrlInPane } from '../workspace/workspaceStore'
 import { recordArtifactOrigin, useArtifactOriginKey } from './artifactOrigins'
+import { artifactZipName, saveArtifactDownload } from './saveArtifact'
 import type { ArtifactVersion } from './artifactVersions'
 import {
   downscaleImageUrl,
@@ -108,7 +109,7 @@ function ArtifactCard({
             className="attachment-chip-more"
             aria-label={`Save ${attachment.name}`}
             onClick={() => {
-              void window.maru?.localFiles?.save(localPath, attachment.name)
+              void saveArtifactDownload(mediaId, attachment.name, artifactZipName(title))
             }}
           >
             <Icon name="download" size={12} />

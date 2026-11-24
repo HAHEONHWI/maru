@@ -20,6 +20,7 @@ import type { MaruBridge } from '../shared/bridge'
 import {
   ARTIFACT_IPC_CHANNELS,
   type ArtifactApi,
+  type ArtifactSaveFolderResult,
   type ArtifactTextResult,
 } from '../shared/artifacts'
 import {
@@ -406,6 +407,12 @@ const clipboardApi: ClipboardApi = {
 const artifacts: ArtifactApi = {
   readText: (mediaId) =>
     ipcRenderer.invoke(ARTIFACT_IPC_CHANNELS.readText, mediaId) as Promise<ArtifactTextResult>,
+  saveFolder: (mediaId, name) =>
+    ipcRenderer.invoke(
+      ARTIFACT_IPC_CHANNELS.saveFolder,
+      mediaId,
+      name,
+    ) as Promise<ArtifactSaveFolderResult>,
 }
 
 const bridge: MaruBridge = {

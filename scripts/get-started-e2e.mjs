@@ -50,6 +50,19 @@ const ARTIFACT_PAGE = [
   "</script>",
 ].join("\n");
 
+const FOLDER_INDEX = [
+  "<!doctype html>",
+  "<title>loading</title>",
+  '<script src="app.js"></script>',
+  "<script>",
+  "fetch('data.json').then(function (response) { return response.json() }).then(function (data) {",
+  "  return fetch('nope.txt').then(function (missing) { return missing.status }).catch(function () { return 0 }).then(function (status) {",
+  "    document.title = 'folder ' + data.n + ' ' + window.board + ' ' + status",
+  "  })",
+  "})",
+  "</script>",
+].join("\n");
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** @param {string[]} argv */
@@ -826,6 +839,53 @@ async function firstRun(world, options, log, model, daemon) {
       JSON.stringify(header),
     );
     await shot(cdp, options, "8-artifact-open");
+
+    await maru(world, ["bot", "file", "write", botId, "board/index.html", "--text", FOLDER_INDEX]);
+    await maru(world, ["bot", "file", "write", botId, "board/app.js", "--text", 'window.board = "js"']);
+    await maru(world, ["bot", "file", "write", botId, "board/data.json", "--text", '{"n":3}']);
+    model.useTool("shell", { command: "maru send --file board 'Here is the folder.'" });
+    await cdp.evaluate(typeInto, "Message Assistant", "Make me a folder");
+    await until("Send is clickable for the folder", () => cdp.evaluate(clickButton, "Send"), Boolean);
+    await until(
+      "the folder arrives as one card",
+      () =>
+        cdp.evaluate(() =>
+          [...document.querySelectorAll(".artifact-card")].map((card) => card.textContent ?? ""),
+        ),
+      (cards) => cards.filter((text) => text.includes("board") && text.includes("Open")).length === 1,
+      30_000,
+    );
+    check(log, "a folder the bot sends arrives as one page card", true);
+    await cdp.evaluate(clickButton, "Open board");
+    const folderGuest = await until(
+      "the folder page runs in a pane",
+      () =>
+        cdp.evaluate(() =>
+          [...document.querySelectorAll("webview")].map((view) => {
+            let title = "";
+            try {
+              title = view.getTitle();
+            } catch {
+              title = "";
+            }
+            return {
+              src: view.getAttribute("src") ?? view.src,
+              partition: view.getAttribute("partition"),
+              title,
+            };
+          }),
+        ),
+      (views) => views.some((view) => view.title === "folder 3 js 404"),
+      30_000,
+    );
+    const folderPage = folderGuest.find((view) => view.title === "folder 3 js 404");
+    check(
+      log,
+      "Open runs the folder page, its script, and fetch of a listed file; a missing path is 404",
+      folderPage?.partition === "persist:maru-artifacts" &&
+        String(folderPage.src).startsWith("maru-artifact://"),
+      JSON.stringify(folderGuest),
+    );
 
     const record = await until(
       "the flow is stored as completed",

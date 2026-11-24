@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, type Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
 import { CHOICE_KEYS, type Attachment, type Choice, type ChoiceRequest, type Params, type Result } from "@chaeyn/maru-protocol";
@@ -11,6 +11,7 @@ import { MethodError } from "../protocol/errors.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
 import { endTurnWithChoice, hushRoutineTurn } from "../loop/engine.js";
 import { writeTurnNotice } from "../loop/notice.js";
+import { collectArtifactFolder } from "../media/artifactFolder.js";
 import { typeForName } from "../media/send.js";
 import { MEDIA_LIMIT_BYTES, MediaLimitError, mediaLabel, storeStream } from "../media/store.js";
 import { secretsFile } from "../secrets/store.js";
@@ -39,9 +40,8 @@ export async function postConversation(
     }
     const now = services.now().toISOString();
     if (file !== null) {
-      services.db
-        .prepare("UPDATE media SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL")
-        .run(conversationId, file.media);
+      const bind = services.db.prepare("UPDATE media SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL");
+      for (const mediaId of attachmentMediaIds(file)) bind.run(conversationId, mediaId);
     }
     insertMessage(services.db, {
       id: params.id,
@@ -127,10 +127,16 @@ function quiet(
   return { message: id };
 }
 
-/** Copies the file into the media store, so a client can fetch what the bot sent. */
+/** Copies the file, or a folder with index.html, into the media store. */
 async function storeFile(services: Services, botId: string, file: string | undefined): Promise<Attachment> {
-  const source = await fileInfo(services, botId, file);
-  const name = mediaLabel(source.name, "name");
+  const source = await locatePostPath(services, botId, file);
+  if (source.info.isDirectory()) return storeArtifactFolder(services, source.path);
+  if (!source.info.isFile()) throw new MethodError("invalid_params", "the path is not a file");
+  if (source.path === resolve(secretsFile(services.dataDir))) {
+    throw new MethodError("forbidden", "refusing to copy the secrets file");
+  }
+  const name = mediaLabel(basename(source.path), "name");
+  const limit = services.mediaLimitBytes ?? MEDIA_LIMIT_BYTES;
   try {
     const stored = await storeStream({
       db: services.db,
@@ -139,7 +145,7 @@ async function storeFile(services: Services, botId: string, file: string | undef
       name,
       type: typeForName(name),
       now: services.now().toISOString(),
-      limit: services.mediaLimitBytes ?? MEDIA_LIMIT_BYTES,
+      limit,
     });
     return { media: stored.id, name: stored.name, type: stored.type, size: stored.size };
   } catch (error) {
@@ -148,24 +154,66 @@ async function storeFile(services: Services, botId: string, file: string | undef
   }
 }
 
-async function fileInfo(
+async function storeArtifactFolder(services: Services, folderPath: string): Promise<Attachment> {
+  const limit = services.mediaLimitBytes ?? MEDIA_LIMIT_BYTES;
+  const collected = await collectArtifactFolder({
+    root: folderPath,
+    limitBytes: limit,
+    secretsPath: secretsFile(services.dataDir),
+  });
+  const files: { path: string; mediaId: string; mimeType: string; size: number }[] = [];
+  for (const item of collected) {
+    const name = mediaLabel(basename(item.absolute), "name");
+    let stored;
+    try {
+      stored = await storeStream({
+        db: services.db,
+        dataDir: services.dataDir,
+        body: createReadStream(item.absolute),
+        name,
+        type: typeForName(name),
+        now: services.now().toISOString(),
+        limit,
+      });
+    } catch (error) {
+      if (error instanceof MediaLimitError) throw new MethodError("invalid_params", "the folder is over the size limit");
+      throw error;
+    }
+    files.push({ path: item.path, mediaId: stored.id, mimeType: stored.type, size: stored.size });
+  }
+  const index = files.find((item) => item.path === "index.html");
+  if (index === undefined) throw new MethodError("invalid_params", "the folder has no index.html");
+  let size = 0;
+  for (const item of files) size += item.size;
+  return {
+    media: index.mediaId,
+    name: mediaLabel(basename(folderPath), "name"),
+    type: "text/html",
+    size,
+    files,
+  };
+}
+
+function attachmentMediaIds(file: Attachment): readonly string[] {
+  const ids = new Set<string>([file.media]);
+  for (const item of file.files ?? []) ids.add(item.mediaId);
+  return [...ids];
+}
+
+async function locatePostPath(
   services: Services,
   botId: string,
   file: string | undefined,
-): Promise<{ readonly name: string; readonly size: number; readonly path: string }> {
+): Promise<{ readonly path: string; readonly info: Stats }> {
   if (file === undefined || file.length === 0) throw new MethodError("invalid_params", "a file post needs a path");
   const folder = botFolder(services.dataDir, botId);
   const target = isAbsolute(file) ? file : resolve(folder, file);
   if (!contained(target, [folder])) throw new MethodError("forbidden", "the file is outside the bot folder");
-  let info;
+  let info: Stats;
   try {
     info = await stat(target);
   } catch {
     throw new MethodError("not_found", "the file is not in the bot folder");
   }
-  if (!info.isFile()) throw new MethodError("invalid_params", "the path is not a file");
-  if (target === resolve(secretsFile(services.dataDir))) {
-    throw new MethodError("forbidden", "refusing to copy the secrets file");
-  }
-  return { name: basename(target), size: info.size, path: target };
+  return { path: target, info };
 }

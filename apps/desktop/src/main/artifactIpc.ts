@@ -6,6 +6,7 @@ import {
   isArtifactMediaId,
   type ArtifactTextResult,
 } from '../shared/artifacts'
+import { registerArtifactFolderSave, type ArtifactFolderSaveDeps } from './artifactFolderSave'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 
@@ -15,6 +16,8 @@ export type ArtifactIpcDeps = {
   resolve: (mediaId: string) => Promise<string | null>
   readFile?: (path: string) => Promise<Uint8Array>
   sizeOf?: (path: string) => Promise<number>
+  chooseSavePath?: ArtifactFolderSaveDeps['chooseSavePath']
+  writeFile?: ArtifactFolderSaveDeps['writeFile']
 }
 
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
@@ -37,6 +40,8 @@ export function registerArtifactIpc({
   resolve,
   readFile: read = readFile,
   sizeOf = async (path) => (await stat(path)).size,
+  chooseSavePath,
+  writeFile,
 }: ArtifactIpcDeps): () => void {
   ipc.handle(
     ARTIFACT_IPC_CHANNELS.readText,
@@ -66,5 +71,17 @@ export function registerArtifactIpc({
     },
   )
 
-  return () => ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readText)
+  const stopSave = registerArtifactFolderSave({
+    ipc,
+    getWindow,
+    resolve,
+    readFile: read,
+    ...(chooseSavePath ? { chooseSavePath } : {}),
+    ...(writeFile ? { writeFile } : {}),
+  })
+
+  return () => {
+    ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readText)
+    stopSave()
+  }
 }
