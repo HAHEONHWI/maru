@@ -114,10 +114,31 @@ function RevokeDialog({
   )
 }
 
-function reachLine(reach: MaruServerReach): string {
-  return reach.kind === 'ssh'
-    ? `This app reaches it over ${maruServerReachLabel(reach)}`
-    : `This app reaches it at ${reach.url}`
+function ReachLine({ reach, onChange }: { reach: MaruServerReach; onChange: (() => void) | null }) {
+  const address = reach.kind === 'address' ? reach.url : null
+  const overSsh =
+    address === null ? `This app reaches it over ${maruServerReachLabel(reach)}` : null
+  return (
+    <span className="settings-row-description devices-reach">
+      {address ? (
+        <>
+          <span className="devices-reach-lead">This app reaches it at</span>
+          <span className="devices-address" title={address}>
+            {address}
+          </span>
+        </>
+      ) : (
+        <span className="devices-address" title={overSsh ?? undefined}>
+          {overSsh}
+        </span>
+      )}
+      {onChange && (
+        <button type="button" className="link-button" onClick={onChange}>
+          Change
+        </button>
+      )}
+    </span>
+  )
 }
 
 function DeviceRow({
@@ -207,16 +228,7 @@ function DeviceRow({
           {device.self && <span className="devices-badge">This device</span>}
         </span>
         <span className="settings-row-description">{describe(device)}</span>
-        {device.kind === 'primary' && reach && (
-          <span className="settings-row-description devices-reach">
-            {reachLine(reach)}
-            {onChangeReach && (
-              <button type="button" className="link-button" onClick={onChangeReach}>
-                Change
-              </button>
-            )}
-          </span>
-        )}
+        {device.kind === 'primary' && reach && <ReachLine reach={reach} onChange={onChangeReach} />}
         {handover && (
           <span className="settings-row-description devices-reach">
             Was the main device until {isoDay(handover.at)}. Its copy is kept until{' '}
@@ -225,7 +237,7 @@ function DeviceRow({
         )}
       </div>
       <div className="settings-row-control">
-        <div className="inline-controls">
+        <div className="inline-controls devices-row-actions">
           {handover && (
             <>
               <button
@@ -261,7 +273,7 @@ function DeviceRow({
           >
             Rename
           </button>
-          {device.kind !== 'primary' && (
+          {device.kind !== 'primary' ? (
             <button
               type="button"
               className="text-button"
@@ -272,6 +284,10 @@ function DeviceRow({
             >
               Revoke
             </button>
+          ) : (
+            <span className="text-button devices-action-spacer" aria-hidden="true">
+              Revoke
+            </span>
           )}
         </div>
       </div>

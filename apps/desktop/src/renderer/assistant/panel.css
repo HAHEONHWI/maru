@@ -6785,12 +6785,69 @@ p.subscription-add-note {
   color: var(--accent-text);
 }
 
+.devices-row > .settings-row-text {
+  flex: 1 1 auto;
+}
+
+.devices-row > .settings-row-control:not(.devices-rename) {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 100%;
+}
+
+.devices-row-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.devices-row-actions > .text-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.devices-action-spacer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .devices-reach {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: 0 var(--space-2);
-  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+
+.devices-reach-lead {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.devices-address {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.devices-reach > .link-button {
+  flex: 0 0 auto;
+}
+
+@container (max-width: 520px) {
+  .devices-row > .settings-row-control:not(.devices-rename) {
+    flex: 1 1 100%;
+    width: auto;
+    margin-left: 0;
+  }
 }
 
 .main-move-dialog {

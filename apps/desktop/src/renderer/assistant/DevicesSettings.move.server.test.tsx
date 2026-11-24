@@ -136,7 +136,9 @@ describe('Make this the main device', () => {
     await view.findByText('Laptop')
     const main = rowNamed(view, 'Laptop')
     expect(within(main).getByText('Main device')).toBeTruthy()
-    expect(within(main).getByText(`This app reaches it at ${source.url}`)).toBeTruthy()
+    expect(within(main).getByText('This app reaches it at')).toBeTruthy()
+    expect(within(main).getByTitle(source.url).textContent).toBe(source.url)
+    expect(main.querySelector('.devices-action-spacer')).toBeTruthy()
     expect(within(main).getByRole('button', { name: 'Change' })).toBeTruthy()
     expect(
       within(rowNamed(view, 'Home server')).getByRole('button', {

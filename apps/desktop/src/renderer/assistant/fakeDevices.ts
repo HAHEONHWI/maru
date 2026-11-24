@@ -77,7 +77,7 @@ export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
   const listeners = new Set<(snapshot: ServerDevicesSnapshot) => void>()
   const after = mode === 'moved' || mode === 'moved-far'
   let main: MainDeviceView = {
-    reach: { kind: 'ssh', host: 'home-server', port: 8787 },
+    reach: { kind: 'address', url: 'wss://maru-home-primary.example.com:8443' },
     previous:
       mode === 'moved'
         ? { kind: 'address', url: 'ws://127.0.0.1:8787' }

@@ -8,11 +8,18 @@ export type ExchangeLine = {
   timestamp: number
 }
 
+export type ExchangeParty = {
+  id: string
+  name: string
+}
+
 export type ExchangeItem = {
   kind: 'exchange'
   key: string
   at: number
+  /** Plain names, "{bot} ↔ {bot}", with no count. The row draws an avatar beside each name. */
   label: string
+  parties: readonly ExchangeParty[]
   lines: readonly ExchangeLine[]
 }
 
@@ -81,12 +88,14 @@ export function foldExchanges(
           drop()
           continue
         }
+        const parties = partiesOf(group.bots, names.byId)
         flush()
         out.push({
           kind: 'exchange',
           key: `exchange-${id}`,
           at: lines[0]?.timestamp ?? message.timestamp,
-          label: disclosure(group.bots, lines.length, names.byId),
+          label: disclosure(parties),
+          parties,
           lines,
         })
       } else {
@@ -141,14 +150,16 @@ function senderOf(message: Message, names: ExchangeNames): string {
   return names.selfName
 }
 
-function disclosure(
+function partiesOf(
   bots: readonly string[],
-  count: number,
   byId: Readonly<Record<string, string>>,
-): string {
-  const named = bots.map((id) => byId[id] ?? id)
-  const left = named[0] ?? 'bots'
-  const right = named[1]
-  const who = right === undefined ? left : `${left} ↔ ${right}`
-  return `Messages from ${who} · ${count}`
+): ExchangeParty[] {
+  const parties = bots.slice(0, 2).map((id) => ({ id, name: byId[id] ?? id }))
+  return parties.length > 0 ? parties : [{ id: '', name: 'bots' }]
+}
+
+function disclosure(parties: readonly ExchangeParty[]): string {
+  const left = parties[0]?.name ?? 'bots'
+  const right = parties[1]?.name
+  return right === undefined ? left : `${left} ↔ ${right}`
 }
