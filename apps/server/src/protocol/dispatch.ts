@@ -67,6 +67,7 @@ import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
+import { queryCollection } from "../notes/collections.js";
 import { noteStore } from "../notes/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
@@ -421,6 +422,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "note.push": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).push(params, caller),
   "note.open": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).open(params, caller),
   "note.close": ({ db, now, hub }, caller, params) => noteStore(db, now, hub).closeNote(params, caller),
+  "collection.query": ({ db }, _caller, params) => queryCollection(db, params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

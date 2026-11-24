@@ -110,6 +110,7 @@ export const SETTINGS_METHODS = [
   "terminal.open",
   "note.list",
   "note.create",
+  "collection.query",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -267,6 +268,7 @@ export const MARU_COMMANDS = [
   { command: "maru note ls", method: "note.list" },
   { command: "maru note cat", method: "note.list" },
   { command: "maru note new", method: "note.create" },
+  { command: "maru collection query", method: "collection.query" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

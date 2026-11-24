@@ -37,6 +37,7 @@ export const READ_METHODS = [
   "note.sync",
   "note.open",
   "note.close",
+  "collection.query",
   "primary.check",
   "primary.status",
 ] as const satisfies readonly MethodName[];

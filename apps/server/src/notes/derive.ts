@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { deriveCollection } from "./collections.js";
 import { deriveBody } from "./derive-body.js";
 import { deriveProps } from "./derive-props.js";
 import { deriveTitle } from "./derive-title.js";
@@ -11,13 +12,18 @@ export interface Derived {
   readonly title: string;
   readonly body: string;
   readonly props: string;
+  readonly schema: string | null;
+  readonly views: string | null;
 }
 
 export function deriveNote(doc: Y.Doc): Derived {
+  const collection = deriveCollection(doc);
   return {
     title: deriveTitle(textOf(doc, "title")),
     body: deriveBody(textOf(doc, "body")),
     props: propsOf(doc),
+    schema: collection.schema,
+    views: collection.views,
   };
 }
 

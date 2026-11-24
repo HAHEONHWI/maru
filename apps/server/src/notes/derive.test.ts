@@ -22,7 +22,7 @@ describe("derive", () => {
     replaceProps(props, { b: 1, a: { d: true, c: null }, tags: ["b", "a"] });
     expect(deriveProps(props)).toBe('{"a":{"c":null,"d":true},"b":1,"tags":["b","a"]}');
     expect(yToJson(props)).toEqual({ b: 1, a: { d: true, c: null }, tags: ["b", "a"] });
-    expect(deriveNote(new Y.Doc({ gc: true }))).toEqual({ title: "", body: "", props: "{}" });
+    expect(deriveNote(new Y.Doc({ gc: true }))).toEqual({ title: "", body: "", props: "{}", schema: null, views: null });
   });
 
   it("derives a document loaded from an update without writing one", () => {
@@ -35,7 +35,7 @@ describe("derive", () => {
     const update = Y.encodeStateAsUpdate(source);
     const doc = new Y.Doc({ gc: true });
     Y.applyUpdate(doc, update);
-    expect(deriveNote(doc)).toEqual({ title: "Hello", body: "loaded", props: '{"a":"z","b":1}' });
+    expect(deriveNote(doc)).toEqual({ title: "Hello", body: "loaded", props: '{"a":"z","b":1}', schema: null, views: null });
     expect(Buffer.from(Y.encodeStateAsUpdate(doc)).equals(Buffer.from(update))).toBe(true);
   });
 });

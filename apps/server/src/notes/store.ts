@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame, Params, Result } from "@chaeyn/maru-protocol";
 import * as Y from "yjs";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
+import { text } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub, Subscriber } from "../protocol/hub.js";
 import type { Caller } from "../protocol/dispatch.js";
@@ -9,6 +10,7 @@ import { NoteAudience } from "./audience.js";
 import { decodeBase64Url, encodeBase64Url } from "./bytes.js";
 import { compactNote } from "./compact.js";
 import { readDataId } from "./data-id.js";
+import { applyCollectionPlan, applyDocPatch, planCollection } from "./collections.js";
 import { deriveNote } from "./derive.js";
 import { replaceProps } from "./derive-props.js";
 import { DocCache, loadNoteDoc } from "./docs.js";
@@ -108,16 +110,30 @@ class NoteStore {
     });
     const derived = deriveNote(doc);
     if (Buffer.byteLength(derived.body) > BODY_LIMIT_BYTES) throw new MethodError("invalid_params", BODY_LIMIT_REASON);
-    const ystate = Y.encodeStateAsUpdate(doc);
     const at = this.#now().toISOString();
     const origin = originOf(caller);
+    const pending: PendingUpdate[] = [];
+    const plan = planCollection(
+      this.#db,
+      { id: params.id, kind: params.kind, parent: params.parent },
+      doc,
+      derived.props,
+      (noteId) => this.#peekDoc(noteId),
+    );
+    for (const patch of plan.docPatches) {
+      if (patch.id === params.id) applyDocPatch(doc, patch);
+    }
+    const ystate = Y.encodeStateAsUpdate(doc);
+    const schemaJson = params.kind === "collection" ? derived.schema : null;
+    const viewsJson = params.kind === "collection" ? derived.views : null;
+    let propsJson = plan.props;
     withTransaction(this.#db, () => {
       this.#db
         .prepare(
           `INSERT INTO notes (
             id, kind, parent, position, title, body, props, "schema", views,
             ystate, update_seq, created, updated, updated_by, trashed_at, derived_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, ?, ?, ?, NULL, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?)`,
         )
         .run(
           params.id,
@@ -126,15 +142,23 @@ class NoteStore {
           params.position,
           derived.title,
           derived.body,
-          derived.props,
+          propsJson,
+          schemaJson,
+          viewsJson,
           ystate,
           at,
           at,
           origin,
           at,
         );
+      propsJson = applyCollectionPlan(this.#db, { id: params.id, parent: params.parent }, plan, at, (noteId, change) => {
+        if (noteId === params.id) return;
+        this.#stageDoc(noteId, change, pending);
+      });
+      if (propsJson !== plan.props) this.#db.prepare("UPDATE notes SET props = ? WHERE id = ?").run(propsJson, params.id);
       appendEvent(this.#db, { type: "note", ref: params.id, createdAt: at });
     });
+    this.#applyPending(pending);
     this.#createKeys.set(params.key, params.id);
     this.#docs.insert(params.id, doc, this.#now().getTime());
     this.#hub.flush();
@@ -144,9 +168,9 @@ class NoteStore {
       parent: params.parent,
       position: params.position,
       title: derived.title,
-      props: JSON.parse(derived.props) as unknown,
-      schema: null,
-      views: null,
+      props: JSON.parse(propsJson) as unknown,
+      schema: schemaJson === null ? null : (JSON.parse(schemaJson) as unknown),
+      views: viewsJson === null ? null : (JSON.parse(viewsJson) as unknown),
       updateSeq: 0,
       updated: at,
       trashedAt: null,
@@ -284,21 +308,91 @@ class NoteStore {
     this.#dirty.set(id, { since, timer });
   }
 
-  #derive(id: string): void {
+  #derive(id: string, followChildren = true): void {
     if (this.#closed) return;
     const row = readNoteRow(this.#db, id);
     if (row === null) return;
-    const derived = deriveNote(this.#current(id, this.#now().getTime()));
-    if (row.title === derived.title && row.body === derived.body && row.props === derived.props) return;
+    const doc = this.#current(id, this.#now().getTime());
+    const derived = deriveNote(doc);
     const at = this.#now().toISOString();
+    const pending: PendingUpdate[] = [];
+    const plan = planCollection(this.#db, row, doc, derived.props, (noteId) => (noteId === id ? doc : this.#peekDoc(noteId)));
+    const schema = row.kind === "collection" ? derived.schema : null;
+    const views = row.kind === "collection" ? derived.views : null;
+    let props = plan.props;
+    let children: string[] = [];
     withTransaction(this.#db, () => {
-      this.#db
-        .prepare("UPDATE notes SET title = ?, body = ?, props = ?, derived_at = ? WHERE id = ?")
-        .run(derived.title, derived.body, derived.props, at, id);
-      appendEvent(this.#db, { type: "note", ref: id, createdAt: at });
+      props = applyCollectionPlan(this.#db, row, plan, at, (noteId, change) => {
+        this.#stageDoc(noteId, change, pending);
+      });
+      if (row.title !== derived.title || row.body !== derived.body || row.props !== props || row.schema !== schema || row.views !== views) {
+        this.#db
+          .prepare('UPDATE notes SET title = ?, body = ?, props = ?, "schema" = ?, views = ?, derived_at = ? WHERE id = ?')
+          .run(derived.title, derived.body, props, schema, views, at, id);
+        appendEvent(this.#db, { type: "note", ref: id, createdAt: at });
+      }
+      if (followChildren && row.kind === "collection" && row.schema !== schema) children = childIds(this.#db, id);
     });
+    this.#applyPending(pending);
+    const marked = new Set<string>();
+    for (const patch of plan.docPatches) {
+      if (patch.id === id || marked.has(patch.id)) continue;
+      marked.add(patch.id);
+      this.#mark(patch.id);
+    }
+    for (const child of children) this.#derive(child, false);
     this.#hub.flush();
   }
+
+  #peekDoc(id: string): Y.Doc | null {
+    if (readNoteRow(this.#db, id) === null) return null;
+    return this.#current(id, this.#now().getTime());
+  }
+
+  /** Stage a Yjs edit on a copy. The cached document changes only after commit. */
+  #stageDoc(id: string, change: (doc: Y.Doc) => void, pending: PendingUpdate[]): void {
+    const row = readNoteRow(this.#db, id);
+    if (row === null) return;
+    const current = this.#current(id, this.#now().getTime());
+    const trial = new Y.Doc({ gc: true });
+    Y.applyUpdate(trial, Y.encodeStateAsUpdate(current));
+    for (const item of pending) {
+      if (item.id === id) Y.applyUpdate(trial, item.bytes);
+    }
+    const before = Y.encodeStateVector(trial);
+    change(trial);
+    const update = Y.encodeStateAsUpdate(trial, before);
+    if (update.byteLength === 0) return;
+    const at = this.#now().toISOString();
+    const seq = insertUpdate(this.#db, id, update, row.updatedBy, at);
+    this.#db.prepare("UPDATE notes SET update_seq = ?, updated = ?, updated_by = ? WHERE id = ?").run(seq, at, row.updatedBy, id);
+    pending.push({ id, bytes: update, origin: row.updatedBy, current });
+  }
+
+  #applyPending(pending: readonly PendingUpdate[]): void {
+    for (const item of pending) {
+      try {
+        Y.applyUpdate(item.current, item.bytes);
+      } catch {
+        this.#docs.drop(item.id);
+      }
+      this.#publish(item.id, item.bytes, item.origin, { kind: "local" });
+    }
+  }
+}
+
+interface PendingUpdate {
+  readonly id: string;
+  readonly bytes: Uint8Array;
+  readonly origin: string;
+  readonly current: Y.Doc;
+}
+
+function childIds(db: DatabaseSync, parent: string): string[] {
+  return db
+    .prepare("SELECT id FROM notes WHERE parent = ? ORDER BY position, id")
+    .all(parent)
+    .map((row) => text(row, "id"));
 }
 
 function insertUpdate(db: DatabaseSync, id: string, bytes: Uint8Array, origin: string, at: string): number {

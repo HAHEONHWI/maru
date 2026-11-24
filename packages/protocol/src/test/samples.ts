@@ -1342,6 +1342,42 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "note.open": { params: [{ id: "note-1" }], result: [{}] },
   "note.close": { params: [{ id: "note-1" }], result: [{}] },
+  "collection.query": {
+    params: [
+      { id: "note-1" },
+      {
+        id: "note-1",
+        view: "board",
+        filters: [
+          { property: "status", operator: "eq", value: "open" },
+          { property: "done", operator: "is_empty" },
+        ],
+        sorts: [{ property: "rating", direction: "desc" }],
+        limit: 50,
+        cursor: "page",
+      },
+    ],
+    result: [
+      {
+        rows: [
+          {
+            id: "note-1",
+            title: "Plan",
+            position: "a0",
+            props: { status: "open", score: { readOnly: true, origin: "formula", value: 42 } },
+            created: at,
+            updated: at,
+          },
+        ],
+        groups: [
+          { id: "open", name: "Open", rows: ["note-1"] },
+          { id: null, name: "", rows: ["note-2"] },
+        ],
+        nextCursor: "next",
+      },
+      { rows: [], groups: null, nextCursor: null },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
