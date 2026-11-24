@@ -102,6 +102,7 @@ ${USAGE_COMMAND_USAGE}  unlock                               give the fallback p
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
   import synthetic --label <label> [--kind notion|obsidian]
   import obsidian --label <label> --from <vault folder> [--dry-run]
+  import notion --label <label> [--dry-run] [--forget]
 ${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
@@ -399,7 +400,14 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "import") {
       const { runImportCommand } = await import("./import.js");
-      return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString(), env);
+      return await runImportCommand(
+        parsed.importArgs,
+        dataDir,
+        home,
+        options.now ?? new Date().toISOString(),
+        env,
+        options.stdinText,
+      );
     }
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {
