@@ -636,6 +636,22 @@ export function splitFocusedPane(direction: 'row' | 'column'): string | null {
   return incoming.id
 }
 
+export function openPaneAsTab(pane: PaneNode): string {
+  setState(withTab(state, pane))
+  return pane.id
+}
+
+export function whenWorkspaceHydrated(): Promise<void> {
+  if (state.hydrated) return Promise.resolve()
+  return new Promise((resolve) => {
+    const stop = subscribeWorkspace(() => {
+      if (!state.hydrated) return
+      stop()
+      resolve()
+    })
+  })
+}
+
 export function openNewTab(): string | null {
   const openPicker = listPanes(state.tree).find((pane) => pane.kind === 'new')
   if (openPicker) {

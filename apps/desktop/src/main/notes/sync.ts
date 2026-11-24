@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { EventFrame, MethodName, Params, Result } from '@chaeyn/maru-protocol'
 import * as Y from 'yjs'
-import type { NoteSave, NotesSnapshot, QuarantinedNote } from '../../shared/notes'
+import type {
+  NoteCreateInput,
+  NoteIdInput,
+  NoteMoveInput,
+  NoteMutation,
+  NoteSave,
+  NotesSnapshot,
+  QuarantinedNote,
+} from '../../shared/notes'
 import { decodeBase64Url, encodeBase64Url, isCacheId } from './bytes'
 import { createNotesCache, type NotesCache } from './cache'
 
@@ -43,6 +51,10 @@ export type NotesSync = {
   index(): NotesSnapshot
   open(id: string): Promise<void>
   close(id: string): Promise<void>
+  create(input: NoteCreateInput): Promise<NoteMutation>
+  move(input: NoteMoveInput): Promise<NoteMutation>
+  trash(input: NoteIdInput): Promise<NoteMutation>
+  restore(input: NoteIdInput): Promise<NoteMutation>
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
   quarantine(): Promise<QuarantinedNote[]>
   quarantineState(dataId: string, id: string): Promise<Uint8Array | null>
@@ -83,6 +95,15 @@ export function createNotesSync(options: NotesSyncOptions): NotesSync {
       () => undefined,
       () => undefined,
     )
+  }
+
+  function afterQueue<T>(job: () => Promise<T>): Promise<T> {
+    const result = tail.then(job, job)
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
   }
 
   function emitUpdate(id: string, update: Uint8Array): void {
@@ -435,7 +456,20 @@ export function createNotesSync(options: NotesSyncOptions): NotesSync {
       const save = await cache.append(id, update, cache.folderGen())
       emitSave(id)
       if (mode === 'online' && !stopped) schedule(id)
+      emitUpdate(id, update)
       return save
+    },
+    create(input) {
+      return mutate(() => call('note.create', input))
+    },
+    move(input) {
+      return mutate(() => call('note.move', input))
+    },
+    trash(input) {
+      return mutate(() => call('note.trash', input))
+    },
+    restore(input) {
+      return mutate(() => call('note.restore', input))
     },
     state: (id) => cache.encoded(id),
     save: (id) => cache.saveOf(id),
@@ -472,6 +506,24 @@ export function createNotesSync(options: NotesSyncOptions): NotesSync {
     },
   }
 
+  function mutate(run: () => Promise<Result<'note.create'>>): Promise<NoteMutation> {
+    if (stopped) return Promise.resolve({ ok: false, message: 'No notes cache yet.' })
+    return afterQueue(async () => {
+      if (stopped || mode !== 'online') {
+        return { ok: false, message: 'Maru Server is not connected' }
+      }
+      try {
+        const note = await run()
+        await cache.remember(note)
+        emitIndex()
+        await syncIds([note.id], generation)
+        return { ok: true, note }
+      } catch (error) {
+        return { ok: false, message: messageOf(error) }
+      }
+    })
+  }
+
   async function noteDeleted(id: string): Promise<void> {
     if (cache.dataId() === null) return
     if (cache.pendingCount(id) > 0) {
@@ -497,6 +549,11 @@ function isPushResult(value: unknown): value is Result<'note.push'> {
     typeof value.seq === 'number' &&
     !('code' in value)
   )
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message
+  return 'The note could not be saved.'
 }
 
 function refusalCode(error: unknown): string | null {

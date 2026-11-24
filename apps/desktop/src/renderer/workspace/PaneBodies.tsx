@@ -28,6 +28,8 @@ import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { usePaneChrome } from './paneChrome'
+import { useNotePaneTitle } from '../notes/catalog'
+import { NotePaneContent } from '../notes/NotePane'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
@@ -870,6 +872,12 @@ export function PaneBody({
     )
   }
 
+  if (pane.kind === 'note' || pane.kind === 'notes') {
+    return (
+      <NotePaneBody pane={pane} focused={focused} maximized={maximized} concealed={concealed} />
+    )
+  }
+
   if ((pane.kind === 'terminal' || pane.kind === 'run') && pane.ref) {
     const sessionRef = parseSessionKey(pane.ref)
     if (sessionRef) {
@@ -887,4 +895,32 @@ export function PaneBody({
   }
 
   return <NewPaneBody pane={pane} focused={focused} maximized={maximized} concealed={concealed} />
+}
+
+function NotePaneBody({
+  pane,
+  focused,
+  maximized,
+  concealed,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  concealed?: boolean
+}) {
+  const title = useNotePaneTitle(pane)
+  const closePane = useClosePane(pane.id)
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      concealed={concealed}
+      title={title}
+      accessibleName={paneAccessibleName(pane.kind, title)}
+      onClose={closePane}
+    >
+      <NotePaneContent pane={pane} />
+    </PaneShell>
+  )
 }

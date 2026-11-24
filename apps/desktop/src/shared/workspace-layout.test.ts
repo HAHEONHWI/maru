@@ -21,7 +21,7 @@ describe('createDefaultWorkspaceLayout', () => {
 })
 
 describe('parseWorkspaceLayoutDocument', () => {
-  it('migrates a valid v1 document to v2 with the same tree and windows', () => {
+  it('migrates a valid v1 document to the current version with the same tree', () => {
     const tree = {
       type: 'split' as const,
       id: 'split-1',
@@ -53,7 +53,7 @@ describe('parseWorkspaceLayoutDocument', () => {
       paneZooms: { 'browser-1': 110 },
     }
     const parsed = parseWorkspaceLayoutDocument(raw)
-    expect(parsed).toEqual({ ...raw, version: 2 })
+    expect(parsed).toEqual({ ...raw, version: WORKSPACE_LAYOUT_VERSION })
   })
 
   it('rejects a corrupted tree and a newer version without throwing', () => {
@@ -75,7 +75,7 @@ describe('parseWorkspaceLayoutDocument', () => {
       maximizedPaneId: 'gone',
     })
     expect(parsed).toMatchObject({
-      version: 2,
+      version: WORKSPACE_LAYOUT_VERSION,
       focusedPaneId: 'chat-1',
       maximizedPaneId: null,
     })
@@ -156,13 +156,48 @@ describe('tab groups in the layout document', () => {
     sizes: [0.5, 0.5],
   }
 
-  it('round-trips a v2 document with a tab group', () => {
+  it('round-trips the current document with a tab group', () => {
     const raw = {
       ...createDefaultWorkspaceLayout(tabsTree),
       focusedPaneId: 'web-1',
     }
-    expect(raw.version).toBe(2)
+    expect(raw.version).toBe(WORKSPACE_LAYOUT_VERSION)
     expect(parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(raw)))).toEqual(raw)
+  })
+
+  it('reads a version 2 file, including note panes, as the current version', () => {
+    const tree = {
+      type: 'tabs' as const,
+      id: 'tabs-notes',
+      tabs: [
+        { type: 'pane' as const, id: 'notes-1', kind: 'notes' as const, ref: null },
+        { type: 'pane' as const, id: 'note-1', kind: 'note' as const, ref: 'note-plan' },
+      ],
+      activeId: 'note-1',
+    }
+    const parsed = parseWorkspaceLayoutDocument({
+      version: 2,
+      tree,
+      focusedPaneId: 'note-1',
+      maximizedPaneId: null,
+      mainWindow: null,
+      poppedOut: [
+        {
+          id: 'pop-note',
+          pane: { type: 'pane', id: 'note-2', kind: 'note', ref: 'note-other' },
+          bounds: { x: 1, y: 2, width: 640, height: 480 },
+          displayId: null,
+        },
+      ],
+      paneZooms: {},
+    })
+    expect(parsed).toMatchObject({
+      version: WORKSPACE_LAYOUT_VERSION,
+      tree,
+      focusedPaneId: 'note-1',
+    })
+    const again = parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(parsed)))
+    expect(again).toEqual(parsed)
   })
 
   it('lists every tab as a pane id', () => {
