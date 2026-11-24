@@ -76,7 +76,7 @@ describe('scanCleanup safety', () => {
     const worktree = join(repo, '.claude', 'worktrees', 'feature-a')
     await mkdir(worktree, { recursive: true })
     await writeFile(join(worktree, 'note.txt'), 'x')
-    // Old enough for the age rule on any day the test runs: only the dirty tree may refuse it.
+    // Old enough for the age rule on any day the test runs, so only the rule under test may refuse an item.
     const longAgo = new Date('2026-11-01T00:00:00.000Z')
     await utimes(worktree, longAgo, longAgo)
 
@@ -90,6 +90,7 @@ describe('scanCleanup safety', () => {
     await writeFile(join(finished, 'started_at'), '2026-11-01T00:00:00.000Z\n')
     await writeFile(join(finished, 'ended_at'), '2026-11-01T01:00:00.000Z\n')
     await writeFile(join(finished, 'result.md'), 'done\n')
+    await utimes(finished, longAgo, longAgo)
     const now = Date.parse('2026-12-01T00:00:00.000Z')
 
     const git: GitRunner = async (args, cwd) => {
