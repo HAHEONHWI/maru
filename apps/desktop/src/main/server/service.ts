@@ -208,6 +208,8 @@ export type MaruServerService = {
   forgetHandover(): void
   wake(): void
   stop(): void
+  /** The last hello on the live connection, or null before the first one succeeds. */
+  hello(): Result<'hello'> | null
   onView(listener: (view: MaruServerView) => void): () => void
   onRoster(listener: (roster: ServerRoster) => void): () => void
   onEvent(listener: (frame: EventFrame) => void): () => void
@@ -390,6 +392,7 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
       return view()
     },
     wake: () => link?.wake(),
+    hello: () => link?.client()?.hello() ?? null,
     stop: disconnect,
     onView(listener) {
       viewListeners.add(listener)

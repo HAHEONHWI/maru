@@ -54,6 +54,7 @@ import {
   type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
+import { FakeNotes } from '../notes/fake-notes'
 
 const SAMPLE_BOT_TEMPLATES = [
   {
@@ -333,6 +334,8 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  readonly #notes = new FakeNotes()
+  #caller: WebSocket | null = null
   readonly #held = new Map<string, (() => void)[]>()
   beforeCall: ((request: RequestFrame) => void) | null = null
   onSend: ((turn: Turn) => void) | null = null
@@ -419,6 +422,10 @@ export class FakeMaruServer {
     if (address === null || typeof address === 'string') throw new Error('no port')
     server = new FakeMaruServer(http, address.port)
     return server
+  }
+
+  get notes(): FakeNotes {
+    return this.#notes
   }
 
   issueCode(name = 'test-box'): string {
@@ -1614,6 +1621,23 @@ export class FakeMaruServer {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
     }
+    const notesAnswer = this.#notes.answer(request, {
+      now: () => this.#at(),
+      eventSeq: () => this.#seq,
+      store: (frame) => {
+        this.#store(frame)
+        return this.#seq
+      },
+      deliver: (socket, frame) => {
+        socket.send(JSON.stringify(frame))
+      },
+      device: () => {
+        for (const live of this.#live) if (live.socket === this.#caller) return live.device
+        return 'desktop'
+      },
+      socket: this.#caller,
+    })
+    if (notesAnswer) return notesAnswer
     const routineAnswer = this.#routineCall(request) ?? this.#connectorCall(request)
     if (routineAnswer) return routineAnswer
     switch (request.method) {
@@ -2847,6 +2871,7 @@ export class FakeMaruServer {
     socket.on('close', () => {
       this.#challenged.delete(socket)
       for (const live of this.#live) if (live.socket === socket) this.#live.delete(live)
+      this.#notes.drop(socket)
     })
   }
 
@@ -2888,7 +2913,10 @@ export class FakeMaruServer {
       if (!key || !verify(null, signed, key, Buffer.from(signature, 'base64url'))) {
         return refuse('unauthorized')
       }
-      respond({ ok: true, result: { device, eventSeq: this.#seq } })
+      respond({
+        ok: true,
+        result: { device, eventSeq: this.#seq, dataId: this.#notes.dataId },
+      })
       const live: Live = { socket, device, sent: [] }
       this.#sentHistory.push(live.sent)
       if (lastSeq !== null) {
@@ -2903,12 +2931,24 @@ export class FakeMaruServer {
     }
     const held = this.#held.get(request.method)
     if (held) {
-      held.push(() => respond(this.#call(request)))
+      held.push(() => {
+        this.#caller = socket
+        try {
+          respond(this.#call(request))
+        } finally {
+          this.#caller = null
+        }
+      })
       return
     }
-    const answer = this.#call(request)
-    if (request.method === 'conversation.read') this.beforeReadAnswer?.()
-    respond(answer)
-    if (request.method === 'conversation.read' && this.holdEvents) this.flushHeld()
+    this.#caller = socket
+    try {
+      const answer = this.#call(request)
+      if (request.method === 'conversation.read') this.beforeReadAnswer?.()
+      respond(answer)
+      if (request.method === 'conversation.read' && this.holdEvents) this.flushHeld()
+    } finally {
+      this.#caller = null
+    }
   }
 }

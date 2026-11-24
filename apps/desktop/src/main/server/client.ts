@@ -56,6 +56,8 @@ export type MaruServerClient = {
     params: Params<M>,
     answered?: (result: Result<M>) => void,
   ): Promise<Result<M>>
+  /** The last successful hello, including `dataId` when the server sends one. */
+  hello(): Result<'hello'> | null
   wake(): void
   stop(): void
 }
@@ -101,6 +103,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
   let nextId = 1
   let lastSeq: number | null = null
   let lastError: string | null = null
+  let greeted: Result<'hello'> | null = null
   let silence: ReturnType<typeof setTimeout> | undefined
 
   const status = (): MaruServerStatus => {
@@ -276,9 +279,10 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       }
       attempt = 0
       lastError = null
+      greeted = frame.result as Result<'hello'>
       enter({ kind: 'live', socket })
       if (lastSeq === null) {
-        lastSeq = (frame.result as Result<'hello'>).eventSeq
+        lastSeq = greeted.eventSeq
         readRoster(socket)
       }
     })
@@ -388,6 +392,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       }
       return frame.result as Result<typeof method>
     },
+    hello: () => greeted,
     wake() {
       if (phase.kind === 'refused' || phase.kind === 'moved' || phase.kind === 'stopped') return
       const old = currentSocket()
