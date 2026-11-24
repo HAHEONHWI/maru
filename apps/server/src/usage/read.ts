@@ -77,6 +77,37 @@ export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
   },
 };
 
+const AGENT_LABEL: Readonly<Record<UsageAgentName, string>> = {
+  claude: "Claude",
+  codex: "Codex",
+  cursor: "Cursor",
+  grok: "Grok",
+  antigravity: "Antigravity",
+};
+
+const UNKNOWN_MAX = 200;
+
+/** A failed CLI, as a short phrase with no file path. The protocol `unknown` field holds at most 200 characters. */
+export function readFailure(agent: UsageAgentName, error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  const known = agent === "grok" ? grokFailure(message) : null;
+  const detail = known ?? commandDetail(message);
+  return clip(`Couldn't read ${AGENT_LABEL[agent]} usage: ${detail}`);
+}
+
+function commandDetail(message: string): string {
+  const line = message
+    .split("\n")
+    .map((part) => part.trim())
+    .find((part) => part.length > 0 && !part.startsWith("Command failed:"));
+  const cleaned = (line ?? "the command failed").replace(/(?:^|\s)(?:[A-Za-z]:)?[/\\][^\s]+/g, "").replace(/\s+/g, " ").trim();
+  return cleaned.length > 0 ? cleaned : "the command failed";
+}
+
+function clip(text: string): string {
+  return text.length <= UNKNOWN_MAX ? text : `${text.slice(0, UNKNOWN_MAX - 1)}…`;
+}
+
 export async function readAgent(agent: UsageAgentName, deps: UsageDeps): Promise<AgentReading> {
   const source = SOURCES[agent];
   const path = await deps.locate(source.bin, source.installDirs);
@@ -84,8 +115,8 @@ export async function readAgent(agent: UsageAgentName, deps: UsageDeps): Promise
   if (source.read === undefined) return { plan: null, limits: [], unknown: "No usage command" };
   try {
     return await source.read(path, deps);
-  } catch {
-    return { plan: null, limits: [], unknown: "Could not read usage" };
+  } catch (error) {
+    return { plan: null, limits: [], unknown: readFailure(agent, error) };
   }
 }
 
@@ -99,9 +130,7 @@ async function readGrok(path: string, deps: UsageDeps): Promise<AgentReading> {
     if (parsed.limits.length > 0) return figures(parsed.plan, parsed.limits);
     return { plan: parsed.plan, limits: [], unknown: parsed.unknown };
   } catch (error) {
-    const reason = grokFailure(error instanceof Error ? error.message : "");
-    if (reason !== null) return { plan: null, limits: [], unknown: reason };
-    throw error;
+    return { plan: null, limits: [], unknown: readFailure("grok", error) };
   }
 }
 

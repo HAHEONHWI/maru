@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { UsageAgentName, UsageListView } from '../../shared/usage'
 import { previewUsage, unknownPreview } from './fixture'
-import { countdown, headline, sortAgents, windowLabel } from './present'
+import {
+  barLabel,
+  countdown,
+  limitCaption,
+  resetsIn,
+  sortAgents,
+  topLimit,
+  updatedLabel,
+  windowLabel,
+} from './present'
 
 function agent(list: UsageListView, name: UsageAgentName) {
   const found = list.agents.find((item) => item.agent === name)
@@ -29,67 +38,82 @@ describe('countdown', () => {
   })
 })
 
-describe('headline', () => {
-  it('uses the generic limit for the bar and a hotter named limit for the callout', () => {
-    const line = headline(agent(previewUsage(NOW), 'claude'), NOW)
-    expect(line).toMatchObject({
-      percent: 55,
-      warn: false,
-      callout: 'Fable 96%',
-      chip: '96% Fable',
-    })
-    expect(line?.meter.name).toBe('All models')
+describe('barLabel', () => {
+  it('names a generic window, a repeated family, and a single model', () => {
+    const claude = agent(previewUsage(NOW), 'claude')
+    const labels = claude.limits.map((limit) => barLabel(limit, claude.limits))
+    expect(labels).toEqual(['5h', 'wk', 'Fable'])
+    const anti = agent(previewUsage(NOW), 'antigravity')
+    expect(anti.limits.map((limit) => barLabel(limit, anti.limits))).toEqual([
+      'Gemini wk',
+      'Gemini 5h',
+      'Claude/GPT wk',
+      'Claude/GPT 5h',
+    ])
+    const cursor = agent(previewUsage(NOW), 'cursor')
+    expect(cursor.limits.map((limit) => barLabel(limit, cursor.limits))).toEqual([
+      'Cursor Models',
+      'wk',
+    ])
+    const grok = agent(previewUsage(NOW), 'grok')
+    const grokLimit = grok.limits[0]
+    if (!grokLimit) throw new Error('missing grok limit')
+    expect(barLabel(grokLimit, grok.limits)).toBe('wk')
   })
+})
 
-  it('counts down when no named limit is hotter than the bar', () => {
-    const preview = previewUsage(NOW)
-    expect(headline(agent(preview, 'cursor'), NOW)?.callout).toBe('6d 19h')
-    expect(headline(agent(preview, 'cursor'), NOW)?.chip).toBe('18% 6d 19h')
-    expect(headline(agent(preview, 'grok'), NOW)?.chip).toBe('17% 6d 19h')
-    expect(headline(agent(preview, 'antigravity'), NOW)).toMatchObject({
-      percent: 13,
-      warn: false,
-      callout: '1d 4h',
-      chip: '13% 1d 4h',
-    })
+describe('topLimit', () => {
+  it('picks the fullest limit and nothing when the agent cannot report', () => {
+    expect(topLimit(agent(previewUsage(NOW), 'claude'))?.name).toBe('Fable')
+    expect(topLimit(agent(unknownPreview(NOW), 'cursor'))).toBeNull()
   })
+})
 
-  it('has no bar when the agent cannot report usage', () => {
-    expect(headline(agent(unknownPreview(NOW), 'cursor'), NOW)).toBeNull()
+describe('resetsIn', () => {
+  it('names the soonest reset', () => {
+    expect(resetsIn(agent(previewUsage(NOW), 'claude').limits, NOW)).toBe('Resets in 3h 22m')
+    expect(resetsIn([], NOW)).toBeNull()
   })
+})
 
-  it('keeps a reported zero as a real figure', () => {
-    const grok = {
-      ...agent(previewUsage(NOW), 'grok'),
-      limits: [{ name: 'Grok', usedPercent: 0, resetsAt: null, window: 300 }],
-    }
-    expect(headline(grok, NOW)).toMatchObject({
-      percent: 0,
-      warn: false,
-      callout: 'Grok',
-      chip: '0%',
-    })
+describe('limitCaption', () => {
+  it('joins the short name and the reset', () => {
+    const claude = agent(previewUsage(NOW), 'claude')
+    const first = claude.limits[0]
+    if (!first) throw new Error('missing limit')
+    expect(limitCaption(first, claude.limits, NOW)).toBe('5h · resets in 3h 22m')
+  })
+})
+
+describe('updatedLabel', () => {
+  it('says just now inside a minute and a duration after that', () => {
+    expect(updatedLabel(new Date(NOW).toISOString(), NOW)).toBe('Updated just now')
+    expect(updatedLabel(new Date(NOW - 5 * 60_000).toISOString(), NOW)).toBe('Updated 5m ago')
+    expect(updatedLabel('not-a-date', NOW)).toBe('Updated')
   })
 })
 
 describe('sortAgents', () => {
   it('sorts by the fullest limit, by the soonest reset, and by name', () => {
     const agents = previewUsage(NOW).agents
-    expect(sortAgents(agents, 'used').map((agent) => agent.agent)).toEqual([
+    expect(sortAgents(agents, 'used').map((item) => item.agent)).toEqual([
       'claude',
-      'cursor',
-      'grok',
-      'antigravity',
-    ])
-    expect(sortAgents(agents, 'resets').map((agent) => agent.agent)).toEqual([
       'antigravity',
       'cursor',
       'grok',
-      'claude',
+      'codex',
     ])
-    expect(sortAgents(agents, 'name').map((agent) => agent.agent)).toEqual([
+    expect(sortAgents(agents, 'resets').map((item) => item.agent)).toEqual([
       'antigravity',
       'claude',
+      'cursor',
+      'grok',
+      'codex',
+    ])
+    expect(sortAgents(agents, 'name').map((item) => item.agent)).toEqual([
+      'antigravity',
+      'claude',
+      'codex',
       'cursor',
       'grok',
     ])
@@ -97,10 +121,11 @@ describe('sortAgents', () => {
 
   it('puts an unknown agent last when sorting by used', () => {
     const agents = unknownPreview(NOW).agents
-    expect(sortAgents(agents, 'used').map((agent) => agent.agent)).toEqual([
+    expect(sortAgents(agents, 'used').map((item) => item.agent)).toEqual([
       'claude',
-      'grok',
       'antigravity',
+      'grok',
+      'codex',
       'cursor',
     ])
   })
