@@ -25,9 +25,10 @@ export type UsageListView = {
   readonly checkedAt: string
 }
 
-/** `ok: false` when the server is disconnected or does not have the method. No path is included. */
+/** `ok: false` when the server is disconnected or does not have the method. `reason` has no file path. */
 export type UsageListResult =
-  { readonly ok: true; readonly list: UsageListView } | { readonly ok: false }
+  | { readonly ok: true; readonly list: UsageListView }
+  | { readonly ok: false; readonly reason: string }
 
 export type UsageApi = {
   list(refresh: boolean): Promise<UsageListResult>

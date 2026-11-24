@@ -9,6 +9,7 @@ import type {
 const MEDIA_REPORT = 'a'.repeat(64)
 const MEDIA_DIAGRAM = 'b'.repeat(64)
 const MEDIA_NOTES = 'c'.repeat(64)
+const MEDIA_KOREAN = 'd'.repeat(64)
 
 /** Sample rows for the fake preview. The audit photographs these; they are not a server. */
 export const PREVIEW_ARTIFACTS: readonly ListedArtifact[] = [
@@ -47,6 +48,18 @@ export const PREVIEW_ARTIFACTS: readonly ListedArtifact[] = [
     time: '2026-11-12T15:04:05.000Z',
     conversationTitle: 'Battery recycling',
     sessionKey: 'agent:research:main',
+  },
+  {
+    media: MEDIA_KOREAN,
+    name: '노트-검색어-각도.md',
+    type: 'text/markdown',
+    size: 640,
+    conversation: 'conv-notes',
+    message: 'msg-korean',
+    sender: { kind: 'bot', id: 'chief' },
+    time: '2026-11-21T15:04:05.000Z',
+    conversationTitle: 'Search notes',
+    sessionKey: 'agent:notes:main',
   },
 ]
 

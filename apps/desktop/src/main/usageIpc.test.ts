@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import type { Result } from '@chaeyn/maru-protocol'
-import { USAGE_CHANNEL } from '../shared/usage'
+import { USAGE_CHANNEL, type UsageListResult } from '../shared/usage'
 import { MaruServerCallError } from './server/client'
 import { registerUsageIpc } from './usageIpc'
 
@@ -33,10 +33,10 @@ function setup(call: UsageIpcDepsCall) {
     getWindow: () => ({ isDestroyed: () => false, webContents }),
     call,
   })
-  async function invoke(sender: unknown = webContents, raw?: unknown) {
+  async function invoke(sender: unknown = webContents, raw?: unknown): Promise<UsageListResult> {
     const fn = handlers.get(USAGE_CHANNEL)
     if (!fn) throw new Error('missing usage handler')
-    return fn({ sender }, raw)
+    return fn({ sender }, raw) as Promise<UsageListResult>
   }
   return { stop, invoke, webContents }
 }
@@ -66,8 +66,14 @@ describe('usage ipc', () => {
     })
     const t = setup(call)
     try {
-      await expect(t.invoke()).resolves.toEqual({ ok: false })
-      await expect(t.invoke({ id: 99 }, true)).resolves.toEqual({ ok: false })
+      await expect(t.invoke()).resolves.toEqual({
+        ok: false,
+        reason: 'Maru Server is not connected',
+      })
+      await expect(t.invoke({ id: 99 }, true)).resolves.toEqual({
+        ok: false,
+        reason: 'Usage is not available',
+      })
       expect(call).toHaveBeenCalledTimes(1)
     } finally {
       t.stop()
@@ -80,7 +86,28 @@ describe('usage ipc', () => {
     })
     const t = setup(call)
     try {
-      await expect(t.invoke(t.webContents, true)).resolves.toEqual({ ok: false })
+      await expect(t.invoke(t.webContents, true)).resolves.toEqual({
+        ok: false,
+        reason: 'unknown method',
+      })
+    } finally {
+      t.stop()
+    }
+  })
+
+  it('keeps a file path out of a failed read', async () => {
+    const call = vi.fn(async () => {
+      throw new Error('failed at /opt/secret/bin')
+    })
+    const t = setup(call)
+    try {
+      const result = await t.invoke()
+      expect(result.ok).toBe(false)
+      if (!result.ok) {
+        expect(result.reason).toBe('failed at')
+        expect(result.reason).not.toMatch(/[/\\]/)
+        expect(result.reason.length).toBeLessThanOrEqual(200)
+      }
     } finally {
       t.stop()
     }

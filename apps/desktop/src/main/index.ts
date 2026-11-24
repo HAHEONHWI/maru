@@ -609,9 +609,11 @@ async function runApp(): Promise<void> {
     stopNotesIpc()
     notesSync.stop()
   })
-  const resolveArtifactMedia = async (mediaId: string): Promise<string | null> => {
+  const resolveArtifactMedia = async (
+    mediaId: string,
+  ): Promise<string | { error: string } | null> => {
     const result = await serverMedia.resolve(serverMediaRef(mediaId))
-    return result.ok ? result.path : null
+    return result.ok ? result.path : { error: result.error }
   }
   const artifacts = configureArtifacts({
     session,

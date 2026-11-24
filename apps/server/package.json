@@ -21,8 +21,8 @@
     "dist"
   ],
   "scripts": {
-    "pretypecheck": "tsc -p ../../packages/protocol/tsconfig.build.json && tsc -p ../../packages/runner/tsconfig.build.json && tsc -p ../../packages/sign-in/tsconfig.build.json",
-    "prebuild": "tsc -p ../../packages/protocol/tsconfig.build.json && tsc -p ../../packages/runner/tsconfig.build.json && tsc -p ../../packages/sign-in/tsconfig.build.json",
+    "pretypecheck": "tsc -p ../../packages/protocol/tsconfig.build.json && tsc -p ../../packages/runner/tsconfig.build.json && tsc -p ../../packages/sign-in/tsconfig.build.json && tsc -p ../../packages/memory-import/tsconfig.build.json",
+    "prebuild": "tsc -p ../../packages/protocol/tsconfig.build.json && tsc -p ../../packages/runner/tsconfig.build.json && tsc -p ../../packages/sign-in/tsconfig.build.json && tsc -p ../../packages/memory-import/tsconfig.build.json",
     "typecheck": "bun check -p tsconfig.json",
     "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
@@ -32,6 +32,7 @@
     "proof:connectors": "node proofs/connectors/run.ts"
   },
   "dependencies": {
+    "@chaeyn/maru-memory-import": "0.6.0",
     "@chaeyn/maru-protocol": "0.1.0",
     "@chaeyn/maru-runner": "0.1.0",
     "@chaeyn/maru-sign-in": "0.1.0",

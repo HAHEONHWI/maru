@@ -5,8 +5,9 @@
   min-width: 0;
 }
 
-.import-settings .settings-row-control > .import-field {
-  width: min(100%, var(--url-input-width));
+.import-settings .settings-row-control > .import-field,
+.import-settings .settings-row-control > .text-button {
+  width: 100%;
   max-width: 100%;
 }
 
@@ -18,7 +19,6 @@
   min-width: 0;
 }
 
-.import-note,
 .import-status,
 .import-alert,
 .import-done {
@@ -26,7 +26,6 @@
   font-size: var(--text-sm);
 }
 
-.import-note,
 .import-status {
   color: var(--text-muted);
 }

@@ -379,6 +379,41 @@ describe('BrowserView', () => {
     expect(screen.queryByText(/This page reported/)).toBeNull()
   })
 
+  it('shows why an artifact failed to load, and Retry reloads it', async () => {
+    const { container } = renderView(<BrowserView paneId="pane-load-error" src={ARTIFACT_PAGE} />)
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement & {
+      reload: () => void
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    const reload = vi.fn()
+    guest.reload = reload
+    guest.executeJavaScript = () => Promise.resolve('no media <id>')
+    act(() => {
+      fireEvent(guest, new Event('did-stop-loading'))
+    })
+    expect(await screen.findByText('no media <id>')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(reload).toHaveBeenCalled()
+  })
+
+  it('shows the reason a page failed to load', () => {
+    const { container } = renderView(
+      <BrowserView paneId="pane-fail-reason" src="https://example.com/" />,
+    )
+    const guest = container.querySelector('.browser-view-guest') as HTMLElement
+    const event = new Event('did-fail-load')
+    Object.assign(event, {
+      isMainFrame: true,
+      errorCode: -105,
+      errorDescription: 'Name not resolved.',
+    })
+    act(() => {
+      fireEvent(guest, event)
+    })
+    expect(screen.getByText('Name not resolved.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+
   it('does not count a main frame load the page aborted itself', () => {
     const { container } = renderView(<BrowserView paneId="pane-abort" src={ARTIFACT_PAGE} />)
     const guest = container.querySelector('.browser-view-guest') as HTMLElement

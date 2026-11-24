@@ -9,18 +9,20 @@ import {
   ARTIFACT_SVG_PATH,
   artifactContentSecurityPolicy,
   artifactMediaId,
+  artifactPathname,
   artifactRequestAllowed,
   isArtifactUrl,
+  resolveArtifactFile,
 } from '../shared/artifacts'
 import { artifactFileResponse } from './artifactFiles'
 import { artifactSourcePage } from './artifactSource'
 import { BROWSER_CHANNELS, isHttpUrl } from '../shared/browser'
-import { markdownPage, svgPage } from './artifact-pages'
+import { artifactLoadErrorPage, markdownPage, svgPage } from './artifact-pages'
 
 export type ArtifactDeps = {
   session: Pick<typeof import('electron').session, 'fromPartition'>
-  /** The local file that holds a media id's bytes, or null when it cannot be fetched. */
-  resolve(mediaId: string): Promise<string | null>
+  /** The local file for a media id, or the reason it could not be read. */
+  resolve(mediaId: string): Promise<string | null | { error: string }>
   sendToHost(host: WebContents, channel: string, payload: unknown): void
   read?: (path: string) => Promise<Uint8Array>
 }
@@ -72,6 +74,13 @@ function notFound(message = 'Not found'): Response {
   })
 }
 
+function loadError(reason: string): Response {
+  return new Response(artifactLoadErrorPage(reason), {
+    status: 404,
+    headers: responseHeaders('text/html; charset=utf-8'),
+  })
+}
+
 export async function artifactResponse(
   url: string,
   deps: Pick<ArtifactDeps, 'resolve' | 'read'>,
@@ -80,11 +89,11 @@ export async function artifactResponse(
   if (listed) return listed
   const id = artifactMediaId(url)
   if (!id) return notFound()
-  const path = new URL(url).pathname
+  const path = artifactPathname(url)
   if (!ARTIFACT_PATHS.includes(path)) return notFound()
-  const file = await deps.resolve(id)
-  if (!file) return notFound('This page could not be loaded.')
-  const bytes = await (deps.read ?? readFile)(file)
+  const located = await resolveArtifactFile(deps.resolve, id)
+  if (!('path' in located)) return loadError(located.error)
+  const bytes = await (deps.read ?? readFile)(located.path)
   if (path === ARTIFACT_SOURCE_PATH) {
     return htmlResponse(artifactSourcePage(new TextDecoder().decode(bytes)), ARTIFACT_SOURCE_CSP)
   }

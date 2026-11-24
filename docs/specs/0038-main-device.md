@@ -91,7 +91,7 @@ The step replaces "Connect Maru Server" in spec 0032. It shows one sentence, "Th
 
 ### Settings → Devices
 
-- The main device is the first row and has a **Main device** pill. Its muted line says how this app reaches it: "This app reaches it over ssh to `<host>`" or "This app reaches it at `<address>`", with **Change**. Change is the **Change address** form of #676 with both reach kinds. It checks the new reach with a `hello` before it saves.
+- The main device is the first row and has a **Main device** pill. Its muted line says how this app reaches it: "This app reaches it over ssh to `<host>`" or "This app reaches it at `<address>`", with **Change**. Change is the **Change address** form of #676 with both reach kinds. It checks the new reach with a `hello` before it saves. The address stays on one line. When it does not fit, it ends in an ellipsis; the full address is the hover text, and the text can be selected and copied. The kind line uses the width beside the actions. **Rename**, **Revoke**, and **Make this the main device…** stay on one line. The primary row keeps an empty Revoke slot so Rename lines up with the other rows.
 - A row of kind `joined` that is online, and a row of kind `ssh`, has **Make this the main device…**. Client rows and offline rows do not.
 - After a move, the row of the old main device has a muted line "Was the main device until `<date>`. Its copy is kept until `<date>`.", with **Go back** and **Delete copy**.
 

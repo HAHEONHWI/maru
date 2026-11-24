@@ -43,6 +43,7 @@ export const STATES = [
   { id: "palette", scenario: "default", enter: ["palette"] },
   { id: "palette-artifacts", scenario: "default", enter: ["palette-artifacts"] },
   { id: "chat-artifacts", scenario: "default", enter: ["chat-artifacts"] },
+  { id: "artifact-utf8", scenario: "default", enter: ["artifact-utf8"] },
   {
     id: "workspace-tabs",
     scenario: "default",
@@ -446,6 +447,7 @@ export const STATES = [
     id: "settings-import-grok",
     scenario: "devices",
     enter: ["import-settings", "grok"],
+    reveal: ".import-skill",
   },
   {
     id: "settings-import-report",
@@ -589,13 +591,14 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "stream"],
   },
-  { id: "usage-strip", scenario: "default", enter: null },
-  { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
   { id: "usage-detailed", scenario: "default", enter: ["usage", "detailed"] },
+  { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
+  { id: "usage-detail", scenario: "default", enter: ["usage", "detail"] },
+  { id: "usage-error", scenario: "usage-error", enter: ["usage", "error"] },
   {
     id: "usage-unknown",
     scenario: "usage-unknown",
-    enter: ["usage", "compact"],
+    enter: ["usage", "unknown"],
   },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
@@ -633,6 +636,7 @@ export const STATES = [
 export const SCENARIOS = {
   default: { messages: 0 },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
+  "usage-error": { messages: 0, query: { fakeUsage: "error" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
@@ -1090,6 +1094,22 @@ export async function enterState(action, arg, mac) {
       if (!dialog) return null;
       return (dialog.textContent || "").includes("weekly-report.html") ? true : null;
     }, "conversation artifacts");
+  }
+  if (action === "artifact-utf8") {
+    await enterState("palette-artifacts", undefined, mac);
+    const option = await wait(
+      () =>
+        [...document.querySelectorAll(".palette [role='option']")].find((row) =>
+          (row.textContent || "").includes("노트-검색어-각도"),
+        ),
+      "Korean artifact",
+    );
+    option.click();
+    return wait(
+      () => document.querySelector(".browser-view-state button"),
+      "artifact load error",
+      15000,
+    ).then(() => true);
   }
   if (action === "group-live" || action === "group-live-reply") {
     const writing = action === "group-live-reply";
@@ -2113,7 +2133,7 @@ export async function enterState(action, arg, mac) {
       );
       await wait(
         () =>
-          [...document.querySelectorAll(".modal p")].some((el) =>
+          [...document.querySelectorAll(".modal .settings-row-description")].some((el) =>
             el.textContent.includes("Export my bots for Maru"),
           ),
         "export skill line",
@@ -2161,20 +2181,56 @@ export async function enterState(action, arg, mac) {
     return true;
   }
   if (action === "usage") {
-    const openUsage = await wait(
-      () => document.querySelector("button[aria-label='Usage, all agents']"),
-      "usage strip",
+    chord(",", "Comma");
+    const tab = await wait(
+      () =>
+        [...document.querySelectorAll(".modal [role='tab']")].find(
+          (el) => el.textContent.trim() === "Usage",
+        ),
+      "usage tab",
     );
-    openUsage.click();
-    await wait(() => document.querySelector(".usage-popover"), "usage popover");
-    if (arg === "detailed") {
-      const detailed = [...document.querySelectorAll(".usage-popover .segment")].find(
-        (el) => (el.textContent || "").trim() === "Detailed",
+    tab.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+    );
+    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    tab.click();
+    await wait(
+      () => tab.getAttribute("aria-selected") === "true",
+      "usage tab selected",
+    );
+    const panel = await wait(
+      () => document.querySelector(".usage-panel"),
+      "usage panel",
+    );
+    if (arg === "compact") {
+      const compact = [...panel.querySelectorAll(".segment")].find(
+        (el) => (el.textContent || "").trim() === "Compact",
       );
-      if (!detailed) throw new Error("missing Detailed segment");
-      detailed.click();
+      if (!compact) throw new Error("missing Compact segment");
+      compact.click();
       await wait(
-        () => document.querySelector(".usage-popover[data-view='detailed']"),
+        () => document.querySelector(".usage-panel[data-view='compact']"),
+        "compact usage",
+      );
+    } else if (arg === "detail") {
+      const row = await wait(
+        () => document.querySelector("button[aria-label='Claude usage']"),
+        "claude usage",
+      );
+      row.click();
+      await wait(
+        () => document.querySelector(".usage-panel[data-view='detail']"),
+        "usage detail",
+      );
+    } else if (arg === "error") {
+      await wait(
+        () =>
+          document.querySelector(".usage-panel[data-view='error'] [role='alert']"),
+        "usage error",
+      );
+    } else {
+      await wait(
+        () => document.querySelector(".usage-panel[data-view='detailed']"),
         "detailed usage",
       );
     }

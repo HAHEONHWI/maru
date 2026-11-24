@@ -37,7 +37,6 @@ import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { UpdateNotice } from './UpdateNotice'
-import { UsageDock } from '../usage/UsageDock'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
 import './fonts.css'
@@ -289,7 +288,6 @@ function Panel() {
             onResizeDragChange={setResizing}
           />
         </div>
-        <UsageDock />
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onOpenSettings={openSettings} />
         )}

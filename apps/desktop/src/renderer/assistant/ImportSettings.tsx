@@ -225,14 +225,18 @@ export function ImportSettings({
       </Group>
       {source === 'grok-bot' && (
         <Group title="Export skill">
-          <p className="import-note">In Grok Bot, ask &quot;Export my bots for Maru&quot;.</p>
-          <div className="import-actions">
-            <button type="button" className="text-button" disabled={running} onClick={saveSkill}>
+          <Row label="Export skill" description='In Grok Bot, ask "Export my bots for Maru".'>
+            <button
+              type="button"
+              className="text-button import-skill"
+              disabled={running}
+              onClick={saveSkill}
+            >
               Save the export skill
             </button>
-          </div>
+          </Row>
           {skillNote !== null && (
-            <p className="import-status" role="status">
+            <p className="settings-card-note import-status" role="status">
               {skillNote}
             </p>
           )}

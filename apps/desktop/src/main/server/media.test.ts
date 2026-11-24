@@ -169,6 +169,24 @@ describe('Maru Server media: the cache is keyed by media id', () => {
     expect(h.server.mediaRequests).toEqual([{ method: 'GET', pathname: `/media/${sent.media}` }])
   })
 
+  it('downloads a file whose name has Korean, spaces, or an emoji', async () => {
+    const h = await setup()
+    const fresh = h.makeMedia(await tempDir())
+    const cases = [
+      ['노트-검색어-각도.md', new Uint8Array([1, 2, 3])],
+      ['my file.md', new Uint8Array([4, 5, 6])],
+      ['note 📄.md', new Uint8Array([7, 8, 9])],
+    ] as const
+    for (const [name, bytes] of cases) {
+      const sent = h.server.addMedia(bytes, name, 'text/markdown')
+      const resolved = await fresh.resolve(serverMediaRef(sent.media))
+      expect(resolved.ok).toBe(true)
+      if (!resolved.ok) continue
+      expect(resolved.path.endsWith(`${sent.media}.md`)).toBe(true)
+      expect(new Uint8Array(await readFile(resolved.path))).toEqual(bytes)
+    }
+  })
+
   it('refuses refs that are not server media, and media the server does not have', async () => {
     const h = await setup()
     await expect(h.media.resolve('media://inbound/a.png')).resolves.toEqual({

@@ -3,6 +3,7 @@ import type { IpcMain } from 'electron'
 import {
   ARTIFACT_IPC_CHANNELS,
   isArtifactMediaId,
+  resolveArtifactFile,
   type ArtifactSaveFolderResult,
 } from '../shared/artifacts'
 import { artifactBundle } from './artifactFiles'
@@ -13,7 +14,7 @@ type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 export type ArtifactFolderSaveDeps = {
   ipc: IpcMainLike
   getWindow: () => { isDestroyed(): boolean; webContents?: unknown } | null
-  resolve: (mediaId: string) => Promise<string | null>
+  resolve: (mediaId: string) => Promise<string | null | { error: string }>
   chooseSavePath?: (name: string) => Promise<string | null>
   writeFile?: (path: string, bytes: Uint8Array) => Promise<void>
   readFile?: (path: string) => Promise<Uint8Array>
@@ -67,9 +68,9 @@ export function registerArtifactFolderSave(deps: ArtifactFolderSaveDeps): () => 
       )
       try {
         for (const file of ordered) {
-          const stored = await deps.resolve(file.mediaId)
-          if (!stored) return { ok: false, error: 'This page could not be loaded.' }
-          entries.push({ path: file.path, bytes: new Uint8Array(await read(stored)) })
+          const located = await resolveArtifactFile(deps.resolve, file.mediaId)
+          if (!('path' in located)) return { ok: false, error: located.error }
+          entries.push({ path: file.path, bytes: new Uint8Array(await read(located.path)) })
         }
         await deps.writeFile(destination, zipStore(entries))
       } catch (error) {

@@ -80,7 +80,11 @@ describe('foldExchanges', () => {
     expect(row).toMatchObject({
       kind: 'exchange',
       key: 'exchange-ex-1',
-      label: 'Messages from Research ↔ Writing · 4',
+      label: 'Research ↔ Writing',
+      parties: [
+        { id: 'research', name: 'Research' },
+        { id: 'writing', name: 'Writing' },
+      ],
     })
     if (row?.kind !== 'exchange') throw new Error('no exchange row')
     expect(row.lines.map((line) => `${line.sender}: ${line.text}`)).toEqual([
@@ -178,7 +182,15 @@ describe('selectTimeline exchange fold', () => {
     const items = selectTimeline(state, 5_000)
     const folded = items.filter((item) => item.kind === 'exchange')
     expect(folded).toHaveLength(1)
-    expect(folded[0]).toMatchObject({ label: 'Messages from Research ↔ Writing · 2' })
+    expect(folded[0]).toMatchObject({
+      label: 'Research ↔ Writing',
+      parties: [
+        { id: 'research', name: 'Research' },
+        { id: 'writing', name: 'Writing' },
+      ],
+    })
+    if (folded[0]?.kind !== 'exchange') throw new Error('no exchange row')
+    expect(folded[0].label).not.toContain('·')
     expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.text] : []))).toEqual([
       'How is the launch note going?',
       'I shortened the draft with Research.',

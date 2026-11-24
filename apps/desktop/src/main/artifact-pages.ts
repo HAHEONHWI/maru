@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { escapeArtifactText } from './artifactSource'
 
 const PAGE_STYLE = `
 :root { color-scheme: light dark; }
@@ -62,6 +63,24 @@ main { max-width: 46rem; margin: 0 auto; }
 .markdown a { color: LinkText; }
 .drawing { margin: 0; display: flex; justify-content: center; }
 .drawing img { max-width: 100%; height: auto; }
+.load-error {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding-top: 12vh;
+  text-align: center;
+}
+.load-error p { margin: 0; max-width: 28rem; }
+.load-error button {
+  font: inherit;
+  font-size: 0.95em;
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+  color: CanvasText;
+  cursor: pointer;
+}
 `
 
 function page(body: string): string {
@@ -86,6 +105,16 @@ export function markdownPage(bytes: Uint8Array): string {
     createElement(ReactMarkdown, { remarkPlugins }, new TextDecoder('utf-8').decode(bytes)),
   )
   return page(`<article class="markdown">${html}</article>`)
+}
+
+const LOAD_ERROR = 'This page could not be loaded.'
+
+/** A failed load: the reason as text, and Retry, which reloads this page. Nothing in the reason is markup. */
+export function artifactLoadErrorPage(reason: string): string {
+  const text = reason.trim() || LOAD_ERROR
+  return page(
+    `<section class="load-error"><p>${escapeArtifactText(text)}</p><button type="button" onclick="location.reload()">Retry</button></section>`,
+  )
 }
 
 /** The bytes travel as a `data:` URL in an `<img>`, so a script inside the file is never markup. */

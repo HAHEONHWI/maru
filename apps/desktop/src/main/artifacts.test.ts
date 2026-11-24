@@ -103,7 +103,51 @@ describe('artifactResponse', () => {
     expect((await artifactResponse(`maru-artifact://${ID}/other.js`, deps)).status).toBe(404)
     expect((await artifactResponse(`maru-artifact://${ID}/anything-else`, deps)).status).toBe(404)
     expect((await artifactResponse(`https://${ID}/`, deps)).status).toBe(404)
-    expect((await artifactResponse(artifactUrl('c'.repeat(64)), deps)).status).toBe(404)
+    const missing = await artifactResponse(artifactUrl('c'.repeat(64)), deps)
+    expect(missing.status).toBe(404)
+    const body = await missing.text()
+    expect(body).toContain('This page could not be loaded.')
+    expect(body).toContain('>Retry<')
+    expect(body).toContain('location.reload()')
+  })
+
+  it('renders Markdown, HTML, and SVG bytes for a file whose name is not ASCII', async () => {
+    const markdown = await artifactResponse(
+      artifactUrl(ID, ARTIFACT_MARKDOWN_PATH),
+      depsFor(encode('# 노트\n\n**검색어** and `각도`\n')),
+    )
+    const markdownBody = await markdown.text()
+    expect(markdown.status).toBe(200)
+    expect(markdownBody).toContain('<h1>노트</h1>')
+    expect(markdownBody).toContain('<strong>검색어</strong>')
+    expect(markdownBody).toContain('<code>각도</code>')
+
+    const html = '<!doctype html><title>각도</title><p>노트</p>'
+    const page = await artifactResponse(artifactUrl(ID), depsFor(encode(html)))
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe(html)
+
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>노트</text></svg>'
+    const drawing = await artifactResponse(artifactUrl(ID, ARTIFACT_SVG_PATH), depsFor(encode(svg)))
+    const drawingBody = await drawing.text()
+    expect(drawing.status).toBe(200)
+    expect(drawingBody).toContain('<img src="data:image/svg+xml;base64,')
+    expect(drawingBody).toContain(Buffer.from(svg).toString('base64'))
+    expect(drawingBody).not.toContain('<svg')
+  })
+
+  it('shows the reason and Retry when the file cannot be read, and escapes the reason', async () => {
+    const response = await artifactResponse(artifactUrl(ID, ARTIFACT_MARKDOWN_PATH), {
+      resolve: async () => ({ error: 'no media <script>' }),
+      read: async () => encode(''),
+    })
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    const body = await response.text()
+    expect(body).toContain('no media &lt;script&gt;')
+    expect(body).not.toContain('<script>')
+    expect(body).toContain('>Retry<')
+    expect(body).toContain('location.reload()')
   })
 
   it('keeps the artifact policy and nosniff on every answer it serves', async () => {

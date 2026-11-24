@@ -4,6 +4,7 @@ import {
   MEDIA_NAME_HEADER,
   MEDIA_SIGNATURE_HEADER,
   MEDIA_URL_TTL_SECONDS,
+  fileNameFromContentDisposition,
   mediaSignedText,
   type Attachment,
 } from '@chaeyn/maru-protocol'
@@ -90,10 +91,6 @@ function storedAttachment(body: unknown): Attachment | null {
   return { media: id, name, type, size }
 }
 
-function dispositionName(header: string | null): string {
-  return /filename="([^"]*)"/.exec(header ?? '')?.[1] ?? ''
-}
-
 export function createServerMedia(deps: ServerMediaDeps): ServerMedia {
   const now = deps.now ?? Date.now
   const maxBytes = deps.maxBytes ?? SERVER_MEDIA_MAX_BYTES
@@ -128,8 +125,9 @@ export function createServerMedia(deps: ServerMediaDeps): ServerMedia {
     const bytes = await readCapped(response, maxBytes)
     if (!bytes) return { ok: false, error: 'The file is too large.' }
     const ext =
-      extensionOfName(dispositionName(response.headers.get('content-disposition'))) ||
-      extensionOfType(response.headers.get('content-type') ?? '')
+      extensionOfName(
+        fileNameFromContentDisposition(response.headers.get('content-disposition')),
+      ) || extensionOfType(response.headers.get('content-type') ?? '')
     return { ok: true, path: await writeCached(deps.cacheDir, `${id}${ext}`, bytes, cacheBytes) }
   }
 

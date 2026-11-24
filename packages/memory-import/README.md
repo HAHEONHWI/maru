@@ -15,6 +15,10 @@ The input folder holds the `grok-bot-export-*.json` files (`format: "grok-bot-ex
 Bots split across several files, such as `assistant-part1` and `assistant-part2`, merge by name.
 The command prints counts only.
 
+## In memory
+
+`materialize(files)` returns the conversion and the files the command would write. It does not create a folder. `files` are the objects `parseExport` returns. The command itself still writes that same map.
+
 ## Output
 
 | Path | Content |

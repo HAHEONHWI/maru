@@ -4,6 +4,7 @@ import {
   ARTIFACT_IPC_CHANNELS,
   ARTIFACT_TEXT_MAX_BYTES,
   isArtifactMediaId,
+  resolveArtifactFile,
   type ArtifactTextResult,
 } from '../shared/artifacts'
 import { registerArtifactFolderSave, type ArtifactFolderSaveDeps } from './artifactFolderSave'
@@ -13,7 +14,7 @@ type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 export type ArtifactIpcDeps = {
   ipc: IpcMainLike
   getWindow: () => BrowserWindow | null
-  resolve: (mediaId: string) => Promise<string | null>
+  resolve: (mediaId: string) => Promise<string | null | { error: string }>
   readFile?: (path: string) => Promise<Uint8Array>
   sizeOf?: (path: string) => Promise<number>
   chooseSavePath?: ArtifactFolderSaveDeps['chooseSavePath']
@@ -48,8 +49,9 @@ export function registerArtifactIpc({
     async (event, raw: unknown): Promise<ArtifactTextResult> => {
       if (!fromAppWindow(getWindow, event.sender)) return { ok: false, error: 'Not allowed.' }
       if (!isArtifactMediaId(raw)) return { ok: false, error: 'Unknown page.' }
-      const path = await resolve(raw).catch(() => null)
-      if (!path) return { ok: false, error: 'This page could not be loaded.' }
+      const located = await resolveArtifactFile(resolve, raw)
+      if (!('path' in located)) return { ok: false, error: located.error }
+      const path = located.path
       let size: number
       try {
         size = await sizeOf(path)
