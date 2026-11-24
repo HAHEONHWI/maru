@@ -87,7 +87,7 @@ describe("Workers end to end with a dummy agent CLI", () => {
 
     expect(ok<"worker.list">(await actor.call("worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id)).toEqual(["wrk-e2e"]);
     expect(ok<"worker.list">(await actor.call("worker.list", { bot: "bot-2" })).workers).toEqual([]);
-    expect(workerTurns(world)).toEqual([conversation, conversation]);
+    expect(workerTurns(world)).toEqual([conversation]);
   }, 90_000);
 
   it("keeps a running Worker and its owner across a daemon restart", async () => {
@@ -130,7 +130,7 @@ describe("Workers end to end with a dummy agent CLI", () => {
     ok<"worker.steer">(await after.call("worker.steer", { id: "wrk-kept", key: "k-steer-2", text: "crash" }));
     const failed = await seen(after, "wrk-kept", (worker) => worker.status === "failed");
     expect(failed).toMatchObject({ bot: "bot-2", conversation, capabilities: ["rerun"] });
-    expect(workerTurns(world)).toEqual([conversation, conversation]);
+    expect(workerTurns(world)).toEqual([conversation]);
   }, 90_000);
 });
 
