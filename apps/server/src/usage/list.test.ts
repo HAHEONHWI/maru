@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { migrate, openDatabase } from "../db/database.js";
+import { registerPrimary } from "../devices/devices.js";
+import { listUsage, USAGE_CACHE_MS } from "./list.js";
+import type { UsageDeps } from "./read.js";
+
+const START = Date.parse("2026-03-10T09:00:00.000Z");
+
+const OUTPUTS: Readonly<Record<string, string>> = {
+  "/fake/claude -p /usage": "Current session: 46% used · resets 11pm (UTC)\nCurrent week (Fable): 96% used\n",
+  "/fake/agy -p /quota": "Gemini Models\tWeekly Limit Remaining\t87%\t2026-03-16T06:52:52Z\n",
+  "/fake/cursor-agent about --format json": JSON.stringify({ subscriptionTier: "Ultra" }),
+};
+
+function setup(installed: readonly string[], outputs: Readonly<Record<string, string>> = OUTPUTS) {
+  const db = openDatabase(":memory:");
+  migrate(db);
+  registerPrimary(db, new Date(START).toISOString());
+  let clock = START;
+  const runs: string[] = [];
+  const usage: UsageDeps = {
+    now: () => new Date(clock),
+    locate: (bin) => Promise.resolve(installed.includes(bin) ? `/fake/${bin}` : null),
+    exec: (path, args) => {
+      const command = [path, ...args].join(" ");
+      runs.push(command);
+      const output = outputs[command];
+      return output === undefined ? Promise.reject(new Error("failed")) : Promise.resolve(output);
+    },
+    codexRateLimits: () => {
+      runs.push("codex app-server");
+      return Promise.resolve({ rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300 }, planType: "pro" } });
+    },
+  };
+  const services = { db, now: () => new Date(clock), runEnv: {}, usage };
+  return { services, runs, advance: (ms: number) => (clock += ms) };
+}
+
+describe("listUsage", () => {
+  it("reports every agent, and says why when an agent has no figures", async () => {
+    const { services } = setup(["claude", "codex", "cursor-agent", "agy"]);
+    const { agents, checkedAt } = await listUsage(services, {});
+    expect(checkedAt).toBe("2026-03-10T09:00:00.000Z");
+    expect(agents.map((agent) => [agent.agent, agent.plan, agent.limits.length, agent.unknown])).toEqual([
+      ["claude", null, 2, null],
+      ["codex", "Pro", 1, null],
+      ["cursor", "Ultra", 0, "Cursor CLI reports no usage"],
+      ["grok", null, 0, "Not installed"],
+      ["antigravity", null, 1, null],
+    ]);
+    expect(agents[0]?.limits[0]).toEqual({ name: "All models", usedPercent: 46, resetsAt: "2026-03-10T23:00:00.000Z", window: 300 });
+    expect(agents[4]?.limits[0]).toMatchObject({ name: "Gemini", usedPercent: 13 });
+  });
+
+  it("names a CLI that fails, prints nothing usable, or has no usage command as unknown", async () => {
+    const { services } = setup(["claude", "agy", "grok"], { "/fake/agy -p /quota": "Signed out\n" });
+    const { agents } = await listUsage(services, {});
+    const unknown = Object.fromEntries(agents.map((agent) => [agent.agent, agent.unknown]));
+    expect(unknown).toMatchObject({ claude: "Could not read usage", antigravity: "No usage reported", grok: "No usage command" });
+    expect(agents.every((agent) => agent.unknown === null || agent.limits.length === 0)).toBe(true);
+  });
+
+  it("answers from the cache for five minutes, and reads again on refresh", async () => {
+    const { services, runs, advance } = setup(["claude"]);
+    await listUsage(services, {});
+    advance(USAGE_CACHE_MS - 1);
+    const cached = await listUsage(services, {});
+    expect(cached.checkedAt).toBe("2026-03-10T09:00:00.000Z");
+    expect(runs).toHaveLength(1);
+    const fresh = await listUsage(services, { refresh: true });
+    expect(runs).toHaveLength(2);
+    expect(Date.parse(fresh.checkedAt)).toBeGreaterThan(Date.parse(cached.checkedAt));
+    advance(USAGE_CACHE_MS);
+    await listUsage(services, {});
+    expect(runs).toHaveLength(3);
+  });
+});
