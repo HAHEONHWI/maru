@@ -109,7 +109,7 @@ describe('teamSessionKey', () => {
     expect(teamSessionKey('lead', 'desk')).toBe('agent:lead:group-desk')
   })
 
-  it('keeps an imported Gateway team key as the session key', () => {
+  it('keeps an imported team key as the session key', () => {
     expect(teamSessionKey('lead', 'agent:lead:group-desk')).toBe('agent:lead:group-desk')
     expect(teamSessionKey('scout', 'agent:lead:group-desk')).toBe(
       'agent:scout:group-agent:lead:group-desk',

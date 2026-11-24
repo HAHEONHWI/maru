@@ -43,7 +43,7 @@ describe('copyImageToClipboard', () => {
     expect(writeText).not.toHaveBeenCalled()
   })
 
-  it('asks main to read local files and Gateway media so the original is copied', async () => {
+  it('asks main to read local files and server media so the original is copied', async () => {
     const { writeImage, writeText } = stubClipboard()
     const ref = 'media://inbound/shot---ab12.png'
     await expect(copyImageToClipboard(image({ localPath: ref }))).resolves.toBe('image')

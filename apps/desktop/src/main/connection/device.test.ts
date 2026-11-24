@@ -56,14 +56,14 @@ describe('device registry', () => {
     expect(text).not.toContain('PRIVATE KEY')
   })
 
-  it('reads an identity saved with Gateway device tokens', async () => {
+  it('reads an identity saved with saved device tokens', async () => {
     const disk = memoryFile()
     const saved = await loadDeviceRegistry({ file: disk.file, secrets: secretBox() })
     const stored = JSON.parse(disk.text() ?? '{}') as Record<string, unknown>
     disk.file.write(
       JSON.stringify({
         ...stored,
-        tokens: { 'wss://gateway.example.com': { operator: { sealedToken: 'x', scopes: [] } } },
+        tokens: { 'wss://maru.example.com': { operator: { sealedToken: 'x', scopes: [] } } },
       }),
     )
 

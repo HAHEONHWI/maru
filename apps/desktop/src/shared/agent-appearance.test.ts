@@ -18,7 +18,7 @@ describe('agent appearance', () => {
     expect(defaultAvatarId('main')).not.toBe(defaultAvatarId('research'))
   })
 
-  it('resolves overrides over Gateway defaults', () => {
+  it('resolves overrides over the agent name', () => {
     expect(
       resolveAgentAppearance('main', 'Chief of Staff', {
         avatarId: 'square',

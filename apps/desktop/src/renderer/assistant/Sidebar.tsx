@@ -60,7 +60,6 @@ export type SettingsSection =
   | 'connection'
   | 'account'
   | 'memory'
-  | 'briefings'
   | 'workspaces'
   | 'devices'
   | 'import'

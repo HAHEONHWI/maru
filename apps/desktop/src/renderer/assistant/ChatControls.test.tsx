@@ -112,7 +112,7 @@ describe('chat controls', () => {
     expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
   })
 
-  it('patches the chat when a model is picked and shows what the Gateway saved', async () => {
+  it('patches the chat when a model is picked and shows what Maru Server saved', async () => {
     const api = setup()
     await act(async () => undefined)
 
@@ -124,7 +124,7 @@ describe('chat controls', () => {
     expect(screen.getByRole('button', { name: 'Model: Model B' })).toBeTruthy()
   })
 
-  it('puts the old value back and says why when the Gateway rejects a change', async () => {
+  it('puts the old value back and says why when Maru Server rejects a change', async () => {
     setup({
       patch: async () => ({ ok: false, error: 'This run cannot apply the model while active.' }),
     })
@@ -170,7 +170,7 @@ describe('chat controls', () => {
     const failed: ControlsView = {
       ...VIEW,
       models: [],
-      modelsError: 'Gateway denied models.list: missing scope operator.read',
+      modelsError: 'The server denied models.list: missing scope operator.read',
     }
     let rebuilt = false
     const api = setup({
@@ -183,7 +183,7 @@ describe('chat controls', () => {
 
     await open(/^Model:/)
     expect(screen.getByRole('status').textContent).toBe(
-      'Couldn’t load models. Gateway denied models.list: missing scope operator.read',
+      'Couldn’t load models. The server denied models.list: missing scope operator.read',
     )
     fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }))
     await act(async () => undefined)
@@ -215,7 +215,7 @@ describe('chat controls', () => {
     expect(api.controls).toHaveBeenCalledTimes(2)
   })
 
-  it('says when the Gateway is still loading some providers', async () => {
+  it('says when Maru Server is still loading some providers', async () => {
     setup({
       controls: async () => ({ ...VIEW, modelsNotice: 'Still loading models from acme.' }),
     })

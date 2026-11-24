@@ -148,7 +148,7 @@ export function defaultColorSlot(agentId: string): number {
 
 export function resolveAgentAppearance(
   agentId: string,
-  gatewayName: string,
+  agentName: string,
   override: AgentAppearanceOverride | undefined,
 ): ResolvedAgentAppearance {
   const displayName = override?.displayName?.trim()
@@ -158,16 +158,16 @@ export function resolveAgentAppearance(
       override?.colorSlot !== undefined && isColorSlot(override.colorSlot)
         ? override.colorSlot
         : defaultColorSlot(agentId),
-    displayName: displayName && displayName.length > 0 ? displayName : gatewayName,
+    displayName: displayName && displayName.length > 0 ? displayName : agentName,
   }
 }
 
 export function mentionColor(
   agentId: string,
-  gatewayName: string,
+  agentName: string,
   override: AgentAppearanceOverride | undefined,
 ): string {
-  return avatarColor(resolveAgentAppearance(agentId, gatewayName, override).colorSlot).body
+  return avatarColor(resolveAgentAppearance(agentId, agentName, override).colorSlot).body
 }
 
 export function parseAgentAppearanceOverride(raw: unknown): AgentAppearanceOverride | string {

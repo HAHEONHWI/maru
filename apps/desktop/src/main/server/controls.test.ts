@@ -1,7 +1,7 @@
 import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectMaruServer } from './client'
-import { createServerControls, newBotModels, parseModelRef, withServerChains } from './controls'
+import { createServerControls, newBotModels, parseModelRef } from './controls'
 import { FakeMaruServer, SONNET, testApiAccount as apiAccount } from './fake-server'
 
 const KEY = 'agent:scout:main'
@@ -313,7 +313,7 @@ describe('Maru Server chat controls', () => {
   it('lists each server bot’s chain and saves it with bot.update', async () => {
     const h = await setup()
     expect(h.controls.chains()).toEqual([
-      { agentId: 'scout', name: 'Scout', primary: null, fallbacks: [], backend: 'maru-server' },
+      { agentId: 'scout', name: 'Scout', primary: null, fallbacks: [] },
     ])
 
     const saved = await h.controls.saveChain({
@@ -342,34 +342,6 @@ describe('Maru Server chat controls', () => {
     ).toEqual({
       ok: false,
       error: 'no such bot',
-    })
-  })
-
-  it('lists server chains after the Gateway’s, or alone when the Gateway has none', () => {
-    const server = {
-      agentId: 'scout',
-      name: 'Scout',
-      primary: null,
-      fallbacks: [],
-      backend: 'maru-server' as const,
-    }
-    const gateway = { agentId: 'chief', name: 'Chief', primary: 'openai/gpt-5', fallbacks: [] }
-    expect(
-      withServerChains({ ok: true, chains: [gateway], readOnlyReason: null }, [server]),
-    ).toEqual({
-      ok: true,
-      chains: [gateway, server],
-      readOnlyReason: null,
-    })
-    expect(withServerChains({ ok: false, error: 'offline' }, [server])).toEqual({
-      ok: true,
-      chains: [server],
-      readOnlyReason: null,
-      gatewayError: 'offline',
-    })
-    expect(withServerChains({ ok: false, error: 'offline' }, [])).toEqual({
-      ok: false,
-      error: 'offline',
     })
   })
 })

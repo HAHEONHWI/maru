@@ -938,7 +938,6 @@ const SERVER_BOT: Agent = {
   status: 'idle',
   unread: 0,
   activity: null,
-  backend: 'maru-server',
 }
 
 const SERVER_BOT_KEY = 'agent:ops:main'
@@ -951,7 +950,6 @@ function serverRoutines(): Routine[] {
     tz: null,
     lastStatus: null,
     sessionKey: SERVER_BOT_KEY,
-    backend: 'maru-server' as const,
   }
   const times = [
     { hour: 8, minute: 0 },
@@ -1353,10 +1351,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       }
   if (serverBot) {
     if (!botList.some((agent) => agent.id === SERVER_BOT.id)) botList.push(SERVER_BOT)
-    routineList = [
-      ...routineList.filter((routine) => routine.backend !== 'maru-server'),
-      ...serverRoutines(),
-    ]
+    routineList = [...routineList, ...serverRoutines()]
     transcripts[SERVER_BOT_KEY] = seedServerThread()
     sessions.unshift(
       toSession(
@@ -1392,14 +1387,14 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
             permissionMode: 'guarded',
           },
         }
-      : gatewayControlsView(sessionKey)
-  const gatewayControlsView = (sessionKey: string | null): ControlsView => ({
+      : demoControlsView(sessionKey)
+  const demoControlsView = (sessionKey: string | null): ControlsView => ({
     models: [
       ...MODELS,
       {
         ref: 'example/offline-model',
         name: 'Offline Model',
-        unavailable: 'No credentials on the Gateway',
+        unavailable: 'No credentials for this model',
         thinkingLevels: [],
         thinkingDefault: null,
       },

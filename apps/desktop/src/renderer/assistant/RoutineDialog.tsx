@@ -58,7 +58,7 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
     const trimmedPrompt = prompt.trim()
     if (!trimmedName) return setError('Give the routine a name.')
     if (!trimmedPrompt) return setError('Write what the bot should do on each run.')
-    const built = buildScheduleInput(target, editor, draft, Date.now())
+    const built = buildScheduleInput(editor, draft, Date.now())
     if (!built.ok) return setError(built.error)
     setSaving(true)
     setError(null)
@@ -131,7 +131,6 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
               </RadioGroup.Root>
             )}
             <ScheduleFields
-              routine={target}
               editor={editor}
               draft={draft}
               disabled={saving}

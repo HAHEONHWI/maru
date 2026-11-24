@@ -5,6 +5,7 @@
 - Issue: #7, #71 (routine on/off and run-now in the panel), #73 (maru-brief skill), #89 (schedule editing), #157 (send mail after approval; read/send split), #166 (Briefings feed), #192 (agent-first conversations)
 - Related: [PRODUCT.md](../PRODUCT.md) §6, specs [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)·[0027](0027-maru-server.md)
 - Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
+- Updated 2026-11-24: Settings → Briefings is removed. Schedules are edited from Activity → Upcoming routines.
 
 ## Goal
 
@@ -30,7 +31,6 @@ A routine ends quietly when there is nothing to report, and it does not report t
 | Triage rules (configurable filters) | |
 | One-time routines, skipping before a start date | |
 | Activity **Upcoming routines**: list, on/off, run now, open the last session (#71), schedule editing (#89) | |
-| Settings → Briefings: edit days and times per routine (#89) | |
 | Briefings inbox and session: the briefing feed (scheduler prompt hidden, cards and quiet lines) (#166) | |
 
 ## Design
@@ -102,7 +102,7 @@ Upcoming routines in the Activity tab shows the routines from `routine.list` as 
 | Run now | `routine.run` `{ id, key }` | Run now → confirmation Dialog → run |
 | Last run | `lastRun { at, result }` on the `routine` (the result is `ok` · `failed` · `quiet`) | Click the row name → go to the main conversation of the bot that has that routine card |
 
-Settings → Briefings shows the same schedule editor inline for each routine. It covers every routine that `routine.list` returns (not only `maru-brief-*`).
+Schedules are edited from Activity → Upcoming routines. There is no Settings → Briefings section.
 
 Plain-words schedule ↔ `weekly` schedule: parsed and assembled as a set of days + a list of `HH:MM` times. What is stored is a structured schedule, not a cron expression. The server has no cron parser (spec 0027 §2.5).
 

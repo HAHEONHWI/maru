@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Agent } from '../../shared/assistant'
 import type { MaruServerStatus } from '../../shared/connection'
 import type { JobView, WorkersApi, WorkersGap, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantContext, type AssistantEnvironment } from './context'
@@ -42,25 +41,23 @@ const heartbeat: JobView = {
   id: 'cron:heartbeat:run-1',
   title: 'heartbeat-test',
   kind: 'cron',
-  where: { kind: 'gateway', label: 'gateway host' },
+  where: { kind: 'node', label: 'this computer' },
   status: 'cancelled',
   source: 'cron',
 }
 
-const GATEWAY_DOWN = 'Not connected to the Gateway'
+const OFFLINE = 'Not connected.'
 
 function renderPanel(
   workers: JobView[],
   gaps: WorkersGap[] = [],
   {
-    backend,
     server = { kind: 'connected' },
     error,
     dismiss,
     start,
     startOptions,
   }: {
-    backend?: Agent['backend']
     server?: MaruServerStatus
     error?: string
     dismiss?: WorkersApi['dismiss']
@@ -89,7 +86,7 @@ function renderPanel(
   const state = {
     view: { kind: 'agent', agentId: 'chief' },
     index: {
-      agents: [{ id: 'chief', name: 'Chief', ...(backend ? { backend } : {}) }],
+      agents: [{ id: 'chief', name: 'Chief' }],
       sessions: [],
       routines: [],
       server,
@@ -125,21 +122,18 @@ describe('JobsPanel', () => {
     expect(screen.queryByRole('switch', { name: 'Show routine runs' })).toBeNull()
   })
 
-  it('logs Gateway gaps instead of rendering them', () => {
+  it('logs worker gaps instead of rendering them', () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined)
     const { container } = renderPanel([build], ['workspace-list'])
-    expect(container.textContent).not.toContain('Gateway gaps')
     expect(container.textContent).not.toContain('workspace-list')
     expect(debug).toHaveBeenCalledWith(expect.stringContaining('workspace-list'))
   })
 
-  it('shows a quiet empty state for a Maru Server bot while the Gateway is offline', () => {
-    const { container, watch } = renderPanel([], [], {
-      backend: 'maru-server',
+  it('shows a quiet empty state for a Maru Server bot while the server is offline', () => {
+    const { watch } = renderPanel([], [], {
       server: { kind: 'connected' },
-      error: GATEWAY_DOWN,
+      error: OFFLINE,
     })
-    expect(container.textContent).not.toContain('Gateway')
     expect(screen.getByText('No Workers yet.')).toBeTruthy()
     expect(watch).toHaveBeenCalledWith({ agentId: 'chief' }, expect.any(Function))
   })
@@ -165,11 +159,9 @@ describe('JobsPanel', () => {
     const read: JobView = { ...finished, id: 'old', title: 'Old docs', seen: true }
     const dismiss = vi.fn<WorkersApi['dismiss']>(async () => ({ ok: true }))
     const { container } = renderPanel([running, finished, read], [], {
-      backend: 'maru-server',
       server: { kind: 'connected' },
       dismiss,
     })
-    expect(container.textContent).not.toContain('Gateway')
     expect(screen.getByText('Fix login test').closest('li')?.textContent).toContain('stopping')
     const rows = [...container.querySelectorAll('.runs-row')]
     expect(rows.map((row) => row.querySelector('button')?.textContent ?? null)).toEqual([
@@ -183,12 +175,10 @@ describe('JobsPanel', () => {
   })
 
   it('names Maru Server when a server bot has no server connection', () => {
-    const { container } = renderPanel([], [], {
-      backend: 'maru-server',
+    renderPanel([], [], {
       server: { kind: 'reconnecting', retryInMs: 2000, reason: 'socket closed' },
-      error: GATEWAY_DOWN,
+      error: OFFLINE,
     })
-    expect(container.textContent).not.toContain('Gateway')
     expect(screen.getByRole('status').textContent).toBe('Maru Server is offline. Reconnecting…')
     expect(screen.queryByText('No Workers yet.')).toBeNull()
   })
@@ -213,7 +203,6 @@ describe('JobsPanel', () => {
       defaultFolder: null,
     }))
     renderPanel([placed], [], {
-      backend: 'maru-server',
       server: { kind: 'connected' },
       start,
       startOptions,

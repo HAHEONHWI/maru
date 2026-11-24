@@ -114,7 +114,6 @@ const helper: Agent = {
   status: 'idle',
   unread: 0,
   activity: null,
-  backend: 'maru-server',
 }
 
 describe('Settings → General on Maru Server', () => {
@@ -211,15 +210,33 @@ describe('Edit agent on Maru Server', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('keeps the local path for a Gateway bot', async () => {
-    const server = await startServer()
+  it('keeps the local path when no server settings are passed', async () => {
     const onClose = vi.fn()
     const setAppearance = vi.spyOn(agentAppearanceStore, 'set')
-    const gateway: Agent = { ...helper, id: 'chief', name: 'Chief', backend: undefined }
-    const view = openWindow(
-      windowApi(await openDevice(server)),
-      <EditAgentDialog agent={gateway} onClose={onClose} />,
+    const chief: Agent = { ...helper, id: 'chief', name: 'Chief' }
+    const host = document.createElement('div')
+    document.body.append(host)
+    render(
+      <AssistantContext.Provider
+        value={{
+          store: createAssistantStore({} as AssistantApi),
+          platform: 'darwin',
+          versions: null,
+          hasApprovals: false,
+          connection: null,
+          memory: null,
+          workers: null,
+          workspaceLayout: null,
+          serverSettings: null,
+        }}
+      >
+        <UiProvider container={host}>
+          <EditAgentDialog agent={chief} onClose={onClose} />
+        </UiProvider>
+      </AssistantContext.Provider>,
+      { container: host },
     )
+    const view = within(host)
 
     fireEvent.click(view.getByRole('radio', { name: 'Gem' }))
     await act(async () => {
@@ -231,6 +248,5 @@ describe('Edit agent on Maru Server', () => {
       'chief',
       expect.objectContaining({ avatarId: 'gem' }),
     )
-    expect(server.requests.some((request) => request.method === 'bot.update')).toBe(false)
   })
 })

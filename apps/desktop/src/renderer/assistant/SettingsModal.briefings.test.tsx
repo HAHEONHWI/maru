@@ -9,7 +9,7 @@ import { UiProvider } from './ui'
 
 afterEach(cleanup)
 
-const agent = (id: string, backend?: 'maru-server'): Agent => ({
+const agent = (id: string): Agent => ({
   id,
   name: id,
   emoji: null,
@@ -18,23 +18,19 @@ const agent = (id: string, backend?: 'maru-server'): Agent => ({
   status: 'idle',
   unread: 0,
   activity: null,
-  ...(backend ? { backend } : {}),
 })
 
-const routine = (id: string, agentId: string, backend?: 'maru-server'): Routine => ({
+const routine = (id: string, agentId: string): Routine => ({
   id,
   name: `Routine ${id}`,
   agentId,
   enabled: true,
   schedule: 'Weekdays at 8:00 AM (Asia/Seoul)',
-  cronExpr: backend ? null : '0 8 * * 1-5',
+  cronExpr: '0 8 * * 1-5',
   tz: 'Asia/Seoul',
   nextRunAt: null,
   lastStatus: null,
   sessionKey: null,
-  ...(backend
-    ? { backend, weekly: { days: [1, 2, 3, 4, 5], times: [{ hour: 8, minute: 0 }] } }
-    : {}),
 })
 
 async function renderSettings(agents: Agent[], routines: Routine[]) {
@@ -73,7 +69,7 @@ async function renderSettings(agents: Agent[], routines: Routine[]) {
     >
       <UiProvider container={null}>
         <SettingsModal
-          section="briefings"
+          section="general"
           versions={null}
           connection={null}
           onSectionChange={vi.fn()}
@@ -85,20 +81,20 @@ async function renderSettings(agents: Agent[], routines: Routine[]) {
   await act(async () => undefined)
 }
 
-describe('Settings → Briefings by bot kind', () => {
-  it('has no Briefings section when every bot is on Maru Server', async () => {
-    await renderSettings([agent('scout', 'maru-server')], [routine('s', 'scout', 'maru-server')])
+describe('Settings sections', () => {
+  it('has no Briefings section', async () => {
+    await renderSettings([agent('scout')], [routine('s', 'scout')])
     expect(screen.queryByRole('tab', { name: 'Briefings' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'General', selected: true })).toBeTruthy()
   })
 
-  it("lists only Gateway bots' routines next to Maru Server bots", async () => {
+  it('does not list routines from Settings', async () => {
     await renderSettings(
-      [agent('jarvis'), agent('scout', 'maru-server')],
-      [routine('g', 'jarvis'), routine('s', 'scout', 'maru-server')],
+      [agent('jarvis'), agent('scout')],
+      [routine('g', 'jarvis'), routine('s', 'scout')],
     )
-    expect(screen.getByRole('tab', { name: 'Briefings', selected: true })).toBeTruthy()
-    expect(screen.getByText('Routine g')).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: 'Briefings' })).toBeNull()
+    expect(screen.queryByText('Routine g')).toBeNull()
     expect(screen.queryByText('Routine s')).toBeNull()
   })
 })

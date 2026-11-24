@@ -111,7 +111,7 @@ describe('Maru Server routines', () => {
     const byId = Object.fromEntries(h.routines.routines().map((row) => [row.id, row]))
     expect(byId.weekly).toMatchObject({
       agentId: 'scout',
-      backend: 'maru-server',
+
       schedule: 'Weekdays at 8:15 AM (Asia/Seoul)',
       scheduleKind: 'cron',
       tz: 'Asia/Seoul',

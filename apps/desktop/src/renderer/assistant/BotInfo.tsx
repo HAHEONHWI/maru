@@ -81,7 +81,7 @@ function WorkFilesSection({ agentId }: { agentId: string }) {
             </ul>
           ) : (
             <span className="bot-info-note">
-              {folder.gap ? 'The Gateway cannot list this folder.' : 'Empty'}
+              {folder.gap ? 'This folder cannot be listed.' : 'Empty'}
             </span>
           )}
         </li>

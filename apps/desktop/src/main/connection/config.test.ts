@@ -22,7 +22,7 @@ const seal = (plain: string) =>
 const file = (text: string | null) => ({ read: () => text, write: () => undefined })
 
 const saved = (fields: Record<string, unknown>) =>
-  JSON.stringify({ version: 1, url: 'wss://gateway.example.com', token: null, ...fields })
+  JSON.stringify({ version: 1, url: 'wss://maru.example.com', token: null, ...fields })
 
 describe('loadCloudflareAccess', () => {
   it('reads the sealed service token saved with the old connection settings', async () => {

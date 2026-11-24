@@ -116,11 +116,11 @@ describe('MemoryPanel', () => {
     expect(await within(notes).findByText('Saved.')).toBeTruthy()
   })
 
-  it('shows a read-only reason when the Gateway scope cannot write', async () => {
+  it('shows a read-only reason when the server scope cannot write', async () => {
     const loaded = await createFakeMemory().load('chief')
     if ('error' in loaded) throw new Error(loaded.error)
     const reason =
-      'Read-only: the Gateway granted operator.write, but saving agent files needs operator.admin.'
+      'Read-only: the server granted operator.write, but saving agent files needs operator.admin.'
     const snapshot: MemorySnapshot = {
       ...loaded,
       access: { canWrite: false, reason },
@@ -140,7 +140,7 @@ describe('MemoryPanel', () => {
     ).toBe(true)
   })
 
-  it('reloads the file when the Gateway reports a conflict', async () => {
+  it('reloads the file when Maru Server reports a conflict', async () => {
     const loaded = await createFakeMemory().load('chief')
     if ('error' in loaded) throw new Error(loaded.error)
     const memory: MemoryApi = {
@@ -169,7 +169,7 @@ describe('MemoryPanel', () => {
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
-    expect(await within(notes).findByText(/Changed on the Gateway/)).toBeTruthy()
+    expect(await within(notes).findByText(/Changed on Maru Server/)).toBeTruthy()
     expect(within(notes).getByText(/2030-01-15/)).toBeTruthy()
   })
 })

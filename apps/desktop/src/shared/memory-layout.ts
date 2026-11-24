@@ -271,13 +271,13 @@ export function planMemoryMigration(listedNames: readonly string[]): MigrationPl
   return plan
 }
 
-export type GatewayMemoryGap = 'allowlist' | 'no-delete' | 'no-tree-list' | 'history-local-only'
+export type MemoryGap = 'allowlist' | 'no-delete' | 'no-tree-list' | 'history-local-only'
 
 export function typeReachableViaAgentsFiles(type: MemoryType): boolean {
   return type === 'profile' || type === 'facts' || type === 'episodic'
 }
 
-export function gapForUnreachableType(type: MemoryType): GatewayMemoryGap {
+export function gapForUnreachableType(type: MemoryType): MemoryGap {
   if (type === 'history') return 'history-local-only'
   return 'allowlist'
 }

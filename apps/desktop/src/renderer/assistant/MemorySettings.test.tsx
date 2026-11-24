@@ -145,7 +145,7 @@ describe('MemorySettings', () => {
   })
 
   it('shows a Maru Server bot the shared profile and no legacy migration', async () => {
-    await renderMemorySettings({ agent: { backend: 'maru-server' } })
+    await renderMemorySettings()
     expect(await screen.findByText('Every Maru Server bot reads this one profile.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Run migration' })).toBeNull()
   })
@@ -157,7 +157,7 @@ describe('MemorySettings', () => {
       code: 'error' as const,
       reason: 'Maru Server is not connected',
     }))
-    await renderMemorySettings({ agent: { backend: 'maru-server' }, memory })
+    await renderMemorySettings({ memory })
     fireEvent.click(await screen.findByRole('button', { name: 'View' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Edit' }))

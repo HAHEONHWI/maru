@@ -7,6 +7,8 @@
 
 Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
+Updated 2026-11-24: the desktop stores the device key in `userData/device.json` and Cloudflare Access in `userData/connection.json`. On startup it renames `gateway-device.json` and `gateway-connection.json` when the new file is absent, so an upgraded app keeps pairing and Access.
+
 ## Goal
 
 This spec records the Gateway connection screen the desktop app shipped. That screen is removed: the server listens on loopback only, a same-machine client uses the Unix socket, and another device pairs with a one-time code that expires in ten minutes (`maru device add`, `maru device pair <name>`, `POST /pair`). There is no Gateway URL, token, or scope to enter. Spec 0027 §2.9 and §2.13 supersede this spec; the sections below stay as the historical record.

@@ -17,8 +17,8 @@ afterEach(() => {
 
 describe('redact', () => {
   it('removes known secret values wherever they appear', () => {
-    expect(redact('sent token abc123secret to the gateway', ['abc123secret'])).toBe(
-      'sent token <redacted> to the gateway',
+    expect(redact('sent token abc123secret to the server', ['abc123secret'])).toBe(
+      'sent token <redacted> to the server',
     )
   })
 
@@ -44,17 +44,17 @@ describe('createMainLog', () => {
       now: () => new Date('2026-11-15T12:00:00Z'),
     })
     log.info('connection', 'connecting with token tok-0123456789')
-    log.error('connection', 'failed', new Error('getaddrinfo ENOTFOUND gateway.example.com'))
+    log.error('connection', 'failed', new Error('getaddrinfo ENOTFOUND relay.example.com'))
     const text = readFileSync(join(dir, 'logs', 'main.log'), 'utf8')
     expect(text).toBe(
       [
         '2026-11-15T12:00:00.000Z INFO  [connection] connecting with token <redacted>',
-        '2026-11-15T12:00:00.000Z ERROR [connection] failed: getaddrinfo ENOTFOUND gateway.example.com',
+        '2026-11-15T12:00:00.000Z ERROR [connection] failed: getaddrinfo ENOTFOUND relay.example.com',
         '',
       ].join('\n'),
     )
     expect(log.tail(1)).toEqual([
-      '2026-11-15T12:00:00.000Z ERROR [connection] failed: getaddrinfo ENOTFOUND gateway.example.com',
+      '2026-11-15T12:00:00.000Z ERROR [connection] failed: getaddrinfo ENOTFOUND relay.example.com',
     ])
   })
 

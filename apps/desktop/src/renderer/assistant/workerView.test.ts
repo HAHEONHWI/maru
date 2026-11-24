@@ -21,7 +21,7 @@ const worker = (id: string, fields: Partial<WorkerView> = {}): WorkerView => ({
   id,
   title: id,
   kind: 'local-agent',
-  where: { kind: 'gateway', label: 'gateway host' },
+  where: { kind: 'node', label: 'this computer' },
   status: 'running',
   startedAt: '2026-11-17T10:00:00.000Z',
   updatedAt: '2026-11-17T10:00:00.000Z',

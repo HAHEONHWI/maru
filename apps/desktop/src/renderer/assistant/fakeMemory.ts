@@ -280,7 +280,7 @@ export function createFakeMemory(): MemoryApi {
           ok: false,
           code: 'unsupported',
           gap: listed.gap,
-          reason: `Cannot clear ${input.type} without a Gateway workspace file RPC.`,
+          reason: `Cannot clear ${input.type} here.`,
         }
       }
       const cleared: string[] = []

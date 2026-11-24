@@ -99,7 +99,6 @@ export function toDesktopRoutine(
     nextRunAt: routine.nextRunAt ? Date.parse(routine.nextRunAt) : null,
     lastStatus,
     sessionKey: mainSessionKey(routine.bot),
-    backend: 'maru-server',
     prompt: routine.prompt,
   }
 }

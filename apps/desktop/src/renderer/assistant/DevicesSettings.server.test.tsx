@@ -389,7 +389,7 @@ describe('Server device locations', () => {
     expect(view.queryByRole('button', { name: /^Server default location/ })).toBeNull()
   })
 
-  it('keeps Gateway and local locations as they were', () => {
+  it('keeps saved and local locations as they were', () => {
     expect(locationLabel(undefined, LOCAL_LOCATION)).toBe('This computer')
     expect(locationLabel(undefined, sshLocation('build-box'))).toBe('build-box')
     expect(parseLocationId('device:primary')).toBeNull()

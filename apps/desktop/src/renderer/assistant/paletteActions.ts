@@ -357,13 +357,6 @@ export function registerBuiltinPaletteActions(): void {
     run: (ctx) => ctx.openSettings('memory'),
   })
   registerPaletteAction({
-    id: 'settings:briefings',
-    group: 'settings',
-    title: 'Briefing schedules',
-    icon: 'clock',
-    run: (ctx) => ctx.openSettings('briefings'),
-  })
-  registerPaletteAction({
     id: 'settings:workspaces',
     group: 'settings',
     title: 'Workspaces settings',

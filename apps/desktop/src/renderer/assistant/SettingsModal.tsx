@@ -17,13 +17,12 @@ import {
   type WindowMaterial,
 } from './settings'
 import type { SettingsSection } from './Sidebar'
-import { usePortalContainer } from './context'
+import { useAssistantState, usePortalContainer } from './context'
 import { revealSelectedTab } from './settingsTabStrip'
 import { ChatDefaults } from './ChatDefaults'
 import { ServerDefaults } from './ServerDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
-import { useAssistantState } from './context'
 import { MemorySettings } from './MemorySettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
@@ -33,7 +32,6 @@ import { importApi } from './fakeImport'
 import { useServerDevices } from './useServerDevices'
 import { ConnectorsSettings } from './ConnectorsSettings'
 import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
-import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
 import { UsageSettings } from '../usage/UsageSettings'
@@ -59,7 +57,6 @@ const SECTIONS: {
   { id: 'connection', label: 'Connection', icon: 'globe' },
   { id: 'account', label: 'Account', icon: 'bolt' },
   { id: 'memory', label: 'Memory', icon: 'file' },
-  { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
   { id: 'import', label: 'Import', icon: 'download' },
@@ -238,40 +235,6 @@ function Usage() {
   return <UsageSettings />
 }
 
-function BriefingsSettings() {
-  const state = useAssistantState()
-  const routines = state.index.routines
-    .filter((routine) => routine.backend !== 'maru-server')
-    .sort((a, b) => a.name.localeCompare(b.name))
-  return (
-    <section className="settings-group" aria-labelledby="briefings-schedules-title">
-      <h4 className="settings-group-title" id="briefings-schedules-title">
-        Routine schedules
-      </h4>
-      <p className="settings-lede">
-        Each routine gets the editor that fits its schedule: days and times for weekly routines
-        (saved as cron in the routine&apos;s time zone, alert-style routines can have several
-        times), an interval for repeating routines, and a date and time for one-time routines.
-        System jobs such as the heartbeat are shown but not edited here.
-      </p>
-      {routines.length === 0 ? (
-        <div className="settings-card">
-          <p className="settings-empty">No routines yet.</p>
-        </div>
-      ) : (
-        <div className="briefing-schedule-list">
-          {routines.map((routine) => (
-            <ScheduleEditorInline
-              key={`${routine.id}:${routine.cronExpr ?? ''}:${routine.tz ?? ''}`}
-              routine={routine}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  )
-}
-
 type Props = {
   section: SettingsSection
   versions: MaruBridge['versions'] | null
@@ -288,12 +251,10 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
   const connectorsApi = useServerConnectorsApi()
   const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
-  const serverOnly = agents.every((agent) => agent.backend === 'maru-server')
   const sections = SECTIONS.filter(
     (candidate) =>
       ((candidate.id !== 'devices' && candidate.id !== 'import') || serverPaired) &&
-      (candidate.id !== 'connectors' || connectorsShown) &&
-      (candidate.id !== 'briefings' || !serverOnly),
+      (candidate.id !== 'connectors' || connectorsShown),
   )
   const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
   useLayoutEffect(() => {
@@ -350,7 +311,6 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                     <AccountSettings onOpenConnection={() => onSectionChange('connection')} />
                   )}
                   {candidate.id === 'memory' && <MemorySettings />}
-                  {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'devices' && (
                     <DevicesSettings connection={connection?.maruServer ?? null} />

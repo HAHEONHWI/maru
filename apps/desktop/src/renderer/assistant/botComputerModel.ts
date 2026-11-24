@@ -61,7 +61,7 @@ const TOOL_KINDS: readonly [RegExp, ToolComputerKind][] = [
 const WHERE: Record<ToolComputerKind, string> = {
   browser: 'Browser',
   desktop: 'Node screen',
-  terminal: 'Gateway host',
+  terminal: 'This computer',
 }
 
 const ACTIVITY_KINDS: readonly [RegExp, ToolComputerKind][] = [

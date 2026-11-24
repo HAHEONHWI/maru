@@ -47,8 +47,8 @@ export const agentAppearanceStore = {
   getMap(): AgentAppearanceMap {
     return current
   },
-  resolve(agentId: string, gatewayName: string): ResolvedAgentAppearance {
-    return resolveAgentAppearance(agentId, gatewayName, current[agentId])
+  resolve(agentId: string, agentName: string): ResolvedAgentAppearance {
+    return resolveAgentAppearance(agentId, agentName, current[agentId])
   },
   async set(agentId: string, override: AgentAppearanceOverride | null): Promise<void> {
     current = await api.set(agentId, override)
@@ -72,14 +72,11 @@ export function createFakeAgentAppearanceApi(): AgentAppearanceApi {
   return createMemoryApi()
 }
 
-export function useResolvedAppearance(
-  agentId: string,
-  gatewayName: string,
-): ResolvedAgentAppearance {
+export function useResolvedAppearance(agentId: string, agentName: string): ResolvedAgentAppearance {
   const map = useSyncExternalStore(
     agentAppearanceStore.subscribe,
     agentAppearanceStore.getMap,
     agentAppearanceStore.getMap,
   )
-  return resolveAgentAppearance(agentId, gatewayName, map[agentId])
+  return resolveAgentAppearance(agentId, agentName, map[agentId])
 }

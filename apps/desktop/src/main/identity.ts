@@ -1,5 +1,11 @@
 import { cpSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import {
+  CONNECTION_FILE,
+  DEVICE_FILE,
+  LEGACY_SETTINGS_FILES,
+  migrateSettingsFileNames,
+} from './connection/settings-files'
 
 export const APP_NAME = 'Maru'
 
@@ -9,8 +15,9 @@ const LEGACY_DIRS = [
 ]
 
 const MARU_ENTRIES = [
-  'gateway-device.json',
-  'gateway-connection.json',
+  DEVICE_FILE,
+  CONNECTION_FILE,
+  ...LEGACY_SETTINGS_FILES,
   'runs-settings.json',
   'approvals-audit.jsonl',
   'audit',
@@ -24,8 +31,12 @@ export function userDataDir(appData: string): string {
 export type Migration = { from: string | null; copied: string[] }
 
 export function migrateUserData(appData: string, target: string): Migration {
+  const done = (result: Migration): Migration => {
+    migrateSettingsFileNames(target)
+    return result
+  }
   if (MARU_ENTRIES.some((entry) => existsSync(join(target, entry))))
-    return { from: null, copied: [] }
+    return done({ from: null, copied: [] })
   for (const parts of LEGACY_DIRS) {
     const from = join(appData, ...parts)
     const present = MARU_ENTRIES.filter((entry) => existsSync(join(from, entry)))
@@ -38,7 +49,7 @@ export function migrateUserData(appData: string, target: string): Migration {
         preserveTimestamps: true,
       })
     }
-    return { from, copied: present }
+    return done({ from, copied: present })
   }
-  return { from: null, copied: [] }
+  return done({ from: null, copied: [] })
 }
