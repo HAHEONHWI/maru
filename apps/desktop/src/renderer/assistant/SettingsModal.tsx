@@ -28,6 +28,8 @@ import { MemorySettings } from './MemorySettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { DevicesSettings } from './DevicesSettings'
+import { ImportSettings } from './ImportSettings'
+import { importApi } from './fakeImport'
 import { useServerDevices } from './useServerDevices'
 import { ConnectorsSettings } from './ConnectorsSettings'
 import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
@@ -59,6 +61,7 @@ const SECTIONS: {
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
+  { id: 'import', label: 'Import', icon: 'download' },
   { id: 'connectors', label: 'Connectors', icon: 'share' },
   { id: 'setup', label: 'Setup check', icon: 'shield' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
@@ -285,14 +288,15 @@ type Props = {
 export function SettingsModal({ section, versions, connection, onSectionChange, onClose }: Props) {
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
-  const serverPaired = useServerDevices().state !== 'off'
+  const devices = useServerDevices()
+  const serverPaired = devices.state !== 'off'
   const connectorsApi = useServerConnectorsApi()
   const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
   const serverOnly = agents.every((agent) => agent.backend === 'maru-server')
   const sections = SECTIONS.filter(
     (candidate) =>
-      (candidate.id !== 'devices' || serverPaired) &&
+      ((candidate.id !== 'devices' && candidate.id !== 'import') || serverPaired) &&
       (candidate.id !== 'connectors' || connectorsShown) &&
       (candidate.id !== 'briefings' || !serverOnly),
   )
@@ -355,6 +359,13 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'devices' && (
                     <DevicesSettings connection={connection?.maruServer ?? null} />
+                  )}
+                  {candidate.id === 'import' && (
+                    <ImportSettings
+                      api={importApi()}
+                      bots={agents.map((agent) => ({ id: agent.id, name: agent.name }))}
+                      devices={devices}
+                    />
                   )}
                   {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
                   {candidate.id === 'setup' && <SetupCheckSettings />}

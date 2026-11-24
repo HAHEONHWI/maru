@@ -453,20 +453,23 @@ Kinds per source: `claude-code` and `codex` count `sessions`, `messages` (user a
 
 ### 4.4 Desktop
 
-**Settings → Import** is a new settings section that uses `import.run`, and only it:
+**Settings → Import** is a new settings section, shown while a Maru Server is paired. It uses `import.run`:
 
 1. Pick the source (Claude Code, Codex, Grok Bot).
-2. Pick where the data is: the devices from `device.list` that can be read (primary, joined, ssh), plus **This computer** when the app's own machine is not one of them (§5.3).
-3. For Claude Code and Codex, pick the bot whose Workers the sessions become. For Grok Bot, pick the export folder (optional).
-4. **Check** runs a dry run and shows the report. **Import** runs it for real and shows the report again. Both show the `import` events as a progress line.
+2. Pick where the data is: the devices from `device.list` that can be read (primary, joined, ssh), plus **This computer** when the app's own machine is not one of them (§5.3). A client device is not a place.
+3. For Claude Code and Codex, pick the bot whose Workers the sessions become. Check and Import stay disabled until a bot is chosen. Grok Bot sends no bot.
+4. For Grok Bot, optionally pick the data folder and the export folder. **Save the export skill** writes the text from `import.exportSkill` to a `SKILL.md` the person chooses, and writes nothing if they cancel. One line reads: In Grok Bot, ask "Export my bots for Maru". A file picker takes the bundle zip.
+5. **Check** runs a dry run and shows the report. **Import** runs it for real and shows the report again, with the status `Imported.` Both show the `import` events as one progress line (`Staging 2 of 10`, `Reading 1 of 1`, `Writing 4 of 40`).
 
-The section remembers nothing. A rerun is the same three choices. Get started does not change. The new section goes into `STATES` of `scripts/ui-audit.mjs` and into DESIGN.md.
+On **This computer** the main process packs the allowlist with the system `tar` and uploads it with the ticket of §5.3, then calls `import.run` with `device: "upload:<ticket>"`. A chosen bundle zip is the member `bundle.zip`, and `bundle` is `bundle.zip`. Export files are members `export/grok-bot-export-*.json`, and `export` is `export`. On another device those paths are sent as `bundle` and `export` on that device.
+
+A second import shows exactly `An import is already running` and leaves the form as it is. The section remembers nothing. A rerun is the same choices. Get started does not change. The new section goes into `STATES` of `scripts/ui-audit.mjs` and into DESIGN.md.
 
 ## 5. Data on another device
 
 The reader always runs on the primary over a local folder. For any other device, the allowlisted files are first copied into a staging folder, `import/<source>-<date>/staging/<device id>/`, which is removed when the run ends. The copy is a tar stream of exactly the allowlist of §3, created on the device by the system `tar` and unpacked on the primary by the system `tar` with `--no-same-owner --no-same-permissions` into the staging folder. Only regular files are listed, so no symlink crosses. Every path is relative, and the primary refuses a member whose path is absolute or contains `..` before it unpacks. A dry run stages too, and removes the folder afterwards. Source ids carry the original device id (§2.2), so the staged copy and a later local read are the same item.
 
-The allowlist is one table in code, per source. The same table drives the local reader's walk, the ssh command, the joined-device request, and the desktop upload, so it is never repeated.
+The allowlist is one table in the server, per source. The same table drives the local reader's walk, the ssh command, and the joined-device request. The desktop upload keeps a copy of those three arrays, and a test fails when the copy drifts.
 
 ### 5.1 ssh device
 
@@ -482,7 +485,7 @@ When the person picks **This computer** and the app's machine is not the primary
 
 `import.upload.start { source }` answers `{ ticket, path, expiresAt }`. `path` is `/import/<ticket>`. The ticket is valid for 10 minutes. `PUT /import/<ticket>` is signed like a media upload (spec 0027 §2.8): the `x-maru-device`, `x-maru-expires`, and `x-maru-signature` headers cover `mediaSignedText` for `PUT` and that pathname. A query string is ignored. The body limit is 2 GB. An unsigned, expired, or reused ticket is `401` on that `PUT`. A body over the limit is `413`, and nothing is left on disk.
 
-The bytes are unpacked into `import/upload/<ticket>` with the checks of §5. Member names are listed before unpack. An absolute path or `..` is refused. A symlink, a hard link, or any member that is not a regular file or a directory is refused. Paths outside the allowlist are dropped. The folder is mode 0700. `import.run` takes `device: "upload:<ticket>"`, reads that folder, and removes it when the run ends, including a dry run. It refuses an unknown, expired, reused, or not-yet-uploaded ticket, and a ticket issued for another source, and it leaves a folder it did not read. An unused ticket's folder is removed when the ticket expires. The upload never leaves the primary's staging folder.
+The bytes are unpacked into `import/upload/<ticket>` with the checks of §5. Member names are listed before unpack. An absolute path or `..` is refused. A symlink, a hard link, or any member that is not a regular file or a directory is refused. Paths outside the allowlist are dropped, except two names that Settings → Import packs into this upload: `bundle.zip`, and `export/grok-bot-export-*.json`. `import.run` with `device: "upload:<ticket>"` reads them when `bundle` is `bundle.zip` and `export` is `export`, and only then. The folder is mode 0700. `import.run` takes `device: "upload:<ticket>"`, reads that folder, and removes it when the run ends, including a dry run. It refuses an unknown, expired, reused, or not-yet-uploaded ticket, and a ticket issued for another source, and it leaves a folder it did not read. An unused ticket's folder is removed when the ticket expires. The upload never leaves the primary's staging folder.
 
 ## 6. Security
 

@@ -1,0 +1,51 @@
+.import-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.import-settings .settings-row-control > .import-field {
+  width: min(100%, var(--url-input-width));
+  max-width: 100%;
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.import-note,
+.import-status,
+.import-alert,
+.import-done {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.import-note,
+.import-status {
+  color: var(--text-muted);
+}
+
+.import-alert {
+  color: var(--danger);
+}
+
+.import-done {
+  font-weight: var(--weight-medium);
+}
+
+.import-pick {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-report {
+  min-width: 0;
+}

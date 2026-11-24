@@ -16,7 +16,7 @@ import { renderCountReport, type NamedCount } from "../model.js";
 import { MethodError } from "../../protocol/errors.js";
 import type { Services } from "../../protocol/dispatch.js";
 import { stageFromDevice, type RemotePlace } from "./remote.js";
-import { uploadDevice, uploadTicketOf, type UploadImport } from "./upload.js";
+import { UPLOAD_BUNDLE_NAME, UPLOAD_EXPORT_DIR, uploadDevice, uploadTicketOf, type UploadImport } from "./upload.js";
 import { writePlannedCopies } from "./files.js";
 import { extractExportZip, writePlannedBots, writePlannedTeams } from "./grok-bot-bundle.js";
 import { writePlannedProfiles, writePlannedRoutines } from "./grok-bot-memory.js";
@@ -54,6 +54,10 @@ export interface RunAgentImportInput {
   readonly root: string | null;
   readonly exportDir: string | null;
   readonly bundle?: string | null;
+  /** `bundle` was the upload sentinel `bundle.zip`. Resolved after the ticket folder is claimed. */
+  readonly uploadBundle?: boolean;
+  /** `export` was the upload sentinel `export`. The files are already inside the ticket folder. */
+  readonly uploadExport?: boolean;
   readonly dryRun: boolean;
   readonly botId: string | null;
   readonly place?: { readonly kind: "local" } | RemotePlace | UploadImport;
@@ -76,10 +80,12 @@ export async function runImportMethod(
   if (params.bundle !== undefined && source.takesBundle !== true) {
     throw new MethodError("invalid_params", `import ${source.name} does not take a bundle`);
   }
-  const exportDir = params.export === undefined ? null : await inspectExport(params.export);
-  const bundle = params.bundle === undefined ? null : await inspectBundle(params.bundle);
-  const env = services.runEnv;
   const ticket = uploadTicketOf(params.device);
+  const uploadBundle = ticket !== null && params.bundle === UPLOAD_BUNDLE_NAME;
+  const uploadExport = ticket !== null && params.export === UPLOAD_EXPORT_DIR;
+  const exportDir = params.export === undefined || uploadExport ? null : await inspectExport(params.export);
+  const bundle = params.bundle === undefined || uploadBundle ? null : await inspectBundle(params.bundle);
+  const env = services.runEnv;
   const located = await placeForImport(services, source, params, ticket, bundle);
   return runAgentImport({
     db: services.db,
@@ -91,6 +97,8 @@ export async function runImportMethod(
     root: located.root,
     exportDir,
     bundle,
+    ...(uploadBundle ? { uploadBundle: true } : {}),
+    ...(uploadExport ? { uploadExport: true } : {}),
     dryRun: params.dryRun === true,
     botId,
     place: located.place,
@@ -169,7 +177,14 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
     }
     await removeLeftoverStaging(input.dataDir, source);
     await makePrivateDir(input.dataDir, stagingRelative);
-    const exportNames = input.exportDir === null ? [] : await listExportNames(input.exportDir);
+    const exportAlreadyStaged = upload !== null && input.uploadExport === true;
+    const exportDir = exportAlreadyStaged ? join(stagingAbs, UPLOAD_EXPORT_DIR) : input.exportDir;
+    if (exportAlreadyStaged && exportDir !== null) await inspectExport(exportDir);
+    const bundleFile =
+      upload !== null && input.uploadBundle === true
+        ? await inspectBundle(join(stagingAbs, UPLOAD_BUNDLE_NAME))
+        : (input.bundle ?? null);
+    const exportNames = exportDir === null ? [] : await listExportNames(exportDir);
     let remoteCount = 0;
     let files: string[] = [];
     if (place.kind === "ssh" || place.kind === "joined") {
@@ -202,15 +217,21 @@ async function perform(input: RunAgentImportInput): Promise<{ report: string; fo
       tickStage(staged);
     }
     let stagedExport: string | null = null;
-    if (input.exportDir !== null) {
-      stagedExport = await makePrivateDir(input.dataDir, `${stagingRelative}/export`);
-      for (const name of exportNames) {
-        await copyRegularFile(join(input.exportDir, name), join(stagedExport, name), stagingAbs);
-        staged += 1;
+    if (exportDir !== null) {
+      if (exportAlreadyStaged) {
+        stagedExport = exportDir;
+        staged += exportNames.length;
         tickStage(staged);
+      } else {
+        stagedExport = await makePrivateDir(input.dataDir, `${stagingRelative}/export`);
+        for (const name of exportNames) {
+          await copyRegularFile(join(exportDir, name), join(stagedExport, name), stagingAbs);
+          staged += 1;
+          tickStage(staged);
+        }
       }
     }
-    const bundle = await stageBundle(input, stagingRelative);
+    const bundle = await stageBundle(input, stagingRelative, bundleFile);
     const tickRead = track(1, (done, total) => {
       input.emit("reading", done, total);
     });
@@ -391,8 +412,8 @@ async function inspectRoot(from: string): Promise<string | null> {
 async function stageBundle(
   input: RunAgentImportInput,
   stagingRelative: string,
+  bundle: string | null,
 ): Promise<{ readonly dir: string | null; readonly skips: readonly BundleSkip[] }> {
-  const bundle = input.bundle ?? null;
   if (bundle === null) return { dir: null, skips: [] };
   if (input.source.takesBundle !== true) {
     throw new MethodError("invalid_params", `import ${input.source.name} does not take a bundle`);

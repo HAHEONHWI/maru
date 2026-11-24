@@ -59,6 +59,8 @@ import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
+import { registerImportIpc } from './import/ipc'
+import { createImportService } from './import/upload'
 import { createServerMedia } from './server/media'
 import { configureArtifacts, registerArtifactScheme } from './artifacts'
 import { registerArtifactIpc } from './artifactIpc'
@@ -562,6 +564,37 @@ async function runApp(): Promise<void> {
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     fetch: (url, init) => net.fetch(url, init),
   })
+  const stopImportIpc = registerImportIpc({
+    ipc: ipcMain,
+    service: createImportService({
+      call: (method, params) => maruServer.call(method, params),
+      onEvent: (listener) => maruServer.onEvent(listener),
+      target: () => maruServer.target(),
+      sign: (text) => loaded.devices.sign(text),
+      headers: (url) => cloudflareAccessHeaders(url, loaded.access),
+      fetch: (url, init) => net.fetch(url, init),
+    }),
+    getWindow: () => mainWindow,
+    dialog: {
+      showSaveDialog: (options) => {
+        const window = mainWindow
+        return window && !window.isDestroyed()
+          ? dialog.showSaveDialog(window, options)
+          : dialog.showSaveDialog(options)
+      },
+      showOpenDialog: (options) => {
+        const open = {
+          properties: options.properties as ('openFile' | 'openDirectory')[] | undefined,
+          filters: options.filters,
+        }
+        const window = mainWindow
+        return window && !window.isDestroyed()
+          ? dialog.showOpenDialog(window, open)
+          : dialog.showOpenDialog(open)
+      },
+    },
+  })
+  app.on('will-quit', stopImportIpc)
   const notesSync = attachNotes({
     root: join(userData, 'notes'),
     server: maruServer,

@@ -60,6 +60,12 @@ import {
   type ServerSettingsSnapshot,
 } from '../shared/server-settings'
 import {
+  IMPORT_CHANNELS,
+  type ImportApi,
+  type ImportPickResult,
+  type ImportRunResult,
+} from '../shared/import'
+import {
   SERVER_DEVICES_CHANNELS,
   type ServerDevicesApi,
   type ServerDevicesSnapshot,
@@ -450,6 +456,24 @@ const artifactList: ArtifactListApi = {
     ipcRenderer.invoke(ARTIFACT_LIST_CHANNELS.list, query) as Promise<ArtifactListResult>,
 }
 
+const importApi: ImportApi = {
+  run: (request, onProgress) => {
+    const id = crypto.randomUUID()
+    const forward = (_event: IpcRendererEvent, payload: { id?: string; line?: string }) => {
+      if (payload.id === id && typeof payload.line === 'string') onProgress(payload.line)
+    }
+    ipcRenderer.on(IMPORT_CHANNELS.progress, forward)
+    return (
+      ipcRenderer.invoke(IMPORT_CHANNELS.run, id, request) as Promise<ImportRunResult>
+    ).finally(() => {
+      ipcRenderer.removeListener(IMPORT_CHANNELS.progress, forward)
+    })
+  },
+  saveSkill: () => ipcRenderer.invoke(IMPORT_CHANNELS.saveSkill) as Promise<ImportPickResult>,
+  pickBundle: () => ipcRenderer.invoke(IMPORT_CHANNELS.pickBundle) as Promise<ImportPickResult>,
+  pickFolder: () => ipcRenderer.invoke(IMPORT_CHANNELS.pickFolder) as Promise<ImportPickResult>,
+}
+
 const usage: UsageApi = {
   list: (refresh) => ipcRenderer.invoke(USAGE_CHANNEL, refresh) as Promise<UsageListResult>,
 }
@@ -471,6 +495,7 @@ const bridge: MaruBridge = {
   clientPrefs,
   serverSettings,
   serverDevices,
+  import: importApi,
   serverConnectors,
   cleanup,
   setup,

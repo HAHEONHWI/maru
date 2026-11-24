@@ -17,6 +17,7 @@ import type { NotesApi } from './notes'
 import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
+import type { ImportApi } from './import'
 import type { ServerDevicesApi } from './server-devices'
 import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
@@ -44,6 +45,7 @@ export interface MaruBridge {
   readonly clientPrefs: ClientPrefsApi
   readonly serverSettings: ServerSettingsApi
   readonly serverDevices: ServerDevicesApi
+  readonly import: ImportApi
   readonly serverConnectors: ServerConnectorsApi
   readonly cleanup: CleanupApi
   readonly setup: SetupApi
