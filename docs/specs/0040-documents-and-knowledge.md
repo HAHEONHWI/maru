@@ -376,6 +376,8 @@ Visible strings in this pane use Artifact, Document, Collection, Page, and the s
 
 An artifact pane whose `ref` is `doc:<id>` for a collection shows its views as tabs with **Add view**. A table edits cells in place, a board drags cards between groups (a `select` change), and a list shows titles with chosen properties. Filters and sorts are edited per view and stored in the collection's document, so they sync. **New** adds a row with the view's filters already applied. Opening a row opens it as a document tab. A table reads row values from the cached `props` and loads a row's document only when a cell of that row is edited. The stored kind stays `collection`. The UI says **Collection**.
 
+The toolbar is **Add view**, **New**, **Filter**, **Sort**, **Columns**, and **Schema**. A collection with no views says "No views yet." A view with no rows says "No rows yet." A board with no select property says "This board needs a select property." A group with no option is named "(none)". The table paints a window of rows, so a few thousand rows stay one frame. A row's header edits the same property types as a table cell. `created`, `updated`, and `snapshot` are read-only.
+
 #### 5.4 Search
 
 The search box of the artifact list calls `document.search` and lists results with their path and a snippet. Enter opens the first result as `doc:<id>`. When offline it searches titles only and says so. The title filter compares NFC.

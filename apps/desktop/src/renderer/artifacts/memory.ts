@@ -15,14 +15,16 @@ import type {
 import { firstLine, leavesCollection, makesCycle } from '../../shared/document-tree'
 import { applyTextDiff, textAfterRevert } from '../../shared/text-revert'
 import { clearLiveTitles } from './catalog'
+import { isRecord, readArray, readMap, replaceArray, replaceMap } from './collections/yjson'
 
 export type SeedDocument = {
   readonly id: string
   readonly title: string
   readonly parent?: string | null
   readonly body?: string
-  readonly props?: Record<string, string>
+  readonly props?: Record<string, unknown>
   readonly schema?: DocumentRecord['schema']
+  readonly views?: readonly unknown[]
   readonly kind?: DocumentRecord['kind']
   readonly trashed?: boolean
   readonly position?: string
@@ -122,15 +124,16 @@ export function createDocumentsMemory(): DocumentsMemory {
     doc: Y.Doc,
     title: string,
     body: string,
-    props: Record<string, string> | null,
+    props: Record<string, unknown> | null,
+    schema: Record<string, unknown> | null = null,
+    views: readonly unknown[] | null = null,
   ): void {
     doc.transact(() => {
       if (title) doc.getText('title').insert(0, title)
       if (body) doc.getText('body').insert(0, body)
-      if (props) {
-        const map = doc.getMap('props')
-        for (const [key, value] of Object.entries(props)) map.set(key, value)
-      }
+      if (props) replaceMap(doc.getMap('props'), props)
+      if (schema) replaceMap(doc.getMap('schema'), schema)
+      if (views) replaceArray(doc.getArray('views'), [...views])
     })
   }
 
@@ -160,7 +163,15 @@ export function createDocumentsMemory(): DocumentsMemory {
       if (!row) return saveOf(id)
       if (update.byteLength > 0) Y.applyUpdate(row.doc, update)
       const title = firstLine(row.doc.getText('title').toString())
-      row.record = { ...row.record, title, updated: now(), updateSeq: row.record.updateSeq + 1 }
+      row.record = {
+        ...row.record,
+        title,
+        props: row.doc.share.has('props') ? readMap(row.doc, 'props') : row.record.props,
+        schema: row.doc.share.has('schema') ? readMap(row.doc, 'schema') : row.record.schema,
+        views: row.doc.share.has('views') ? readArray(row.doc, 'views') : row.record.views,
+        updated: now(),
+        updateSeq: row.record.updateSeq + 1,
+      }
       emitIndex()
       const save = saveOf(id)
       for (const listener of saveListeners) listener(save)
@@ -183,14 +194,15 @@ export function createDocumentsMemory(): DocumentsMemory {
       if (previous) return { ok: true, document: previous }
       if (input.parent !== null && !rows.has(input.parent)) return missing(input.parent)
       const doc = new Y.Doc()
-      writeDoc(doc, input.title ?? '', input.body ?? '', null)
+      const props = isRecord(input.props) ? input.props : null
+      writeDoc(doc, input.title ?? '', input.body ?? '', props)
       const record: DocumentRecord = {
         id: input.id,
         kind: input.kind,
         parent: input.parent,
         position: input.position,
         title: firstLine(input.title ?? ''),
-        props: null,
+        props,
         schema: null,
         views: null,
         updateSeq: 0,
@@ -314,16 +326,19 @@ export function createDocumentsMemory(): DocumentsMemory {
     seed(documents) {
       for (const document of documents) {
         const doc = new Y.Doc()
-        writeDoc(doc, document.title, document.body ?? '', document.props ?? null)
+        const props = isRecord(document.props) ? document.props : null
+        const schema = isRecord(document.schema) ? document.schema : null
+        const views = Array.isArray(document.views) ? document.views : null
+        writeDoc(doc, document.title, document.body ?? '', props, schema, views)
         const record: DocumentRecord = {
           id: document.id,
           kind: document.kind ?? 'page',
           parent: document.parent ?? null,
           position: document.position ?? 'a0',
           title: firstLine(document.title),
-          props: document.props ?? null,
+          props,
           schema: document.schema ?? null,
-          views: null,
+          views,
           updateSeq: 0,
           updated: now(),
           trashedAt: document.trashed ? now() : null,

@@ -8,6 +8,7 @@ export type DocumentCreateInput = {
   readonly key: string
   readonly title?: string
   readonly body?: string
+  readonly props?: Record<string, unknown>
 }
 
 export type DocumentMoveInput = {

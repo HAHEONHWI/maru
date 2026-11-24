@@ -74,6 +74,11 @@ export const STATES = [
   { id: "artifacts-document", scenario: "default", enter: ["artifacts", "document"] },
   { id: "artifacts-empty", scenario: "default", enter: ["artifacts", "empty"] },
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
+  { id: "collection-table", scenario: "default", enter: ["artifacts", "collection-table"] },
+  { id: "collection-board", scenario: "default", enter: ["artifacts", "collection-board"] },
+  { id: "collection-list", scenario: "default", enter: ["artifacts", "collection-list"] },
+  { id: "collection-filter", scenario: "default", enter: ["artifacts", "collection-filter"] },
+  { id: "collection-empty", scenario: "default", enter: ["artifacts", "collection-empty"] },
   { id: "artifacts-saved-device", scenario: "default", enter: ["artifacts", "saved-device"] },
   { id: "artifacts-saved-server", scenario: "default", enter: ["artifacts", "saved-server"] },
   { id: "artifacts-backed-up", scenario: "default", enter: ["artifacts", "backed-up"] },
@@ -2330,6 +2335,58 @@ export async function enterState(action, arg, mac) {
     const hook = window.__maruDocuments;
     if (!hook) throw new Error("documents audit hook is missing");
     hook.reset();
+    const collectionSeed = (type, withRows) => {
+      const filters =
+        type === "filter"
+          ? [{ property: "status", operator: "eq", value: "open" }]
+          : undefined;
+      const viewType = type === "filter" ? "table" : type;
+      const entry = {
+        id: "view-main",
+        name: viewType === "board" ? "Board" : viewType === "list" ? "List" : "Table",
+        type: viewType,
+      };
+      if (viewType === "board") entry.group = "status";
+      if (filters) entry.filters = filters;
+      const rows = withRows
+        ? [
+            {
+              id: "document-row-open",
+              title: "Write the brief",
+              parent: "collection-tasks",
+              position: "a0",
+              props: { status: "open", rating: 3 },
+            },
+            {
+              id: "document-row-done",
+              title: "Ship the build",
+              parent: "collection-tasks",
+              position: "a1",
+              props: { status: "done", rating: 5 },
+            },
+          ]
+        : [];
+      return [
+        {
+          id: "collection-tasks",
+          title: "Tasks",
+          kind: "collection",
+          schema: {
+            status: {
+              type: "select",
+              name: "Status",
+              options: [
+                { id: "open", name: "Open", color: "gray" },
+                { id: "done", name: "Done", color: "green" },
+              ],
+            },
+            rating: { type: "number", name: "Rating" },
+          },
+          views: [entry],
+        },
+        ...rows,
+      ];
+    };
     const textHas = (needle) => (document.body.textContent || "").includes(needle);
     const field = {
       id: "document-plan",
@@ -2519,13 +2576,40 @@ export async function enterState(action, arg, mac) {
         "details body",
       );
       if (scroller) scroller.scrollTop = 0;
+    } else if (arg === "collection-table") {
+      hook.seed(collectionSeed("table", true));
+      await hook.openDocument("collection-tasks");
+    } else if (arg === "collection-board") {
+      hook.seed(collectionSeed("board", true));
+      await hook.openDocument("collection-tasks");
+    } else if (arg === "collection-list") {
+      hook.seed(collectionSeed("list", true));
+      await hook.openDocument("collection-tasks");
+    } else if (arg === "collection-filter") {
+      hook.seed(collectionSeed("filter", true));
+      await hook.openDocument("collection-tasks");
+    } else if (arg === "collection-empty") {
+      hook.seed(collectionSeed("table", false));
+      await hook.openDocument("collection-tasks");
     } else {
       await hook.openHome();
     }
     await wait(
-      () => document.querySelector(".documents-home, .documents-editor"),
+      () => document.querySelector(".documents-home, .documents-editor, .collection-view"),
       "artifacts",
     );
+    if (arg === "collection-filter") {
+      const button = [...document.querySelectorAll(".collection-toolbar button")].find(
+        (el) => (el.textContent || "").trim() === "Filter",
+      );
+      if (!button) throw new Error("no Filter button");
+      button.click();
+      await wait(() => document.querySelector(".collection-filters"), "filter editor");
+    } else if (arg === "collection-empty") {
+      await wait(() => textHas("No rows yet."), "empty collection");
+    } else if (String(arg).startsWith("collection-")) {
+      await wait(() => document.querySelector(".collection-view[data-view]"), "collection view");
+    }
     if (arg === "saved-device") {
       await wait(
         () => textHas("Saved on this computer") || textHas("Saved on this Mac"),
