@@ -19,6 +19,8 @@ export interface DocumentRow {
   readonly updatedBy: string;
   readonly trashedAt: string | null;
   readonly derivedAt: string | null;
+  readonly conversation: string | null;
+  readonly name: string | null;
 }
 
 export interface StoredUpdate {
@@ -28,7 +30,7 @@ export interface StoredUpdate {
 
 const SELECT_DOCUMENT = `
 SELECT id, kind, parent, position, title, body, props, "schema" AS schema_json, views,
-  ystate, update_seq, created, updated, updated_by, trashed_at, derived_at
+  ystate, update_seq, created, updated, updated_by, trashed_at, derived_at, conversation, name
 FROM documents
 `;
 
@@ -68,6 +70,8 @@ export function toDocumentRecord(row: DocumentRow): DocumentRecord {
     updateSeq: row.updateSeq,
     updated: row.updated,
     trashedAt: row.trashedAt,
+    conversation: row.conversation,
+    name: row.name,
   };
 }
 
@@ -89,6 +93,8 @@ function documentRow(row: Record<string, SQLOutputValue>): DocumentRow {
     updatedBy: text(row, "updated_by"),
     trashedAt: textOrNull(row, "trashed_at"),
     derivedAt: textOrNull(row, "derived_at"),
+    conversation: textOrNull(row, "conversation"),
+    name: textOrNull(row, "name"),
   };
 }
 

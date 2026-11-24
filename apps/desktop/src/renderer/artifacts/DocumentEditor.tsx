@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import type * as Y from 'yjs'
 import { publishDocumentTitle, useDocumentsSnapshot } from './catalog'
+import { titleFieldText } from './titleField'
 import { getDocumentsApi } from './client'
 import { releaseDocument, retainDocument, type DocumentHandle } from './documents'
 import { mountDocumentEditor } from './editorView'
@@ -66,7 +67,7 @@ function TitleField({ documentId, doc }: { documentId: string; doc: Y.Doc }) {
       value={value}
       placeholder="Untitled"
       onChange={(event) => {
-        const next = event.target.value.replace(/[\r\n]/g, '')
+        const next = titleFieldText(event.target.value)
         const current = title.toString()
         if (next === current) return
         doc.transact(() => {

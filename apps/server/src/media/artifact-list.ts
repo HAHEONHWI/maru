@@ -42,6 +42,7 @@ FROM (
   JOIN bots ON bots.id = conversations.bot_id AND bots.archived_at IS NULL
   JOIN json_each(messages.data, '$.attachments') AS item
   WHERE messages.replaced_by IS NULL
+    AND json_extract(item.value, '$.document') IS NULL
     AND (? IS NULL OR messages.conversation_id = ?)
     AND (? IS NULL OR conversations.bot_id = ?)
 ) AS listed

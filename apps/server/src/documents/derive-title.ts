@@ -1,7 +1,8 @@
-/** The title column is the first line of the title text. The Y.Text is left as it is. */
-/** The title column is the first line. The Y.Text itself stays unchanged. */
+import { nfc } from "@chaeyn/maru-protocol";
+
+/** The title column is the first line, stored as Unicode NFC. The Y.Text stays unchanged. */
 export function deriveTitle(title: string): string {
   const split = /[\r\n]/.exec(title);
-  if (split === null) return title;
-  return title.slice(0, split.index);
+  const line = split === null ? title : title.slice(0, split.index);
+  return nfc(line);
 }

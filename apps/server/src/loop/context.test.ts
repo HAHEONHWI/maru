@@ -19,6 +19,7 @@ describe("composeSystem", () => {
     expect(system).toContain("- `maru`: Commands a bot can run.");
     expect(system).toContain("skill:<name>");
     expect(system).toContain("window.maru.sendPrompt(text)");
+    expect(system).toContain("stored as a document the person edits");
     expect(system).not.toContain("# Brief");
     expect(system).not.toContain("BODY-SENTINEL");
   });

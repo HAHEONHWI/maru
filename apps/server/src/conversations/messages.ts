@@ -373,7 +373,9 @@ function attachmentsOf(value: unknown): Attachment[] {
     const size = record["size"];
     if (typeof media !== "string" || typeof name !== "string" || typeof type !== "string" || typeof size !== "number") continue;
     const files = filesOf(record);
-    attachments.push(files === undefined ? { media, name, type, size } : { media, name, type, size, files });
+    const document = record["document"];
+    const base = files === undefined ? { media, name, type, size } : { media, name, type, size, files };
+    attachments.push(typeof document === "string" ? { ...base, document } : base);
   }
   return attachments;
 }

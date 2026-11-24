@@ -1101,6 +1101,18 @@ INSERT INTO documents_fts(documents_fts) VALUES('rebuild');
 UPDATE settings SET key = 'documents.plugin.seeded' WHERE key = 'notes.plugin.seeded';
 `;
 
+/**
+ * Spec 0040 §2.2. A document a bot sent remembers its conversation and NFC file
+ * name. Person and import rows leave both null. SQLite treats those nulls as
+ * distinct, so they do not collide. No foreign key: removing a conversation
+ * must not fail because a document still names it.
+ */
+const DOCUMENT_CONVERSATION_SQL = `
+ALTER TABLE documents ADD COLUMN conversation TEXT;
+ALTER TABLE documents ADD COLUMN name TEXT;
+CREATE UNIQUE INDEX documents_conversation_name ON documents (conversation, name) WHERE trashed_at IS NULL;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1287,6 +1299,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "documents",
     sql: DOCUMENTS_RENAME_SQL,
     foreignKeys: "off",
+  },
+  {
+    version: 37,
+    name: "document_conversation",
+    sql: DOCUMENT_CONVERSATION_SQL,
   },
 ];
 

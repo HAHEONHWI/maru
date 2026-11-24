@@ -19,14 +19,16 @@ function senderKey(message: Message): string {
 }
 
 /**
- * Same sender and same file name in one conversation are versions of one artifact, oldest
+ * Same sender and same file name in one conversation are versions of one file artifact, oldest
  * first (spec 0035); the map is keyed by media id. Another conversation is separate.
+ * A document attachment is not a version.
  */
 export function artifactVersionsOf(messages: readonly Message[]): ArtifactVersions {
   const groups = new Map<string, Entry[]>()
   for (const message of messages) {
     const sender = senderKey(message)
     for (const attachment of message.attachments) {
+      if (attachment.document) continue
       if (!isArtifactFile(attachment)) continue
       const mediaId = parseServerMediaRef(attachment.ref)
       if (!mediaId) continue

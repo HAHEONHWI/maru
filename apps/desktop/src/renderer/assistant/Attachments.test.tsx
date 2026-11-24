@@ -560,25 +560,68 @@ describe('an HTML attachment', () => {
 })
 
 describe('a Markdown attachment', () => {
-  it('draws a document card that opens the rendered page', async () => {
+  it('draws a Markdown card that opens the rendered page', async () => {
     const { serverMediaRef } = await import('../../shared/local-files')
     const store = await import('../workspace/workspaceStore')
     const open = vi.spyOn(store, 'openArtifactVersion').mockImplementation(() => undefined)
-    const notes: AttachmentInfo = {
+    const file: AttachmentInfo = {
       name: 'release-notes.md',
       mimeType: 'text/markdown',
       size: 1024,
       ref: serverMediaRef('a'.repeat(64)),
     }
 
-    renderList([notes])
+    renderList([file])
     expect(screen.getByText('release-notes')).toBeTruthy()
-    expect(screen.getByText(/^Document/)).toBeTruthy()
+    expect(screen.getByText(/^Markdown/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open release-notes' }))
     expect(open).toHaveBeenCalledWith(`maru-artifact://${'a'.repeat(64)}/markdown`, [], {
       name: 'release-notes',
     })
     open.mockRestore()
+  })
+
+  it('opens a document a bot sent in the artifact pane and saves that message', async () => {
+    const { serverMediaRef } = await import('../../shared/local-files')
+    const commands = await import('../artifacts/commands')
+    const saving = await import('./saveArtifact')
+    const open = vi.spyOn(commands, 'openDocumentTab').mockReturnValue('pane-1')
+    const save = vi.spyOn(saving, 'saveArtifactDownload').mockResolvedValue({ ok: true })
+    const mediaId = 'b'.repeat(64)
+    const versions: ArtifactVersions = new Map([
+      [
+        mediaId,
+        {
+          index: 2,
+          total: 2,
+          isLatest: true,
+          siblingUrls: [`maru-artifact://${'c'.repeat(64)}/markdown`],
+        },
+      ],
+    ])
+    const file: AttachmentInfo = {
+      name: '계획.md',
+      mimeType: 'text/markdown',
+      size: 12,
+      ref: serverMediaRef(mediaId),
+      document: 'doc-1',
+    }
+
+    render(
+      <UiProvider container={null}>
+        <ThreadContext.Provider value={{ ...EMPTY_THREAD_SERVICES, artifactVersions: versions }}>
+          <AttachmentList attachments={[file]} label="Attachments" />
+        </ThreadContext.Provider>
+      </UiProvider>,
+    )
+    expect(screen.getByText(/^Document/)).toBeTruthy()
+    expect(screen.queryByText(/Version /)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open 계획' }))
+    expect(open).toHaveBeenCalledWith('doc-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Save 계획.md' }))
+    expect(save).toHaveBeenCalledWith(mediaId, '계획.md', expect.any(String))
+    open.mockRestore()
+    save.mockRestore()
   })
 })
 

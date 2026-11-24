@@ -16,6 +16,7 @@ import {
   parseServerMediaRef,
   THUMB_MAX_EDGE,
 } from '../../shared/local-files'
+import { openDocumentTab } from '../artifacts/commands'
 import { openArtifactVersion, openUrlInPane } from '../workspace/workspaceStore'
 import { recordArtifactOrigin, useArtifactOriginKey } from './artifactOrigins'
 import { artifactZipName, saveArtifactDownload } from './saveArtifact'
@@ -65,11 +66,11 @@ type ChipProps = {
 /** Each kind opens at its own address, so an SVG never reaches the page address that serves HTML. */
 const CARD_KINDS = {
   html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'Page' },
-  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Document' },
+  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Markdown' },
   svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'Drawing' },
 } as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: string }>
 
-/** A file a bot made that opens in a pane: an HTML page, a Markdown document, or an SVG drawing. */
+/** A file a bot made that opens in a pane: an HTML page, a Markdown file, a document, or an SVG drawing. */
 function ArtifactCard({
   attachment,
   mediaId,
@@ -80,14 +81,17 @@ function ArtifactCard({
   version?: ArtifactVersion
 }) {
   const localPath = localPathOf(attachment)
-  const card = CARD_KINDS[artifactKindOf(attachment) ?? 'html']
+  const documentId = attachment.document
+  const card = documentId
+    ? { path: '', icon: 'fileText' as const, label: 'Document' }
+    : CARD_KINDS[artifactKindOf(attachment) ?? 'html']
   const title = attachment.name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || attachment.name
-  const url = artifactUrl(mediaId, card.path)
+  const url = artifactUrl(mediaId, card.path || ARTIFACT_MARKDOWN_PATH)
   const originKey = useArtifactOriginKey()
   const versionText =
-    version && version.total > 1
-      ? `Version ${String(version.index)} of ${String(version.total)}${version.isLatest ? ' · Latest' : ''}`
-      : null
+    documentId || !version || version.total < 2
+      ? null
+      : `Version ${String(version.index)} of ${String(version.total)}${version.isLatest ? ' · Latest' : ''}`
 
   return (
     <li className="artifact-card">
@@ -122,6 +126,10 @@ function ArtifactCard({
         data-variant="primary"
         aria-label={`Open ${title}`}
         onClick={() => {
+          if (documentId) {
+            openDocumentTab(documentId)
+            return
+          }
           recordArtifactOrigin(url, originKey)
           openArtifactVersion(url, version?.siblingUrls ?? [], { name: title })
         }}

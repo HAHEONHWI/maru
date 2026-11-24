@@ -234,6 +234,8 @@ export type AttachmentInfo = {
   ref?: string
   localPath?: string
   alt?: string
+  /** Set when this attachment is a document the bot sent. Open uses `doc:<id>`. */
+  document?: string
 }
 
 export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }

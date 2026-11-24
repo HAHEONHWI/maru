@@ -38,7 +38,7 @@ function attach(
     at: string;
     kind?: "user" | "assistant";
     author?: string | null;
-    attachments: readonly { media: string; name: string; type: string; size: number }[];
+    attachments: readonly { media: string; name: string; type: string; size: number; document?: string }[];
     replacedBy?: string;
   },
 ): void {
@@ -229,6 +229,37 @@ describe("artifact.list", () => {
         attachments: [{ media: "media-nfd", name: decomposed, type: "text/html", size: 4 }],
       });
       expect(listArtifacts(db, {}).artifacts.map((entry) => entry.name)).toEqual([composed]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("skips an attachment that points at a document and keeps a person's Markdown file", () => {
+    const db = open();
+    try {
+      createBot(db, { id: "bot-a", name: "Alpha", conversation: "conv-a" }, T1);
+      attach(db, {
+        id: "msg-person",
+        conversationId: "conv-a",
+        at: T1,
+        kind: "user",
+        attachments: [{ media: "media-person", name: "readme.md", type: "text/markdown", size: 4 }],
+      });
+      attach(db, {
+        id: "msg-doc",
+        conversationId: "conv-a",
+        at: T2,
+        kind: "assistant",
+        author: "bot-a",
+        attachments: [{ media: "media-doc", name: "plan.md", type: "text/markdown", size: 8, document: "doc-1" }],
+      });
+      attach(db, {
+        id: "msg-page",
+        conversationId: "conv-a",
+        at: T3,
+        attachments: [{ media: "media-page", name: "page.html", type: "text/html", size: 3 }],
+      });
+      expect(listArtifacts(db, {}).artifacts.map((entry) => entry.name)).toEqual(["page.html", "readme.md"]);
     } finally {
       db.close();
     }

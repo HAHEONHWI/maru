@@ -10,6 +10,8 @@ describe("derive", () => {
     const doc = new Y.Doc({ gc: true });
     doc.getText("title").insert(0, "Hello\r\nWorld");
     expect(deriveTitle(doc.getText("title").toJSON())).toBe("Hello");
+    const composed = "계획";
+    expect(deriveTitle(`${composed.normalize("NFD")}\nnext`)).toBe(composed);
     expect(deriveDocument(doc).title).toBe("Hello");
     expect(doc.getText("title").toJSON()).toBe("Hello\r\nWorld");
     expect(deriveBody("same")).toBe("same");
