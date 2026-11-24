@@ -63,13 +63,11 @@ export type UpdateEligibility = {
   readonly isPackaged: boolean
   readonly platform: UpdatePlatform
   readonly isCodeSigned: boolean
-  readonly isAppImage: boolean
 }
 
 export function updatesAllowed(env: UpdateEligibility): boolean {
   if (!env.isPackaged) return false
   if (env.platform === 'darwin') return env.isCodeSigned
-  if (env.platform === 'linux') return env.isAppImage
   return false
 }
 
@@ -138,7 +136,7 @@ export function describeDisabledReason(reason: UpdaterDisableReason): string {
     case 'unsigned':
       return 'This unsigned build does not check for updates.'
     case 'unsupported':
-      return 'Automatic updates are only available for the macOS and Linux AppImage installs.'
+      return 'Automatic updates are only available for the signed macOS install.'
   }
 }
 

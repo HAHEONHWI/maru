@@ -372,7 +372,7 @@ export function registerBuiltinPaletteActions(): void {
     group: 'settings',
     title: 'Setup check',
     icon: 'shield',
-    keywords: ['tmux', 'tools', 'deps', 'libfuse', 'install'],
+    keywords: ['tmux', 'tools', 'deps', 'install'],
     run: (ctx) => ctx.openSettings('setup'),
   })
   registerPaletteAction({

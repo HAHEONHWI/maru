@@ -7,7 +7,7 @@
 
 ## Goal
 
-The installed Maru desktop app (macOS arm64 and Linux x64 AppImage) checks a
+The installed Maru desktop app (macOS arm64) checks a
 public release host feed, downloads a newer build in the background, and
 restarts into it after the user agrees. Stable uses
 `https://releases.maru.chaeyn.com/desktop/latest`. Opt-in Beta and Nightly
@@ -22,7 +22,7 @@ channels use `…/desktop/beta` and `…/desktop/nightly`. Updates do not depend
 - In Settings → General → Updates I can pick Stable, Beta, or Nightly, check
   now, and turn automatic checks off.
 - A Nightly or Beta build shows a clear channel label in Settings / About.
-- `install.sh` and the stable DMG/AppImage names keep working from the same
+- `install.sh` and the stable DMG name keep working from the same
   host; `MARU_CHANNEL=nightly` / `beta` / legacy `dev` install from those feeds.
 
 ## Scope
@@ -30,8 +30,8 @@ channels use `…/desktop/beta` and `…/desktop/nightly`. Updates do not depend
 | In | Out |
 |---|---|
 | `electron-updater` + generic provider on R2 (ADR 0011) | Windows |
-| mac arm64 zip (+ keep DMG) and Linux x64 AppImage | Unsigned / unpackaged update checks |
-| `latest-mac.yml` / `latest-linux.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/latest/`, `desktop/beta/`, `desktop/nightly/`, `desktop/dev/` compat) | Shipping a GitHub or R2 token in the repo or binary |
+| mac arm64 zip (+ keep DMG) | Linux desktop packages; unsigned / unpackaged update checks |
+| `latest-mac.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/latest/`, `desktop/beta/`, `desktop/nightly/`, `desktop/dev/` compat) | Shipping a GitHub or R2 token in the repo or binary |
 | Settings → Updates channel + automatic-check + quiet "Restart to update" notice | Forcing install while a run is active without warning |
 | `desktop-dev-build` (Nightly) and `desktop-beta-build` CI (manual dispatch) | End-to-end update against a live R2 object in CI |
 | Unit tests for update policy and channel/version logic | |
@@ -40,8 +40,8 @@ channels use `…/desktop/beta` and `…/desktop/nightly`. Updates do not depend
 
 ### Eligibility
 
-Updates run only when packaged and release-shaped: macOS code-signed app, or
-Linux process started as an AppImage (`APPIMAGE`). Otherwise status is
+Updates run only when packaged and release-shaped: a code-signed macOS app.
+Otherwise status is
 `disabled` and Settings explains that this build does not update.
 
 ### Channels and feeds
@@ -86,12 +86,11 @@ always newer than every Beta and Stable already shipped.
 #### Prerelease build number
 
 `<n>` counts builds of one base version on one channel. The script reads the
-channel feed's `latest-mac.yml` and `latest-linux.yml`:
+channel feed's `latest-mac.yml`:
 
-- A published version with the same base and channel gives `n + 1` (the higher
-  of the two files), so `n` never goes down within a base and installed apps
-  keep updating.
-- A different base, or a clean HTTP 404 on both files, gives `1`. The first
+- A published version with the same base and channel gives `n + 1`, so `n`
+  never goes down within a base and installed apps keep updating.
+- A different base, or a clean HTTP 404, gives `1`. The first
   `0.7.1` Nightly is `0.7.1-nightly.1`.
 - Any other response on any feed it reads, the channel's own or a more stable
   one (network error, 5xx, a feed without `version:`, or a channel feed base
@@ -128,22 +127,16 @@ labeled "Nightly build" when the installed version matches `-nightly.<digits>`
 Tagged release (`desktop-build`):
 
 - mac: zip, DMG, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps
-- linux: AppImage, stable `Maru-linux-x86_64.AppImage` + `.sha256`, `latest-linux.yml`, blockmaps
 - Objects under `desktop/<tag>/` and overwrite `desktop/latest/`
 - `<tag>` always starts with `v` (`desktop/v0.7.0-beta.2/`), also for a channel build whose
   version has none, because the installer asks for `desktop/v<version>/`
 - Objects in a channel folder (`desktop/latest/`, `desktop/beta/`, `desktop/nightly/`,
   `desktop/dev/`) are uploaded with `Cache-Control: no-cache`. Each build overwrites them, and a
   cached installer next to a fresh `.sha256` fails the installer's checksum
-- Stable and Beta keep the Linux job: it runs on a GitHub-hosted runner, not
-  the self-hosted Mac, and only on rare tag or manual runs
 
 Nightly (`desktop-dev-build`, workflow file name kept for history):
 
 - mac artifact shapes as above, version `<base>-nightly.<n>`
-- Linux AppImage skipped by default (only macOS is needed for now); dispatch
-  with `linux=true` to build it. The Linux Nightly feed then keeps its last,
-  older version
 - Objects under `desktop/<version>/`, overwrite `desktop/nightly/`, and mirror
   to `desktop/dev/` for compat
 - Never writes `desktop/latest/`
@@ -152,12 +145,12 @@ Nightly (`desktop-dev-build`, workflow file name kept for history):
 
 Beta (`desktop-beta-build`):
 
-- Same artifact shapes (mac and Linux), version `<base>-beta.<n>`
+- Same mac artifact shapes, version `<base>-beta.<n>`
 - Objects under `desktop/<version>/` and overwrite `desktop/beta/` only
 - Never writes `desktop/latest/` or `desktop/nightly/`
 - Manual `workflow_dispatch` only (main or a release branch ref)
 
-`scripts/publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta]`
+`scripts/publish-desktop-r2.sh <tag> mac [latest|nightly|beta]`
 selects the feed prefix (`latest` default). `nightly` also mirrors to `dev`.
 
 ### Main process
@@ -208,5 +201,5 @@ No `GH_TOKEN` is required on user machines for desktop updates or `install.sh`.
   `sh scripts/install.sh --dry-run`,
   `MARU_CHANNEL=nightly sh scripts/install.sh --dry-run`, and
   `MARU_CHANNEL=beta sh scripts/install.sh --dry-run`.
-- Human: signed mac / AppImage install sees a check against R2; unsigned /
+- Human: a signed mac install sees a check against R2; unsigned /
   `npm run dev` stays disabled (not required in cloud CI).

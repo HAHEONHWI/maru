@@ -55,7 +55,7 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
 
 The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_CHANNEL=beta` / `nightly` select those feeds; legacy `dev` still selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. No GitHub token is required for install.
 
-Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux` / `libfuse2`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
+Supported desktop release assets today: **macOS arm64** (DMG). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
 
 In the app, **Settings → Setup check** lists required and optional tools for this computer and each runs location, with Install or Copy command for anything missing.
 
@@ -79,8 +79,7 @@ Packaged builds (each run deletes `apps/desktop/out/` first so a stale compile c
 ```sh
 npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-mac-arm64.dmg (+ .sha256)
 npm run dist:mac -w @chaeyn/maru-desktop     # Mac arm64: sign + notarize (release / tagged builds)
-npm run dist:linux -w @chaeyn/maru-desktop   # Linux x64 AppImage
-npm run dist -w @chaeyn/maru-desktop         # current platform
+npm run dist -w @chaeyn/maru-desktop         # current platform (macOS arm64)
 ```
 
 Artifacts write to `apps/desktop/release/`.

@@ -23,10 +23,8 @@ export function macAppBundleFromExecPath(execPath: string): string {
 export function readUpdateEligibility(
   app: AppLike,
   platform: NodeJS.Platform,
-  env: NodeJS.ProcessEnv = process.env,
   execPath: string = process.execPath,
 ): UpdateEligibility {
-  const isAppImage = typeof env.APPIMAGE === 'string' && env.APPIMAGE.length > 0
   const isCodeSigned =
     platform === 'darwin' && app.isPackaged
       ? isMacAppCodeSigned(macAppBundleFromExecPath(execPath))
@@ -35,7 +33,6 @@ export function readUpdateEligibility(
     isPackaged: app.isPackaged,
     platform,
     isCodeSigned,
-    isAppImage,
   }
 }
 

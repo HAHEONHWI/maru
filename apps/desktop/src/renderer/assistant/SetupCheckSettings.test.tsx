@@ -25,7 +25,6 @@ const SNAPSHOT: SetupSnapshot = {
         packageManager: 'brew',
         tools: {
           tmux: false,
-          libfuse2: false,
           'claude-code': true,
           cursor: false,
         },

@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-16
-- Updated: 2026-11-18 (Nightly + Beta channels; #247; Nightly base after a Beta)
+- Updated: 2026-11-18 (Nightly + Beta channels; #247; Nightly base after a Beta); 2026-11-24 (Linux AppImage is no longer built or updated. Eligibility is the signed macOS app. `latest-linux.yml` is not part of the feed.)
 - Issue: #147, #169, #247
 - Related: ADR [0003](0003-desktop-toolchain.md), spec [0007](../specs/0007-one-line-installer.md),
   spec [0014](../specs/0014-desktop-auto-update.md), PRODUCT.md §13.1

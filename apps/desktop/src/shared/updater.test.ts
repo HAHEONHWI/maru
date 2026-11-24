@@ -21,7 +21,6 @@ const packagedMacSigned: UpdateEligibility = {
   isPackaged: true,
   platform: 'darwin',
   isCodeSigned: true,
-  isAppImage: false,
 }
 
 describe('updatesAllowed', () => {
@@ -40,16 +39,14 @@ describe('updatesAllowed', () => {
     expect(disableReason(packagedMacSigned)).toBeNull()
   })
 
-  it('allows Linux only as an AppImage', () => {
-    const base: UpdateEligibility = {
+  it('rejects Linux', () => {
+    const linux: UpdateEligibility = {
       isPackaged: true,
       platform: 'linux',
       isCodeSigned: false,
-      isAppImage: true,
     }
-    expect(updatesAllowed(base)).toBe(true)
-    expect(updatesAllowed({ ...base, isAppImage: false })).toBe(false)
-    expect(disableReason({ ...base, isAppImage: false })).toBe('unsupported')
+    expect(updatesAllowed(linux)).toBe(false)
+    expect(disableReason(linux)).toBe('unsupported')
   })
 
   it('rejects other platforms', () => {
@@ -58,7 +55,6 @@ describe('updatesAllowed', () => {
         isPackaged: true,
         platform: 'win32',
         isCodeSigned: true,
-        isAppImage: false,
       }),
     ).toBe(false)
   })
@@ -174,6 +170,7 @@ describe('status copy', () => {
   it('explains disabled builds', () => {
     expect(describeUpdateStatus({ kind: 'disabled', reason: 'dev' })).toMatch(/development/)
     expect(describeUpdateStatus({ kind: 'disabled', reason: 'unsigned' })).toMatch(/unsigned/)
+    expect(describeUpdateStatus({ kind: 'disabled', reason: 'unsupported' })).toMatch(/macOS/)
   })
 
   it('warns before restarting over active work', () => {
