@@ -50,7 +50,7 @@ All names and content in the shots are synthetic.
 | In | Out (later or never) |
 | --- | --- |
 | Split tree of panes in the center column | Tiling the sidebar or the rail |
-| Chat, terminal, run, and browser panes | Editor and notes panes (M3) |
+| Chat, terminal, run, and browser panes | The artifact pane for a file or a document (M3, specs [0035](0035-artifacts.md) and [0040](0040-documents-and-knowledge.md)) |
 | Pop a pane out to its own window and dock it back | Splits inside a popped-out window |
 | Restore the last layout, including popped-out windows | Named layouts (#118) |
 | Keyboard split, focus, move, maximize, close, pop out | Tab groups nested in tab groups, tabs in a popped-out window |
