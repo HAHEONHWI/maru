@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { artifactUrl } from '../../shared/artifacts'
+import { fileArtifactRef } from '../../shared/artifact-ref'
 import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
 import { createPane, resetPaneIds, splitPane } from './splitTree'
 import { getPaneZoom, hydrateWorkspace, resetWorkspaceState } from './workspaceStore'
@@ -88,6 +90,27 @@ describe('zoom target', () => {
     dialog.appendChild(inside.parentElement as HTMLElement)
     document.body.appendChild(dialog)
     expect(zoomTarget(inside)).toEqual({ kind: 'window' })
+  })
+
+  it('leaves page zoom to a file artifact pane and zooms a document pane', () => {
+    const file = createPane(
+      'artifact',
+      fileArtifactRef(artifactUrl('ab'.repeat(32), '/page')),
+      'file-1',
+    )
+    const document = createPane('artifact', 'doc:document-plan', 'doc-1')
+    hydrateWorkspace(
+      {
+        ...createDefaultWorkspaceLayout(splitPane(file, 'file-1', 'row', document)),
+        focusedPaneId: 'file-1',
+      },
+      null,
+    )
+    expect(zoomTarget(slot('file-1'))).toEqual({ kind: 'browser' })
+    expect(applyZoom('in', slot('file-1'))).toBe(false)
+    expect(zoomTarget(slot('doc-1'))).toEqual({ kind: 'pane', paneId: 'doc-1' })
+    expect(applyZoom('in', slot('doc-1'))).toBe(true)
+    expect(getPaneZoom('doc-1')).toBe(1.1)
   })
 })
 

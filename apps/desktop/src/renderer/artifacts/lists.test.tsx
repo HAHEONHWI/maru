@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/assistant'
 import { artifactUrl, ARTIFACT_MARKDOWN_PATH, ARTIFACT_PAGE_PATH } from '../../shared/artifacts'
+import { fileArtifactRef } from '../../shared/artifact-ref'
 import type { ArtifactListQuery, ListedArtifact } from '../../shared/artifactList'
 import { AssistantApp } from '../assistant/AssistantPanel'
 import { resetPaletteActions } from '../assistant/paletteActions'
@@ -103,8 +104,8 @@ describe('artifact lists', () => {
     expect(screen.queryByRole('button', { name: /notes\.md/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /weekly-report\.html/ }))
     expect(seen).toEqual([{ sessionKey: 'agent:chief:main' }])
-    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'browser')
-    expect(pane?.ref).toBe(artifactUrl(HTML_ID, ARTIFACT_PAGE_PATH))
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'artifact')
+    expect(pane?.ref).toBe(fileArtifactRef(artifactUrl(HTML_ID, ARTIFACT_PAGE_PATH)))
   })
 
   it('hides both entries when the server has no method and does not ask again', async () => {
@@ -211,8 +212,8 @@ describe('command palette artifacts', () => {
     fireEvent.change(nested, { target: { value: 'notes' } })
     expect(screen.queryByRole('option', { name: /weekly-report\.html/ })).toBeNull()
     fireEvent.keyDown(nested, { key: 'Enter' })
-    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'browser')
-    expect(pane?.ref).toBe(artifactUrl(NOTES_ID, ARTIFACT_MARKDOWN_PATH))
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'artifact')
+    expect(pane?.ref).toBe(fileArtifactRef(artifactUrl(NOTES_ID, ARTIFACT_MARKDOWN_PATH)))
   })
 
   it('shows no palette entry when the server has no method', async () => {

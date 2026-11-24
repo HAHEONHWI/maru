@@ -1,4 +1,5 @@
 import { isArtifactUrl } from '../../shared/artifacts'
+import { documentIdFromRef, fileUrlFromRef } from '../../shared/artifact-ref'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
 import { artifactPaneTitle } from './artifactTabNames'
 import type { IconName } from '../assistant/icons'
@@ -41,10 +42,8 @@ export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null)
   }
   if (pane.kind === 'new') return 'New tab'
   if (pane.kind === 'artifact' && pane.ref === 'list') return 'Artifacts'
-  if (pane.kind === 'artifact') {
-    const id = pane.ref?.startsWith('doc:') ? pane.ref.slice(4) : pane.ref
-    return documentTabTitle(id)
-  }
+  if (pane.kind === 'artifact' && fileUrlFromRef(pane.ref)) return artifactPaneTitle(pane)
+  if (pane.kind === 'artifact') return documentTabTitle(documentIdFromRef(pane.ref))
   if (pane.kind === 'terminal' || pane.kind === 'run') {
     const ref = parseSessionKey(pane.ref)
     if (!ref) return KIND_LABEL[pane.kind]

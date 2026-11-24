@@ -31,11 +31,13 @@ import { useArtifactListSupport, useArtifactPaletteItems } from '../artifacts/us
 import type { ListedArtifact } from '../../shared/artifactList'
 import { locationLabel } from '../runs/format'
 import { useRuns } from '../runs/useRuns'
-import { listPaletteDocuments, documentTabTitle, useDocumentsRevision } from '../artifacts/catalog'
+import { listPaletteDocuments, useDocumentsRevision } from '../artifacts/catalog'
 import { openDocumentTab } from '../artifacts/commands'
 import { openSessionInPane, getWorkspaceState } from '../workspace/workspaceStore'
 import { listPanes, type PaneNode } from '../workspace/splitTree'
-import { paneAccessibleName } from '../workspace/paneLabel'
+import { paneAccessibleName, paneTabTitle } from '../workspace/paneLabel'
+import { useArtifactTabNames } from '../workspace/useArtifactTabNames'
+import { artifactTabNamesVersion } from '../workspace/artifactTabNames'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
 
 const MAX_SESSIONS_IDLE = 5
@@ -126,11 +128,7 @@ function paneTitle(pane: PaneNode, agents: readonly Agent[]): string {
     return id ? runName(id) : 'Run'
   }
   if (pane.kind === 'browser') return pane.ref ?? 'Browser'
-  if (pane.kind === 'artifact' && pane.ref === 'list') return 'Artifacts'
-  if (pane.kind === 'artifact') {
-    const id = pane.ref?.startsWith('doc:') ? pane.ref.slice(4) : pane.ref
-    return documentTabTitle(id)
-  }
+  if (pane.kind === 'artifact') return paneTabTitle(pane)
   return 'New pane'
 }
 
@@ -293,9 +291,13 @@ function buildNestedSections(
   platform: string,
   agents: readonly Agent[],
   listing: ReturnType<typeof useRuns>['listing'],
+  artifactNames: number,
 ): Section[] {
   const query = rawQuery.trim().toLowerCase()
   const labels = paneShortcutLabels(platform)
+
+  // Tab names live outside React state. artifactNames is their clock.
+  if (artifactNames < 0) return []
 
   if (nested === 'focus-pane') {
     const panes = listPanes(getWorkspaceState().tree)
@@ -459,6 +461,8 @@ type Props = {
 export function CommandPalette({ onClose, onOpenSettings }: Props) {
   const { store, platform } = useAssistant()
   const documentsRevision = useDocumentsRevision()
+  useArtifactTabNames()
+  const artifactNames = artifactTabNamesVersion()
   const container = usePortalContainer()
   const state = useAssistantState()
   const { listing } = useRuns()
@@ -495,11 +499,12 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
       return items.length > 0 ? [{ label: 'Artifacts', items }] : []
     }
     if (mode.kind === 'nested') {
-      return buildNestedSections(mode.nested, query, platform, agents, listing)
+      return buildNestedSections(mode.nested, query, platform, agents, listing, artifactNames)
     }
     return buildRootSections(state, query, platform, ctx, documentsRevision)
   }, [
     documentsRevision,
+    artifactNames,
     listingArtifacts,
     artifactRows,
     artifactSupport,

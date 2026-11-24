@@ -1,3 +1,4 @@
+import { fileUrlFromRef } from '../../shared/artifact-ref'
 import { BROWSER_ZOOM_STEP, clampBrowserZoom } from '../../shared/browser'
 import { findPane } from './splitTree'
 import type { ZoomStep } from './workspaceKeys'
@@ -14,7 +15,7 @@ const WINDOW_ZOOM_KEY = 'maru.window-zoom'
 
 /**
  * What a zoom key changes: the pane that holds the focus, or the whole window when the focus is in no pane.
- * A browser pane zooms its own page, so its keys are left to it.
+ * A browser pane, and a file artifact pane, zoom their own page, so their keys are left to them.
  */
 export function zoomTarget(focus: Element | null): ZoomTarget {
   if (!focus || focus.closest('[role="dialog"], [role="alertdialog"]')) return { kind: 'window' }
@@ -22,7 +23,8 @@ export function zoomTarget(focus: Element | null): ZoomTarget {
   if (!paneId) return { kind: 'window' }
   const pane = findPane(getWorkspaceState().tree, paneId)
   if (!pane) return { kind: 'window' }
-  return pane.kind === 'browser' ? { kind: 'browser' } : { kind: 'pane', paneId }
+  if (pane.kind === 'browser' || fileUrlFromRef(pane.ref)) return { kind: 'browser' }
+  return { kind: 'pane', paneId }
 }
 
 export function steppedZoom(current: number, step: ZoomStep): number {

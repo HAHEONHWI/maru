@@ -70,15 +70,9 @@ export const STATES = [
     scenario: "default",
     enter: ["pane-zoomed"],
   },
-  { id: "notes-empty", scenario: "default", enter: ["notes", "empty"] },
-  { id: "notes-tree", scenario: "default", enter: ["notes", "tree"] },
-  { id: "notes-open", scenario: "default", enter: ["notes", "open"] },
-  {
-    id: "notes-trash",
-    scenario: "default",
-    enter: ["notes", "trash"],
-    reveal: ".notes-trash",
-  },
+  { id: "artifacts-list", scenario: "default", enter: ["artifacts", "list"] },
+  { id: "artifacts-document", scenario: "default", enter: ["artifacts", "document"] },
+  { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
   {
     id: "new-bot",
     scenario: "default",
@@ -2283,45 +2277,56 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
-  if (action === "notes") {
-    const hook = window.__maruNotes;
-    if (!hook) throw new Error("notes audit hook is missing");
+  if (action === "artifacts") {
+    if (arg === "file") {
+      await enterState("palette-artifacts", undefined, mac);
+      const option = await wait(
+        () =>
+          [...document.querySelectorAll(".palette [role='option']")].find((row) =>
+            (row.textContent || "").includes("weekly-report.html"),
+          ),
+        "file artifact",
+      );
+      option.click();
+      await wait(
+        () => document.querySelector("[aria-label='Preview']"),
+        "file artifact preview",
+        15000,
+      );
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
+    const hook = window.__maruDocuments;
+    if (!hook) throw new Error("documents audit hook is missing");
     hook.reset();
-    if (arg === "tree") {
+    if (arg === "list") {
       hook.seed([
-        { id: "note-inbox", title: "Inbox" },
+        { id: "document-inbox", title: "Inbox" },
         {
-          id: "note-plan",
-          title: "Field notes",
+          id: "document-plan",
+          title: "Field report",
           body: "A line about the river.",
         },
-        { id: "note-child", title: "Samples", parent: "note-plan" },
+        { id: "document-child", title: "Samples", parent: "document-plan" },
       ]);
       await hook.openHome();
-    } else if (arg === "open") {
+    } else if (arg === "document") {
       hook.seed([
         {
-          id: "note-plan",
-          title: "Field notes",
+          id: "document-plan",
+          title: "Field report",
           body: "A line about the river.",
           props: { place: "north" },
         },
       ]);
-      await hook.openNote("note-plan");
-    } else if (arg === "trash") {
-      hook.seed([
-        { id: "note-old", title: "Old draft", trashed: true },
-        { id: "note-plan", title: "Field notes" },
-      ]);
-      await hook.openHome();
+      await hook.openDocument("document-plan");
     } else {
       await hook.openHome();
     }
     await wait(
-      () => document.querySelector(".notes-home, .notes-editor"),
-      "notes",
+      () => document.querySelector(".documents-home, .documents-editor"),
+      "artifacts",
     );
-    if (arg === "trash") document.querySelector(".notes-trash")?.scrollIntoView();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

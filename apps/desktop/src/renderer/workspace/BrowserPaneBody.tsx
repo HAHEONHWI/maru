@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { type BrowserDownloadEvent } from '../../shared/browser'
 import { isArtifactUrl } from '../../shared/artifacts'
+import { fileUrlFromRef } from '../../shared/artifact-ref'
 import { normalizeAddress } from '../../shared/browser-address'
 import { useBrowserChrome } from '../browser/browserChromeStore'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
@@ -24,13 +25,14 @@ import {
 } from './workspaceStore'
 
 function resolvePaneUrl(ref: string | null): string {
-  if (!ref) return ''
-  if (isArtifactUrl(ref)) return ref
-  const result = normalizeAddress(ref)
+  const shown = fileUrlFromRef(ref) ?? ref
+  if (!shown) return ''
+  if (isArtifactUrl(shown)) return shown
+  const result = normalizeAddress(shown)
   if (result.kind !== 'refuse') return result.url
   try {
-    const url = new URL(ref)
-    if (url.protocol === 'http:' || url.protocol === 'https:') return ref
+    const url = new URL(shown)
+    if (url.protocol === 'http:' || url.protocol === 'https:') return shown
   } catch {
     // not a URL
   }
@@ -140,18 +142,20 @@ export function BrowserPaneBody({
     setDownloads((rows) => rows.filter((row) => row.id !== id))
   }, [])
 
-  const pageTitle = isArtifactUrl(pane.ref ?? '') ? 'Page' : resolvePaneUrl(pane.ref) || 'Browser'
+  const pageUrl = resolvePaneUrl(pane.ref)
+  const artifactFile = fileUrlFromRef(pane.ref) !== null
+  const pageTitle = isArtifactUrl(pageUrl) ? 'Page' : pageUrl || 'Browser'
   const canFillComposer = useSyncExternalStore(
     subscribeAskFix,
-    () => askFixKey(pane.ref) !== null,
+    () => askFixKey(pageUrl || null) !== null,
     () => false,
   )
   const onAskFix = useCallback(
     (report: string) => {
-      const key = askFixKey(pane.ref)
+      const key = askFixKey(pageUrl || null)
       if (key) composerFill.fill(key, report)
     },
-    [pane.ref],
+    [pageUrl],
   )
   const suspended = activity === 'suspended'
   const chrome = usePaneChrome(pane, pageTitle)
@@ -163,19 +167,19 @@ export function BrowserPaneBody({
       ref={setHostEl}
       className="workspace-pane workspace-pane-browser"
       tabIndex={-1}
-      data-kind="browser"
+      data-kind={pane.kind}
       data-focused={focused || undefined}
       data-maximized={maximized || undefined}
       data-popped-out={poppedOut || undefined}
       data-in-tabs={chrome.inTabs || undefined}
       data-activity={activity}
       data-concealed={concealed || undefined}
-      aria-label="Browser"
+      aria-label={artifactFile ? 'Artifact' : 'Browser'}
       aria-hidden={concealed || undefined}
     >
       {chrome.inTabs ? (
         <PaneHeader
-          kind="browser"
+          kind={pane.kind}
           title={pageTitle}
           focused={focused}
           maximized={maximized}
@@ -191,7 +195,7 @@ export function BrowserPaneBody({
       ) : null}
       <BrowserView
         paneId={pane.id}
-        src={resolvePaneUrl(pane.ref)}
+        src={pageUrl}
         zoom={zoom}
         history={history}
         asideLabel={asideLabel}
@@ -216,7 +220,7 @@ export function BrowserPaneBody({
           canFillComposer ? null : 'Open a conversation to ask the bot about this page.'
         }
         onPagePrompt={(text) => {
-          const key = askFixKey(pane.ref)
+          const key = askFixKey(pageUrl || null)
           return key !== null && composerFill.fill(key, text)
         }}
       />

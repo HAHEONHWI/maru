@@ -51,6 +51,16 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
   }
 
   if (kind === 'artifact') {
+    const webview = slot.querySelector<HTMLElement>('webview')
+    if (webview) {
+      webview.focus()
+      return
+    }
+    const view = slot.querySelector<HTMLElement>('.browser-view')
+    if (view) {
+      view.focus()
+      return
+    }
     const search = slot.querySelector<HTMLElement>('.documents-search')
     if (search) {
       search.focus()

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import { artifactMediaId, isArtifactUrl } from '../../shared/artifacts'
+import { isArtifactUrl } from '../../shared/artifacts'
+import { fileArtifactRef, paneKeepsGuest } from '../../shared/artifact-ref'
+import { planFileArtifactOpen } from '../artifacts/openFileArtifact'
 import { clampBrowserZoom } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
 import type { PaneDockTarget, PaneWindowsApi } from '../../shared/pane-windows'
@@ -409,50 +411,53 @@ function resolveOpenUrl(raw: string): string | null {
 export function openArtifactVersion(
   raw: string,
   siblingUrls: readonly string[],
-  opts?: { name?: string },
+  opts?: { name?: string; fromPaneId?: string },
 ): void {
   const url = resolveOpenUrl(raw)
-  if (!url) return
+  if (!url || !isArtifactUrl(url)) return
 
-  const mediaId = artifactMediaId(url)
-  const browsers = listPanes(state.tree).filter((pane) => pane.kind === 'browser')
-
-  // A pane's ref follows the guest: it may be the same page with a hash or a path added.
-  const shown = mediaId
-    ? browsers.find((pane) => pane.ref && artifactMediaId(pane.ref) === mediaId)
-    : null
-  if (shown) {
-    rememberOpenedName(shown.id, opts?.name)
-    focusPane(shown.id)
+  const plan = planFileArtifactOpen({
+    panes: listPanes(state.tree),
+    focusedPaneId: state.focusedPaneId,
+    url,
+    siblingUrls,
+    fromPaneId: opts?.fromPaneId,
+  })
+  if (plan.type === 'focus') {
+    rememberOpenedName(plan.paneId, opts?.name)
+    focusPane(plan.paneId)
     return
   }
-
-  const siblingIds = new Set(
-    siblingUrls.map(artifactMediaId).filter((id): id is string => id !== null),
-  )
-  const siblingPane =
-    siblingIds.size === 0
-      ? null
-      : (browsers.find((pane) => pane.ref && siblingIds.has(artifactMediaId(pane.ref) ?? '')) ??
-        null)
-  if (siblingPane) {
-    rememberOpenedName(siblingPane.id, opts?.name)
-    const tree = updatePane(state.tree, siblingPane.id, { ref: url })
+  if (plan.type === 'replace' || plan.type === 'fill') {
+    rememberOpenedName(plan.paneId, opts?.name)
+    const tree = updatePane(state.tree, plan.paneId, { kind: 'artifact', ref: plan.ref })
     setState({
       ...state,
       tree,
-      focusedPaneId: siblingPane.id,
-      maximizedPaneId: state.maximizedPaneId ? siblingPane.id : null,
+      focusedPaneId: plan.paneId,
+      maximizedPaneId: plan.type === 'replace' && state.maximizedPaneId ? plan.paneId : null,
     })
     return
   }
 
-  openUrlInPane(url, opts)
+  const pane = createPane('artifact', plan.ref)
+  rememberOpenedName(pane.id, opts?.name)
+  if (plan.beside && findPane(state.tree, plan.beside)) {
+    const group = findTabGroup(state.tree, plan.beside)
+    const index = group ? group.tabs.findIndex((tab) => tab.id === plan.beside) + 1 : undefined
+    setState(withTab(state, pane, { groupId: group?.id, index }))
+    return
+  }
+  setState(withTab(state, pane))
 }
 
 export function openUrlInPane(raw: string, opts?: { fromPaneId?: string; name?: string }): void {
   const url = resolveOpenUrl(raw)
   if (!url) return
+  if (isArtifactUrl(url)) {
+    openArtifactVersion(url, [], opts)
+    return
+  }
 
   const existing = findPaneByRef(state.tree, url, 'browser')
   if (existing && !opts?.fromPaneId) {
@@ -504,7 +509,7 @@ export function resetLayout(): void {
   }
   poppedOutEntries = []
   for (const pane of listPanes(state.tree)) {
-    if (pane.kind === 'browser') destroyGuest(pane.id)
+    if (paneKeepsGuest(pane)) destroyGuest(pane.id)
   }
   paneZooms = {}
   const tree = createDefaultLayout()
@@ -534,10 +539,17 @@ export function fillNewPaneAsChat(paneId: string): void {
 
 export function updateBrowserPaneUrl(paneId: string, url: string): void {
   const pane = findPane(state.tree, paneId)
-  if (!pane || pane.kind !== 'browser') return
+  if (!pane) return
+  if (pane.kind === 'artifact') {
+    if (!isArtifactUrl(url)) return
+    const next = fileArtifactRef(url)
+    if (pane.ref === next) return
+    setState({ ...state, tree: updatePane(state.tree, paneId, { ref: next }) })
+    return
+  }
+  if (pane.kind !== 'browser') return
   if (pane.ref === url) return
-  const tree = updatePane(state.tree, paneId, { ref: url })
-  setState({ ...state, tree })
+  setState({ ...state, tree: updatePane(state.tree, paneId, { ref: url }) })
 }
 
 export function replacePaneSession(paneId: string, key: SessionKey): void {
@@ -555,7 +567,7 @@ export function replacePaneSession(paneId: string, key: SessionKey): void {
 
 export function closeWorkspacePane(paneId: string): void {
   const pane = findPane(state.tree, paneId)
-  if (pane?.kind === 'browser') destroyGuest(paneId)
+  if (paneKeepsGuest(pane)) destroyGuest(paneId)
   forgetArtifactName(paneId)
   if (paneId in paneZooms) {
     const restZooms: Record<string, number> = {}
@@ -817,7 +829,7 @@ export function requestPopOut(paneId: string, title = 'Pane'): void {
     slot && typeof HTMLElement !== 'undefined' && slot instanceof HTMLElement ? slot : null,
   )
   const windowId = newPopoutWindowId(paneId)
-  if (pane.kind === 'browser') destroyGuest(paneId)
+  if (paneKeepsGuest(pane)) destroyGuest(paneId)
   const entry: PoppedOutWindowV1 = {
     id: windowId,
     pane,

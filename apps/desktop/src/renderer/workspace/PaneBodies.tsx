@@ -28,6 +28,7 @@ import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { usePaneChrome } from './paneChrome'
+import { artifactPaneBranch } from '../../shared/artifact-ref'
 import { useArtifactPaneTitle } from '../artifacts/catalog'
 import { ArtifactPaneContent } from '../artifacts/ArtifactPane'
 import { paneAccessibleName } from './paneLabel'
@@ -860,7 +861,7 @@ export function PaneBody({
     )
   }
 
-  if (pane.kind === 'browser') {
+  if (pane.kind === 'browser' || artifactPaneBranch(pane) === 'file') {
     return (
       <BrowserPaneBody
         pane={pane}

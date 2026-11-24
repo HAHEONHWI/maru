@@ -217,6 +217,68 @@ describe('tab groups in the layout document', () => {
     }
   })
 
+  it('reads a version 3 layout as artifact panes and keeps a web browser', () => {
+    const file = `maru-artifact://${'ab'.repeat(32)}/markdown`
+    const parsed = parseWorkspaceLayoutDocument({
+      version: 3,
+      tree: {
+        type: 'tabs',
+        id: 'tabs-1',
+        tabs: [
+          { type: 'pane', id: 'doc-1', kind: 'note', ref: 'plan' },
+          { type: 'pane', id: 'home-1', kind: 'notes', ref: null },
+          { type: 'pane', id: 'file-1', kind: 'browser', ref: file },
+          { type: 'pane', id: 'web-1', kind: 'browser', ref: 'https://example.com/' },
+        ],
+        activeId: 'doc-1',
+      },
+      focusedPaneId: 'doc-1',
+      maximizedPaneId: null,
+      mainWindow: null,
+      poppedOut: [
+        {
+          id: 'pop-file',
+          pane: { type: 'pane', id: 'file-2', kind: 'browser', ref: `${file}#top` },
+          bounds: { x: 1, y: 2, width: 640, height: 480 },
+          displayId: null,
+        },
+      ],
+      paneZooms: {},
+    })
+    expect(parsed).toMatchObject({
+      version: WORKSPACE_LAYOUT_VERSION,
+      tree: {
+        type: 'tabs',
+        tabs: [
+          { id: 'doc-1', kind: 'artifact', ref: 'doc:plan' },
+          { id: 'home-1', kind: 'artifact', ref: 'list' },
+          { id: 'file-1', kind: 'artifact', ref: `file:${file}` },
+          { id: 'web-1', kind: 'browser', ref: 'https://example.com/' },
+        ],
+      },
+      poppedOut: [{ pane: { id: 'file-2', kind: 'artifact', ref: `file:${file}#top` } }],
+    })
+    const again = parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(parsed)))
+    expect(again).toEqual(parsed)
+  })
+
+  it('rewrites a version 4 browser pane that still holds a file address', () => {
+    const file = `maru-artifact://${'cd'.repeat(32)}/`
+    const parsed = parseWorkspaceLayoutDocument({
+      version: 4,
+      tree: { type: 'pane', id: 'file-1', kind: 'browser', ref: file },
+      focusedPaneId: 'file-1',
+      maximizedPaneId: null,
+      mainWindow: null,
+      poppedOut: [],
+      paneZooms: {},
+    })
+    expect(parsed).toMatchObject({
+      version: 4,
+      tree: { type: 'pane', id: 'file-1', kind: 'artifact', ref: `file:${file}` },
+    })
+  })
+
   it('rewrites an old pane kind in a patch so it is not stored again', () => {
     const patch = parseWorkspaceLayoutPatch({
       tree: { type: 'pane', id: 'note-1', kind: 'note', ref: 'note-plan' },

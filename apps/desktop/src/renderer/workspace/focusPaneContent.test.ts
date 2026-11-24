@@ -58,6 +58,32 @@ describe('focusPaneContent browser', () => {
     expect(document.activeElement?.classList.contains('browser-view-address')).toBe(true)
   })
 
+  it('focuses the file guest in an artifact pane', () => {
+    document.body.innerHTML = `
+      <div data-pane-id="file-1">
+        <section class="workspace-pane">
+          <div class="browser-view" tabindex="-1" id="view">
+            <webview id="guest" tabindex="-1"></webview>
+          </div>
+        </section>
+      </div>
+    `
+    focusPaneContent('file-1', 'artifact')
+    expect(document.activeElement?.id).toBe('guest')
+  })
+
+  it('focuses the document filter in an artifact pane', () => {
+    document.body.innerHTML = `
+      <div data-pane-id="list-1">
+        <section class="workspace-pane">
+          <input class="documents-search" id="filter" />
+        </section>
+      </div>
+    `
+    focusPaneContent('list-1', 'artifact')
+    expect(document.activeElement?.id).toBe('filter')
+  })
+
   it('focuses the first new-pane option', () => {
     document.body.innerHTML = `
       <div data-pane-id="n1">
