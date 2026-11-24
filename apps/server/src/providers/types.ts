@@ -39,7 +39,13 @@ export type ModelContent =
   | {
       readonly role: "user";
       readonly text: string;
-      readonly images?: readonly { readonly mediaType: string; readonly data: string }[];
+      readonly images?: readonly {
+        readonly mediaType: string;
+        readonly data: string;
+        /** The attachment's name and stored path, so a wire without image blocks can point at the file. */
+        readonly name?: string;
+        readonly path?: string;
+      }[];
       readonly files?: readonly { readonly name: string; readonly type: string; readonly size: number; readonly path: string }[];
     }
   | {
@@ -68,9 +74,16 @@ export type AgentToolCall = {
   readonly narration: string;
 };
 
+/** A content block a model receives: the text of a prompt or tool result, or an image's bytes. */
+export type ContentBlock =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "image"; readonly mimeType: string; readonly data: string };
+
 export type AgentToolResult = {
   readonly text: string;
   readonly isError: boolean;
+  /** Blocks beyond the text, such as an image a tool read, when the wire can carry them. */
+  readonly content?: readonly ContentBlock[];
 };
 
 export type ProviderCallOptions = {

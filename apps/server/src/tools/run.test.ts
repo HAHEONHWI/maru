@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { executeTool, interruptRunningTurns, setToolRunner, unavailableTool, type StoredToolCall } from "../loop/engine.js";
 import { botFolder } from "../permissions/paths.js";
 import { SECRETS_FILENAME } from "../secrets/store.js";
+import { IMAGE_LIMIT_BYTES } from "./image-file.js";
 import { runTool, type ToolEnvironment } from "./run.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -255,6 +256,49 @@ describe("runTool", () => {
     const binary = await callTool(fixture, "read", { path: "binary.txt" });
     expect(binary).toMatchObject({ status: "failed", text: "Not a text file" });
     expect(binary.text).not.toContain("visible-nul-tail");
+  });
+
+  it("returns an image block for a picture and text for a text file", async () => {
+    const fixture = openFixture("read-only");
+    mkdirSync(fixture.folder, { recursive: true });
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    writeFileSync(join(fixture.folder, "shot.png"), png);
+    writeFileSync(join(fixture.folder, "picture.txt"), png);
+    writeFileSync(join(fixture.folder, "page.txt"), "hello");
+    writeFileSync(join(fixture.folder, "fake.png"), "not a picture");
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    writeFileSync(join(fixture.folder, "shot.jpg"), jpeg);
+
+    const image = await callTool(fixture, "read", { path: "shot.png" });
+    expect(image.status).toBe("done");
+    expect(image.text).toContain("shot.png");
+    expect(image.text).not.toContain(png.toString("base64"));
+    expect(image.content).toEqual([{ type: "image", mimeType: "image/png", data: png.toString("base64") }]);
+
+    const disguised = await callTool(fixture, "read", { path: "picture.txt" });
+    expect(disguised.content).toEqual([{ type: "image", mimeType: "image/png", data: png.toString("base64") }]);
+
+    const photo = await callTool(fixture, "read", { path: "shot.jpg" });
+    expect(photo.content?.[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+
+    const text = await callTool(fixture, "read", { path: "page.txt" });
+    expect(text).toMatchObject({ status: "done", text: "hello" });
+    expect(text.content).toBeUndefined();
+
+    const named = await callTool(fixture, "read", { path: "fake.png" });
+    expect(named).toMatchObject({ status: "done", text: "not a picture" });
+    expect(named.content).toBeUndefined();
+
+    const big = join(fixture.folder, "big.png");
+    writeFileSync(big, png.subarray(0, 8));
+    truncateSync(big, IMAGE_LIMIT_BYTES + 1);
+    const over = await callTool(fixture, "read", { path: "big.png" });
+    expect(over.status).toBe("failed");
+    expect(over.text).toContain("limit");
+    expect(over.content).toBeUndefined();
   });
 
   it("edits one match and refuses zero or many", async () => {

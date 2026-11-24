@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
-import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { DraftSubject } from "../approvals/draft.js";
 import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
@@ -26,6 +26,7 @@ import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
 import type { ConnectIntent } from "../connectors/card.js";
 import { connectorToolName, inspectConnectorCall, runConnectorTool, type InspectedCall } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
+import { IMAGE_LIMIT_BYTES, imageContent, imageMediaType, imagePayload, sizeText, tooLargeText } from "./image-file.js";
 import { searchHistory } from "./history.js";
 import { redactStoredText } from "./redact.js";
 
@@ -663,7 +664,15 @@ async function readTool(target: string, offset: number, limit: number, signal: A
     return outcome("done", text, text);
   }
   if (isAborted(signal)) return stopped();
+  // A picture over the limit is refused from its header, so a large file is not loaded into the turn.
+  if (info.size > IMAGE_LIMIT_BYTES) {
+    const head = await readPrefix(target, 12);
+    if (imageMediaType(head) !== null) return outcome("failed", "Image too large", tooLargeText(info.size));
+  }
   const buffer = await readFile(target);
+  const image = imagePayload(buffer);
+  if (image.kind === "image") return imageOutcome(image, target);
+  if (image.kind === "too-large") return outcome("failed", "Image too large", tooLargeText(image.bytes));
   if (buffer.includes(0)) return outcome("failed", "Not a text file", "Not a text file");
   const text = textLines(buffer.toString("utf8")).slice(offset, offset + limit).join("\n");
   return outcome("done", text, text);
@@ -966,6 +975,30 @@ function outcome(status: ToolOutcome["status"], summary: string, text: string, c
     text: capText(redactStoredText(text)),
     ...(connect === undefined ? {} : { connect }),
   };
+}
+
+function imageOutcome(
+  image: { readonly mediaType: string; readonly data: string; readonly bytes: number },
+  target: string,
+): ToolOutcome {
+  const summary = `Read ${basename(target)} (${image.mediaType}, ${sizeText(image.bytes)})`;
+  return {
+    status: "done",
+    summary: capSummary(redactStoredText(summary)),
+    text: capText(redactStoredText(summary)),
+    content: [imageContent(image)],
+  };
+}
+
+async function readPrefix(target: string, length: number): Promise<Uint8Array> {
+  const handle = await open(target, "r");
+  try {
+    const buffer = Buffer.alloc(length);
+    const read = await handle.read(buffer, 0, length, 0);
+    return buffer.subarray(0, read.bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 function stopped(): ToolOutcome {

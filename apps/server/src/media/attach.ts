@@ -61,17 +61,22 @@ async function blocksFor(
   attachments: readonly { readonly name: string; readonly type: string; readonly size: number; readonly media: string }[],
   images: boolean,
 ): Promise<{
-  images: { mediaType: string; data: string }[];
+  images: { mediaType: string; data: string; name: string; path: string }[];
   files: { name: string; type: string; size: number; path: string }[];
 }> {
-  const imageBlocks: { mediaType: string; data: string }[] = [];
+  const imageBlocks: { mediaType: string; data: string; name: string; path: string }[] = [];
   const fileBlocks: { name: string; type: string; size: number; path: string }[] = [];
   for (const attachment of attachments) {
     const path = mediaPath(dataDir, attachment.media);
     const info = await stat(path);
     if (!info.isFile() || info.size !== attachment.size) throw new Error("stored media has the wrong size");
     if (images && attachment.type.startsWith("image/")) {
-      imageBlocks.push({ mediaType: attachment.type, data: (await readFile(path)).toString("base64") });
+      imageBlocks.push({
+        mediaType: attachment.type,
+        data: (await readFile(path)).toString("base64"),
+        name: attachment.name,
+        path,
+      });
     } else {
       fileBlocks.push({ name: attachment.name, type: attachment.type, size: attachment.size, path });
     }

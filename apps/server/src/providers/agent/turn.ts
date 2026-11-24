@@ -72,7 +72,11 @@ export async function runAgentTool(input: {
     appendEvent(input.host.db, { type: "message", ref: messageId, createdAt: input.host.now().toISOString() });
   });
   input.host.hub.flush();
-  return { text: stored.result ?? "", isError: outcome.status !== "done" };
+  return {
+    text: stored.result ?? "",
+    isError: outcome.status !== "done",
+    ...(outcome.content === undefined ? {} : { content: outcome.content }),
+  };
 }
 
 function failedStep(name: string, callId: string, args: string, narration: string | null, batch: string): StepData {
