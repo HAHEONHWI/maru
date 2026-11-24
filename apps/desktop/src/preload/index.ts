@@ -442,6 +442,9 @@ const documents: DocumentsApi = {
   restore: (input) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.restore, input),
   stageMedia: (name, type, bytes) =>
     ipcRenderer.invoke(DOCUMENTS_CHANNELS.stageMedia, name, type, bytes),
+  search: (query) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.search, query),
+  backlinks: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.backlinks, id),
+  readPendingMedia: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.readPendingMedia, id),
   quarantine: () => ipcRenderer.invoke(DOCUMENTS_CHANNELS.quarantine),
   quarantineState: (dataId, id) =>
     ipcRenderer.invoke(DOCUMENTS_CHANNELS.quarantineState, dataId, id),

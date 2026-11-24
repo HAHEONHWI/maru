@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type MouseEvent } from 'react'
+import { useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import type { DocumentRecord } from '@chaeyn/maru-protocol'
 import { Icon } from '../assistant/icons'
 import {
@@ -14,6 +14,8 @@ import { useDocumentsSnapshot } from './catalog'
 import { openListedArtifact } from './openArtifact'
 import { useArtifactListSupport, useArtifactPaletteItems } from './useArtifactList'
 import { QuarantineList } from './status/QuarantineList'
+import { useDocumentSearch } from './search/query'
+import { SearchResults } from './search/results'
 import {
   DOCUMENT_DRAG,
   openDocumentTab,
@@ -28,14 +30,10 @@ export function ArtifactsHome() {
   const snapshot = useDocumentsSnapshot()
   const alert = useDocumentAlert()
   const [query, setQuery] = useState('')
+  const search = useDocumentSearch(query)
   const documents = snapshot.documents
   const needle = nfc(query.trim()).toLowerCase()
-  const matches = needle
-    ? documents.filter(
-        (document) =>
-          document.trashedAt === null && nfc(document.title).toLowerCase().includes(needle),
-      )
-    : null
+  const searching = nfc(query.trim()).length > 0
   const tree = documentTree(documents)
   const inbox = inboxDocument(documents)
   const inboxChildren = inbox ? (findNode(tree, inbox.id)?.children ?? []) : []
@@ -49,6 +47,7 @@ export function ArtifactsHome() {
         placeholder="Filter documents"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => openFirstResult(event, search)}
       />
       {alert ? (
         <p className="documents-alert" role="alert">
@@ -57,18 +56,8 @@ export function ArtifactsHome() {
       ) : null}
       <QuarantineList />
       {!live && !needle ? <p className="documents-empty">No documents yet.</p> : null}
-      {matches ? (
-        <section className="documents-section" aria-label="Matches">
-          <h2>Matches</h2>
-          {matches.length === 0 ? <p className="documents-empty">No documents match.</p> : null}
-          <ul className="documents-list">
-            {matches.map((document) => (
-              <li key={document.id}>
-                <DocumentRow document={document} depth={0} />
-              </li>
-            ))}
-          </ul>
-        </section>
+      {searching ? (
+        <SearchResults state={search} />
       ) : (
         <>
           <section className="documents-section documents-recent" aria-label="Recent">
@@ -238,6 +227,17 @@ function DocumentRow({ document, depth }: { document: DocumentRecord; depth: num
       </button>
     </div>
   )
+}
+
+function openFirstResult(
+  event: KeyboardEvent<HTMLInputElement>,
+  search: ReturnType<typeof useDocumentSearch>,
+): void {
+  if (event.key !== 'Enter') return
+  const hit = search.hits[0]
+  if (!hit || search.status !== 'ready') return
+  event.preventDefault()
+  openDocumentTab(hit.id, event.metaKey || event.ctrlKey)
 }
 
 function openFromClick(event: MouseEvent, id: string): void {

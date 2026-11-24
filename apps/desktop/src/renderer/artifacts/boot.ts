@@ -1,6 +1,7 @@
 import { startCatalog } from './catalog'
 import { getDocumentsApi, getDocumentsMemory, documentsAreFake } from './client'
 import { openDocumentWhenReady, openArtifactsHomeWhenReady, setDocumentAlert } from './commands'
+import { insertActiveDocumentText } from './editorView'
 import type { DocumentStatusSeed, SeedDocument } from './memory'
 
 type DocumentsAuditHook = {
@@ -10,6 +11,7 @@ type DocumentsAuditHook = {
   openDocument(id: string): Promise<string>
   show(status: DocumentStatusSeed): void
   warn(message: string): void
+  typeLinks(text: string): void
 }
 
 declare global {
@@ -44,6 +46,9 @@ export function bootDocuments(): void {
     },
     warn(message) {
       setDocumentAlert(message)
+    },
+    typeLinks(text) {
+      insertActiveDocumentText(text)
     },
   }
 }

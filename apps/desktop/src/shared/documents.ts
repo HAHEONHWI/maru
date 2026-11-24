@@ -1,4 +1,5 @@
 import type { DocumentRecord } from '@chaeyn/maru-protocol'
+import type { DocumentBacklinkAnswer, DocumentSearchHit } from './document-links'
 
 export type DocumentCreateInput = {
   readonly id: string
@@ -42,6 +43,9 @@ export const DOCUMENTS_CHANNELS = {
   trash: 'documents:trash',
   restore: 'documents:restore',
   stageMedia: 'documents:stage-media',
+  search: 'documents:search',
+  backlinks: 'documents:backlinks',
+  readPendingMedia: 'documents:read-pending-media',
   quarantine: 'documents:quarantine',
   quarantineState: 'documents:quarantine-state',
   revisions: 'documents:revisions',
@@ -88,6 +92,10 @@ export type DocumentRevertInput = {
 
 export type DocumentRevertResult = { ok: true } | { ok: false; message: string }
 
+export type DocumentSearchAnswer =
+  | { readonly offline: false; readonly documents: readonly DocumentSearchHit[] }
+  | { readonly offline: true }
+
 export type DocumentsSnapshot = {
   readonly dataId: string | null
   readonly offline: boolean
@@ -119,6 +127,12 @@ export interface DocumentsApi {
   restore(input: DocumentIdInput): Promise<DocumentMutation>
   /** Hash the bytes, store them under media-pending, and return the sha256 id. */
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
+  /** `document.search` while online. `{ offline: true }` when the server cannot answer. */
+  search(query: string): Promise<DocumentSearchAnswer>
+  /** Server links when online, plus unresolved mentions from cached bodies. */
+  backlinks(id: string): Promise<DocumentBacklinkAnswer>
+  /** Pending media bytes for a preview before upload, or null. */
+  readPendingMedia(id: string): Promise<{ bytes: Uint8Array; type: string } | null>
   quarantine(): Promise<QuarantinedDocument[]>
   /** State plus pending for a quarantined document, for a later Markdown export. */
   quarantineState(dataId: string, id: string): Promise<Uint8Array | null>

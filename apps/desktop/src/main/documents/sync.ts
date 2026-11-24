@@ -10,10 +10,13 @@ import type {
   DocumentRevertResult,
   DocumentRevision,
   DocumentSave,
+  DocumentSearchAnswer,
   DocumentsBackup,
   DocumentsSnapshot,
   QuarantinedDocument,
 } from '../../shared/documents'
+import type { DocumentBacklinkAnswer } from '../../shared/document-links'
+import { backlinksFrom, loadCachedDocuments } from './document-query'
 import { decodeBase64Url, encodeBase64Url, isCacheId } from './bytes'
 import { createDocumentsCache, type DocumentsCache } from './cache'
 
@@ -63,6 +66,9 @@ export type DocumentsSync = {
   trash(input: DocumentIdInput): Promise<DocumentMutation>
   restore(input: DocumentIdInput): Promise<DocumentMutation>
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
+  search(query: string): Promise<DocumentSearchAnswer>
+  backlinks(id: string): Promise<DocumentBacklinkAnswer>
+  readPendingMedia(id: string): Promise<{ bytes: Uint8Array; type: string } | null>
   quarantine(): Promise<QuarantinedDocument[]>
   quarantineState(dataId: string, id: string): Promise<Uint8Array | null>
   revisions(id: string): Promise<DocumentRevision[]>
@@ -526,6 +532,23 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
       )
     },
     stageMedia: (name, type, bytes) => cache.stageMedia(name, type, bytes),
+    async search(query) {
+      const trimmed = query.trim()
+      if (trimmed.length === 0) return { offline: false, documents: [] }
+      if (stopped || mode !== 'online') return { offline: true }
+      const result = await call('document.search', { query: trimmed, limit: 20 }).catch(() => null)
+      if (result === null) return { offline: true }
+      return { offline: false, documents: result.documents }
+    },
+    async backlinks(id) {
+      const documents = await loadCachedDocuments(cache)
+      const local = backlinksFrom(id, documents, null)
+      if (stopped || mode !== 'online' || !isCacheId(id)) return local
+      const result = await call('document.backlinks', { id }).catch(() => null)
+      if (result === null) return local
+      return backlinksFrom(id, documents, result.links)
+    },
+    readPendingMedia: (id) => cache.readPendingMedia(id),
     quarantine: () => cache.quarantineList(),
     quarantineState: (dataId, id) => cache.quarantineEncoded(dataId, id),
     async revisions(id) {

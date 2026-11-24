@@ -2,6 +2,7 @@ import type { ErrorCode, EventFrame, DocumentRecord, RequestFrame } from '@chaey
 import type { WebSocket } from 'ws'
 import * as Y from 'yjs'
 import { applyTextDiff, textAfterRevert } from '../../shared/text-revert'
+import { backlinksIn, searchCached, type CachedDocument } from '../../shared/document-links'
 import { decodeBase64Url, encodeBase64Url } from './bytes'
 
 const PUSH_LIMIT = 1_048_576
@@ -78,6 +79,10 @@ export class FakeDocuments {
         return this.#restore(request.params, host)
       case 'document.revisions':
         return this.#revisionsOf(request.params.id)
+      case 'document.search':
+        return this.#search(request.params)
+      case 'document.backlinks':
+        return this.#backlinks(request.params.id)
       case 'document.revert':
         return this.#revert(request.params, host)
       case 'backup.status':
@@ -374,6 +379,32 @@ export class FakeDocuments {
     if (!document || root === null) return fail('not_found', `no document ${id}`)
     keys.set(key, id)
     return ok(root)
+  }
+
+  #search(params: { query: string; limit?: number }): object {
+    return ok({ documents: searchCached(this.#cached(), params.query, params.limit ?? 20) })
+  }
+
+  #backlinks(id: string): object {
+    const answer = backlinksIn(id, this.#cached())
+    const links = answer.links.filter((link) => link.kind === 'link' || link.kind === 'embed')
+    return ok({ links })
+  }
+
+  #cached(): CachedDocument[] {
+    const documents: CachedDocument[] = []
+    for (const stored of this.#documents.values()) {
+      documents.push({
+        id: stored.record.id,
+        title: stored.record.title,
+        body: stored.doc.getText('body').toString(),
+        parent: stored.record.parent,
+        updated: stored.record.updated,
+        trashed: stored.record.trashedAt !== null,
+        props: stored.record.props,
+      })
+    }
+    return documents
   }
 
   #openDocument(id: string, host: FakeDocumentsHost): object {

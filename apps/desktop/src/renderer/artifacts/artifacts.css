@@ -182,6 +182,28 @@ button.documents-add-property {
   overflow: auto;
 }
 
+.documents-path,
+.documents-snippet,
+.documents-offline-search {
+  display: block;
+  color: var(--text-weak);
+}
+
+.documents-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.documents-snippet {
+  white-space: pre-wrap;
+}
+
+.documents-backlinks {
+  max-height: 30%;
+  overflow: auto;
+}
+
 @media (max-width: 720px) {
   .documents-home,
   .documents-editor {

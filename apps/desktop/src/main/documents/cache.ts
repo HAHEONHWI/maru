@@ -90,6 +90,7 @@ export type DocumentsCache = {
   remove(id: string): Promise<void>
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
   pendingMedia(): Promise<PendingMedia[]>
+  readPendingMedia(id: string): Promise<{ bytes: Uint8Array; type: string } | null>
   removeMedia(id: string): Promise<void>
   quarantineList(): Promise<QuarantinedDocument[]>
   quarantineEncoded(dataId: string, id: string): Promise<Uint8Array | null>
@@ -553,6 +554,20 @@ export function createDocumentsCache(
         lock(async () => {
           if (active === null) return []
           return readMedia(join(active, 'media-pending'))
+        }),
+      )
+    },
+    readPendingMedia(id) {
+      return ensure().then(() =>
+        lock(async () => {
+          if (active === null || !isSha256(id)) return null
+          const folder = join(active, 'media-pending')
+          const meta = parseMedia(
+            await readFile(join(folder, `${id}.json`), 'utf8').catch(() => ''),
+          )
+          const bytes = await readBytes(join(folder, id))
+          if (meta === null || bytes.byteLength === 0) return null
+          return { bytes, type: meta.type }
         }),
       )
     },

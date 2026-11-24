@@ -13,6 +13,7 @@ import type {
   QuarantinedDocument,
 } from '../../shared/documents'
 import { firstLine, leavesCollection, makesCycle } from '../../shared/document-tree'
+import { backlinksIn, searchCached, type CachedDocument } from '../../shared/document-links'
 import { applyTextDiff, textAfterRevert } from '../../shared/text-revert'
 import { clearLiveTitles } from './catalog'
 import { isRecord, readArray, readMap, replaceArray, replaceMap } from './collections/yjson'
@@ -91,6 +92,18 @@ export function createDocumentsMemory(): DocumentsMemory {
 
   function records(): DocumentRecord[] {
     return [...rows.values()].map((row) => row.record)
+  }
+
+  function cachedRows(): CachedDocument[] {
+    return [...rows.values()].map((row) => ({
+      id: row.record.id,
+      title: row.record.title,
+      body: row.doc.getText('body').toString(),
+      parent: row.record.parent,
+      updated: row.record.updated,
+      trashed: row.record.trashedAt !== null,
+      props: row.record.props,
+    }))
   }
 
   function snapshot(): DocumentsSnapshot {
@@ -235,8 +248,19 @@ export function createDocumentsMemory(): DocumentsMemory {
     async restore(input) {
       return mark(input, false)
     },
-    async stageMedia() {
-      return 'media-memory'
+    async search(query) {
+      if (offline) return { offline: true }
+      return { offline: false, documents: searchCached(cachedRows(), query) }
+    },
+    async backlinks(id) {
+      return backlinksIn(id, cachedRows())
+    },
+    async stageMedia(_name, _type, bytes) {
+      const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))
+      return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    },
+    async readPendingMedia() {
+      return null
     },
     async quarantine() {
       return quarantined

@@ -1,4 +1,5 @@
 import { Facet } from '@codemirror/state'
+import { mediaPreviewUrl } from '../links/pendingPreview'
 import {
   MEDIA_QUERY_DEVICE,
   MEDIA_QUERY_EXPIRES,
@@ -47,7 +48,7 @@ export function signedMediaUrl(id: string, sign: MediaSignature): string | null 
 /** Image address the preview may put on an `img`. Other schemes stay source text. */
 export function previewImageSource(raw: string, sign: MediaSignature | null): string | null {
   const id = mediaIdFromMarkdown(raw)
-  if (id) return sign ? signedMediaUrl(id, sign) : null
+  if (id) return mediaPreviewUrl(id) ?? (sign ? signedMediaUrl(id, sign) : null)
   if (/^https?:\/\//i.test(raw) || /^data:image\//i.test(raw)) return raw
   return null
 }

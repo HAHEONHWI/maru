@@ -55,6 +55,14 @@ test("selectMatrix filters and rejects unknown names", () => {
 test("every state has a unique id and a known scenario", () => {
   const ids = STATES.map((state) => state.id);
   assert.equal(new Set(ids).size, ids.length);
+  for (const id of [
+    "artifacts-link-completion",
+    "artifacts-backlinks",
+    "artifacts-search-results",
+    "artifacts-search-offline",
+  ]) {
+    assert.ok(ids.includes(id), id);
+  }
   for (const state of STATES)
     assert.ok(
       [
