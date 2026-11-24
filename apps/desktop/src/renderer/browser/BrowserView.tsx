@@ -143,6 +143,7 @@ export function BrowserView({
   const [addressFocused, setAddressFocused] = useState(false)
   const [draft, setDraft] = useState(src)
   const [loadState, setLoadState] = useState<LoadState>(src ? 'loading' : 'idle')
+  const [loadError, setLoadError] = useState('')
   const [progress, setProgress] = useState(0)
   const [canBack, setCanBack] = useState(false)
   const [canForward, setCanForward] = useState(false)
@@ -255,9 +256,11 @@ export function BrowserView({
       syncErrors()
     }
 
+    let stopped = false
     const onStart = () => {
       pageErrorLog.clear()
       syncErrors()
+      setLoadError('')
       setLoadState('loading')
       setProgress(12)
     }
@@ -266,13 +269,27 @@ export function BrowserView({
       window.setTimeout(() => setProgress(0), 160)
       if (loadStateRef.current !== 'crashed') setLoadState('idle')
       syncNav()
+      if (!artifactRef.current || typeof guest.executeJavaScript !== 'function') return
+      // A 404 from the artifact handler still finishes loading, so the failure is the page it served.
+      void guest
+        .executeJavaScript('document.querySelector(".load-error p")?.textContent ?? ""')
+        .then((read) => {
+          if (stopped) return
+          const text = typeof read === 'string' ? read.trim() : ''
+          if (!text) return
+          setLoadError(text)
+          setLoadState('failed')
+        })
+        .catch(() => undefined)
     }
     const onFail = (event: Event) => {
       const detail = event as LoadFailureDetail
       // A subframe that fails is the page's own problem; the page itself still loaded.
       // ERR_ABORTED (-3) is what a reload or a followed link reports; the page did load.
       if (detail.isMainFrame !== false && detail.errorCode !== -3) {
-        record('load', detail.errorDescription || 'The page failed to load.')
+        const reason = detail.errorDescription || 'The page failed to load.'
+        record('load', reason)
+        setLoadError(reason)
       }
       setLoadState('failed')
       setProgress(0)
@@ -347,6 +364,7 @@ export function BrowserView({
     syncNav()
 
     return () => {
+      stopped = true
       guest.removeEventListener('did-start-loading', onStart)
       guest.removeEventListener('did-stop-loading', onStop)
       guest.removeEventListener('did-fail-load', onFail)
@@ -847,7 +865,7 @@ export function BrowserView({
 
         {loadState === 'failed' && (
           <div className="browser-view-state">
-            <p>Could not load this page.</p>
+            <p>{loadError || 'Could not load this page.'}</p>
             {url && !artifact ? <p className="browser-view-state-url">{url}</p> : null}
             <button
               type="button"

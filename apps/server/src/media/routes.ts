@@ -11,6 +11,7 @@ import {
   MEDIA_QUERY_EXPIRES,
   MEDIA_QUERY_SIGNATURE,
   MEDIA_SIGNATURE_HEADER,
+  contentDispositionInline,
   decodeMediaName,
   type ErrorCode,
 } from "@chaeyn/maru-protocol";
@@ -108,7 +109,7 @@ export async function getMedia(req: IncomingMessage, res: ServerResponse, ctx: M
   res.statusCode = 200;
   res.setHeader("content-type", row.type);
   res.setHeader("content-length", String(row.size));
-  res.setHeader("content-disposition", `inline; filename="${filenameOf(row.name)}"`);
+  res.setHeader("content-disposition", contentDispositionInline(row.name));
   res.setHeader("cache-control", "private, max-age=31536000, immutable");
   try {
     await pipeline(createReadStream(path), res);
@@ -185,10 +186,6 @@ async function sameFile(path: string, size: number): Promise<boolean> {
     if (!(error instanceof Error)) throw error;
     return false;
   }
-}
-
-function filenameOf(name: string): string {
-  return name.replaceAll('"', "_").replaceAll("\\", "_").replaceAll("\r", "_").replaceAll("\n", "_");
 }
 
 function sendError(res: ServerResponse, status: number, code: ErrorCode, message: string): void {

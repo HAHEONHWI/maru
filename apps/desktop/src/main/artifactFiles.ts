@@ -1,6 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import type { ArtifactFile } from '@chaeyn/maru-protocol'
-import { ARTIFACT_PATHS, artifactContentSecurityPolicy, artifactMediaId } from '../shared/artifacts'
+import {
+  ARTIFACT_PATHS,
+  artifactContentSecurityPolicy,
+  artifactMediaId,
+  artifactPathname,
+  resolveArtifactFile,
+} from '../shared/artifacts'
+import { artifactLoadErrorPage } from './artifact-pages'
 
 export type ArtifactBundleFile = {
   readonly path: string
@@ -52,7 +59,7 @@ export function clearArtifactBundles(): void {
 }
 
 type FileDeps = {
-  resolve(mediaId: string): Promise<string | null>
+  resolve(mediaId: string): Promise<string | null | { error: string }>
   read?: (path: string) => Promise<Uint8Array>
 }
 
@@ -65,21 +72,18 @@ export async function artifactFileResponse(url: string, deps: FileDeps): Promise
   if (pathHasDotDot(url)) return textResponse(403, "A path may not contain '..'.")
   const id = artifactMediaId(url)
   if (!id) return null
-  let pathname: string
-  try {
-    pathname = new URL(url).pathname
-  } catch {
-    return null
-  }
+  const pathname = artifactPathname(url)
+  if (!pathname) return null
+  if (pathname.split('/').includes('..')) return textResponse(403, "A path may not contain '..'.")
   if (ARTIFACT_PATHS.includes(pathname)) return null
   const bundle = artifactBundle(id)
   if (!bundle) return null
   const rel = pathname.startsWith('/') ? pathname.slice(1) : pathname
   const file = bundle.find((item) => item.path === rel)
   if (!file) return textResponse(404, 'Not found')
-  const stored = await deps.resolve(file.mediaId)
-  if (!stored) return textResponse(404, 'This page could not be loaded.')
-  const bytes = await (deps.read ?? readFile)(stored)
+  const located = await resolveArtifactFile(deps.resolve, file.mediaId)
+  if (!('path' in located)) return loadError(located.error)
+  const bytes = await (deps.read ?? readFile)(located.path)
   return new Response(new Uint8Array(bytes), { headers: fileHeaders(file.mimeType) })
 }
 
@@ -90,6 +94,13 @@ function fileHeaders(mime: string): Record<string, string> {
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
   }
+}
+
+function loadError(reason: string): Response {
+  return new Response(artifactLoadErrorPage(reason), {
+    status: 404,
+    headers: fileHeaders('text/html'),
+  })
 }
 
 function textResponse(status: number, message: string): Response {

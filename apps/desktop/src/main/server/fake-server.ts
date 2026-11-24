@@ -8,6 +8,7 @@ import {
 } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import {
+  contentDispositionInline,
   helloSignedText,
   MEDIA_DEVICE_HEADER,
   MEDIA_EXPIRES_HEADER,
@@ -509,7 +510,7 @@ export class FakeMaruServer {
     response.writeHead(200, {
       'content-type': stored.attachment.type,
       'content-length': String(stored.bytes.byteLength),
-      'content-disposition': `inline; filename="${stored.attachment.name}"`,
+      'content-disposition': contentDispositionInline(stored.attachment.name),
     })
     response.end(stored.bytes)
   }

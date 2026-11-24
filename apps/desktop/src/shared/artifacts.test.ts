@@ -5,6 +5,7 @@ import {
   ARTIFACT_SVG_PATH,
   artifactContentSecurityPolicy,
   artifactKindOf,
+  artifactPathname,
   artifactMediaId,
   artifactPageName,
   artifactRequestAllowed,
@@ -101,6 +102,20 @@ describe('artifactViewPath', () => {
   })
 })
 
+describe('artifactPathname', () => {
+  it('decodes Korean, spaces, and emoji that URL.pathname leaves encoded', () => {
+    for (const name of ['노트-검색어-각도.md', 'my file.md', 'note 📄.md']) {
+      const encoded = `maru-artifact://${ID}/${encodeURIComponent(name)}`
+      expect(artifactPathname(encoded)).toBe(`/${name}`)
+      expect(new URL(encoded).pathname).not.toBe(`/${name}`)
+    }
+  })
+
+  it('keeps a path that is not valid percent-encoding', () => {
+    expect(artifactPathname(`maru-artifact://${ID}/100%`)).toBe('/100%')
+  })
+})
+
 describe('artifactKindOf', () => {
   it('reads a Markdown document from its type or its extension', () => {
     expect(artifactKindOf({ name: 'notes.md', mimeType: 'text/markdown' })).toBe('markdown')
@@ -119,6 +134,18 @@ describe('artifactKindOf', () => {
     expect(artifactKindOf({ name: 'chart.svg', mimeType: 'image/svg+xml' })).toBe('svg')
     expect(artifactKindOf({ name: 'chart', mimeType: 'image/svg+xml; charset=utf-8' })).toBe('svg')
     expect(artifactKindOf({ name: 'chart.svg', mimeType: 'application/octet-stream' })).toBe('svg')
+  })
+
+  it('reads a Korean name, a name with spaces, and an emoji name from the extension', () => {
+    expect(
+      artifactKindOf({ name: '노트-검색어-각도.md', mimeType: 'application/octet-stream' }),
+    ).toBe('markdown')
+    expect(artifactKindOf({ name: 'my file.html', mimeType: 'application/octet-stream' })).toBe(
+      'html',
+    )
+    expect(artifactKindOf({ name: 'note 📄.svg', mimeType: 'application/octet-stream' })).toBe(
+      'svg',
+    )
   })
 
   it('reads an HTML page from its type or its extension', () => {

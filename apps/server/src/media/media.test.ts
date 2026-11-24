@@ -12,7 +12,9 @@ import {
   MEDIA_QUERY_EXPIRES,
   MEDIA_QUERY_SIGNATURE,
   MEDIA_SIGNATURE_HEADER,
+  contentDispositionInline,
   encodeMediaName,
+  fileNameFromContentDisposition,
   mediaSignedText,
   type MethodName,
   type ResponseFrame,
@@ -426,6 +428,33 @@ describe("media on the server", () => {
     expect(malformed.status).toBe(201);
     expect(await malformed.json()).toMatchObject({ name: "100%.png" });
   });
+
+  it("downloads a file whose name has Korean, spaces, or an emoji", async () => {
+    const fixture = await serve();
+    const device = await pairedDevice(fixture);
+    const names = ["노트-검색어-각도.md", "my file.md", "note 📄.md"];
+    for (const [index, name] of names.entries()) {
+      const body = Buffer.from(`body-${String(index)}`);
+      const uploaded = await signedPut(
+        fixture.daemon.port,
+        device.id,
+        device.key,
+        body,
+        encodeMediaName(name),
+        "text/markdown",
+      );
+      expect(uploaded.status).toBe(201);
+      const media = (await uploaded.json()) as { id: string; name: string };
+      expect(media.name).toBe(name);
+      const got = await signedGet(fixture.daemon.port, device.id, device.key, media.id, false);
+      expect(got.status).toBe(200);
+      expect(Buffer.from(await got.arrayBuffer())).toEqual(body);
+      const header = got.headers.get("content-disposition") ?? "";
+      expect(header).toBe(contentDispositionInline(name));
+      expect(headerIsAscii(header)).toBe(true);
+      expect(fileNameFromContentDisposition(header)).toBe(name);
+    }
+  });
 });
 
 const HELLO_SSE = [
@@ -508,6 +537,14 @@ function expiresAt(seconds = 60): number {
 
 function mediaSignature(key: TestKey, method: "GET" | "PUT", pathname: string, expires: number, device: string): string {
   return sign(null, Buffer.from(mediaSignedText({ method, pathname, expires, device }), "utf8"), key.privateKey).toString("base64url");
+}
+
+/** A Content-Disposition value must be ASCII or `setHeader` throws. */
+function headerIsAscii(header: string): boolean {
+  for (let index = 0; index < header.length; index += 1) {
+    if (header.charCodeAt(index) > 0x7e) return false;
+  }
+  return true;
 }
 
 async function signedPut(

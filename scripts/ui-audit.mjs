@@ -43,6 +43,7 @@ export const STATES = [
   { id: "palette", scenario: "default", enter: ["palette"] },
   { id: "palette-artifacts", scenario: "default", enter: ["palette-artifacts"] },
   { id: "chat-artifacts", scenario: "default", enter: ["chat-artifacts"] },
+  { id: "artifact-utf8", scenario: "default", enter: ["artifact-utf8"] },
   {
     id: "workspace-tabs",
     scenario: "default",
@@ -1066,6 +1067,22 @@ export async function enterState(action, arg, mac) {
       if (!dialog) return null;
       return (dialog.textContent || "").includes("weekly-report.html") ? true : null;
     }, "conversation artifacts");
+  }
+  if (action === "artifact-utf8") {
+    await enterState("palette-artifacts", undefined, mac);
+    const option = await wait(
+      () =>
+        [...document.querySelectorAll(".palette [role='option']")].find((row) =>
+          (row.textContent || "").includes("노트-검색어-각도"),
+        ),
+      "Korean artifact",
+    );
+    option.click();
+    return wait(
+      () => document.querySelector(".browser-view-state button"),
+      "artifact load error",
+      15000,
+    ).then(() => true);
   }
   if (action === "group-live" || action === "group-live-reply") {
     const writing = action === "group-live-reply";
