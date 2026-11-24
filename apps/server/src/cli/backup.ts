@@ -87,7 +87,7 @@ function scheduleLines(schedule: Result<"backup.schedule">["schedule"]): string[
 
 function runLines(run: NonNullable<Result<"backup.status">["run"]>): string[] {
   const lines = [`run: ${run.finished ?? run.started}`];
-  if (run.notesSeq !== null) lines.push(`notes seq: ${String(run.notesSeq)}`);
+  if (run.documentSeq !== null) lines.push(`document seq: ${String(run.documentSeq)}`);
   lines.push(`file: ${run.file}`);
   if (run.error !== null) lines.push(`error: ${run.error}`);
   return lines;

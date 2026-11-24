@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { searchDocuments } from "../documents/search.js";
 import {
   MIGRATIONS,
   SCHEMA_VERSION,
@@ -141,8 +143,9 @@ describe("migrate from an empty file", () => {
         { version: 33, name: "notes" },
         { version: 34, name: "run_card" },
         { version: 35, name: "agent_identity" },
+        { version: 36, name: "documents" },
       ]);
-      expect(SCHEMA_VERSION).toBe(35);
+      expect(SCHEMA_VERSION).toBe(36);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -196,7 +199,7 @@ describe("migrate from an empty file", () => {
     }
   });
 
-  it("adds the notes tables, notion and obsidian sources, and a stable data id", () => {
+  it("adds the document tables, notion and obsidian sources, and a stable data id", () => {
     const filename = tempDatabaseFile();
     const db = openDatabase(filename);
     try {
@@ -213,12 +216,12 @@ describe("migrate from an empty file", () => {
       migrate(db);
       const names = tableNames(db);
       for (const table of [
-        "notes",
-        "note_updates",
-        "note_links",
-        "note_media",
-        "note_revisions",
-        "notes_fts",
+        "documents",
+        "document_updates",
+        "document_links",
+        "document_media",
+        "document_revisions",
+        "documents_fts",
         "backups",
         "mcp_tokens",
         "import_runs",
@@ -236,6 +239,64 @@ describe("migrate from an empty file", () => {
       migrate(db);
       expect(readDataIdSetting(db)).toBe(dataId);
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 33").get()).toEqual({ name: "notes" });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps a document row when the notes tables are renamed", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 35),
+      );
+      const doc = new Y.Doc();
+      doc.getText("body").insert(0, "Kept body maru://note/kept-1");
+      doc.getMap("props").set("see", "maru://note/kept-1");
+      const ystate = Y.encodeStateAsUpdate(doc);
+      doc.destroy();
+      db.prepare(
+        `INSERT INTO notes (
+          id, kind, parent, position, title, body, props, "schema", views, ystate, update_seq, created, updated, updated_by
+        ) VALUES (?, 'page', NULL, 'a0', ?, ?, ?, NULL, NULL, ?, 0, ?, ?, 'local')`,
+      ).run(
+        "kept-1",
+        "Kept title",
+        "Kept body maru://note/kept-1",
+        '{"see":"maru://note/kept-1"}',
+        ystate,
+        "2026-01-02T03:04:05.000Z",
+        "2026-01-02T03:04:05.000Z",
+      );
+      db.prepare("INSERT INTO notes_fts(notes_fts) VALUES ('rebuild')").run();
+      db.prepare("INSERT INTO events (type, ref, created_at) VALUES ('note', 'kept-1', ?)").run("2026-01-02T03:04:05.000Z");
+      db.prepare("INSERT INTO settings (key, value) VALUES ('notes.plugin.seeded', 'true')").run();
+      migrate(db);
+      const row = db.prepare("SELECT title, body, props, ystate FROM documents WHERE id = ?").get("kept-1") as {
+        title: string;
+        body: string;
+        props: string;
+        ystate: Uint8Array;
+      };
+      expect(row.title).toBe("Kept title");
+      expect(row.body).toBe("Kept body maru://document/kept-1");
+      expect(row.props).toBe('{"see":"maru://document/kept-1"}');
+      const loaded = new Y.Doc();
+      Y.applyUpdate(loaded, row.ystate);
+      expect(loaded.getText("body").toJSON()).toBe("Kept body maru://document/kept-1");
+      expect(loaded.getMap("props").get("see")).toBe("maru://document/kept-1");
+      loaded.destroy();
+      expect(columnNames(db, "document_updates")).toContain("document");
+      expect(columnNames(db, "backups")).toContain("document_seq");
+      expect(db.prepare("SELECT type FROM events WHERE ref = 'kept-1'").get()).toEqual({ type: "document" });
+      expect(searchDocuments(db, { query: "Kept" }).documents.map((document) => document.id)).toEqual(["kept-1"]);
+      expect(db.prepare("SELECT key FROM settings WHERE key = 'documents.plugin.seeded'").get()).toEqual({
+        key: "documents.plugin.seeded",
+      });
+      expect(tableNames(db).has("notes")).toBe(false);
+      expect(tableNames(db).has("notes_fts")).toBe(false);
     } finally {
       db.close();
     }
@@ -292,6 +353,7 @@ describe("migrate from an empty file", () => {
         { version: 33, name: "notes" },
         { version: 34, name: "run_card" },
         { version: 35, name: "agent_identity" },
+        { version: 36, name: "documents" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -432,6 +494,7 @@ describe("migrate from an empty file", () => {
         { version: 33, name: "notes" },
         { version: 34, name: "run_card" },
         { version: 35, name: "agent_identity" },
+        { version: 36, name: "documents" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

@@ -617,14 +617,14 @@ export const backupSchedule = object({
 });
 export type BackupSchedule = Infer<typeof backupSchedule>;
 
-/** One `backups` row. `notesSeq` is the highest `note_updates.seq` in that copy. */
+/** One `backups` row. `documentSeq` is the highest `document_updates.seq` in that copy. */
 export const backupRun = object({
   id,
   started: timestamp,
   finished: nullable(timestamp),
   file: filePath,
   size: nullable(count),
-  notesSeq: nullable(seq),
+  documentSeq: nullable(seq),
   error: nullable(text),
 });
 export type BackupRun = Infer<typeof backupRun>;
@@ -1195,15 +1195,15 @@ export const yjsUpdate = string({
   message: "must be base64url without padding",
 });
 
-export const NOTE_KINDS = ["page", "collection"] as const;
+export const DOCUMENT_KINDS = ["page", "collection"] as const;
 
 /**
- * The list row of a note (spec 0040 §3.1). The body stays in the Yjs document
- * and is read with `note.sync`, so a stored event stays small.
+ * The list row of a document (spec 0040 §3.1). The body stays in the Yjs document
+ * and is read with `document.sync`, so a stored event stays small.
  */
-export const noteRecord = object({
+export const documentRecord = object({
   id,
-  kind: oneOf(NOTE_KINDS),
+  kind: oneOf(DOCUMENT_KINDS),
   parent: nullable(id),
   position: string({ min: 1, max: 1024 }),
   title: string({ max: 100_000 }),
@@ -1214,7 +1214,7 @@ export const noteRecord = object({
   updated: timestamp,
   trashedAt: nullable(timestamp),
 });
-export type NoteRecord = Infer<typeof noteRecord>;
+export type DocumentRecord = Infer<typeof documentRecord>;
 
 export const FILTER_OPERATORS = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "is_empty", "is_not_empty"] as const;
 

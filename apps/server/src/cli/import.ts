@@ -3,14 +3,14 @@ import type { ImportSourceName, Params } from "@chaeyn/maru-protocol";
 import { dataPaths } from "../daemon/paths.js";
 import { UsageError } from "../daemon/errors.js";
 import { writeGrokExportSkill } from "../import/agents/grok-bot-bundle.js";
-import { runNoteImport } from "../notes/import/core.js";
-import { syntheticReader } from "../notes/import/synthetic.js";
+import { runDocumentImport } from "../documents/import/core.js";
+import { syntheticReader } from "../documents/import/synthetic.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 import type { CliResult } from "./run.js";
 
 const IMPORT_TIMEOUT_MS = 600_000;
-const NOTE_IMPORT_TIMEOUT_MS = 30_000;
+const DOCUMENT_IMPORT_TIMEOUT_MS = 30_000;
 
 const SYNTHETIC_USAGE = "usage: maru import synthetic --label <label> [--kind notion|obsidian]";
 
@@ -269,9 +269,9 @@ async function runSynthetic(
   env: NodeJS.ProcessEnv,
 ): Promise<CliResult> {
   const socketPath = dataPaths(dataDir).socketPath;
-  const result = await runNoteImport(
+  const result = await runDocumentImport(
     syntheticReader({ label: args.label, kind: args.kind }),
-    (params) => callMethod(socketPath, "note.import", params, NOTE_IMPORT_TIMEOUT_MS, env),
+    (params) => callMethod(socketPath, "document.import", params, DOCUMENT_IMPORT_TIMEOUT_MS, env),
   );
   const text = result.report ?? "";
   const pass = result.pass ?? "";

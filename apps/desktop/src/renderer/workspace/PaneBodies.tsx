@@ -28,8 +28,8 @@ import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { usePaneChrome } from './paneChrome'
-import { useNotePaneTitle } from '../notes/catalog'
-import { NotePaneContent } from '../notes/NotePane'
+import { useArtifactPaneTitle } from '../artifacts/catalog'
+import { ArtifactPaneContent } from '../artifacts/ArtifactPane'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
@@ -872,9 +872,9 @@ export function PaneBody({
     )
   }
 
-  if (pane.kind === 'note' || pane.kind === 'notes') {
+  if (pane.kind === 'artifact') {
     return (
-      <NotePaneBody pane={pane} focused={focused} maximized={maximized} concealed={concealed} />
+      <ArtifactPaneBody pane={pane} focused={focused} maximized={maximized} concealed={concealed} />
     )
   }
 
@@ -897,7 +897,7 @@ export function PaneBody({
   return <NewPaneBody pane={pane} focused={focused} maximized={maximized} concealed={concealed} />
 }
 
-function NotePaneBody({
+function ArtifactPaneBody({
   pane,
   focused,
   maximized,
@@ -908,7 +908,7 @@ function NotePaneBody({
   maximized: boolean
   concealed?: boolean
 }) {
-  const title = useNotePaneTitle(pane)
+  const title = useArtifactPaneTitle(pane)
   const closePane = useClosePane(pane.id)
   return (
     <PaneShell
@@ -920,7 +920,7 @@ function NotePaneBody({
       accessibleName={paneAccessibleName(pane.kind, title)}
       onClose={closePane}
     >
-      <NotePaneContent pane={pane} />
+      <ArtifactPaneContent pane={pane} />
     </PaneShell>
   )
 }

@@ -2,7 +2,7 @@ import { isArtifactUrl } from '../../shared/artifacts'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
 import { artifactPaneTitle } from './artifactTabNames'
 import type { IconName } from '../assistant/icons'
-import { noteTabTitle } from '../notes/catalog'
+import { documentTabTitle } from '../artifacts/catalog'
 import type { PaneKind, PaneNode } from './splitTree'
 
 const KIND_LABEL: Record<PaneKind, string> = {
@@ -11,8 +11,7 @@ const KIND_LABEL: Record<PaneKind, string> = {
   run: 'Run',
   browser: 'Browser',
   new: 'New pane',
-  note: 'Note',
-  notes: 'Notes',
+  artifact: 'Artifact',
 }
 
 export function paneAccessibleName(
@@ -41,8 +40,11 @@ export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null)
     return (pane.ref && hostOf(pane.ref)) || 'New tab'
   }
   if (pane.kind === 'new') return 'New tab'
-  if (pane.kind === 'notes') return 'Notes'
-  if (pane.kind === 'note') return noteTabTitle(pane.ref)
+  if (pane.kind === 'artifact' && pane.ref === 'list') return 'Artifacts'
+  if (pane.kind === 'artifact') {
+    const id = pane.ref?.startsWith('doc:') ? pane.ref.slice(4) : pane.ref
+    return documentTabTitle(id)
+  }
   if (pane.kind === 'terminal' || pane.kind === 'run') {
     const ref = parseSessionKey(pane.ref)
     if (!ref) return KIND_LABEL[pane.kind]
@@ -68,6 +70,5 @@ export const KIND_ICON: Record<PaneKind, IconName> = {
   run: 'terminal',
   browser: 'globe',
   new: 'plus',
-  note: 'fileText',
-  notes: 'folder',
+  artifact: 'fileText',
 }

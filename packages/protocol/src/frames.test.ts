@@ -39,6 +39,8 @@ describe("request frames", () => {
       id: 2,
     });
     expect(parseRequestFrame({ id: 2, method: "toString", params: {} })).toMatchObject({ code: "unknown_method" });
+    expect(parseRequestFrame({ id: 4, method: "note.list", params: {} })).toMatchObject({ code: "unknown_method" });
+    expect(parseRequestFrame({ id: 5, method: "note.update", params: {} })).toMatchObject({ code: "unknown_method" });
   });
 
   it("answers bad params with invalid_params and the field path", () => {
@@ -65,6 +67,8 @@ describe("server frames", () => {
 
   it("rejects an unknown event and bad event data", () => {
     expect(parseServerFrame({ event: "worker", seq: 1, data: {} }, methodOf).ok).toBe(false);
+    expect(parseServerFrame({ event: "note", seq: 1, data: { change: "delete", id: "note-1" } }, methodOf).ok).toBe(false);
+    expect(parseServerFrame({ event: "note.update", seq: 1, data: { id: "note-1", update: "AQ", origin: "dev-1" } }, methodOf).ok).toBe(false);
     const result = parseServerFrame({ event: "read", seq: 1, data: { conversation: "c", readSeq: -1, unread: 0 } }, methodOf);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.issues[0]?.path).toBe("data.readSeq");

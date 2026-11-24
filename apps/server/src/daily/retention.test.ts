@@ -54,9 +54,9 @@ function insertWorker(db: DatabaseSync, id: string, status: string, updatedDaysA
   ).run(id, status, at(updatedDaysAgo), at(updatedDaysAgo));
 }
 
-function insertNote(db: DatabaseSync, id: string): void {
+function insertDocument(db: DatabaseSync, id: string): void {
   db.prepare(
-    `INSERT INTO notes (
+    `INSERT INTO documents (
       id, kind, parent, position, title, body, props, "schema", views,
       ystate, update_seq, created, updated, updated_by, trashed_at, derived_at
     ) VALUES (?, 'page', NULL, 'a0', 'Note', '', '{}', NULL, NULL, ?, 0, ?, ?, 'local', NULL, ?)`,
@@ -132,12 +132,12 @@ describe("collectMedia", () => {
     expect(remaining.map((row) => row["id"])).toEqual(["bb".repeat(32), "cc".repeat(32)]);
   });
 
-  it("keeps old media that only a note references", () => {
+  it("keeps old media that only a document references", () => {
     const { db, dataDir } = open();
     const id = "ee".repeat(32);
     const path = insertMediaDaysAgo(db, dataDir, id, 2);
-    insertNote(db, "note-1");
-    db.prepare("INSERT INTO note_media (note, media_id) VALUES (?, ?)").run("note-1", id);
+    insertDocument(db, "note-1");
+    db.prepare("INSERT INTO document_media (document, media_id) VALUES (?, ?)").run("note-1", id);
     const unreferenced = insertMediaDaysAgo(db, dataDir, "ff".repeat(32), 2);
 
     expect(collectMedia(db, dataDir, NOW)).toBe(1);

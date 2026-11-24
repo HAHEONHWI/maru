@@ -256,22 +256,22 @@ describe("plugins", () => {
     expect(flow.skills.map((skill) => skill.name)).toEqual(["flow"]);
     expect(readPlugin(join(optional, "maru-brief")).skills.map((skill) => skill.name)).toEqual(["maru-brief"]);
     expect(readPlugin(join(optional, "maru-mail-send")).skills.map((skill) => skill.name)).toEqual(["maru-mail-send"]);
-    const notes = readPlugin(join(optional, "notes"));
-    expect(notes.skills.map((skill) => skill.name)).toEqual(["notes"]);
-    expect(notes.connectors).toEqual([
+    const documents = readPlugin(join(optional, "documents"));
+    expect(documents.skills.map((skill) => skill.name)).toEqual(["documents"]);
+    expect(documents.connectors).toEqual([
       expect.objectContaining({
-        id: "notes",
+        id: "documents",
         transport: "stdio",
         command: "maru",
         args: ["mcp"],
         auth: "none",
         toolRules: [
           { name: "add_to_inbox", effect: "write" },
-          { name: "edit_note", effect: "write" },
-          { name: "list_notes", effect: "read" },
-          { name: "read_note", effect: "read" },
-          { name: "search_notes", effect: "read" },
-          { name: "write_note", effect: "write" },
+          { name: "edit_document", effect: "write" },
+          { name: "list_documents", effect: "read" },
+          { name: "read_document", effect: "read" },
+          { name: "search_documents", effect: "read" },
+          { name: "write_document", effect: "write" },
         ],
       }),
     ]);

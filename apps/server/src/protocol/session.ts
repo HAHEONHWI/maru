@@ -8,8 +8,8 @@ import {
 } from "@chaeyn/maru-protocol";
 import { checkHello } from "../devices/devices.js";
 import { deviceAsks, type DeviceConnection } from "../join/ask.js";
-import { readDataId } from "../notes/data-id.js";
-import { dropNoteConnection } from "../notes/store.js";
+import { readDataId } from "../documents/data-id.js";
+import { dropDocumentConnection } from "../documents/store.js";
 import { dispatch, type Services } from "./dispatch.js";
 import { newestSeq, planResume } from "./events.js";
 import type { Subscriber } from "./hub.js";
@@ -87,7 +87,7 @@ export class Session {
 
   closed(): void {
     if (this.#state.kind === "live") {
-      dropNoteConnection(this.#services.db, this.#state.subscriber);
+      dropDocumentConnection(this.#services.db, this.#state.subscriber);
       this.#services.hub.remove(this.#state.subscriber);
       deviceAsks(this.#services.db).detach(this.#state.connection);
     }

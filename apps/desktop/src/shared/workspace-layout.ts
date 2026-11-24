@@ -1,11 +1,11 @@
-export const WORKSPACE_LAYOUT_VERSION = 3 as const
+export const WORKSPACE_LAYOUT_VERSION = 4 as const
 
 export const WORKSPACE_LAYOUT_CHANNELS = {
   get: 'workspace-layout:get',
   set: 'workspace-layout:set',
 } as const
 
-export type PaneKind = 'chat' | 'terminal' | 'run' | 'browser' | 'new' | 'note' | 'notes'
+export type PaneKind = 'chat' | 'terminal' | 'run' | 'browser' | 'new' | 'artifact'
 
 export type PaneRef = string | null
 
@@ -77,7 +77,12 @@ export type WorkspaceLayoutDocumentV3 = Omit<WorkspaceLayoutDocumentV1, 'version
   readonly tree: LayoutNode
 }
 
-export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV3
+export type WorkspaceLayoutDocumentV4 = Omit<WorkspaceLayoutDocumentV1, 'version' | 'tree'> & {
+  readonly version: 4
+  readonly tree: LayoutNode
+}
+
+export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV4
 
 export type WorkspaceLayoutLoadNotice =
   | { readonly kind: 'invalid'; readonly detail: string }
@@ -102,7 +107,7 @@ export type WorkspaceLayoutApi = {
   set(patch: WorkspaceLayoutPatch): Promise<WorkspaceLayoutDocument>
 }
 
-const PANE_KINDS = new Set<string>(['chat', 'terminal', 'run', 'browser', 'new', 'note', 'notes'])
+const PANE_KINDS = new Set<string>(['chat', 'terminal', 'run', 'browser', 'new', 'artifact'])
 const SIZE_EPSILON = 1e-6
 
 function sum(sizes: readonly number[]): number {
@@ -121,17 +126,32 @@ export function isTabs(node: LayoutNode): node is TabsNode {
   return node.type === 'tabs'
 }
 
+function migratedPane(
+  kind: string,
+  ref: string | null,
+): { kind: PaneKind; ref: string | null } | null {
+  if (PANE_KINDS.has(kind)) return { kind: kind as PaneKind, ref }
+  // Versions 2 and 3 stored the old pane kinds. A browser maru-artifact: URL is not one of them.
+  if (kind === 'notes') return { kind: 'artifact', ref: 'list' }
+  if (kind === 'note') {
+    if (ref === null || ref.length === 0) return { kind: 'artifact', ref: null }
+    return { kind: 'artifact', ref: ref.startsWith('doc:') ? ref : `doc:${ref}` }
+  }
+  return null
+}
+
 function isPaneNode(value: unknown): value is PaneNode {
   if (!value || typeof value !== 'object') return false
-  const node = value as Partial<PaneNode>
-  return (
-    node.type === 'pane' &&
-    typeof node.id === 'string' &&
-    node.id.length > 0 &&
-    typeof node.kind === 'string' &&
-    PANE_KINDS.has(node.kind) &&
-    (node.ref === null || typeof node.ref === 'string')
-  )
+  const node = value as { type?: unknown; id?: unknown; kind?: unknown; ref?: unknown }
+  if (node.type !== 'pane' || typeof node.id !== 'string' || node.id.length === 0) return false
+  if (node.ref !== null && typeof node.ref !== 'string') return false
+  if (typeof node.kind !== 'string') return false
+  const next = migratedPane(node.kind, node.ref)
+  if (!next) return false
+  const writable = value as { kind: string; ref: string | null }
+  writable.kind = next.kind
+  writable.ref = next.ref
+  return true
 }
 
 function isTabsNode(value: unknown): value is TabsNode {
@@ -326,8 +346,9 @@ export function parseWorkspaceLayoutDocument(
     if (!v1.tree || !isLayoutNodeV1(v1.tree)) return { error: 'invalid tree' }
     return parseCurrent(v1)
   }
-  // Version 2 is the tab-group file. Version 3 adds note panes. Both trees parse the same way.
-  if (doc.version === 2 || doc.version === 3) {
+  // Version 2 is the tab-group file. Version 3 adds note panes.
+  // Version 4 renames those panes to artifact panes. A browser pane is left as it is.
+  if (doc.version === 2 || doc.version === 3 || doc.version === 4) {
     return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>)
   }
   return { error: `unmigrated version ${doc.version}` }

@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { text } from "../db/rows.js";
 import { runDueBackup } from "../backup/schedule.js";
 import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
-import { compactPending } from "../notes/compact.js";
+import { compactPending } from "../documents/compact.js";
 import { cleanBotFolder } from "./memory.js";
-import { collectMedia, pruneWorkers, retainNotes } from "./retention.js";
+import { collectMedia, pruneWorkers, retainDocuments } from "./retention.js";
 
 export const DAILY_HOUR = 4;
 
@@ -30,7 +30,7 @@ export interface DailyReport {
   readonly workers: "ok" | "failed";
   readonly media: "ok" | "failed";
   readonly models: "ok" | "failed";
-  readonly notes: "ok" | "failed";
+  readonly documents: "ok" | "failed";
 }
 
 export interface DailyParts {
@@ -38,7 +38,7 @@ export interface DailyParts {
   readonly workers: (host: DailyHost) => void | Promise<void>;
   readonly media: (host: DailyHost) => void | Promise<void>;
   readonly models: (host: DailyHost) => void | Promise<void>;
-  readonly notes: (host: DailyHost) => void | Promise<void>;
+  readonly documents: (host: DailyHost) => void | Promise<void>;
 }
 
 type Outcome = "ok" | "failed";
@@ -55,7 +55,7 @@ export async function runDailyJob(host: DailyHost, parts: DailyParts = DEFAULT_P
     workers: await attempt(host, "workers", () => parts.workers(host)),
     media: await attempt(host, "media", () => parts.media(host)),
     models: await attempt(host, "models", () => parts.models(host)),
-    notes: await attempt(host, "notes", () => parts.notes(host)),
+    documents: await attempt(host, "documents", () => parts.documents(host)),
   };
   try {
     await runDueBackup(host);
@@ -127,8 +127,8 @@ const DEFAULT_PARTS: DailyParts = {
     collectMedia(host.db, host.dataDir, host.now());
   },
   models: (host) => refreshModelListsDue(host),
-  notes: (host) => {
-    const removed = retainNotes(host.db, host.now());
+  documents: (host) => {
+    const removed = retainDocuments(host.db, host.now());
     compactPending(host.db);
     if (removed.length > 0) host.hub.flush();
   },

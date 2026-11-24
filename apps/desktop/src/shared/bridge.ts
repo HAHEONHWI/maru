@@ -13,7 +13,7 @@ import type { ConnectionApi } from './connection'
 import type { LocalFilesApi } from './local-files'
 import type { WorkersApi } from './jobs'
 import type { MemoryApi } from './memory'
-import type { NotesApi } from './notes'
+import type { DocumentsApi } from './documents'
 import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
@@ -63,7 +63,7 @@ export interface MaruBridge {
   readonly usage?: UsageApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
-  readonly notes: NotesApi
+  readonly documents: DocumentsApi
   readonly clipboard: ClipboardApi
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

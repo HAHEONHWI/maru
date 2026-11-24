@@ -89,8 +89,8 @@ import {
   moveBlocker,
   moveSignIn,
   reach,
-  NOTE_KINDS,
-  noteRecord,
+  DOCUMENT_KINDS,
+  documentRecord,
   yjsUpdate,
   backupClock,
   backupRun,
@@ -107,7 +107,7 @@ import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, ta
 const empty = object({});
 const watermark = { eventSeq: seq };
 
-const noteRevision = object({
+const documentRevision = object({
   id,
   author: string({ min: 1, max: 200 }),
   created: timestamp,
@@ -128,10 +128,10 @@ const importCounts = object({
   attachments: count,
   internalLinks: count,
 });
-const convertedNote = object(
+const convertedDocument = object(
   {
     sourceId: string({ min: 1, max: 512 }),
-    kind: oneOf(NOTE_KINDS),
+    kind: oneOf(DOCUMENT_KINDS),
     parentSourceId: nullable(string({ min: 1, max: 512 })),
     position: string({ min: 1, max: 1024 }),
     title: string({ max: 10_000 }),
@@ -182,7 +182,7 @@ const onlyTrue: Schema<true> = {
   },
 };
 
-/** A bearer token for the notes MCP endpoint. Shown once; the server stores only its hash. */
+/** A bearer token for the documents MCP endpoint. Shown once; the server stores only its hash. */
 const mcpTokenSecret = string({
   min: 52,
   max: 52,
@@ -858,35 +858,35 @@ export const METHODS = {
     params: empty,
     result: object({ text }),
   },
-  "note.list": {
+  "document.list": {
     params: empty,
     result: object({
-      notes: array(noteRecord, { max: 100_000 }),
+      documents: array(documentRecord, { max: 100_000 }),
       eventSeq: seq,
       dataId: id,
-      backup: object({ at: nullable(timestamp), notesSeq: seq }),
+      backup: object({ at: nullable(timestamp), documentSeq: seq }),
     }),
   },
-  "note.create": {
+  "document.create": {
     params: object(
-      { id, kind: oneOf(NOTE_KINDS), parent: nullable(id), position: string({ min: 1, max: 1024 }), key },
+      { id, kind: oneOf(DOCUMENT_KINDS), parent: nullable(id), position: string({ min: 1, max: 1024 }), key },
       { title: string({ max: 10_000 }), body: text, props: jsonValue, schema: jsonValue },
     ),
-    result: noteRecord,
+    result: documentRecord,
   },
-  "note.sync": {
-    params: object({ notes: array(object({ id, stateVector: yjsUpdate }), { max: 100 }) }),
-    result: object({ notes: array(object({ id, update: yjsUpdate, stateVector: yjsUpdate }), { max: 100 }) }),
+  "document.sync": {
+    params: object({ documents: array(object({ id, stateVector: yjsUpdate }), { max: 100 }) }),
+    result: object({ documents: array(object({ id, update: yjsUpdate, stateVector: yjsUpdate }), { max: 100 }) }),
   },
-  "note.push": {
+  "document.push": {
     params: object({ id, update: yjsUpdate, key }, { author: string({ min: 1, max: 200 }) }),
     result: object({ seq }),
   },
-  "note.open": {
+  "document.open": {
     params: object({ id }),
     result: empty,
   },
-  "note.close": {
+  "document.close": {
     params: object({ id }),
     result: empty,
   },
@@ -907,10 +907,10 @@ export const METHODS = {
       nextCursor: nullable(string({ max: 8_000 })),
     }),
   },
-  "note.search": {
+  "document.search": {
     params: object({ query: string({ min: 1, max: 1000 }) }, { limit: integer({ min: 1, max: 100 }), within: id }),
     result: object({
-      notes: array(
+      documents: array(
         object({
           id,
           title: string({ max: 100_000 }),
@@ -922,7 +922,7 @@ export const METHODS = {
       ),
     }),
   },
-  "note.backlinks": {
+  "document.backlinks": {
     params: object({ id }),
     result: object({
       links: array(
@@ -957,27 +957,27 @@ export const METHODS = {
     params: object({}, { refresh: onlyTrue }),
     result: object({ agents: array(usageAgent, { max: USAGE_AGENTS.length }), checkedAt: timestamp }),
   },
-  "note.move": {
+  "document.move": {
     params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),
-    result: noteRecord,
+    result: documentRecord,
   },
-  "note.trash": {
+  "document.trash": {
     params: object({ id, key }),
-    result: noteRecord,
+    result: documentRecord,
   },
-  "note.restore": {
+  "document.restore": {
     params: object({ id, key }),
-    result: noteRecord,
+    result: documentRecord,
   },
-  "note.revisions": {
+  "document.revisions": {
     params: object({ id }),
-    result: object({ revisions: array(noteRevision, { max: 10_000 }) }),
+    result: object({ revisions: array(documentRevision, { max: 10_000 }) }),
   },
-  "note.revert": {
+  "document.revert": {
     params: object({ id, revision: id, key }),
     result: object({ seq }),
   },
-  /** Agent tokens for the notes MCP endpoint (spec 0040 §6.2). `add` returns the token once. */
+  /** Agent tokens for the documents MCP endpoint (spec 0040 §6.2). `add` returns the token once. */
   "mcp.token.list": {
     params: empty,
     result: object({ tokens: array(mcpToken, { max: 10_000 }) }),
@@ -990,12 +990,12 @@ export const METHODS = {
     params: object({ id, key }),
     result: empty,
   },
-  /** Open, write one batch, or finish a notes import (spec 0040 §7.2). */
-  "note.import": {
+  /** Open, write one batch, or finish a document import (spec 0040 §7.2). */
+  "document.import": {
     params: object(
       { key, kind: importKind, label, phase: oneOf(["open", "batch", "finish"] as const) },
       {
-        notes: array(convertedNote, { max: 50 }),
+        documents: array(convertedDocument, { max: 50 }),
         source: importCounts,
         skipped: array(importSkip, { max: 500 }),
         missing: array(importMissing, { max: 500 }),
@@ -1013,7 +1013,7 @@ export const METHODS = {
       merged: count,
       resumed: boolean,
       rootId: nullable(id),
-      reportNoteId: nullable(id),
+      reportDocumentId: nullable(id),
       pass: nullable(text),
       report: nullable(text),
     }),

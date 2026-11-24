@@ -21,7 +21,7 @@ function openHome() {
 
 function createdId(stdout: string): string {
   const id = /^created (\S+)\n$/.exec(stdout)?.[1];
-  if (id === undefined) throw new Error("note new did not print an id");
+  if (id === undefined) throw new Error("artifact new did not print an id");
   return id;
 }
 
@@ -83,18 +83,18 @@ describe("maru collection query", () => {
       },
     });
     const views = JSON.stringify([{ id: "board", name: "Board", type: "board", group: "status" }]);
-    const created = await world.cli(["note", "new", "--kind", "collection", "--title", "Shelf", "--schema", schema, "--views", views]);
+    const created = await world.cli(["artifact", "new", "--kind", "collection", "--title", "Shelf", "--schema", schema, "--views", views]);
     expect(created.exitCode).toBe(0);
     const id = createdId(created.stdout);
-    const alpha = createdId((await world.cli(["note", "new", "--parent", id, "--title", "Alpha", "--props", "{\"status\":\"reading\"}"])).stdout);
-    const beta = createdId((await world.cli(["note", "new", "--parent", id, "--title", "Beta", "--props", "{\"status\":\"reading\"}"])).stdout);
-    const gamma = createdId((await world.cli(["note", "new", "--parent", id, "--title", "Gamma", "--props", "{\"status\":\"read\"}"])).stdout);
+    const alpha = createdId((await world.cli(["artifact", "new", "--parent", id, "--title", "Alpha", "--props", "{\"status\":\"reading\"}"])).stdout);
+    const beta = createdId((await world.cli(["artifact", "new", "--parent", id, "--title", "Beta", "--props", "{\"status\":\"reading\"}"])).stdout);
+    const gamma = createdId((await world.cli(["artifact", "new", "--parent", id, "--title", "Gamma", "--props", "{\"status\":\"read\"}"])).stdout);
     const deadline = Date.now() + 8_000;
     let derived = false;
     while (Date.now() < deadline) {
-      const listed = await callMethod(daemon.socketPath, "note.list", {});
-      const note = listed.notes.find((item) => item.id === id);
-      if (Array.isArray(note?.views) && note.views.length > 0) {
+      const listed = await callMethod(daemon.socketPath, "document.list", {});
+      const document = listed.documents.find((item) => item.id === id);
+      if (Array.isArray(document?.views) && document.views.length > 0) {
         derived = true;
         break;
       }

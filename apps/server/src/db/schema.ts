@@ -1053,6 +1053,54 @@ SELECT 'data.id', json_quote(lower(hex(randomblob(16))))
 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'data.id');
 `;
 
+/**
+ * Spec 0040 §6.3. Fresh installs create the old tables in version 33, then this
+ * migration renames them. Text columns become maru://document/<id> here.
+ * The Yjs blob is rewritten afterwards in JavaScript: a SQL replace changes the
+ * string length inside the update and breaks the document.
+ */
+const DOCUMENTS_RENAME_SQL = `
+DROP TABLE notes_fts;
+ALTER TABLE notes RENAME TO documents;
+ALTER TABLE note_updates RENAME TO document_updates;
+ALTER TABLE note_links RENAME TO document_links;
+ALTER TABLE note_media RENAME TO document_media;
+ALTER TABLE note_revisions RENAME TO document_revisions;
+ALTER TABLE document_updates RENAME COLUMN note TO document;
+ALTER TABLE document_links RENAME COLUMN from_note TO from_document;
+ALTER TABLE document_links RENAME COLUMN to_note TO to_document;
+ALTER TABLE document_media RENAME COLUMN note TO document;
+ALTER TABLE document_revisions RENAME COLUMN note TO document;
+ALTER TABLE backups RENAME COLUMN notes_seq TO document_seq;
+UPDATE documents
+SET body = replace(body, 'maru://note/', 'maru://document/'),
+    props = replace(props, 'maru://note/', 'maru://document/'),
+    "schema" = replace("schema", 'maru://note/', 'maru://document/'),
+    views = replace(views, 'maru://note/', 'maru://document/');
+UPDATE document_links SET target_text = replace(target_text, 'maru://note/', 'maru://document/');
+UPDATE events SET type = 'document' WHERE type = 'note';
+UPDATE sqlite_sequence SET name = 'document_updates' WHERE name = 'note_updates';
+UPDATE sqlite_sequence SET name = 'document_links' WHERE name = 'note_links';
+DROP INDEX notes_parent;
+DROP INDEX note_updates_note;
+DROP INDEX note_links_from;
+DROP INDEX note_links_to;
+CREATE INDEX documents_parent ON documents (parent, position);
+CREATE INDEX document_updates_document ON document_updates (document, seq);
+CREATE INDEX document_links_from ON document_links (from_document);
+CREATE INDEX document_links_to ON document_links (to_document);
+CREATE VIRTUAL TABLE documents_fts USING fts5(
+  title,
+  body,
+  props,
+  content = 'documents',
+  content_rowid = 'rowid',
+  tokenize = 'trigram'
+);
+INSERT INTO documents_fts(documents_fts) VALUES('rebuild');
+UPDATE settings SET key = 'documents.plugin.seeded' WHERE key = 'notes.plugin.seeded';
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1233,6 +1281,12 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 35,
     name: "agent_identity",
     sql: "ALTER TABLE agents ADD COLUMN identity TEXT;",
+  },
+  {
+    version: 36,
+    name: "documents",
+    sql: DOCUMENTS_RENAME_SQL,
+    foreignKeys: "off",
   },
 ];
 

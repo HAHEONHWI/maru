@@ -1,0 +1,266 @@
+import type { DocumentRecord } from '@chaeyn/maru-protocol'
+import * as Y from 'yjs'
+import type {
+  DocumentIdInput,
+  DocumentMutation,
+  DocumentSave,
+  DocumentsApi,
+  DocumentsSnapshot,
+  QuarantinedDocument,
+} from '../../shared/documents'
+import { firstLine, leavesCollection, makesCycle } from '../../shared/document-tree'
+import { clearLiveTitles } from './catalog'
+
+export type SeedDocument = {
+  readonly id: string
+  readonly title: string
+  readonly parent?: string | null
+  readonly body?: string
+  readonly props?: Record<string, string>
+  readonly schema?: DocumentRecord['schema']
+  readonly kind?: DocumentRecord['kind']
+  readonly trashed?: boolean
+  readonly position?: string
+}
+
+export type DocumentsMemory = DocumentsApi & {
+  reset(): void
+  seed(documents: readonly SeedDocument[]): void
+}
+
+type Row = {
+  record: DocumentRecord
+  doc: Y.Doc
+}
+
+const REFUSAL = 'a document cannot move into its own subtree'
+const LEAVES = 'a row cannot leave its collection'
+
+export function createDocumentsMemory(): DocumentsMemory {
+  const rows = new Map<string, Row>()
+  const keys = new Map<string, string>()
+  let eventSeq = 0
+  const updateListeners = new Set<(id: string, update: Uint8Array) => void>()
+  const saveListeners = new Set<(save: DocumentSave) => void>()
+  const indexListeners = new Set<(snapshot: DocumentsSnapshot) => void>()
+
+  function now(): string {
+    return new Date().toISOString()
+  }
+
+  function records(): DocumentRecord[] {
+    return [...rows.values()].map((row) => row.record)
+  }
+
+  function snapshot(): DocumentsSnapshot {
+    return {
+      dataId: 'memory',
+      offline: false,
+      eventSeq,
+      backup: { at: null, documentSeq: 0 },
+      documents: records(),
+      saves: [],
+    }
+  }
+
+  function emitIndex(): void {
+    eventSeq += 1
+    const next = snapshot()
+    for (const listener of indexListeners) listener(next)
+  }
+
+  function saveOf(id: string): DocumentSave {
+    return { id, level: 'device', pending: 0, offline: false }
+  }
+
+  function missing(id: string): DocumentMutation {
+    return { ok: false, message: `no document ${id}` }
+  }
+
+  function rememberKey(key: string): DocumentRecord | null {
+    const existingId = keys.get(key)
+    return existingId ? (rows.get(existingId)?.record ?? null) : null
+  }
+
+  function writeDoc(
+    doc: Y.Doc,
+    title: string,
+    body: string,
+    props: Record<string, string> | null,
+  ): void {
+    doc.transact(() => {
+      if (title) doc.getText('title').insert(0, title)
+      if (body) doc.getText('body').insert(0, body)
+      if (props) {
+        const map = doc.getMap('props')
+        for (const [key, value] of Object.entries(props)) map.set(key, value)
+      }
+    })
+  }
+
+  function put(record: DocumentRecord, doc: Y.Doc): DocumentRecord {
+    rows.set(record.id, { record, doc })
+    emitIndex()
+    return record
+  }
+
+  function subtree(id: string, seen = new Set<string>()): string[] {
+    if (seen.has(id)) return []
+    seen.add(id)
+    const ids = [id]
+    for (const [other, row] of rows) {
+      if (row.record.parent === id) ids.push(...subtree(other, seen))
+    }
+    return ids
+  }
+
+  const api: DocumentsMemory = {
+    async state(id) {
+      const row = rows.get(id)
+      return row ? Y.encodeStateAsUpdate(row.doc) : null
+    },
+    async apply(id, update) {
+      const row = rows.get(id)
+      if (!row) return saveOf(id)
+      if (update.byteLength > 0) Y.applyUpdate(row.doc, update)
+      const title = firstLine(row.doc.getText('title').toString())
+      row.record = { ...row.record, title, updated: now(), updateSeq: row.record.updateSeq + 1 }
+      emitIndex()
+      const save = saveOf(id)
+      for (const listener of saveListeners) listener(save)
+      return save
+    },
+    async save(id) {
+      return saveOf(id)
+    },
+    async index() {
+      return snapshot()
+    },
+    async open() {
+      return undefined
+    },
+    async close() {
+      return undefined
+    },
+    async create(input) {
+      const previous = rememberKey(input.key)
+      if (previous) return { ok: true, document: previous }
+      if (input.parent !== null && !rows.has(input.parent)) return missing(input.parent)
+      const doc = new Y.Doc()
+      writeDoc(doc, input.title ?? '', input.body ?? '', null)
+      const record: DocumentRecord = {
+        id: input.id,
+        kind: input.kind,
+        parent: input.parent,
+        position: input.position,
+        title: firstLine(input.title ?? ''),
+        props: null,
+        schema: null,
+        views: null,
+        updateSeq: 0,
+        updated: now(),
+        trashedAt: null,
+      }
+      keys.set(input.key, input.id)
+      return { ok: true, document: put(record, doc) }
+    },
+    async move(input) {
+      const previous = rememberKey(input.key)
+      if (previous) return { ok: true, document: previous }
+      const row = rows.get(input.id)
+      if (!row) return missing(input.id)
+      if (input.parent !== null && !rows.has(input.parent)) return missing(input.parent)
+      const current = records()
+      if (makesCycle(current, input.id, input.parent)) return { ok: false, message: REFUSAL }
+      if (leavesCollection(current, input.id, input.parent)) return { ok: false, message: LEAVES }
+      row.record = { ...row.record, parent: input.parent, position: input.position, updated: now() }
+      keys.set(input.key, input.id)
+      emitIndex()
+      return { ok: true, document: row.record }
+    },
+    async trash(input) {
+      return mark(input, true)
+    },
+    async restore(input) {
+      return mark(input, false)
+    },
+    async stageMedia() {
+      return 'media-memory'
+    },
+    async quarantine() {
+      return [] as QuarantinedDocument[]
+    },
+    async quarantineState() {
+      return null
+    },
+    onUpdate(listener) {
+      updateListeners.add(listener)
+      return () => updateListeners.delete(listener)
+    },
+    onSave(listener) {
+      saveListeners.add(listener)
+      return () => saveListeners.delete(listener)
+    },
+    onIndex(listener) {
+      indexListeners.add(listener)
+      return () => indexListeners.delete(listener)
+    },
+    reset() {
+      for (const row of rows.values()) row.doc.destroy()
+      rows.clear()
+      keys.clear()
+      eventSeq = 0
+      clearLiveTitles()
+      emitIndex()
+    },
+    seed(documents) {
+      for (const document of documents) {
+        const doc = new Y.Doc()
+        writeDoc(doc, document.title, document.body ?? '', document.props ?? null)
+        const record: DocumentRecord = {
+          id: document.id,
+          kind: document.kind ?? 'page',
+          parent: document.parent ?? null,
+          position: document.position ?? 'a0',
+          title: firstLine(document.title),
+          props: document.props ?? null,
+          schema: document.schema ?? null,
+          views: null,
+          updateSeq: 0,
+          updated: now(),
+          trashedAt: document.trashed ? now() : null,
+        }
+        rows.set(document.id, { record, doc })
+      }
+      emitIndex()
+    },
+  }
+
+  function mark(input: DocumentIdInput, trashing: boolean): DocumentMutation {
+    const previous = rememberKey(input.key)
+    if (previous) return { ok: true, document: previous }
+    if (!rows.has(input.id)) return missing(input.id)
+    const at = now()
+    let root: DocumentRecord | null = null
+    for (const id of subtree(input.id)) {
+      const row = rows.get(id)
+      if (!row) continue
+      const already = row.record.trashedAt !== null
+      if (trashing ? already : !already) {
+        if (id === input.id) root = row.record
+        continue
+      }
+      row.record = { ...row.record, trashedAt: trashing ? at : null, updated: at }
+      if (id === input.id) root = row.record
+    }
+    const document = rows.get(input.id)
+    if (!document || root === null) return missing(input.id)
+    keys.set(input.key, input.id)
+    emitIndex()
+    return { ok: true, document: root }
+  }
+
+  return api
+}
+
+export const documentsMemory = createDocumentsMemory()

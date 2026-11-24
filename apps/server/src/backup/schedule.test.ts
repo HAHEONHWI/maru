@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { formatBackupStatus } from "../cli/backup.js";
 import { migrate, openDatabase } from "../db/database.js";
-import { closeNoteStore, noteStore } from "../notes/store.js";
+import { closeDocumentStore, documentStore } from "../documents/store.js";
 import { renderEvent } from "../protocol/events.js";
 import { Hub } from "../protocol/hub.js";
 import { restoreData } from "./backup.js";
@@ -28,7 +28,7 @@ const databases: DatabaseSync[] = [];
 
 afterEach(() => {
   for (const db of databases.splice(0)) {
-    closeNoteStore(db);
+    closeDocumentStore(db);
     db.close();
   }
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -63,14 +63,14 @@ function world(): World {
   return { root, dataDir, db, clock, host, disk };
 }
 
-function insertNote(db: DatabaseSync): void {
+function insertDocument(db: DatabaseSync): void {
   const now = "2026-05-20T03:00:00.000Z";
   db.prepare(
-    `INSERT INTO notes (
+    `INSERT INTO documents (
       id, kind, parent, position, title, body, props, ystate, update_seq, created, updated, updated_by
     ) VALUES (?, 'page', NULL, 'a0', 'Page', 'hello', '{}', ?, 1, ?, ?, 'test')`,
   ).run("note-1", Buffer.from([0]), now, now);
-  db.prepare('INSERT INTO note_updates (note, "update", origin, created) VALUES (?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO document_updates (document, "update", origin, created) VALUES (?, ?, ?, ?)').run(
     "note-1",
     Buffer.from([1, 2, 3]),
     "test",
@@ -81,7 +81,7 @@ function insertNote(db: DatabaseSync): void {
 function copiedSeq(database: string): number {
   const db = new DatabaseSync(database, { readOnly: true });
   try {
-    const row = db.prepare("SELECT MAX(seq) AS seq FROM note_updates").get();
+    const row = db.prepare("SELECT MAX(seq) AS seq FROM document_updates").get();
     const seq = row?.seq;
     return typeof seq === "number" ? seq : 0;
   } finally {
@@ -124,9 +124,9 @@ describe("backup schedule", () => {
     await expect(setBackupSchedule(host, { key: "k-rel", folder: "relative" })).rejects.toThrow(/absolute/);
   });
 
-  it("writes an archive restore accepts and records the copy's notes seq", async () => {
+  it("writes an archive restore accepts and records the copy's document seq", async () => {
     const { root, db, host } = world();
-    insertNote(db);
+    insertDocument(db);
     const folder = join(root, "backups");
     await schedule(host, folder, { keep: 2 });
     await runScheduledBackup(host);
@@ -141,15 +141,15 @@ describe("backup schedule", () => {
     const seq = copiedSeq(join(restored, "maru.db"));
     expect(seq).toBeGreaterThan(0);
 
-    const row = db.prepare("SELECT notes_seq, error FROM backups").get();
-    expect(row?.notes_seq).toBe(seq);
+    const row = db.prepare("SELECT document_seq, error FROM backups").get();
+    expect(row?.document_seq).toBe(seq);
     expect(row?.error).toBeNull();
-    expect(readBackupState(db).notesSeq).toBe(seq);
-    expect(noteStore(db, () => host.now(), new Hub(db)).list().backup.notesSeq).toBe(seq);
+    expect(readBackupState(db).documentSeq).toBe(seq);
+    expect(documentStore(db, () => host.now(), new Hub(db)).list().backup.documentSeq).toBe(seq);
 
     const frame = renderEvent(db, stored(db, "backup"));
     expect(frame?.event).toBe("backup");
-    if (frame?.event === "backup") expect(frame.data.notesSeq).toBe(seq);
+    if (frame?.event === "backup") expect(frame.data.documentSeq).toBe(seq);
   });
 
   it("keeps only the requested number of archives", async () => {
@@ -164,7 +164,7 @@ describe("backup schedule", () => {
 
   it("flags a folder on the same disk and hides Backed up", async () => {
     const { root, db, host, disk, clock } = world();
-    insertNote(db);
+    insertDocument(db);
     disk.folder = 1;
     const folder = join(root, "backups");
     const set = await schedule(host, folder);
@@ -174,18 +174,18 @@ describe("backup schedule", () => {
 
     const status = await backupStatus(host);
     expect(status.warning).toBe(SAME_DISK_WARNING);
-    expect(status.run?.notesSeq).toBeGreaterThan(0);
-    expect(readBackupState(db)).toEqual({ at: null, notesSeq: 0 });
+    expect(status.run?.documentSeq).toBeGreaterThan(0);
+    expect(readBackupState(db)).toEqual({ at: null, documentSeq: 0 });
     expect(formatBackupStatus(status)).toContain(SAME_DISK_WARNING);
-    expect(formatBackupStatus(status)).toContain(`notes seq: ${String(status.run?.notesSeq ?? 0)}`);
+    expect(formatBackupStatus(status)).toContain(`document seq: ${String(status.run?.documentSeq ?? 0)}`);
 
     disk.folder = 2;
     clock.at = new Date(2026, 4, 20, 2, 30, 0, 0);
     const moved = await schedule(host, join(root, "other"));
     expect(moved.warning).toBeNull();
-    expect(readBackupState(db)).toEqual({ at: null, notesSeq: 0 });
+    expect(readBackupState(db)).toEqual({ at: null, documentSeq: 0 });
     await runScheduledBackup(host);
-    expect(readBackupState(db).notesSeq).toBeGreaterThan(0);
+    expect(readBackupState(db).documentSeq).toBeGreaterThan(0);
   });
 
   it("writes the error and raises one notice, then another the next day", async () => {
@@ -245,7 +245,7 @@ describe("backup schedule", () => {
     await runScheduledBackup(host);
     clearBackupSchedule(db);
     expect(hasBackupFolder(db)).toBe(false);
-    expect(readBackupState(db)).toEqual({ at: null, notesSeq: 0 });
+    expect(readBackupState(db)).toEqual({ at: null, documentSeq: 0 });
   });
 });
 

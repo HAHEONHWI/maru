@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "notes": {
-      "command": "maru",
-      "args": ["mcp"]
-    }
-  }
-}

@@ -60,7 +60,7 @@ interface BackupRow {
   readonly finished: string | null;
   readonly file: string;
   readonly size: number | null;
-  readonly notesSeq: number | null;
+  readonly documentSeq: number | null;
   readonly error: string | null;
 }
 
@@ -76,28 +76,28 @@ export function hasBackupFolder(db: DatabaseSync): boolean {
 }
 
 /**
- * What `note.list` reports. A folder on the same disk never counts, and neither
+ * What `document.list` reports. A folder on the same disk never counts, and neither
  * does a copy that was taken while the folder was on that disk.
  */
-export function readBackupState(db: DatabaseSync): { at: string | null; notesSeq: number } {
-  if (readStored(db)?.sameDisk === true) return { at: null, notesSeq: 0 };
+export function readBackupState(db: DatabaseSync): { at: string | null; documentSeq: number } {
+  if (readStored(db)?.sameDisk === true) return { at: null, documentSeq: 0 };
   const hidden = new Set(sameDiskIds(db));
   const rows = db
     .prepare(
-      `SELECT id, finished, notes_seq FROM backups
-       WHERE finished IS NOT NULL AND error IS NULL AND notes_seq IS NOT NULL
+      `SELECT id, finished, document_seq FROM backups
+       WHERE finished IS NOT NULL AND error IS NULL AND document_seq IS NOT NULL
        ORDER BY finished DESC`,
     )
     .all();
   for (const row of rows) {
     const id = row.id;
     const finished = row.finished;
-    const notesSeq = row.notes_seq;
+    const documentSeq = row.document_seq;
     if (typeof id !== "string" || hidden.has(id)) continue;
-    if (typeof finished !== "string" || typeof notesSeq !== "number") continue;
-    return { at: finished, notesSeq };
+    if (typeof finished !== "string" || typeof documentSeq !== "number") continue;
+    return { at: finished, documentSeq };
   }
-  return { at: null, notesSeq: 0 };
+  return { at: null, documentSeq: 0 };
 }
 
 export function readBackupRun(db: DatabaseSync, id: string): BackupRun | null {
@@ -259,11 +259,11 @@ async function attemptBackup(host: BackupHost): Promise<void> {
   insertStarted(host.db, { id, started, file });
   try {
     await mkdir(schedule.folder, { recursive: true });
-    const notesSeq = await backupData({ dataDir: host.dataDir, file });
+    const documentSeq = await backupData({ dataDir: host.dataDir, file });
     const info = await stat(file);
     const size = Number.isSafeInteger(info.size) && info.size >= 0 ? info.size : null;
     await pruneArchives(schedule.folder, schedule.keep, file);
-    finishRun(host, { id, finished: host.now().toISOString(), size, notesSeq, error: null, sameDisk: schedule.sameDisk });
+    finishRun(host, { id, finished: host.now().toISOString(), size, documentSeq, error: null, sameDisk: schedule.sameDisk });
   } catch (error) {
     const message = failureText(error);
     host.logger?.warn(`backup failed: ${message}`);
@@ -271,7 +271,7 @@ async function attemptBackup(host: BackupHost): Promise<void> {
       id,
       finished: host.now().toISOString(),
       size: null,
-      notesSeq: null,
+      documentSeq: null,
       error: message,
       sameDisk: false,
     });
@@ -284,15 +284,15 @@ function finishRun(
     readonly id: string;
     readonly finished: string;
     readonly size: number | null;
-    readonly notesSeq: number | null;
+    readonly documentSeq: number | null;
     readonly error: string | null;
     readonly sameDisk: boolean;
   },
 ): void {
   withTransaction(host.db, () => {
     host.db
-      .prepare("UPDATE backups SET finished = ?, size = ?, notes_seq = ?, error = ? WHERE id = ?")
-      .run(row.finished, row.size, row.notesSeq, row.error, row.id);
+      .prepare("UPDATE backups SET finished = ?, size = ?, document_seq = ?, error = ? WHERE id = ?")
+      .run(row.finished, row.size, row.documentSeq, row.error, row.id);
     if (row.sameDisk) markSameDisk(host.db, row.id);
     appendEvent(host.db, { type: "backup", ref: row.id, createdAt: row.finished });
     if (row.error !== null) appendEvent(host.db, { type: "backup-notice", ref: row.id, createdAt: row.finished });
@@ -301,7 +301,7 @@ function finishRun(
 }
 
 function insertStarted(db: DatabaseSync, row: { readonly id: string; readonly started: string; readonly file: string }): void {
-  db.prepare("INSERT INTO backups (id, started, finished, file, size, notes_seq, error) VALUES (?, ?, NULL, ?, NULL, NULL, NULL)").run(
+  db.prepare("INSERT INTO backups (id, started, finished, file, size, document_seq, error) VALUES (?, ?, NULL, ?, NULL, NULL, NULL)").run(
     row.id,
     row.started,
     row.file,
@@ -382,7 +382,7 @@ async function pruneArchives(folder: string, keep: number, current: string): Pro
 }
 
 function newestRun(db: DatabaseSync): BackupRun | null {
-  const row = db.prepare("SELECT id, started, finished, file, size, notes_seq, error FROM backups ORDER BY started DESC LIMIT 1").get();
+  const row = db.prepare("SELECT id, started, finished, file, size, document_seq, error FROM backups ORDER BY started DESC LIMIT 1").get();
   if (row === undefined) return null;
   const parsed = parseRow(row);
   return parsed === null ? null : toRun(parsed);
@@ -390,7 +390,7 @@ function newestRun(db: DatabaseSync): BackupRun | null {
 
 function readBackupRow(db: DatabaseSync, id: string): BackupRow | null {
   const row = db
-    .prepare("SELECT id, started, finished, file, size, notes_seq, error FROM backups WHERE id = ?")
+    .prepare("SELECT id, started, finished, file, size, document_seq, error FROM backups WHERE id = ?")
     .get(id);
   return row === undefined ? null : parseRow(row);
 }
@@ -402,7 +402,7 @@ function parseRow(row: Record<string, SQLOutputValue>): BackupRow | null {
   if (typeof id !== "string" || typeof started !== "string" || typeof file !== "string") return null;
   const finished = row.finished;
   const size = row.size;
-  const notesSeq = row.notes_seq;
+  const documentSeq = row.document_seq;
   const error = row.error;
   return {
     id,
@@ -410,7 +410,7 @@ function parseRow(row: Record<string, SQLOutputValue>): BackupRow | null {
     finished: typeof finished === "string" ? finished : null,
     file,
     size: typeof size === "number" ? size : null,
-    notesSeq: typeof notesSeq === "number" ? notesSeq : null,
+    documentSeq: typeof documentSeq === "number" ? documentSeq : null,
     error: typeof error === "string" ? error : null,
   };
 }
@@ -422,7 +422,7 @@ function toRun(row: BackupRow): BackupRun {
     finished: row.finished,
     file: row.file,
     size: row.size,
-    notesSeq: row.notesSeq,
+    documentSeq: row.documentSeq,
     error: row.error,
   };
 }

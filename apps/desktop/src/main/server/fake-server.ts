@@ -55,7 +55,7 @@ import {
   type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
-import { FakeNotes } from '../notes/fake-notes'
+import { FakeDocuments } from '../documents/fake-documents'
 
 const SAMPLE_BOT_TEMPLATES = [
   {
@@ -335,7 +335,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
-  readonly #notes = new FakeNotes()
+  readonly #documents = new FakeDocuments()
   #caller: WebSocket | null = null
   readonly #held = new Map<string, (() => void)[]>()
   beforeCall: ((request: RequestFrame) => void) | null = null
@@ -425,8 +425,8 @@ export class FakeMaruServer {
     return server
   }
 
-  get notes(): FakeNotes {
-    return this.#notes
+  get documents(): FakeDocuments {
+    return this.#documents
   }
 
   issueCode(name = 'test-box'): string {
@@ -1652,7 +1652,7 @@ export class FakeMaruServer {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
     }
-    const notesAnswer = this.#notes.answer(request, {
+    const documentsAnswer = this.#documents.answer(request, {
       now: () => this.#at(),
       eventSeq: () => this.#seq,
       store: (frame) => {
@@ -1668,7 +1668,7 @@ export class FakeMaruServer {
       },
       socket: this.#caller,
     })
-    if (notesAnswer) return notesAnswer
+    if (documentsAnswer) return documentsAnswer
     const routineAnswer = this.#routineCall(request) ?? this.#connectorCall(request)
     if (routineAnswer) return routineAnswer
     switch (request.method) {
@@ -2903,7 +2903,7 @@ export class FakeMaruServer {
     socket.on('close', () => {
       this.#challenged.delete(socket)
       for (const live of this.#live) if (live.socket === socket) this.#live.delete(live)
-      this.#notes.drop(socket)
+      this.#documents.drop(socket)
     })
   }
 
@@ -2947,7 +2947,7 @@ export class FakeMaruServer {
       }
       respond({
         ok: true,
-        result: { device, eventSeq: this.#seq, dataId: this.#notes.dataId },
+        result: { device, eventSeq: this.#seq, dataId: this.#documents.dataId },
       })
       const live: Live = { socket, device, sent: [] }
       this.#sentHistory.push(live.sent)
