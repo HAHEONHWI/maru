@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -38,6 +38,10 @@ function setup(pairedServer: string | null = null) {
   }
   const prefs = createSetupPrefsStore(join(root, 'setup-check.json'))
   const contents = { mainFrame: {}, isDestroyed: () => false, send: vi.fn() }
+  const pairAt = vi.fn(async () => ({
+    ok: false as const,
+    error: 'The pairing code is unknown, used, or expired.',
+  }))
   const dispose = registerSetupIpc({
     window: { webContents: contents } as never,
     deps: {
@@ -46,11 +50,12 @@ function setup(pairedServer: string | null = null) {
       workspaces: workspaces as never,
       prefs,
       userData: root,
-      env: process.env,
+      env: { ...process.env, HOME: root },
       installScript: null,
       deviceName: 'Maru (desktop)',
       pairedServer: () => pairedServer,
       pair: async () => ({ ok: false, error: 'not in tests' }),
+      pairAt,
     },
   })
 
@@ -60,7 +65,7 @@ function setup(pairedServer: string | null = null) {
     return fn({ sender: contents, senderFrame: contents.mainFrame }, ...args)
   }
 
-  return { root, dispose, invoke, clipboard, prefs }
+  return { root, dispose, invoke, clipboard, prefs, pairAt, contents }
 }
 
 describe('setup ipc', () => {
@@ -155,6 +160,48 @@ describe('setup ipc', () => {
       expect(result).toEqual({
         ok: false,
         reason: 'That install command is not in the Setup check catalog.',
+      })
+    } finally {
+      t.dispose()
+      rmSync(t.root, { recursive: true, force: true })
+    }
+  })
+
+  it('lists the ssh config hosts without patterns', async () => {
+    const t = setup()
+    try {
+      mkdirSync(join(t.root, '.ssh'))
+      writeFileSync(join(t.root, '.ssh', 'config'), 'Host test-box\nHost *\n')
+      expect(await t.invoke(SETUP_CHANNELS.placeHosts)).toEqual(['test-box'])
+    } finally {
+      t.dispose()
+      rmSync(t.root, { recursive: true, force: true })
+    }
+  })
+
+  it('pairs an address place and reports the stage that failed', async () => {
+    const t = setup()
+    try {
+      const place = { kind: 'address', url: 'wss://maru.example.com', code: 'test-code' }
+      expect(await t.invoke(SETUP_CHANNELS.place, place, 'check')).toEqual({
+        kind: 'failed',
+        stage: 'connect',
+        reason: 'The pairing code is unknown, used, or expired.',
+      })
+      expect(t.pairAt).toHaveBeenCalledWith(
+        { kind: 'address', url: 'wss://maru.example.com' },
+        'test-code',
+      )
+      expect(t.contents.send).toHaveBeenCalledWith(SETUP_CHANNELS.placeEvent, {
+        kind: 'stage',
+        stage: 'connect',
+      })
+      expect(
+        await t.invoke(SETUP_CHANNELS.place, { kind: 'ssh', host: '-oProxy' }, 'check'),
+      ).toEqual({
+        kind: 'failed',
+        stage: 'check',
+        reason: 'An ssh host has letters, digits, and . _ - @ : only.',
       })
     } finally {
       t.dispose()

@@ -14,7 +14,7 @@ export const SERVER_INSTALL_ARGS = ['--server', '--service'] as const
 export const MARU_SERVER_LOCAL_URL = 'ws://127.0.0.1:8787'
 export const INSTALL_SCRIPT_NAME = 'install.sh'
 
-const SERVER_DIR = '${MARU_SERVER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/maru-server}'
+export const SERVER_DIR = '${MARU_SERVER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/maru-server}'
 const PAIR_ATTEMPTS = 10
 const PAIR_RETRY_MS = 1000
 const SCRIPT_PREFIX = 'maru install: '
@@ -91,11 +91,19 @@ export interface ServerInstallDeps {
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-async function issuePairCode(deps: ServerInstallDeps): Promise<string | null> {
+export interface PairCodeDeps {
+  readonly exec: ShellExec
+  readonly deviceName: string
+  readonly signal: AbortSignal
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
+/** Asks Maru Server for a pairing code, retrying while a service that just started comes up. */
+export async function issuePairCode(deps: PairCodeDeps): Promise<string | null> {
   const sleep = deps.sleep ?? wait
   for (let attempt = 0; attempt < PAIR_ATTEMPTS; attempt += 1) {
     if (deps.signal.aborted) return null
-    const result = await deps.target.exec(serverPairCommand(deps.deviceName))
+    const result = await deps.exec(serverPairCommand(deps.deviceName))
     const code = result.ok ? parsePairCode(result.stdout) : null
     if (code) return code
     await sleep(PAIR_RETRY_MS)
@@ -137,7 +145,7 @@ export async function installMaruServer(deps: ServerInstallDeps): Promise<Server
   if (existing) return { kind: 'already-paired', url: existing, installed }
 
   onLine('Asking Maru Server for a pairing code…')
-  const code = await issuePairCode(deps)
+  const code = await issuePairCode({ ...deps, exec: target.exec })
   if (signal.aborted) return { kind: 'cancelled' }
   if (!code) {
     return {

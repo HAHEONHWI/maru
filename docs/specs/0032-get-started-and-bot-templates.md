@@ -3,7 +3,7 @@
 - Status: accepted (with first implementation)
 - Milestone: public alpha (first run with no setup, PRODUCT.md §14)
 - Issue: none yet
-- Related: spec [0022](0022-required-tools-setup.md) (Setup check, Maru Server install), spec [0027](0027-maru-server.md) (§2.1 bots, §3.1 bot folder), spec [0029](0029-subscription-engines.md) and [0030](0030-headless-signin-and-memory.md) (subscription sign-in), spec [0006](0006-maru-bots-and-skills.md) (Maru Bot packages, still LATER), DESIGN.md (New bot, Get started)
+- Related: spec [0022](0022-required-tools-setup.md) (Setup check, Maru Server install), spec [0038](0038-main-device.md) (the server step), spec [0027](0027-maru-server.md) (§2.1 bots, §3.1 bot folder), spec [0029](0029-subscription-engines.md) and [0030](0030-headless-signin-and-memory.md) (subscription sign-in), spec [0006](0006-maru-bots-and-skills.md) (Maru Bot packages, still LATER), DESIGN.md (New bot, Get started)
 
 ## Goal
 
@@ -73,12 +73,13 @@ The steps replace the empty state of the chat area while no bot is open:
 
 | Step | Done when | Action |
 | --- | --- | --- |
-| Connect Maru Server | the server status is connected | Install on this computer (opens Settings → Setup check, where the install asks for confirmation and shows its output); Pair with a server (opens Settings → Connection). While the server connects: Open Connection settings |
+| Choose where Maru lives | the server status is connected | Three cards: This computer, Another computer I sign in to over ssh, and A computer that already runs Maru. Each opens one dialog that installs, starts, and pairs in place (spec [0038](0038-main-device.md), First run). While the server connects: Open Connection settings |
 | Connect a model account | one account is usable (its ring is green) | Connect an account (opens Settings → Account) |
 | Create your first bot | one bot exists | Create your first bot (opens New bot with the `assistant` template picked) |
 
 - Steps are derived from live state. Nothing is stored per step, so a step finished in Settings or with `maru` ticks off by itself, and a step that stops being true (the server goes away) becomes current again.
-- The first step that is not done is the current one and is the only one with buttons.
+- The first step that is not done is the current one and is the only one with buttons or cards.
+- The server step's dialog lists what the app will do and asks once. It then shows one row per stage (Check, Install, Start, Connect; an address has only Check and Connect) with the last output line. A failed stage shows the reason, **Try again** reruns from that stage, and **Choose another place** returns to the cards. The app writes its paired-server file only after the first `hello` succeeds.
 - **Skip setup** closes the steps. When all three steps are done the steps close by themselves.
 - What is stored, in the app's `setup-check.json`: `getStarted { flowVersion, closedAt, outcome }` with `outcome` `completed` or `dismissed`. The version lets a later change of the steps decide whether to show them again.
 - **An install that is already paired never sees the steps.** The first time the app reads the record and finds none, it closes the flow as `completed` if a Maru Server is paired, and opens it otherwise.
@@ -95,18 +96,18 @@ Two things in that app were looked at and left out. It reads subscription usage 
 
 - Templates are text in the server's source. They are not fetched, and a template cannot name tools, permissions, or a model.
 - `instructions` on `bot.create` is the same text a client could write with `bot.files.write` after the create, and it lands in the same file with the same mode.
-- Get started runs nothing by itself. Install and pairing keep their own confirmation in Setup check and Connection.
+- Get started runs nothing until the person confirms a place in its dialog. The installer runs without sudo in the home folder, and ssh runs with `BatchMode`, so it never asks for a password.
 
 ## Test plan
 
 - Server: the catalog has unique slugs and the placeholder heading; a bot created from a template has the named instructions and the role; `instructions` wins over `template`; an unknown template creates nothing; a resend does not rewrite the file; `--template` parses for `bot add` only.
 - Protocol: samples and the settings parity list include `bot.templates`.
 - Desktop: the template picker (name fill, typed name kept, hidden without templates); the step model (order, details, completion); the stored record (new install, already paired, damaged record, close once, reopen); the steps component per server state; the chat area shows the steps, returns to the empty state after Skip, and closes the flow when all three are done.
-- UI audit: `first-run` (account step), `first-run-offline` (server step), `first-run-bot` (bot step), and `new-bot` with the template row.
-- End to end: `npm run e2e:get-started` starts a real Maru Server and the real app in temporary folders with a local test model. It pairs through the Connection form, adds an account with `maru`, creates the first bot from the dialog, sends a message, and checks the reply, the instructions on disk, the model request, the stored record, and a restart. The first run of this script found the missing model on a bot created in the app.
+- UI audit: `first-run` (account step), `first-run-offline` (server step with the three cards), `place-ssh-check` (the ssh dialog in Check), `place-failed` (a failed Install), `first-run-bot` (bot step), and `new-bot` with the template row.
+- End to end: `npm run e2e:get-started` starts a real Maru Server and the real app in temporary folders with a local test model. It chooses This computer in the server step, where the probe finds the test server installed, so the dialog skips the install, gets a code with that server's `maru`, and pairs at the port in its `config.json`. It then adds an account with `maru`, creates the first bot from the dialog, sends a message, and checks the reply, the instructions on disk, the model request, the stored record, and a restart. The first run of this script found the missing model on a bot created in the app.
 
 ## Open questions
 
 1. Should a template be able to turn on built-in skills or propose a routine (off by default), as a Maru Bot package would (spec 0006)?
 2. Should the bot's first chat show the template's `starter` as a suggestion? The field is in the protocol and no client shows it yet.
-3. Should the server step install and pair in place, without opening Setup check?
+3. ~~Should the server step install and pair in place, without opening Setup check?~~ Yes. Spec 0038 (First run) replaced the step with "Choose where Maru lives", which does both in its own dialog.

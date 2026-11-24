@@ -488,6 +488,8 @@ export const STATES = [
   },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
+  { id: "place-ssh-check", scenario: "place-checking", enter: ["place", "ssh"] },
+  { id: "place-failed", scenario: "place-failed", enter: ["place", "local"] },
   { id: "first-run-bot", scenario: "first-run-bot", enter: null },
 ];
 
@@ -513,6 +515,26 @@ const SCENARIOS = {
     messages: 0,
     empty: true,
     query: { fakeEmpty: "1", fakeConnection: "off", fakeSubscriptions: "empty" },
+  },
+  "place-checking": {
+    messages: 0,
+    empty: true,
+    query: {
+      fakeEmpty: "1",
+      fakeConnection: "off",
+      fakeSubscriptions: "empty",
+      fakePlace: "checking",
+    },
+  },
+  "place-failed": {
+    messages: 0,
+    empty: true,
+    query: {
+      fakeEmpty: "1",
+      fakeConnection: "off",
+      fakeSubscriptions: "empty",
+      fakePlace: "fail",
+    },
   },
   "first-run-bot": {
     messages: 0,
@@ -1598,6 +1620,45 @@ export async function enterState(action, arg, mac) {
     }
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    return true;
+  }
+  if (action === "place") {
+    const card = await wait(
+      () => document.querySelector(`.place-card[data-choice='${arg}']`),
+      `the ${arg} card`,
+    );
+    card.click();
+    const dialog = await wait(
+      () => document.querySelector("[role='dialog'].place-dialog"),
+      "the place dialog",
+    );
+    if (arg === "ssh") {
+      const host = dialog.querySelector("input[aria-label='ssh host']");
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      ).set;
+      setValue.call(host, "test-box");
+      host.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const start = await wait(
+      () =>
+        [...dialog.querySelectorAll("button")].find(
+          (el) => el.textContent.trim() === "Install and connect" && !el.disabled,
+        ),
+      "Install and connect",
+    );
+    start.click();
+    await wait(
+      () =>
+        dialog.querySelector(
+          arg === "ssh"
+            ? ".place-stage[data-state='running']"
+            : ".place-stage-line[role='alert']",
+        ),
+      "the stage rows",
+    );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "setup-server") {

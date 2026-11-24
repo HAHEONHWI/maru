@@ -64,6 +64,7 @@ import {
   type SendOptions,
 } from './store'
 import { GetStarted } from './GetStarted'
+import { resolvePlaceApi } from './fakePlace'
 import { closeGetStarted, useGetStartedPrefs } from './getStartedPrefs'
 import { requestNewBot, requestOpenSettings } from './settingsNav'
 import { useSubscriptions } from './useSubscriptions'
@@ -498,6 +499,7 @@ export function Conversation({
   const hasBots = botCount > 0
   const openAccount = onOpenAccount ?? (() => requestOpenSettings('account'))
   const getStartedPrefs = useGetStartedPrefs()
+  const placeApi = useMemo(() => resolvePlaceApi(), [])
   const { snapshot: subscriptions, loading: subscriptionsLoading } = useSubscriptions()
   const getStartedOpen = getStartedShown(getStartedPrefs)
   const steps = useMemo(
@@ -522,7 +524,7 @@ export function Conversation({
       <GetStarted
         steps={steps}
         status={link.status}
-        onInstallServer={() => requestOpenSettings('setup')}
+        placeApi={placeApi}
         onOpenConnection={onOpenConnection}
         onOpenAccount={openAccount}
         onNewBot={() => {
