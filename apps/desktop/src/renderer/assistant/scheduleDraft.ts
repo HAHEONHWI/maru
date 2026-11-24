@@ -1,6 +1,5 @@
 import type { Routine, RoutineScheduleInput } from '../../shared/assistant'
 import {
-  buildCronFromDraft,
   buildInterval,
   buildOnce,
   buildWeeklyDraft,
@@ -45,17 +44,13 @@ export type BuiltSchedule =
   { ok: true; input: RoutineScheduleInput; schedule: string } | { ok: false; error: string }
 
 export function buildScheduleInput(
-  routine: Routine,
   editor: RoutineEditor,
   draft: ScheduleDraft,
   now: number,
 ): BuiltSchedule {
   switch (editor.kind) {
     case 'weekly': {
-      const built =
-        routine.backend === 'maru-server'
-          ? buildWeeklyDraft(draft.weekly)
-          : buildCronFromDraft(draft.weekly)
+      const built = buildWeeklyDraft(draft.weekly)
       if (!built.ok) return built
       return {
         ok: true,
@@ -103,7 +98,6 @@ export function newRoutine(agentId: string, kind: RoutineKind, tz = localTimeZon
     nextRunAt: null,
     lastStatus: null,
     sessionKey: null,
-    backend: 'maru-server',
     prompt: '',
   }
   switch (kind) {

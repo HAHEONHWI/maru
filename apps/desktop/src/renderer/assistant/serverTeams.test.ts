@@ -21,7 +21,7 @@ import { createAssistantStore, selectTimeline, type AssistantState } from './sto
 
 const TEAM_KEY = teamSessionKey('lead', 'desk')
 
-const bot = (id: string, backend?: 'maru-server'): Agent => ({
+const bot = (id: string): Agent => ({
   id,
   name: id[0]?.toUpperCase() + id.slice(1),
   emoji: null,
@@ -30,7 +30,6 @@ const bot = (id: string, backend?: 'maru-server'): Agent => ({
   status: 'idle',
   unread: 0,
   activity: null,
-  ...(backend ? { backend } : {}),
 })
 
 const row = (id: string, role: Message['role'], text: string, timestamp: number): Message => ({
@@ -56,12 +55,7 @@ const team: ServerTeam = {
 
 const index: AssistantIndex = {
   server: { kind: 'connected' },
-  agents: [
-    bot('chief'),
-    bot('lead', 'maru-server'),
-    bot('scout', 'maru-server'),
-    bot('writer', 'maru-server'),
-  ],
+  agents: [bot('chief'), bot('lead'), bot('scout'), bot('writer')],
   sessions: [],
   routines: [],
   serverPaired: true,
@@ -173,25 +167,25 @@ describe('server team chat', () => {
     expect(bubbles(store.getState()).map(([id]) => id)).toEqual(['s1'])
   })
 
-  it('keeps server teams out of the device team list a Gateway team saves', async () => {
+  it('keeps server teams out of the device team list a device team saves', async () => {
     const { store } = await openTeam({})
     expect(store.getState().index.serverTeams).toEqual([team])
-    createBotGroup({ name: 'Gateway desk', coordinatorId: 'chief', memberIds: ['chief', 'lead'] })
+    createBotGroup({ name: 'Front desk', coordinatorId: 'chief', memberIds: ['chief', 'lead'] })
     const saved = JSON.parse(window.localStorage.getItem(BOT_GROUPS_KEY) ?? '[]') as {
       id: string
     }[]
-    expect(saved.map((group) => group.id)).toEqual(['gateway-desk'])
-    expect(loadBotGroups().map((group) => group.id)).toEqual(['gateway-desk', 'desk'])
+    expect(saved.map((group) => group.id)).toEqual(['front-desk'])
+    expect(loadBotGroups().map((group) => group.id)).toEqual(['front-desk', 'desk'])
   })
 
-  it('shows a handed-over team once, as the server team with the Gateway session key', () => {
-    const gateway = createBotGroup({
+  it('shows a handed-over team once, as the server team with the session key', () => {
+    const stored = createBotGroup({
       name: 'Ops',
       coordinatorId: 'lead',
       memberIds: ['lead', 'scout'],
     })
-    expect(gateway).not.toBeNull()
-    const sessionKey = gateway?.sessionKey ?? ''
+    expect(stored).not.toBeNull()
+    const sessionKey = stored?.sessionKey ?? ''
     const handed: ServerTeam = {
       id: sessionKey,
       name: 'Ops',

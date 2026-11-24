@@ -107,7 +107,7 @@ export type MenuChoice = {
 export function permissionItems(
   agentDefault: PermissionMode | null,
   fullAccess: Availability,
-  host = 'the Gateway',
+  host = 'Maru Server',
 ): MenuChoice[] {
   return [
     {

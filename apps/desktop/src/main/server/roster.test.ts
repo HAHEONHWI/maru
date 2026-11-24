@@ -23,7 +23,6 @@ function routine(id: string, agentId: string | null): Routine {
     nextRunAt: null,
     lastStatus: null,
     sessionKey: null,
-    backend: 'maru-server',
   }
 }
 
@@ -82,10 +81,7 @@ describe('roster from Maru Server only', () => {
     await until(() => service.roster().bots.length === 2)
 
     const built = serverIndex(service.roster())
-    expect(built.index.agents.map((agent) => [agent.id, agent.backend])).toEqual([
-      ['helper', 'maru-server'],
-      ['main', 'maru-server'],
-    ])
+    expect(built.index.agents.map((agent) => agent.id)).toEqual(['helper', 'main'])
     expect(built.index.agents.find((agent) => agent.id === 'helper')).toMatchObject({
       name: 'Helper',
       emoji: '🤖',

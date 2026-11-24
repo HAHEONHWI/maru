@@ -22,6 +22,7 @@ const routines: Routine[] = [
     nextRunAt: now + 60_000,
     lastStatus: 'ok',
     sessionKey: CRON,
+    prompt: 'Brief me',
   },
   {
     id: 'r-inbox',
@@ -127,13 +128,13 @@ describe('Upcoming routines', () => {
     expect(list.getByText('Inbox triage')).toBeTruthy()
     expect(list.getByText('Paused')).toBeTruthy()
     expect(list.getByText('Last run skipped')).toBeTruthy()
-    expect(screen.queryByText(/Turn routines on or off in the Gateway config/)).toBeNull()
   })
 
   it('toggles a routine optimistically and rolls back on error', async () => {
     const setRoutineEnabled = vi.fn().mockResolvedValueOnce({
       ok: false as const,
-      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+      error:
+        'The server denied cron.update: missing scope operator.admin (requires operator.admin)',
     })
     const api = stubApi({ setRoutineEnabled })
     await renderPanel(api)
@@ -149,7 +150,7 @@ describe('Upcoming routines', () => {
     expect(setRoutineEnabled).toHaveBeenCalledWith('r-morning', false)
   })
 
-  it('confirms Run now before calling the Gateway', async () => {
+  it('confirms Run now before calling Maru Server', async () => {
     const runRoutine = vi.fn(async () => ({ ok: true as const }))
     await renderPanel(stubApi({ runRoutine }))
 
@@ -174,33 +175,33 @@ describe('Upcoming routines', () => {
     await waitFor(() => expect(openSession).toHaveBeenCalledWith(MAIN))
   })
 
-  it('edits the schedule and rolls back the label when the Gateway denies the update', async () => {
-    const updateRoutineSchedule = vi.fn().mockResolvedValueOnce({
+  it('shows the refusal when editing a routine fails', async () => {
+    const editRoutine = vi.fn().mockResolvedValueOnce({
       ok: false as const,
-      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+      error: 'The server denied the update: missing scope operator.admin (requires operator.admin)',
     })
-    await renderPanel(stubApi({ updateRoutineSchedule }))
+    await renderPanel(stubApi({ editRoutine }))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit schedule for Morning briefing' }))
-    expect(screen.getByRole('heading', { name: /Edit schedule · Morning briefing/ })).toBeTruthy()
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Time hour' }), {
-      target: { value: '08' },
-    })
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Time minute' }), {
-      target: { value: '15' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Morning briefing' }))
+    expect(screen.getByRole('heading', { name: 'Edit Morning briefing' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Brief me shorter' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
-      expect(updateRoutineSchedule).toHaveBeenCalledWith('r-morning', {
-        days: [1, 2, 3, 4, 5],
-        times: [{ hour: 8, minute: 15 }],
-      }),
+      expect(editRoutine).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'r-morning',
+          name: 'Morning briefing',
+          prompt: 'Brief me shorter',
+        }),
+      ),
     )
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain('missing scope operator.admin'),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('heading', { name: /Edit schedule/ })).toBeNull())
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Edit Morning briefing' })).toBeNull(),
+    )
     expect(screen.getByText('Weekdays at 7:30 AM')).toBeTruthy()
   })
 })
@@ -219,12 +220,12 @@ describe('Upcoming routines for a Maru Server bot', () => {
     nextRunAt: now + 60_000,
     lastStatus: null,
     sessionKey: MAIN,
-    backend: 'maru-server',
+
     prompt: 'Brief me',
   }
   const serverIndex = (list: Routine[]): AssistantIndex => ({
     ...index,
-    agents: index.agents.map((agent) => ({ ...agent, backend: 'maru-server' as const })),
+    agents: index.agents.map((agent) => ({ ...agent })),
     sessions: index.sessions.filter((session) => !session.briefing),
     routines: list,
   })

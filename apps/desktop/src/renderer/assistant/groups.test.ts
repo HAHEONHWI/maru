@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 describe('bot groups local storage', () => {
-  it('creates a group with coordinator first and a Gateway session key', () => {
+  it('creates a group with coordinator first and a session key', () => {
     const group = createBotGroup({
       name: 'Desk',
       coordinatorId: 'chief',

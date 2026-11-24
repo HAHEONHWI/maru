@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react'
 import type { Agent } from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
 import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS, normalizeGroupMembers } from '../../shared/groups'
-import { isServerTeam } from '../../shared/teams'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
@@ -64,10 +63,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
     () => agents.find((agent) => agent.id === group.coordinatorId) ?? null,
     [agents, group.coordinatorId],
   )
-  const others = agents.filter(
-    (agent) =>
-      agent.id !== group.coordinatorId && (!isServerTeam(group) || agent.backend === 'maru-server'),
-  )
+  const others = agents.filter((agent) => agent.id !== group.coordinatorId)
   const memberCount = selected.length
   const canSave =
     name.trim() !== '' &&

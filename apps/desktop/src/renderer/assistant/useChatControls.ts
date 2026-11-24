@@ -33,7 +33,7 @@ export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus
 export type ChatControlsModel = {
   loaded: Loaded
   access: ControlAccess
-  host: 'Gateway' | 'Maru Server'
+  host: 'Maru Server'
   settings: SessionSettings
   error: string | null
   select(patch: SettingsPatch): void

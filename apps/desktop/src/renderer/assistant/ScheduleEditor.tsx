@@ -4,7 +4,6 @@ import { useId, useState } from 'react'
 import type { Routine } from '../../shared/assistant'
 import { buildScheduleInput, initialDraft, type ScheduleDraft } from './scheduleDraft'
 import {
-  routineAllowsMultipleTimes,
   routineEditorFor,
   WEEKDAY_CHIPS,
   type ClockTime,
@@ -285,13 +284,11 @@ function OnceFields({
 }
 
 export function ScheduleFields({
-  routine,
   editor,
   draft,
   disabled,
   onChange,
 }: {
-  routine: Routine
   editor: RoutineEditor
   draft: ScheduleDraft
   disabled?: boolean
@@ -302,10 +299,7 @@ export function ScheduleFields({
       return (
         <WeeklyFields
           draft={draft.weekly}
-          allowMultiple={
-            routine.backend === 'maru-server' ||
-            routineAllowsMultipleTimes(routine.name, routine.cronExpr)
-          }
+          allowMultiple
           disabled={disabled}
           onChange={(weekly) => onChange({ ...draft, weekly })}
         />
@@ -370,7 +364,7 @@ export function ScheduleEditorDialog({
   }
 
   const save = () => {
-    const built = buildScheduleInput(routine, editor, draft, Date.now())
+    const built = buildScheduleInput(editor, draft, Date.now())
     if (!built.ok) {
       setLocalError(built.error)
       return
@@ -398,19 +392,11 @@ export function ScheduleEditorDialog({
             Edit schedule · {routine.name}
           </Dialog.Title>
           <Dialog.Description className="schedule-editor-dialog-description">
-            {editor.kind !== 'weekly'
-              ? DIALOG_HINT[editor.kind]
-              : routine.backend === 'maru-server'
-                ? `Pick the days and times in ${draft.weekly.tz}.`
-                : `Pick the days and times. Maru saves a cron expression in ${draft.weekly.tz}.`}
+            {editor.kind === 'weekly'
+              ? `Pick the days and times in ${draft.weekly.tz}.`
+              : DIALOG_HINT[editor.kind]}
           </Dialog.Description>
-          <ScheduleFields
-            routine={routine}
-            editor={editor}
-            draft={draft}
-            disabled={saving}
-            onChange={setDraft}
-          />
+          <ScheduleFields editor={editor} draft={draft} disabled={saving} onChange={setDraft} />
           {localError && (
             <p className="schedule-editor-error" role="alert">
               {localError}
@@ -456,7 +442,7 @@ export function ScheduleEditorInline({
   const label = optimistic ?? routine.schedule
 
   const save = () => {
-    const built = buildScheduleInput(routine, editor, draft, Date.now())
+    const built = buildScheduleInput(editor, draft, Date.now())
     if (!built.ok) {
       setError(built.error)
       return
@@ -481,7 +467,6 @@ export function ScheduleEditorInline({
         <p className="briefing-schedule-card-label">{label}</p>
       </div>
       <ScheduleFields
-        routine={routine}
         editor={editor}
         draft={draft}
         disabled={saving}

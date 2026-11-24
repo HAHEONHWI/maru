@@ -29,7 +29,6 @@ export type Agent = {
   status: AgentStatus
   unread: number
   activity: string | null
-  backend?: 'maru-server'
 }
 
 export function mainSessionKey(agentId: string): string {
@@ -69,7 +68,6 @@ export type Routine = {
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
   sessionKey: string | null
-  backend?: 'maru-server'
   prompt?: string
   weekly?: { days: number[]; times: RoutineClockTime[] }
 }
@@ -306,7 +304,7 @@ export type ReplyDelivery = { toolCallId: string | null; final: boolean }
 
 const SYNTHETIC_ID = /^(?:local-\d+|(?:user|assistant|system|tool):\d+)$|:tool:/
 
-export function isGatewayMessageId(id: string): boolean {
+export function isServerMessageId(id: string): boolean {
   return !SYNTHETIC_ID.test(id)
 }
 

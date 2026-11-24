@@ -100,7 +100,7 @@ describe('clipboard ipc', () => {
     }
   })
 
-  it('reads a local path or Gateway ref in main and copies the full file bytes', async () => {
+  it('reads a local path or server ref in main and copies the full file bytes', async () => {
     const t = setup()
     try {
       await t.invoke(CLIPBOARD_CHANNELS.writeImage, t.webContents, { path: '/images/cat.png' })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isGatewayMessageId, userBubbleName, type Message } from '../../shared/assistant'
+import { isServerMessageId, userBubbleName, type Message } from '../../shared/assistant'
 import {
   excerpt,
   replyQuote,
@@ -70,8 +70,8 @@ describe('excerpt', () => {
 
 describe('replyQuote', () => {
   it('drops list markers and Markdown and folds the reply into one line', () => {
-    expect(replyQuote('- Installed **the plugin**\n- Restarted  the\tgateway')).toBe(
-      'Installed the plugin Restarted the gateway',
+    expect(replyQuote('- Installed **the plugin**\n- Restarted  the\tservice')).toBe(
+      'Installed the plugin Restarted the service',
     )
     expect(replyQuote('1. one\n2) two\n* [x] done\n  + nested')).toBe('one two done nested')
     expect(replyQuote('## Report\n\n> quoted\n\n```\nnpm ci\n```')).toBe('Report quoted npm ci')
@@ -121,12 +121,12 @@ describe('userBubbleName', () => {
   })
 })
 
-describe('isGatewayMessageId', () => {
+describe('isServerMessageId', () => {
   it('rejects optimistic and fallback ids', () => {
-    expect(isGatewayMessageId('a1b2c3')).toBe(true)
-    expect(isGatewayMessageId('local-4')).toBe(false)
-    expect(isGatewayMessageId('assistant:1700000000000')).toBe(false)
-    expect(isGatewayMessageId('a1:tool:0')).toBe(false)
+    expect(isServerMessageId('a1b2c3')).toBe(true)
+    expect(isServerMessageId('local-4')).toBe(false)
+    expect(isServerMessageId('assistant:1700000000000')).toBe(false)
+    expect(isServerMessageId('a1:tool:0')).toBe(false)
   })
 })
 

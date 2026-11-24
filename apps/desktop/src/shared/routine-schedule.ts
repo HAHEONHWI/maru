@@ -318,7 +318,7 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
     return {
       kind: 'readonly',
       reason: routine.cronExpr
-        ? `Custom cron expression (${routine.cronExpr}). Edit it on the Gateway.`
+        ? `Custom cron expression (${routine.cronExpr}). Maru cannot edit this schedule.`
         : 'This cron job has no expression Maru can read.',
     }
   }
@@ -327,13 +327,13 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
     if (interval) return { kind: 'interval', ...interval }
     return {
       kind: 'readonly',
-      reason: 'This interval is shorter than a minute or uneven. Edit it on the Gateway.',
+      reason: 'This interval is shorter than a minute or uneven. Maru cannot edit this schedule.',
     }
   }
   if (kind === 'at') return { kind: 'once', atMs: routine.atMs ?? null }
   return {
     kind: 'readonly',
-    reason: 'This routine runs on a trigger, not a clock. Edit it on the Gateway.',
+    reason: 'This routine runs on a trigger, not a clock. Maru cannot edit this schedule.',
   }
 }
 

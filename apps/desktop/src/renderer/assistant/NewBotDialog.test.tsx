@@ -273,13 +273,13 @@ describe('NewBotDialog', () => {
     expect(api.createAgent).not.toHaveBeenCalled()
   })
 
-  it('closes immediately and toasts when the Gateway rejects bot creation', async () => {
+  it('closes immediately and toasts when the server rejects bot creation', async () => {
     const { listToasts, resetToasts } = await import('./toasts')
     resetToasts()
     const api = stubApi({
       createAgent: vi.fn(async () => ({
         ok: false as const,
-        error: 'This Gateway does not advertise agents.create.',
+        error: 'This server does not advertise agents.create.',
       })),
     })
     const { store, onClose } = renderDialog(api)
@@ -292,7 +292,7 @@ describe('NewBotDialog', () => {
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     await vi.waitFor(() =>
-      expect(listToasts()[0]?.message).toContain('This Gateway does not advertise agents.create.'),
+      expect(listToasts()[0]?.message).toContain('This server does not advertise agents.create.'),
     )
   })
 })

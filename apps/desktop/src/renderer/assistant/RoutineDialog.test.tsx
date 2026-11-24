@@ -22,7 +22,7 @@ const saved: Routine = {
   nextRunAt: null,
   lastStatus: null,
   sessionKey: 'agent:scout:main',
-  backend: 'maru-server',
+
   prompt: 'Summarize my day',
 }
 

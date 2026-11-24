@@ -23,7 +23,7 @@ const MODELS: ControlsView = {
     option('anthropic/claude-test', 'Claude Test'),
     option('openai/gpt-test', 'GPT Test'),
     option('local/llama-test', 'Llama Test'),
-    option('acme/offline', 'Offline', 'No credentials on the Gateway'),
+    option('acme/offline', 'Offline', 'No credentials for this model'),
   ],
   settings: NO_OVERRIDES,
   defaults: { model: null, thinkingLevel: null, thinkingLevels: [], permissionMode: null },
@@ -108,7 +108,7 @@ describe('ModelFallbackSettings', () => {
     expect(store.modelChains).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps Edit off with the reason when this device cannot save', async () => {
+  it('shows the read-only reason and still lets you edit', async () => {
     setup(async () => ({
       ...CHAINS,
       readOnlyReason: 'Saving fallbacks needs the operator.admin scope.',
@@ -117,17 +117,17 @@ describe('ModelFallbackSettings', () => {
 
     expect(screen.getByText('Saving fallbacks needs the operator.admin scope.')).toBeTruthy()
     const edit = screen.getByRole('button', { name: 'Edit fallbacks for Chief' })
-    expect((edit as HTMLButtonElement).disabled).toBe(true)
+    expect((edit as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('shows a failed read with Retry', async () => {
     let fail = true
     const store = setup(async () =>
-      fail ? { ok: false, error: 'Gateway denied agents.list' } : CHAINS,
+      fail ? { ok: false, error: 'The server denied agents.list' } : CHAINS,
     )
     await act(async () => undefined)
 
-    expect(screen.getByText('Gateway denied agents.list')).toBeTruthy()
+    expect(screen.getByText('The server denied agents.list')).toBeTruthy()
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await act(async () => undefined)

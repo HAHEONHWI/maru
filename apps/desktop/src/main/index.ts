@@ -71,6 +71,7 @@ import { createMaruServerService, type MaruServerService } from './server/servic
 import { diagnosticsReport } from './diagnostics'
 import { createDockBadge } from './dock-badge'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
+import { CONNECTION_FILE, DEVICE_FILE, migrateSettingsFileNames } from './connection/settings-files'
 import { createMainLog } from './log'
 import { registerClipboardIpc } from './clipboard'
 import { registerNotificationsIpc } from './notifications/ipc'
@@ -305,14 +306,15 @@ async function createMainWindow(): Promise<void> {
 }
 
 async function loadIdentity(): Promise<Identity> {
+  migrateSettingsFileNames(userData)
   const secrets = boundedSecrets(safeStorage)
   const devices = await loadDeviceRegistry({
-    file: settingsFile(join(userData, 'gateway-device.json')),
+    file: settingsFile(join(userData, DEVICE_FILE)),
     secrets,
     log: (message) => log.warn('device', message),
   })
   const access = await loadCloudflareAccess({
-    file: settingsFile(join(userData, 'gateway-connection.json')),
+    file: settingsFile(join(userData, CONNECTION_FILE)),
     secrets,
     env: process.env,
     log: (message) => log.warn('connection', message),

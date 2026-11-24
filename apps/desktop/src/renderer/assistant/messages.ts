@@ -1,5 +1,5 @@
 import {
-  isGatewayMessageId,
+  isServerMessageId,
   isOwnerUserTurn,
   type Message,
   type ReplyRef,
@@ -106,7 +106,7 @@ export function messageTargets(messages: Message[], running: boolean): MessageTa
   if (running) return { editable: null, regenerable: null }
   const lastUser = messages.findLastIndex(isOwnerPrompt)
   const user = messages[lastUser]
-  if (!user || !isGatewayMessageId(user.id)) return { editable: null, regenerable: null }
+  if (!user || !isServerMessageId(user.id)) return { editable: null, regenerable: null }
   const reply = messages
     .slice(lastUser + 1)
     .findLast((message) => message.role === 'assistant' && message.text.trim() !== '')

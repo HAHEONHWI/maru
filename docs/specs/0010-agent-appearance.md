@@ -43,9 +43,9 @@ File: `userData/agent-appearance.json` → `{ "agents": { "<agentId>": AgentAppe
 Resolved appearance for display:
 
 - `avatarId` and `colorSlot` from the override, else a stable hash of the agent id.
-- `displayName` from the override when non-empty, else the Gateway agent name.
+- `displayName` from the override when non-empty, else the agent name.
 
-The Gateway `emoji` field is no longer shown on agent avatars.
+The roster `emoji` field is no longer shown on agent avatars.
 
 ### IPC
 
@@ -72,4 +72,4 @@ Overrides are non-secret display preferences. Validate avatar id, color slot ran
 - Parse and reject bad JSON / unknown avatar ids / out-of-range colors.
 - Defaults are stable for a given agent id.
 - Store round-trips and clears an override.
-- Avatar component renders the chosen icon and color; display name override wins over the Gateway name.
+- Avatar component renders the chosen icon and color; display name override wins over the agent name.

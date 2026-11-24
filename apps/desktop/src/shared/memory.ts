@@ -1,4 +1,4 @@
-import type { MemoryType, TurnLoadingAssessment, GatewayMemoryGap } from './memory-layout'
+import type { MemoryType, TurnLoadingAssessment, MemoryGap } from './memory-layout'
 
 export {
   MEMORY_TURN_BUDGET_CHARS,
@@ -20,7 +20,7 @@ export {
   type TurnLoadingPart,
   type TurnLoadingAssessment,
   type MigrationPlanItem,
-  type GatewayMemoryGap,
+  type MemoryGap,
 } from './memory-layout'
 
 export const MEMORY_PROFILE_NAME = 'USER.md'
@@ -51,7 +51,7 @@ export type MemorySnapshot = {
   readonly notes: MemoryFile
   readonly journals: readonly MemoryFile[]
   readonly loading?: TurnLoadingAssessment
-  readonly gaps?: readonly GatewayMemoryGap[]
+  readonly gaps?: readonly MemoryGap[]
 }
 
 export type MemorySaveInput = {
@@ -80,7 +80,7 @@ export type MemoryTypeList = {
   readonly agentId: string
   readonly type: MemoryType
   readonly items: readonly MemoryItemSummary[]
-  readonly gap: GatewayMemoryGap | null
+  readonly gap: MemoryGap | null
   readonly totalBytes: number
 }
 
@@ -98,7 +98,7 @@ export type MemoryDeleteResult =
   | {
       readonly ok: false
       readonly code: 'unsupported'
-      readonly gap: GatewayMemoryGap
+      readonly gap: MemoryGap
       readonly reason: string
     }
   | { readonly ok: false; readonly code: 'error'; readonly reason: string }
@@ -118,7 +118,7 @@ export type MemoryDeleteTypeResult =
   | {
       readonly ok: false
       readonly code: 'unsupported'
-      readonly gap: GatewayMemoryGap
+      readonly gap: MemoryGap
       readonly reason: string
     }
   | { readonly ok: false; readonly code: 'error'; readonly reason: string }
@@ -127,7 +127,7 @@ export type MemoryMigrateResult = {
   readonly ok: true
   readonly copied: readonly { from: string; to: string }[]
   readonly skipped: readonly { from: string; to: string; reason: string }[]
-  readonly gaps: readonly GatewayMemoryGap[]
+  readonly gaps: readonly MemoryGap[]
 }
 
 export interface MemoryApi {

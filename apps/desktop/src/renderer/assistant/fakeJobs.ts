@@ -11,7 +11,7 @@ const sampleWorker: WorkerView = {
   id: '20261117-demo',
   title: 'Demo local agent',
   kind: 'local-agent',
-  where: { kind: 'gateway', label: 'gateway host' },
+  where: { kind: 'node', label: 'this computer' },
   status: 'running',
   startedAt: new Date(Date.now() - 120_000).toISOString(),
   updatedAt: new Date().toISOString(),

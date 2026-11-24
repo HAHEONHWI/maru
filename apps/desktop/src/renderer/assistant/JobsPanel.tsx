@@ -130,7 +130,7 @@ export function JobsPanel({
 
   const gaps = snapshot?.gaps.join(', ')
   useEffect(() => {
-    if (gaps) console.debug(`[workers] Gateway gaps: ${gaps}`)
+    if (gaps) console.debug(`[workers] gaps: ${gaps}`)
   }, [gaps])
 
   if (!window.maru?.runs && !api) {

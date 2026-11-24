@@ -45,7 +45,6 @@ const index: AssistantIndex = {
       status: 'idle',
       unread: 0,
       activity: null,
-      backend: 'maru-server',
     },
   ],
   sessions: [

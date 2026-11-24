@@ -140,7 +140,7 @@ describe('applyPush', () => {
     })
   })
 
-  it('drops the open view when a new Gateway reports other agents or none', () => {
+  it('drops the open view when a new server reports other agents or none', () => {
     const empty: AssistantIndex = { ...index, agents: [], sessions: [] }
     expect(reduce({ type: 'index', index }, { type: 'index', index: empty }).view).toBeNull()
     const other: AssistantIndex = { ...index, agents: [agent('other', true)], sessions: [] }
@@ -479,7 +479,7 @@ describe('applyPush', () => {
     ])
   })
 
-  it('shows a sent message immediately and once after the Gateway echoes it', () => {
+  it('shows a sent message immediately and once after the server echoes it', () => {
     const key = 'agent:chief:main'
     const pending = reduce({ type: 'index', index }, transcript(key, []), {
       type: 'outbox-add',
@@ -1091,7 +1091,7 @@ describe('createAssistantStore', () => {
   })
   describe('a bot on the Maru Server', () => {
     const serverIndex: AssistantIndex = { ...index, serverPaired: true }
-    const serverBot = (id: string): Agent => ({ ...agent(id), backend: 'maru-server' })
+    const serverBot = (id: string): Agent => ({ ...agent(id) })
 
     function serverStore(createAgent: AssistantApi['createAgent']) {
       let push: (event: AssistantPush) => void = () => undefined
@@ -1158,7 +1158,7 @@ describe('createAssistantStore', () => {
       expect(listToasts()[0]?.message).toContain('Scout')
     })
 
-    it('keeps the Gateway create path when no server is paired', async () => {
+    it('keeps the unpaired create path when no server is paired', async () => {
       const createAgent = vi.fn(async () => ({ ok: true as const, agentId: 'scout' }))
       const api = { ...stubApi(), createAgent } satisfies AssistantApi
       const store = createAssistantStore(api)

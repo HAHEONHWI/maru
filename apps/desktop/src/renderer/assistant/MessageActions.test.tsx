@@ -137,7 +137,7 @@ function messageEl(log: HTMLElement, id: string): HTMLElement {
 }
 
 describe('message actions', () => {
-  it('replies with a chip in the composer and sends the Gateway id', async () => {
+  it('replies with a chip in the composer and sends the server id', async () => {
     const { api, log, composer } = await renderPanel()
     const reply = within(messageEl(log, 'm2')).getByRole('button', { name: 'Reply (R)' })
     fireEvent.click(reply)
@@ -290,7 +290,7 @@ describe('message actions', () => {
     )
   })
 
-  it('adds a reaction through the Gateway and removes it again', async () => {
+  it('adds a reaction through Maru Server and removes it again', async () => {
     const api = stubApi()
     api.react
       .mockResolvedValueOnce({ ok: true, reactions: [{ emoji: '👍', count: 1 }] })
@@ -324,7 +324,7 @@ describe('message actions', () => {
     )
   })
 
-  it('keeps a reaction on this device and says so when the Gateway refuses it', async () => {
+  it('keeps a reaction on this device and says so when the server refuses it', async () => {
     const api = stubApi(async () => ({ ok: false, error: 'identified reaction author required' }))
     const { log } = await renderPanel(api)
     fireEvent.keyDown(messageEl(log, 'm2'), { key: '+' })

@@ -13,7 +13,6 @@ import { mainSessionKey } from '../../shared/assistant'
 import {
   NO_NEW_BOT_MODELS,
   type ModelChain,
-  type ModelChainsView,
   type NewBotModels,
   type SaveModelChainInput,
   type SaveModelChainResult,
@@ -180,17 +179,7 @@ export function serverChain(bot: Bot): ModelChain {
     name: bot.name,
     primary: modelRef(primary ?? null),
     fallbacks: fallbacks.map((entry) => `${entry.account}/${entry.model}`),
-    backend: 'maru-server',
   }
-}
-
-export function withServerChains(
-  gateway: ModelChainsView,
-  server: readonly ModelChain[],
-): ModelChainsView {
-  if (server.length === 0) return gateway
-  if (gateway.ok) return { ...gateway, chains: [...gateway.chains, ...server] }
-  return { ok: true, chains: [...server], readOnlyReason: null, gatewayError: gateway.error }
 }
 
 function errorText(error: unknown): string {

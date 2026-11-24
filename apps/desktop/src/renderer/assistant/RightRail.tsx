@@ -22,9 +22,7 @@ import {
   type AssistantState,
   type RailTab,
 } from './store'
-import { routineEditorFor } from '../../shared/routine-schedule'
 import { RoutineDialog } from './RoutineDialog'
-import { ScheduleEditorDialog } from './ScheduleEditor'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
@@ -64,14 +62,12 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
   const { store } = useAssistant()
   const state = useAssistantState()
   const container = usePortalContainer()
-  const [scheduleLabel, setScheduleLabel] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pending = selectRoutinePending(state, routine.id)
-  const server = routine.backend === 'maru-server'
   const enabled = routine.enabled
-  const schedule = scheduleLabel ?? routine.schedule
+  const schedule = routine.schedule
 
   const toggle = (next: boolean) => {
     if (pending) return
@@ -122,36 +118,22 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
           </span>
         </button>
         <div className="routine-row-actions">
-          {(server || routineEditorFor(routine).kind !== 'readonly') && (
-            <button
-              type="button"
-              className="routine-run-button"
-              aria-label={server ? `Edit ${routine.name}` : `Edit schedule for ${routine.name}`}
-              onClick={() => {
-                setError(null)
-                setEditOpen(true)
-              }}
-            >
-              Edit
-            </button>
-          )}
-          {editOpen && server && routine.agentId && (
+          <button
+            type="button"
+            className="routine-run-button"
+            aria-label={`Edit ${routine.name}`}
+            onClick={() => {
+              setError(null)
+              setEditOpen(true)
+            }}
+          >
+            Edit
+          </button>
+          {editOpen && routine.agentId && (
             <RoutineDialog
               agentId={routine.agentId}
               routine={routine}
               onClose={() => setEditOpen(false)}
-            />
-          )}
-          {editOpen && !server && (
-            <ScheduleEditorDialog
-              routine={routine}
-              open={editOpen}
-              onOpenChange={setEditOpen}
-              onSaved={(label) => setScheduleLabel(label)}
-              onError={(message) => {
-                setScheduleLabel(null)
-                setError(message)
-              }}
             />
           )}
           <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
@@ -171,9 +153,7 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
                   Run {routine.name} now?
                 </Dialog.Title>
                 <Dialog.Description className="routine-run-dialog-description">
-                  {server
-                    ? 'Maru asks the Maru Server to start this routine now. Its card lands in the chat.'
-                    : 'Maru asks the Gateway to start this routine immediately.'}
+                  Maru asks the Maru Server to start this routine now. Its card lands in the chat.
                 </Dialog.Description>
                 <div className="routine-run-dialog-actions">
                   <Dialog.Close asChild>
@@ -240,7 +220,6 @@ function WorkersRail({
 }) {
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
   const [creating, setCreating] = useState(false)
-  const server = selectCurrentAgent(state)?.backend === 'maru-server'
   const routines = selectRoutines(state)
     .filter((routine) => agentId === null || routine.agentId === agentId)
     .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
@@ -257,14 +236,14 @@ function WorkersRail({
         </section>
       )}
       <Approvals />
-      {(routines.length > 0 || (server && agentId)) && (
+      {(routines.length > 0 || agentId) && (
         <section className="rail-card" aria-labelledby="rail-routines">
           <div className="rail-card-header">
             <h3 className="rail-card-title" id="rail-routines">
               <Icon name="clock" size={14} />
               Upcoming routines
             </h3>
-            {server && agentId && (
+            {agentId && (
               <button
                 type="button"
                 className="routine-run-button"

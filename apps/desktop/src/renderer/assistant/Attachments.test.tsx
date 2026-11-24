@@ -248,7 +248,7 @@ describe('AttachmentList', () => {
     expect(reveal).toHaveBeenCalledWith('/tmp/bundle.zip')
   })
 
-  it('renders inline thumbnails from real-shaped Gateway user transcript rows', () => {
+  it('renders inline thumbnails from real-shaped server user transcript rows', () => {
     renderList([transcriptImageFromContent])
     expect(screen.getByRole('img', { name: 'Desk screenshot' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open shot.png' }))

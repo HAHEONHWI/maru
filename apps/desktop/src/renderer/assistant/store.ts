@@ -8,7 +8,7 @@ import {
 } from '../../shared/model-chains'
 import {
   firstUnreadAfterSeq,
-  isGatewayMessageId,
+  isServerMessageId,
   isHistoricalMaruChat,
   isSilentAssistantText,
   mainSessionKey,
@@ -80,7 +80,6 @@ import {
 } from './reactions'
 import {
   agentRoutineSessions,
-  diffRoutineEvents,
   mergeConversationFeed,
   routineRunsFromSession,
   settingsChangeEvent,
@@ -534,19 +533,7 @@ function noteChatActivity(
 }
 
 function withRoutineDiffs(state: AssistantState, nextIndex: AssistantIndex): AssistantState {
-  if (state.index.routines.length === 0) {
-    return { ...state, index: nextIndex }
-  }
-  const at = Date.now()
-  const seq = state.localEventSeq + 1
-  const gateway = (routine: Routine) => routine.backend !== 'maru-server'
-  const events = diffRoutineEvents(
-    state.index.routines.filter(gateway),
-    nextIndex.routines.filter(gateway),
-    at,
-    `idx-${String(seq)}`,
-  )
-  return appendLocalEvents({ ...state, index: nextIndex, localEventSeq: seq }, events)
+  return { ...state, index: nextIndex }
 }
 
 function withLoading(
@@ -1608,7 +1595,7 @@ export function createAssistantStore(
         target ?? view.session?.key ?? (view.kind === 'agent' ? mainSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const { replyTo, replaceId } = options
-      const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
+      const linked = replyTo && isServerMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
       const message: Message = {
         id: `local-${++localIds}`,
@@ -1652,7 +1639,7 @@ export function createAssistantStore(
       const transcript = sessionKey ? state.transcripts[sessionKey] : undefined
       if (!sessionKey || transcript?.status !== 'ready') return
       const prompt = promptFor(transcript.messages, messageId)
-      if (!prompt || !isGatewayMessageId(prompt.id)) return
+      if (!prompt || !isServerMessageId(prompt.id)) return
       await store.send(prompt.text, [], sessionKey, {
         replaceId: prompt.id,
         attachments: prompt.attachments,
@@ -1666,7 +1653,7 @@ export function createAssistantStore(
       const prompt = lastPrompt(transcript.messages)
       if (!prompt) return
       await store.send(prompt.text, [], sessionKey, {
-        ...(isGatewayMessageId(prompt.id) ? { replaceId: prompt.id } : {}),
+        ...(isServerMessageId(prompt.id) ? { replaceId: prompt.id } : {}),
         attachments: prompt.attachments,
         ...(prompt.replyTo ? { replyTo: prompt.replyTo } : {}),
       })
@@ -1686,14 +1673,9 @@ export function createAssistantStore(
       const { views, remove } = toggleReaction(current, emoji)
       dispatch({ type: 'reactions-set', sessionKey, messageId, views })
       const wasLocal = current.some((view) => view.emoji === emoji && view.localOnly !== null)
-      const agentId = agentIdFromKey(sessionKey)
-      const refuser = state.index.agents.some(
-        (agent) => agent.id === agentId && agent.backend === 'maru-server',
-      )
-        ? 'Maru Server'
-        : 'The Gateway'
+      const refuser = 'Maru Server'
       let reason: string | null = null
-      if (wasLocal || !isGatewayMessageId(messageId)) {
+      if (wasLocal || !isServerMessageId(messageId)) {
         reason = wasLocal ? 'Saved on this device only.' : LOCAL_ONLY_REASON
       } else {
         try {
@@ -1801,12 +1783,7 @@ export function createAssistantStore(
       const name = input.name.trim()
       const serverId = state.index.serverPaired ? crypto.randomUUID() : null
       const placeholderId = serverId ?? `pending:${String(++localIds)}`
-      const placeholder = makePlaceholderAgent(
-        placeholderId,
-        name,
-        input.title ?? null,
-        serverId ? 'maru-server' : undefined,
-      )
+      const placeholder = makePlaceholderAgent(placeholderId, name, input.title ?? null)
       const snapshot = state.optimistic
       let createdId: string | null = null
       let error = `Couldn't create ${name || 'bot'}`

@@ -1,6 +1,6 @@
-export const REPLY = `Got it. This is **fake mode**, so no Gateway is connected and nothing was sent anywhere.
+export const REPLY = `Got it. This is **fake mode**, so nothing was sent to Maru Server.
 
-When the desktop app connects to a Gateway, this chat streams the agent's real reply instead.`
+When the desktop app is connected, this chat streams the agent's real reply instead.`
 
 export const LONG_REPLY = [
   REPLY,

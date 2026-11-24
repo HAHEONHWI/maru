@@ -3,7 +3,6 @@ export type ModelChain = {
   name: string
   primary: string | null
   fallbacks: string[]
-  backend?: 'maru-server'
 }
 
 export type ModelChainsView =
@@ -11,7 +10,6 @@ export type ModelChainsView =
       ok: true
       chains: ModelChain[]
       readOnlyReason: string | null
-      gatewayError?: string
     }
   | { ok: false; error: string }
 

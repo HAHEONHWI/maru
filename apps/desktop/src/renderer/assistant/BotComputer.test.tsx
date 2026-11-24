@@ -134,7 +134,7 @@ describe('BotComputerTakeover', () => {
     expect(screen.getByRole('status', { name: 'Watching' })).toBeTruthy()
   })
 
-  it('shows a gateway tool frame as watch-only', () => {
+  it('shows a terminal tool frame as watch-only', () => {
     wrap(
       <BotComputerTakeover
         computer={{
@@ -142,7 +142,7 @@ describe('BotComputerTakeover', () => {
           live: true,
           kind: 'terminal',
           what: 'npm test',
-          where: 'Gateway host',
+          where: 'This computer',
           startedAt: 0,
           url: null,
           imageUrl: null,

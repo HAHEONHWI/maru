@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -51,7 +59,10 @@ describe('migrateUserData', () => {
         'logs',
       ],
     })
-    expect(readFileSync(join(target, 'gateway-device.json'), 'utf8')).toBe('{"device":1}')
+    expect(readFileSync(join(target, 'device.json'), 'utf8')).toBe('{"device":1}')
+    expect(readFileSync(join(target, 'connection.json'), 'utf8')).toBe('{}')
+    expect(existsSync(join(target, 'gateway-device.json'))).toBe(false)
+    expect(existsSync(join(target, 'gateway-connection.json'))).toBe(false)
     expect(readFileSync(join(target, 'audit', 'runs.jsonl'), 'utf8')).toBe('run\n')
     expect(readdirSync(target)).not.toContain('Cache')
     expect(readFileSync(join(old, 'gateway-device.json'), 'utf8')).toBe('{"device":1}')
@@ -71,7 +82,8 @@ describe('migrateUserData', () => {
     put(join(root, '@chaeyn', 'maru-desktop', 'gateway-device.json'), 'old')
     put(join(userDataDir(root), 'gateway-device.json'), 'new')
     expect(migrateUserData(root, userDataDir(root))).toEqual({ from: null, copied: [] })
-    expect(readFileSync(join(userDataDir(root), 'gateway-device.json'), 'utf8')).toBe('new')
+    expect(readFileSync(join(userDataDir(root), 'device.json'), 'utf8')).toBe('new')
+    expect(existsSync(join(userDataDir(root), 'gateway-device.json'))).toBe(false)
   })
 
   it('does nothing on a fresh install', () => {

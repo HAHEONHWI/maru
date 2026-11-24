@@ -12,7 +12,7 @@ import {
   type ChatGptSignIn,
   type ServerAccountsService,
 } from '../../main/server/accounts'
-import { createServerControls, withServerChains } from '../../main/server/controls'
+import { createServerControls } from '../../main/server/controls'
 import { FakeMaruServer, SONNET, testApiAccount } from '../../main/server/fake-server'
 import { createMaruServerService, type MaruServerService } from '../../main/server/service'
 import { AssistantContext } from './context'
@@ -195,14 +195,12 @@ describe('Settings → Account on Maru Server', () => {
       roster: () => connection.roster(),
     })
     const view = mount(<ModelFallbackSettings />, {
-      modelChains: async () =>
-        withServerChains({ ok: false, error: 'The Gateway is not connected.' }, controls.chains()),
+      modelChains: async () => ({ ok: true, chains: controls.chains(), readOnlyReason: null }),
       saveModelChain: (input) => controls.saveChain(input),
       controls: (target) => controls.controls(target),
     })
 
     expect(await view.findByText('No model yet. Pick one so this bot can answer.')).toBeTruthy()
-    expect(view.getByText('The Gateway is not connected.')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Edit fallbacks for Scout' }))
     await pick(view, /^Primary model for Scout: Pick a model$/, /^Claude Sonnet · Work key/)
     await pick(view, /^Add a fallback for Scout/, /^GPT-5 · Home key/)
@@ -242,11 +240,11 @@ describe('Settings → Account on Maru Server', () => {
       roster: () => connection.roster(),
     })
     const view = mount(<ModelFallbackSettings />, {
-      modelChains: async () =>
-        withServerChains(
-          { ok: true, chains: [], readOnlyReason: 'Needs operator.admin.' },
-          controls.chains(),
-        ),
+      modelChains: async () => ({
+        ok: true,
+        chains: controls.chains(),
+        readOnlyReason: 'Needs operator.admin.',
+      }),
       saveModelChain: (input) => controls.saveChain(input),
       controls: (target) => controls.controls(target),
     })

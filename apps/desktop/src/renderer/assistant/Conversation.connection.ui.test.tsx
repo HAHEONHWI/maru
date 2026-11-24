@@ -19,7 +19,6 @@ function bot(id: string, name: string): Agent {
     status: 'idle',
     unread: 0,
     activity: null,
-    backend: 'maru-server',
   }
 }
 
@@ -143,7 +142,7 @@ afterEach(() => {
 })
 
 describe('Conversation connection gate', () => {
-  it('enables the composer with the Gateway offline and Maru Server connected', async () => {
+  it('enables the composer while Maru Server is connected', async () => {
     const { api, send } = await openChat('helper', makeIndex({ kind: 'connected' }))
     expect(send.disabled).toBe(false)
     expect(document.querySelector('.connection-banner')).toBeNull()
@@ -158,7 +157,6 @@ describe('Conversation connection gate', () => {
   it('follows Maru Server for the default bot too', async () => {
     const { send } = await openChat('chief', makeIndex({ kind: 'connected' }))
     expect(send.disabled).toBe(false)
-    expect(document.body.textContent).not.toContain('Gateway')
   })
 
   it('disables the composer when Maru Server is disconnected and names it', async () => {
@@ -169,7 +167,6 @@ describe('Conversation connection gate', () => {
     expect(send.disabled).toBe(true)
     expect(banner()).toContain('Maru Server is offline. Reconnecting…')
     expect(banner()).toContain('socket closed')
-    expect(banner()).not.toContain('Gateway')
   })
 
   it('names Maru Server when the server refuses this device', async () => {
@@ -201,7 +198,6 @@ describe('Conversation empty state', () => {
       screen.getByRole('heading', { name: 'Maru Server is not paired on this device.' }),
     ).toBeTruthy()
     expect(document.querySelector('.connection-banner')).toBeNull()
-    expect(document.body.textContent).not.toContain('Gateway')
 
     const createButton = screen.getByRole('button', { name: 'Create your first bot' })
     expect(createButton.getAttribute('data-variant')).toBe('primary')
@@ -227,7 +223,6 @@ describe('Conversation empty state', () => {
     expect(screen.getByRole('status').textContent).toContain('Maru Server connected')
     expect(screen.queryByRole('button', { name: 'Open Connection settings' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'No bots on Maru Server yet' })).toBeTruthy()
-    expect(document.body.textContent).not.toContain('Gateway')
 
     const createButton = screen.getByRole('button', { name: 'Create your first bot' })
     expect(createButton.getAttribute('data-variant')).toBe('primary')

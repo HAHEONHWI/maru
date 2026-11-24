@@ -91,8 +91,7 @@ function disconnectedAssistant(): AssistantApi {
   }
 }
 
-function expectNoGatewayRows() {
-  expect(screen.queryByRole('textbox', { name: 'Gateway URL' })).toBeNull()
+function expectNoLegacyRows() {
   expect(screen.queryByText('Token')).toBeNull()
   expect(screen.queryByText('Cloudflare Access (optional)')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull()
@@ -118,7 +117,7 @@ describe('Connection settings', () => {
     expect(settings.getAllByRole('heading').map((item) => item.textContent)).toContain(
       'Maru Server',
     )
-    expectNoGatewayRows()
+    expectNoLegacyRows()
   })
 
   it('pairs a Maru Server while off and shows a refused code', async () => {
@@ -144,7 +143,7 @@ describe('Connection settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pair' }))
     expect(await screen.findByText(URL)).toBeTruthy()
     expect(maruServer.pair).toHaveBeenLastCalledWith({ url: URL, code: 'GOOD01' })
-    expectNoGatewayRows()
+    expectNoLegacyRows()
   })
 
   it('shows the paired server, its live status, and removes it', async () => {
@@ -153,7 +152,7 @@ describe('Connection settings', () => {
     expect(await screen.findByText(URL)).toBeTruthy()
     expect(screen.getByText('Connected')).toBeTruthy()
     expect(screen.getByText('Every bot in the sidebar runs on this server.')).toBeTruthy()
-    expectNoGatewayRows()
+    expectNoLegacyRows()
 
     act(() =>
       maruServer.set({
@@ -236,6 +235,6 @@ describe('Connection settings', () => {
   it('says pairing needs the desktop app in the browser preview', () => {
     render(<ConnectionSettings api={null} />)
     expect(screen.getByText('Browser preview')).toBeTruthy()
-    expectNoGatewayRows()
+    expectNoLegacyRows()
   })
 })

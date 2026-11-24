@@ -252,7 +252,7 @@ describe('Sidebar roster', () => {
     expect(screen.getByText(/from Maru Server/)).toBeTruthy()
   })
 
-  it('allows Delete bot for a server bot with no Gateway connected', async () => {
+  it('allows Delete bot for a server bot with no server connected', async () => {
     savePinnedAgents([])
     await renderSidebar()
     fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))

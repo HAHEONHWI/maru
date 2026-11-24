@@ -34,14 +34,14 @@ function emit(): void {
   for (const listener of listeners) listener()
 }
 
-function gatewayGroups(): BotGroup[] {
+function storedGroups(): BotGroup[] {
   if (cached === null) cached = read()
   return cached
 }
 
 export function loadBotGroups(): BotGroup[] {
   if (listed === null) {
-    const own = gatewayGroups()
+    const own = storedGroups()
     listed =
       teams.length === 0
         ? own

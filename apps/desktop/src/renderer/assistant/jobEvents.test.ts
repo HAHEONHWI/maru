@@ -30,7 +30,7 @@ const heartbeat: JobView = {
   id: 'cron:heartbeat:run-1',
   title: 'heartbeat-test',
   kind: 'cron',
-  where: { kind: 'gateway', label: 'gateway host' },
+  where: { kind: 'node', label: 'this computer' },
   source: 'cron',
 }
 

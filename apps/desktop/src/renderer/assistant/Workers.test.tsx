@@ -142,7 +142,7 @@ const worker = (id: string, fields: Partial<WorkerView>): WorkerView => ({
   id,
   title: id,
   kind: 'local-agent',
-  where: { kind: 'gateway', label: 'gateway host' },
+  where: { kind: 'node', label: 'this computer' },
   status: 'running',
   startedAt: iso(55_000),
   updatedAt: iso(1_000),
@@ -278,7 +278,7 @@ function fakeWorkers(
     takeControl: vi.fn(async () => ({
       ok: true as const,
       attach: { kind: 'tmux' as const, target: 'maru-jobs:fix' },
-      where: { kind: 'gateway' as const, label: 'gateway host' },
+      where: { kind: 'node' as const, label: 'this computer' },
     })),
     release: vi.fn(async () => ok),
     rerun: vi.fn(async () => ok),
@@ -709,7 +709,7 @@ describe('Workers pane', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Take control' }))
     await waitFor(() =>
       expect(within(opened).getByRole('status').textContent).toBe(
-        'Attach on gateway host: tmux attach -t maru-jobs:fix',
+        'Attach on this computer: tmux attach -t maru-jobs:fix',
       ),
     )
     expect(workers.api.takeControl).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' })
@@ -726,9 +726,7 @@ describe('Workers of a Maru Server bot', () => {
   const serverIndex: AssistantIndex = {
     ...index,
     server: { kind: 'connected' },
-    agents: index.agents.map((row) =>
-      row.id === 'chief' ? { ...row, backend: 'maru-server' as const } : row,
-    ),
+    agents: index.agents.map((row) => (row.id === 'chief' ? { ...row } : row)),
   }
   const serverWorker = (id: string, fields: Partial<WorkerView>) =>
     worker(id, {
@@ -1046,7 +1044,7 @@ describe('Workers of a Maru Server bot', () => {
     const twoServerBots: AssistantIndex = {
       ...index,
       server: { kind: 'connected' },
-      agents: index.agents.map((row) => ({ ...row, backend: 'maru-server' as const })),
+      agents: index.agents.map((row) => ({ ...row })),
     }
     const chiefJob = serverWorker('chief-only', {
       agentId: 'chief',
@@ -1220,7 +1218,7 @@ describe('A terminal Worker in the Workers pane', () => {
     expect(tab).toHaveProperty('disabled', true)
     const hint = document.getElementById(tab.getAttribute('aria-describedby') ?? '')
     expect(hint?.textContent).toBe(
-      'Add gateway host as a location in Settings → Workspaces to watch this terminal, or run tmux attach -t maru-jobs:fix there.',
+      'Add this computer as a location in Settings → Workspaces to watch this terminal, or run tmux attach -t maru-jobs:fix there.',
     )
     expect(opened.contains(hint)).toBe(true)
   })

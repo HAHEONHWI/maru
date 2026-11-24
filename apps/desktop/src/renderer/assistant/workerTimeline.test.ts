@@ -9,7 +9,7 @@ const worker = (fields: Partial<WorkerView> = {}): WorkerView => ({
   id: 'fix',
   title: 'Fix login test',
   kind: 'terminal',
-  where: { kind: 'gateway', label: 'gateway host' },
+  where: { kind: 'node', label: 'this computer' },
   status: 'running',
   startedAt: '2026-11-17T10:00:00.000Z',
   updatedAt: '2026-11-17T10:05:00.000Z',

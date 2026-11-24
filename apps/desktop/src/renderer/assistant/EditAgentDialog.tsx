@@ -25,7 +25,7 @@ type Props = {
 export function EditAgentDialog({ agent, onClose }: Props) {
   const container = usePortalContainer()
   const { serverSettings = null } = useAssistant()
-  const server = agent.backend === 'maru-server' ? serverSettings : null
+  const server = serverSettings
   const initial = resolveAgentAppearance(
     agent.id,
     agent.name,
