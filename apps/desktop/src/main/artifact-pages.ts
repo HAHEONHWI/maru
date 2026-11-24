@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { escapeArtifactText } from './artifactSource'
 
@@ -97,7 +97,8 @@ function page(body: string): string {
   ].join('\n')
 }
 
-const remarkPlugins = [remarkGfm]
+/** Only `~~text~~` strikes through: a single `~` is a range ("3~5"), not markup. */
+const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
 
 /** Raw HTML in the file is escaped, never rendered: no `rehype-raw` here, on purpose. */
 export function markdownPage(bytes: Uint8Array): string {

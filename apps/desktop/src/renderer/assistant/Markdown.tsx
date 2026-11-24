@@ -8,14 +8,15 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
 import { MentionText } from './MentionText'
 
-const remarkPlugins = [remarkGfm]
+/** Only `~~text~~` strikes through: a single `~` is a range ("3~5"), not markup. */
+const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
 /**
  * react-markdown builds a new processor for every render, and attaching `rehypeHighlight` to one
  * registers all of its languages again. One highlighter is built here and shared by every message.
