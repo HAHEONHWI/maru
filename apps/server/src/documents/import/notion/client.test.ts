@@ -151,10 +151,17 @@ describe("a dropped connection", () => {
     expect(transientNetworkError(reset)).toBe(true);
     expect(transientNetworkError(new Error("Notion refused the integration secret"))).toBe(false);
     let calls = 0;
+    let at = 0;
     const client = createNotionClient({
       secret: "secret_test",
       origin: "http://127.0.0.1:1",
-      clock: { now: () => 0, sleep: () => Promise.resolve() },
+      clock: {
+        now: () => at,
+        sleep: (ms) => {
+          at += Math.max(ms, 1);
+          return Promise.resolve();
+        },
+      },
       fetch: (() => {
         calls += 1;
         if (calls === 1) return Promise.reject(reset);
