@@ -72,6 +72,15 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     label: "Antigravity",
     command: ["agy", "acp"],
     versionArgs: ["--version"],
+    authMethod: "oauth-personal",
+    // agy keeps working after the prompt reply. The flags follow t3code (MIT); the behaviour is ours.
+    authMethods: ["oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"],
+    detachedRequests: true,
+    continueAfterSettle: true,
+    deferWhileBackground: true,
+    replyEndsWithUsage: true,
+    usageOmitsCachedReads: true,
+    runningToolTitles: true,
     signIn: { deviceArgs: null, pasteCodeArgs: ["acp", "--login"], tokenEnv: null },
   },
 };
@@ -84,4 +93,22 @@ export function acpEngineName(engine: string | null | undefined): AcpEngineName 
 export function acpEngineEntry(engine: string | null | undefined): AcpEngineEntry | null {
   const name = acpEngineName(engine);
   return name === null ? null : ACP_ENGINES[name];
+}
+
+export function engineAuthSettingKey(engine: string, deviceId?: string): string {
+  if (deviceId === undefined || deviceId.length === 0) return `engine.${engine}.auth`;
+  return `engine.${engine}.auth.${deviceId}`;
+}
+
+export function acpAuthMethod(
+  entry: Pick<AcpEngineConfig, "authMethod" | "authMethods">,
+  chosen: { readonly account?: string | null; readonly device?: string | null },
+): string | undefined {
+  const allowed = entry.authMethods;
+  const pick = (value: string | null | undefined): string | undefined => {
+    if (value === undefined || value === null || value.length === 0) return undefined;
+    if (allowed === undefined || !allowed.includes(value)) return undefined;
+    return value;
+  };
+  return pick(chosen.device) ?? pick(chosen.account) ?? entry.authMethod;
 }

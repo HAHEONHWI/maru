@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { acpEngine, acpPermissionChoice, startAcpWorker } from "./acp.js";
+import { acpEngine, acpPermissionChoice, acpPromptUsage, acpToolTitle, startAcpWorker, type AcpEngineConfig } from "./acp.js";
 import { checkEngineContract } from "./contract.js";
 import type { AcpWorker } from "./acp.js";
 import { FAKE_ACP_AGENT } from "./acp-fake.test-util.js";
@@ -30,6 +30,16 @@ async function fixture(): Promise<{
     marks,
     config: { name: "grok", label: "Grok Build", command: [process.execPath, script], env: { ACP_FAKE_MARK: marks } },
   };
+}
+
+async function untilMark(path: string, value: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const text = await readFile(path, "utf8").catch(() => "");
+    if (text === value) return;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${path}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 function started(worker: Promise<AcpWorker>): Promise<AcpWorker> {
@@ -78,6 +88,48 @@ describe("acpPermissionChoice", () => {
     expect(acpPermissionChoice("guarded", options)).toEqual({ outcome: "selected", optionId: "allow" });
     expect(acpPermissionChoice("read-only", options)).toEqual({ outcome: "selected", optionId: "reject" });
     expect(acpPermissionChoice("guarded", [])).toEqual({ outcome: "cancelled" });
+  });
+});
+
+const AGY: Pick<
+  AcpEngineConfig,
+  "detachedRequests" | "continueAfterSettle" | "deferWhileBackground" | "replyEndsWithUsage" | "usageOmitsCachedReads" | "runningToolTitles"
+> = {
+  detachedRequests: true,
+  continueAfterSettle: true,
+  deferWhileBackground: true,
+  replyEndsWithUsage: true,
+  usageOmitsCachedReads: true,
+  runningToolTitles: true,
+};
+
+describe("agy transcript rules", () => {
+  it("reads a running title as the tool name", () => {
+    expect(acpToolTitle("Running delegate_task", true)).toBe("delegate_task");
+    expect(acpToolTitle("Run mcp_t3-code_delegate_task", true)).toBe("delegate_task");
+    expect(acpToolTitle("Run mcp_t3-code_delegate_task?", true)).toBe("delegate_task");
+    expect(acpToolTitle("Run mcp_github_create_issue?", true)).toBe("create_issue");
+    expect(acpToolTitle("Running Read", true)).toBe("Read");
+    expect(acpToolTitle("Read", true)).toBe("Read");
+    expect(acpToolTitle("Running Read", false)).toBe("Running Read");
+  });
+
+  it("adds cached reads back into input and keeps thoughts inside output", () => {
+    expect(acpPromptUsage({ inputTokens: 9, outputTokens: 5, cachedReadTokens: 3, thoughtTokens: 2 }, true)).toEqual({
+      input: 12,
+      output: 5,
+      cached: 3,
+      thoughts: 2,
+    });
+    expect(acpPromptUsage({ inputTokens: 9, outputTokens: 5, cachedReadTokens: 3, thoughtTokens: 9 }, false)).toEqual({
+      input: 9,
+      output: 5,
+      cached: 3,
+      thoughts: 5,
+    });
+    expect(acpPromptUsage({ used: 1, size: 1 }, true)).toBeNull();
+    expect(acpPromptUsage({ inputTokens: 1.5, outputTokens: 1 }, true)).toBeNull();
+    expect(acpPromptUsage({ inputTokens: -1, outputTokens: 1 }, true)).toBeNull();
   });
 });
 
@@ -149,6 +201,62 @@ describe("startAcpWorker", () => {
     await expect(
       startAcpWorker({ ...config, command: ["no-such-acp"] }, { folder, prompt: "hello", env }),
     ).rejects.toThrow(`Grok Build is not installed on this device. Checked: /usr/bin/no-such-acp, /bin/no-such-acp, ${bin}/no-such-acp, `);
+  });
+
+  it("keeps the turn open until background work and the usage update finish", async () => {
+    const { folder, marks, config } = await fixture();
+    let ended = false;
+    const worker = await started(startAcpWorker({ ...config, ...AGY, env: { ...config.env, ACP_FAKE_AGY: "late" } }, { folder, prompt: "go" }));
+    const done = worker.first.then(() => {
+      ended = true;
+    });
+    await untilMark(join(marks, "replied"), "1");
+    expect(ended).toBe(false);
+    await untilMark(join(marks, "settled"), "1");
+    await done;
+    expect(worker.rows.filter((row) => row.kind === "step" && row.tool !== "usage").map((row) => (row.kind === "step" ? row.tool : ""))).toEqual([
+      "Read",
+      "create_issue",
+    ]);
+    expect(worker.rows.find((row) => row.kind === "step" && row.tool === "usage")).toMatchObject({
+      summary: '{"input":12,"output":5,"cached":3,"thoughts":2}',
+      state: "done",
+    });
+  });
+
+  it("still stops a slow turn that never sends usage", async () => {
+    const { folder, config } = await fixture();
+    const worker = await started(startAcpWorker({ ...config, ...AGY, env: { ...config.env, ACP_FAKE_AGY: "1" } }, { folder, prompt: "SLOW" }));
+    const waiting = new Promise<void>((resolve) => {
+      const stopListening = worker.onRows((rows) => {
+        if (rows.some((row) => row.kind === "assistant" && row.text.includes("waiting"))) {
+          stopListening();
+          resolve();
+        }
+      });
+    });
+    await waiting;
+    await worker.stop();
+    await expect(worker.first).rejects.toThrow("stopped");
+  });
+
+  it("drains a large stderr write and still finishes the turn", async () => {
+    const { folder, config } = await fixture();
+    const worker = await started(
+      startAcpWorker({ ...config, env: { ...config.env, ACP_FAKE_STDERR: "262144" } }, { folder, prompt: "hello" }),
+    );
+    expect((await worker.first).stopReason).toBe("end_turn");
+  });
+
+  it("fails sign-in when stderr prints a Google authorization URL before the session", async () => {
+    const { folder, config } = await fixture();
+    const url = `https://accounts.google.com/o/oauth2/auth?client_id=test-client.example.com&${"x".repeat(1024)}`;
+    await expect(
+      startAcpWorker(
+        { ...config, env: { ...config.env, ACP_FAKE_STDERR_URL: url, ACP_FAKE_STDERR_HANG: "1" } },
+        { folder, prompt: "hi" },
+      ),
+    ).rejects.toThrow("a Google sign-in is needed");
   });
 
   it("fails when the configured command is not installed", async () => {

@@ -178,7 +178,12 @@ export interface CopilotWorld {
 
 const worlds: CopilotWorld[] = [];
 
-export async function bootCopilotWorld(installed = true, mode = "hang", engine: AcpEngineName = "copilot"): Promise<CopilotWorld> {
+export async function bootCopilotWorld(
+  installed = true,
+  mode = "hang",
+  engine: AcpEngineName = "copilot",
+  extra: Readonly<Record<string, string>> = {},
+): Promise<CopilotWorld> {
   const entry = ACP_ENGINES[engine];
   const command = entry.command[0] ?? engine;
   const box = mkdtempSync(join(tmpdir(), "test-box-"));
@@ -204,6 +209,8 @@ export async function bootCopilotWorld(installed = true, mode = "hang", engine: 
     ACP_FAKE_ENV: entry.signIn.tokenEnv ?? "",
     ACP_FAKE_AUTH: entry.authMethod ?? "",
     ACP_FAKE_SIGNED_IN: join(fakeDir, "signed-in"),
+    ACP_FAKE_AGY: entry.replyEndsWithUsage === true ? "1" : "",
+    ...extra,
   };
   const { spawnPty, record } = pipePty();
   const logs: string[] = [];

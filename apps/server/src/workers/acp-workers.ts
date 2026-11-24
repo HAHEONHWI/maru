@@ -8,9 +8,9 @@ import { readEngineToken } from "../accounts/engine-token.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { readBot } from "../bots/bots.js";
-import { text } from "../db/rows.js";
+import { json, text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
-import { ACP_ENGINE_NAMES, acpEngineEntry, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { ACP_ENGINE_NAMES, acpAuthMethod, acpEngineEntry, engineAuthSettingKey, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
@@ -68,12 +68,17 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   const problem = missing ?? agentProblem(host.db, device, worker.engine) ?? folderProblem(host, place.folder);
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
   let agent: AcpWorker;
+  const authMethod = acpAuthMethod(entry, {
+    account: settingString(host.db, engineAuthSettingKey(entry.name)),
+    device: settingString(host.db, engineAuthSettingKey(entry.name, device.id)),
+  });
   try {
     agent = await startAcpWorker(entry, {
       folder: expandHome(place.folder, homeOf(host)),
       prompt: worker.prompt,
       mode: modeOf(host.db, worker.bot),
       env,
+      ...(authMethod === undefined ? {} : { authMethod }),
     });
   } catch (error) {
     return settleFailed(host, worker.id, base, startProblem(entry, device.name, error));
@@ -266,6 +271,18 @@ async function workerEnv(host: WorkerHost, entry: AcpEngineEntry): Promise<NodeJ
   if (name === null) return host.runEnv;
   const token = await readEngineToken(host.secrets, entry.name);
   return token === null ? host.runEnv : { ...host.runEnv, [name]: token };
+}
+
+function settingString(db: DatabaseSync, key: string): string | null {
+  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
+  if (row === undefined) return null;
+  let parsed: unknown;
+  try {
+    parsed = json(row, "value");
+  } catch {
+    return null;
+  }
+  return typeof parsed === "string" && parsed.length > 0 ? parsed : null;
 }
 
 function modeOf(db: DatabaseSync, botId: string): PermissionMode {

@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Worker } from "@chaeyn/maru-protocol";
+import type { Message, Worker } from "@chaeyn/maru-protocol";
 import { agentProblem } from "../agents/agents.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
+import { engineAuthSettingKey } from "../engines/acp-engines.js";
 import { bootCopilotWorld, closeCopilotWorlds, until, type CopilotWorld } from "./copilot-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun"];
@@ -29,9 +30,20 @@ function mark(world: CopilotWorld, name: string): string | null {
   return existsSync(path) ? readFileSync(path, "utf8") : null;
 }
 
+function sign(world: CopilotWorld): void {
+  writeFileSync(join(world.fakeDir, "signed-in"), "");
+}
+
+async function transcript(world: CopilotWorld, id: string): Promise<readonly Message[]> {
+  const worker = await read(world, id);
+  if (worker.transcript === null) return [];
+  return (await callMethod(world.daemon.socketPath, "conversation.read", { conversation: worker.transcript })).messages;
+}
+
 describe("Antigravity Workers over ACP", () => {
   it("starts agy acp from maru worker start --engine antigravity, steers, and stops", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity");
+    sign(world);
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary, refresh: true });
     expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ version: "1.0.0-test", signedIn: null, connected: true });
     const result = await run(
@@ -43,6 +55,8 @@ describe("Antigravity Workers over ACP", () => {
     expect(started).toMatchObject({ engine: "antigravity", device: world.primary, folder: world.work, tmux: null, capabilities: LIVE });
     expect(readFileSync(join(world.fakeDir, "argv"), "utf8")).toContain("acp\n");
     expect(mark(world, "cwd")).toBe(world.work);
+    expect(mark(world, "methods")?.split("\n").slice(0, 3)).toEqual(["initialize", "authenticate", "session/new"]);
+    expect(mark(world, "auth-method")).toBe("oauth-personal");
     expect((await settled(world, "wrk-agy", (worker) => worker.status === "done", "the first turn to end")).capabilities).toEqual(LIVE);
 
     await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-agy", key: "k-steer-1", text: "SLOW" });
@@ -55,8 +69,58 @@ describe("Antigravity Workers over ACP", () => {
     expect(mark(world, "cancel")).toBe("cancel");
   }, 60_000);
 
+  it("stays running until Antigravity finishes background work, then stores the tool names and usage", async () => {
+    const world = await bootCopilotWorld(true, "hang", "antigravity", { ACP_FAKE_AGY: "late" });
+    sign(world);
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-late",
+      title: "Late",
+      kind: "local-agent",
+      prompt: "please",
+      bot: "bot-1",
+      engine: "antigravity",
+      folder: world.work,
+    });
+    await until(() => mark(world, "replied"), (value) => value === "1", "the prompt reply");
+    expect((await read(world, "wrk-late")).status).toBe("running");
+    expect(mark(world, "settled")).toBeNull();
+    await until(() => mark(world, "settled"), (value) => value === "1", "the background work to finish");
+    await settled(world, "wrk-late", (worker) => worker.status === "done", "the turn to end");
+    const rows = await until(
+      () => transcript(world, "wrk-late"),
+      (messages) => messages.some((message) => message.kind === "step" && message.tool === "usage"),
+      "the usage step",
+    );
+    expect(rows.flatMap((message) => (message.kind === "step" && message.tool !== "usage" ? [message.tool] : []))).toEqual(["Read", "create_issue"]);
+    expect(rows.find((message) => message.kind === "step" && message.tool === "usage")).toMatchObject({
+      summary: '{"input":12,"output":5,"cached":3,"thoughts":2}',
+      status: "done",
+    });
+  }, 30_000);
+
+  it("uses the device auth method when the setting names one", async () => {
+    const world = await bootCopilotWorld(true, "hang", "antigravity", { ACP_FAKE_AUTH: "oauth-business" });
+    sign(world);
+    world.services.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(engineAuthSettingKey("antigravity"), JSON.stringify("gemini-api-key"));
+    world.services.db
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
+      .run(engineAuthSettingKey("antigravity", world.primary), JSON.stringify("oauth-business"));
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-auth",
+      title: "Auth",
+      kind: "local-agent",
+      prompt: "hello",
+      bot: "bot-1",
+      engine: "antigravity",
+      folder: world.work,
+    });
+    expect(await settled(world, "wrk-auth", (worker) => worker.status === "done", "the turn to end")).toMatchObject({ status: "done" });
+    expect(mark(world, "auth-method")).toBe("oauth-business");
+  }, 30_000);
+
   it("fails with the exit code in Antigravity's name, and refuses a missing CLI and other devices", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity");
+    sign(world);
     await callMethod(world.daemon.socketPath, "worker.start", {
       id: "wrk-die",
       title: "Dies",

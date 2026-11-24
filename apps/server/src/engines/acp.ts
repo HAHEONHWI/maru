@@ -9,7 +9,11 @@ import type { WorkerEngine } from "./worker.js";
 const SUMMARY_MAX = 200;
 const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
+const QUIET_MS = 50;
+const SIGN_IN_HOST = "accounts.google.com";
 const DEFAULT_MODES = { guarded: [] } as const;
+const RUNNING_TITLE = /^Run(?:ning)? (\S+?)\??$/;
+const MCP_TITLE = /^mcp_([^_]+)_(.+)$/;
 
 export type AcpStatus = {
   readonly args: readonly string[];
@@ -26,6 +30,19 @@ export type AcpEngineConfig = {
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
   readonly status?: AcpStatus;
   readonly authMethod?: string;
+  readonly authMethods?: readonly string[];
+  /** Stay awake for an agent request that arrives after the prompt reply (t3code, MIT: wakeOnDetachedRequest). */
+  readonly detachedRequests?: boolean;
+  /** Keep the turn open after the reply so a later update can arrive (t3code, MIT: enablePostSettleContinuation). */
+  readonly continueAfterSettle?: boolean;
+  /** Do not end the turn while a tool that was still running at the reply is running (t3code, MIT: deferFinalizeForBackgroundWork). */
+  readonly deferWhileBackground?: boolean;
+  /** A reply is complete only after a usage_update (t3code, MIT: replyEndsWithUsageUpdate). */
+  readonly replyEndsWithUsage?: boolean;
+  /** inputTokens leaves out cached reads; outputTokens already includes thoughts (t3code, MIT: geminiPromptUsage). */
+  readonly usageOmitsCachedReads?: boolean;
+  /** "Running <tool>" and "Run mcp_<server>_<tool>?" are stored as the tool name (t3code, MIT). */
+  readonly runningToolTitles?: boolean;
 };
 
 const SIGN_IN_NEEDED = "AcpSignInNeeded";
@@ -45,6 +62,14 @@ export type AcpWorkerOptions = {
   readonly prompt: string;
   readonly mode?: PermissionMode;
   readonly env?: NodeJS.ProcessEnv;
+  readonly authMethod?: string;
+};
+
+export type AcpUsage = {
+  readonly input: number;
+  readonly output: number;
+  readonly cached: number;
+  readonly thoughts: number;
 };
 
 export type AcpTurn = {
@@ -69,7 +94,16 @@ type AcpState = {
   openAssistant: number;
   sessionId: string;
   readonly mode: PermissionMode;
+  readonly config: AcpEngineConfig;
   finished: boolean;
+  dead: boolean;
+  openRequests: number;
+  usageClosed: boolean;
+  holding: boolean;
+  readonly background: Set<string>;
+  usage: AcpUsage | null;
+  attemptSettle: (() => void) | null;
+  quiet: ReturnType<typeof setTimeout> | null;
   readonly listeners: Set<AcpRowsListener>;
 };
 
@@ -95,38 +129,68 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
   const env = childEnv(options.env ?? process.env, config.env ?? {});
   const located = await resolveEngine({ label: config.label, bin, installDirs: config.installDirs ?? [] }, env);
   if (!located.found) throw new Error(notInstalledText(config, located.checked));
-  const child = spawn(located.path, [...config.command.slice(1)], {
-    cwd: options.folder,
-    env: withBinDir(env, located.path),
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const stdin = child.stdin;
-  const stdout = child.stdout;
   const state: AcpState = {
     rows: [],
     openAssistant: -1,
     sessionId: "",
     mode: options.mode ?? "guarded",
+    config,
     finished: false,
+    dead: false,
+    openRequests: 0,
+    usageClosed: true,
+    holding: false,
+    background: new Set(),
+    usage: null,
+    attemptSettle: null,
+    quiet: null,
     listeners: new Set(),
   };
+  const child = spawn(located.path, [...config.command.slice(1)], {
+    cwd: options.folder,
+    env: withBinDir(env, located.path),
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const stdin = child.stdin;
+  const stdout = child.stdout;
+  let rejectStartup: ((error: Error) => void) | null = null;
+  const startupFailed = new Promise<never>((_, reject) => {
+    rejectStartup = reject;
+  });
+  startupFailed.catch(() => undefined);
+  drainStderr(child, state, () => {
+    const reject = rejectStartup;
+    rejectStartup = null;
+    reject?.(signInNeeded("a Google sign-in is needed"));
+  });
   const peer = new Peer(stdout, stdin, {
     notify: (method, params) => {
       onNotify(state, method, params);
     },
-    request: (method, params) => answerPermission(state, method, params),
+    request: (method, params) => {
+      state.openRequests += 1;
+      state.attemptSettle?.();
+      return answerPermission(state, method, params).finally(() => {
+        state.openRequests -= 1;
+        state.attemptSettle?.();
+      });
+    },
   });
   let resolveExited: (code: number | null) => void = () => undefined;
   const exited = new Promise<number | null>((resolve) => {
     resolveExited = resolve;
   });
   child.on("error", (error) => {
+    state.dead = true;
     peer.fail(error);
     resolveExited(null);
+    state.attemptSettle?.();
   });
   child.on("exit", (code) => {
+    state.dead = true;
     peer.fail(new Error("the acp agent exited"));
     resolveExited(code);
+    state.attemptSettle?.();
   });
   let chain: Promise<unknown> = Promise.resolve();
   const sequence = (prompt: string): Promise<AcpTurn> => {
@@ -137,25 +201,18 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     );
     return turn;
   };
+  const authMethod = options.authMethod ?? config.authMethod;
+  const opening = openSession(peer, state, options.folder, authMethod);
+  opening.catch(() => undefined);
   try {
-    const initialized = await peer.request("initialize", {
-      protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "maru", version: "0.0.0" },
-    });
-    if (field(initialized, "protocolVersion") !== 1) throw new Error("the agent protocol is not version 1");
-    if (config.authMethod !== undefined) await authenticate(peer, config.authMethod);
-    const opened = await peer.request("session/new", { cwd: options.folder, mcpServers: [] }).catch((error: unknown) => {
-      throw signInNeededOr(error);
-    });
-    const sessionId = text(field(opened, "sessionId"));
-    if (sessionId === undefined) throw new Error("session/new returned no session");
-    state.sessionId = sessionId;
+    await Promise.race([opening, startupFailed]);
   } catch (error) {
+    rejectStartup = null;
     peer.fail(new Error("the acp worker did not start"));
     await endChild(child);
     throw error;
   }
+  rejectStartup = null;
   const first = sequence(options.prompt);
   first.catch(() => undefined);
   const steer = (prompt: string): Promise<AcpTurn> => {
@@ -166,6 +223,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     if (state.finished) return;
     state.finished = true;
     cancel(state, peer);
+    state.attemptSettle?.();
     await Promise.race([chain, delay(CANCEL_GRACE_MS)]);
     await endChild(child);
   };  return {
@@ -198,6 +256,23 @@ export function acpPermissionChoice(
   return { outcome: "selected", optionId: match.optionId };
 }
 
+async function openSession(peer: Peer, state: AcpState, folder: string, authMethod: string | undefined): Promise<void> {
+  const initialized = await peer.request("initialize", {
+    protocolVersion: 1,
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+    clientInfo: { name: "maru", version: "0.0.0" },
+  });
+  if (field(initialized, "protocolVersion") !== 1) throw new Error("the agent protocol is not version 1");
+  // The configured method is authoritative, even when initialize does not list it (t3code, MIT).
+  if (authMethod !== undefined) await authenticate(peer, authMethod);
+  const opened = await peer.request("session/new", { cwd: folder, mcpServers: [] }).catch((error: unknown) => {
+    throw signInNeededOr(error);
+  });
+  const sessionId = text(field(opened, "sessionId"));
+  if (sessionId === undefined) throw new Error("session/new returned no session");
+  state.sessionId = sessionId;
+}
+
 async function authenticate(peer: Peer, methodId: string): Promise<void> {
   try {
     await peer.request("authenticate", { methodId });
@@ -216,18 +291,28 @@ function cancel(state: AcpState, peer: Peer): void {
   peer.notify("session/cancel", { sessionId: state.sessionId });
 }
 
+function stopped(state: AcpState): boolean {
+  return state.finished;
+}
+
 async function sendPrompt(state: AcpState, peer: Peer, prompt: string): Promise<AcpTurn> {
-  if (state.finished) throw new Error("the acp worker has stopped");
+  if (stopped(state)) throw new Error("the acp worker has stopped");
+  beginTurn(state);
   state.rows = [...state.rows, { kind: "user", text: prompt }];
-  state.openAssistant = -1;
   publish(state);
   const result = await peer.request("session/prompt", {
     sessionId: state.sessionId,
     prompt: [{ type: "text", text: prompt }],
   });
-  state.openAssistant = -1;
+  if (stopped(state)) throw new Error("the acp worker has stopped");
+  if (state.dead) throw new Error("the acp agent exited");
+  noteUsage(state, field(result, "usage"));
+  if (!turnMayWait(state.config)) return finishTurn(state, result);
+  state.holding = true;
+  armBackground(state);
   publish(state);
-  return { stopReason: text(field(result, "stopReason")) ?? "end_turn", rows: state.rows };
+  await waitForSettle(state);
+  return finishTurn(state, result);
 }
 
 function onNotify(state: AcpState, method: string, params: unknown): void {
@@ -236,19 +321,27 @@ function onNotify(state: AcpState, method: string, params: unknown): void {
   if (sessionId === undefined || sessionId !== state.sessionId) return;
   const update = field(params, "update");
   const kind = text(field(update, "sessionUpdate"));
+  if (kind === undefined) return;
+  if (kind === "usage_update") {
+    state.usageClosed = true;
+    const detailed = field(update, "usage") ?? update;
+    if (field(detailed, "inputTokens") !== undefined) noteUsage(state, detailed);
+    state.attemptSettle?.();
+    return;
+  }
+  if (state.holding && (kind === "agent_message_chunk" || kind === "tool_call" || kind === "tool_call_update")) state.usageClosed = false;
+  let changed = false;
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
-    if (text(field(content, "type")) !== "text") return;
-    if (appendAssistant(state, text(field(content, "text")) ?? "")) publish(state);
-    return;
+    if (text(field(content, "type")) === "text") changed = appendAssistant(state, text(field(content, "text")) ?? "");
+  } else if (kind === "tool_call") {
+    changed = addStep(state, update);
+    if (state.holding) rememberBackground(state, update);
+  } else if (kind === "tool_call_update") {
+    changed = settleStep(state, update);
   }
-  if (kind === "tool_call") {
-    if (addStep(state, update)) publish(state);
-    return;
-  }
-  if (kind === "tool_call_update") {
-    if (settleStep(state, update)) publish(state);
-  }
+  if (changed) publish(state);
+  state.attemptSettle?.();
 }
 
 function appendAssistant(state: AcpState, value: string): boolean {
@@ -267,7 +360,8 @@ function appendAssistant(state: AcpState, value: string): boolean {
 function addStep(state: AcpState, update: unknown): boolean {
   const id = text(field(update, "toolCallId"));
   if (id === undefined) return false;
-  const tool = text(field(update, "title")) ?? text(field(update, "kind")) ?? "tool";
+  const title = text(field(update, "title")) ?? text(field(update, "kind")) ?? "tool";
+  const tool = acpToolTitle(title, state.config.runningToolTitles === true);
   const summary = clip(JSON.stringify(field(update, "rawInput") ?? {}), SUMMARY_MAX);
   state.openAssistant = -1;
   state.rows = [...state.rows, { kind: "step", id, tool, summary, state: "running" }];
@@ -330,6 +424,170 @@ function endChild(child: ChildProcess): Promise<void> {
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
+  });
+}
+
+export function acpToolTitle(title: string, runningTitles: boolean): string {
+  if (!runningTitles) return title;
+  const name = RUNNING_TITLE.exec(title)?.[1];
+  if (name === undefined) return title;
+  return MCP_TITLE.exec(name)?.[2] ?? name;
+}
+
+export function acpPromptUsage(usage: unknown, omitCachedReads: boolean): AcpUsage | null {
+  const inputTokens = whole(field(usage, "inputTokens"));
+  const outputTokens = whole(field(usage, "outputTokens"));
+  if (inputTokens === null || outputTokens === null) return null;
+  const cachedRead = whole(field(usage, "cachedReadTokens")) ?? 0;
+  const thoughtTokens = whole(field(usage, "thoughtTokens")) ?? 0;
+  const input = omitCachedReads ? inputTokens + cachedRead : inputTokens;
+  return {
+    input,
+    output: outputTokens,
+    cached: Math.min(cachedRead, input),
+    thoughts: Math.min(thoughtTokens, outputTokens),
+  };
+}
+
+function whole(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) return null;
+  return value;
+}
+
+function drainStderr(child: ChildProcess, state: AcpState, onSignIn: () => void): void {
+  const stderr = child.stderr;
+  if (stderr === null) return;
+  let tail = "";
+  stderr.setEncoding("utf8");
+  stderr.on("data", (chunk: string | Buffer) => {
+    const textChunk = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+    const seen = tail + textChunk;
+    tail = seen.slice(-SIGN_IN_HOST.length);
+    if (state.sessionId.length > 0 || !seen.includes(SIGN_IN_HOST)) return;
+    onSignIn();
+  });
+}
+
+function beginTurn(state: AcpState): void {
+  if (state.quiet !== null) clearTimeout(state.quiet);
+  state.quiet = null;
+  state.attemptSettle = null;
+  state.background.clear();
+  state.usage = null;
+  state.holding = false;
+  state.usageClosed = state.config.replyEndsWithUsage !== true;
+  state.openAssistant = -1;
+}
+
+function finishTurn(state: AcpState, result: unknown): AcpTurn {
+  recordUsage(state);
+  state.openAssistant = -1;
+  publish(state);
+  return { stopReason: text(field(result, "stopReason")) ?? "end_turn", rows: state.rows };
+}
+
+function noteUsage(state: AcpState, usage: unknown): void {
+  if (state.config.usageOmitsCachedReads !== true) return;
+  const parsed = acpPromptUsage(usage, true);
+  if (parsed !== null) state.usage = parsed;
+}
+
+function recordUsage(state: AcpState): void {
+  const usage = state.usage;
+  if (usage === null || state.config.usageOmitsCachedReads !== true) return;
+  state.usage = null;
+  state.openAssistant = -1;
+  state.rows = [
+    ...state.rows,
+    {
+      kind: "step",
+      id: "usage",
+      tool: "usage",
+      summary: JSON.stringify({ input: usage.input, output: usage.output, cached: usage.cached, thoughts: usage.thoughts }),
+      state: "done",
+    },
+  ];
+}
+
+function turnMayWait(config: AcpEngineConfig): boolean {
+  return (
+    config.detachedRequests === true ||
+    config.continueAfterSettle === true ||
+    config.deferWhileBackground === true ||
+    config.replyEndsWithUsage === true
+  );
+}
+
+function turnHeld(state: AcpState): boolean {
+  if (state.config.detachedRequests === true && state.openRequests > 0) return true;
+  if (state.config.deferWhileBackground === true && backgroundRunning(state)) return true;
+  return state.config.replyEndsWithUsage === true && !state.usageClosed;
+}
+
+function armBackground(state: AcpState): void {
+  if (state.config.deferWhileBackground !== true) return;
+  for (const row of state.rows) {
+    if (row.kind === "step" && row.state === "running") state.background.add(row.id);
+  }
+}
+
+function rememberBackground(state: AcpState, update: unknown): void {
+  if (state.config.deferWhileBackground !== true) return;
+  const id = text(field(update, "toolCallId"));
+  if (id !== undefined) state.background.add(id);
+}
+
+function backgroundRunning(state: AcpState): boolean {
+  for (const id of state.background) {
+    const row = state.rows.find((item) => item.kind === "step" && item.id === id);
+    if (row !== undefined && row.kind === "step" && row.state === "running") return true;
+  }
+  return false;
+}
+
+function waitForSettle(state: AcpState): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      if (state.quiet !== null) clearTimeout(state.quiet);
+      state.quiet = null;
+      state.attemptSettle = null;
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+    const tick = (fromTimer: boolean): void => {
+      if (settled) return;
+      if (state.finished) {
+        finish(new Error("the acp worker has stopped"));
+        return;
+      }
+      if (state.dead) {
+        finish(new Error("the acp agent exited"));
+        return;
+      }
+      if (turnHeld(state)) {
+        if (state.quiet !== null) clearTimeout(state.quiet);
+        state.quiet = null;
+        return;
+      }
+      if (state.config.continueAfterSettle !== true || fromTimer) {
+        finish();
+        return;
+      }
+      if (state.quiet !== null) return;
+      const timer = setTimeout(() => {
+        state.quiet = null;
+        tick(true);
+      }, QUIET_MS);
+      timer.unref();
+      state.quiet = timer;
+    };
+    state.attemptSettle = () => {
+      tick(false);
+    };
+    tick(false);
   });
 }
 
