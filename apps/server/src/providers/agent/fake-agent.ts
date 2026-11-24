@@ -279,7 +279,8 @@ async function prompt(params: unknown): Promise<unknown> {
     .map((block) => readText(block, "text") ?? "")
     .join("\n");
   if (said.includes("MARU_FAKE_LIMIT")) {
-    for (let n = 0; n < 21; n += 1) {
+    // One more call than the engine's step limit (50).
+    for (let n = 0; n < 51; n += 1) {
       if (session.abort.signal.aborted) break;
       await session.mcp.request("tools/call", {
         name: "shell",

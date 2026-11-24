@@ -69,7 +69,8 @@ import {
 
 export { MODEL_TOOLS };
 
-export const STEP_LIMIT = 20;
+/** The most tool calls one turn may make. A bot that merges, builds, and starts Workers in one turn needs more than 20. */
+export const STEP_LIMIT = 50;
 
 export interface StoredToolCall {
   readonly id: string;

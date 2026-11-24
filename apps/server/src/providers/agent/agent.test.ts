@@ -24,6 +24,7 @@ import { removeTempHomes, tempHome } from "../../daemon/temp-home.test-util.js";
 import {
   sendConversation,
   setToolRunner,
+  STEP_LIMIT,
   stopConversation,
   unavailableTool,
   type LoopHost,
@@ -342,11 +343,11 @@ describe("agent wire", () => {
     expect(text(row, "error")).toContain("step limit");
     expect(exists(join(fixture.fakeDir, "cancel"))).toBe(true);
     const folder = botFolder(fixture.dataDir, "bot-1");
-    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(19));
+    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(STEP_LIMIT - 1));
     const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
       (row) => row.message.kind === "step",
     );
-    expect(steps.filter((row) => row.step?.status === "done")).toHaveLength(19);
+    expect(steps.filter((row) => row.step?.status === "done")).toHaveLength(STEP_LIMIT - 1);
     expect(steps.filter((row) => row.step?.status === "failed")).toHaveLength(
       1,
     );
