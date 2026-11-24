@@ -30,7 +30,10 @@ export type RoutinePlan = {
   source: Source;
   automation: Automation;
   scheduleText: string;
+  /** First sentence, for the review file. The server stores `instruction` instead. */
   prompt: string | null;
+  /** Full instruction when that field holds no secret. Null withholds the routine. */
+  instruction: string | null;
   skills: string[];
 };
 
@@ -253,6 +256,7 @@ export function convert(exports: readonly ExportFile[]): Conversion {
       automation: proposeAutomation(r, b.show),
       scheduleText: b.show(r.scheduleText),
       prompt: isTainted(b.file, r.instruction.field) ? null : summarizePrompt(r.instruction.value),
+      instruction: isTainted(b.file, r.instruction.field) ? null : r.instruction.value,
       skills: r.skills.map(b.show),
     })),
   );
