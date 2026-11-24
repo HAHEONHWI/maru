@@ -1,5 +1,29 @@
 import type { NoteRecord } from '@chaeyn/maru-protocol'
 
+export type NoteCreateInput = {
+  readonly id: string
+  readonly kind: NoteRecord['kind']
+  readonly parent: string | null
+  readonly position: string
+  readonly key: string
+  readonly title?: string
+  readonly body?: string
+}
+
+export type NoteMoveInput = {
+  readonly id: string
+  readonly parent: string | null
+  readonly position: string
+  readonly key: string
+}
+
+export type NoteIdInput = {
+  readonly id: string
+  readonly key: string
+}
+
+export type NoteMutation = { ok: true; note: NoteRecord } | { ok: false; message: string }
+
 /**
  * Desktop notes cache (spec 0040 §3.2, §3.3, §3.6, §3.7).
  * `apply` is the IPC test hook: an edit passed here is on disk before the call returns.
@@ -11,6 +35,10 @@ export const NOTES_CHANNELS = {
   index: 'notes:index',
   open: 'notes:open',
   close: 'notes:close',
+  create: 'notes:create',
+  move: 'notes:move',
+  trash: 'notes:trash',
+  restore: 'notes:restore',
   stageMedia: 'notes:stage-media',
   quarantine: 'notes:quarantine',
   quarantineState: 'notes:quarantine-state',
@@ -59,6 +87,10 @@ export interface NotesApi {
   index(): Promise<NotesSnapshot>
   open(id: string): Promise<void>
   close(id: string): Promise<void>
+  create(input: NoteCreateInput): Promise<NoteMutation>
+  move(input: NoteMoveInput): Promise<NoteMutation>
+  trash(input: NoteIdInput): Promise<NoteMutation>
+  restore(input: NoteIdInput): Promise<NoteMutation>
   /** Hash the bytes, store them under media-pending, and return the sha256 id. */
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
   quarantine(): Promise<QuarantinedNote[]>

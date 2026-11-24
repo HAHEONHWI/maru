@@ -4,12 +4,15 @@ import { AssistantApp } from '../assistant/AssistantPanel'
 import type { ResolvedEnvironment } from '../assistant/environment'
 import { createAssistantStore } from '../assistant/store'
 import { UiProvider } from '../assistant/ui'
+import { bootNotes } from '../notes/boot'
 import { PopoutWindow } from '../workspace/PopoutWindow'
 import { readPaneWindowId } from '../workspace/paneWindowId'
 import '../assistant/fonts.css'
 import '../assistant/tokens.css'
 import '../assistant/panel.css'
 import '../assistant/motion.css'
+
+bootNotes()
 
 function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
   const windowId = readPaneWindowId()

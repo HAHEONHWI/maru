@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
+import { WORKSPACE_LAYOUT_VERSION } from '../../shared/workspace-layout'
 import {
   closePane,
   createDefaultLayout,
@@ -266,7 +267,9 @@ describe('serializeLayout', () => {
   })
 
   it('rejects an unknown or invalid document', () => {
-    expect(parseLayoutDocument({ version: 3, tree: createDefaultLayout() })).toBeNull()
+    expect(
+      parseLayoutDocument({ version: WORKSPACE_LAYOUT_VERSION + 1, tree: createDefaultLayout() }),
+    ).toBeNull()
     expect(parseLayoutDocument({ version: 1, tree: { type: 'pane' } })).toBeNull()
     expect(
       parseLayoutDocument({

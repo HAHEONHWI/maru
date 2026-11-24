@@ -11,6 +11,61 @@ Production (non-dev) npm dependencies that ship with Maru product packages (`app
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
+| `@codemirror/autocomplete` | 6.20.4 | MIT | [https://code.haverbeke.berlin/codemirror/autocomplete](https://code.haverbeke.berlin/codemirror/autocomplete) |
+| `@codemirror/commands` | 6.11.1 | MIT | [https://code.haverbeke.berlin/codemirror/commands](https://code.haverbeke.berlin/codemirror/commands) |
+| `@codemirror/lang-css` | 6.3.1 | MIT | [https://github.com/codemirror/lang-css](https://github.com/codemirror/lang-css) |
+| `@codemirror/lang-html` | 6.4.12 | MIT | [https://code.haverbeke.berlin/codemirror/lang-html](https://code.haverbeke.berlin/codemirror/lang-html) |
+| `@codemirror/lang-javascript` | 6.2.5 | MIT | [https://github.com/codemirror/lang-javascript](https://github.com/codemirror/lang-javascript) |
+| `@codemirror/lang-markdown` | 6.5.2 | MIT | [https://code.haverbeke.berlin/codemirror/lang-markdown](https://code.haverbeke.berlin/codemirror/lang-markdown) |
+| `@codemirror/language` | 6.13.1 | MIT | [https://code.haverbeke.berlin/codemirror/language](https://code.haverbeke.berlin/codemirror/language) |
+| `@codemirror/lint` | 6.9.8 | MIT | [https://code.haverbeke.berlin/codemirror/lint](https://code.haverbeke.berlin/codemirror/lint) |
+| `@codemirror/search` | 6.7.2 | MIT | [https://code.haverbeke.berlin/codemirror/search](https://code.haverbeke.berlin/codemirror/search) |
+| `@codemirror/state` | 6.7.6 | MIT | [https://code.haverbeke.berlin/codemirror/state](https://code.haverbeke.berlin/codemirror/state) |
+| `@codemirror/streamparser` | 6.0.0 | MIT | [https://code.haverbeke.berlin/codemirror/streamparser](https://code.haverbeke.berlin/codemirror/streamparser) |
+| `@codemirror/view` | 6.43.15 | MIT | [https://code.haverbeke.berlin/codemirror/view](https://code.haverbeke.berlin/codemirror/view) |
+| `@lezer/common` | 1.5.6 | MIT | [https://code.haverbeke.berlin/lezer/common](https://code.haverbeke.berlin/lezer/common) |
+| `@lezer/css` | 1.3.9 | MIT | [https://code.haverbeke.berlin/lezer/css](https://code.haverbeke.berlin/lezer/css) |
+| `@lezer/highlight` | 1.2.5 | MIT | [https://code.haverbeke.berlin/lezer/highlight](https://code.haverbeke.berlin/lezer/highlight) |
+| `@lezer/html` | 1.3.13 | MIT | [https://github.com/lezer-parser/html](https://github.com/lezer-parser/html) |
+| `@lezer/javascript` | 1.5.6 | MIT | [https://code.haverbeke.berlin/lezer/javascript](https://code.haverbeke.berlin/lezer/javascript) |
+| `@lezer/lr` | 1.4.12 | MIT | [https://code.haverbeke.berlin/lezer/lr](https://code.haverbeke.berlin/lezer/lr) |
+| `@lezer/markdown` | 1.8.1 | MIT | [https://code.haverbeke.berlin/lezer/markdown](https://code.haverbeke.berlin/lezer/markdown) |
+| `@marijn/find-cluster-break` | 1.0.4 | MIT | [https://code.haverbeke.berlin/marijn/find-cluster-break](https://code.haverbeke.berlin/marijn/find-cluster-break) |
+| `codemirror` | 6.0.2 | MIT | [https://github.com/codemirror/basic-setup](https://github.com/codemirror/basic-setup) |
+
+Copyright notices:
+
+- Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
+
+<pre>
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+</pre>
+
+### 2. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
 | `@floating-ui/core` | 1.8.0 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/core](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/core) |
 | `@floating-ui/dom` | 1.8.0 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/dom](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/dom) |
 | `@floating-ui/react-dom` | 2.1.9 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/react-dom](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/react-dom) |
@@ -39,41 +94,6 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-</pre>
-
-### 2. MIT
-
-| Package | Version | License | Repository |
-| --- | --- | --- | --- |
-| `@lezer/common` | 1.5.6 | MIT | [https://code.haverbeke.berlin/lezer/common](https://code.haverbeke.berlin/lezer/common) |
-| `@lezer/highlight` | 1.2.5 | MIT | [https://code.haverbeke.berlin/lezer/highlight](https://code.haverbeke.berlin/lezer/highlight) |
-| `@lezer/markdown` | 1.8.1 | MIT | [https://code.haverbeke.berlin/lezer/markdown](https://code.haverbeke.berlin/lezer/markdown) |
-
-Copyright notices:
-
-- Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-- Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-<pre>
-MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 </pre>
 
 ### 3. Apache-2.0
@@ -889,6 +909,40 @@ SOFTWARE.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
+| `crelt` | 1.0.7 | MIT | [https://code.haverbeke.berlin/marijn/crelt](https://code.haverbeke.berlin/marijn/crelt) |
+| `style-mod` | 4.1.5 | MIT | [https://code.haverbeke.berlin/marijn/style-mod](https://code.haverbeke.berlin/marijn/style-mod) |
+| `w3c-keyname` | 2.2.8 | MIT | [https://github.com/marijnh/w3c-keyname](https://github.com/marijnh/w3c-keyname) |
+
+Copyright notices:
+
+- Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
+
+<pre>
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+</pre>
+
+### 11. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
 | `cross-spawn` | 7.0.6 | MIT | [https://github.com/moxystudio/node-cross-spawn](https://github.com/moxystudio/node-cross-spawn) |
 | `dequal` | 2.0.3 | MIT | [lukeed/dequal](lukeed/dequal) |
 
@@ -919,7 +973,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 </pre>
 
-### 11. MIT
+### 12. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -949,7 +1003,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 12. MIT
+### 13. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -975,7 +1029,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 13. MIT
+### 14. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1008,7 +1062,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 14. MIT
+### 15. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1043,7 +1097,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 15. MIT
+### 16. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1071,7 +1125,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 16. BlueOak-1.0.0
+### 17. BlueOak-1.0.0
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1136,7 +1190,7 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 </pre>
 
-### 17. BSD-3-Clause
+### 18. BSD-3-Clause
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1177,7 +1231,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </pre>
 
-### 18. MIT
+### 19. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1219,7 +1273,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 </pre>
 
-### 19. MIT
+### 20. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1239,7 +1293,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 20. ISC
+### 21. ISC
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1267,7 +1321,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 </pre>
 
-### 21. MIT
+### 22. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1323,7 +1377,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 </pre>
 
-### 22. MIT
+### 23. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1379,7 +1433,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 </pre>
 
-### 23. ISC
+### 24. ISC
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1432,7 +1486,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 </pre>
 
-### 24. MIT
+### 25. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1452,7 +1506,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 25. MIT
+### 26. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1526,7 +1580,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 </pre>
 
-### 26. 0BSD
+### 27. 0BSD
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1549,7 +1603,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 </pre>
 
-### 27. MIT
+### 28. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1582,7 +1636,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 28. MIT
+### 29. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1613,7 +1667,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 29. MIT
+### 30. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1644,7 +1698,41 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 30. MIT
+### 31. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `y-codemirror.next` | 0.3.6 | MIT | [https://github.com/yjs/y-codemirror.next](https://github.com/yjs/y-codemirror.next) |
+
+Copyright notices:
+
+- Copyright (c) 2024
+
+<pre>
+The MIT License (MIT)
+
+  - Kevin Jahns &lt;kevin.jahns@protonmail.com&gt;.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre>
+
+### 32. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |

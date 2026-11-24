@@ -69,6 +69,15 @@ export const STATES = [
     scenario: "default",
     enter: ["pane-zoomed"],
   },
+  { id: "notes-empty", scenario: "default", enter: ["notes", "empty"] },
+  { id: "notes-tree", scenario: "default", enter: ["notes", "tree"] },
+  { id: "notes-open", scenario: "default", enter: ["notes", "open"] },
+  {
+    id: "notes-trash",
+    scenario: "default",
+    enter: ["notes", "trash"],
+    reveal: ".notes-trash",
+  },
   {
     id: "new-bot",
     scenario: "default",
@@ -2095,6 +2104,48 @@ export async function enterState(action, arg, mac) {
         "detailed usage",
       );
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "notes") {
+    const hook = window.__maruNotes;
+    if (!hook) throw new Error("notes audit hook is missing");
+    hook.reset();
+    if (arg === "tree") {
+      hook.seed([
+        { id: "note-inbox", title: "Inbox" },
+        {
+          id: "note-plan",
+          title: "Field notes",
+          body: "A line about the river.",
+        },
+        { id: "note-child", title: "Samples", parent: "note-plan" },
+      ]);
+      await hook.openHome();
+    } else if (arg === "open") {
+      hook.seed([
+        {
+          id: "note-plan",
+          title: "Field notes",
+          body: "A line about the river.",
+          props: { place: "north" },
+        },
+      ]);
+      await hook.openNote("note-plan");
+    } else if (arg === "trash") {
+      hook.seed([
+        { id: "note-old", title: "Old draft", trashed: true },
+        { id: "note-plan", title: "Field notes" },
+      ]);
+      await hook.openHome();
+    } else {
+      await hook.openHome();
+    }
+    await wait(
+      () => document.querySelector(".notes-home, .notes-editor"),
+      "notes",
+    );
+    if (arg === "trash") document.querySelector(".notes-trash")?.scrollIntoView();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

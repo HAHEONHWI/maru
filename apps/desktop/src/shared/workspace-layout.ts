@@ -1,11 +1,11 @@
-export const WORKSPACE_LAYOUT_VERSION = 2 as const
+export const WORKSPACE_LAYOUT_VERSION = 3 as const
 
 export const WORKSPACE_LAYOUT_CHANNELS = {
   get: 'workspace-layout:get',
   set: 'workspace-layout:set',
 } as const
 
-export type PaneKind = 'chat' | 'terminal' | 'run' | 'browser' | 'new'
+export type PaneKind = 'chat' | 'terminal' | 'run' | 'browser' | 'new' | 'note' | 'notes'
 
 export type PaneRef = string | null
 
@@ -72,7 +72,12 @@ export type WorkspaceLayoutDocumentV2 = Omit<WorkspaceLayoutDocumentV1, 'version
   readonly tree: LayoutNode
 }
 
-export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV2
+export type WorkspaceLayoutDocumentV3 = Omit<WorkspaceLayoutDocumentV1, 'version' | 'tree'> & {
+  readonly version: 3
+  readonly tree: LayoutNode
+}
+
+export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV3
 
 export type WorkspaceLayoutLoadNotice =
   | { readonly kind: 'invalid'; readonly detail: string }
@@ -97,7 +102,7 @@ export type WorkspaceLayoutApi = {
   set(patch: WorkspaceLayoutPatch): Promise<WorkspaceLayoutDocument>
 }
 
-const PANE_KINDS = new Set<string>(['chat', 'terminal', 'run', 'browser', 'new'])
+const PANE_KINDS = new Set<string>(['chat', 'terminal', 'run', 'browser', 'new', 'note', 'notes'])
 const SIZE_EPSILON = 1e-6
 
 function sum(sizes: readonly number[]): number {
@@ -319,14 +324,19 @@ export function parseWorkspaceLayoutDocument(
   if (doc.version === 1) {
     const v1 = raw as Partial<WorkspaceLayoutDocumentV1>
     if (!v1.tree || !isLayoutNodeV1(v1.tree)) return { error: 'invalid tree' }
-    return parseCurrent({ ...v1, version: 2, tree: v1.tree })
+    return parseCurrent(v1)
   }
-  if (doc.version === 2) return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>)
+  // Version 2 is the tab-group file. Version 3 adds note panes. Both trees parse the same way.
+  if (doc.version === 2 || doc.version === 3) {
+    return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>)
+  }
   return { error: `unmigrated version ${doc.version}` }
 }
 
 function parseCurrent(
-  raw: Partial<WorkspaceLayoutDocumentV2>,
+  raw: Partial<Omit<WorkspaceLayoutDocumentV2, 'version' | 'tree'>> & {
+    tree?: LayoutNode | LayoutNodeV1
+  },
 ): WorkspaceLayoutDocument | { error: string } {
   if (!raw.tree || !isLayoutNode(raw.tree) || !hasUniqueIds(raw.tree)) {
     return { error: 'invalid tree' }

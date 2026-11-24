@@ -6,6 +6,7 @@ import { useRuns } from '../runs/useRuns'
 import { useArtifactTabNames } from './useArtifactTabNames'
 import { focusPaneContent } from './focusPaneContent'
 import { tabStripSlotRef } from './paneChrome'
+import { useNotesRevision } from '../notes/catalog'
 import { KIND_ICON, paneTabTitle, tabElementId, tabPanelId } from './paneLabel'
 import { findPane, type TabsNode } from './splitTree'
 import {
@@ -42,6 +43,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const { listing } = useRuns()
   useArtifactTabNames()
+  useNotesRevision()
   const drag = useTabDrag()
   const slotRef = useMemo(() => tabStripSlotRef(group.id), [group.id])
 
