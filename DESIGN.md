@@ -420,6 +420,8 @@ The documents home lists **Recent**, **Inbox**, the tree, and **Trash**. Drag a 
 
 The editor has a one-line title, a properties header on pages (**Add property**, or the parent collection's fields when that parent has a schema), and a CodeMirror markdown body bound to the document's Yjs state. Two panes of the same document share that state, so typing in one shows in the other at once. Further editor behavior registers CodeMirror extensions in one place.
 
+Outside the cursor's line, the body draws Markdown in place. Headings, emphasis, and inline code drop their marks. A link shows its label. An image is inline: a signed media URL for `maru://media/<id>`, or an `http`, `https`, or `data:image` address directly. A task checkbox toggles the mark in the document. A rule, a quote bar, and a callout (`> [!info]`) are drawn, and the callout keeps its marker as syntax with no separate label. A `<details>` block folds, and its summary opens it. A table is a grid. On the cursor's line the source marks show.
+
 | Action           | macOS | Linux / Windows |
 | ---------------- | ----- | --------------- |
 | New document     | ⌘⇧N   | Ctrl+Shift+N    |

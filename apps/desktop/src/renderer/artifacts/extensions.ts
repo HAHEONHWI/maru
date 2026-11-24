@@ -1,6 +1,7 @@
 import { defaultKeymap, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { GFM } from '@lezer/markdown'
 import type { Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view'
 
@@ -20,7 +21,7 @@ export function registerDocumentEditorExtension(extension: Extension): () => voi
 
 export function documentEditorExtensions(): Extension[] {
   return [
-    markdown(),
+    markdown({ extensions: GFM }),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     drawSelection(),
     highlightActiveLine(),
