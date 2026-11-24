@@ -29,6 +29,7 @@ export const MARU_COMMANDS_TEXT = [
   "",
   "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user. --quiet ends a routine run, a check-in, or a follow-up that has nothing to say, with no reply.",
   "To show the user something they can click, write one self-contained .html file (markup, styles, scripts, and data in the one file) and send it with maru send --file. It opens beside the chat as a page. It may load scripts and fonts only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com, code.jquery.com, and Google Fonts, and has no other network access.",
+  "A page may call window.maru.sendPrompt(text) to put plain text, at most 4000 characters, into the user's composer. The call does not send. It works only after the user has clicked or typed in the page, at most once a second, and it rejects when the page was not opened from an open conversation. A browser pane has no such function.",
   "When the user must pick one of a few options, do not write a numbered list. Run maru ask --option <label>[=<description>] --option … <question> with 2 to 6 options (labels up to 80 characters). It shows a card the user answers with one tap and ends your turn. The answer arrives as the user's next message.",
   "maru react <message> <emoji> adds or removes a reaction.",
   "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.",

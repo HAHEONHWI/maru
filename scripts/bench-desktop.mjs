@@ -256,7 +256,8 @@ export async function launch({
     if (!target) throw new Error("the main window never appeared");
     const cdp = await connect(target.webSocketDebuggerUrl);
     await cdp.send("Performance.enable");
-    return { cdp, startedAt, userData, close };
+    const targetsUrl = `http://${new URL(browserUrl).host}/json/list`;
+    return { cdp, startedAt, userData, close, targetsUrl };
   } catch (error) {
     await close();
     throw error;

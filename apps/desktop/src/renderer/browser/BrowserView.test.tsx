@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ARTIFACT_PROMPT_CHANNEL } from '../../shared/artifactPrompt'
 import { ARTIFACT_PARTITION } from '../../shared/artifacts'
 import { UiProvider } from '../assistant/ui'
 import { BrowserView } from './BrowserView'
@@ -29,6 +30,7 @@ beforeEach(() => {
         stop: () => undefined,
         setZoomFactor: () => undefined,
         loadURL: () => undefined,
+        send: vi.fn(),
       })
       return el
     }
@@ -299,6 +301,33 @@ describe('BrowserView', () => {
       } finally {
         Reflect.deleteProperty(window, 'maru')
       }
+    })
+
+    it('hands a page prompt to the conversation and refuses one that is too long', () => {
+      const onPagePrompt = vi.fn(() => true)
+      const { container } = renderView(
+        <BrowserView paneId="pane-prompt" src={ARTIFACT_PAGE} onPagePrompt={onPagePrompt} />,
+      )
+      const guest = container.querySelector('.browser-view-guest') as HTMLElement & {
+        send: ReturnType<typeof vi.fn>
+      }
+      const send = (args: unknown) => {
+        const event = new Event('ipc-message')
+        Object.assign(event, { channel: ARTIFACT_PROMPT_CHANNEL, args: [args] })
+        guest.dispatchEvent(event)
+      }
+
+      send({ id: 'p1', text: 'Option B' })
+      expect(onPagePrompt).toHaveBeenCalledExactlyOnceWith('Option B')
+      expect(guest.send).toHaveBeenCalledWith(ARTIFACT_PROMPT_CHANNEL, { id: 'p1', ok: true })
+
+      send({ id: 'p2', text: 'x'.repeat(4001) })
+      expect(onPagePrompt).toHaveBeenCalledTimes(1)
+      expect(guest.send).toHaveBeenLastCalledWith(ARTIFACT_PROMPT_CHANNEL, {
+        id: 'p2',
+        ok: false,
+        error: 'A page can hand at most 4000 characters.',
+      })
     })
   })
 

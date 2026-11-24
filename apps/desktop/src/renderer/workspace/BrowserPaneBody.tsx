@@ -215,6 +215,10 @@ export function BrowserPaneBody({
         askFixUnavailableReason={
           canFillComposer ? null : 'Open a conversation to ask the bot about this page.'
         }
+        onPagePrompt={(text) => {
+          const key = askFixKey(pane.ref)
+          return key !== null && composerFill.fill(key, text)
+        }}
       />
     </section>
   )

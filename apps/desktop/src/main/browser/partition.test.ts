@@ -38,6 +38,44 @@ describe('hardenWillAttach', () => {
     expect(prefs.contextIsolation).toBe(true)
   })
 
+  it('gives an artifact its prompt preload and a browser pane the Chrome-compat one', () => {
+    const foreign = {
+      preload: '/tmp/evil.js',
+      preloadURL: 'file:///tmp/evil.js',
+      nodeIntegration: true,
+      sandbox: false,
+      contextIsolation: false,
+    }
+    const artifactPrefs = { ...foreign }
+    const artifactParams: Record<string, unknown> = { partition: ARTIFACT_PARTITION }
+    hardenWillAttach(
+      {} as never,
+      artifactPrefs as never,
+      artifactParams,
+      '/tmp/maru-chrome-compat.js',
+      '/tmp/artifact-prompt.js',
+    )
+    expect(artifactParams['partition']).toBe(ARTIFACT_PARTITION)
+    expect(artifactPrefs.preload).toBe('/tmp/artifact-prompt.js')
+    expect(artifactPrefs.preloadURL).toBeUndefined()
+    expect(artifactPrefs.nodeIntegration).toBe(false)
+    expect(artifactPrefs.sandbox).toBe(true)
+    expect(artifactPrefs.contextIsolation).toBe(true)
+
+    const browserPrefs = { ...foreign }
+    const browserParams: Record<string, unknown> = { partition: 'persist:other' }
+    hardenWillAttach(
+      {} as never,
+      browserPrefs as never,
+      browserParams,
+      '/tmp/maru-chrome-compat.js',
+      '/tmp/artifact-prompt.js',
+    )
+    expect(browserParams['partition']).toBe(BROWSER_PARTITION)
+    expect(browserPrefs.preload).toBe('/tmp/maru-chrome-compat.js')
+    expect(browserPrefs.preload).not.toBe('/tmp/artifact-prompt.js')
+  })
+
   it('installs Maru Chrome-compat preload after stripping a foreign one', () => {
     const prefs = {
       preload: '/tmp/evil.js',

@@ -13,6 +13,7 @@ import {
   type BrowserHistoryEntry,
 } from '../../shared/browser'
 import { ARTIFACT_PARTITION, artifactPageName, isArtifactUrl } from '../../shared/artifacts'
+import { ARTIFACT_PROMPT_CHANNEL, answerArtifactPrompt } from '../../shared/artifactPrompt'
 import { useArtifactPageTitle } from '../workspace/useArtifactTabNames'
 import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
@@ -60,6 +61,8 @@ export type BrowserViewProps = {
   onGuestReady?: (webContentsId: number | null) => void
   onAskFix?: (report: string) => void
   askFixUnavailableReason?: string | null
+  /** Puts the page's text in the conversation it was opened from. False when that conversation is not open. */
+  onPagePrompt?: (text: string) => boolean
 }
 
 type LoadState = 'idle' | 'loading' | 'failed' | 'crashed'
@@ -123,6 +126,7 @@ export function BrowserView({
   onGuestReady,
   onAskFix,
   askFixUnavailableReason = null,
+  onPagePrompt,
 }: BrowserViewProps) {
   const webviewRef = useRef<ElectronWebview | null>(null)
   const mountRef = useRef<HTMLDivElement | null>(null)
@@ -171,6 +175,8 @@ export function BrowserView({
   const suggestions = addressEditing ? rankSuggestions(draft, history) : []
   const artifactRef = useRef(artifact)
   artifactRef.current = artifact
+  const onPagePromptRef = useRef(onPagePrompt)
+  onPagePromptRef.current = onPagePrompt
 
   useEffect(() => {
     const mount = mountRef.current
@@ -320,7 +326,24 @@ export function BrowserView({
     guest.addEventListener('did-navigate', onNavigate)
     guest.addEventListener('did-navigate-in-page', onNavigate)
     guest.addEventListener('page-title-updated', onNavigate)
+    const onPagePromptMessage = (event: Event) => {
+      if (!artifactGuestRef.current) return
+      const message = event as Event & { channel?: string; args?: unknown[] }
+      if (message.channel !== ARTIFACT_PROMPT_CHANNEL) return
+      const reply = answerArtifactPrompt(
+        message.args?.[0],
+        (text) => onPagePromptRef.current?.(text) ?? false,
+      )
+      if (!reply || typeof guest.send !== 'function') return
+      try {
+        guest.send(ARTIFACT_PROMPT_CHANNEL, reply)
+      } catch {
+        // The guest is gone.
+      }
+    }
+
     guest.addEventListener('new-window', onGuestNewWindow)
+    guest.addEventListener('ipc-message', onPagePromptMessage)
     syncNav()
 
     return () => {
@@ -334,6 +357,7 @@ export function BrowserView({
       guest.removeEventListener('did-navigate-in-page', onNavigate)
       guest.removeEventListener('page-title-updated', onNavigate)
       guest.removeEventListener('new-window', onGuestNewWindow)
+      guest.removeEventListener('ipc-message', onPagePromptMessage)
     }
   }, [paneId, onNewWindow, onUrlChange, onVisit, pageErrorLog])
 
