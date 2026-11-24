@@ -7,6 +7,7 @@ import { replaceJsonArray } from "../documents/derive-props.js";
 import { aliasesOf, resolveWikiLinks } from "../documents/links.js";
 import { DOCUMENT_WRITE_AUTHOR } from "../documents/revisions.js";
 import { applyTextDiff } from "../documents/text-diff.js";
+import { formatCombinedArtifactLines, selectArtifactDocuments } from "./artifact-lines.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
 
@@ -80,36 +81,18 @@ export function formatArtifacts(artifacts: readonly ArtifactListEntry[]): string
   return formatArtifactList(artifacts, []);
 }
 
-function fields(entry: ArtifactListEntry): readonly string[] {
-  const sender = entry.sender.kind === "user" ? "user" : `bot ${entry.sender.id}`;
-  return ["file", entry.name, entry.type, String(entry.size), entry.conversation, entry.message, sender, entry.time].map(oneLine);
-}
-
-type ListedDocument = {
-  readonly id: string;
-  readonly title: string;
-  readonly updated: string;
-  readonly trashedAt: string | null;
-};
-
 /** Newest first. A trashed document is left out. Two spaces separate each field. */
-export function formatArtifactList(artifacts: readonly ArtifactListEntry[], documents: readonly ListedDocument[]): string {
-  const rows = [
-    ...artifacts.map((entry) => ({ time: entry.time, line: fields(entry).join("  ") })),
-    ...documents
-      .filter((document) => document.trashedAt === null)
-      .map((document) => ({
-        time: document.updated,
-        line: ["document", oneLine(document.title.trim() === "" ? "Untitled" : document.title), document.id, "-", document.updated].join("  "),
-      })),
-  ];
-  rows.sort((left, right) => (left.time < right.time ? 1 : left.time > right.time ? -1 : 0));
-  if (rows.length === 0) return "no artifacts\n";
-  return rows.map((row) => `${row.line}\n`).join("");
-}
-
-function oneLine(value: string): string {
-  return value.replace(/[\r\n\t]+/g, " ");
+export function formatArtifactList(
+  artifacts: readonly ArtifactListEntry[],
+  documents: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly updated: string;
+    readonly trashedAt: string | null;
+    readonly conversation?: string | null;
+  }[],
+): string {
+  return formatCombinedArtifactLines(artifacts, documents);
 }
 
 export async function runArtifact(args: ArtifactArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
@@ -126,9 +109,27 @@ export async function runArtifact(args: ArtifactArgs, socketPath: string, option
     undefined,
     options.env,
   );
-  const filtered = args.conversation !== undefined || args.bot !== undefined;
-  const documents = filtered ? [] : (await callMethod(socketPath, "document.list", {}, undefined, options.env)).documents;
+  const listedDocuments = await callMethod(socketPath, "document.list", {}, undefined, options.env);
+  const documents = selectArtifactDocuments(
+    listedDocuments.documents,
+    await artifactLineScope(args, socketPath, options.env),
+  );
   return { exitCode: 0, stdout: formatArtifactList(listed.artifacts, documents), stderr: "" };
+}
+
+async function artifactLineScope(
+  args: { readonly conversation?: string; readonly bot?: string },
+  socketPath: string,
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<{ readonly conversation?: string; readonly bot?: string; readonly conversations?: readonly string[] }> {
+  const conversation = args.conversation === undefined ? {} : { conversation: args.conversation };
+  if (args.bot === undefined) return conversation;
+  const roster = await callMethod(socketPath, "bot.list", {}, undefined, env);
+  return {
+    ...conversation,
+    bot: args.bot,
+    conversations: roster.conversations.filter((row) => row.bot === args.bot).map((row) => row.id),
+  };
 }
 
 export type DocumentArgs =

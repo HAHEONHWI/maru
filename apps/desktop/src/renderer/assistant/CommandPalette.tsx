@@ -26,13 +26,19 @@ import {
 } from './paletteActions'
 import { selectAgents, selectAgentSessions, type AssistantState } from './store'
 import type { SettingsSection } from './Sidebar'
-import { artifactPaletteRows, openListedArtifact } from '../artifacts/openArtifact'
-import { useArtifactListSupport, useArtifactPaletteItems } from '../artifacts/useArtifactList'
 import type { ListedArtifact } from '../../shared/artifactList'
+import {
+  documentTabTitle,
+  listDocuments,
+  listPaletteDocuments,
+  useDocumentsRevision,
+} from '../artifacts/catalog'
+import { artifactChoices, type ArtifactChoice } from '../artifacts/combinedList'
+import { openDocumentTab } from '../artifacts/commands'
+import { openListedArtifact } from '../artifacts/openArtifact'
+import { useArtifactListSupport, useArtifactPaletteItems } from '../artifacts/useArtifactList'
 import { locationLabel } from '../runs/format'
 import { useRuns } from '../runs/useRuns'
-import { listPaletteDocuments, useDocumentsRevision } from '../artifacts/catalog'
-import { openDocumentTab } from '../artifacts/commands'
 import { openSessionInPane, getWorkspaceState } from '../workspace/workspaceStore'
 import { listPanes, type PaneNode } from '../workspace/splitTree'
 import { paneAccessibleName, paneTabTitle } from '../workspace/paneLabel'
@@ -101,8 +107,8 @@ type PaletteItem =
       title: string
       detail: string
       icon: IconName
-      entry: ListedArtifact
-      rows: readonly ListedArtifact[]
+      choice: ArtifactChoice
+      files: readonly ListedArtifact[]
     }
 
 type Section = { label: string; items: PaletteItem[] }
@@ -146,6 +152,10 @@ function paneIcon(pane: PaneNode): IconName {
     default:
       return 'plus'
   }
+}
+
+function artifactChoiceIcon(kind: ArtifactChoice['kind']): IconName {
+  return kind === 'document' ? 'fileText' : 'file'
 }
 
 function actionItem(
@@ -490,11 +500,21 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
 
   const sections = useMemo(() => {
     if (listingArtifacts) {
-      if (artifactSupport !== 'yes') return []
-      const items = artifactPaletteRows(artifactRows ?? [], query).map((row) => ({
-        kind: 'artifact' as const,
-        icon: 'file' as const,
-        ...row,
+      if (artifactSupport !== 'yes' || artifactRows === null) return []
+      const files = artifactRows
+      const items = artifactChoices({
+        files,
+        documents: listDocuments(),
+        query,
+        titleOf: (document) => documentTabTitle(document.id),
+      }).map((choice): PaletteItem => ({
+        kind: 'artifact',
+        icon: artifactChoiceIcon(choice.kind),
+        id: choice.id,
+        title: choice.title,
+        detail: choice.detail,
+        choice,
+        files,
       }))
       return items.length > 0 ? [{ label: 'Artifacts', items }] : []
     }
@@ -573,7 +593,8 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
         openDocumentTab(item.documentId)
         return
       case 'artifact':
-        openListedArtifact(item.entry, item.rows)
+        if (item.choice.kind === 'document') openDocumentTab(item.choice.documentId)
+        else openListedArtifact(item.choice.entry, item.files)
         return
     }
   }

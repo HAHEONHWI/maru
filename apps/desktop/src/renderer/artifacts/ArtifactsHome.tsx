@@ -8,7 +8,11 @@ import {
   trashedDocuments,
   type DocumentTreeNode,
 } from '../../shared/document-tree'
+import { nfc } from '../../shared/nfc'
+import type { ListedArtifact } from '../../shared/artifactList'
 import { useDocumentsSnapshot } from './catalog'
+import { openListedArtifact } from './openArtifact'
+import { useArtifactListSupport, useArtifactPaletteItems } from './useArtifactList'
 import { QuarantineList } from './status/QuarantineList'
 import {
   DOCUMENT_DRAG,
@@ -25,10 +29,11 @@ export function ArtifactsHome() {
   const alert = useDocumentAlert()
   const [query, setQuery] = useState('')
   const documents = snapshot.documents
-  const needle = query.trim().toLowerCase()
+  const needle = nfc(query.trim()).toLowerCase()
   const matches = needle
     ? documents.filter(
-        (document) => document.trashedAt === null && document.title.toLowerCase().includes(needle),
+        (document) =>
+          document.trashedAt === null && nfc(document.title).toLowerCase().includes(needle),
       )
     : null
   const tree = documentTree(documents)
@@ -140,8 +145,44 @@ export function ArtifactsHome() {
           ))}
         </ul>
       </section>
+      <FilesSection query={needle} />
     </div>
   )
+}
+
+function FilesSection({ query }: { query: string }) {
+  const support = useArtifactListSupport()
+  const files = useArtifactPaletteItems(support === 'yes')
+  if (support !== 'yes') return null
+  const shown = (files ?? []).filter(
+    (entry) => query === '' || nfc(entry.name).toLowerCase().includes(query),
+  )
+  return (
+    <section className="documents-section documents-files" aria-label="Files">
+      <h2>Files</h2>
+      {files === null ? null : shown.length === 0 ? (
+        <p className="documents-empty">No files yet.</p>
+      ) : (
+        <ul className="documents-list">
+          {shown.map((entry) => (
+            <li key={`${entry.message}:${entry.media}`}>
+              <button
+                type="button"
+                className="documents-open"
+                onClick={() => openListedArtifact(entry, files ?? [])}
+              >
+                {fileLabel(entry)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function fileLabel(entry: ListedArtifact): string {
+  return `${nfc(entry.name)} · ${entry.conversationTitle} · ${entry.time.slice(0, 10)}`
 }
 
 function TreeRows({ nodes, depth }: { nodes: readonly DocumentTreeNode[]; depth: number }) {
