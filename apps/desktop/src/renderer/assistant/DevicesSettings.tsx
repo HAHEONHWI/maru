@@ -1,16 +1,32 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import {
+  isoDay,
+  maruServerReachLabel,
+  type MaruServerApi,
+  type MaruServerReach,
+} from '../../shared/connection'
 import { isSshHost } from '../../shared/runs'
 import {
+  canBecomeMain,
   DEVICE_KIND_LABEL,
   DEVICE_NAME_MAX,
+  oldMainWay,
+  OLD_MAIN_COMMANDS,
   probeFixHint,
+  type MainDeviceHandover,
+  type MainDeviceView,
+  type OldMainAction,
+  type OldMainResult,
   type ServerDevice,
   type ServerDevicesApi,
   type ServerDeviceResult,
 } from '../../shared/server-devices'
-import { usePortalContainer } from './context'
+import { useMaruServerView } from './connection'
+import { ChangeReach } from './ConnectionSettings'
+import { useNow, usePortalContainer } from './context'
 import { Icon } from './icons'
+import { MainDeviceMove } from './MainDeviceMove'
 import { Group } from './ui'
 import { serverDevicesApi, useServerDevices } from './useServerDevices'
 
@@ -36,7 +52,7 @@ function describe(device: ServerDevice): string {
   const kind = DEVICE_KIND_LABEL[device.kind]
   switch (device.kind) {
     case 'primary':
-      return `${kind} · runs Maru Server, its bots, Workers, and terminals`
+      return 'Holds the bots, the conversations, and the settings, and runs Maru Server'
     case 'ssh':
       return `${kind} · ssh ${device.sshAlias ?? ''} from the server host`
     case 'joined':
@@ -98,16 +114,32 @@ function RevokeDialog({
   )
 }
 
+function reachLine(reach: MaruServerReach): string {
+  return reach.kind === 'ssh'
+    ? `This app reaches it over ${maruServerReachLabel(reach)}`
+    : `This app reaches it at ${reach.url}`
+}
+
 function DeviceRow({
   device,
   disabled,
+  reach,
+  handover,
   onRename,
   onRevoke,
+  onChangeReach,
+  onMakeMain,
+  onOldMain,
 }: {
   device: ServerDevice
   disabled: boolean
+  reach: MaruServerReach | null
+  handover: MainDeviceHandover | null
   onRename(name: string): Promise<boolean>
   onRevoke(): void
+  onChangeReach: (() => void) | null
+  onMakeMain(): void
+  onOldMain(action: OldMainAction): void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -167,12 +199,59 @@ function DeviceRow({
       <div className="settings-row-text">
         <span className="settings-row-label">
           {device.name}
+          {device.kind === 'primary' && (
+            <span className="devices-badge" data-tone="main">
+              Main device
+            </span>
+          )}
           {device.self && <span className="devices-badge">This device</span>}
         </span>
         <span className="settings-row-description">{describe(device)}</span>
+        {device.kind === 'primary' && reach && (
+          <span className="settings-row-description devices-reach">
+            {reachLine(reach)}
+            {onChangeReach && (
+              <button type="button" className="link-button" onClick={onChangeReach}>
+                Change
+              </button>
+            )}
+          </span>
+        )}
+        {handover && (
+          <span className="settings-row-description devices-reach">
+            Was the main device until {isoDay(handover.at)}. Its copy is kept until{' '}
+            {isoDay(handover.keepUntil)}.
+          </span>
+        )}
       </div>
       <div className="settings-row-control">
         <div className="inline-controls">
+          {handover && (
+            <>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`Go back to ${device.name}`}
+                onClick={() => onOldMain('back')}
+              >
+                Go back
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                data-variant="danger"
+                aria-label={`Delete the copy on ${device.name}`}
+                onClick={() => onOldMain('forget')}
+              >
+                Delete copy
+              </button>
+            </>
+          )}
+          {canBecomeMain(device) && (
+            <button type="button" className="text-button" disabled={disabled} onClick={onMakeMain}>
+              Make this the main device…
+            </button>
+          )}
           <button
             type="button"
             className="text-button"
@@ -293,16 +372,138 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
   )
 }
 
-export function DevicesSettings({ api = serverDevicesApi() }: { api?: ServerDevicesApi | null }) {
+type OldMainAsk = { action: OldMainAction; handover: MainDeviceHandover }
+
+const OLD_MAIN_TEXT: Record<OldMainAction, { title: (name: string) => string; verb: string }> = {
+  back: { title: (name) => `Go back to ${name}?`, verb: 'Go back' },
+  forget: { title: (name) => `Delete the copy on ${name}?`, verb: 'Delete copy' },
+}
+
+function oldMainWarning(ask: OldMainAsk, current: string): string {
+  const { name, at } = ask.handover
+  return ask.action === 'back'
+    ? `${name} becomes the main device again with its copy from ${isoDay(at)}. Everything done on ${current} since then is lost. To keep that work, move the main device back to ${name} instead.`
+    : `The copy of the main device on ${name} is deleted. After that you cannot go back to ${name}.`
+}
+
+/** Go back or Delete copy. The app runs the command when it can reach the old main device. */
+function OldMainDialog({
+  ask,
+  current,
+  view,
+  api,
+  onClose,
+}: {
+  ask: OldMainAsk | null
+  current: string
+  view: MainDeviceView
+  api: ServerDevicesApi
+  onClose(): void
+}) {
+  const container = usePortalContainer()
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<OldMainResult | null>(null)
+  const way = oldMainWay(view.previous)
+  const command = ask ? OLD_MAIN_COMMANDS[ask.action] : ''
+  const manual = way.kind === 'manual' || result?.state === 'manual'
+  const close = () => {
+    setResult(null)
+    onClose()
+  }
+  const run = async () => {
+    if (!ask) return
+    setBusy(true)
+    const done = await api.oldMain(ask.action)
+    setBusy(false)
+    if (done.state === 'done') close()
+    else setResult(done)
+  }
+  return (
+    <Dialog.Root open={ask !== null} onOpenChange={(open) => !open && !busy && close()}>
+      <Dialog.Portal container={container}>
+        <Dialog.Overlay className="scrim" data-align="center">
+          <Dialog.Content className="confirm-dialog old-main-dialog" role="alertdialog">
+            <Dialog.Title className="confirm-dialog-title">
+              <Icon name="alert" size={16} />
+              {ask && OLD_MAIN_TEXT[ask.action].title(ask.handover.name)}
+            </Dialog.Title>
+            <Dialog.Description className="confirm-dialog-description">
+              {ask && oldMainWarning(ask, current)}
+            </Dialog.Description>
+            {manual ? (
+              <p className="confirm-dialog-description">
+                This app cannot run it there. Run this on {ask?.handover.name}:{' '}
+                <code className="old-main-command">{command}</code>
+              </p>
+            ) : (
+              <p className="confirm-dialog-description">
+                {way.kind === 'ssh'
+                  ? `This app runs ${command} over ssh to ${way.host}.`
+                  : `This app runs ${command} on this computer.`}
+              </p>
+            )}
+            {result?.state === 'failed' && (
+              <p className="confirm-dialog-description old-main-error" role="alert">
+                {result.error}
+                {result.command && (
+                  <>
+                    {' '}
+                    Run <code className="old-main-command">{result.command}</code> on{' '}
+                    {ask?.handover.name} to finish.
+                  </>
+                )}
+              </p>
+            )}
+            <div className="confirm-dialog-actions">
+              <Dialog.Close asChild>
+                <button type="button" className="text-button" disabled={busy}>
+                  {manual ? 'Close' : 'Cancel'}
+                </button>
+              </Dialog.Close>
+              {!manual && ask && (
+                <button
+                  type="button"
+                  className="text-button"
+                  data-variant="danger"
+                  disabled={busy}
+                  onClick={() => void run()}
+                >
+                  {busy ? 'Working…' : OLD_MAIN_TEXT[ask.action].verb}
+                </button>
+              )}
+            </div>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+export function DevicesSettings({
+  api = serverDevicesApi(),
+  connection = null,
+}: {
+  api?: ServerDevicesApi | null
+  connection?: MaruServerApi | null
+}) {
   const snapshot = useServerDevices(api)
+  const connectionView = useMaruServerView(connection)
   const [revoking, setRevoking] = useState<ServerDevice | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [changing, setChanging] = useState(false)
+  const [moving, setMoving] = useState<ServerDevice | null>(null)
+  const [oldMain, setOldMain] = useState<OldMainAsk | null>(null)
+  const now = useNow(true, 60_000)
 
   if (!api || snapshot.state === 'off') return null
 
   const devices =
     snapshot.state === 'ready' || snapshot.state === 'offline' ? snapshot.devices : null
+  const main = snapshot.state === 'ready' || snapshot.state === 'offline' ? snapshot.main : null
   const offline = snapshot.state !== 'ready'
+  const primary = devices?.find((device) => device.kind === 'primary') ?? null
+  const handover =
+    main?.handover && Date.parse(main.handover.keepUntil) > now ? main.handover : null
 
   const rename = async (device: ServerDevice, name: string) => {
     const result = await api.rename({ id: device.id, name })
@@ -331,19 +532,28 @@ export function DevicesSettings({ api = serverDevicesApi() }: { api?: ServerDevi
         key={device.id}
         device={device}
         disabled={offline}
+        reach={main?.reach ?? null}
+        handover={handover?.device === device.id ? handover : null}
         onRename={(name) => rename(device, name)}
         onRevoke={() => setRevoking(device)}
+        onChangeReach={connection && main?.reach ? () => setChanging(true) : null}
+        onMakeMain={() => setMoving(device)}
+        onOldMain={(action) => handover && setOldMain({ action, handover })}
       />
     ))
 
   return (
     <>
       <p className="settings-lede">
-        Machines registered with Maru Server. Server bots can use the primary and every ssh device
-        as a location.
+        Machines registered with Maru Server. Server bots can use the main device and every ssh
+        device as a location.
       </p>
       <Group title="Devices">
-        {body}
+        {changing && connection && main?.reach ? (
+          <ChangeReach api={connection} current={main.reach} onDone={() => setChanging(false)} />
+        ) : (
+          body
+        )}
         {snapshot.state === 'offline' && devices && (
           <StatusLine
             notice={{
@@ -355,6 +565,28 @@ export function DevicesSettings({ api = serverDevicesApi() }: { api?: ServerDevi
         {notice && <StatusLine notice={notice} />}
       </Group>
       <AddSshDevice api={api} disabled={offline} />
+      {moving && main && (
+        <MainDeviceMove
+          device={moving}
+          api={api}
+          move={main.move}
+          moved={connectionView?.status.kind === 'moved'}
+          onGoBack={() => {
+            setMoving(null)
+            if (handover) setOldMain({ action: 'back', handover })
+          }}
+          onClose={() => setMoving(null)}
+        />
+      )}
+      {main && (
+        <OldMainDialog
+          ask={oldMain}
+          current={primary?.name ?? 'the new main device'}
+          view={main}
+          api={api}
+          onClose={() => setOldMain(null)}
+        />
+      )}
       <RevokeDialog
         device={revoking}
         onCancel={() => setRevoking(null)}

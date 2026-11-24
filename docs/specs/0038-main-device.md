@@ -1,6 +1,6 @@
 # 0038. Choose the main device and move it
 
-- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). First run, "Choose where Maru lives", is built (#682). Carry to an ssh device is built (#684): `primary.move` up to `carried`, the bundle, the sealed secrets, `maru primary prepare`, `maru primary receive`, and `maru primary move`. Hand over and Go back are built (#685): the commit point, `primary.release`, `maru primary retire`, the `moved` answer, `primary.moved`, `maru primary follow`, `maru primary back` with `primary.abandon`, `maru primary forget`, and the delete after `keepUntil`. A joined device as the target, Settings → Devices, and the app's `moved` banner are design only.
+- Status: in progress. Check and lock are built (#683): `primary.check`, `primary.status`, the record, the gate, and `maru primary check` and `maru primary status`. The reach record and the ssh port forward are built for the desktop app (#681). First run, "Choose where Maru lives", is built (#682). Carry to an ssh device is built (#684): `primary.move` up to `carried`, the bundle, the sealed secrets, `maru primary prepare`, `maru primary receive`, and `maru primary move`. Hand over and Go back are built (#685): the commit point, `primary.release`, `maru primary retire`, the `moved` answer, `primary.moved`, `maru primary follow`, `maru primary back` with `primary.abandon`, `maru primary forget`, and the delete after `keepUntil`. Settings → Devices and the app's `moved` banner are built (#686): the Main device pill and reach line, **Make this the main device…** with its four steps, Go back and Delete copy, and the banner. A joined device as the target is design only.
 - Milestone: public alpha (first run with no setup, PRODUCT.md §14)
 - Issue: #666
 - Related: spec [0027](0027-maru-server.md) (§2.9 devices, §2.10 remote access, §3.1 layout, §3.2 backup), spec [0032](0032-get-started-and-bot-templates.md) (Get started, open question 3), spec [0022](0022-required-tools-setup.md) (Maru Server install), #665 and its pull request #676 (relative connector folder, Change address), #678 (Workers that never started), the task list in [0038-main-device-plan.md](0038-main-device-plan.md)
@@ -101,6 +101,16 @@ The step replaces "Connect Maru Server" in spec 0032. It shows one sentence, "Th
 2. **Move.** One row per phase, updated from `move` events.
 3. **Reconnect.** The app switches to the reach from step 1 and keeps its device key. When that reach does not work from this app, the app shows the reach form.
 4. **Confirm or go back.** The dialog shows that the app is connected and that the counts of bots, conversations, routines, and skills match the source. **Send a test message** sends an ordinary message to the bot the person picks and shows the reply. **Done** closes the dialog. **Go back** is described below.
+
+As built in #686:
+
+- The app keeps the old main device in its paired-server file as `handover { device, name, at, keepUntil }`, next to `previous`. The device id is the main device's row when the app started the move. `at` and `keepUntil` come from the last `move` event, or are the reconnect time and seven days later when the event was lost. The row shows Go back and Delete copy until `keepUntil`, and the app clears `handover` after Delete copy or Go back.
+- The Move step reads `primary.status` when the list loads and then the `move` events. A `moved` answer to the app's own dial also counts as the hand-over, because the source's last event can be lost when retire stops it.
+- The reach from the Check step is the reach the source dials and the reach the app switches to. When it fails from this app, the step shows the reach fields with **Try again**.
+- **Move** sends `withoutSecrets: true` when the check says the secrets do not carry, after the confirmation has named them.
+- The counts are read with `bot.list`, `routine.list`, and `skill.list` just before `primary.move` and again after the reconnect. **Send a test message** uses `conversation.send` on the bot's main conversation and reads `conversation.read` until the turn ends.
+- The app runs `"<server install directory>/bin/maru" primary back --yes` (or `forget`) through `/bin/sh` on this computer when `previous` is a loopback address, or over ssh to the host of an `ssh` `previous`, with the app's ssh options. Otherwise it shows `maru primary back` or `maru primary forget`. After Go back the app switches to `previous`.
+- A `moved` answer to `hello` stops the app's retries until the person acts, like a refusal.
 
 ### The move
 

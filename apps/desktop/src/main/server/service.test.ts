@@ -69,10 +69,17 @@ describe('readPairedServer', () => {
       reach: { kind: 'address', url: 'wss://maru.example.com' },
       device: 'dev-test-0001',
       previous: null,
+      handover: null,
     })
   })
 
-  it('reads a version 2 reach and the previous one', () => {
+  it('reads a version 2 reach, the previous one, and the old main device', () => {
+    const handover = {
+      device: 'dev-old-main',
+      name: 'Laptop',
+      at: '2026-01-02T00:00:00.000Z',
+      keepUntil: '2026-01-09T00:00:00.000Z',
+    }
     expect(
       read({
         version: 2,
@@ -80,12 +87,14 @@ describe('readPairedServer', () => {
           reach: { kind: 'ssh', host: 'test-box', port: 8787 },
           device: 'dev-test-0001',
           previous: { kind: 'address', url: 'ws://127.0.0.1:8787' },
+          handover,
         },
       }),
     ).toEqual({
       reach: { kind: 'ssh', host: 'test-box', port: 8787 },
       device: 'dev-test-0001',
       previous: { kind: 'address', url: 'ws://127.0.0.1:8787' },
+      handover,
     })
   })
 
@@ -120,7 +129,12 @@ describe('Maru Server reach', () => {
     expect(moved).toMatchObject({ ok: true, view: { reach, status: { kind: 'connected' } } })
     expect(h.saved()).toEqual({
       version: 2,
-      server: { reach, device: h.device, previous: { kind: 'address', url: h.server.url } },
+      server: {
+        reach,
+        device: h.device,
+        previous: { kind: 'address', url: h.server.url },
+        handover: null,
+      },
     })
     expect(service.target()?.url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+$/)
     expect(service.target()?.url).not.toBe(h.server.url)
@@ -183,6 +197,62 @@ describe('Maru Server reach', () => {
   })
 })
 
+describe('a moved answer', () => {
+  const MOVED_AT = '2026-01-02T03:04:05.000Z'
+
+  it('stops dialing the old main device and switches only when asked, after a hello', async () => {
+    const h = await setup()
+    const service = h.open()
+    await until(() => service.view().status.kind === 'connected')
+    const target = await FakeMaruServer.start()
+    cleanups.push(() => target.close())
+    const before = h.saved()
+
+    h.server.retire({ name: 'Home server', address: target.url, at: MOVED_AT })
+
+    await until(() => service.view().status.kind === 'moved')
+    expect(service.view().status).toEqual({
+      kind: 'moved',
+      moved: { name: 'Home server', address: target.url, at: MOVED_AT },
+    })
+    const hellos = h.server.hellos.length
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(h.server.hellos.length).toBe(hellos)
+    expect(target.hellos).toEqual([])
+    expect(h.saved()).toEqual(before)
+
+    expect(await service.move({ kind: 'address', url: target.url })).toMatchObject({
+      ok: false,
+      error: 'The server does not know this device. Pair it again.',
+    })
+    expect(h.saved()).toEqual(before)
+    expect(service.view().status.kind).toBe('moved')
+  })
+
+  it('saves the new address once its hello succeeds', async () => {
+    const keys = testDevice()
+    const h = await setup({}, keys)
+    h.server.addDevice(keys.publicKey, h.device)
+    const service = h.open()
+    await until(() => service.view().status.kind === 'connected')
+    const target = await FakeMaruServer.start()
+    cleanups.push(() => target.close())
+    target.addDevice(keys.publicKey, h.device)
+    h.server.retire({ name: 'Home server', address: target.url, at: MOVED_AT })
+    await until(() => service.view().status.kind === 'moved')
+
+    expect((await service.move({ kind: 'address', url: target.url })).ok).toBe(true)
+
+    expect(service.view().status.kind).toBe('connected')
+    expect(h.saved().server).toMatchObject({
+      reach: { kind: 'address', url: target.url },
+      device: h.device,
+      previous: { kind: 'address', url: h.server.url },
+    })
+    expect(target.pairRequests).toBe(0)
+  })
+})
+
 describe('pairing through a reach', () => {
   it('pairs through an ssh forward and saves the ssh reach after the hello', async () => {
     const h = await setup()
@@ -193,7 +263,7 @@ describe('pairing through a reach', () => {
     expect(paired).toMatchObject({ ok: true, view: { reach, status: { kind: 'connected' } } })
     expect(h.saved()).toEqual({
       version: 2,
-      server: { reach, device: expect.any(String), previous: null },
+      server: { reach, device: expect.any(String), previous: null, handover: null },
     })
   })
 

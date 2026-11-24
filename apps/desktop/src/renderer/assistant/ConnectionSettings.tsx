@@ -1,7 +1,6 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useState } from 'react'
 import {
-  MARU_SERVER_PORT,
   maruServerReachError,
   maruServerReachLabel,
   maruServerUrlError,
@@ -13,6 +12,7 @@ import {
   type MaruServerReach,
 } from '../../shared/connection'
 import { maruServerSummary, useMaruServerView, type Summary } from './connection'
+import { draftOf, REACH_KINDS, reachOf, type ReachDraft } from './reachDraft'
 import { ProblemDetail } from './ProblemDetail'
 import { Group, Row } from './ui'
 
@@ -28,32 +28,11 @@ function StatusLine({ summary }: { summary: Summary }) {
   )
 }
 
-type ReachKind = MaruServerReach['kind']
-
-const REACH_KINDS: readonly { id: ReachKind; label: string }[] = [
-  { id: 'address', label: 'At an address' },
-  { id: 'ssh', label: 'Over ssh' },
-]
-
-type ReachDraft = { kind: ReachKind; url: string; host: string; port: string }
-
-function draftOf(reach: MaruServerReach): ReachDraft {
-  return reach.kind === 'address'
-    ? { kind: 'address', url: reach.url, host: '', port: String(MARU_SERVER_PORT) }
-    : { kind: 'ssh', url: '', host: reach.host, port: String(reach.port) }
-}
-
-function reachOf(draft: ReachDraft): MaruServerReach {
-  return draft.kind === 'address'
-    ? { kind: 'address', url: draft.url.trim() }
-    : { kind: 'ssh', host: draft.host.trim(), port: Number(draft.port.trim()) }
-}
-
 /**
  * The server moved, or this app should reach it another way. The device stays paired, so only the
  * reach changes, and the app checks it with a hello before it saves.
  */
-function ChangeReach({
+export function ChangeReach({
   api,
   current,
   onDone,
@@ -187,7 +166,8 @@ function MaruServer({ api }: { api: MaruServerApi }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Summary | null>(null)
-  const [moving, setMoving] = useState(false)
+  // A `moved` answer opens the reach form until the person saves or cancels it.
+  const [moving, setMoving] = useState<boolean | null>(null)
   if (!view) return <p className="settings-value">Loading…</p>
 
   const urlError = maruServerUrlError(url.trim())
@@ -254,7 +234,7 @@ function MaruServer({ api }: { api: MaruServerApi }) {
     )
   }
 
-  if (moving) {
+  if (moving ?? view.status.kind === 'moved') {
     return (
       <Group title="Maru Server">
         <ChangeReach api={api} current={view.reach} onDone={() => setMoving(false)} />

@@ -24,6 +24,8 @@ function statusLine({ status }: MaruServerView): string {
       return `reconnecting: ${status.reason}`
     case 'refused':
       return `refused (${status.code}): ${status.reason}`
+    case 'moved':
+      return `moved to ${status.moved.name}`
   }
 }
 

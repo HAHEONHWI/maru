@@ -233,6 +233,12 @@ const serverDevices: ServerDevicesApi = {
   add: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.add, input),
   rename: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.rename, input),
   revoke: (id) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.revoke, id),
+  check: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.check, input),
+  move: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.move, input),
+  reconnect: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.reconnect, input),
+  tally: () => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.tally),
+  test: (bot) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.test, bot),
+  oldMain: (action) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.oldMain, action),
   onChange: (listener) => listen<ServerDevicesSnapshot>(SERVER_DEVICES_CHANNELS.changed, listener),
 }
 

@@ -7,6 +7,7 @@ import {
   type Result,
 } from '@chaeyn/maru-protocol'
 import {
+  maruServerMovedText,
   maruServerReachError,
   maruServerReachLabel,
   parseMaruServerReach,
@@ -16,6 +17,7 @@ import {
   type MaruServerReach,
   type MaruServerView,
 } from '../../shared/connection'
+import { parseHandover, type MainDeviceHandover } from '../../shared/server-devices'
 import type { SettingsFile } from '../connection/config'
 import {
   EMPTY_ROSTER,
@@ -29,8 +31,14 @@ import { pairWithServer, type PairInput } from './pair'
 
 export type PairedServer = { reach: MaruServerReach; device: string }
 
-/** The reach before the last move is kept as `previous`, so the old main device can be found again. */
-export type StoredServer = PairedServer & { previous: MaruServerReach | null }
+/**
+ * The reach before the last move is kept as `previous`, so the old main device can be found again.
+ * `handover` names the old main device after a move this app made, while its copy is kept.
+ */
+export type StoredServer = PairedServer & {
+  previous: MaruServerReach | null
+  handover: MainDeviceHandover | null
+}
 
 type StoredFile = { version: 2; server: StoredServer | null }
 
@@ -48,10 +56,17 @@ export function readPairedServer(file: SettingsFile): StoredServer | null {
     const device = server['device'] as string
     if (stored.version === 1) {
       const reach = parseMaruServerReach({ kind: 'address', url: server['url'] })
-      return reach ? { reach, device, previous: null } : null
+      return reach ? { reach, device, previous: null, handover: null } : null
     }
     const reach = parseMaruServerReach(server['reach'])
-    return reach ? { reach, device, previous: parseMaruServerReach(server['previous']) } : null
+    return reach
+      ? {
+          reach,
+          device,
+          previous: parseMaruServerReach(server['previous']),
+          handover: parseHandover(server['handover']),
+        }
+      : null
   } catch {
     return null
   }
@@ -73,6 +88,8 @@ function verdictOf(link: ReachLink, reach: MaruServerReach): Verdict | null {
       return { ok: true }
     case 'refused':
       return { ok: false, error: status.reason }
+    case 'moved':
+      return { ok: false, error: maruServerMovedText(status.moved) }
     case 'reconnecting':
       if (reach.kind === 'address') {
         return { ok: false, error: `Could not reach ${reach.url}: ${status.reason}` }
@@ -179,8 +196,16 @@ export type MaruServerService = {
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
   /** Pairs with a code through any reach; nothing is saved until a hello on that reach succeeds. */
   pairAt(reach: MaruServerReach, code: string): Promise<MaruServerPairResult>
+  /** The saved file, with the reach before the last move and the old main device. */
+  stored(): StoredServer | null
   remove(): MaruServerView
-  move(reach: MaruServerReach): Promise<MaruServerPairResult>
+  /**
+   * Checks `reach` with a hello and keeps this device's key. A move of the main device passes
+   * `handover`; any other change keeps the saved one.
+   */
+  move(reach: MaruServerReach, handover?: MainDeviceHandover | null): Promise<MaruServerPairResult>
+  /** Drops the old main device from the saved file once its copy is gone. */
+  forgetHandover(): void
   wake(): void
   stop(): void
   onView(listener: (view: MaruServerView) => void): () => void
@@ -289,7 +314,7 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
       candidate.stop()
       return { ok: false, error: `Paired, but the first connection failed: ${verdict.error}` }
     }
-    const next: StoredServer = { reach, device: outcome.device, previous: null }
+    const next: StoredServer = { reach, device: outcome.device, previous: null, handover: null }
     const failed = save(next)
     if (failed) {
       candidate.stop()
@@ -318,7 +343,8 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
     roster: () => link?.roster() ?? EMPTY_ROSTER,
     pair: (input) => pairAt({ kind: 'address', url: input.url.trim() }, input.code),
     pairAt,
-    async move(input) {
+    stored: () => paired,
+    async move(input, handover) {
       const current = paired
       if (!current) return { ok: false, error: 'Pair a Maru Server first.' }
       const reach = parseMaruServerReach(input)
@@ -326,14 +352,21 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
         const error = maruServerReachError(input)
         return { ok: false, error: error ?? 'Choose how this app reaches the server.' }
       }
-      if (sameReach(reach, current.reach)) return { ok: true, view: view() }
+      if (sameReach(reach, current.reach) && view().status.kind !== 'moved') {
+        return { ok: true, view: view() }
+      }
       const candidate = open({ reach, device: current.device })
       const verdict = await checkLink(candidate, reach, deps.checkMs ?? REACH_CHECK_MS)
       if (!verdict.ok || paired !== current) {
         candidate.stop()
         return verdict.ok ? { ok: false, error: 'The pairing changed during the check.' } : verdict
       }
-      const next: StoredServer = { reach, device: current.device, previous: current.reach }
+      const next: StoredServer = {
+        reach,
+        device: current.device,
+        previous: current.reach,
+        handover: handover === undefined ? current.handover : handover,
+      }
       const failed = save(next)
       if (failed) {
         candidate.stop()
@@ -343,6 +376,11 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
       paired = next
       adopt(candidate)
       return { ok: true, view: view() }
+    },
+    forgetHandover() {
+      if (!paired?.handover) return
+      const next = { ...paired, handover: null }
+      if (save(next) === null) paired = next
     },
     remove() {
       disconnect()

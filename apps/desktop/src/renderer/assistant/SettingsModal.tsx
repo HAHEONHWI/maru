@@ -353,7 +353,9 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'memory' && <MemorySettings />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
-                  {candidate.id === 'devices' && <DevicesSettings />}
+                  {candidate.id === 'devices' && (
+                    <DevicesSettings connection={connection?.maruServer ?? null} />
+                  )}
                   {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
                   {candidate.id === 'setup' && <SetupCheckSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}

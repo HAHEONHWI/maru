@@ -41,6 +41,8 @@ import {
   type Message,
   type ModelInfo,
   type ModelList,
+  type Move,
+  type MovedTo,
   type Params,
   type RequestFrame,
   type Result,
@@ -299,6 +301,7 @@ export class FakeMaruServer {
   readonly upgradeHeaders: Record<string, string | undefined>[] = []
   readonly requests: RequestFrame[] = []
   readonly codes = new Map<string, string>()
+  pairRequests = 0
   readonly #http: Server
   readonly #wss: WebSocketServer
   readonly #keys = new Map<string, KeyObject>()
@@ -314,6 +317,16 @@ export class FakeMaruServer {
   #seq = 0
   #trimmedThrough = 0
   dropNext = 0
+  /** What `primary.check` answers; a blocker also refuses `primary.move`. */
+  moveCheck: Result<'primary.check'> = {
+    blockers: [],
+    notes: [],
+    signIns: [],
+    secrets: { carry: true, lost: [] },
+  }
+  readonly moveRequests: Params<'primary.move'>[] = []
+  #move: Move | null = null
+  #movedTo: MovedTo | null = null
   failHello: ErrorCode | null = null
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
@@ -414,8 +427,8 @@ export class FakeMaruServer {
     return code
   }
 
-  addDevice(publicKey: string): string {
-    const device = randomUUID()
+  /** Registers a device key, as pairing does, or as a move carries it with the database. */
+  addDevice(publicKey: string, device: string = randomUUID()): string {
     this.#keys.set(
       device,
       createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
@@ -529,6 +542,7 @@ export class FakeMaruServer {
     for await (const chunk of request) chunks.push(chunk as Buffer)
     const json = parseJson(Buffer.concat(chunks).toString('utf8'))
     const parsed = json.ok ? parse(pairRequest, json.value) : json
+    this.pairRequests += 1
     if (!parsed.ok) return { status: 400, body: {} }
     if (!this.codes.delete(parsed.value.code)) return { status: 401, body: {} }
     return { status: 200, body: { device: this.addDevice(parsed.value.publicKey) } }
@@ -786,6 +800,26 @@ export class FakeMaruServer {
   emitSignIn(data: Extract<EventFrame, { event: 'account.signIn' }>['data']): void {
     const frame: EventFrame = { event: 'account.signIn', seq: this.#seq, data }
     for (const live of this.#live) live.socket.send(JSON.stringify(frame))
+  }
+
+  move(): Move | null {
+    return this.#move
+  }
+
+  /** Moves the current move to `phase`, as the source daemon does, and sends the `move` event. */
+  setMovePhase(phase: Move['phase'], change: Partial<Move> = {}): Move {
+    if (!this.#move) throw new Error('no move in the fake')
+    this.#move = { ...this.#move, ...change, phase }
+    const frame: EventFrame = { event: 'move', seq: this.#seq, data: this.#move }
+    for (const live of this.#live) live.socket.send(JSON.stringify(frame))
+    return this.#move
+  }
+
+  /** Ends the move as retire does: every client drops, and every hello is answered `moved`. */
+  retire(moved: MovedTo): void {
+    this.#movedTo = moved
+    for (const live of this.#live) live.socket.terminate()
+    this.#live.clear()
   }
 
   setDevice(device: Device): void {
@@ -2503,6 +2537,38 @@ export class FakeMaruServer {
         }
         return { ok: true, result: {} }
       }
+      case 'skill.list':
+        return { ok: true, result: { skills: [] } }
+      case 'primary.check':
+        if (!this.#devices.has(request.params.target)) {
+          return fail('not_found', `no device ${request.params.target}`)
+        }
+        return { ok: true, result: this.moveCheck }
+      case 'primary.status':
+        return { ok: true, result: { move: this.#move } }
+      case 'primary.move': {
+        const params = request.params
+        if (this.#move?.id === params.id) return { ok: true, result: { move: this.#move } }
+        const target = this.#devices.get(params.target)
+        if (!target) return fail('not_found', `no device ${params.target}`)
+        const blockers = this.moveCheck.blockers.map((blocker) => blocker.text)
+        if (blockers.length > 0) return fail('conflict', blockers.join(' '))
+        if (!this.moveCheck.secrets.carry && params.withoutSecrets !== true) {
+          return fail('confirmation_required', 'the secrets do not carry; send withoutSecrets')
+        }
+        this.moveRequests.push(params)
+        this.#move = {
+          id: params.id,
+          target: { device: target.id, name: target.name },
+          reach: params.reach,
+          phase: 'locked',
+          startedAt: AT,
+          handedOverAt: null,
+          keepUntil: null,
+          reason: null,
+        }
+        return { ok: true, result: { move: this.#move } }
+      }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }
@@ -2810,6 +2876,12 @@ export class FakeMaruServer {
         return
       }
       if (request.params.protocol !== PROTOCOL_VERSION) return refuse('version_mismatch')
+      if (this.#movedTo) {
+        const moved = this.#movedTo
+        respond({ ok: false, error: { code: 'moved', message: `moved to ${moved.name}`, moved } })
+        socket.close(4401, 'moved')
+        return
+      }
       if (this.#revoked.has(device)) return refuse('revoked')
       const key = this.#keys.get(device)
       const signed = Buffer.from(helloSignedText(pending.nonce), 'utf8')
