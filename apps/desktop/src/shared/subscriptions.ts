@@ -204,7 +204,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     },
     apiKey: null,
     onDeviceCommand: 'agy acp --login',
-    reportsStatus: false,
+    reportsStatus: true,
     order: 7,
   },
   cursor: {
@@ -794,6 +794,18 @@ export function groupSubscriptions(
     const presentation = pending
       ? { tone: 'muted' as const, label: 'Signing in…' }
       : statusPresentation(account)
+    const signedInAs =
+      !pending &&
+      account.kind === 'subscription' &&
+      account.engine === 'antigravity' &&
+      account.status === 'signed-in'
+        ? entry.identity?.trim() || null
+        : null
+    const redundantOk =
+      notice?.tone === 'ok' &&
+      account.kind === 'subscription' &&
+      account.engine === 'antigravity' &&
+      account.status === 'signed-in'
     const usageWindows = usageWindowsOf(account, now)
     const fullest = fullestUsageWindow(usageWindows)
     const deviceState: SubscriptionDeviceState = {
@@ -802,7 +814,7 @@ export function groupSubscriptions(
       accountId: account.id,
       status: account.status,
       tone: presentation.tone,
-      statusLabel: presentation.label,
+      statusLabel: signedInAs ? `Signed in as ${signedInAs}` : presentation.label,
       error: account.error,
       skipUntil: account.skipUntil,
       usage: clampUsage(entry.usage ?? (fullest === null ? null : fullest.usedPercent / 100)),
@@ -815,13 +827,14 @@ export function groupSubscriptions(
       signIn: progress
         ? { phase: progress.phase ?? null, startedAt: progress.startedAt ?? null }
         : null,
-      notice: notice
-        ? {
-            tone: notice.tone,
-            text: notice.text,
-            ...(notice.retry ? { retry: notice.retry } : {}),
-          }
-        : null,
+      notice:
+        notice && !redundantOk
+          ? {
+              tone: notice.tone,
+              text: notice.text,
+              ...(notice.retry ? { retry: notice.retry } : {}),
+            }
+          : null,
       planShared: planSharedOf(account),
       usageUrl: account.kind === 'chatgpt' ? CHATGPT_USAGE_URL : null,
     }

@@ -654,7 +654,9 @@ export const METHODS = {
     result: agent,
   },
   "agent.report": {
-    params: object({ agents: array(object({ name: slug, version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) })) }),
+    params: object({
+      agents: array(object({ name: slug, version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) }, { identity: string({ min: 3, max: 200 }) })),
+    }),
     result: object({ agents: array(agent) }),
   },
   "run.list": {

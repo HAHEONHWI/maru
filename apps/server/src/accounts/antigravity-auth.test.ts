@@ -1,0 +1,112 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { agentCheckScript, parseAgentCheck } from "../agents/ssh.js";
+import { ENGINES, engineRunner, readSignIn, readSignInDetail, type Runner } from "../engines/worker.js";
+import {
+  ANTIGRAVITY_AUTH_ARGS,
+  ANTIGRAVITY_TOKEN_RELATIVE,
+  antigravityAuthStdout,
+  parseAntigravityAuthProbe,
+  readAntigravityAuth,
+} from "./antigravity-auth.js";
+
+const NOW = Date.parse("2026-06-01T00:00:00.000Z");
+const FUTURE = "2099-01-01T00:00:00.123456789Z";
+const PAST = "2020-01-01T00:00:00.000000000Z";
+const ACCESS = "synthetic-access-token";
+const REFRESH = "synthetic-refresh-token";
+const homes: string[] = [];
+
+afterEach(() => {
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
+
+function home(): string {
+  const dir = mkdtempSync(join(tmpdir(), "agy-auth-"));
+  homes.push(dir);
+  return dir;
+}
+
+function writeToken(dir: string, body: unknown): void {
+  const path = join(dir, ...ANTIGRAVITY_TOKEN_RELATIVE.split("/"));
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, typeof body === "string" ? body : JSON.stringify(body));
+}
+
+function token(expiry: string, refresh: string, email = "person@example.com"): unknown {
+  return { token: { access_token: ACCESS, refresh_token: refresh, expiry }, id_token_email: email };
+}
+
+describe("Antigravity token file", () => {
+  it("reads a future expiry as signed in and keeps the token out of the probe", () => {
+    const dir = home();
+    writeToken(dir, token(FUTURE, REFRESH));
+    expect(readAntigravityAuth(dir, NOW)).toEqual({ state: "signed-in", identity: "person@example.com" });
+    const stdout = antigravityAuthStdout(dir);
+    expect(stdout).not.toContain(ACCESS);
+    expect(stdout).not.toContain(REFRESH);
+    expect(parseAntigravityAuthProbe(stdout, NOW)).toEqual({ state: "signed-in", identity: "person@example.com" });
+  });
+
+  it("reports signed out when the file is missing, garbage, or expired without a refresh token", () => {
+    const missing = home();
+    expect(readAntigravityAuth(missing, NOW)).toEqual({ state: "signed-out", identity: null });
+    expect(parseAntigravityAuthProbe(antigravityAuthStdout(missing), NOW).state).toBe("signed-out");
+
+    const garbage = home();
+    writeToken(garbage, "not-json");
+    expect(readAntigravityAuth(garbage, NOW).state).toBe("signed-out");
+
+    const expired = home();
+    writeToken(expired, token(PAST, ""));
+    expect(readAntigravityAuth(expired, NOW)).toEqual({ state: "signed-out", identity: null });
+  });
+
+  it("stays signed in when the access token expired and a refresh token is present", () => {
+    const dir = home();
+    writeToken(dir, token(PAST, REFRESH, "not an email"));
+    expect(readAntigravityAuth(dir, NOW)).toEqual({ state: "signed-in", identity: null });
+    expect(antigravityAuthStdout(dir)).not.toContain(REFRESH);
+
+    const longEmail = home();
+    writeToken(longEmail, token(FUTURE, REFRESH, `${"a".repeat(64)}@${"b".repeat(180)}.example`));
+    expect(readAntigravityAuth(longEmail, NOW)).toEqual({ state: "signed-in", identity: null });
+  });
+
+  it("leaves the state unknown when the probe does not answer", async () => {
+    const run: Runner = () => Promise.resolve({ code: null, stdout: "" });
+    expect(await readSignIn(ENGINES.antigravity, run)).toBe("unknown");
+    expect(await readSignInDetail(ENGINES.antigravity, run)).toEqual({ state: "unknown", identity: null });
+    expect(parseAntigravityAuthProbe("")).toEqual({ state: "unknown", identity: null });
+  });
+
+  it("reads the file from HOME without running agy", async () => {
+    const dir = home();
+    writeToken(dir, token(FUTURE, REFRESH));
+    const reading = await readSignInDetail(ENGINES.antigravity, engineRunner({ HOME: dir, PATH: "/usr/bin:/bin" }), NOW);
+    expect(reading).toEqual({ state: "signed-in", identity: "person@example.com" });
+  });
+
+  it("prints signed in over the ssh probe and never the token", () => {
+    const dir = home();
+    writeToken(dir, token(FUTURE, REFRESH));
+    const script = agentCheckScript("agy", ANTIGRAVITY_AUTH_ARGS);
+    expect(script).not.toContain("agy maru-auth-file");
+    expect(script).toContain(ANTIGRAVITY_TOKEN_RELATIVE);
+    const ran = spawnSync("sh", ["-c", script], { env: { HOME: dir, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    expect(ran.status).toBe(0);
+    expect(ran.stdout).not.toContain(ACCESS);
+    expect(ran.stdout).not.toContain(REFRESH);
+    const parsed = parseAgentCheck(ran.stdout, "agy");
+    expect(parsed?.code).toBe(0);
+    expect(parseAntigravityAuthProbe(parsed?.stdout ?? "", NOW)).toEqual({ state: "signed-in", identity: "person@example.com" });
+
+    const empty = home();
+    const signedOut = spawnSync("sh", ["-c", script], { env: { HOME: empty, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    const out = parseAgentCheck(signedOut.stdout, "agy");
+    expect(parseAntigravityAuthProbe(out?.stdout ?? "", NOW).state).toBe("signed-out");
+  });
+});

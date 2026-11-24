@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { PERMISSION_MODES } from "@chaeyn/maru-protocol";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
+import { ANTIGRAVITY_AUTH_ARGS, antigravityAuthStdout, isAntigravityAuthProbe, parseAntigravityAuthProbe } from "../accounts/antigravity-auth.js";
 import { field } from "../providers/agent/jsonrpc.js";
 import { acpEngine } from "./acp.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, type AcpEngineName } from "./acp-engines.js";
@@ -111,6 +112,10 @@ const VERSION_TIMEOUT_MS = 2_000;
 
 export function engineRunner(env: NodeJS.ProcessEnv): Runner {
   return async (engine, args) => {
+    if (isAntigravityAuthProbe(engine.bin, args)) {
+      const home = env.HOME;
+      return { code: 0, stdout: antigravityAuthStdout(home === undefined || home.length === 0 ? "" : home) };
+    }
     const located = await resolveEngine(engine, env);
     if (!located.found) return { code: null, stdout: "", checked: located.checked };
     return runCommand(located.path, args, withBinDir(env, located.path));
@@ -198,16 +203,35 @@ export async function detectEngine(engine: WorkerEngine, run: Runner = defaultRu
   return { installed: true, version };
 }
 
+export interface SignInReading {
+  readonly state: "signed-in" | "signed-out" | "unknown";
+  readonly identity: string | null;
+}
+
 export async function readSignIn(
   engine: WorkerEngine,
   run: Runner = defaultRunner,
-): Promise<"signed-in" | "signed-out" | "unknown"> {
+): Promise<SignInReading["state"]> {
+  return (await readSignInDetail(engine, run)).state;
+}
+
+/** Sign-in state, and the account email when the engine reports one. A probe that does not answer stays unknown. */
+export async function readSignInDetail(
+  engine: WorkerEngine,
+  run: Runner = defaultRunner,
+  now = Date.now(),
+): Promise<SignInReading> {
+  if (engine.name === "antigravity") {
+    const result = await run(engine, ANTIGRAVITY_AUTH_ARGS);
+    if (result.code === null) return { state: "unknown", identity: null };
+    return parseAntigravityAuthProbe(result.stdout, now);
+  }
   const args = engine.signInArgs;
-  if (args === null) return "unknown";
+  if (args === null) return { state: "unknown", identity: null };
   const result = await run(engine, args);
-  if (result.code === null) return "unknown";
-  if (engine.signInField !== undefined) return signInFieldOf(result.stdout, engine.signInField);
-  return result.code === 0 ? "signed-in" : "signed-out";
+  if (result.code === null) return { state: "unknown", identity: null };
+  if (engine.signInField !== undefined) return { state: signInFieldOf(result.stdout, engine.signInField), identity: null };
+  return { state: result.code === 0 ? "signed-in" : "signed-out", identity: null };
 }
 
 export function signInFieldOf(stdout: string, name: string): "signed-in" | "signed-out" | "unknown" {

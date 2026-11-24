@@ -1,0 +1,155 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * Sentinel arguments. Runners read the agy token file themselves and never
+ * spawn `agy` with these arguments. `agy` has no status command.
+ */
+export const ANTIGRAVITY_AUTH_ARGS = ["maru-auth-file"] as const;
+
+/** Relative to the account home. The file name is not a secret; its contents are. */
+export const ANTIGRAVITY_TOKEN_RELATIVE = ".gemini/antigravity-cli/antigravity-oauth-token";
+
+const TOKEN_BYTES = 16_384;
+const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/;
+const EXPIRY = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z$/;
+
+export interface AntigravityAuth {
+  readonly state: "signed-in" | "signed-out";
+  readonly identity: string | null;
+}
+
+export interface AntigravityAuthReading {
+  readonly state: "signed-in" | "signed-out" | "unknown";
+  readonly identity: string | null;
+}
+
+export function isAntigravityAuthProbe(bin: string, args: readonly string[]): boolean {
+  return bin === "agy" && args.length === ANTIGRAVITY_AUTH_ARGS.length && args.every((arg, index) => arg === ANTIGRAVITY_AUTH_ARGS[index]);
+}
+
+export function readAntigravityAuth(home: string, now = Date.now()): AntigravityAuth {
+  return authFromText(readTokenText(home), now);
+}
+
+/** stdout for a local probe: expiry, refresh yes/no, and an email. Never a token. */
+export function antigravityAuthStdout(home: string): string {
+  return formatProbe(probeFields(readTokenText(home)));
+}
+
+export function parseAntigravityAuthProbe(stdout: string, now = Date.now()): AntigravityAuthReading {
+  const fields = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const match = /^(expiry|refresh|email) (\S+)$/.exec(line.trim());
+    if (match?.[1] !== undefined && match[2] !== undefined) fields.set(match[1], match[2]);
+  }
+  if (!fields.has("expiry") || !fields.has("refresh")) return { state: "unknown", identity: null };
+  const expiry = fields.get("expiry");
+  const email = fields.get("email");
+  return authFromParts(
+    {
+      expiry: expiry === undefined || expiry === "-" ? null : expiry,
+      refresh: fields.get("refresh") === "yes",
+      email: email === undefined || email === "-" ? null : emailOf(email),
+    },
+    now,
+  );
+}
+
+/**
+ * Remote shell that prints the same three lines as {@link antigravityAuthStdout}.
+ * It does not run `agy` and does not print the token file.
+ */
+export function antigravityRemoteProbeScript(): string {
+  const file = `"$HOME"/${ANTIGRAVITY_TOKEN_RELATIVE.split("/").map((part) => part).join("/")}`;
+  return `expiry=-
+refresh=no
+email=-
+_maru_agy_token=${file}
+if [ -f "$_maru_agy_token" ]; then
+  _maru_agy_chunk=$(head -c ${String(TOKEN_BYTES)} "$_maru_agy_token" 2>/dev/null || true)
+  _maru_agy_expiry=$(printf '%s' "$_maru_agy_chunk" | sed -n 's/.*"expiry" *: *"\\([^"]*\\)".*/\\1/p' | head -n 1)
+  _maru_agy_refresh=$(printf '%s' "$_maru_agy_chunk" | sed -n 's/.*"refresh_token" *: *"\\([^"]*\\)".*/\\1/p' | head -n 1)
+  _maru_agy_email=$(printf '%s' "$_maru_agy_chunk" | sed -n 's/.*"id_token_email" *: *"\\([^"]*\\)".*/\\1/p' | head -n 1)
+  case "$_maru_agy_expiry" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*) expiry=$_maru_agy_expiry ;;
+  esac
+  if [ -n "$_maru_agy_refresh" ]; then refresh=yes; fi
+  case "$_maru_agy_email" in
+    *[!A-Za-z0-9._%+-@]*) ;;
+    ?*@?*.?*) email=$_maru_agy_email ;;
+  esac
+  unset _maru_agy_chunk _maru_agy_expiry _maru_agy_refresh _maru_agy_email
+fi
+unset _maru_agy_token
+printf 'expiry %s\\nrefresh %s\\nemail %s\\n' "$expiry" "$refresh" "$email"
+echo "maru-agent 0"
+`;
+}
+
+function readTokenText(home: string): string | null {
+  if (home.length === 0) return null;
+  try {
+    const bytes = readFileSync(join(home, ...ANTIGRAVITY_TOKEN_RELATIVE.split("/")));
+    if (bytes.length > TOKEN_BYTES) return null;
+    return bytes.toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+interface ProbeFields {
+  readonly expiry: string | null;
+  readonly refresh: boolean;
+  readonly email: string | null;
+}
+
+function probeFields(text: string | null): ProbeFields {
+  if (text === null) return { expiry: null, refresh: false, email: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { expiry: null, refresh: false, email: null };
+  }
+  if (!isRecord(parsed)) return { expiry: null, refresh: false, email: null };
+  const token = isRecord(parsed.token) ? parsed.token : {};
+  const refresh = typeof token.refresh_token === "string" && token.refresh_token.length > 0;
+  return {
+    expiry: typeof token.expiry === "string" && EXPIRY.test(token.expiry) ? token.expiry : null,
+    refresh,
+    email: typeof parsed.id_token_email === "string" ? emailOf(parsed.id_token_email) : null,
+  };
+}
+
+function formatProbe(fields: ProbeFields): string {
+  return `expiry ${fields.expiry ?? "-"}\nrefresh ${fields.refresh ? "yes" : "no"}\nemail ${fields.email ?? "-"}\n`;
+}
+
+function authFromText(text: string | null, now: number): AntigravityAuth {
+  return authFromParts(probeFields(text), now);
+}
+
+function authFromParts(fields: ProbeFields, now: number): AntigravityAuth {
+  const fresh = fields.expiry !== null && expiryInFuture(fields.expiry, now);
+  const signedIn = fresh || fields.refresh;
+  return { state: signedIn ? "signed-in" : "signed-out", identity: signedIn ? fields.email : null };
+}
+
+function expiryInFuture(expiry: string, now: number): boolean {
+  const match = EXPIRY.exec(expiry);
+  if (match?.[1] === undefined) return false;
+  const fraction = match[2] === undefined ? "" : `.${match[2].slice(1, 4).padEnd(3, "0")}`;
+  const parsed = Date.parse(`${match[1]}${fraction}Z`);
+  return !Number.isNaN(parsed) && parsed > now;
+}
+
+function emailOf(value: string): string | null {
+  const email = value.trim();
+  if (email.length > 200 || !EMAIL.test(email)) return null;
+  return email;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

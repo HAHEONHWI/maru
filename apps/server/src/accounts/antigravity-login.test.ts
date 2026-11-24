@@ -13,7 +13,7 @@ import {
   closeCopilotWorlds,
   type CopilotWorld,
 } from "../workers/copilot-world.test-util.js";
-import { signInLinkIn } from "./device-code-login.js";
+import { signInFailureLine, signInLinkIn } from "./device-code-login.js";
 
 const WRONG_CODE = "4/0Awrong-authorization-code-9876543210";
 
@@ -60,8 +60,20 @@ describe("Antigravity sign-in driven by Maru Server", () => {
       "Then paste the authorization code, or the full URL of the page you land on, and press Enter:",
       "",
     ].join("\r\n");
+    expect(ANTIGRAVITY_LOGIN_URL.length).toBeGreaterThan(600);
+    expect(ANTIGRAVITY_LOGIN_URL.length).toBeLessThan(2048);
     expect(signInLinkIn(output)).toEqual({ url: ANTIGRAVITY_LOGIN_URL });
     expect(signInLinkIn(output.slice(0, output.indexOf("&state=")))).toBeNull();
+    const wrapped = [
+      "Open this link in a browser to log in with Google:",
+      ANTIGRAVITY_LOGIN_URL.slice(0, 70),
+      ANTIGRAVITY_LOGIN_URL.slice(70),
+      "Then paste the authorization code, or the full URL of the page you land on, and press Enter:",
+    ].join("\n");
+    expect(signInLinkIn(wrapped)).toEqual({ url: ANTIGRAVITY_LOGIN_URL });
+    expect(signInFailureLine(`${ANTIGRAVITY_LOGIN_URL}\nlogin failed: the authorization code was not accepted\n${ANTIGRAVITY_LOGIN_URL}`)).toBe(
+      "login failed: the authorization code was not accepted",
+    );
   });
 
   it("runs agy acp --login, hands the code to its terminal, and sends the phases in order", async () => {
@@ -79,8 +91,20 @@ describe("Antigravity sign-in driven by Maru Server", () => {
       { phase: "done" },
     ]);
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary });
-    expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ signedIn: null });
-    for (const text of storedText(world)) expect(text).not.toContain(ANTIGRAVITY_CODE);
+    expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ signedIn: true, identity: "person@example.com" });
+    const listed = await run(["agent", "ls"], world.cli);
+    expect(listed.stdout).toMatch(/antigravity {2}1\.0\.0-test {2}signed in {2}/);
+    for (const text of storedText(world)) {
+      expect(text).not.toContain(ANTIGRAVITY_CODE);
+      expect(text).not.toContain("synthetic-access-token");
+      expect(text).not.toContain("synthetic-refresh-token");
+    }
+  });
+
+  it("reports antigravity signed out in maru agent ls when the token file is absent", async () => {
+    const world = await bootCopilotWorld(true, "hang", "antigravity");
+    const listed = await run(["agent", "ls"], world.cli);
+    expect(listed.stdout).toMatch(/antigravity {2}1\.0\.0-test {2}signed out {2}/);
   });
 
   it("takes the full URL of the landing page as the code", async () => {

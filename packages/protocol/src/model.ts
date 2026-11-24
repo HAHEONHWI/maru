@@ -560,14 +560,17 @@ export const pin = object({
 });
 export type Pin = Infer<typeof pin>;
 
-export const agent = object({
-  device: id,
-  name: slug,
-  version: string({ min: 1, max: 80 }),
-  signedIn: nullable(boolean),
-  connected: boolean,
-  checkedAt: timestamp,
-});
+export const agent = object(
+  {
+    device: id,
+    name: slug,
+    version: string({ min: 1, max: 80 }),
+    signedIn: nullable(boolean),
+    connected: boolean,
+    checkedAt: timestamp,
+  },
+  { identity: string({ min: 3, max: 200 }) },
+);
 export type Agent = Infer<typeof agent>;
 
 export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;

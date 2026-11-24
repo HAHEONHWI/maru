@@ -536,7 +536,7 @@ describe('signInRowView', () => {
     expect(needsBackupAccount(grouped)).toBe(false)
   })
 
-  it('defines Grok Build and Antigravity with reportsStatus false and distinct sign-in variants', () => {
+  it('defines Grok Build without a reported sign-in and Antigravity with one status line', () => {
     expect(SUBSCRIPTION_ENGINES.grok).toMatchObject({
       label: 'Grok Build',
       storage: 'agent',
@@ -550,7 +550,7 @@ describe('signInRowView', () => {
       storage: 'agent',
       signIn: 'code-paste',
       apiKey: null,
-      reportsStatus: false,
+      reportsStatus: true,
       onDeviceCommand: 'agy acp --login',
     })
     expect(SUBSCRIPTION_ENGINES.antigravity.codePaste?.acceptsUrl).toBe(true)
@@ -571,8 +571,59 @@ describe('signInRowView', () => {
     const grouped = groupSubscriptions(entries)
     expect(grouped.map((g) => [g.provider, g.tone, g.statusLabel])).toEqual([
       ['grok', 'muted', "Sign-in status isn't reported by Grok Build"],
-      ['antigravity', 'muted', "Sign-in status isn't reported by Antigravity"],
+      ['antigravity', 'muted', 'Signed out'],
     ])
+    const signedIn = groupSubscriptions(
+      [
+        {
+          serverId: 'mac',
+          deviceName: 'This Mac',
+          identity: 'person@example.com',
+          account: {
+            kind: 'subscription',
+            id: 'primary',
+            label: 'Antigravity',
+            engine: 'antigravity',
+            status: 'signed-in',
+            skipUntil: null,
+            error: null,
+          },
+        },
+      ],
+      [],
+      [
+        {
+          serverId: 'mac',
+          accountId: 'primary',
+          engine: 'antigravity',
+          tone: 'ok',
+          text: 'Signed in to Antigravity.',
+        },
+      ],
+    )
+    expect(signedIn[0]?.statusLabel).toBe('Signed in as person@example.com')
+    expect(signedIn[0]?.devices[0]?.statusLabel).toBe('Signed in as person@example.com')
+    expect(signedIn[0]?.devices[0]?.notice).toBeNull()
+    const failed = groupSubscriptions(
+      entries.filter(
+        (entry) => entry.account.kind === 'subscription' && entry.account.engine === 'antigravity',
+      ),
+      [],
+      [
+        {
+          serverId: 'mac',
+          accountId: 'primary',
+          engine: 'antigravity',
+          tone: 'error',
+          text: 'login failed: the authorization code [redacted] was not accepted',
+          retry: 'sign-in',
+        },
+      ],
+    )
+    expect(failed[0]?.devices[0]?.statusLabel).toBe('Signed out')
+    expect(failed[0]?.devices[0]?.notice?.text).toBe(
+      'login failed: the authorization code [redacted] was not accepted',
+    )
     expect(grouped[0]?.devices[0]?.canUseApiKey).toBe(true)
     expect(grouped[1]?.devices[0]?.canUseApiKey).toBe(false)
     expect(grouped[0]?.devices[0]?.action).toBe('sign-in')

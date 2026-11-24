@@ -45,7 +45,7 @@ describe("Antigravity Workers over ACP", () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity");
     sign(world);
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary, refresh: true });
-    expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ version: "1.0.0-test", signedIn: null, connected: true });
+    expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ version: "1.0.0-test", signedIn: false, connected: true });
     const result = await run(
       ["worker", "start", "--bot", "bot-1", "--title", "Antigravity worker", "--kind", "local-agent", "--prompt", "TOOL please", "--engine", "antigravity", "--folder", world.work, "--id", "wrk-agy"],
       world.cli,

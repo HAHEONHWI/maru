@@ -321,7 +321,11 @@ export function createFakeSubscriptions(
     if (spec.reportsStatus) {
       entries = entries.map((entry) =>
         matchesEntry(entry, input) && entry.account.kind === 'subscription'
-          ? { ...entry, account: { ...entry.account, status: 'signed-in', error: null } }
+          ? {
+              ...entry,
+              ...(input.engine === 'antigravity' ? { identity: 'person@example.com' } : {}),
+              account: { ...entry.account, status: 'signed-in' as const, error: null },
+            }
           : entry,
       )
     }
@@ -400,6 +404,13 @@ export function createFakeSubscriptions(
     },
     async submitCode(input) {
       if (!codes.has(keyOf(input))) return { ok: false, error: 'No sign-in is open.' }
+      if (input.engine === 'antigravity' && input.code.includes('wrong-authorization')) {
+        codes.delete(keyOf(input))
+        const error = 'login failed: the authorization code [redacted] was not accepted'
+        notices.set(keyOf(input), { ...input, tone: 'error', text: error, retry: 'sign-in' })
+        emit()
+        return { ok: false, error }
+      }
       markSignedIn(input)
       return { ok: true, message: 'Code sent. Checking the sign-in…' }
     },
