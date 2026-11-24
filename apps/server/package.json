@@ -35,6 +35,7 @@
     "@chaeyn/maru-protocol": "0.1.0",
     "@chaeyn/maru-runner": "0.1.0",
     "@chaeyn/maru-sign-in": "0.1.0",
+    "@lezer/markdown": "^1.8.1",
     "@modelcontextprotocol/client": "2.4.0",
     "node-pty": "1.1.0",
     "ws": "8.23.0",

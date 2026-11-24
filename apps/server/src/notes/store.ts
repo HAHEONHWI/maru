@@ -11,6 +11,7 @@ import { compactNote } from "./compact.js";
 import { readDataId } from "./data-id.js";
 import { deriveNote } from "./derive.js";
 import { replaceProps } from "./derive-props.js";
+import { recordDerivedRows } from "./links.js";
 import { DocCache, loadNoteDoc } from "./docs.js";
 import { BODY_LIMIT_BYTES, BODY_LIMIT_REASON, COMPACT_AT, DERIVE_MAX_WAIT_MS, DERIVE_QUIET_MS, PUSH_LIMIT_BYTES, PUSH_LIMIT_REASON, SYNC_LIMIT_BYTES } from "./limits.js";
 import { connectionOf, originOf } from "./origin.js";
@@ -134,6 +135,7 @@ class NoteStore {
           at,
         );
       appendEvent(this.#db, { type: "note", ref: params.id, createdAt: at });
+      recordDerivedRows(this.#db, params.id, null);
     });
     this.#createKeys.set(params.key, params.id);
     this.#docs.insert(params.id, doc, this.#now().getTime());
@@ -290,12 +292,14 @@ class NoteStore {
     if (row === null) return;
     const derived = deriveNote(this.#current(id, this.#now().getTime()));
     if (row.title === derived.title && row.body === derived.body && row.props === derived.props) return;
+    const previous = { title: row.title, body: row.body, props: row.props };
     const at = this.#now().toISOString();
     withTransaction(this.#db, () => {
       this.#db
         .prepare("UPDATE notes SET title = ?, body = ?, props = ?, derived_at = ? WHERE id = ?")
         .run(derived.title, derived.body, derived.props, at, id);
       appendEvent(this.#db, { type: "note", ref: id, createdAt: at });
+      recordDerivedRows(this.#db, id, previous);
     });
     this.#hub.flush();
   }

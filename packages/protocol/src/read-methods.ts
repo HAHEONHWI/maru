@@ -34,6 +34,8 @@ export const READ_METHODS = [
   "connector.list",
   "plugin.catalog",
   "note.list",
+  "note.search",
+  "note.backlinks",
   "note.sync",
   "note.open",
   "note.close",

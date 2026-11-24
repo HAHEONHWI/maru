@@ -4,8 +4,9 @@ import { deriveProps } from "./derive-props.js";
 import { deriveTitle } from "./derive-title.js";
 
 /**
- * Columns this issue fills. Each column is one function in its own file, so a
- * later issue adds a file and one call here.
+ * Columns stored on the note row. Each column is one function in its own file.
+ * Link rows, media rows, and the search index are written by the store from
+ * this result; they are not columns of the row.
  */
 export interface Derived {
   readonly title: string;

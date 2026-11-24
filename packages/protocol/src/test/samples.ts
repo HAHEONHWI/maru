@@ -1342,6 +1342,30 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "note.open": { params: [{ id: "note-1" }], result: [{}] },
   "note.close": { params: [{ id: "note-1" }], result: [{}] },
+  "note.search": {
+    params: [{ query: "plan" }, { query: "plan", limit: 5, within: "note-1" }],
+    result: [
+      { notes: [] },
+      {
+        notes: [
+          {
+            id: "note-1",
+            title: "Plan",
+            path: "Projects",
+            snippet: "see the «plan»",
+            updated: at,
+          },
+        ],
+      },
+    ],
+  },
+  "note.backlinks": {
+    params: [{ id: "note-1" }],
+    result: [
+      { links: [] },
+      { links: [{ id: "note-2", title: "Tasks", kind: "link", snippet: "see [Plan](maru://note/note-1)" }] },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };

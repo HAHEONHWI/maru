@@ -782,6 +782,35 @@ export const METHODS = {
     params: object({ id }),
     result: empty,
   },
+  "note.search": {
+    params: object({ query: string({ min: 1, max: 1000 }) }, { limit: integer({ min: 1, max: 100 }), within: id }),
+    result: object({
+      notes: array(
+        object({
+          id,
+          title: string({ max: 100_000 }),
+          path: string({ max: 100_000 }),
+          snippet: string({ max: 2000 }),
+          updated: timestamp,
+        }),
+        { max: 100 },
+      ),
+    }),
+  },
+  "note.backlinks": {
+    params: object({ id }),
+    result: object({
+      links: array(
+        object({
+          id,
+          title: string({ max: 100_000 }),
+          kind: oneOf(["link", "embed", "relation"] as const),
+          snippet: string({ max: 2000 }),
+        }),
+        { max: 10_000 },
+      ),
+    }),
+  },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 
 export type Methods = typeof METHODS;
