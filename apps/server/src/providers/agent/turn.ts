@@ -22,9 +22,11 @@ export async function runAgentTool(input: {
   readonly budget: ToolBudget;
   readonly call: AgentToolCall;
   readonly execute: (call: StoredToolCall) => Promise<ToolOutcome>;
+  /** The id of the draft its narration streamed under, so the step takes that draft's place. */
+  readonly messageId?: string | null;
 }): Promise<AgentToolResult> {
   const now = input.host.now().toISOString();
-  const messageId = randomUUID();
+  const messageId = input.messageId ?? randomUUID();
   const callId = input.call.callId.length > 0 ? input.call.callId : randomUUID();
   const name = input.call.name.length > 0 ? input.call.name : "tool";
   const args = argumentsText(input.call.arguments);

@@ -81,6 +81,10 @@ export type AgentSession = AgentCommand & {
   readonly request: ModelRequest;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly onActivity: () => void;
+  /** Each piece of the reply as Claude Code sends it. */
+  readonly onText?: (text: string) => void;
+  /** The text sent so far became a tool call's narration. */
+  readonly onTextTaken?: () => void;
   readonly onUsage?: (windows: readonly UsageWindow[]) => void;
 };
 
@@ -98,6 +102,8 @@ type Entry = {
   usage: AgentUsage | null;
   runTool: ToolHandler | undefined;
   onActivity: () => void;
+  onText: (text: string) => void;
+  onTextTaken: () => void;
   onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
   /** Tool calls whose input the model is still writing, by ACP tool call id. */
   writing: Set<string>;
@@ -228,6 +234,8 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
     entry.idleMs = input.idleMs;
     entry.runTool = input.runTool;
     entry.onActivity = input.onActivity;
+    entry.onText = input.onText ?? (() => undefined);
+    entry.onTextTaken = input.onTextTaken ?? (() => undefined);
     entry.onUsage = input.onUsage;
     entry.limited = false;
     entry.callsAfterLimit = 0;
@@ -261,6 +269,8 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
       stopWriting(entry);
       entry.runTool = undefined;
       entry.onActivity = () => undefined;
+      entry.onText = () => undefined;
+      entry.onTextTaken = () => undefined;
       entry.onUsage = undefined;
       entry.sessionId = null;
       await finish(entry, input.signal);
@@ -349,6 +359,8 @@ async function startEntry(
     usage: null,
     runTool: undefined,
     onActivity: () => undefined,
+    onText: () => undefined,
+    onTextTaken: () => undefined,
     onUsage: undefined,
     writing: new Set(),
     writingSince: 0,
@@ -481,8 +493,11 @@ function onNotify(entry: Entry, method: string, params: unknown): void {
   entry.onActivity();
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
-    if (text(field(content, "type")) === "text")
-      entry.pendingText += text(field(content, "text")) ?? "";
+    const piece = text(field(content, "type")) === "text" ? (text(field(content, "text")) ?? "") : "";
+    if (piece.length > 0) {
+      entry.pendingText += piece;
+      entry.onText(piece);
+    }
     return;
   }
   if (kind === "usage_update") {
@@ -586,6 +601,7 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
   const name = text(field(params, "name")) ?? "";
   const narration = entry.pendingText;
   entry.pendingText = "";
+  if (narration.length > 0) entry.onTextTaken();
   if (entry.limited) {
     // The model was told to stop and answer. It gets the note again a few times before the turn is cut.
     entry.callsAfterLimit += 1;
