@@ -5,7 +5,7 @@ import type { Agent } from '../../shared/assistant'
 import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar, WorkingRing } from './Avatar'
+import { AgentAvatar } from './Avatar'
 import { useBotWorking } from './avatarActivity'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
@@ -142,7 +142,6 @@ export function BotInfo({
               <div className="bot-info-identity">
                 <span className="bot-avatar-frame">
                   <AgentAvatar id={agent.id} name={agent.name} size="lg" />
-                  {working ? <WorkingRing /> : null}
                 </span>
                 <div className="bot-info-names">
                   <span className="bot-info-name">{appearance.displayName}</span>

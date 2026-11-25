@@ -7,7 +7,7 @@ import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { useApprovals } from '../approvals/useApprovals'
 import '../runs/runs.css'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar, WorkingRing } from './Avatar'
+import { AgentAvatar } from './Avatar'
 import { useBotWorking } from './avatarActivity'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
@@ -284,7 +284,6 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
     <>
       <span className="bot-avatar-frame">
         <AgentAvatar id={agent.id} name={agent.name} size="lg" />
-        {working ? <WorkingRing /> : null}
       </span>
       <div className="rail-header-text">
         <h2 className="rail-title">{appearance.displayName}</h2>
