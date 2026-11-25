@@ -88,7 +88,7 @@
   background-size: 200% 100%;
   background-clip: text;
   color: transparent;
-  animation: motion-shimmer 1.4s var(--easing-standard) infinite;
+  animation: motion-shimmer 1.2s linear infinite;
 }
 
 .typing-row-dot {

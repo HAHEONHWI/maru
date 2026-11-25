@@ -39,7 +39,7 @@ describe('motion system', () => {
       motionCss.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
       motionCss.indexOf('.typing-row-dot {'),
     )
-    expect(rule).toContain('animation: motion-shimmer 1.4s var(--easing-standard) infinite')
+    expect(rule).toContain('animation: motion-shimmer 1.2s linear infinite')
     expect(rule).not.toContain('work-live')
     const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
     const header = reduced.slice(
