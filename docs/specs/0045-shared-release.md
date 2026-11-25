@@ -1,0 +1,80 @@
+# 0045. Shared release line and required updates
+
+- Status: accepted
+- Issue: #842
+- Related: spec [0014](0014-desktop-auto-update.md), spec [0007](0007-one-line-installer.md), ADR [0011](../adr/0011-desktop-auto-update.md)
+
+## Goal
+
+Desktop and server ship as one version, `MAJOR.MINOR.PATCH`, from one tag. On the 0.x line a bug fix bumps PATCH and a feature or a data-format change bumps MINOR. `1.0.0` is a separate decision. The public line restarts at `0.1.0` on a new feed path. An install that is below the feed's floor must update before the app can be used. A desktop and a server that disagree on the minimum version say which side to update.
+
+## Scope
+
+| In | Out |
+|---|---|
+| One version in the desktop package, the server package, and `memory-import` | Deleting old tags and GitHub releases, rewriting `CHANGELOG.md`, and the signed `v0.1.0` build (#844) |
+| New feed prefix `desktop/0/` | Changing `appId` or `productName` |
+| `support.json` next to `latest-mac.yml` | Auto-moving a 0.6.x install down to 0.1.0 |
+| `app.version` after hello | Adding fields to `hello` |
+| Forced screen and the sidebar update button | A new design token |
+
+`electron-updater` does not install a lower version, so a 0.6.x install that kept reading `desktop/latest` would move back up to 0.6.x. New builds publish under `desktop/0/latest`, `desktop/0/beta`, and `desktop/0/nightly`. The old prefixes are no longer written, so those installs stop receiving updates. Legacy `MARU_CHANNEL=dev` still reads the frozen `desktop/dev` prefix.
+
+`appId` stays `com.chaeyn.maru` and `productName` stays `Maru`, so a hand reinstall keeps the user data, the device pairing, and the saved secrets.
+
+## Version reporting
+
+`maru --version` and `maru -v` print the version from `apps/server/package.json` and exit 0. `GET /healthz` on the primary and on a joined daemon adds `version` next to `ok` and `protocol`. `maru doctor` accepts that field and still accepts a body that omits it.
+
+release-please `extra-files` include `apps/server/package.json` `$.version`, the matching `package-lock.json` entry, and the server's `@chaeyn/maru-memory-import` dependency so the shared packages stay on one number. The floor file `release-floor.json` is not rewritten by the workflow. A release body line `minSupported: X.Y.Z` overrides it for that publish only.
+
+## Peer check
+
+`hello` is unchanged, so an older desktop still connects. After hello succeeds, the desktop calls `app.version`:
+
+| | Shape |
+|---|---|
+| params | `{ version, minServer }` |
+| result | `{ version, minDesktop }` |
+
+Both values match `X.Y.Z` with an optional `-beta.N`, `-dev.N`, or `-nightly.N`. The floors shipped in the protocol package are `MIN_DESKTOP_VERSION` and `MIN_SERVER_VERSION`, both `0.1.0`. They are independent of the feed floor.
+
+| Situation | What the desktop shows |
+|---|---|
+| Desktop below `minDesktop` | `Update Maru to <minDesktop> or newer. This app is <desktop>.` |
+| Server below `minServer`, or the server version cannot be read | `Update Maru Server to <minServer> or newer. This server is <server>.` |
+| The method is missing (`unknown_method`, `not_found`, or `unavailable` whose message says the method is not available) | `Update Maru Server to <minServer> or newer. This server did not report a release version.` |
+
+When both sides are too old, the desktop sentence comes first. The status is the existing `refused` / `version_mismatch`, and the banner leads with that sentence. Any other error drops the socket and reconnects. Events that arrive during the check are kept and applied once the check passes, including the `reset` the server sends immediately after hello.
+
+`app.version` is a read method, so a main-device move does not refuse it.
+
+## Feed manifest
+
+`scripts/write-update-manifest.mjs` writes `apps/desktop/release/support.json` before the R2 upload. `scripts/publish-desktop-r2.sh` uploads it next to `latest-mac.yml` when the file is present. The file is:
+
+```json
+{ "latest": "0.1.2", "minSupported": "0.1.1", "notes": "…" }
+```
+
+`notes` is the release text with the `minSupported:` line removed. The app stores that string as `text`.
+
+| Running version | Gate |
+|---|---|
+| Below `minSupported` | Forced. A blocking screen with the text and one Update button. The app stays on that screen until it restarts on the new version. |
+| At or above `minSupported` and below `latest` | Optional. The `⋯` control next to You stays. A round accent button with the cloud-download icon sits beside it, in the expanded sidebar and in the rail. The click shows the text with Restart to update and Later. |
+| Current, or the file is missing, not JSON, or has `minSupported` above `latest` | Hidden. A failed read never shows the forced screen. An unpackaged or unsigned build does not read the file. |
+
+The Update button checks and downloads, then restarts. If an agent run is still active it asks before restarting, using the same warning as the quiet update banner. The quiet banner stays for an update that is already downloaded.
+
+## Replacing an older build
+
+Quit Maru. Download the macOS arm64 disk image from `https://releases.maru.chaeyn.com/desktop/0/latest/` (or `0/beta` or `0/nightly`). Replace `Maru.app` in Applications. Automatic update will not move a 0.6.x install onto this line.
+
+## Test plan
+
+- Protocol: ordering, both sides current, desktop too old, server too old, both too old, unreadable server version.
+- Server: `maru --version`, `GET /healthz` includes `version`.
+- Desktop client: server too old, desktop too old, missing method, an event that arrives during the check is applied.
+- Feed: forced, optional, current, floor above latest, unreachable feed stays hidden. Unsigned build stays hidden.
+- `node --test scripts/write-update-manifest.test.mjs` and `scripts/desktop-channel-version.test.mjs`.

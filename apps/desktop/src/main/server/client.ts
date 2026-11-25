@@ -1,5 +1,8 @@
 import {
+  checkPeers,
   helloSignedText,
+  MIN_SERVER_VERSION,
+  missingServerText,
   parseJson,
   parseServerFrame,
   PROTOCOL_VERSION,
@@ -46,6 +49,10 @@ export type MaruServerClientOptions = {
   log?: (message: string) => void
   delay?: (attempt: number) => number
   silenceMs?: number
+  /** This app's release version. Tests omit it and use the shared 0.1.0 floor. */
+  appVersion?: string
+  /** Oldest server this app will keep. Defaults to the protocol floor. */
+  minServer?: string
 }
 
 export type MaruServerClient = {
@@ -104,6 +111,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
   let lastSeq: number | null = null
   let lastError: string | null = null
   let greeted: Result<'hello'> | null = null
+  let held: EventFrame[] = []
   let silence: ReturnType<typeof setTimeout> | undefined
 
   const status = (): MaruServerStatus => {
@@ -179,6 +187,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
 
   function drop(socket: WebSocket, reason: string) {
     if (currentSocket() !== socket) return
+    held = []
     options.log?.(`connection dropped: ${reason}`)
     scheduleReconnect(reason)
     failPending(reason)
@@ -188,8 +197,18 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
   const refuse = (code: MaruServerRefusal) => {
     clearTimeout(silence)
     const socket = currentSocket()
+    held = []
     enter({ kind: 'refused', code, reason: REFUSALS[code] })
     failPending(REFUSALS[code])
+    socket?.terminate()
+  }
+
+  const blockRelease = (text: string) => {
+    clearTimeout(silence)
+    const socket = currentSocket()
+    held = []
+    enter({ kind: 'refused', code: 'version_mismatch', reason: text })
+    failPending(text)
     socket?.terminate()
   }
 
@@ -197,6 +216,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
   const movedAway = (moved: MaruServerMoved) => {
     clearTimeout(silence)
     const socket = currentSocket()
+    held = []
     enter({ kind: 'moved', moved })
     failPending(`Maru moved to ${moved.name}`)
     socket?.terminate()
@@ -260,7 +280,61 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     lastSeq = frame.seq
   }
 
+  const finishHello = (socket: WebSocket) => {
+    if (currentSocket() !== socket || !greeted) return
+    attempt = 0
+    lastError = null
+    const fresh = lastSeq === null
+    const queued = held
+    held = []
+    let sawReset = false
+    enter({ kind: 'live', socket })
+    for (const frame of queued) {
+      if (frame.event === 'reset') sawReset = true
+      apply(socket, frame)
+      options.onEvent?.(frame)
+    }
+    if (fresh && !sawReset) {
+      if (lastSeq === null) lastSeq = greeted.eventSeq
+      readRoster(socket)
+    }
+  }
+
+  const serverOmittedRelease = (code: ErrorCode, message: string): boolean =>
+    code === 'unknown_method' ||
+    code === 'not_found' ||
+    (code === 'unavailable' && message.includes('not available'))
+
+  const confirmRelease = (socket: WebSocket) => {
+    const version = options.appVersion ?? '0.1.0'
+    const minServer = options.minServer ?? MIN_SERVER_VERSION
+    send(socket, 'app.version', { version, minServer }, (frame) => {
+      if (currentSocket() !== socket) return
+      if (!frame.ok) {
+        if (serverOmittedRelease(frame.error.code, frame.error.message)) {
+          blockRelease(missingServerText(minServer))
+          return
+        }
+        drop(socket, `release check failed: ${frame.error.message}`)
+        return
+      }
+      const result = frame.result as Result<'app.version'>
+      const verdict = checkPeers({
+        desktop: version,
+        minServer,
+        server: result.version,
+        minDesktop: result.minDesktop,
+      })
+      if (verdict.kind === 'update') {
+        blockRelease(verdict.text)
+        return
+      }
+      finishHello(socket)
+    })
+  }
+
   const hello = (socket: WebSocket, nonce: string) => {
+    held = []
     enter({ kind: 'hello', socket })
     const signature = options.sign(helloSignedText(nonce))
     const params: Params<'hello'> = {
@@ -277,14 +351,8 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
         else drop(socket, `hello failed: ${frame.error.message}`)
         return
       }
-      attempt = 0
-      lastError = null
       greeted = frame.result as Result<'hello'>
-      enter({ kind: 'live', socket })
-      if (lastSeq === null) {
-        lastSeq = greeted.eventSeq
-        readRoster(socket)
-      }
+      confirmRelease(socket)
     })
   }
 
@@ -312,6 +380,10 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     }
     if (frame.frame.event === 'challenge') {
       if (phase.kind === 'opening') hello(socket, frame.frame.data.nonce)
+      return
+    }
+    if (phase.kind === 'hello') {
+      held.push(frame.frame)
       return
     }
     if (phase.kind === 'live') {

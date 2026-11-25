@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { PROTOCOL_VERSION, boolean, integer, object, parse } from "@chaeyn/maru-protocol";
+import { PROTOCOL_VERSION, boolean, integer, object, parse, string } from "@chaeyn/maru-protocol";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import {
   ENGINES,
@@ -185,10 +185,13 @@ async function checkHealth(status: DaemonStatus | undefined): Promise<DoctorChec
   }
 }
 
-const healthSchema = object({
-  ok: boolean,
-  protocol: integer({ min: 1 }),
-});
+const healthSchema = object(
+  {
+    ok: boolean,
+    protocol: integer({ min: 1 }),
+  },
+  { version: string({ min: 1, max: 80 }) },
+);
 
 function isHealth(value: unknown): boolean {
   const parsed = parse(healthSchema, value);

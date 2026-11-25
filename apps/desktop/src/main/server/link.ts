@@ -26,7 +26,7 @@ export type ReachLinkOptions = {
   sign: (text: string) => string
   headers: (url: string) => Record<string, string> | undefined
   log: (message: string) => void
-  client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs'>
+  client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs' | 'appVersion' | 'minServer'>
   forward?: (options: SshForwardOptions) => SshForward
 }
 

@@ -9,9 +9,12 @@
 
 The installed Maru desktop app (macOS arm64) checks a
 public release host feed, downloads a newer build in the background, and
-restarts into it after the user agrees. Stable uses
-`https://releases.maru.chaeyn.com/desktop/latest`. Opt-in Beta and Nightly
-channels use `…/desktop/beta` and `…/desktop/nightly`. Updates do not depend on GitHub. Unpackaged and unsigned builds stay quiet.
+restarts into it after the user agrees. From the 0.1.0 line, Stable uses
+`https://releases.maru.chaeyn.com/desktop/0/latest`. Opt-in Beta and Nightly
+channels use `…/desktop/0/beta` and `…/desktop/0/nightly`. The previous
+`desktop/latest`, `desktop/beta`, and `desktop/nightly` prefixes are left in
+place so 0.6.x installs stop moving. Updates do not depend on GitHub. Unpackaged and unsigned builds stay quiet.
+A build below the feed floor is forced to update (spec [0045](0045-shared-release.md)).
 
 ## User stories
 
@@ -31,7 +34,7 @@ channels use `…/desktop/beta` and `…/desktop/nightly`. Updates do not depend
 |---|---|
 | `electron-updater` + generic provider on R2 (ADR 0011) | Windows |
 | mac arm64 zip (+ keep DMG) | Linux desktop packages; unsigned / unpackaged update checks |
-| `latest-mac.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/latest/`, `desktop/beta/`, `desktop/nightly/`, `desktop/dev/` compat) | Shipping a GitHub or R2 token in the repo or binary |
+| `latest-mac.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/0/latest/`, `desktop/0/beta/`, `desktop/0/nightly/`) plus `support.json` | Shipping a GitHub or R2 token in the repo or binary |
 | Settings → Updates channel + automatic-check + quiet "Restart to update" notice | Forcing install while a run is active without warning |
 | `desktop-dev-build` (Nightly) and `desktop-beta-build` CI (manual dispatch) | End-to-end update against a live R2 object in CI |
 | Unit tests for update policy and channel/version logic | |
@@ -48,38 +51,37 @@ Otherwise status is
 
 | Channel | Default | Feed URL | Who publishes | Version shape |
 |---|---|---|---|---|
-| Stable | yes | `…/desktop/latest` | `desktop-build` on a release tag | `X.Y.Z` (release-please) |
-| Beta | opt-in | `…/desktop/beta` | `desktop-beta-build` (manual dispatch) | `<base>-beta.<n>` |
-| Nightly | opt-in | `…/desktop/nightly` | `desktop-dev-build` (manual dispatch) | `<base>-nightly.<n>` |
+| Stable | yes | `…/desktop/0/latest` | `desktop-build` on a release tag | `X.Y.Z` (release-please) |
+| Beta | opt-in | `…/desktop/0/beta` | `desktop-beta-build` (manual dispatch) | `<base>-beta.<n>` |
+| Nightly | opt-in | `…/desktop/0/nightly` | `desktop-dev-build` (manual dispatch) | `<base>-nightly.<n>` |
 
 `electron-builder.yml` declares the Stable URL for packaged releases:
 
 ```yaml
 publish:
   provider: generic
-  url: https://releases.maru.chaeyn.com/desktop/latest
+  url: https://releases.maru.chaeyn.com/desktop/0/latest
 ```
 
-Nightly CI overrides `-c.publish.url` to `…/desktop/nightly` and stamps the
-app version as `<base>-nightly.<n>` (for example `0.7.1-nightly.1` when the
-package is `0.6.0` and `0.7.0-beta.1` is out). Beta does the same with `-beta.<n>` and
-`…/desktop/beta`. Nightly also mirrors the feed objects to `desktop/dev/` so
-older Development-channel clients keep updating.
+Nightly CI overrides `-c.publish.url` to `…/desktop/0/nightly` and stamps the
+app version as `<base>-nightly.<n>`. Beta does the same with `-beta.<n>` and
+`…/desktop/0/beta`. New builds do not write `desktop/dev/`. Legacy
+`MARU_CHANNEL=dev` still reads that frozen prefix.
 
 #### Prerelease base
 
 `scripts/desktop-channel-version.mjs` picks `<base>` before the build:
 
-1. Start from the next minor of `apps/desktop/package.json` (`0.6.0` → `0.7.0`).
+1. Start from the next minor of `apps/desktop/package.json` (`0.1.0` → `0.2.0`).
 2. Read the feeds of the more stable channels (Nightly reads Beta and Stable
-   `desktop/latest/`; Beta reads Stable). For every base published there, take
-   its next patch (`0.7.0-beta.1` → `0.7.1`, Stable `0.6.0` → `0.6.1`).
+   `desktop/0/latest/`; Beta reads Stable). For every base published there, take
+   its next patch (`0.2.0-beta.1` → `0.2.1`, Stable `0.1.0` → `0.1.1`).
 3. `<base>` is the highest of these.
 
 So once a base has a Beta or Stable out, Nightly moves to the next patch: after
-`0.7.0-beta.1` the next Nightly is `0.7.1-nightly.1`, while Beta continues as
-`0.7.0-beta.2` until Stable `0.7.0` ships, then moves to `0.7.1-beta.1`. When
-release-please bumps the package to `0.7.0`, the floor becomes `0.8.0` and
+`0.2.0-beta.1` the next Nightly is `0.2.1-nightly.1`, while Beta continues as
+`0.2.0-beta.2` until Stable `0.2.0` ships, then moves to `0.2.1-beta.1`. When
+release-please bumps the package to `0.2.0`, the floor becomes `0.3.0` and
 both channels follow it. Because each step only raises the base, a Nightly is
 always newer than every Beta and Stable already shipped.
 
@@ -91,7 +93,7 @@ channel feed's `latest-mac.yml`:
 - A published version with the same base and channel gives `n + 1`, so `n`
   never goes down within a base and installed apps keep updating.
 - A different base, or a clean HTTP 404, gives `1`. The first
-  `0.7.1` Nightly is `0.7.1-nightly.1`.
+  `0.2.1` Nightly is `0.2.1-nightly.1`.
 - Any other response on any feed it reads, the channel's own or a more stable
   one (network error, 5xx, a feed without `version:`, or a channel feed base
   newer than the one being built) fails the job instead of guessing.
@@ -118,7 +120,7 @@ At runtime the main process calls `setFeedURL` from the saved channel. Flags:
 - Beta / Nightly: `allowPrerelease=true`, `allowDowngrade=false`
 
 Older settings files that still say `development` / `dev` parse as Nightly.
-Stable users never read `desktop/beta` or `desktop/nightly`. Nightly builds are
+Stable users never read `desktop/0/beta` or `desktop/0/nightly`. Nightly builds are
 labeled "Nightly build" when the installed version matches `-nightly.<digits>`
 (or legacy `-dev.<digits>`). Beta builds match `-beta.<digits>`.
 
@@ -127,31 +129,30 @@ labeled "Nightly build" when the installed version matches `-nightly.<digits>`
 Tagged release (`desktop-build`):
 
 - mac: zip, DMG, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps
-- Objects under `desktop/<tag>/` and overwrite `desktop/latest/`
-- `<tag>` always starts with `v` (`desktop/v0.7.0-beta.2/`), also for a channel build whose
+- Objects under `desktop/<tag>/` and overwrite `desktop/0/latest/`
+- `<tag>` always starts with `v` (`desktop/v0.2.0-beta.2/`), also for a channel build whose
   version has none, because the installer asks for `desktop/v<version>/`
-- Objects in a channel folder (`desktop/latest/`, `desktop/beta/`, `desktop/nightly/`,
-  `desktop/dev/`) are uploaded with `Cache-Control: no-cache`. Each build overwrites them, and a
+- Objects in a channel folder (`desktop/0/latest/`, `desktop/0/beta/`, `desktop/0/nightly/`)
+  are uploaded with `Cache-Control: no-cache`, including `support.json`. Each build overwrites them, and a
   cached installer next to a fresh `.sha256` fails the installer's checksum
 
 Nightly (`desktop-dev-build`, workflow file name kept for history):
 
 - mac artifact shapes as above, version `<base>-nightly.<n>`
-- Objects under `desktop/<version>/`, overwrite `desktop/nightly/`, and mirror
-  to `desktop/dev/` for compat
-- Never writes `desktop/latest/`
+- Objects under `desktop/<version>/` and overwrite `desktop/0/nightly/`
+- Never writes `desktop/0/latest/` or the old `desktop/dev/` mirror
 - Concurrency group `desktop-dev-build` with `cancel-in-progress: true`
 - Manual `workflow_dispatch` only; self-hosted labels stay `maru-mac` / `maru-ci`
 
 Beta (`desktop-beta-build`):
 
 - Same mac artifact shapes, version `<base>-beta.<n>`
-- Objects under `desktop/<version>/` and overwrite `desktop/beta/` only
-- Never writes `desktop/latest/` or `desktop/nightly/`
+- Objects under `desktop/<version>/` and overwrite `desktop/0/beta/` only
+- Never writes `desktop/0/latest/` or `desktop/0/nightly/`
 - Manual `workflow_dispatch` only (main or a release branch ref)
 
 `scripts/publish-desktop-r2.sh <tag> mac [latest|nightly|beta]`
-selects the feed prefix (`latest` default). `nightly` also mirrors to `dev`.
+selects the feed prefix (`desktop/0/latest` by default). It does not mirror to `desktop/dev`.
 
 ### Main process
 
@@ -179,8 +180,8 @@ selects the feed prefix (`latest` default). `nightly` also mirrors to `dev`.
 ### Installer
 
 `install.sh` uses `MARU_CHANNEL=stable|beta|nightly|dev` when
-`MARU_VERSION=latest` (default stable → `desktop/latest/`; `beta` →
-`desktop/beta/`; `nightly` → `desktop/nightly/`; legacy `dev` →
+`MARU_VERSION=latest` (default stable → `desktop/0/latest/`; `beta` →
+`desktop/0/beta/`; `nightly` → `desktop/0/nightly/`; legacy `dev` →
 `desktop/dev/`). An explicit `MARU_VERSION` still pins `desktop/<tag>/`.
 
 ### No GitHub dependency

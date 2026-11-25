@@ -9,6 +9,7 @@ import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
 import { handleDocumentsMcp } from "../documents/mcp/http.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { serverVersion } from "../release/version.js";
 import { DaemonError } from "./errors.js";
 import type { DaemonStatus } from "./status.js";
 
@@ -52,7 +53,7 @@ async function respond(
 ): Promise<void> {
   const route = `${req.method ?? ""} ${pathnameOf(req.url) ?? ""}`;
   if (route === "GET /healthz") {
-    sendJson(res, 200, { ok: true, protocol: PROTOCOL_VERSION });
+    sendJson(res, 200, { ok: true, protocol: PROTOCOL_VERSION, version: serverVersion() });
     return;
   }
   if (listener === "unix" && route === "GET /status") {

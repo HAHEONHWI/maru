@@ -30,6 +30,7 @@ import { STATUS_LABELS } from './format'
 import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './groups'
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
+import { SidebarReleaseButton } from './ReleaseUpdate'
 import { ManageGroupDialog } from './ManageGroupDialog'
 import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notificationPrefs'
 import { NewGroupDialog } from './NewGroupDialog'
@@ -687,42 +688,45 @@ function UserChip({
   const container = usePortalContainer()
   const compact = layout === 'rail'
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="user-chip" aria-label="Account menu">
-        <span className="avatar" data-size="sm" data-glyph="initial" data-variant="user">
-          Y
-        </span>
-        {!compact && (
-          <>
-            <span className="user-chip-name">You</span>
-            <Icon name="more" />
-          </>
-        )}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content
-          className="menu"
-          data-width={compact ? 'content' : 'trigger'}
-          side="top"
-          align="start"
-          sideOffset={6}
-          aria-label="Account"
-        >
-          <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('usage')}>
-            <Icon name="usage" />
-            Usage
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('connection')}>
-            <Icon name="globe" />
-            Connection
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('general')}>
-            <Icon name="settings" />
-            Settings
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <div className="user-chip-row">
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger className="user-chip" aria-label="Account menu">
+          <span className="avatar" data-size="sm" data-glyph="initial" data-variant="user">
+            Y
+          </span>
+          {!compact && (
+            <>
+              <span className="user-chip-name">You</span>
+              <Icon name="more" />
+            </>
+          )}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal container={container}>
+          <DropdownMenu.Content
+            className="menu"
+            data-width={compact ? 'content' : 'trigger'}
+            side="top"
+            align="start"
+            sideOffset={6}
+            aria-label="Account"
+          >
+            <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('usage')}>
+              <Icon name="usage" />
+              Usage
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('connection')}>
+              <Icon name="globe" />
+              Connection
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('general')}>
+              <Icon name="settings" />
+              Settings
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+      <SidebarReleaseButton />
+    </div>
   )
 }
 

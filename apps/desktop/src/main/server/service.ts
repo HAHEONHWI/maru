@@ -182,7 +182,9 @@ export type MaruServerServiceDeps = {
   fetch: PairInput['fetch']
   deviceName: string
   log: (message: string) => void
-  client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs'>
+  client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs' | 'appVersion' | 'minServer'>
+  /** This app's release version, sent on `app.version` after hello. */
+  appVersion?: string
   forward?: ReachLinkOptions['forward']
   checkMs?: number
 }
@@ -250,13 +252,15 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
     deps.log(
       `connecting to ${maruServerReachLabel(server.reach)} as device ${server.device.slice(0, 8)}`,
     )
+    const client: NonNullable<ReachLinkOptions['client']> = { ...deps.client }
+    if (deps.appVersion !== undefined) client.appVersion = deps.appVersion
     return openReachLink({
       reach: server.reach,
       device: server.device,
       sign: deps.identity.sign,
       headers: deps.headers,
       log: deps.log,
-      ...(deps.client ? { client: deps.client } : {}),
+      ...(Object.keys(client).length > 0 ? { client } : {}),
       ...(deps.forward ? { forward: deps.forward } : {}),
     })
   }

@@ -145,6 +145,12 @@ jobs:
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           )
           gh release upload "${TAG_NAME}" "${files[@]}" --clobber
+      - name: Write the update manifest
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
+        env:
+          TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --out apps/desktop/release/support.json
       - name: Publish mac artifacts to R2
         if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
         env:

@@ -6,6 +6,7 @@ import type { MethodName } from "./methods.js";
  * added later is refused until it is listed here (spec 0038, Lock).
  */
 export const READ_METHODS = [
+  "app.version",
   "bot.list",
   "bot.templates",
   "bot.files.list",

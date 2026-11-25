@@ -8,3 +8,4 @@ export * from "./settings-parity.js";
 export * from "./media.js";
 export * from "./unicode.js";
 export * from "./read-methods.js";
+export * from "./release-line.js";

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseRequestFrame, PROTOCOL_VERSION, type MethodName, type RequestFrame } from "@chaeyn/maru-protocol";
 import { pathnameOf, readJson, sendError, sendJson, type Listener } from "../daemon/http.js";
+import { serverVersion } from "../release/version.js";
 import type { DaemonStatus } from "../daemon/status.js";
 import { MethodError } from "../protocol/errors.js";
 import { cachedMethod, UNREACHABLE, type SettingsCache } from "./cache.js";
@@ -35,7 +36,7 @@ async function respond(
 ): Promise<void> {
   const route = `${req.method ?? ""} ${pathnameOf(req.url) ?? ""}`;
   if (route === "GET /healthz") {
-    sendJson(res, 200, { ok: true, protocol: PROTOCOL_VERSION });
+    sendJson(res, 200, { ok: true, protocol: PROTOCOL_VERSION, version: serverVersion() });
     return;
   }
   if (listener === "unix" && route === "GET /status") {

@@ -105,10 +105,17 @@ import {
   usageAgent,
   USAGE_AGENTS,
 } from "./model.js";
+import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
 const watermark = { eventSeq: seq };
+const releaseVersion = string({
+  min: 5,
+  max: 80,
+  pattern: RELEASE_VERSION_PATTERN,
+  message: "must be a release version",
+});
 
 const documentRevision = object({
   id,
@@ -222,6 +229,10 @@ export const METHODS = {
   hello: {
     params: object({ protocol: integer({ min: 1 }), device: id, signature: base64url, lastSeq: nullable(seq) }),
     result: object({ device: id, eventSeq: seq }, { dataId: id }),
+  },
+  "app.version": {
+    params: object({ version: releaseVersion, minServer: releaseVersion }),
+    result: object({ version: releaseVersion, minDesktop: releaseVersion }),
   },
 
   "bot.list": {

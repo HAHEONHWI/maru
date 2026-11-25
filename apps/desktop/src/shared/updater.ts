@@ -34,18 +34,27 @@ export const UPDATER_DEFAULTS: UpdaterSettings = {
 export const UPDATE_FEED_BASE = 'https://releases.maru.chaeyn.com/desktop'
 
 export const UPDATE_FEED_URLS: Record<UpdateChannel, string> = {
-  stable: `${UPDATE_FEED_BASE}/latest`,
-  beta: `${UPDATE_FEED_BASE}/beta`,
-  nightly: `${UPDATE_FEED_BASE}/nightly`,
+  stable: `${UPDATE_FEED_BASE}/0/latest`,
+  beta: `${UPDATE_FEED_BASE}/0/beta`,
+  nightly: `${UPDATE_FEED_BASE}/0/nightly`,
 }
 
 export const UPDATER_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+
+/** What the release feed says about this install. A failed read stays hidden. */
+export type UpdateGate =
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'optional'; readonly latest: string; readonly text: string }
+  | { readonly kind: 'forced'; readonly latest: string; readonly text: string }
+
+export const UPDATE_GATE_HIDDEN: UpdateGate = { kind: 'hidden' }
 
 export type UpdaterSnapshot = {
   readonly status: UpdateStatus
   readonly settings: UpdaterSettings
   readonly currentVersion: string
   readonly allowed: boolean
+  readonly gate: UpdateGate
 }
 
 export interface UpdaterApi {
