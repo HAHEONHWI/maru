@@ -34,9 +34,13 @@ describe('UsageSettings', () => {
     )
     expect(order()).toEqual(['claude', 'antigravity', 'cursor', 'grok', 'codex'])
     const claude = screen.getByRole('button', { name: 'Claude usage' })
-    expect(claude.textContent).toContain('Claude')
-    expect(claude.textContent).toContain('· Team')
-    expect(claude.textContent).toContain('Resets in 3h 22m')
+    const claudeText = (claude.textContent ?? '').replaceAll('\u00a0', ' ')
+    expect(claudeText).toContain('Claude · Team')
+    expect(claude.querySelector('.usage-mark svg')).not.toBeNull()
+    expect(claude.querySelector('.usage-mark')?.textContent?.trim()).toBe('')
+    expect(within(claude).getByText('This device')).toBeTruthy()
+    expect(claude.querySelector('.usage-inline .usage-chip')).not.toBeNull()
+    expect(claudeText).toContain('Resets in 3h 22m')
     expect(within(claude).getByRole('meter', { name: '5h' }).getAttribute('aria-valuenow')).toBe(
       '42',
     )
@@ -48,7 +52,7 @@ describe('UsageSettings', () => {
     expect(within(anti).getByRole('meter', { name: 'Gemini wk' })).toBeTruthy()
     expect(within(anti).getByRole('meter', { name: 'Claude/GPT 5h' })).toBeTruthy()
     const cursor = screen.getByRole('button', { name: 'Cursor usage' })
-    expect(cursor.textContent).toContain('· Unified Ultra')
+    expect((cursor.textContent ?? '').replaceAll('\u00a0', ' ')).toContain('Cursor · Unified Ultra')
     expect(within(cursor).getByRole('meter', { name: 'Cursor Models' })).toBeTruthy()
     expect(within(cursor).getByRole('meter', { name: 'wk' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Codex usage' }).textContent).toContain(
@@ -76,6 +80,7 @@ describe('UsageSettings', () => {
     expect(screen.getByText('5h · resets in 3h 22m')).toBeTruthy()
     expect(screen.getByText('Fable · resets in 6d 19h')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Team' })).toBeTruthy()
+    expect(screen.getByText('This device')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Add another account…' }))
     expect(onManageAccounts).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: 'Back to all agents' }))
@@ -99,6 +104,28 @@ describe('UsageSettings', () => {
     expect((await screen.findByRole('button', { name: 'Grok usage' })).textContent).toContain(
       'unknown',
     )
+  })
+
+  it('does not call a past reset now', async () => {
+    const list = previewUsage(NOW)
+    const agents = list.agents.map((agent) =>
+      agent.agent === 'antigravity'
+        ? {
+            ...agent,
+            limits: [
+              {
+                name: 'Gemini',
+                usedPercent: 0,
+                resetsAt: new Date(NOW - 60_000).toISOString(),
+                window: null,
+              },
+            ],
+          }
+        : agent,
+    )
+    renderUsage({ list: async () => ({ ok: true, list: { ...list, agents } }) })
+    const anti = await screen.findByRole('button', { name: 'Antigravity usage' })
+    expect(anti.textContent ?? '').not.toMatch(/resets now/i)
   })
 
   it('keeps a failed read on screen', async () => {

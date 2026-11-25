@@ -4309,7 +4309,7 @@ button.library-row:hover {
   inset: 0;
   z-index: var(--z-overlay);
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   padding: var(--space-6);
   background: var(--scrim);
 }
@@ -4320,7 +4320,7 @@ button.library-row:hover {
 }
 
 .scrim[data-align='center'] {
-  align-items: center;
+  align-items: safe center;
 }
 
 .palette {
@@ -4431,6 +4431,8 @@ button.library-row:hover {
   display: flex;
   width: min(var(--modal-width), 100%);
   height: min(var(--modal-height), 100%);
+  min-height: 0;
+  max-height: 100%;
   overflow: hidden;
   border-radius: var(--radius-xl);
   background: var(--bg-elevated);

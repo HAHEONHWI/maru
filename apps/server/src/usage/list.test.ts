@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { applyAgentReport } from "../agents/agents.js";
+import type { SshScript } from "../agents/ssh.js";
 import { migrate, openDatabase } from "../db/database.js";
-import { registerPrimary } from "../devices/devices.js";
+import { readPrimary, registerPrimary } from "../devices/devices.js";
 import { listUsage, USAGE_CACHE_MS } from "./list.js";
 import type { UsageDeps } from "./read.js";
 
@@ -180,4 +182,134 @@ describe("listUsage", () => {
     const { agents } = await listUsage(services, {});
     expect(agents.find((agent) => agent.agent === "cursor")?.unknown).toBe("Not signed in");
   });
+
+  it("reads Grok on the gpu device when that is where it is signed in", async () => {
+    const { services } = setup([]);
+    const primary = requirePrimary(services.db);
+    addSsh(services.db);
+    report(services.db, "dev-gpu", "grok", true);
+    const calls: string[] = [];
+    const { agents } = await listUsage({ ...services, ssh: grokHost(calls) }, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
+      device: "gpu",
+      unknown: null,
+      limits: [{ name: "Weekly", usedPercent: 34, window: 10_080 }],
+    });
+    expect(agents.find((agent) => agent.agent === "claude")).toMatchObject({ device: "primary", unknown: "Not installed" });
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => call.startsWith("test-box\n"))).toBe(true);
+    expect(primary).not.toBe("dev-gpu");
+  });
+
+  it("reads an ssh device when sign-in there is unknown", async () => {
+    const { services } = setup([]);
+    addSsh(services.db);
+    report(services.db, "dev-gpu", "grok", null);
+    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
+      device: "gpu",
+      limits: [{ name: "Weekly", usedPercent: 34 }],
+    });
+  });
+
+  it("keeps the primary reading when Grok is signed in there too", async () => {
+    const { services, runs } = setup(
+      ["grok"],
+      {},
+      {},
+      {
+        grokBilling: () =>
+          Promise.resolve({
+            config: {
+              creditUsagePercent: 10,
+              currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-11-24T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+            },
+          }),
+      },
+    );
+    addSsh(services.db);
+    const primary = requirePrimary(services.db);
+    report(services.db, primary, "grok", true);
+    report(services.db, "dev-gpu", "grok", true);
+    const calls: string[] = [];
+    const { agents } = await listUsage({ ...services, ssh: grokHost(calls) }, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({ device: "primary", limits: [{ usedPercent: 10 }] });
+    expect(calls).toEqual([]);
+    expect(runs).not.toContain("/fake/grok usage --json");
+  });
+
+  it("does not fall through after a real Grok failure on the primary", async () => {
+    const { services } = setup(["grok"]);
+    addSsh(services.db);
+    const primary = requirePrimary(services.db);
+    report(services.db, primary, "grok", true);
+    report(services.db, "dev-gpu", "grok", true);
+    const calls: string[] = [];
+    const { agents } = await listUsage({ ...services, ssh: grokHost(calls) }, {});
+    expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe("Couldn't read Grok usage: failed");
+    expect(calls).toEqual([]);
+  });
+
+  it("says Grok is not installed when detection ran and no device has it", async () => {
+    const { services, runs } = setup(["grok"]);
+    report(services.db, requirePrimary(services.db), "claude", true);
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({ unknown: "Not installed", limits: [] });
+    expect(runs.some((run) => run.includes("grok"))).toBe(false);
+  });
+
+  it("says not signed in when every Grok install is signed out", async () => {
+    const { services, runs } = setup(["grok"]);
+    report(services.db, requirePrimary(services.db), "grok", false);
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({ device: "primary", unknown: "Not signed in" });
+    expect(runs.some((run) => run.includes("grok"))).toBe(false);
+  });
+
+  it("names a joined device that cannot run a usage read", async () => {
+    const { services } = setup(["grok"]);
+    services.db
+      .prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES ('dev-joined', 'other', 'joined', NULL, ?)")
+      .run(new Date(START).toISOString());
+    report(services.db, "dev-joined", "grok", true);
+    const { agents } = await listUsage(services, {});
+    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
+      device: "other",
+      unknown: "Couldn't read Grok usage: that device cannot run a usage read",
+    });
+  });
 });
+
+const GROK_BILLING = {
+  config: {
+    creditUsagePercent: 34,
+    currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-11-24T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+  },
+};
+
+function requirePrimary(db: ReturnType<typeof openDatabase>): string {
+  const id = readPrimary(db);
+  if (id === null) throw new Error("missing primary");
+  return id;
+}
+
+function addSsh(db: ReturnType<typeof openDatabase>): void {
+  db.prepare(
+    "INSERT INTO devices (id, name, kind, public_key, ssh_alias, paired_at) VALUES ('dev-gpu', 'gpu', 'ssh', NULL, 'test-box', ?)",
+  ).run(new Date(START).toISOString());
+}
+
+function report(db: ReturnType<typeof openDatabase>, device: string, name: string, signedIn: boolean | null): void {
+  applyAgentReport(db, device, [{ name, version: "1", signedIn }], new Date(START).toISOString(), true);
+}
+
+function grokHost(calls: string[]): SshScript {
+  return (host, script) => {
+    calls.push(`${host}\n${script}`);
+    if (script.includes("command -v")) return Promise.resolve({ ok: true, stdout: "/opt/grok\n", stderr: "" });
+    if (script.includes("cli-chat-proxy.grok.com")) {
+      return Promise.resolve({ ok: true, stdout: `maru-usage 0\n${JSON.stringify(GROK_BILLING)}`, stderr: "" });
+    }
+    return Promise.resolve({ ok: true, stdout: "", stderr: "" });
+  };
+}

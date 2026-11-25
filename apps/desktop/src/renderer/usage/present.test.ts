@@ -5,6 +5,7 @@ import {
   barLabel,
   countdown,
   limitCaption,
+  nextResetAt,
   resetsIn,
   sortAgents,
   topLimit,
@@ -23,7 +24,7 @@ const NOW = Date.parse('2026-03-10T09:00:00.000Z')
 describe('countdown', () => {
   it('shortens a reset and never shows a zero unit', () => {
     const at = (ms: number) => new Date(NOW + ms).toISOString()
-    expect(countdown(at(-1), NOW)).toBe('now')
+    expect(countdown(at(-1), NOW)).toBeNull()
     expect(countdown(at(30_000), NOW)).toBe('<1m')
     expect(countdown(at(5 * 60_000), NOW)).toBe('5m')
     expect(countdown(at(2 * 60 * 60_000), NOW)).toBe('2h')
@@ -74,6 +75,19 @@ describe('resetsIn', () => {
     expect(resetsIn(agent(previewUsage(NOW), 'claude').limits, NOW)).toBe('Resets in 3h 22m')
     expect(resetsIn([], NOW)).toBeNull()
   })
+
+  it('rolls a past reset forward by its window and omits one with no window', () => {
+    const past = new Date(NOW - 60_000).toISOString()
+    const weekly = [{ name: 'Weekly', usedPercent: 0, resetsAt: past, window: 10_080 }]
+    const open = [{ name: 'Weekly', usedPercent: 0, resetsAt: past, window: null }]
+    expect(nextResetAt(past, 10_080, NOW)).toBe(Date.parse(past) + 10_080 * 60_000)
+    expect(resetsIn(weekly, NOW)).toBe('Resets in 7d')
+    expect(resetsIn(open, NOW)).toBeNull()
+    const openLimit = open[0]
+    if (!openLimit) throw new Error('missing limit')
+    expect(limitCaption(openLimit, open, NOW)).toBe('Weekly')
+    expect(resetsIn(weekly, NOW)).not.toContain('now')
+  })
 })
 
 describe('limitCaption', () => {
@@ -96,21 +110,47 @@ describe('updatedLabel', () => {
 describe('sortAgents', () => {
   it('sorts by the fullest limit, by the soonest reset, and by name', () => {
     const agents = previewUsage(NOW).agents
-    expect(sortAgents(agents, 'used').map((item) => item.agent)).toEqual([
+    expect(sortAgents(agents, 'used', NOW).map((item) => item.agent)).toEqual([
       'claude',
       'antigravity',
       'cursor',
       'grok',
       'codex',
     ])
-    expect(sortAgents(agents, 'resets').map((item) => item.agent)).toEqual([
+    expect(sortAgents(agents, 'resets', NOW).map((item) => item.agent)).toEqual([
       'antigravity',
       'claude',
       'cursor',
       'grok',
       'codex',
     ])
-    expect(sortAgents(agents, 'name').map((item) => item.agent)).toEqual([
+    expect(sortAgents(agents, 'name', NOW).map((item) => item.agent)).toEqual([
+      'antigravity',
+      'claude',
+      'codex',
+      'cursor',
+      'grok',
+    ])
+  })
+
+  it('sorts a past reset by the next window', () => {
+    const agents = previewUsage(NOW).agents.map((item) =>
+      item.agent === 'codex'
+        ? {
+            ...item,
+            unknown: null,
+            limits: [
+              {
+                name: 'Codex',
+                usedPercent: 1,
+                resetsAt: new Date(NOW - 60_000).toISOString(),
+                window: 300,
+              },
+            ],
+          }
+        : item,
+    )
+    expect(sortAgents(agents, 'resets', NOW).map((item) => item.agent)).toEqual([
       'antigravity',
       'claude',
       'codex',
@@ -121,7 +161,7 @@ describe('sortAgents', () => {
 
   it('puts an unknown agent last when sorting by used', () => {
     const agents = unknownPreview(NOW).agents
-    expect(sortAgents(agents, 'used').map((item) => item.agent)).toEqual([
+    expect(sortAgents(agents, 'used', NOW).map((item) => item.agent)).toEqual([
       'claude',
       'antigravity',
       'grok',
