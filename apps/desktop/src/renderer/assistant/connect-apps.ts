@@ -96,6 +96,34 @@ export function visibleApps(
   return { heading: categoryLabel(chip), apps, thisMac: [] }
 }
 
+export type IncludedItem = {
+  readonly key: string
+  readonly title: string
+  readonly icon: string
+}
+
+/** One row per connector or skill. The same name in another case is one row, and the connector title wins. */
+export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedItem[] {
+  const seen = new Set<string>()
+  const items: IncludedItem[] = []
+  const add = (title: string, icon: string) => {
+    const label = title.trim()
+    const key = label.toLowerCase()
+    if (key.length === 0 || seen.has(key)) return
+    seen.add(key)
+    items.push({ key, title: label, icon })
+  }
+  for (const connector of plugin.connectors) add(connector.title, connector.id)
+  for (const skill of plugin.skills) add(skillLabel(skill.name), skill.name)
+  return items
+}
+
+function skillLabel(name: string): string {
+  const trimmed = name.trim()
+  if (/^[a-z0-9]+$/.test(trimmed)) return trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  return trimmed
+}
+
 export function connectedApps(
   plugins: readonly ServerCatalogPlugin[],
   connectors: readonly ServerConnector[],

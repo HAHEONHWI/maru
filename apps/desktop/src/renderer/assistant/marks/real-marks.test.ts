@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { cleanup, render } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { APP_MARK_PATHS } from '../app-mark-paths'
 import { providerMarkId, PROVIDER_MARK_IDS } from '../provider-mark-paths'
 import { AppMark } from './app-mark'
 import { parseMark } from './parse-mark'
@@ -39,14 +40,16 @@ describe('vendored service marks', () => {
   it('uses the published geometry for each agent', () => {
     expect(read('provider/claude.svg')).toContain('m4.7144 15.9555')
     expect(read('provider/openai.svg')).toContain('M22.2819 9.8211')
+    expect(read('provider/codex.svg')).toContain('M8.086.457')
     expect(read('provider/cursor.svg')).toContain('M11.503.131')
     expect(read('provider/gemini.svg')).toContain('M11.04 19.32')
     expect(read('provider/github.svg')).toContain('M23.922 16.997')
     expect(read('provider/grok.svg')).toContain('fill-rule="evenodd"')
     expect(read('provider/kiro.svg')).toContain('M4.594 6.677')
     expect(read('provider/auggie.svg')).toContain('M78.844 464.762')
-    expect(providerMarkId('codex')).toBe('openai')
+    expect(providerMarkId('codex')).toBe('codex')
     expect(providerMarkId('chatgpt')).toBe('openai')
+    expect(providerMarkId('openai')).toBe('openai')
     expect(providerMarkId('copilot')).toBe('github')
     expect(providerMarkId('antigravity')).toBe('gemini')
     expect(providerMarkId('xai')).toBe('grok')
@@ -94,7 +97,12 @@ describe('vendored service marks', () => {
 
     render(createElement(AppMark, { id: 'notes' }))
     expect(document.querySelectorAll('svg.app-mark-logo')).toHaveLength(1)
-    expect(document.querySelector('svg.app-mark:not(.app-mark-logo)')).not.toBeNull()
+    const notes = document.querySelector('svg.app-mark:not(.app-mark-logo)')
+    expect(notes).not.toBeNull()
+    const notesPaths = APP_MARK_PATHS.notes
+    expect(notesPaths).toBeDefined()
+    expect(notesPaths?.join(' ') ?? '').not.toContain('V6.2h3')
+    expect(notes?.querySelectorAll('path').length).toBeGreaterThan(2)
 
     render(createElement(AppMark, { id: 'not-a-service' }))
     expect(document.querySelector('.app-mark-fallback')?.textContent).toBe('N')

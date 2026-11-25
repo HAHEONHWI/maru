@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerCatalogPlugin, ServerConnector } from '../../shared/server-connectors'
-import { pluginMatchesQuery, visibleApps } from './connect-apps'
+import { includedItems, pluginMatchesQuery, visibleApps } from './connect-apps'
 
 function plugin(id: string, change: Partial<ServerCatalogPlugin> = {}): ServerCatalogPlugin {
   const summary = change.summary ?? id
@@ -71,6 +71,31 @@ describe('connect apps store', () => {
     expect(found.heading).toBe('Communication')
     expect(found.apps.map((item) => item.id)).toEqual(['gmail'])
     expect(found.thisMac).toEqual([])
+  })
+
+  it('lists Gmail once, with the connector icon, when the skill repeats the name', () => {
+    const withSkill = plugin('gmail', {
+      title: 'Gmail',
+      skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
+      connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
+    })
+    expect(includedItems(withSkill)).toEqual([{ key: 'gmail', title: 'Gmail', icon: 'gmail' }])
+  })
+
+  it('keeps a skill whose name is not a connector', () => {
+    const mail = plugin('workspace', {
+      title: 'Mail, calendar, and files',
+      skills: [{ name: 'triage', description: 'Sort the inbox.' }],
+      connectors: [
+        { id: 'mail', title: 'Mail', auth: 'oauth', keyFields: [] },
+        { id: 'files', title: 'Files', auth: 'oauth', keyFields: [] },
+      ],
+    })
+    expect(includedItems(mail)).toEqual([
+      { key: 'mail', title: 'Mail', icon: 'mail' },
+      { key: 'files', title: 'Files', icon: 'files' },
+      { key: 'triage', title: 'Triage', icon: 'triage' },
+    ])
   })
 
   it('lists This Mac apps and local connectors', () => {

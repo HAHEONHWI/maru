@@ -44,7 +44,7 @@ Under the providers card, Available models lists the models from `model.list` by
 
 ## Connect
 
-The popover opens under `+ Connect`. Search is at the top. Groups are Subscription (Claude, ChatGPT, Codex, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
+The popover opens under `+ Connect`. Search is at the top, with `--space-3` inside the card and `--space-4` of scroll margin so it does not sit on the section tabs. On a short window the list scrolls with the page, and the last row keeps `--space-6` below it. Groups are Subscription (Claude, ChatGPT, Codex, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
 
 Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
 
@@ -58,7 +58,7 @@ Agent engines (Codex, GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor) s
 
 ## Marks
 
-Marks live in `apps/desktop/src/renderer/assistant/marks/vendor/provider/`. `provider-mark-paths.ts` maps a provider id to a file, and `ProviderMark` draws it at 20 by 20. Each file is the service's real mark. The only colour change is the fill: `currentColor`, painted with the `icon/secondary` token, so every row uses the same grey. Claude is the Claude mark. ChatGPT, OpenAI, and Codex share the OpenAI mark. Copilot is the Copilot mark. Antigravity is the Gemini mark. Google keeps the Google mark. An OpenAI-compatible endpoint keeps an original key, because it is not a brand. Sources and licences are in `marks/vendor/NOTICE.md`, `docs/PROVENANCE.md`, and `THIRD_PARTY_NOTICES.md`. The files do not load an image from the network.
+Marks live in `apps/desktop/src/renderer/assistant/marks/vendor/provider/`. `provider-mark-paths.ts` maps a provider id to a file, and `ProviderMark` draws it at 20 by 20. Each file is the service's real mark. The only colour change is the fill: `currentColor`, painted with the `icon/secondary` token, so every row uses the same grey. Claude is the Claude mark. ChatGPT and OpenAI share the OpenAI mark. Codex uses the Codex mark, so a Models row does not repeat the ChatGPT icon. Copilot is the Copilot mark. Antigravity is the Gemini mark. Google keeps the Google mark. An OpenAI-compatible endpoint keeps an original key, because it is not a brand. Sources and licences are in `marks/vendor/NOTICE.md`, `docs/PROVENANCE.md`, and `THIRD_PARTY_NOTICES.md`. The files do not load an image from the network.
 
 ## Sidebar
 

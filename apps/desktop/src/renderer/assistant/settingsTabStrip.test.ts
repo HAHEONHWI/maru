@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scrollDeltaToReveal } from './settingsTabStrip'
+import { horizontalTabDelta, scrollDeltaToReveal } from './settingsTabStrip'
 
 const strip = { left: 0, top: 0, right: 240, bottom: 40 }
 
@@ -23,6 +23,18 @@ describe('scrollDeltaToReveal', () => {
       x: 0,
       y: 0,
     })
+  })
+
+  it('aligns the selected tab to a tab edge so the left side is not a cut-off icon', () => {
+    const tabs = [
+      { left: 0, right: 96 },
+      { left: 96, right: 220 },
+      { left: 220, right: 330 },
+      { left: 330, right: 420 },
+    ]
+    expect(horizontalTabDelta(tabs, 3, 0, 280)).toBe(330)
+    expect(horizontalTabDelta(tabs, 0, 0, 200)).toBe(0)
+    expect(horizontalTabDelta(tabs, 3, 330, 610)).toBe(0)
   })
 
   it('scrolls vertically when the strip is a column', () => {
