@@ -1,4 +1,5 @@
 import { isArtifactUrl } from '../../shared/artifacts'
+import { desktopPaneTitle, isDesktopRef } from '../../shared/linux-desktop'
 import { documentIdFromRef, fileUrlFromRef } from '../../shared/artifact-ref'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
 import { artifactPaneTitle } from './artifactTabNames'
@@ -37,6 +38,7 @@ function hostOf(url: string): string | null {
 
 export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null): string {
   if (pane.kind === 'browser') {
+    if (isDesktopRef(pane.ref)) return desktopPaneTitle(pane.ref)
     if (pane.ref && isArtifactUrl(pane.ref)) return artifactPaneTitle(pane)
     return (pane.ref && hostOf(pane.ref)) || 'New tab'
   }

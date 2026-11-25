@@ -1,0 +1,170 @@
+import { randomUUID } from "node:crypto";
+import { UsageError } from "../daemon/errors.js";
+import { serveDesktopMcp } from "../desktop/mcp.js";
+import { callMethod } from "./client.js";
+
+export const DESKTOP_USAGE = `  desktop ls                           list desktop sessions
+  desktop start <bot> [--network open|restricted] [--idle <minutes>] [--device <id> | --no-device]
+  desktop stop <bot>                   stop a desktop and keep its home
+  desktop rm <bot>                     remove a desktop container and keep its home
+  desktop status <bot>                 print one desktop session
+  desktop tool <bot> <name> [--arg <key=value>]
+  desktop mcp                          serve desktop tools over stdio
+`;
+
+export type DesktopArgs =
+  | { readonly action: "ls" }
+  | { readonly action: "start"; readonly bot: string; readonly network?: "open" | "restricted"; readonly idleMinutes?: number; readonly device?: string | null }
+  | { readonly action: "stop"; readonly bot: string }
+  | { readonly action: "rm"; readonly bot: string }
+  | { readonly action: "status"; readonly bot: string }
+  | { readonly action: "tool"; readonly bot: string; readonly name: string; readonly arguments: Record<string, string> }
+  | { readonly action: "mcp" };
+
+export function parseDesktopArgs(argv: readonly string[]): DesktopArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") {
+    if (rest.length > 0) throw new UsageError("desktop ls takes no arguments");
+    return { action };
+  }
+  if (action === "mcp") {
+    if (rest.length > 0) throw new UsageError("desktop mcp takes no arguments");
+    return { action };
+  }
+  if (action === "start") return parseStart(rest);
+  if (action === "stop" || action === "rm" || action === "status") {
+    const bot = one(rest, `usage: maru desktop ${action} <bot>`);
+    return { action, bot };
+  }
+  if (action === "tool") return parseTool(rest);
+  throw new UsageError("usage: maru desktop ls | start | stop | rm | status | tool | mcp");
+}
+
+export async function runDesktop(
+  args: DesktopArgs,
+  socketPath: string,
+  env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (args.action === "mcp") {
+    await serveDesktopMcp({
+      socketPath,
+      ...(env === undefined ? {} : { env }),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    return "";
+  }
+  if (args.action === "ls") {
+    const listed = await callMethod(socketPath, "desktop.list", {}, undefined, env);
+    if (listed.sessions.length === 0) return "no desktops\n";
+    return listed.sessions
+      .map((session) => `${session.bot}\t${session.state}\t${session.container}\t${session.viewHost}:${String(session.viewPort)}\n`)
+      .join("");
+  }
+  if (args.action === "start") {
+    const started = await callMethod(
+      socketPath,
+      "desktop.start",
+      {
+        bot: args.bot,
+        key: randomUUID(),
+        ...(args.network === undefined ? {} : { network: args.network }),
+        ...(args.idleMinutes === undefined ? {} : { idleMinutes: args.idleMinutes }),
+        ...(args.device === undefined ? {} : { device: args.device }),
+      },
+      undefined,
+      env,
+    );
+    return `${started.bot}\t${started.state}\t${started.container}\n`;
+  }
+  if (args.action === "stop") {
+    const stopped = await callMethod(socketPath, "desktop.stop", { bot: args.bot, key: randomUUID() }, undefined, env);
+    return `${stopped.bot}\t${stopped.state}\n`;
+  }
+  if (args.action === "rm") {
+    await callMethod(socketPath, "desktop.remove", { bot: args.bot, key: randomUUID() }, undefined, env);
+    return `removed ${args.bot}\n`;
+  }
+  const name = args.action === "status" ? "status" : args.name;
+  const argumentsValue = args.action === "tool" ? args.arguments : {};
+  const called = await callMethod(
+    socketPath,
+    "desktop.call",
+    { bot: args.bot, name, key: randomUUID(), arguments: argumentsValue },
+    undefined,
+    env,
+  );
+  return `${called.text}\n`;
+}
+
+function parseStart(rest: readonly string[]): DesktopArgs {
+  const bot = rest[0];
+  if (bot === undefined || bot.startsWith("-")) throw new UsageError("usage: maru desktop start <bot>");
+  let network: "open" | "restricted" | undefined;
+  let idleMinutes: number | undefined;
+  let device: string | null | undefined;
+  for (let index = 1; index < rest.length; index += 1) {
+    const flag = rest[index];
+    if (flag === "--network") {
+      const value = rest[index + 1];
+      if (value !== "open" && value !== "restricted") throw new UsageError("network must be open or restricted");
+      network = value;
+      index += 1;
+      continue;
+    }
+    if (flag === "--idle") {
+      const value = rest[index + 1];
+      const parsed = value === undefined ? Number.NaN : Number(value);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1440) throw new UsageError("idle must be 1 to 1440 minutes");
+      idleMinutes = parsed;
+      index += 1;
+      continue;
+    }
+    if (flag === "--device") {
+      const value = rest[index + 1];
+      if (value === undefined || value.startsWith("-")) throw new UsageError("usage: maru desktop start <bot> --device <id>");
+      device = value;
+      index += 1;
+      continue;
+    }
+    if (flag === "--no-device") {
+      device = null;
+      continue;
+    }
+    throw new UsageError("usage: maru desktop start <bot>");
+  }
+  return {
+    action: "start",
+    bot,
+    ...(network === undefined ? {} : { network }),
+    ...(idleMinutes === undefined ? {} : { idleMinutes }),
+    ...(device === undefined ? {} : { device }),
+  };
+}
+
+function parseTool(rest: readonly string[]): DesktopArgs {
+  const bot = rest[0];
+  const name = rest[1];
+  if (bot === undefined || name === undefined || bot.startsWith("-") || name.startsWith("-")) {
+    throw new UsageError("usage: maru desktop tool <bot> <name>");
+  }
+  if (!/^[a-z0-9_]+$/.test(name)) throw new UsageError("tool name must be lowercase letters, digits, and underscores");
+  const argumentsValue: Record<string, string> = {};
+  for (let index = 2; index < rest.length; index += 1) {
+    const flag = rest[index];
+    if (flag !== "--arg") throw new UsageError("usage: maru desktop tool <bot> <name> [--arg <key=value>]");
+    const pair = rest[index + 1];
+    if (pair === undefined) throw new UsageError("usage: maru desktop tool <bot> <name> --arg <key=value>");
+    const eq = pair.indexOf("=");
+    if (eq < 1) throw new UsageError("--arg must be key=value");
+    argumentsValue[pair.slice(0, eq)] = pair.slice(eq + 1);
+    index += 1;
+  }
+  return { action: "tool", bot, name, arguments: argumentsValue };
+}
+
+function one(rest: readonly string[], usage: string): string {
+  const value = rest[0];
+  if (rest.length !== 1 || value === undefined || value.startsWith("-")) throw new UsageError(usage);
+  return value;
+}

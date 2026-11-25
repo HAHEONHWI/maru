@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
 import { openNewTerminal } from '../runs/newTerminal'
-import { closeWorkspacePane, fillNewPaneAsBrowser, fillNewPaneAsChat } from './workspaceStore'
+import {
+  closeWorkspacePane,
+  fillNewPaneAsBrowser,
+  fillNewPaneAsChat,
+  fillNewPaneAsDesktop,
+} from './workspaceStore'
 
 const OPTIONS: ReadonlyArray<{
-  id: 'chat' | 'terminal' | 'url'
+  id: 'chat' | 'terminal' | 'url' | 'desktop'
   label: string
   hint: string
   icon: IconName
@@ -12,6 +17,7 @@ const OPTIONS: ReadonlyArray<{
   { id: 'chat', label: 'Chat', hint: 'Empty chat pane', icon: 'chat' },
   { id: 'terminal', label: 'New terminal', hint: 'Open a shell', icon: 'terminal' },
   { id: 'url', label: 'Open URL', hint: 'Browse in a pane', icon: 'globe' },
+  { id: 'desktop', label: 'Desktop', hint: 'Watch a Linux desktop', icon: 'globe' },
 ]
 
 function focusSiblingOption(current: HTMLButtonElement, key: string): void {
@@ -65,6 +71,10 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
     }
     if (id === 'url') {
       fillNewPaneAsBrowser(paneId)
+      return
+    }
+    if (id === 'desktop') {
+      fillNewPaneAsDesktop(paneId)
       return
     }
     setBusy(true)

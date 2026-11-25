@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import { parseDesktopArgs } from "./desktop.js";
+
+describe("maru desktop", () => {
+  it("parses lifecycle commands and keeps tool text in --arg", () => {
+    expect(parseDesktopArgs(["ls"])).toEqual({ action: "ls" });
+    expect(parseDesktopArgs(["start", "bot-1", "--network", "restricted", "--idle", "15"])).toEqual({
+      action: "start",
+      bot: "bot-1",
+      network: "restricted",
+      idleMinutes: 15,
+    });
+    expect(parseDesktopArgs(["tool", "bot-1", "type", "--arg", "text=한글"])).toEqual({
+      action: "tool",
+      bot: "bot-1",
+      name: "type",
+      arguments: { text: "한글" },
+    });
+    expect(parseDesktopArgs(["mcp"])).toEqual({ action: "mcp" });
+  });
+});

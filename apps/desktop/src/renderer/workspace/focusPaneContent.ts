@@ -26,6 +26,11 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
   }
 
   if (kind === 'browser') {
+    const frame = slot.querySelector<HTMLElement>('.desktop-live-frame')
+    if (frame) {
+      frame.focus()
+      return
+    }
     const address = slot.querySelector<HTMLInputElement>('.browser-view-address')
     const view = slot.querySelector<HTMLElement>('.browser-view')
     const webview = slot.querySelector<HTMLElement>('webview')

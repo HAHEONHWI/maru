@@ -19,6 +19,7 @@ import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
 import type { TaskModelsApi } from './task-models'
 import type { ImportApi } from './import'
+import type { LinuxDesktopApi } from './linux-desktop'
 import type { ServerDevicesApi } from './server-devices'
 import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
@@ -48,6 +49,7 @@ export interface MaruBridge {
   /** Absent until the shell can ask the server for task models. */
   readonly taskModels?: TaskModelsApi
   readonly serverDevices: ServerDevicesApi
+  readonly linuxDesktop: LinuxDesktopApi
   readonly import: ImportApi
   readonly serverConnectors: ServerConnectorsApi
   readonly cleanup: CleanupApi

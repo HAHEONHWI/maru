@@ -24,6 +24,8 @@ import { openNewTerminal } from '../runs/newTerminal'
 import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/SessionTerminal'
 import { refreshRuns, sessionOpened, useRuns } from '../runs/useRuns'
 import { ChatArtifactsMenu } from '../artifacts/ChatArtifactsMenu'
+import { DesktopLivePane } from '../desktop/DesktopLivePane'
+import { isDesktopRef } from '../../shared/linux-desktop'
 import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
@@ -859,6 +861,10 @@ export function PaneBody({
         onOpenAccount={onOpenAccount}
       />
     )
+  }
+
+  if (pane.kind === 'browser' && isDesktopRef(pane.ref)) {
+    return <DesktopLivePane paneId={pane.id} refValue={pane.ref} />
   }
 
   if (pane.kind === 'browser' || artifactPaneBranch(pane) === 'file') {

@@ -125,6 +125,11 @@ export const SETTINGS_METHODS = [
   "mcp.token.add",
   "mcp.token.remove",
   "document.import",
+  "desktop.list",
+  "desktop.start",
+  "desktop.stop",
+  "desktop.remove",
+  "desktop.call",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -302,6 +307,11 @@ export const MARU_COMMANDS = [
   { command: "maru mcp token add", method: "mcp.token.add" },
   { command: "maru mcp token rm", method: "mcp.token.remove" },
   { command: "maru import synthetic", method: "document.import" },
+  { command: "maru desktop ls", method: "desktop.list" },
+  { command: "maru desktop start", method: "desktop.start" },
+  { command: "maru desktop stop", method: "desktop.stop" },
+  { command: "maru desktop rm", method: "desktop.remove" },
+  { command: "maru desktop tool", method: "desktop.call" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

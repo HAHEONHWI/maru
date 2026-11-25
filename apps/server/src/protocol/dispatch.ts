@@ -92,6 +92,14 @@ import { checkWithTarget } from "../primary/target-check.js";
 import type { BundleOffer, CarryTargets } from "../primary/carry.js";
 import type { MoveLock } from "../primary/lock.js";
 import type { DialReach } from "../primary/dial.js";
+import {
+  callDesktopSession,
+  listDesktopSessions,
+  removeDesktopSession,
+  startDesktopSession,
+  stopDesktopSession,
+} from "../desktop/handlers.js";
+import type { CommandRunner } from "../desktop/runner.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -128,6 +136,8 @@ export interface Services {
   readonly deviceOf?: DeviceOf;
   /** How `usage.list` runs the agent CLIs. Tests pass fakes. The default runs the installed CLIs. */
   readonly usage?: UsageDeps;
+  /** How desktop lifecycle runs Docker. Tests pass a fake. The default spawns `docker`. */
+  readonly desktopRun?: CommandRunner;
 }
 
 export type Caller =
@@ -476,6 +486,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "document.import": ({ db, now, hub, dataDir }, _caller, params) => documentImport(db, dataDir, now, hub, params),
   "app.version": () => ({ version: serverVersion(), minDesktop: MIN_DESKTOP_VERSION }),
+  "desktop.list": (services) => listDesktopSessions(services),
+  "desktop.start": (services, _caller, params) => startDesktopSession(services, params),
+  "desktop.stop": (services, _caller, params) => stopDesktopSession(services, params),
+  "desktop.remove": (services, _caller, params) => removeDesktopSession(services, params),
+  "desktop.call": (services, caller, params) => callDesktopSession(services, caller, params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
