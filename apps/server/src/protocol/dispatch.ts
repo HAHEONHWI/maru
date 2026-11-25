@@ -139,6 +139,8 @@ export interface Services {
   readonly usage?: UsageDeps;
   /** How desktop lifecycle runs Docker. Tests pass a fake. The default spawns `docker`. */
   readonly desktopRun?: CommandRunner;
+  /** Host platform. A darwin daemon starts a Mac session instead of Docker. */
+  readonly platform?: NodeJS.Platform;
 }
 
 export type Caller =

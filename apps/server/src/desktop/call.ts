@@ -4,6 +4,7 @@ import { MethodError } from "../protocol/errors.js";
 import { storeStream } from "../media/store.js";
 import { botFolder } from "../permissions/paths.js";
 import { desktopCallEffect } from "./effects.js";
+import { isMacHostTool, runMacHost, runMacTool } from "./mac-bridge.js";
 import { summaryText } from "./osworld.js";
 import { containerPath, execPlan, hostPathInside } from "./plan.js";
 import {
@@ -55,8 +56,9 @@ export async function callDesktop(
   caller: Caller,
   params: { readonly bot: string; readonly name: string; readonly arguments?: unknown },
 ): Promise<DesktopCallResult> {
-  if (!TOOLS.has(params.name)) throw new MethodError("invalid_params", "unknown desktop tool");
   const args = argsOf(params.arguments);
+  if (isMacHostTool(params.name)) return hostResult(await runMacHost(ctx, params.name, args));
+  if (!TOOLS.has(params.name)) throw new MethodError("invalid_params", "unknown desktop tool");
   return withSessions(() => runCall(ctx, caller, params.bot, params.name, args));
 }
 
@@ -102,6 +104,7 @@ async function runCall(
   if (caller.kind === "bot" && desktopCallEffect(name, args) === "send") {
     throw new MethodError("confirmation_required", "This desktop action needs approval.");
   }
+  if (current.backend === "mac") return runMacLive(ctx, current, name, args, sessions, index);
   if (name === "file_put" || name === "file_get") {
     const text = await copyFile(ctx, current, name, args);
     const next = withFallback(touch(ctx, current), name, args);
@@ -116,6 +119,33 @@ async function runCall(
   const next = withFallback(touch(ctx, current), name, args);
   await save(ctx, sessions, index, next);
   return done(next, reply.ok, text, false, media);
+}
+
+async function runMacLive(
+  ctx: DesktopContext,
+  current: DesktopRecord,
+  name: string,
+  args: Record<string, unknown>,
+  sessions: readonly DesktopRecord[],
+  index: number,
+): Promise<DesktopCallResult> {
+  const reply = await runMacTool(ctx, name, args);
+  const media = await storeImage(ctx, reply.imageBase64);
+  const text = name === "screenshot" && reply.ok ? `screenshot scale ${String(reply.scale ?? 1)}` : reply.text;
+  const next = withFallback(touch(ctx, current), name, args);
+  await save(ctx, sessions, index, next);
+  return done(next, reply.ok, text, false, media);
+}
+
+function hostResult(host: { readonly ok: boolean; readonly text: string }): DesktopCallResult {
+  return {
+    ok: host.ok,
+    text: host.text.length <= 100_000 ? host.text : host.text.slice(0, 100_000),
+    approval: "clear",
+    media: null,
+    paused: false,
+    viewPath: null,
+  };
 }
 
 async function storeTask(
@@ -241,7 +271,7 @@ function done(
     approval: "clear",
     media,
     paused,
-    viewPath: viewPathFor(record),
+    viewPath: record.backend === "mac" ? null : viewPathFor(record),
   };
 }
 

@@ -62,6 +62,8 @@ import { registerTaskModelsIpc } from './server/task-models-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerLinuxDesktopIpc } from './server/linux-desktop-ipc'
 import { createLinuxDesktopService } from './server/linux-desktop'
+import { registerMacComputerIpc } from './server/mac-computer-ipc'
+import { createMacComputerService } from './server/mac-computer'
 import { registerServerDevicesIpc } from './server/devices-ipc'
 import { registerImportIpc } from './import/ipc'
 import { createImportService } from './import/upload'
@@ -546,6 +548,14 @@ async function runApp(): Promise<void> {
     service: linuxDesktop,
   })
   app.on('will-quit', stopLinuxDesktopIpc)
+  const macComputer = createMacComputerService({
+    source: maruServerAccountSource(maruServer),
+  })
+  const stopMacComputerIpc = registerMacComputerIpc({
+    ipc: ipcMain,
+    service: macComputer,
+  })
+  app.on('will-quit', stopMacComputerIpc)
   const serverConnectors = createServerConnectorsService({
     source: maruServerAccountSource(maruServer),
     signIn: desktopConnectorSignIn({

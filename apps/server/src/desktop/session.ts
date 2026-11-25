@@ -18,6 +18,8 @@ export type DesktopRecord = {
   readonly device: string | null;
   readonly state: DesktopState;
   readonly container: string;
+  /** Absent means the Linux container. `mac` is the host session and never calls Docker. */
+  readonly backend?: "linux" | "mac";
   readonly takenOver: boolean;
   readonly network: DesktopNetwork;
   readonly idleMinutes: number;
@@ -49,6 +51,8 @@ export type DesktopContext = {
   readonly now: () => Date;
   readonly run: CommandRunner;
   readonly db?: DatabaseSync;
+  /** Tests set this. The daemon sets it from its process platform. */
+  readonly platform?: NodeJS.Platform;
 };
 
 export function sessionsPath(dataDir: string): string {
@@ -137,6 +141,7 @@ function readRecord(value: unknown): DesktopRecord | null {
     viewToken: row.viewToken,
     fallback: countMap(row.fallback),
     records: taskList(row.records),
+    ...(row.backend === "mac" ? { backend: "mac" as const } : {}),
   };
 }
 

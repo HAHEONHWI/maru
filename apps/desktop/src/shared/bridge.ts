@@ -20,6 +20,7 @@ import type { ServerSettingsApi } from './server-settings'
 import type { TaskModelsApi } from './task-models'
 import type { ImportApi } from './import'
 import type { LinuxDesktopApi } from './linux-desktop'
+import type { MacComputerApi } from './mac-computer'
 import type { ServerDevicesApi } from './server-devices'
 import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
@@ -50,6 +51,8 @@ export interface MaruBridge {
   readonly taskModels?: TaskModelsApi
   readonly serverDevices: ServerDevicesApi
   readonly linuxDesktop: LinuxDesktopApi
+  /** Absent until the shell can ask this Mac about computer use. */
+  readonly macComputer?: MacComputerApi
   readonly import: ImportApi
   readonly serverConnectors: ServerConnectorsApi
   readonly cleanup: CleanupApi

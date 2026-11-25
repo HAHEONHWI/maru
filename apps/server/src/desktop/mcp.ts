@@ -10,8 +10,8 @@ import { MethodError } from "../protocol/errors.js";
 type Args = Record<string, unknown>;
 
 const TOOLS: readonly { readonly name: string; readonly call: string; readonly title: string; readonly description: string; readonly fields: readonly string[] }[] = [
-  { name: "desktop_snapshot", call: "snapshot", title: "Desktop snapshot", description: "Accessibility tree with refs. Use skeleton for a dense app.", fields: ["bot", "skeleton", "root"] },
-  { name: "desktop_act", call: "act", title: "Desktop act", description: "Click, type, set-value, or select by ref. Text is sent on stdin.", fields: ["bot", "action", "ref", "text", "value"] },
+  { name: "desktop_snapshot", call: "snapshot", title: "Desktop snapshot", description: "Accessibility tree with refs. Use skeleton for a dense app.", fields: ["bot", "skeleton", "root", "app", "url"] },
+  { name: "desktop_act", call: "act", title: "Desktop act", description: "Click, type, set-value, or select by ref. Text is sent on stdin.", fields: ["bot", "action", "ref", "text", "value", "app", "url"] },
   { name: "desktop_screenshot", call: "screenshot", title: "Desktop screenshot", description: "Coordinate fallback. Capture a scaled display image.", fields: ["bot", "app"] },
   { name: "desktop_click", call: "click", title: "Desktop click", description: "Coordinate fallback. Click x, y.", fields: ["bot", "x", "y", "app"] },
   { name: "desktop_drag", call: "drag", title: "Desktop drag", description: "Coordinate fallback. Drag from x, y to x2, y2.", fields: ["bot", "x", "y", "x2", "y2", "app"] },
