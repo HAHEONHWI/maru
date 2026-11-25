@@ -177,21 +177,23 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         : 'Connect apps'
 
   return (
-    <div data-view={view}>
-      <div className="connect-apps-header">
-        {view === 'store' ? null : (
-          <IconButton label="Back" icon="chevronLeft" onClick={() => setView('store')} />
-        )}
-        <Dialog.Title className="connect-apps-title">{title}</Dialog.Title>
-        <IconButton label="Close" icon="close" onClick={onClose} />
+    <>
+      <div data-view={view}>
+        <div className="connect-apps-header">
+          {view === 'store' ? null : (
+            <IconButton label="Back" icon="chevronLeft" onClick={() => setView('store')} />
+          )}
+          <Dialog.Title className="connect-apps-title">{title}</Dialog.Title>
+          <IconButton label="Close" icon="close" onClick={onClose} />
+        </div>
+        {body}
       </div>
-      {body}
       {toast ? (
         <p className="connect-apps-toast" role="status">
           {toast}
         </p>
       ) : null}
-    </div>
+    </>
   )
 }
 
@@ -431,7 +433,15 @@ function Fact({ label, value, href }: { label: string; value: string; href?: str
   return (
     <div>
       <dt>{label}</dt>
-      <dd>{link ? <a href={link}>{value}</a> : value}</dd>
+      <dd>
+        {link ? (
+          <a className="connect-apps-link" href={link}>
+            {value}
+          </a>
+        ) : (
+          value
+        )}
+      </dd>
     </div>
   )
 }

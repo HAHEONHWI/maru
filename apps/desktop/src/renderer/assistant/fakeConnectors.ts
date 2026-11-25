@@ -167,6 +167,7 @@ function catalogPlugin(
 
 const CATALOG: ServerCatalogPlugin[] = [
   catalogPlugin('notes', 'Notes', 'Search, create, and comment on pages.', {
+    icon: 'notion',
     category: 'productivity',
     recommended: true,
     installed: true,
@@ -188,6 +189,7 @@ const CATALOG: ServerCatalogPlugin[] = [
     connectors: [{ id: 'chat', title: 'Team chat', auth: 'oauth', keyFields: [] }],
   }),
   catalogPlugin('design', 'Design', 'Read files and frames, and post comments.', {
+    icon: 'figma',
     category: 'design-media',
     recommended: true,
     installed: true,

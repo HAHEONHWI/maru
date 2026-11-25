@@ -4544,21 +4544,22 @@ button.library-row:hover {
   }
 
   .modal-nav-list {
-    flex-direction: row;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-8) * 5), 1fr));
+    align-items: center;
+    gap: var(--space-2);
     padding: var(--focus-ring-clearance);
     overflow: visible;
-    row-gap: var(--space-1);
   }
 
   .modal-nav-item {
-    width: auto;
+    width: 100%;
     max-width: 100%;
     flex-shrink: 0;
   }
 
   .modal-body {
-    padding: var(--space-3) var(--space-4) var(--space-6);
+    padding: var(--space-6) var(--space-4) var(--space-6);
     scroll-padding-bottom: var(--space-6);
   }
 }

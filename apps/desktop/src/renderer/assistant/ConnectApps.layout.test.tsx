@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ConnectAppsDialog } from './ConnectApps'
+import { createFakeConnectors } from './fakeConnectors'
+import { UiProvider } from './ui'
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+)
+
+afterEach(() => {
+  cleanup()
+})
+
+function mount() {
+  render(
+    <UiProvider container={document.body}>
+      <ConnectAppsDialog api={createFakeConnectors()} open onOpenChange={() => undefined} />
+    </UiProvider>,
+  )
+}
+
+describe('Connect apps layout', () => {
+  it('uses colour logos for Design and the connected count', async () => {
+    mount()
+    const design = (await screen.findByText('Design')).closest('article')
+    expect(design?.querySelector('svg.app-mark-logo')).not.toBeNull()
+    expect(design?.querySelector('svg.app-mark:not(.app-mark-logo)')).toBeNull()
+    const stack = document.querySelector('.connect-apps-stack')
+    expect(stack?.querySelector('svg.app-mark-logo')).not.toBeNull()
+    expect(stack?.querySelector('svg.app-mark:not(.app-mark-logo)')).toBeNull()
+  })
+
+  it('keeps the website on the accent link and the toast under the page', async () => {
+    mount()
+    const gmail = (await screen.findByText('Gmail')).closest('article')
+    if (!(gmail instanceof HTMLElement)) throw new Error('no Gmail card')
+    fireEvent.click(within(gmail).getByRole('button', { name: 'Gmail' }))
+    const link = await screen.findByRole('link', { name: 'https://mail.google.com' })
+    expect(link.className).toContain('connect-apps-link')
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Gmail' }))
+    const toast = await screen.findByRole('status')
+    expect(toast.textContent).toBe('Added Gmail')
+    const view = document.querySelector('[data-view]')
+    expect(view?.contains(toast)).toBe(false)
+    expect(toast.parentElement).toBe(document.querySelector('.connect-apps'))
+  })
+})
