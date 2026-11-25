@@ -142,11 +142,11 @@ Settings gains a **Memory** section. The user picks a bot, then tabs:
 
 Delete-all requires typing the type name (and for Code, an extra explicit acknowledgment). Export downloads Markdown (or a zip of several files) on the client; contents never enter the git repo.
 
-Right-rail **Memory** (M1) remains a quick editor for Profile / Facts / recent episodic. Settings → Memory is the full control surface.
+Settings → Memory is the control surface for Profile / Facts / recent episodic. The window has no right-rail memory editor.
 
 ### Maru Server bots
 
-A Maru Server bot (spec 0027, task 1.11d) uses the same Settings → Memory and right-rail editors. The desktop picks the backend by the bot's kind:
+A Maru Server bot (spec 0027, task 1.11d) uses the same Settings → Memory editor. The desktop picks the backend by the bot's kind:
 
 | Type | Maru Server source |
 | --- | --- |

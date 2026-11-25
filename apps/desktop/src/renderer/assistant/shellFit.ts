@@ -1,5 +1,10 @@
 export const RAIL_CHAT_MIN = 240
 
+/** The right sidebar is gone. A layout that saved it open still draws no rail. */
+export function shellRailOpen(_savedOpen: boolean): boolean {
+  return false
+}
+
 export type ShellFitInput = {
   windowWidth: number
   sidebarWidth: number

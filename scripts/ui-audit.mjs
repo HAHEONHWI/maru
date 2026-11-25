@@ -38,6 +38,14 @@ const SETTINGS_TABS = [
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
   { id: "chat-wide-reply", scenario: "wide", enter: null, reveal: ".markdown pre" },
+  { id: "title-pill", scenario: "default", enter: null },
+  {
+    id: "title-pill-hover",
+    scenario: "default",
+    enter: null,
+    hover: ".titlebar button.context-chip",
+  },
+  { id: "bot-info", scenario: "server", enter: ["bot-info"] },
   { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
   { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -1640,6 +1648,32 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
+  if (action === "bot-info") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    const pill = await wait(
+      () => {
+        const chip = document.querySelector(".titlebar button.context-chip");
+        return chip && (chip.getAttribute("aria-label") || "").startsWith("Operations")
+          ? chip
+          : null;
+      },
+      "Operations title pill",
+    );
+    pill.click();
+    await wait(
+      () => document.querySelector(".bot-info [aria-label='Routines']"),
+      "bot info routines",
+    );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
   if (action === "routine-card" || action === "routine-dialog") {
     const bot = await wait(
       () =>
@@ -1661,12 +1695,23 @@ export async function enterState(action, arg, mac) {
       }[arg];
       if (!routine) throw new Error(`unknown routine kind ${arg}`);
       const [name, fields] = routine;
-      if (document.querySelector(".assistant[data-rail='closed']"))
-        document.querySelector(".titlebar button[aria-label='Show activity']")?.click();
+      const pill = await wait(
+        () => {
+          const chip = document.querySelector(".titlebar button.context-chip");
+          return chip && (chip.getAttribute("aria-label") || "").startsWith("Operations")
+            ? chip
+            : null;
+        },
+        "Operations title pill",
+      );
+      pill.click();
+      await wait(
+        () => document.querySelector(".bot-info [aria-label='Routines']"),
+        "bot info routines",
+      );
       const edit = await wait(
-        () =>
-          document.querySelector(`.right-rail button[aria-label='Edit ${name}']`),
-        `Edit ${name} in the rail`,
+        () => document.querySelector(`.bot-info button[aria-label='Edit ${name}']`),
+        `Edit ${name}`,
       );
       edit.click();
       await wait(

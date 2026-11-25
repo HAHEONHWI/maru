@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
+import { useEffect, useState } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
 import type { MemoryApi, MemorySnapshot } from '../../shared/memory'
-import { AssistantApp } from './AssistantPanel'
+import { AssistantContext } from './context'
 import { createFakeMemory } from './fakeMemory'
+import { MemoryPanel } from './MemoryPanel'
+import { createAssistantStore } from './store'
+import { UiProvider } from './ui'
 
 afterEach(cleanup)
 
@@ -61,22 +65,32 @@ function stubAssistant(): AssistantApi {
   }
 }
 
-async function renderWithMemory(memory: MemoryApi) {
-  render(
-    <AssistantApp
-      api={stubAssistant()}
-      platform="linux"
-      versions={null}
-      hasApprovals={false}
-      connection={null}
-      memory={memory}
-    />,
+function MemoryHarness({ memory }: { memory: MemoryApi }) {
+  const [store] = useState(() => createAssistantStore(stubAssistant()))
+  useEffect(() => store.start(), [store])
+  return (
+    <AssistantContext.Provider
+      value={{
+        store,
+        platform: 'linux',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory,
+        workers: null,
+        workspaceLayout: null,
+      }}
+    >
+      <UiProvider container={document.body}>
+        <MemoryPanel />
+      </UiProvider>
+    </AssistantContext.Provider>
   )
-  await screen.findByRole('button', { name: 'Chief' })
-  const toggle = screen.queryByRole('button', { name: 'Show activity' })
-  if (toggle) fireEvent.click(toggle)
-  // Radix Tabs selects on mouseDown, not click (jsdom).
-  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Memory' }))
+}
+
+async function renderWithMemory(memory: MemoryApi) {
+  render(<MemoryHarness memory={memory} />)
+  await screen.findByRole('heading', { name: /USER\.md/ })
 }
 
 describe('MemoryPanel', () => {

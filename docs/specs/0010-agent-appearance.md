@@ -13,7 +13,7 @@ Each agent shows a friendly avatar icon and color instead of an emoji on a dark 
 
 - I want agent tiles to look like soft character faces with a color, not emoji badges.
 - I want to rename an agent in the panel without changing the Gateway config.
-- I want the same look in the tile grid, recent list, title bar pill, chat header, right rail, and ⌘K.
+- I want the same look in the tile grid, recent list, title bar pill, chat header, and ⌘K.
 
 ## Scope
 
@@ -60,7 +60,7 @@ Main owns the file. The renderer never writes it.
 ### UI
 
 - **Avatar**: one of twelve flat shapes with two oval eyes (`bot-avatars/avatar-NN.svg`, traced from owner-approved Grok artwork). The palette slot fills the body; the eyes are that colour mixed with 55% black. No background tile or resting ring. A running turn may add a temporary ring around the box (spec 0018). Ids from the first avatar set (`plain`, `spects`, …) are parsed into the closest new shape, so saved overrides keep working.
-- **Edit agent**: Radix Dialog opened from the tile context menu (right-click / long-press menu) or the right-rail agent header. Preview, name field, avatar grid, color swatches, Save / Reset.
+- **Edit agent**: Radix Dialog opened from the tile context menu (right-click / long-press menu) or Bot info. Preview, name field, avatar grid, color swatches, Save / Reset.
 - Same resolved name and avatar everywhere the agent appears.
 
 ### Security

@@ -24,30 +24,6 @@
   animation: none;
 }
 
-.right-rail {
-  overflow: hidden;
-  transition:
-    width var(--duration) var(--easing-standard),
-    transform var(--duration-slow) var(--easing-emphasized),
-    margin-inline-end var(--duration-slow) var(--easing-emphasized),
-    opacity var(--duration) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
-}
-
-.assistant[data-rail='closed'] .right-rail {
-  margin-inline-end: calc(-1 * var(--right-rail-width));
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(100%);
-  border-left-color: transparent;
-}
-
-@media (max-width: 1100px) {
-  .assistant[data-rail='closed'] .right-rail {
-    margin-inline-end: 0;
-  }
-}
-
 /* Overlays: Radix Presence keeps the node until data-state=closed finishes */
 
 .menu[data-state='open'],

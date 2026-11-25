@@ -13,8 +13,8 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 - I want to drag the window from the top bar, and still click the controls in it.
 - I want sidebar toggle, search (⌘K / Ctrl+K), and new chat next to the traffic lights (or at the left of the toolbar on Linux/Windows).
-- I want the current agent (avatar, name, and session title) centered like a pill I can open to switch chats.
-- I want the Activity rail toggle on the right of the same bar.
+- I want the current agent (avatar and name) centered as one pill that opens bot info.
+- I do not want a right-sidebar toggle on the title bar.
 - I do not want the same icons duplicated in the sidebar header.
 
 ## Scope
@@ -24,8 +24,8 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 | `titleBarStyle: 'hiddenInset'` on macOS with inset traffic lights | Custom drawn window controls |
 | Full-width title bar with drag / no-drag regions | Changing ⌘K / agent number shortcuts |
 | Move sidebar header icons into the title bar | Session sharing |
-| Centered agent/session context chip (existing chat switcher) | Linux/Windows frameless chrome |
-| Activity rail toggle | |
+| Centered bot pill that opens bot info | Linux/Windows frameless chrome |
+| No activity-rail toggle | A right sidebar |
 
 ## Design
 
@@ -38,11 +38,11 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ```text
 ┌─ title bar (full width) ──────────────────────────────────────┐
-│ [traffic] toggle search compose │  [avatar name · title]  │ ▥ │
-├─ sidebar ───────┬─ conversation ──────────────┬─ right rail ──┤
+│ [traffic] toggle search compose │  [avatar name]  │          │
+├─ sidebar ───────┬─ conversation ──────────────────────────────┤
 ```
 
-- The assistant root is a column: title bar, then a row body (sidebar | conversation | rail).
+- The assistant root is a column: title bar, then a row body (sidebar | workspace). There is no right sidebar.
 - Title bar height is `--size-topbar`. On macOS the left padding is `--titlebar-traffic-inset` so controls clear the traffic lights.
 - The title bar is `-webkit-app-region: drag`. Buttons, the context chip, and menu triggers are `no-drag`.
 - Sidebar no longer has a top icon row. Conversation no longer has its own top bar.
@@ -50,8 +50,8 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ### Center chip
 
-- Same chat switcher as before (Radix DropdownMenu): avatar, agent name (or Briefings), optional session title, chevron.
-- Menu: New chat / All briefings, then the agent’s (or briefing) sessions.
+- For a bot conversation the avatar and name are one button. Rest uses `--bg-hover`, the radius is `--radius-full`, hover uses `--bg-active`, and pressed uses `--bg-secondary-active`. Clicking it opens Bot info.
+- A team chip stays a static label. It does not open Bot info.
 
 ### Conversation menu
 
@@ -61,7 +61,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ### Right actions
 
-- Activity panel toggle (`panelRight`), same store action as before.
+- The title bar has no activity toggle and no separate Bot info button. Bot info opens from the center pill.
 
 ## Security
 

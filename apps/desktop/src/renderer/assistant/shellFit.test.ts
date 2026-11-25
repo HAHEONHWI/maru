@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { sidebarFoldsForOpenRail, sidebarToggleAction, type ShellFitInput } from './shellFit'
+import {
+  shellRailOpen,
+  sidebarFoldsForOpenRail,
+  sidebarToggleAction,
+  type ShellFitInput,
+} from './shellFit'
 
 const open: ShellFitInput = {
   windowWidth: 640,
@@ -8,6 +13,13 @@ const open: ShellFitInput = {
   railOpen: true,
   userCollapsed: false,
 }
+
+describe('shellRailOpen', () => {
+  it('stays closed when a layout saved the rail open', () => {
+    expect(shellRailOpen(true)).toBe(false)
+    expect(shellRailOpen(false)).toBe(false)
+  })
+})
 
 describe('sidebarFoldsForOpenRail', () => {
   it('folds at 640 so the chat is not covered by the floating rail', () => {

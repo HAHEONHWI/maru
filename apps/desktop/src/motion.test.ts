@@ -54,8 +54,6 @@ describe('motion system', () => {
   it('covers the surfaces named in the motion spec', () => {
     for (const hook of [
       '.sidebar',
-      '.right-rail',
-      ".assistant[data-rail='closed'] .right-rail",
       ".menu[data-state='open']",
       ".menu[data-state='closed']",
       ".palette[data-state='open']",

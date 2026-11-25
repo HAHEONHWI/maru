@@ -7,21 +7,21 @@
 
 ## Goal
 
-Let the user drag the inner edge of the left sidebar and the right Activity panel to set their widths, keep those widths across sessions, and keep collapse/open state independent of the remembered width. The bot roster steps through wide / medium / rail layouts from the **sidebar width** (not the window width); dragging below the medium minimum snaps to the avatar rail (#225).
+Let the user drag the inner edge of the left sidebar to set its width, keep that width across sessions, and keep collapse independent of the remembered width. The right Activity panel was removed (#912); `--right-rail-width` stays a size token and is not a draggable sidebar. The bot roster steps through wide / medium / rail layouts from the **sidebar width** (not the window width); dragging below the medium minimum snaps to the avatar rail (#225).
 
 ## User stories
 
-- I drag the right edge of the sidebar (or the left edge of the Activity panel) and the panel grows or shrinks without the layout stuttering.
+- I drag the right edge of the sidebar and the panel grows or shrinks without the layout stuttering.
 - I move the focused separator with the arrow keys, and double-click resets that panel to its default width.
 - I drag the sidebar below 160 px (or press ArrowLeft at the minimum) and it snaps to the avatar rail; the toggle switches between that rail and the last expanded width.
 - I drag the rail's trailing edge to the right and the sidebar reopens under the pointer once it passes 160 px; a shorter drag leaves it on the rail.
-- I collapse the sidebar or close the Activity panel; when I open them again they return at the width I last chose.
+- I collapse the sidebar; when I open it again it returns at the width I last chose.
 
 ## Scope
 
 | In | Out |
 | --- | --- |
-| Accessible vertical separators on the sidebar and Activity panel inner edges | Persisting collapsed/open state (unchanged) |
+| Accessible vertical separator on the sidebar inner edge | A right sidebar to resize |
 | Min/max clamp, default reset, `localStorage` per panel | Nested splitters inside the conversation column |
 | Pointer capture + `requestAnimationFrame` while dragging | New npm dependencies |
 
@@ -33,9 +33,9 @@ Let the user drag the inner edge of the left sidebar and the right Activity pane
 | --- | --- | --- | --- | --- |
 | Sidebar (expanded) | `--sidebar-width` (`272px`) | `160px` | `420px` | `maru.sidebar-width` |
 | Sidebar (rail) | `--sidebar-rail-width` (`64px`) | fixed | fixed | (collapse flag; expanded width stays in `maru.sidebar-width`) |
-| Activity panel | `--right-rail-width` (`320px`) | `280px` | `560px` | `maru.right-rail-width` |
+| Activity panel | removed (#912); `--right-rail-width` stays `320px` | — | — | — |
 
-Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`160px`) snaps to the rail instead of clamping. The separator stays mounted on the rail's trailing edge and measures drags from the rail width, so dragging right past `160px` reopens the sidebar at the pointer and a shorter drag leaves it collapsed. ArrowRight on the rail opens it at `160px`. Closing the Activity panel removes it from the layout; the stored width is unchanged.
+Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`160px`) snaps to the rail instead of clamping. The separator stays mounted on the rail's trailing edge and measures drags from the rail width, so dragging right past `160px` reopens the sidebar at the pointer and a shorter drag leaves it collapsed. ArrowRight on the rail opens it at `160px`. The window never mounts a right sidebar, including when older state saved one open.
 
 ### Roster layout steps (sidebar width)
 

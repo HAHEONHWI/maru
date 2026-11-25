@@ -212,7 +212,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
         </Row>
         <Row
           label="Transparency"
-          description="Solid is opaque. Transparent frosts the sidebar, title bar, and activity rail on macOS."
+          description="Solid is opaque. Transparent frosts the sidebar and title bar on macOS."
         >
           <RadioGroup.Root
             className="segmented"
