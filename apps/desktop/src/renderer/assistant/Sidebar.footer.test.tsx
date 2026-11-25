@@ -149,13 +149,14 @@ describe('sidebar footer', () => {
   })
 
   it('puts the update button in the Connect apps slot and starts the update', async () => {
-    const restart = vi.fn(async () => undefined)
+    const restart = vi.fn(async () => ({ ok: true as const }))
     const ready: UpdaterSnapshot = {
       status: { kind: 'ready', version: '0.2.0' },
       settings: { autoCheck: true, channel: 'stable' },
       currentVersion: '0.1.0',
       allowed: true,
       gate: { kind: 'hidden' },
+      server: null,
     }
     ;(window as { maru?: unknown }).maru = {
       updater: {
@@ -181,6 +182,7 @@ describe('sidebar footer', () => {
       currentVersion: '0.1.0',
       allowed: true,
       gate: { kind: 'hidden' },
+      server: null,
     }
     ;(window as { maru?: unknown }).maru = {
       updater: {

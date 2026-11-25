@@ -17,6 +17,7 @@ function snapshot(
     currentVersion: '0.1.0',
     allowed: true,
     gate,
+    server: null,
   }
 }
 
@@ -72,7 +73,7 @@ describe('SidebarUpdateButton', () => {
   })
 
   it('shows a primary cloud button and restarts through the fake updater', async () => {
-    const restart = vi.fn(async () => undefined)
+    const restart = vi.fn(async () => ({ ok: true as const }))
     const ready = snapshot({ kind: 'ready', version: '0.2.0' })
     ;(window as { maru?: unknown }).maru = {
       updater: {
@@ -94,7 +95,7 @@ describe('SidebarUpdateButton', () => {
   })
 
   it('asks before restarting over a running agent', async () => {
-    const restart = vi.fn(async () => undefined)
+    const restart = vi.fn(async () => ({ ok: true as const }))
     const ready = snapshot({ kind: 'ready', version: '0.2.0' })
     ;(window as { maru?: unknown }).maru = {
       updater: {

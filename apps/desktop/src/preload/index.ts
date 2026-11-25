@@ -430,6 +430,7 @@ const updater: UpdaterApi = {
   saveSettings: (settings) => ipcRenderer.invoke(UPDATER_CHANNELS.saveSettings, settings),
   check: () => ipcRenderer.invoke(UPDATER_CHANNELS.check),
   restartToUpdate: () => ipcRenderer.invoke(UPDATER_CHANNELS.restart),
+  updateServer: () => ipcRenderer.invoke(UPDATER_CHANNELS.updateServer),
   onChange: (listener) => listen<UpdaterSnapshot>(UPDATER_CHANNELS.changed, listener),
 }
 

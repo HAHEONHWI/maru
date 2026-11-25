@@ -4,7 +4,7 @@ import { installReadyUpdate, releaseText } from './release-update'
 
 function snapshot(kind: UpdaterSnapshot['status']['kind'], version = '0.1.1'): UpdaterSnapshot {
   const status =
-    kind === 'ready' || kind === 'available'
+    kind === 'ready' || kind === 'available' || kind === 'updating-server'
       ? { kind, version }
       : kind === 'error'
         ? { kind, message: 'offline' }
@@ -19,6 +19,7 @@ function snapshot(kind: UpdaterSnapshot['status']['kind'], version = '0.1.1'): U
     currentVersion: '0.1.0',
     allowed: true,
     gate: { kind: 'optional', latest: '0.1.1', text: 'Ready.' },
+    server: null,
   }
 }
 
@@ -30,6 +31,7 @@ describe('installReadyUpdate', () => {
       check: async () => snapshot('ready'),
       restart: async () => {
         restarted = true
+        return { ok: true }
       },
       onChange: () => () => undefined,
       assistantRunning: false,
@@ -65,6 +67,18 @@ describe('installReadyUpdate', () => {
       workspaceRunning: async () => false,
     })
     expect(result).toEqual({ kind: 'failed', message: 'offline' })
+  })
+
+  it('reports why the server step stopped the restart', async () => {
+    const result = await installReadyUpdate({
+      get: async () => snapshot('ready'),
+      check: async () => snapshot('ready'),
+      restart: async () => ({ ok: false, message: 'Maru Server did not update.' }),
+      onChange: () => () => undefined,
+      assistantRunning: false,
+      workspaceRunning: async () => false,
+    })
+    expect(result).toEqual({ kind: 'failed', message: 'Maru Server did not update.' })
   })
 })
 

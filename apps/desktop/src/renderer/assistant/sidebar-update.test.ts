@@ -29,6 +29,7 @@ describe('sidebarUpdateVersion', () => {
   it('shows the ready or available version', () => {
     expect(sidebarUpdateVersion(view({ kind: 'ready', version: '0.2.0' }))).toBe('0.2.0')
     expect(sidebarUpdateVersion(view({ kind: 'available', version: '0.2.1' }))).toBe('0.2.1')
+    expect(sidebarUpdateVersion(view({ kind: 'updating-server', version: '0.2.2' }))).toBe('0.2.2')
   })
 
   it('shows the feed version for an optional update', () => {

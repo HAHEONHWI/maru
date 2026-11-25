@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { MIN_DESKTOP_VERSION, type MethodName, type Params, type RequestFrame, type ResponseFrame, type Result } from "@chaeyn/maru-protocol";
 import { serverVersion } from "../release/version.js";
+import type { SelfUpdate } from "../release/update.js";
 import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
@@ -141,6 +142,8 @@ export interface Services {
   readonly desktopRun?: CommandRunner;
   /** Host platform. A darwin daemon starts a Mac session instead of Docker. */
   readonly platform?: NodeJS.Platform;
+  /** Installs a release and restarts this server (spec 0048). Absent in tests that build `Services` by hand. */
+  readonly selfUpdate?: SelfUpdate;
 }
 
 export type Caller =
@@ -491,6 +494,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "document.import": ({ db, now, hub, dataDir }, _caller, params) => documentImport(db, dataDir, now, hub, params),
   "app.version": () => ({ version: serverVersion(), minDesktop: MIN_DESKTOP_VERSION }),
+  "server.update": ({ db, selfUpdate }, caller, params) => {
+    refuseUnlessPerson(db, caller);
+    if (selfUpdate === undefined) throw new MethodError("unavailable", "this server cannot update itself");
+    return selfUpdate(params.version);
+  },
   "desktop.list": (services) => listDesktopSessions(services),
   "desktop.start": (services, _caller, params) => startDesktopSession(services, params),
   "desktop.stop": (services, _caller, params) => stopDesktopSession(services, params),
@@ -524,6 +532,13 @@ export async function dispatch(services: Services, caller: Caller, request: Requ
 
 function refuseMcpTokenCaller(caller: Caller): void {
   if (caller.kind === "bot") throw new MethodError("forbidden", "a bot cannot manage MCP tokens");
+}
+
+/** Only the person updates the server: the local CLI or a paired app, never a bot or a joined computer. */
+function refuseUnlessPerson(db: DatabaseSync, caller: Caller): void {
+  if (caller.kind === "local") return;
+  if (caller.kind === "device" && readDevice(db, caller.id)?.kind === "client") return;
+  throw new MethodError("forbidden", "only the person can update Maru Server");
 }
 
 function actorOf(caller: Caller): string {

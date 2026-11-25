@@ -41,9 +41,8 @@ export function registerUpdaterIpc({ ipc, updater, getWindow }: UpdaterIpcDeps):
     return updater.saveSettings(parsed)
   })
   handle(UPDATER_CHANNELS.check, () => updater.check())
-  handle(UPDATER_CHANNELS.restart, () => {
-    updater.restartToUpdate()
-  })
+  handle(UPDATER_CHANNELS.restart, () => updater.restartToUpdate())
+  handle(UPDATER_CHANNELS.updateServer, () => updater.updateServer())
 
   return () => {
     stopPush()

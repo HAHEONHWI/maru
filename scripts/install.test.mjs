@@ -122,6 +122,27 @@ test('server install from a local source is idempotent and leaves one maru', { s
   assert.equal(run.stdout.trim(), 'maru-stub status')
 })
 
+test('server install keeps the replaced build when MARU_SERVER_KEEP_PREVIOUS=1', { skip }, (t) => {
+  const box = sandbox(t)
+  const first = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(first.status, 0, first.stderr)
+  writeFileSync(join(box.serverDir, 'app', 'old-build'), 'old\n')
+  const second = install(box, ['--server'], {
+    MARU_SERVER_SOURCE: box.source,
+    MARU_SERVER_KEEP_PREVIOUS: '1',
+  })
+  assert.equal(second.status, 0, second.stderr)
+  assert.deepEqual(readdirSync(box.serverDir).sort(), [
+    'app',
+    'app.previous',
+    'bin',
+    'install.sh',
+    'version',
+  ])
+  assert.equal(existsSync(join(box.serverDir, 'app.previous', 'old-build')), true)
+  assert.equal(existsSync(join(box.serverDir, 'app', 'old-build')), false)
+})
+
 test('--server --service hands the service file to maru service install', { skip }, (t) => {
   const box = sandbox(t)
   const res = install(box, ['--server', '--service'], { MARU_SERVER_SOURCE: box.source })

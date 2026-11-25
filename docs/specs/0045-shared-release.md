@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Issue: #842
-- Related: spec [0014](0014-desktop-auto-update.md), spec [0007](0007-one-line-installer.md), ADR [0011](../adr/0011-desktop-auto-update.md), [releasing](../releasing.md)
+- Related: spec [0014](0014-desktop-auto-update.md), spec [0048](0048-joint-update.md), spec [0007](0007-one-line-installer.md), ADR [0011](../adr/0011-desktop-auto-update.md), [releasing](../releasing.md)
 
 ## Goal
 

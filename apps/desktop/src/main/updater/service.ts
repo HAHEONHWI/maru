@@ -3,6 +3,7 @@ import type {
   UpdateEligibility,
   UpdateGate,
   UpdateStatus,
+  UpdateRestart,
   UpdaterSettings,
   UpdaterSnapshot,
 } from '../../shared/updater'
@@ -16,6 +17,7 @@ import {
   updatesAllowed,
 } from '../../shared/updater'
 import { decideFeed, type SupportManifest } from './feed'
+import { realClock, updateServerTo, type JointClock, type ServerPeer } from './joint'
 import type { UpdaterSettingsStore } from './settings'
 
 export type AutoUpdaterLike = {
@@ -35,7 +37,10 @@ export type UpdaterService = {
   settings(): Promise<UpdaterSettings>
   saveSettings(settings: UpdaterSettings): Promise<UpdaterSettings>
   check(): Promise<UpdaterSnapshot>
-  restartToUpdate(): void
+  restartToUpdate(): Promise<UpdateRestart>
+  updateServer(): Promise<UpdateRestart>
+  /** Reads the paired server's version again, for example after it reconnects. */
+  refreshServer(): Promise<void>
   start(): () => void
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
 }
@@ -47,6 +52,11 @@ export type UpdaterServiceDeps = {
   createAutoUpdater: () => AutoUpdaterLike
   /** Reads `support.json` for the feed. Omitted in tests so they never touch the network. */
   readManifest?: (feedUrl: string) => Promise<SupportManifest | null>
+  /** The paired server. Absent when the app has no server wiring (tests that do not need it). */
+  peer?: ServerPeer
+  clock?: JointClock
+  /** Calls `listener` when the computer wakes from sleep. */
+  onResume?: (listener: () => void) => () => void
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   log?: (message: string, error?: unknown) => void
@@ -63,6 +73,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   let settingsCache: UpdaterSettings = { ...UPDATER_DEFAULTS }
   let status: UpdateStatus = initialStatus(deps.eligibility)
   let gate: UpdateGate = UPDATE_GATE_HIDDEN
+  let server: string | null = null
   const listeners = new Set<(snapshot: UpdaterSnapshot) => void>()
   let updater: AutoUpdaterLike | null = null
   let timer: ReturnType<typeof setInterval> | null = null
@@ -77,7 +88,13 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       currentVersion: deps.currentVersion,
       allowed,
       gate,
+      server,
     }
+  }
+
+  function notify(): void {
+    const view = snapshot()
+    for (const listener of listeners) listener(view)
   }
 
   function publish(next: UpdateStatus): void {
@@ -162,11 +179,20 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     for (const listener of listeners) listener(view)
   }
 
+  async function refreshServer(): Promise<void> {
+    if (!deps.peer) return
+    const next = await deps.peer.version().catch(() => null)
+    if (next === server) return
+    server = next
+    notify()
+  }
+
   async function check(): Promise<UpdaterSnapshot> {
+    if (deps.peer) await refreshServer()
     if (!allowed) return snapshot()
     await refreshSettings()
     await refreshGate()
-    if (status.kind === 'ready') return snapshot()
+    if (status.kind === 'ready' || status.kind === 'updating-server') return snapshot()
     const instance = attachUpdater()
     if (!instance) return snapshot()
     if (checking) return snapshot()
@@ -183,8 +209,41 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     return snapshot()
   }
 
+  async function restartToUpdate(): Promise<UpdateRestart> {
+    if (status.kind === 'updating-server') {
+      return { ok: false, message: 'Maru Server is already updating.' }
+    }
+    if (status.kind !== 'ready') {
+      throw new Error('No update is ready to install.')
+    }
+    const instance = attachUpdater()
+    if (!instance) throw new Error('Updates are not available in this build.')
+    const version = status.version
+    if (deps.peer) {
+      publish({ kind: 'updating-server', version })
+      const outcome = await updateServerTo(deps.peer, version, deps.clock ?? realClock)
+      await refreshServer()
+      publish({ kind: 'ready', version })
+      if (!outcome.ok)
+        return { ok: false, message: `${outcome.message} The app was not restarted.` }
+    }
+    instance.quitAndInstall(false, true)
+    return { ok: true }
+  }
+
+  async function updateServer(): Promise<UpdateRestart> {
+    if (!deps.peer) return { ok: false, message: 'No Maru Server is paired.' }
+    const outcome = await updateServerTo(deps.peer, deps.currentVersion, deps.clock ?? realClock)
+    await refreshServer()
+    return outcome
+  }
+
   function start(): () => void {
     let cancelled = false
+    const stopResume = deps.onResume?.(() => {
+      if (allowed && settingsCache.autoCheck) void check()
+      else void refreshServer()
+    })
     void deps.settings.load().then((loaded) => {
       if (cancelled) return
       settingsCache = loaded
@@ -197,6 +256,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     })
     return () => {
       cancelled = true
+      stopResume?.()
       if (timer) {
         clearIntervalFn(timer)
         timer = null
@@ -228,14 +288,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       return settingsCache
     },
     check,
-    restartToUpdate() {
-      if (status.kind !== 'ready') {
-        throw new Error('No update is ready to install.')
-      }
-      const instance = attachUpdater()
-      if (!instance) throw new Error('Updates are not available in this build.')
-      instance.quitAndInstall(false, true)
-    },
+    restartToUpdate,
+    updateServer,
+    refreshServer,
     start,
     onChange(listener) {
       listeners.add(listener)

@@ -593,6 +593,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ version: "0.1.0", minServer: "0.1.0" }],
     result: [{ version: "0.1.0", minDesktop: "0.1.0" }],
   },
+  "server.update": {
+    params: [{ version: "0.2.0" }],
+    result: [{ from: "0.1.0", to: "0.2.0" }],
+  },
   "bot.list": { params: [{}], result: [{ bots: [sampleBot], conversations: [sampleConversation] }] },
   "bot.create": {
     params: [

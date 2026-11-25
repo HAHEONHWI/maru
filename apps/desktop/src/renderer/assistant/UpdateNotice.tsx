@@ -26,6 +26,7 @@ export function UpdateNotice() {
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const container = usePortalContainer()
 
   useEffect(() => {
@@ -58,8 +59,14 @@ export function UpdateNotice() {
   const restart = useCallback(async () => {
     if (!window.maru?.updater) return
     setBusy(true)
+    setProblem(null)
     try {
-      await window.maru.updater.restartToUpdate()
+      const outcome = await window.maru.updater.restartToUpdate()
+      if (!outcome.ok) {
+        setProblem(outcome.message)
+        setConfirmOpen(false)
+        setBusy(false)
+      }
     } catch {
       setBusy(false)
     }
@@ -85,7 +92,7 @@ export function UpdateNotice() {
   return (
     <>
       <div className="app-update-notice" role="status">
-        <span>{notice}</span>
+        <span>{problem ?? notice}</span>
         <div className="app-update-notice-actions">
           <button
             type="button"

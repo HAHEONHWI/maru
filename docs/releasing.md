@@ -106,6 +106,13 @@ yml names. A named file that was not built fails the job.
 5. Publish is the R2 upload from the green `desktop-build` job. Confirm
    `desktop/0/latest/support.json` and every file named by `latest-mac.yml`.
 
+Installed apps and servers read the feed every 30 minutes. The update button in the
+app updates the paired server first, then the app (spec
+[0048](specs/0048-joint-update.md)). A server installed with `install.sh --server` and
+running as a user service updates itself from the release tag and keeps the replaced
+build until the new one answers on `/healthz`. A server installed another way must be
+updated by hand, and the app shows a banner until both sides match.
+
 Beta and Nightly stay manual: `desktop-beta-build` and `desktop-dev-build`. They
 do not write the stable feed. A dispatch without Apple secrets still packages an
 unsigned build for those two workflows. Unsigned builds do not update themselves.
