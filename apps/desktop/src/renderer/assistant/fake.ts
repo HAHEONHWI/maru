@@ -1263,32 +1263,61 @@ const LONG_THREAD_KEY = 'agent:chief:main'
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
 
+function demoModel(
+  ref: string,
+  name: string,
+  status: 'current' | 'legacy',
+  isNew = false,
+): ModelOption {
+  return {
+    ref,
+    name,
+    unavailable: null,
+    thinkingLevels: LEVELS,
+    thinkingDefault: 'medium',
+    status,
+    ...(isNew ? { isNew: true } : {}),
+  }
+}
+
 const MODELS: ModelOption[] = [
-  ['anthropic/claude-opus-5-5', 'Claude Opus 5.5'],
-  ['anthropic/claude-sonnet-5-5', 'Claude Sonnet 5.5'],
-  ['anthropic/claude-haiku-5-5', 'Claude Haiku 5.5'],
-].map(([ref = '', name = '']) => ({
-  ref,
-  name,
-  unavailable: null,
-  thinkingLevels: LEVELS,
-  thinkingDefault: 'medium',
-}))
+  demoModel('anthropic/claude-opus-5-5', 'Claude Opus 5.5', 'current', true),
+  demoModel('anthropic/claude-sonnet-5-5', 'Claude Sonnet 5.5', 'current'),
+  demoModel('anthropic/claude-haiku-5-5', 'Claude Haiku 5.5', 'current'),
+  demoModel('anthropic/claude-opus-4-6', 'Claude Opus 4.6', 'legacy'),
+]
 
 const SERVER_MODELS: ModelOption[] = (
   [
-    ['plan/gpt-5', 'GPT-5', 'ChatGPT plan · alex@example.com', null],
-    ['plan/gpt-5-mini', 'GPT-5 mini', 'ChatGPT plan · alex@example.com', null],
-    ['claude-pro/claude-opus', 'Claude Opus', 'Claude subscription · Claude Pro', null],
+    ['plan/gpt-5', 'GPT-5', 'ChatGPT plan · alex@example.com', null, 'current', true],
+    ['plan/gpt-5-mini', 'GPT-5 mini', 'ChatGPT plan · alex@example.com', null, 'current', false],
+    ['plan/gpt-4o', 'GPT-4o', 'ChatGPT plan · alex@example.com', null, 'legacy', false],
+    [
+      'claude-pro/claude-opus',
+      'Claude Opus',
+      'Claude subscription · Claude Pro',
+      null,
+      'current',
+      false,
+    ],
     [
       'claude-max/claude-sonnet',
       'Claude Sonnet',
       'Claude subscription · Claude Max',
       'Claude Max: signed out',
+      'current',
+      false,
     ],
-    ['backup/claude-sonnet', 'Claude Sonnet', 'Anthropic API key · Anthropic backup', null],
+    [
+      'backup/claude-sonnet',
+      'Claude Sonnet',
+      'Anthropic API key · Anthropic backup',
+      null,
+      'current',
+      false,
+    ],
   ] as const
-).map(([ref, short, group, unavailable]) => ({
+).map(([ref, short, group, unavailable, status, isNew]) => ({
   ref,
   name: short,
   short,
@@ -1296,6 +1325,8 @@ const SERVER_MODELS: ModelOption[] = (
   unavailable,
   thinkingLevels: LEVELS,
   thinkingDefault: 'medium',
+  status,
+  ...(isNew ? { isNew: true } : {}),
 }))
 
 export function longThreadHistory(count: number): Message[] {

@@ -98,7 +98,7 @@ Check-in scheduling treats Fast as a configured model, so a check-in still runs 
 
 ### Desktop
 
-Settings, Account, under the model accounts: a Task models group. Each row has a title, one line of description, a model menu (provider icon and model name, connected accounts only), and a more button for effort, fallbacks, and Reset to automatic. Default's more button also switches "use the last model chosen in a chat". A tier shows `change` under the row. A stored account that is no longer connected shows a warning that turns use the default model. The image generation row renders only when `imageTool` is true.
+Settings, Account, under the model accounts: a Task models group. Each row has a title, one line of description, a model menu (provider icon and the manifest model name, connected accounts only), and a more button for effort, fallbacks, and Reset to automatic. The menu folds legacy models under Older models and keeps a selected legacy model visible. Default's more button also switches "use the last model chosen in a chat". A tier shows `change` under the row. A stored account that is no longer connected shows a warning that turns use the default model. The image generation row renders only when `imageTool` is true.
 
 ### CLI
 

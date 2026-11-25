@@ -15,6 +15,7 @@ import {
   type TaskModelsApi,
   type TaskModelsSnapshot,
 } from '../../shared/task-models'
+import { foldModelMenu, toggleGroup } from '../../shared/model-fold'
 import { thinkingLabel, type Availability } from '../../shared/session-settings'
 import { ChoiceMenu } from './ChatControls'
 import { usePortalContainer } from './context'
@@ -42,6 +43,51 @@ function useTaskModels(api: TaskModelsApi | null): TaskModelsSnapshot {
     }
   }, [api])
   return snapshot
+}
+
+function useOlderGroups(): { open: ReadonlySet<string>; toggle(group: string): void } {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  return {
+    open,
+    toggle(group: string) {
+      setOpen((current) => toggleGroup(current, group))
+    },
+  }
+}
+
+function foldedChoiceItems(
+  choices: readonly TaskModelChoice[],
+  selected: string | null,
+  openGroups: ReadonlySet<string>,
+) {
+  const rows = foldModelMenu(
+    choices.map((choice) => ({
+      ...choice,
+      id: taskMenuId(choice),
+      group: choice.accountLabel,
+    })),
+    new Set(selected ? [selected] : []),
+    openGroups,
+  )
+  return rows.map((row) => {
+    if (row.kind === 'older') {
+      return {
+        id: `older:${row.group}`,
+        label: 'Older models',
+        group: row.group,
+        older: { group: row.group, open: row.open },
+      }
+    }
+    const choice = row.model
+    return {
+      id: taskMenuId(choice),
+      label: choice.name,
+      detail: choice.accountLabel,
+      group: choice.accountLabel,
+      tooltip: choice.model,
+      ...(choice.isNew ? { badge: 'New' } : {}),
+    }
+  })
 }
 
 function availabilityOf(snapshot: TaskModelsSnapshot, saving: boolean): Availability {
@@ -169,12 +215,8 @@ function TaskModelBlock({
 }) {
   const selected = choiceFor(choices, tier.model)
   const missing = tier.model !== null && !accounts.includes(tier.model.account)
-  const items = choices.map((choice) => ({
-    id: taskMenuId(choice),
-    label: choice.name,
-    detail: choice.accountLabel,
-    group: choice.accountLabel,
-  }))
+  const older = useOlderGroups()
+  const items = foldedChoiceItems(choices, tier.model ? taskMenuId(tier.model) : null, older.open)
   return (
     <div className="task-model-block">
       <Row label={title} description={description}>
@@ -193,6 +235,7 @@ function TaskModelBlock({
               const entry = parseTaskMenuId(id)
               if (entry) onUpdate({ tier: tierName, model: entry })
             }}
+            onToggleOlder={older.toggle}
           />
           <TaskOptionsMenu
             title={title}
@@ -349,6 +392,7 @@ function ImageModelRow({
   onSelect(image: ChainEntry): void
 }) {
   const selected = choiceFor(choices, image)
+  const older = useOlderGroups()
   return (
     <div className="task-model-block">
       <Row label="Image generation model" description="The model that draws images.">
@@ -357,12 +401,7 @@ function ImageModelRow({
           {...(selected ? { icon: selected.icon } : {})}
           text={modelText(choices, image)}
           availability={availability}
-          items={choices.map((choice) => ({
-            id: taskMenuId(choice),
-            label: choice.name,
-            detail: choice.accountLabel,
-            group: choice.accountLabel,
-          }))}
+          items={foldedChoiceItems(choices, image ? taskMenuId(image) : null, older.open)}
           value={image ? taskMenuId(image) : ''}
           align="end"
           side="bottom"
@@ -370,6 +409,7 @@ function ImageModelRow({
             const entry = parseTaskMenuId(id)
             if (entry) onSelect(entry)
           }}
+          onToggleOlder={older.toggle}
         />
       </Row>
     </div>

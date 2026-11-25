@@ -6,6 +6,7 @@ import type { ModelListState } from "../db/schema.js";
 import { MethodError } from "../protocol/errors.js";
 import { wireForProvider } from "../providers/index.js";
 import { decorateModel, shippedModels } from "./catalog.js";
+import { currentManifest, resolveAccountModels } from "./manifest.js";
 
 export const MODEL_LIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -155,7 +156,23 @@ function present(db: DatabaseSync, header: ListHeader, models: readonly StoredMo
   const fetchedAt = latestOf(models);
   const builtIn =
     header.builtIn || (wireForProvider(header.provider) === undefined && shippedModels(header.provider) !== null && models.length > 0);
-  const info = models.map((model) => decorateModel(model));
+  const resolved = resolveAccountModels(
+    header.provider,
+    models.map((model) => ({
+      id: model.id,
+      label: model.label,
+      efforts: model.efforts,
+      contextWindow: model.contextWindow,
+    })),
+    currentManifest(),
+    now,
+  );
+  const info = resolved.map((model) => ({
+    ...decorateModel(model),
+    name: model.name,
+    status: model.status,
+    isNew: model.isNew,
+  }));
   const base = { account: header.id, models: info, builtIn, fetchedAt };
   let value: ModelList;
   if (header.state === "refreshing") {

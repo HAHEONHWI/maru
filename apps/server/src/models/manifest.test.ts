@@ -1,0 +1,387 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  bundledManifest,
+  currentManifest,
+  displayName,
+  parseModelManifest,
+  refreshManifest,
+  resetManifestForTests,
+  resolveAccountModels,
+  type AccountModel,
+  type ManifestFetch,
+  type ModelManifest,
+} from "./manifest.js";
+
+const NOW = new Date("2026-11-25T12:00:00.000Z");
+const dirs: string[] = [];
+
+afterEach(() => {
+  resetManifestForTests();
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "maru-manifest-"));
+  dirs.push(dir);
+  return dir;
+}
+
+function row(
+  id: string,
+  label: string | null = null,
+  efforts: readonly string[] = [],
+): AccountModel {
+  return { id, label, efforts, contextWindow: null };
+}
+
+function extraManifest(base: ModelManifest, updatedAt: string): ModelManifest {
+  const claude = base.providers["claude"] ?? [];
+  return {
+    ...base,
+    updatedAt,
+    currentModels: {
+      ...base.currentModels,
+      claude: [...(base.currentModels["claude"] ?? []), "claude-extra-9-9"],
+    },
+    providers: {
+      ...base.providers,
+      claude: [
+        ...claude,
+        {
+          slug: "claude-extra-9-9",
+          name: "Claude Extra 9.9",
+          aliases: ["extra"],
+          status: "current",
+          releasedAt: "2026-11-25T00:00:00.000Z",
+        },
+      ],
+    },
+  };
+}
+
+function fetchOf(
+  body: unknown,
+  status = 200,
+): { fetch: ManifestFetch; calls: number } {
+  const state = { calls: 0 };
+  const fetch: ManifestFetch = () => {
+    state.calls += 1;
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    return Promise.resolve(new Response(text, { status }));
+  };
+  return {
+    fetch,
+    get calls() {
+      return state.calls;
+    },
+  };
+}
+
+describe("resolveAccountModels", () => {
+  const manifest = bundledManifest();
+
+  it("collapses a dated id and its alias into one current entry", () => {
+    const resolved = resolveAccountModels(
+      "anthropic",
+      [
+        row("opus", "Opus", ["low"]),
+        row("claude-opus-5-5-20260301", null, ["high"]),
+      ],
+      manifest,
+      NOW,
+    );
+    expect(resolved).toEqual([
+      {
+        id: "claude-opus-5-5",
+        label: "Opus",
+        efforts: ["low", "high"],
+        contextWindow: null,
+        name: "Claude Opus 5.5",
+        status: "current",
+        isNew: true,
+      },
+    ]);
+  });
+
+  it("names an unknown id and marks an older release of that line as legacy", () => {
+    expect(displayName("claude-foo-6-1")).toBe("Claude Foo 6.1");
+    expect(displayName("o1")).toBe("O1");
+    const alone = resolveAccountModels(
+      "anthropic",
+      [row("claude-foo-6-1")],
+      manifest,
+      NOW,
+    );
+    expect(alone[0]).toMatchObject({
+      name: "Claude Foo 6.1",
+      status: "current",
+      isNew: false,
+      id: "claude-foo-6-1",
+    });
+    const pair = resolveAccountModels(
+      "anthropic",
+      [row("claude-foo-6-1"), row("claude-foo-6-2")],
+      manifest,
+      NOW,
+    );
+    expect(pair.map((model) => [model.id, model.name, model.status])).toEqual([
+      ["claude-foo-6-2", "Claude Foo 6.2", "current"],
+      ["claude-foo-6-1", "Claude Foo 6.1", "legacy"],
+    ]);
+  });
+
+  it("lists current Claude models first and folds aliases", () => {
+    const resolved = resolveAccountModels(
+      "claude",
+      [
+        row("fable"),
+        row("opus"),
+        row("sonnet"),
+        row("haiku"),
+        row("claude-haiku-4-5-20251001"),
+        row("claude-opus-4-6"),
+        row("claude-opus-5-5"),
+      ],
+      manifest,
+      NOW,
+    );
+    expect(resolved.map((model) => model.name)).toEqual([
+      "Claude Fable 5.2",
+      "Claude Opus 5.5",
+      "Claude Sonnet 5.5",
+      "Claude Haiku 5.5",
+      "Claude Haiku 4.5",
+      "Claude Opus 4.6",
+    ]);
+    expect(new Set(resolved.map((model) => model.id)).size).toBe(
+      resolved.length,
+    );
+    expect(
+      resolved.find((model) => model.id === "claude-fable-5-2")?.isNew,
+    ).toBe(true);
+    expect(
+      resolved.find((model) => model.id === "claude-sonnet-5-5")?.isNew,
+    ).toBe(false);
+    expect(
+      resolved.find((model) => model.id === "claude-haiku-4-5")?.status,
+    ).toBe("legacy");
+  });
+
+  it("resolves Codex, Grok, Cursor, and Antigravity aliases inside their catalogs", () => {
+    expect(
+      resolveAccountModels("openai", [row("gpt-5")], manifest, NOW)[0],
+    ).toMatchObject({
+      id: "gpt-5",
+      name: "GPT-5",
+      status: "legacy",
+    });
+    expect(
+      resolveAccountModels("xai", [row("grok")], manifest, NOW)[0],
+    ).toMatchObject({
+      id: "grok-4",
+      name: "Grok 4",
+      status: "current",
+    });
+    expect(
+      resolveAccountModels("cursor", [row("composer")], manifest, NOW)[0],
+    ).toMatchObject({
+      id: "composer-1-5",
+      name: "Composer 1.5",
+      status: "current",
+    });
+    expect(
+      resolveAccountModels(
+        "antigravity",
+        [row("gemini-2.5-pro")],
+        manifest,
+        NOW,
+      )[0],
+    ).toMatchObject({
+      id: "gemini-2-5-pro",
+      name: "Gemini 2.5 Pro",
+      status: "legacy",
+    });
+    expect(
+      resolveAccountModels("openai", [row("opus")], manifest, NOW)[0],
+    ).toMatchObject({
+      id: "opus",
+      name: "Opus",
+      status: "current",
+    });
+  });
+
+  it("treats a release that is exactly seven days old as not new", () => {
+    const sample: ModelManifest = {
+      version: 1,
+      updatedAt: "2026-11-25T00:00:00.000Z",
+      currentModels: { claude: ["claude-test-1-0"] },
+      providers: {
+        claude: [
+          {
+            slug: "claude-test-1-0",
+            name: "Claude Test 1.0",
+            aliases: [],
+            status: "current",
+            releasedAt: "2026-11-18T12:00:00.000Z",
+          },
+        ],
+      },
+    };
+    expect(
+      resolveAccountModels(
+        "anthropic",
+        [row("claude-test-1-0")],
+        sample,
+        NOW,
+      )[0]?.isNew,
+    ).toBe(false);
+  });
+
+  it("rejects a manifest whose aliases point at two slugs", () => {
+    expect(
+      parseModelManifest({
+        version: 1,
+        updatedAt: "2026-11-25T00:00:00.000Z",
+        currentModels: {},
+        providers: {
+          claude: [
+            {
+              slug: "claude-a-1",
+              name: "A",
+              aliases: ["same"],
+              status: "current",
+            },
+            {
+              slug: "claude-b-1",
+              name: "B",
+              aliases: ["same"],
+              status: "current",
+            },
+          ],
+        },
+      }),
+    ).toBeNull();
+    expect(bundledManifest().currentModels["claude"]?.[0]).toBe(
+      "claude-fable-5-2",
+    );
+  });
+});
+
+describe("refreshManifest", () => {
+  it("fetches, caches, and falls back when the network fails", async () => {
+    const dir = tempDir();
+    const remote = extraManifest(bundledManifest(), "2026-11-26T00:00:00.000Z");
+    const ok = fetchOf(remote);
+    const first = await refreshManifest({
+      dataDir: dir,
+      fetch: ok.fetch,
+      now: NOW,
+    });
+    expect(first.source).toBe("remote");
+    expect(
+      currentManifest().providers["claude"]?.some(
+        (model) => model.slug === "claude-extra-9-9",
+      ),
+    ).toBe(true);
+    expect(
+      resolveAccountModels(
+        "anthropic",
+        [row("extra")],
+        currentManifest(),
+        NOW,
+      )[0]?.name,
+    ).toBe("Claude Extra 9.9");
+
+    const skipped = fetchOf(remote);
+    const second = await refreshManifest({
+      dataDir: dir,
+      fetch: skipped.fetch,
+      now: new Date(NOW.getTime() + 30 * 60 * 1000),
+    });
+    expect(second.source).toBe("cache");
+    expect(skipped.calls).toBe(0);
+
+    resetManifestForTests();
+    const offline = fetchOf("nope", 500);
+    const bundled = await refreshManifest({
+      dataDir: tempDir(),
+      fetch: offline.fetch,
+      now: NOW,
+    });
+    expect(bundled.source).toBe("bundle");
+    expect(
+      resolveAccountModels(
+        "anthropic",
+        [row("opus")],
+        currentManifest(),
+        NOW,
+      )[0]?.id,
+    ).toBe("claude-opus-5-5");
+
+    resetManifestForTests();
+    const cachedDir = tempDir();
+    await refreshManifest({
+      dataDir: cachedDir,
+      fetch: fetchOf(remote).fetch,
+      now: NOW,
+    });
+    const failed = fetchOf("{}", 500);
+    const kept = await refreshManifest({
+      dataDir: cachedDir,
+      fetch: failed.fetch,
+      now: new Date(NOW.getTime() + 61 * 60 * 1000),
+    });
+    expect(kept.source).toBe("cache");
+    expect(failed.calls).toBe(1);
+    expect(
+      resolveAccountModels(
+        "anthropic",
+        [row("extra")],
+        currentManifest(),
+        NOW,
+      )[0]?.name,
+    ).toBe("Claude Extra 9.9");
+
+    const invalid = fetchOf("not-json");
+    const still = await refreshManifest({
+      dataDir: cachedDir,
+      fetch: invalid.fetch,
+      now: new Date(NOW.getTime() + 122 * 60 * 1000),
+    });
+    expect(still.source).toBe("cache");
+    expect(
+      currentManifest().providers["claude"]?.some(
+        (model) => model.slug === "claude-extra-9-9",
+      ),
+    ).toBe(true);
+
+    resetManifestForTests();
+    const older = extraManifest(bundledManifest(), "2020-01-01T00:00:00.000Z");
+    const aged = await refreshManifest({
+      dataDir: tempDir(),
+      fetch: fetchOf(older).fetch,
+      now: NOW,
+    });
+    expect(aged.source).toBe("bundle");
+    expect(
+      resolveAccountModels(
+        "anthropic",
+        [row("extra")],
+        currentManifest(),
+        NOW,
+      )[0]?.name,
+    ).not.toBe("Claude Extra 9.9");
+    expect(
+      resolveAccountModels(
+        "anthropic",
+        [row("opus")],
+        currentManifest(),
+        NOW,
+      )[0]?.id,
+    ).toBe("claude-opus-5-5");
+  });
+});

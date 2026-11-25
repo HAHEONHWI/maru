@@ -38,6 +38,8 @@ export type ModelOption = {
   thinkingDefault: string | null
   group?: string
   short?: string
+  status?: 'current' | 'legacy'
+  isNew?: boolean
 }
 
 export type SessionSettings = {
@@ -92,7 +94,9 @@ export function thinkingLevelsFor(view: ControlsView, model: string | null): Cho
 
 export function modelName(view: ControlsView, ref: string | null): string {
   if (!ref) return 'Default model'
-  return view.models.find((option) => option.ref === ref)?.name ?? ref.slice(ref.indexOf('/') + 1)
+  const option = view.models.find((candidate) => candidate.ref === ref)
+  if (!option) return ref.slice(ref.indexOf('/') + 1)
+  return option.short ?? option.name
 }
 
 export type Availability = { ok: true } | { ok: false; reason: string }

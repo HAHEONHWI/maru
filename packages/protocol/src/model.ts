@@ -543,13 +543,20 @@ export const account = tagged("kind", {
 });
 export type Account = Infer<typeof account>;
 
-export const modelInfo = object({
-  id: modelId,
-  label: nullable(label),
-  efforts: array(effort, { max: 16 }),
-  contextWindow: nullable(integer({ min: 1 })),
-  images: boolean,
-});
+export const modelInfo = object(
+  {
+    id: modelId,
+    label: nullable(label),
+    efforts: array(effort, { max: 16 }),
+    contextWindow: nullable(integer({ min: 1 })),
+    images: boolean,
+  },
+  {
+    name: label,
+    status: oneOf(["current", "legacy"]),
+    isNew: boolean,
+  },
+);
 export type ModelInfo = Infer<typeof modelInfo>;
 
 const modelListCommon = {
