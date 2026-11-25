@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-import type { CatalogPlugin } from "@chaeyn/maru-protocol";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { isPlainObject, type CatalogPlugin } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
+import { loadCatalog, shippedCatalogRoot } from "../plugins/catalog.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
 
@@ -32,15 +34,24 @@ export function parsePluginArgs(argv: readonly string[]): PluginArgs {
   throw new UsageError("usage: maru plugin search | ls | install | rm");
 }
 
-export async function runPlugin(args: PluginArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
+export async function runPlugin(
+  args: PluginArgs,
+  socketPath: string,
+  options: RunOptions,
+  dataDir: string,
+): Promise<CliResult> {
   if (args.action === "search") {
     const params = args.query === undefined ? {} : { query: args.query };
     const listed = await callMethod(socketPath, "plugin.catalog", params, undefined, options.env);
-    return { exitCode: 0, stdout: formatPlugins(listed.plugins), stderr: "" };
+    return { exitCode: 0, stdout: formatPlugins(listed.plugins, new Map(), new Set(), false), stderr: "" };
   }
   if (args.action === "ls") {
     const listed = await callMethod(socketPath, "plugin.catalog", {}, undefined, options.env);
-    return { exitCode: 0, stdout: formatPlugins(listed.plugins), stderr: "" };
+    return {
+      exitCode: 0,
+      stdout: formatPlugins(listed.plugins, readInstalledPluginVersions(dataDir), shippedCatalogIds(), true),
+      stderr: "",
+    };
   }
   if (args.action === "install-catalog") {
     const installed = await callMethod(
@@ -103,14 +114,73 @@ function formatInstall(result: { readonly plugin: { readonly id: string }; reado
   return `installed ${result.plugin.id}\n${skipped}`;
 }
 
-function formatPlugins(plugins: readonly CatalogPlugin[]): string {
+const PLUGIN_ID = /^[a-z0-9-]{1,32}$/;
+
+export function readInstalledPluginVersions(dataDir: string): Map<string, string> {
+  const versions = new Map<string, string>();
+  let names: string[];
+  try {
+    names = readdirSync(join(dataDir, "plugins"));
+  } catch {
+    return versions;
+  }
+  for (const name of names) {
+    if (!PLUGIN_ID.test(name)) continue;
+    const version = versionOf(join(dataDir, "plugins", name));
+    if (version !== null) versions.set(name, version);
+  }
+  return versions;
+}
+
+export function formatPlugins(
+  plugins: readonly CatalogPlugin[],
+  installedVersions: ReadonlyMap<string, string>,
+  catalogIds: ReadonlySet<string>,
+  versions: boolean,
+): string {
   if (plugins.length === 0) return "no plugins\n";
   return plugins
-    .map((plugin) => {
-      const installed = plugin.installed ? "  installed" : "";
-      return `${plugin.id}  ${plugin.title}  ${plugin.summary}${installed}\n`;
-    })
+    .map((plugin) => `${plugin.id}  ${plugin.title}  ${plugin.summary}${pluginSuffix(plugin, installedVersions, catalogIds, versions)}\n`)
     .join("");
+}
+
+function shippedCatalogIds(): Set<string> {
+  const root = shippedCatalogRoot();
+  if (root === null) return new Set();
+  return new Set(loadCatalog(root).map((entry) => entry.id));
+}
+
+function pluginSuffix(
+  plugin: CatalogPlugin,
+  installedVersions: ReadonlyMap<string, string>,
+  catalogIds: ReadonlySet<string>,
+  versions: boolean,
+): string {
+  if (!versions) return plugin.installed ? "  installed" : "";
+  const installed = installedVersions.get(plugin.id);
+  if (!catalogIds.has(plugin.id)) {
+    if (!plugin.installed) return "";
+    return installed === undefined ? "  installed" : `  installed ${installed}`;
+  }
+  const shipped = `shipped ${plugin.version}`;
+  if (!plugin.installed) return `  ${shipped}`;
+  if (installed === undefined) return `  installed  ${shipped}`;
+  return `  installed ${installed}  ${shipped}`;
+}
+
+function versionOf(dir: string): string | null {
+  const file = join(dir, "plugin.json");
+  try {
+    const info = lstatSync(dir);
+    const fileInfo = lstatSync(file);
+    if (info.isSymbolicLink() || !info.isDirectory() || fileInfo.isSymbolicLink() || !fileInfo.isFile()) return null;
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (!isPlainObject(parsed) || typeof parsed.version !== "string") return null;
+    if (parsed.version.length < 1 || parsed.version.length > 64) return null;
+    return parsed.version;
+  } catch {
+    return null;
+  }
 }
 
 function rejectSecretFlag(token: string): void {

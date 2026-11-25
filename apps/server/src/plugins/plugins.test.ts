@@ -282,11 +282,12 @@ describe("plugins", () => {
     if (root === null) throw new Error("shipped catalog missing");
     const catalog = loadCatalog(root);
     expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "github", "google", "notion", "slack"]);
-    expect(catalog.every((entry) => entry.version === "1.0.0")).toBe(true);
+    expect(catalog.find((entry) => entry.id === "google")?.version).toBe("1.1.0");
+    expect(catalog.filter((entry) => entry.id !== "google").every((entry) => entry.version === "1.0.0")).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);
       expect(manifest.id).toBe(entry.id);
-      expect(manifest.version).toBe("1.0.0");
+      expect(manifest.version).toBe(entry.version);
       expect(JSON.stringify(manifest)).not.toContain(CANARY);
       for (const connector of manifest.connectors) {
         expect(connector.toolRules.length, `${entry.id}/${connector.id}`).toBeGreaterThan(0);
