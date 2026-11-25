@@ -14,6 +14,7 @@ import type { LocalFilesApi } from './local-files'
 import type { WorkersApi } from './jobs'
 import type { MemoryApi } from './memory'
 import type { DocumentsApi } from './documents'
+import type { DiscordPresenceApi } from './discord-presence'
 import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
@@ -71,6 +72,8 @@ export interface MaruBridge {
   readonly usage?: UsageApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
+  /** Absent in a browser preview. Hidden in the app until the Discord application id is set. */
+  readonly discord?: DiscordPresenceApi
   readonly documents: DocumentsApi
   readonly clipboard: ClipboardApi
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>

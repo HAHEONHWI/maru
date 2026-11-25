@@ -33,6 +33,7 @@ import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
 import { readLocalImageBytes, registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
+import { startDiscordPresence } from './discord/start'
 import { startApprovals } from './approvals/ipc'
 import { conversationSessionKey } from './server/assistant'
 import { BUILD_COMMIT } from './build-info'
@@ -773,6 +774,13 @@ async function runApp(): Promise<void> {
   })
   await createMainWindow()
   const dockBadge = createDockBadge((count) => app.setBadgeCount(count))
+  const discordPresence = await startDiscordPresence({
+    userData,
+    ipc: ipcMain,
+    getWindow: () => mainWindow,
+    log: (message) => log.info('discord', message),
+  })
+  app.on('will-quit', () => discordPresence.stop())
   startAssistant(() => mainWindow, {
     notificationSettings,
     dockBadge,
@@ -780,6 +788,7 @@ async function runApp(): Promise<void> {
     serverMedia,
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     warn: (message) => log.warn('maru-server', message),
+    onRun: (run) => discordPresence.noteRun(run),
   })
   const stopApprovals = startApprovals(
     () => BrowserWindow.getAllWindows()[0] ?? null,

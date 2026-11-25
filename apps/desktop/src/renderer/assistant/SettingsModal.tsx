@@ -33,6 +33,7 @@ import { importApi } from './fakeImport'
 import { useServerDevices } from './useServerDevices'
 import { ConnectorsSettings } from './ConnectorsSettings'
 import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
+import { DiscordPresenceSettings } from './DiscordPresenceSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
 import { UsageSettings } from '../usage/UsageSettings'
@@ -238,6 +239,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
       </Group>
       <ChatDefaults />
       <ServerDefaults />
+      <DiscordPresenceSettings />
       <UpdateSettings />
       <AboutBuildLabel versions={versions} />
     </>
