@@ -7,11 +7,15 @@
 export const RELEASE_VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(beta|nightly|dev)\.(0|[1-9]\d*))?$/;
 
-/** Oldest desktop this server will keep talking to. */
-export const MIN_DESKTOP_VERSION = "0.1.0";
+/**
+ * Oldest desktop this server will keep talking to. The floor is the first
+ * Beta of the line, because a Beta sorts below its stable release and the
+ * 0.1.0 line ships as Betas first.
+ */
+export const MIN_DESKTOP_VERSION = "0.1.0-beta.1";
 
-/** Oldest server this desktop will keep talking to. */
-export const MIN_SERVER_VERSION = "0.1.0";
+/** Oldest server this desktop will keep talking to. Same rule as the desktop floor. */
+export const MIN_SERVER_VERSION = "0.1.0-beta.1";
 
 export type ReleaseChannel = "beta" | "dev" | "nightly";
 

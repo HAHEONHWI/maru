@@ -45,8 +45,19 @@ describe("checkPeers", () => {
       checkPeers({
         desktop: MIN_DESKTOP_VERSION,
         minServer: MIN_SERVER_VERSION,
-        server: "0.1.0",
-        minDesktop: "0.1.0",
+        server: MIN_SERVER_VERSION,
+        minDesktop: MIN_DESKTOP_VERSION,
+      }),
+    ).toEqual({ kind: "ok" });
+  });
+
+  it("accepts a Beta desktop and a Beta server of the current line", () => {
+    expect(
+      checkPeers({
+        desktop: "0.1.0-beta.2",
+        minServer: MIN_SERVER_VERSION,
+        server: "0.1.0-beta.1",
+        minDesktop: MIN_DESKTOP_VERSION,
       }),
     ).toEqual({ kind: "ok" });
   });
