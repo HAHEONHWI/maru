@@ -418,6 +418,37 @@ export const STATES = [
     reveal: ".connectors-settings > section:last-of-type",
   },
   { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
+  { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
+  {
+    id: "connect-apps-detail",
+    scenario: "server",
+    enter: ["connect-apps", "detail"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-connecting",
+    scenario: "server",
+    enter: ["connect-apps", "connecting"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-toast",
+    scenario: "server",
+    enter: ["connect-apps", "toast"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-error",
+    scenario: "server",
+    enter: ["connect-apps", "error"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-connected",
+    scenario: "server",
+    enter: ["connect-apps", "connected"],
+    reveal: ".connect-apps",
+  },
   {
     id: "connect-card-install",
     scenario: "server",
@@ -1706,6 +1737,64 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
       );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "connect-apps") {
+    const open = await wait(
+      () => document.querySelector("button[aria-label='Connect apps']"),
+      "Connect apps",
+    );
+    open.click();
+    await wait(() => document.querySelector(".connect-apps"), "connect apps dialog");
+    await wait(
+      () => document.querySelector("input[aria-label='Search apps and skills']"),
+      "search apps",
+    );
+    const openGmail = async () => {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-app-open")].find(
+            (button) => button.textContent.trim() === "Gmail",
+          ),
+        "Gmail",
+      );
+      row.click();
+      await wait(() => document.querySelector("[data-view=detail]"), "app detail");
+    };
+    if (arg === "detail" || arg === "connecting" || arg === "error" || arg === "toast") {
+      await openGmail();
+    }
+    if (arg === "connecting") globalThis.__maruConnectPace = "hang";
+    if (arg === "error") globalThis.__maruConnectPace = "fail";
+    if (arg === "toast") delete globalThis.__maruConnectPace;
+    if (arg === "connecting" || arg === "error" || arg === "toast") {
+      const connect = await wait(
+        () => document.querySelector("button[aria-label='Connect Gmail']"),
+        "Connect Gmail",
+      );
+      connect.click();
+    }
+    if (arg === "connecting") {
+      await wait(() => document.querySelector("[data-connect=connecting]"), "connecting");
+    }
+    if (arg === "error") {
+      await wait(() => document.querySelector(".connect-apps-error"), "connect error");
+    }
+    if (arg === "toast") {
+      await wait(() => document.querySelector(".connect-apps-toast"), "added toast");
+    }
+    if (arg === "connected") {
+      const list = await wait(
+        () =>
+          [...document.querySelectorAll("button")].find((button) =>
+            /connected/.test(button.textContent || ""),
+          ),
+        "connected list",
+      );
+      list.click();
+      await wait(() => document.querySelector("[data-view=connected]"), "connected apps");
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

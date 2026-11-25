@@ -216,8 +216,23 @@ describe("plugins", () => {
     const db = open();
     const data = join(tempRoot(), "data");
     expect(catalogPlugins(db, "notion").plugins).toEqual([
-      { id: "notion", title: "Notion", summary: "Notes and docs.", version: "1.0.0", installed: false },
+      {
+        id: "notion",
+        title: "Notion",
+        summary: "Notes and docs.",
+        version: "1.0.0",
+        installed: false,
+        icon: "notion",
+        category: "productivity",
+        developer: "Maru",
+        website: "https://www.notion.com",
+        description: "Search, read, and write pages in a workspace.",
+        recommended: true,
+        skills: [{ name: "notion", description: "Work with Notion pages, databases, and comments." }],
+        connectors: [{ id: "notion", title: "Notion", auth: "oauth", keyFields: [] }],
+      },
     ]);
+    expect(catalogPlugins(db, "pages").plugins.map((plugin) => plugin.id)).toEqual(["notion"]);
     const pocket = writePlugin(join(tempRoot(), "src"), {
       id: "pocket",
       description: "Pocket notes",
@@ -239,7 +254,21 @@ describe("plugins", () => {
     installPlugin(db, data, { key: KEY, folder: pocket }, NOW, ACTOR);
     const found = catalogPlugins(db, "pocket").plugins;
     expect(found).toEqual([
-      { id: "pocket", title: "Pocket notes", summary: "Pocket notes", version: "1.0.0", installed: true },
+      {
+        id: "pocket",
+        title: "Pocket notes",
+        summary: "Pocket notes",
+        version: "1.0.0",
+        installed: true,
+        icon: "pocket",
+        category: "more",
+        developer: "",
+        website: "",
+        description: "Pocket notes",
+        recommended: false,
+        skills: [{ name: "pocket", description: "" }],
+        connectors: [],
+      },
     ]);
     const all = catalogPlugins(db, "");
     expect(all.plugins).toHaveLength(loadCatalog(root).length + 1);
@@ -281,9 +310,17 @@ describe("plugins", () => {
     const root = shippedCatalogRoot();
     if (root === null) throw new Error("shipped catalog missing");
     const catalog = loadCatalog(root);
-    expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "github", "google", "notion", "slack"]);
-    expect(catalog.find((entry) => entry.id === "google")?.version).toBe("1.1.0");
-    expect(catalog.filter((entry) => entry.id !== "google").every((entry) => entry.version === "1.0.0")).toBe(true);
+    expect(catalog.map((entry) => entry.id)).toEqual([
+      "cloudflare",
+      "figma",
+      "github",
+      "gmail",
+      "google-calendar",
+      "google-drive",
+      "notion",
+      "slack",
+    ]);
+    expect(catalog.every((entry) => entry.version === "1.0.0")).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);
       expect(manifest.id).toBe(entry.id);
@@ -293,8 +330,19 @@ describe("plugins", () => {
         expect(connector.toolRules.length, `${entry.id}/${connector.id}`).toBeGreaterThan(0);
       }
     }
-    const google = readPlugin(catalogDir(catalog, "google"));
-    expect(google.connectors.map((connector) => connector.id)).toEqual(["calendar", "drive", "gmail"]);
+    for (const id of ["gmail", "google-calendar", "google-drive"] as const) {
+      const manifest = readPlugin(catalogDir(catalog, id));
+      expect(manifest.connectors, id).toHaveLength(1);
+      const connector = manifest.connectors[0];
+      if (connector === undefined) throw new Error(`missing connector ${id}`);
+      const product = id === "gmail" ? "gmail" : id === "google-drive" ? "drive" : "calendar";
+      expect(connector.id).toBe(product);
+      expect(connector.auth).toBe("oauth");
+      expect(connector.transport).toBe("http");
+      if (connector.transport === "http") expect(connector.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      expect(connector.toolRules.length).toBeGreaterThan(0);
+      expect(connector.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
+    }
     const github = readPlugin(catalogDir(catalog, "github"));
     expect(github.connectors[0]?.auth).toBe("key");
     const githubFields = github.connectors[0]?.keyFields ?? [];

@@ -53,12 +53,26 @@ export type ServerConnector = {
   connections: readonly ServerConnection[]
 }
 
+/** Store row returned by `plugin.catalog`. Same fields as the protocol `CatalogPlugin`. */
 export type ServerCatalogPlugin = {
   id: string
   title: string
   summary: string
   version: string
   installed: boolean
+  icon: string
+  category: 'productivity' | 'communication' | 'design-media' | 'developer' | 'more' | 'this-mac'
+  developer: string
+  website: string
+  description: string
+  recommended: boolean
+  skills: readonly { name: string; description: string }[]
+  connectors: readonly {
+    id: string
+    title: string
+    auth: ServerConnectorAuth
+    keyFields: readonly ServerKeyField[]
+  }[]
 }
 
 export type ServerConnectorsSnapshot =

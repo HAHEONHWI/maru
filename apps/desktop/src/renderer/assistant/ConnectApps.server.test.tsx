@@ -1,0 +1,242 @@
+// @vitest-environment jsdom
+import { generateKeyPairSync, sign } from 'node:crypto'
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantApi } from '../../shared/assistant'
+import type { ServerConnectorsApi } from '../../shared/server-connectors'
+import { maruServerAccountSource } from '../../main/server/accounts'
+import {
+  createServerConnectorsService,
+  type ConnectorSignIn,
+  type ServerConnectorsService,
+} from '../../main/server/connectors'
+import { FakeMaruServer, testCatalogPlugin, testConnector } from '../../main/server/fake-server'
+import { createMaruServerService } from '../../main/server/service'
+import { ConnectAppsDialog } from './ConnectApps'
+import { AssistantContext } from './context'
+import { createAssistantStore } from './store'
+import { UiProvider } from './ui'
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+)
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  cleanup()
+  for (const step of cleanups.splice(0).reverse()) await step()
+})
+
+function identity() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  return {
+    publicKey: String(publicKey.export({ format: 'jwk' }).x),
+    sign: (text: string) => sign(null, Buffer.from(text, 'utf8'), privateKey).toString('base64url'),
+  }
+}
+
+const CREDENTIAL = {
+  issuer: 'https://auth.example.com',
+  tokenEndpoint: 'https://auth.example.com/token',
+  clientId: 'issued-client',
+  accessToken: 'access-1',
+  refreshToken: 'refresh-1',
+  expiresAt: '2026-11-20T10:00:00.000Z',
+  scopes: ['read'],
+  resource: 'https://google.maru.chaeyn.com/mcp/gmail',
+}
+
+const GMAIL_URL = 'https://google.maru.chaeyn.com/mcp/gmail'
+
+async function startServer() {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  server.setCatalog([
+    {
+      plugin: testCatalogPlugin('gmail', {
+        title: 'Gmail',
+        summary: 'Mail.',
+        category: 'communication',
+        developer: 'Maru',
+        website: 'https://mail.google.com',
+        description: 'Read mail and leave replies as drafts.',
+        recommended: true,
+        skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
+        connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
+      }),
+      connectors: [
+        testConnector('gmail', {
+          title: 'Gmail',
+          target: { transport: 'http', url: GMAIL_URL },
+          auth: 'oauth',
+        }),
+      ],
+    },
+    {
+      plugin: testCatalogPlugin('google-calendar', {
+        title: 'Google Calendar',
+        summary: 'Calendar.',
+        category: 'productivity',
+        developer: 'Maru',
+        website: 'https://calendar.google.com',
+        description: 'See the day and add events.',
+        recommended: true,
+        connectors: [{ id: 'calendar', title: 'Google Calendar', auth: 'oauth', keyFields: [] }],
+      }),
+      connectors: [
+        testConnector('calendar', {
+          title: 'Google Calendar',
+          target: { transport: 'http', url: 'https://google.maru.chaeyn.com/mcp/calendar' },
+          auth: 'oauth',
+        }),
+      ],
+    },
+  ])
+  return server
+}
+
+async function openClient(
+  server: FakeMaruServer,
+  signIn: ConnectorSignIn,
+): Promise<ServerConnectorsService> {
+  let text: string | null = null
+  const connection = createMaruServerService({
+    file: { read: () => text, write: (next) => (text = next) },
+    identity: identity(),
+    headers: () => undefined,
+    fetch: (url, init) => fetch(url, init),
+    deviceName: 'Maru (desktop)',
+    log: () => undefined,
+    client: { delay: () => 5 },
+  })
+  const connectors = createServerConnectorsService({
+    source: maruServerAccountSource(connection),
+    signIn,
+  })
+  cleanups.push(() => {
+    connectors.stop()
+    connection.stop()
+  })
+  const paired = await connection.pair({ url: server.url, code: server.issueCode() })
+  expect(paired.ok).toBe(true)
+  await vi.waitFor(() => expect(['ready', 'failed']).toContain(connectors.snapshot().state))
+  return connectors
+}
+
+function apiOf(service: ServerConnectorsService): ServerConnectorsApi {
+  return {
+    snapshot: async () => service.snapshot(),
+    catalog: (query) => service.catalog(query),
+    install: (plugin) => service.install(plugin),
+    add: (input) => service.add(input),
+    update: (input) => service.update(input),
+    remove: (id) => service.remove(id),
+    connect: (input) => service.connect(input),
+    cancel: async () => service.cancel(),
+    updateConnection: (input) => service.updateConnection(input),
+    signOut: (id) => service.signOut(id),
+    test: (id) => service.test(id),
+    onChange: (listener) => service.onChange(listener),
+  }
+}
+
+function environment(serverConnectors: ServerConnectorsApi) {
+  return {
+    store: createAssistantStore({
+      snapshot: async () => ({
+        index: { connection: { kind: 'idle' }, agents: [], sessions: [], routines: [] },
+        runs: [],
+        subagents: [],
+      }),
+      subscribe: () => () => undefined,
+    } as unknown as AssistantApi),
+    platform: 'linux',
+    versions: null,
+    hasApprovals: false,
+    connection: null,
+    memory: null,
+    workers: null,
+    workspaceLayout: null,
+    serverConnectors,
+  }
+}
+
+function openWindow(children: ReactNode, api: ServerConnectorsApi) {
+  const host = document.createElement('div')
+  document.body.append(host)
+  render(
+    <AssistantContext.Provider value={environment(api)}>
+      <UiProvider container={host}>{children}</UiProvider>
+    </AssistantContext.Provider>,
+    { container: host },
+  )
+  return within(host)
+}
+
+async function click(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(element)
+  })
+}
+
+describe('Connect apps dialog', () => {
+  it('searches, filters, and connects Gmail', async () => {
+    const urls: string[] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        urls.push(input.serverUrl)
+        return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('heading', { name: 'Connect apps' })
+    await view.findByRole('button', { name: 'Gmail' })
+
+    const search = view.getByRole('textbox', { name: 'Search apps and skills' })
+    fireEvent.change(search, { target: { value: 'draft' } })
+    expect(view.getByRole('button', { name: 'Gmail' })).toBeTruthy()
+    expect(view.queryByRole('button', { name: 'Google Calendar' })).toBeNull()
+
+    fireEvent.change(search, { target: { value: '' } })
+    await click(view.getByRole('button', { name: 'Communication' }))
+    expect(view.getByRole('button', { name: 'Gmail' })).toBeTruthy()
+    expect(view.queryByRole('button', { name: 'Google Calendar' })).toBeNull()
+
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
+    })
+    expect(urls).toEqual([GMAIL_URL])
+    expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
+    expect(view.getByRole('status').textContent).toContain('Added Gmail')
+  })
+
+  it('keeps a failed sign-in on the page with Retry', async () => {
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async () => {
+        throw new Error('The window was closed.')
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    expect((await view.findByRole('alert')).textContent).toContain('The window was closed.')
+    expect(view.getByRole('button', { name: 'Retry Gmail' })).toBeTruthy()
+  })
+})

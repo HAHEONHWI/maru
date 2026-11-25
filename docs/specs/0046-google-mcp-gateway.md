@@ -62,11 +62,11 @@ Dynamic registration accepts only `http` loopback (`127.0.0.1` or `localhost`, a
 
 ## Catalog
 
-`catalog/google/maru.json` sets `auth` to `oauth` and `fields` to `[]` for all three connectors. `mcp.json` lists the gateway URL first and keeps the `stdio` bridge. The plugin reader picks the first server that can carry the auth, so the gateway URL is the one Settings uses. The bridge remains for a custom connector that supplies the user's own client.
+The catalog lists three plugins, `gmail`, `google-calendar`, and `google-drive`. Each `maru.json` sets `auth` to `oauth` and `fields` to `[]` for its one connector (`gmail`, `calendar`, or `drive`). Each `mcp.json` lists only that product's gateway URL: `https://google.maru.chaeyn.com/mcp/gmail`, `/mcp/calendar`, or `/mcp/drive`.
 
-The catalog version of this plugin is `1.1.0`. On the next daemon start, an install that is still the `1.0.0` plugin (`auth: key` and the stdio bridge) is updated in place to these three gateway connectors with `auth: oauth`. Connections, tool rules, and the enabled flag stay. The key fields are cleared. Spec [0028](0028-connectors.md) describes the update.
+Tool definitions stay in `catalog/google/server/tools.mjs`. The bridge at `catalog/google/server/google.mjs` stays for a custom connector that supplies the user's own client. Maru does not ship that bridge inside the three plugins. Delete tools stay `irreversible`. `gmail_send_message` stays `send`.
 
-Tool definitions are shared by `catalog/google/server/tools.mjs`. The bridge and the Worker call the same functions. Delete tools stay `irreversible`. `gmail_send_message` stays `send`.
+An install of the old `google` catalog plugin is split on daemon start, before the in-place catalog update in spec [0028](0028-connectors.md). Connector ids stay `gmail`, `calendar`, and `drive`, so connections, tool rules, guidelines, and the enabled flag stay, and the rows point at the gateway with `auth: oauth`. A connection that was not OAuth becomes `needs_auth` unless it is disabled. Its key fields and sign-in columns are cleared. An unlocked secret store deletes that secret. A locked store updates the rows and removes the secret on a later unlocked start. An OAuth connection stays signed in. A plugin folder the user installed under the name `google` is left alone. A connector the user already removed is not put back. Later version changes of the three plugins use the in-place update.
 
 ## Owner setup
 

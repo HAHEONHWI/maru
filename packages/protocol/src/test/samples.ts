@@ -1279,7 +1279,23 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{}, { query: "notes" }],
     result: [
       {
-        plugins: [{ id: "notes", title: "Notes", summary: "Notes and docs.", version: "1.0.0", installed: false }],
+        plugins: [
+          {
+            id: "notes",
+            title: "Notes",
+            summary: "Notes and docs.",
+            version: "1.0.0",
+            installed: false,
+            icon: "notes",
+            category: "productivity",
+            developer: "Maru",
+            website: "https://example.com",
+            description: "Notes and docs.",
+            recommended: false,
+            skills: [],
+            connectors: [],
+          },
+        ],
       },
     ],
   },

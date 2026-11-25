@@ -11,6 +11,7 @@ import {
 } from '../../shared/server-connectors'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
+import { ConnectAppsDialog } from './ConnectApps'
 import { ConnectorAddForms } from './ConnectorAddForms'
 import { ConnectionStateLine, StatusLine } from './connectorStatus'
 import { resultNotice, type Notice } from './connectorView'
@@ -633,6 +634,7 @@ export function ConnectorsSettings({ api: given }: { api?: ServerConnectorsApi |
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [catalogTick, setCatalogTick] = useState(0)
+  const [connectAppsOpen, setConnectAppsOpen] = useState(false)
 
   if (!api || snapshot.state === 'off') return null
 
@@ -706,6 +708,15 @@ export function ConnectorsSettings({ api: given }: { api?: ServerConnectorsApi |
         every server bot shares them. Sign-in runs on this computer and the credential is sealed on
         Maru Server.
       </p>
+      <button
+        type="button"
+        className="text-button connect-apps-settings"
+        data-variant="primary"
+        onClick={() => setConnectAppsOpen(true)}
+      >
+        Connect apps
+      </button>
+      <ConnectAppsDialog api={api} open={connectAppsOpen} onOpenChange={setConnectAppsOpen} />
       <section className="settings-group" aria-labelledby="connectors-installed-title">
         <h4 className="settings-group-title" id="connectors-installed-title">
           Connectors

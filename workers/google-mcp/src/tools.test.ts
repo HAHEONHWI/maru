@@ -6,7 +6,12 @@ type Catalog = {
   readonly connectors: Readonly<Record<string, { readonly tools: Readonly<Record<string, { readonly effect: string }>> }>>;
 };
 
-const catalog = JSON.parse(readFileSync(new URL("../../../catalog/google/maru.json", import.meta.url), "utf8")) as Catalog;
+const catalog = { connectors: {} as Catalog["connectors"] };
+for (const id of ["gmail", "google-calendar", "google-drive"]) {
+  const file = new URL(`../../../catalog/${id}/maru.json`, import.meta.url);
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as Catalog;
+  Object.assign(catalog.connectors, parsed.connectors);
+}
 
 describe("shared Google tools", () => {
   it("matches the catalog tool names", () => {

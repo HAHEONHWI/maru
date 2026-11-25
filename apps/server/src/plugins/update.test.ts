@@ -38,7 +38,7 @@ afterEach(async () => {
 });
 
 describe("catalog plugin update", () => {
-  it("moves an old key Google install onto the gateway when the daemon starts", async () => {
+  it("splits an old key Google install into three apps when the daemon starts", async () => {
     const { home, dataDir } = tempHome();
     mkdirSync(dataDir, { recursive: true });
     const source = join(home, "old-google");
@@ -98,14 +98,21 @@ describe("catalog plugin update", () => {
     const listedPlugins = await run(["plugin", "ls"], { env, home });
     expect(listedPlugins.exitCode).toBe(0);
     const lines = listedPlugins.stdout.split("\n");
-    expect(lines).toContain("google  Google  Mail, calendar, and files.  installed 1.1.0  shipped 1.1.0");
+    expect(lines).toContain("gmail  Gmail  Mail.  installed 1.0.0  shipped 1.0.0");
+    expect(lines).toContain("google-calendar  Google Calendar  Calendar.  installed 1.0.0  shipped 1.0.0");
+    expect(lines).toContain("google-drive  Google Drive  Files.  installed 1.0.0  shipped 1.0.0");
+    expect(lines).not.toContain("google  Google  Mail, calendar, and files.  installed 1.1.0  shipped 1.1.0");
     expect(lines).toContain("slack  Slack  Team chat.  installed 1.0.0  shipped 1.0.0");
     expect(lines).toContain("notion  Notion  Notes and docs.  shipped 1.0.0");
     expect(lines).toContain("cloudflare  Cloudflare  Infrastructure.  shipped 1.0.0");
     expect(lines).toContain("notes  Notes  Notes  installed 0.9.0");
     expect(await run(["plugin", "search", "google"], { env, home })).toMatchObject({
       exitCode: 0,
-      stdout: "google  Google  Mail, calendar, and files.  installed\n",
+      stdout: [
+        "google-calendar  Google Calendar  Calendar.  installed",
+        "google-drive  Google Drive  Files.  installed",
+        "",
+      ].join("\n"),
     });
     await daemon.close();
     daemons.pop();
@@ -113,6 +120,9 @@ describe("catalog plugin update", () => {
     const after = openDatabase(dataPaths(dataDir).databasePath);
     try {
       expectGateway(after);
+      expect(listed(after, "gmail").plugin).toBe("gmail");
+      expect(listed(after, "calendar").plugin).toBe("google-calendar");
+      expect(listed(after, "drive").plugin).toBe("google-drive");
       expect(listed(after, "gmail").enabled).toBe(false);
       expect(listed(after, "calendar").enabled).toBe(true);
       expect(listed(after, "drive").enabled).toBe(true);
@@ -123,12 +133,17 @@ describe("catalog plugin update", () => {
       expect(listed(after, "gmail").defaultConnection).toBe("gmail-home");
       expect(connection(after, "gmail-home")).toMatchObject({ state: "needs_auth", notes: "kept note", settings: [] });
       expect(connection(after, "gmail-off")).toMatchObject({ state: "disabled", notes: "left off", settings: [] });
-      expect(pluginRow(after, "google")).toEqual({ version: "1.1.0", source: "catalog", installedAt: NOW });
-      expect(readFileSync(join(dataDir, "plugins", "google", "plugin.json"), "utf8")).toContain("\"version\": \"1.1.0\"");
-      expect(readFileSync(join(dataDir, "skills", "google-workspace", "SKILL.md"), "utf8")).toContain("gateway");
-      expect(readFileSync(join(dataDir, "skills", "google-workspace", "SKILL.md"), "utf8")).not.toContain("Google Cloud console");
-      expect(existsSync(join(dataDir, "plugins", "google", "server", "google.mjs"))).toBe(true);
-      expect(existsSync(join(dataDir, "plugins", "google", "old-marker.txt"))).toBe(false);
+      expect(pluginRow(after, "gmail")).toEqual({ version: "1.0.0", source: "catalog", installedAt: NOW });
+      expect(pluginRow(after, "google-calendar")).toEqual({ version: "1.0.0", source: "catalog", installedAt: NOW });
+      expect(pluginRow(after, "google-drive")).toEqual({ version: "1.0.0", source: "catalog", installedAt: NOW });
+      expect(countSql(after, "SELECT count(*) AS n FROM plugins WHERE id = 'google'")).toBe(0);
+      expect(existsSync(join(dataDir, "plugins", "google"))).toBe(false);
+      expect(existsSync(join(dataDir, "skills", "google-workspace"))).toBe(false);
+      expect(readFileSync(join(dataDir, "plugins", "gmail", "plugin.json"), "utf8")).toContain("\"version\": \"1.0.0\"");
+      expect(readFileSync(join(dataDir, "skills", "gmail", "SKILL.md"), "utf8")).toContain("gateway");
+      expect(existsSync(join(dataDir, "plugins", "gmail", "server", "google.mjs"))).toBe(false);
+      expect(existsSync(join(dataDir, "plugins", "google-calendar", "plugin.json"))).toBe(true);
+      expect(existsSync(join(dataDir, "plugins", "google-drive", "plugin.json"))).toBe(true);
       expect(pluginRow(after, "slack")).toEqual({ version: "1.0.0", source: "folder", installedAt: NOW });
       expect(readFileSync(join(dataDir, "plugins", "slack", "user-marker.txt"), "utf8")).toBe("kept\n");
       expect(readFileSync(join(dataDir, "skills", "slack", "SKILL.md"), "utf8")).toContain("user kept\n");
@@ -576,6 +591,12 @@ function writeCatalog(root: string, plugins: readonly PluginSpec[]): void {
         title: plugin.title,
         summary: plugin.summary ?? plugin.title,
         version: plugin.version,
+        icon: plugin.id,
+        category: "more",
+        developer: "Maru",
+        website: "https://example.com",
+        description: plugin.summary ?? plugin.title,
+        recommended: false,
       })),
     })}\n`,
   );

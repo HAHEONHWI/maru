@@ -8,7 +8,13 @@ import {
   type ConnectorSignIn,
   type ServerConnectorsService,
 } from './connectors'
-import { FakeMaruServer, testConnection, testConnector, testTool } from './fake-server'
+import {
+  FakeMaruServer,
+  testCatalogPlugin,
+  testConnection,
+  testConnector,
+  testTool,
+} from './fake-server'
 import { FakeOAuthProvider } from './fake-provider'
 import { createMaruServerService, type MaruServerService } from './service'
 
@@ -212,33 +218,17 @@ describe('server connectors service', () => {
 
   it('installs a catalog plugin, signs in, and removes the whole plugin', async () => {
     const server = await startServer()
+    const workspace = testCatalogPlugin('workspace', {
+      title: 'Workspace',
+      summary: 'Mail and files.',
+    })
     server.setCatalog([
-      {
-        plugin: {
-          id: 'workspace',
-          title: 'Workspace',
-          summary: 'Mail and files.',
-          version: '1.0.0',
-          installed: false,
-        },
-        connectors: [testConnector('mail'), testConnector('files')],
-      },
+      { plugin: workspace, connectors: [testConnector('mail'), testConnector('files')] },
     ])
     const client = openClient()
     await pair(server, client)
     const catalog = await client.connectors.catalog('mail')
-    expect(catalog).toEqual({
-      ok: true,
-      plugins: [
-        {
-          id: 'workspace',
-          title: 'Workspace',
-          summary: 'Mail and files.',
-          version: '1.0.0',
-          installed: false,
-        },
-      ],
-    })
+    expect(catalog).toEqual({ ok: true, plugins: [workspace] })
     const connected = await client.connectors.connect({
       connector: 'mail',
       label: 'school',

@@ -140,8 +140,28 @@ export function formatPlugins(
 ): string {
   if (plugins.length === 0) return "no plugins\n";
   return plugins
-    .map((plugin) => `${plugin.id}  ${plugin.title}  ${plugin.summary}${pluginSuffix(plugin, installedVersions, catalogIds, versions)}\n`)
+    .map((plugin) => formatPlugin(plugin, pluginSuffix(plugin, installedVersions, catalogIds, versions), versions))
     .join("");
+}
+
+function formatPlugin(plugin: CatalogPlugin, suffix: string, versions: boolean): string {
+  const head = `${plugin.id}  ${plugin.title}  ${plugin.summary}${suffix}`;
+  if (!versions) return `${head}\n`;
+  const lines = [
+    head,
+    `icon: ${plugin.icon}`,
+    `category: ${plugin.category}`,
+    `developer: ${plugin.developer}`,
+    `recommended: ${plugin.recommended ? "yes" : "no"}`,
+    `installed: ${plugin.installed ? "yes" : "no"}`,
+    `website: ${plugin.website}`,
+    plugin.description,
+  ];
+  for (const skill of plugin.skills) lines.push(`skill: ${skill.name}  ${skill.description}`);
+  for (const connector of plugin.connectors) {
+    lines.push(`connector: ${connector.id}  ${connector.title}  ${connector.auth}`);
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 function shippedCatalogIds(): Set<string> {
