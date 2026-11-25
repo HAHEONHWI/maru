@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { UsageError } from "../daemon/errors.js";
-import { serveDesktopMcp } from "../desktop/mcp.js";
 import { callMethod } from "./client.js";
 
 export const DESKTOP_USAGE = `  desktop ls                           list desktop sessions
@@ -47,6 +46,7 @@ export async function runDesktop(
   signal?: AbortSignal,
 ): Promise<string> {
   if (args.action === "mcp") {
+    const { serveDesktopMcp } = await import("../desktop/mcp.js");
     await serveDesktopMcp({
       socketPath,
       ...(env === undefined ? {} : { env }),

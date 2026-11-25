@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Device, Pin } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
-import { describeCapacity, readLocalCapacity } from "../devices/capacity.js";
+import { describeCapacity, readLocalCapacity } from "../devices/capacity-reading.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 

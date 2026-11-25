@@ -1,12 +1,6 @@
 import { randomUUID } from "node:crypto";
-import * as Y from "yjs";
 import type { ArtifactListEntry } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
-import { decodeBase64Url, encodeBase64Url } from "../documents/bytes.js";
-import { replaceJsonArray } from "../documents/derive-props.js";
-import { aliasesOf, resolveWikiLinks } from "../documents/links.js";
-import { DOCUMENT_WRITE_AUTHOR } from "../documents/revisions.js";
-import { applyTextDiff } from "../documents/text-diff.js";
 import { formatCombinedArtifactLines, selectArtifactDocuments } from "./artifact-lines.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
@@ -216,10 +210,10 @@ export async function runDocument(args: DocumentArgs, socketPath: string, env?: 
       undefined,
       env,
     );
-    if (args.views !== undefined) await pushViews(socketPath, created.id, args.views, env);
+    if (args.views !== undefined) await (await loadBody()).pushViews(socketPath, created.id, args.views, env);
     return `created ${created.id}\n`;
   }
-  if (args.action === "cat") return readBody(socketPath, args.id, env);
+  if (args.action === "cat") return (await loadBody()).readBody(socketPath, args.id, env);
   if (args.action === "search") return runSearch(socketPath, args, env);
   if (args.action === "backlinks") {
     const listed = await callMethod(socketPath, "document.backlinks", { id: args.id }, undefined, env);
@@ -245,37 +239,7 @@ export async function runDocument(args: DocumentArgs, socketPath: string, env?: 
     );
     return `reverted ${args.id}\n`;
   }
-  return writeBody(socketPath, args, env);
-}
-
-async function writeBody(
-  socketPath: string,
-  args: { readonly id: string; readonly body: string },
-  env: NodeJS.ProcessEnv | undefined,
-): Promise<string> {
-  const listed = await callMethod(socketPath, "document.list", {}, undefined, env);
-  const body = resolveWikiLinks(
-    args.body,
-    listed.documents.map((document) => ({ id: document.id, title: document.title, aliases: aliasesOf(document.props) })),
-  );
-  const doc = await pullDoc(socketPath, args.id, env);
-  const text = doc.getText("body");
-  // Yjs encodes "nothing changed" as bytes, so an equal body must not be pushed.
-  if (text.toJSON() !== body) {
-    const before = Y.encodeStateVector(doc);
-    applyTextDiff(text, body);
-    const update = Y.encodeStateAsUpdate(doc, before);
-    if (update.byteLength > 0) {
-      await callMethod(
-        socketPath,
-        "document.push",
-        { id: args.id, update: encodeBase64Url(update), key: randomUUID(), author: DOCUMENT_WRITE_AUTHOR },
-        undefined,
-        env,
-      );
-    }
-  }
-  return `wrote ${args.id}\n`;
+  return (await loadBody()).writeBody(socketPath, args, env);
 }
 
 async function runSearch(
@@ -342,25 +306,6 @@ function place(documents: readonly { readonly parent: string | null; readonly po
   return { parent: resolved, position: nextPosition(documents, resolved) };
 }
 
-async function readBody(socketPath: string, id: string, env: NodeJS.ProcessEnv | undefined): Promise<string> {
-  const doc = await pullDoc(socketPath, id, env);
-  return doc.getText("body").toJSON();
-}
-
-async function pushViews(
-  socketPath: string,
-  id: string,
-  views: readonly unknown[],
-  env: NodeJS.ProcessEnv | undefined,
-): Promise<void> {
-  const doc = await pullDoc(socketPath, id, env);
-  const before = Y.encodeStateVector(doc);
-  replaceJsonArray(doc.getArray("views"), views);
-  const update = Y.encodeStateAsUpdate(doc, before);
-  if (update.byteLength === 0) return;
-  await callMethod(socketPath, "document.push", { id, update: encodeBase64Url(update), key: randomUUID() }, undefined, env);
-}
-
 function jsonObject(value: string, flag: string): Record<string, unknown> {
   const parsed = jsonValue(value, flag);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new UsageError(`${flag} is a JSON object`);
@@ -380,21 +325,6 @@ function jsonValue(value: string, flag: string): unknown {
     if (!(error instanceof SyntaxError)) throw error;
     throw new UsageError(`${flag} is JSON`);
   }
-}
-
-async function pullDoc(socketPath: string, id: string, env: NodeJS.ProcessEnv | undefined): Promise<Y.Doc> {
-  const doc = new Y.Doc({ gc: true });
-  const synced = await callMethod(
-    socketPath,
-    "document.sync",
-    { documents: [{ id, stateVector: encodeBase64Url(Y.encodeStateVector(doc)) }] },
-    undefined,
-    env,
-  );
-  const entry = synced.documents[0];
-  if (entry === undefined || entry.id !== id) throw new Error("document sync returned nothing");
-  Y.applyUpdate(doc, decodeBase64Url(entry.update));
-  return doc;
 }
 
 function parseNew(argv: readonly string[]): {
@@ -619,4 +549,9 @@ function readFlag(
   const value = argv[index + 1];
   if (value === undefined || (!allowDash && value.startsWith("-"))) throw new UsageError(usage);
   return { value, next: index + 1 };
+}
+
+// Yjs and the Markdown parser load only for commands that read or write a document body.
+function loadBody() {
+  return import("./artifact-body.js");
 }

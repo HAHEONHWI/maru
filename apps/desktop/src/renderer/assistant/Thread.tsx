@@ -648,11 +648,13 @@ export function Thread({
   const ids = useStable(nextIds, reuseList)
   const tabStop = activeId && ids.includes(activeId) ? activeId : (ids.at(-1) ?? null)
 
-  const artifactVersions = useMemo(
-    () =>
-      artifactVersionsOf(items.flatMap((item) => (item.kind === 'bubble' ? [item.message] : []))),
-    [items],
+  // A streamed token changes items but no bubble. Keep the same messages, and so the same
+  // versions map and ThreadContext value, so the memoised rows do not re-render.
+  const bubbleMessages = useStable(
+    useMemo(() => items.flatMap((item) => (item.kind === 'bubble' ? [item.message] : [])), [items]),
+    reuseList,
   )
+  const artifactVersions = useMemo(() => artifactVersionsOf(bubbleMessages), [bubbleMessages])
 
   const services = useMemo<ThreadServices>(() => {
     const known = new Set(ids)

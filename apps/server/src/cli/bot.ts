@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PERMISSION_MODES, TASK_TIERS, type Appearance, type PermissionMode, type TaskTierName } from "@chaeyn/maru-protocol";
-import { formatBotMessageResult } from "../bots/exchange-cap.js";
+import { formatBotMessageResult } from "../bots/exchange-cap-text.js";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 

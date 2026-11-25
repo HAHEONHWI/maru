@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { UsageError } from "../daemon/errors.js";
-import { serveDocumentsMcp } from "../documents/mcp/stdio.js";
 import { callMethod } from "./client.js";
 
 export const MCP_USAGE = `  mcp                                  serve documents over stdio
@@ -42,6 +41,7 @@ export async function runMcp(
   signal?: AbortSignal,
 ): Promise<string> {
   if (args.action === "serve") {
+    const { serveDocumentsMcp } = await import("../documents/mcp/stdio.js");
     await serveDocumentsMcp({
       socketPath,
       ...(env === undefined ? {} : { env }),
