@@ -721,6 +721,25 @@ describe('buildTimeline work items', () => {
     expect(stepIds(live)).toEqual(['live-1', 'live-2'])
   })
 
+  it('keeps a running turn below messages sent while it runs', () => {
+    const items = build(
+      [
+        message('u1', 'user', at(15, 9, 0)),
+        message('u2', 'user', at(15, 9, 1)),
+        message('u3', 'user', at(15, 9, 2)),
+      ],
+      null,
+      { runs: [run('run-1', at(15, 9, 0, 1), { steps: [step('s1')] })] },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'bubble u2',
+      'bubble u3',
+      'work',
+    ])
+  })
+
   it('places a finished run in front of the reply it ended with', () => {
     const items = build(
       [message('u1', 'user', at(15, 9, 0)), message('a1', 'assistant', at(15, 9, 0, 30))],
