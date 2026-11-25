@@ -1,6 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  applicableOverrides,
   controlAccess,
   type ControlAccess,
   type ControlsView,
@@ -9,7 +8,6 @@ import {
 } from '../../shared/session-settings'
 import type { BotConnection } from './connection'
 import { useAssistant, useAssistantSelector } from './context'
-import { chatDefaultsStore } from './settings'
 
 export type Loaded =
   | { status: 'loading' }
@@ -55,7 +53,6 @@ export function useChatControls(
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [draft, setDraft] = useState<SessionSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
   const access = controlAccess(link.connected)
   const connected = link.connected
   const pendingCreate = useAssistantSelector(
@@ -105,7 +102,7 @@ export function useChatControls(
   if (loaded.status === 'ready') {
     settings = sessionKey
       ? loaded.view.settings
-      : applicableOverrides(draft ?? defaults, loaded.view, access)
+      : (draft ?? { model: null, thinkingLevel: null, permissionMode: null })
   }
 
   const select = (patch: SettingsPatch) => {

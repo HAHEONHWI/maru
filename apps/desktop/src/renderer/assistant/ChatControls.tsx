@@ -1,23 +1,11 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Fragment, useState } from 'react'
-import { foldModelMenu, toggleGroup } from '../../shared/model-fold'
-import {
-  DEFAULT_CHOICE,
-  modelName,
-  thinkingLabel,
-  thinkingLevelsFor,
-  type Availability,
-  type ModelOption,
-} from '../../shared/session-settings'
+import { Fragment } from 'react'
+import type { Availability } from '../../shared/session-settings'
+import { ComposerOverride } from './ComposerOverride'
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
 import { Hint } from './ui'
-import {
-  modelListStatus,
-  type ChatControlsModel,
-  type Loaded,
-  type MenuStatus,
-} from './useChatControls'
+import { type ChatControlsModel, type MenuStatus } from './useChatControls'
 import './model-menu.css'
 
 const SCROLL_AFTER = 7
@@ -188,114 +176,10 @@ export function ChoiceMenu({
   )
 }
 
-function modelIdOf(ref: string): string {
-  const slash = ref.indexOf('/')
-  return slash >= 0 ? ref.slice(slash + 1) : ref
-}
-
-function foldedModelItems(
-  models: readonly ModelOption[],
-  selected: string | null,
-  openGroups: ReadonlySet<string>,
-): Item[] {
-  const rows = foldModelMenu(
-    models.map((option) => ({ ...option, id: option.ref })),
-    new Set(selected ? [selected] : []),
-    openGroups,
-  )
-  return rows.map((row) => {
-    if (row.kind === 'older') {
-      return {
-        id: `older:${row.group}`,
-        label: 'Older models',
-        ...(row.group ? { group: row.group } : {}),
-        older: { group: row.group, open: row.open },
-      }
-    }
-    const option = row.model
-    return {
-      id: option.ref,
-      label: option.group ? (option.short ?? option.name) : option.name,
-      disabledReason: option.unavailable,
-      tooltip: modelIdOf(option.ref),
-      ...(option.isNew ? { badge: 'New' } : {}),
-      ...(option.group ? { group: option.group } : {}),
-    }
-  })
-}
-
-const LOADING: Availability = { ok: false, reason: 'Loading chat settings…' }
-
-function gateFor(loaded: Loaded, saving = 'Saving…') {
-  return (availability: Availability): Availability => {
-    if (loaded.status === 'failed') return { ok: false, reason: loaded.error }
-    if (!availability.ok) return availability
-    if (loaded.status !== 'ready') return LOADING
-    return loaded.saving ? { ok: false, reason: saving } : availability
-  }
-}
-
-export function ModelControls({
-  model,
-  menuOpen,
-  onMenuOpenChange,
-}: {
+export function ModelControls(props: {
   model: ChatControlsModel
   menuOpen?: boolean
   onMenuOpenChange?: (open: boolean) => void
 }) {
-  const { loaded, access, settings, select, reload, revalidate } = model
-  const gate = gateFor(loaded)
-  const gateModel = gateFor(loaded, 'Switching model…')
-  const view = loaded.status === 'ready' ? loaded.view : null
-  const defaults = view?.defaults
-  const effectiveModel = settings.model ?? defaults?.model ?? null
-  const levels = view ? thinkingLevelsFor(view, effectiveModel) : []
-  const effort = settings.thinkingLevel ?? defaults?.thinkingLevel ?? null
-  const status = modelListStatus(loaded, () => reload(true))
-  const modelAvailability =
-    status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
-  const [olderOpen, setOlderOpen] = useState<ReadonlySet<string>>(() => new Set())
-  return (
-    <>
-      <ChoiceMenu
-        name="Model"
-        text={view ? modelName(view, effectiveModel) : 'Model'}
-        tone={status?.tone === 'error' ? 'warning' : undefined}
-        availability={modelAvailability}
-        status={status}
-        {...(menuOpen === undefined ? {} : { open: menuOpen })}
-        onOpen={revalidate}
-        {...(onMenuOpenChange ? { onOpenChange: onMenuOpenChange } : {})}
-        items={[
-          {
-            id: DEFAULT_CHOICE,
-            label: 'Default',
-            detail: view ? modelName(view, defaults?.model ?? null) : undefined,
-          },
-          ...foldedModelItems(view?.models ?? [], effectiveModel, olderOpen),
-        ]}
-        value={settings.model ?? DEFAULT_CHOICE}
-        align="end"
-        onSelect={(id) => select({ model: id || null })}
-        onToggleOlder={(group) => setOlderOpen((open) => toggleGroup(open, group))}
-      />
-      <ChoiceMenu
-        name="Reasoning effort"
-        text={effort ? thinkingLabel(effort) : 'Effort'}
-        availability={gate(access.thinking)}
-        items={[
-          {
-            id: DEFAULT_CHOICE,
-            label: 'Default',
-            detail: defaults?.thinkingLevel ? thinkingLabel(defaults.thinkingLevel) : undefined,
-          },
-          ...levels.map((level) => ({ id: level.id, label: thinkingLabel(level.id) })),
-        ]}
-        value={settings.thinkingLevel ?? DEFAULT_CHOICE}
-        align="end"
-        onSelect={(id) => select({ thinkingLevel: id || null })}
-      />
-    </>
-  )
+  return <ComposerOverride {...props} />
 }

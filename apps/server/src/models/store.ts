@@ -6,6 +6,7 @@ import type { ModelListState } from "../db/schema.js";
 import { MethodError } from "../protocol/errors.js";
 import { wireForProvider } from "../providers/index.js";
 import { decorateModel, shippedModels } from "./catalog.js";
+import { manifestEfforts } from "./chat-default.js";
 import { currentManifest, resolveAccountModels } from "./manifest.js";
 
 export const MODEL_LIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -168,7 +169,10 @@ function present(db: DatabaseSync, header: ListHeader, models: readonly StoredMo
     now,
   );
   const info = resolved.map((model) => ({
-    ...decorateModel(model),
+    ...decorateModel({
+      ...model,
+      efforts: model.efforts.length > 0 ? model.efforts : manifestEfforts(model.id),
+    }),
     name: model.name,
     status: model.status,
     isNew: model.isNew,

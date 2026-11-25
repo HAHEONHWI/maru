@@ -107,21 +107,35 @@ describe('chat controls', () => {
     setup()
     await act(async () => undefined)
 
-    expect(screen.getByRole('button', { name: 'Model: Model A' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Reasoning effort: High' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model and effort: Model A · High' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reset model and effort' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Reasoning effort:/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
+  })
+
+  it('clears the conversation override without touching permission', async () => {
+    const api = setup()
+    await act(async () => undefined)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset model and effort' }))
+    await act(async () => undefined)
+
+    expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', {
+      model: null,
+      thinkingLevel: null,
+    })
   })
 
   it('patches the chat when a model is picked and shows what Maru Server saved', async () => {
     const api = setup()
     await act(async () => undefined)
 
-    await open(/^Model:/)
+    await open(/^Model and effort:/)
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Model B' }))
     await act(async () => undefined)
 
     expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', { model: 'acme/b' })
-    expect(screen.getByRole('button', { name: 'Model: Model B' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model and effort: Model B · High' })).toBeTruthy()
   })
 
   it('puts the old value back and says why when Maru Server rejects a change', async () => {
@@ -130,11 +144,11 @@ describe('chat controls', () => {
     })
     await act(async () => undefined)
 
-    await open(/^Model:/)
+    await open(/^Model and effort:/)
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Model B' }))
     await act(async () => undefined)
 
-    expect(screen.getByRole('button', { name: 'Model: Model A' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model and effort: Model A · High' })).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain('cannot apply the model while active')
   })
 
@@ -142,7 +156,7 @@ describe('chat controls', () => {
     const api = setup({ connected: false })
     await act(async () => undefined)
 
-    const model = screen.getByRole('button', { name: /^Model:/ })
+    const model = screen.getByRole('button', { name: /^Model and effort:/ })
     expect(model.getAttribute('aria-disabled')).toBe('true')
     expect(model.getAttribute('aria-label')).toContain('Connect to Maru Server to change this.')
     expect(api.controls).not.toHaveBeenCalled()
@@ -154,15 +168,20 @@ describe('chat controls', () => {
     await act(async () => undefined)
 
     expect(JSON.parse(screen.getByTestId('settings').textContent ?? '')).toEqual({
-      model: 'acme/b',
-      thinkingLevel: 'low',
-      permissionMode: 'full',
+      model: null,
+      thinkingLevel: null,
+      permissionMode: null,
     })
-    await open(/^Reasoning effort:/)
+    expect(screen.getByRole('button', { name: 'Model and effort: Model A · Medium' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reset model and effort' })).toBeNull()
+    await open(/^Model and effort:/)
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Extra high' }))
     await act(async () => undefined)
 
-    expect(screen.getByRole('button', { name: 'Reasoning effort: Extra high' })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Model and effort: Model A · Extra high' }),
+    ).toBeTruthy()
+    expect(JSON.parse(screen.getByTestId('settings').textContent ?? '').thinkingLevel).toBe('xhigh')
     expect(api.patchSession).not.toHaveBeenCalled()
   })
 
@@ -181,7 +200,7 @@ describe('chat controls', () => {
     })
     await act(async () => undefined)
 
-    await open(/^Model:/)
+    await open(/^Model and effort:/)
     expect(screen.getByRole('status').textContent).toBe(
       'Couldn’t load models. The server denied models.list: missing scope operator.read',
     )
@@ -193,7 +212,7 @@ describe('chat controls', () => {
       sessionKey: 'agent:chief:desk',
       refresh: true,
     })
-    await open(/^Model:/)
+    await open(/^Model and effort:/)
     expect(screen.getByRole('menuitemradio', { name: 'Model B' })).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
   })
@@ -206,9 +225,9 @@ describe('chat controls', () => {
     })
     await act(async () => undefined)
 
-    const chip = screen.getByRole('button', { name: /^Model:/ })
+    const chip = screen.getByRole('button', { name: /^Model and effort:/ })
     expect(chip.getAttribute('aria-disabled')).toBeNull()
-    await open(/^Model:/)
+    await open(/^Model and effort:/)
     expect(screen.getByRole('status').textContent).toContain('request timed out')
     fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }))
     await act(async () => undefined)
@@ -221,7 +240,7 @@ describe('chat controls', () => {
     })
     await act(async () => undefined)
 
-    await open(/^Model:/)
+    await open(/^Model and effort:/)
     expect(screen.getByRole('status').textContent).toBe('Still loading models from acme.')
     expect(screen.getByRole('menuitemradio', { name: 'Model A' })).toBeTruthy()
   })

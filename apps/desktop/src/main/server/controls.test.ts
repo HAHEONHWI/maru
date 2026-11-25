@@ -344,4 +344,17 @@ describe('Maru Server chat controls', () => {
       error: 'no such bot',
     })
   })
+
+  it('saves a bot effort when the caller sets one', async () => {
+    const h = await setup()
+    expect(
+      await h.controls.saveChain({
+        agentId: 'scout',
+        primary: 'work/claude-sonnet',
+        fallbacks: [],
+        effort: 'medium',
+      }),
+    ).toEqual({ ok: true })
+    expect(h.sent('bot.update')[0]).toMatchObject({ effort: 'medium' })
+  })
 })
