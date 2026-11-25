@@ -1,0 +1,5 @@
+{
+  "name": "desktop",
+  "version": "1.0.0",
+  "description": "Operate a Linux desktop in a container."
+}

@@ -6,6 +6,7 @@ import { pairDevice, parsePublicKey } from "../devices/devices.js";
 import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
 import { isImportUploadPath, putImport, type ImportRouteContext } from "../import/agents/upload.js";
 import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
+import { proxyDesktopHttp } from "../desktop/proxy.js";
 import { handleDocumentsMcp } from "../documents/mcp/http.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
@@ -71,6 +72,14 @@ async function respond(
   }
   if (listener === "tcp" && route === "PUT /media") {
     await putMedia(req, res, mediaContext(services));
+    return;
+  }
+  if (
+    listener === "tcp" &&
+    (req.method === "GET" || req.method === "HEAD") &&
+    (pathnameOf(req.url) ?? "").startsWith("/desktop/")
+  ) {
+    await proxyDesktopHttp(req, res, services.dataDir);
     return;
   }
   if (listener === "tcp" && req.method === "GET" && (pathnameOf(req.url) ?? "").startsWith("/media/")) {

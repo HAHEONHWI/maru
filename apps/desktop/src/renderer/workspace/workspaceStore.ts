@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isArtifactUrl } from '../../shared/artifacts'
+import { desktopRef } from '../../shared/linux-desktop'
 import { fileArtifactRef, paneKeepsGuest } from '../../shared/artifact-ref'
 import { planFileArtifactOpen } from '../artifacts/openFileArtifact'
 import { clampBrowserZoom } from '../../shared/browser'
@@ -535,6 +536,21 @@ export function fillNewPaneAsChat(paneId: string): void {
   if (!pane || pane.kind !== 'new') return
   const tree = updatePane(state.tree, paneId, { kind: 'chat', ref: null })
   setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+}
+
+export function fillNewPaneAsDesktop(paneId: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || pane.kind !== 'new') return
+  const tree = updatePane(state.tree, paneId, { kind: 'browser', ref: 'desktop:' })
+  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+}
+
+export function setDesktopPaneBot(paneId: string, bot: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || pane.kind !== 'browser') return
+  const ref = desktopRef(bot)
+  if (pane.ref === ref) return
+  setState({ ...state, tree: updatePane(state.tree, paneId, { ref }) })
 }
 
 export function updateBrowserPaneUrl(paneId: string, url: string): void {

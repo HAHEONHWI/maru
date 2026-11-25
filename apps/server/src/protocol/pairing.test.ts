@@ -76,10 +76,10 @@ function createBot(fixture: Fixture, id: string): Promise<unknown> {
 }
 
 /**
- * Events a fresh daemon has stored before any client: the paired device, and the
- * documents plugin it installs on first start (spec 0040, MCP).
+ * Events a fresh daemon has stored before any client call: the paired device, the
+ * documents plugin (spec 0040), and the desktop plugin plus its connection (spec 0045).
  */
-const STARTUP_EVENTS = 4;
+const STARTUP_EVENTS = 8;
 
 describe("pairing, hello, and resume", () => {
   it("pairs, connects, creates bots, and resumes after a cut with every event once", async () => {
@@ -225,7 +225,9 @@ describe("pairing, hello, and resume", () => {
 
     const fresh = await connect(fixture);
     const result = okResult(await fresh.hello(device.id, device.key, 3));
-    expect(stored(await settled(fresh, result.eventSeq as number)).map((event) => event.seq)).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    expect(stored(await settled(fresh, result.eventSeq as number)).map((event) => event.seq)).toEqual([
+      4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+    ]);
 
     for (const lastSeq of [1, 99]) {
       const client = await connect(fixture);

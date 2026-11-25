@@ -78,10 +78,10 @@ describe('NewPanePicker', () => {
     const options = screen
       .getAllByRole('button')
       .filter((el) => el.classList.contains('pane-new-option'))
-    expect(options).toHaveLength(3)
+    expect(options).toHaveLength(4)
     const first = options[0]
     const second = options[1]
-    const last = options[2]
+    const last = options[3]
     expect(first && second && last).toBeTruthy()
     if (!first || !second || !last) return
     first.focus()

@@ -60,6 +60,8 @@ import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createTaskModelsService } from './server/task-models'
 import { registerTaskModelsIpc } from './server/task-models-ipc'
 import { createServerDevicesService } from './server/devices'
+import { registerLinuxDesktopIpc } from './server/linux-desktop-ipc'
+import { createLinuxDesktopService } from './server/linux-desktop'
 import { registerServerDevicesIpc } from './server/devices-ipc'
 import { registerImportIpc } from './import/ipc'
 import { createImportService } from './import/upload'
@@ -536,6 +538,14 @@ async function runApp(): Promise<void> {
     stopServerDevicesIpc()
     serverDevices.stop()
   })
+  const linuxDesktop = createLinuxDesktopService({
+    source: maruServerAccountSource(maruServer),
+  })
+  const stopLinuxDesktopIpc = registerLinuxDesktopIpc({
+    ipc: ipcMain,
+    service: linuxDesktop,
+  })
+  app.on('will-quit', stopLinuxDesktopIpc)
   const serverConnectors = createServerConnectorsService({
     source: maruServerAccountSource(maruServer),
     signIn: desktopConnectorSignIn({

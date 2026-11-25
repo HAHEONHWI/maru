@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from "node:http";
 import { isDeviceFrame, isPlainObject, parseJson, parseRequestFrame, type ErrorCode } from "@chaeyn/maru-protocol";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import { proxyDesktopUpgrade } from "../desktop/proxy.js";
 import type { Services } from "../protocol/dispatch.js";
 import { Session } from "../protocol/session.js";
 import { isTerminalPath, type TerminalHandler } from "../terminal/attach.js";
@@ -48,6 +49,7 @@ export function attachWebSocket(
       terminals.handle(request, socket, head);
       return;
     }
+    if (proxyDesktopUpgrade(request, socket, head, services.dataDir)) return;
     sockets.handleUpgrade(request, socket, head, (upgraded) => {
       sockets.emit("connection", upgraded, request);
     });

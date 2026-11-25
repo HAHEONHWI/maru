@@ -1,0 +1,25 @@
+{
+  "connectors": {
+    "desktop": {
+      "server": "desktop",
+      "title": "Desktop",
+      "auth": "none",
+      "guidelines": "Use desktop_snapshot and desktop_act first. Use the coordinate tools only when the accessibility tree is empty or the snapshot times out. Typed text belongs in the tool arguments. Sending, paying, deleting, or posting outside waits for approval. desktop_shell runs inside the container.",
+      "fields": [],
+      "tools": {
+        "desktop_snapshot": { "effect": "read" },
+        "desktop_act": { "effect": "write" },
+        "desktop_screenshot": { "effect": "read" },
+        "desktop_click": { "effect": "write" },
+        "desktop_drag": { "effect": "write" },
+        "desktop_type": { "effect": "write" },
+        "desktop_key": { "effect": "write" },
+        "desktop_scroll": { "effect": "write" },
+        "desktop_shell": { "effect": "write" },
+        "desktop_file_put": { "effect": "write" },
+        "desktop_file_get": { "effect": "read" },
+        "desktop_fallback": { "effect": "read" }
+      }
+    }
+  }
+}

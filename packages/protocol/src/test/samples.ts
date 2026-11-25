@@ -1665,6 +1665,88 @@ export const METHOD_SAMPLES: MethodSamples = {
       },
     ],
   },
+  "desktop.list": {
+    params: [{}],
+    result: [
+      {
+        sessions: [
+          {
+            bot: "bot-1",
+            device: null,
+            state: "running",
+            container: "maru-desktop-bot-1",
+            takenOver: false,
+            network: "open",
+            idleMinutes: 30,
+            startedAt: at,
+            lastUsedAt: at,
+            viewHost: "127.0.0.1",
+            viewPort: 6080,
+          },
+        ],
+      },
+    ],
+  },
+  "desktop.start": {
+    params: [
+      { bot: "bot-1", key: "k-desktop-start" },
+      { bot: "bot-1", key: "k-desktop-start", network: "restricted", idleMinutes: 15, device: null },
+    ],
+    result: [
+      {
+        bot: "bot-1",
+        device: null,
+        state: "running",
+        container: "maru-desktop-bot-1",
+        takenOver: false,
+        network: "open",
+        idleMinutes: 30,
+        startedAt: at,
+        lastUsedAt: at,
+        viewHost: "127.0.0.1",
+        viewPort: 6080,
+      },
+    ],
+  },
+  "desktop.stop": {
+    params: [{ bot: "bot-1", key: "k-desktop-stop" }],
+    result: [
+      {
+        bot: "bot-1",
+        device: null,
+        state: "stopped",
+        container: "maru-desktop-bot-1",
+        takenOver: false,
+        network: "open",
+        idleMinutes: 30,
+        startedAt: at,
+        lastUsedAt: at,
+        viewHost: "127.0.0.1",
+        viewPort: 6080,
+      },
+    ],
+  },
+  "desktop.remove": {
+    params: [{ bot: "bot-1", key: "k-desktop-rm" }],
+    result: [{}],
+  },
+  "desktop.call": {
+    params: [
+      { bot: "bot-1", name: "snapshot", key: "k-desktop-call" },
+      { bot: "bot-1", name: "type", key: "k-desktop-type", arguments: { text: "hello" } },
+    ],
+    result: [
+      { ok: true, text: "e1", approval: "clear", media: null, paused: false, viewPath: "/desktop/bot-1/view/?token=abc" },
+      {
+        ok: true,
+        text: "screenshot scale 0.5",
+        approval: "clear",
+        media: "a".repeat(64),
+        paused: false,
+        viewPath: null,
+      },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };

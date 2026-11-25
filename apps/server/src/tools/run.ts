@@ -19,6 +19,7 @@ import { runsFree } from "../permissions/free-command.js";
 import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
+import { desktopCallEffect } from "../desktop/effects.js";
 import { effectFor, isPublishShareInvite, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
@@ -219,7 +220,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
   if (!inspected.ok) return storedOutcomeOf(outcome("failed", inspected.message, inspected.message, inspected.connect));
   const bot = readBot(env.db, call.botId);
   if (bot === null) return storedOutcomeOf(outcome("failed", "The bot is not stored.", "The bot is not stored."));
-  const effect = effectFor({
+  const storedEffect = effectFor({
     name: inspected.tool.name,
     userEffect: ruleEffect(inspected.connector.toolRules, inspected.tool.name),
     pluginEffect: null,
@@ -227,6 +228,8 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     readOnlyHint: inspected.tool.readOnlyHint === true,
     destructiveHint: inspected.tool.destructiveHint === true,
   });
+  const outbound = inspected.connector.id === "desktop" ? desktopCallEffect(inspected.tool.name, inspected.arguments) : null;
+  const effect = outbound ?? storedEffect;
   const mode = readResolvedMode(env.db, call.conversationId);
   const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;
   const decision = decide(

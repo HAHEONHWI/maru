@@ -32,6 +32,9 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startDailyJob } from "../daily/daily.js";
+import { startDesktopIdleLoop } from "../desktop/lifecycle.js";
+import { spawnRunner } from "../desktop/runner.js";
+import { ensureDesktopConnection, seedDesktopPlugin } from "../desktop/seed.js";
 import { seedDocumentsPlugin } from "../documents/mcp/seed.js";
 import { closeDocumentStore } from "../documents/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
@@ -349,6 +352,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   let sockets: WebSocketHub | undefined;
+  let stopDesktopIdle: (() => void) | undefined;
   let previousRunner: ((call: StoredToolCall) => Promise<ToolOutcome>) | undefined;
   try {
     migrate(db);
@@ -358,6 +362,14 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     } catch (error) {
       const message = error instanceof Error ? error.message : "the documents plugin was not installed";
       logger.write("error", "documents plugin", { message });
+    }
+    try {
+      const seededAt = services.now().toISOString();
+      seedDesktopPlugin(db, paths.root, seededAt);
+      await ensureDesktopConnection(db, secrets, seededAt);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "the desktop plugin was not installed";
+      logger.write("error", "desktop plugin", { message });
     }
     interruptRunningTurns(db, services.now().toISOString());
     await removeUploadRoot(paths.root);
@@ -395,6 +407,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     watcher.start();
     const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
     const stopCapacity = startCapacitySweep(services);
+    stopDesktopIdle = startDesktopIdleLoop({ dataDir: paths.root, now: services.now, db, run: services.desktopRun ?? spawnRunner });
     void refreshSshAgents(services);
     return {
       paths,
@@ -415,6 +428,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopDaily();
         stopBackup();
         stopCapacity();
+        stopDesktopIdle?.();
         closeDocumentStore(db);
         move.close();
         services.uploads?.close();
@@ -430,6 +444,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => closeServer(tcp));
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
+    stopDesktopIdle?.();
     if (previousRunner !== undefined) setToolRunner(previousRunner);
     services.uploads?.close();
     await closeQuietly(() => mcp.close?.() ?? Promise.resolve());
