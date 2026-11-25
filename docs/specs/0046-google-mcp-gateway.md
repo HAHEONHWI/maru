@@ -21,7 +21,7 @@ Maru -- MCP, gateway token --> gateway -- REST, Google access token --> Gmail, C
 
 The Worker lives in `workers/google-mcp`. It does not depend on `@cloudflare/workers-oauth-provider` or on Wrangler. The OAuth 2.1 surface Maru already speaks, and the grant-encryption rule below, are implemented here. `wrangler.jsonc` is the deploy config the owner runs later.
 
-Public host: `https://maru.chaeyn.com`.
+Public host: `https://google.maru.chaeyn.com`.
 
 | Path | Role |
 | --- | --- |
@@ -73,9 +73,9 @@ The repository ships none of these values.
 1. In the Google Cloud console, create or select a project.
 2. Enable the Gmail API, the Google Calendar API, and the Google Drive API.
 3. On the OAuth consent screen, choose External. While the app is in testing, add test users (at most 100). Gmail and Drive need that list until the restricted-scope assessment. Calendar can be used more widely after verification.
-4. Create one OAuth client of type Web application. Register the redirect `https://maru.chaeyn.com/callback`.
+4. Create one OAuth client of type Web application. Register the redirect `https://google.maru.chaeyn.com/callback`.
 5. Create a Cloudflare account, a Worker, and a KV namespace. Bind the namespace as `OAUTH_KV`. Put the real namespace id in the local Wrangler config, not in git. The committed id is the placeholder `replace-with-kv-namespace`.
-6. Set the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `COOKIE_KEY` (at least 32 characters). Set `ISSUER` to `https://maru.chaeyn.com`. Attach the custom domain `maru.chaeyn.com`.
+6. Set the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `COOKIE_KEY` (at least 32 characters). Set `ISSUER` to `https://google.maru.chaeyn.com`. Attach the custom domain `google.maru.chaeyn.com`.
 7. Deploy `workers/google-mcp` with Wrangler. Names for a local `.dev.vars` file are listed in `.dev.vars.example` with empty values.
 
 ## Privacy
