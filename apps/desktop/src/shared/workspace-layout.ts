@@ -2,7 +2,7 @@ import { isArtifactUrl } from './artifacts'
 import { fileArtifactRef } from './artifact-ref'
 import { fixSavedDocument, fixSavedPatch } from './fixed-chat'
 
-export const WORKSPACE_LAYOUT_VERSION = 4 as const
+export const WORKSPACE_LAYOUT_VERSION = 5 as const
 
 export const WORKSPACE_LAYOUT_CHANNELS = {
   get: 'workspace-layout:get',
@@ -86,7 +86,12 @@ export type WorkspaceLayoutDocumentV4 = Omit<WorkspaceLayoutDocumentV1, 'version
   readonly tree: LayoutNode
 }
 
-export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV4
+export type WorkspaceLayoutDocumentV5 = Omit<WorkspaceLayoutDocumentV1, 'version' | 'tree'> & {
+  readonly version: 5
+  readonly tree: LayoutNode
+}
+
+export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV5
 
 export type WorkspaceLayoutLoadNotice =
   | { readonly kind: 'invalid'; readonly detail: string }
@@ -352,12 +357,17 @@ export function parseWorkspaceLayoutDocument(
   if (doc.version === 1) {
     const v1 = raw as Partial<WorkspaceLayoutDocumentV1>
     if (!v1.tree || !isLayoutNodeV1(v1.tree)) return { error: 'invalid tree' }
-    return parseCurrent(v1)
+    return parseCurrent(v1, true)
   }
   // Version 2 is the tab-group file. Version 3 adds the old document panes.
   // Version 4 reads them as artifact panes, and a maru-artifact: browser address as a file ref.
+  // Versions through 4 also place the chat alone or first in the top row.
+  // Version 5 stores the tree the workspace saved.
   if (doc.version === 2 || doc.version === 3 || doc.version === 4) {
-    return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>)
+    return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>, true)
+  }
+  if (doc.version === 5) {
+    return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>, false)
   }
   return { error: `unmigrated version ${doc.version}` }
 }
@@ -366,6 +376,7 @@ function parseCurrent(
   raw: Partial<Omit<WorkspaceLayoutDocumentV2, 'version' | 'tree'>> & {
     tree?: LayoutNode | LayoutNodeV1
   },
+  fixChat: boolean,
 ): WorkspaceLayoutDocument | { error: string } {
   if (!raw.tree || !isLayoutNode(raw.tree) || !hasUniqueIds(raw.tree)) {
     return { error: 'invalid tree' }
@@ -385,7 +396,7 @@ function parseCurrent(
   if (poppedOut === null) return { error: 'invalid poppedOut' }
   const paneZooms = parsePaneZooms(raw.paneZooms)
   if (paneZooms === null) return { error: 'invalid paneZooms' }
-  return fixSavedDocument({
+  const document: WorkspaceLayoutDocument = {
     version: WORKSPACE_LAYOUT_VERSION,
     tree: raw.tree,
     focusedPaneId: focused,
@@ -393,7 +404,8 @@ function parseCurrent(
     mainWindow,
     poppedOut,
     paneZooms,
-  })
+  }
+  return fixChat ? fixSavedDocument(document) : document
 }
 
 export function parseWorkspaceLayoutPatch(raw: unknown): WorkspaceLayoutPatch | string {

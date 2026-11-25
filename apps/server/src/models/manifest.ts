@@ -127,12 +127,19 @@ export function resolveAccountModels(
   const index = indexManifest(manifest);
   const catalog = CATALOG_OF[provider];
   const groups = new Map<string, Group>();
+  const orderOf = new Map<string, number>();
   for (const model of models) {
     const entry = lookup(index, catalog, model.id);
-    const id = entry?.model.slug ?? normalizeKey(model.id);
-    const group = groups.get(id) ?? emptyGroup(id, entry);
+    // A catalog hit uses the slug. An unknown id keeps its dots, so a Codex
+    // plan id such as gpt-6.1-sol is not rewritten into a dashed legacy line.
+    const id = entry?.model.slug ?? model.id;
+    let group = groups.get(id);
+    if (group === undefined) {
+      group = emptyGroup(id, entry);
+      orderOf.set(id, orderOf.size);
+      groups.set(id, group);
+    }
     mergeModel(group, model, normalizeKey(model.id) === id);
-    groups.set(id, group);
   }
   const lines = knownLines(manifest, catalog, [...groups.keys()]);
   const resolved: ResolvedModel[] = [];
@@ -149,7 +156,9 @@ export function resolveAccountModels(
       isNew: isNewRelease(status, releasedAt, now),
     });
   }
-  resolved.sort((left, right) => compareResolved(left, right, manifest));
+  resolved.sort((left, right) =>
+    compareResolved(left, right, manifest, orderOf),
+  );
   return resolved;
 }
 
@@ -299,7 +308,10 @@ function presentToken(token: string): string {
 function versionOf(id: string): LineVersion {
   const words: string[] = [];
   const version: number[] = [];
-  for (const part of normalizeKey(id).split("-")) {
+  // Dots stay in the name. Only a dashed integer is a version, so gpt-6.1-sol
+  // is not an older release of gpt-6.2-sol.
+  const key = id.trim().toLowerCase().replace(/-\d{8}$/, "");
+  for (const part of key.split("-")) {
     if (part.length === 0) continue;
     if (/^\d+$/.test(part)) version.push(Number(part));
     else words.push(part);
@@ -358,6 +370,7 @@ function compareResolved(
   left: ResolvedModel,
   right: ResolvedModel,
   manifest: ModelManifest,
+  orderOf: ReadonlyMap<string, number>,
 ): number {
   const rank = (model: ResolvedModel): number => {
     if (model.status !== "current") return 2;
@@ -369,6 +382,10 @@ function compareResolved(
   if (leftRank === 0) {
     const order =
       currentIndex(manifest, left.id) - currentIndex(manifest, right.id);
+    if (order !== 0) return order;
+  }
+  if (leftRank === 1) {
+    const order = (orderOf.get(left.id) ?? 0) - (orderOf.get(right.id) ?? 0);
     if (order !== 0) return order;
   }
   const name = left.name.localeCompare(right.name);
