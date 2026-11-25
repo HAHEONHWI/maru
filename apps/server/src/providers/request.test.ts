@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { buildRequest } from "./request.js";
+import type { ModelContent, ModelRequest } from "./types.js";
+import type { Wire } from "./reduce.js";
+
+const OLD_1 = "old-image-1";
+const OLD_2 = "old-image-2";
+const OLD_3 = "old-image-3";
+const NEW = "new-image-4";
+const WIRES = ["messages", "responses", "chat-completions"] as const satisfies readonly Wire[];
+
+describe("replayed images", () => {
+  it("sends one image for the new turn and names the three older images", () => {
+    for (const wire of WIRES) {
+      const built = buildRequest(wire, request(historyWithNewImage()));
+      expect(sentImages(built.body)).toEqual([NEW]);
+      const json = JSON.stringify(built.body);
+      expect(json).toContain(named("shot-1.png", "media/ab/shot-1"));
+      expect(json).toContain(named("shot-2.png", "media/ab/shot-2"));
+      expect(json).toContain(named("shot-3.png", "media/ab/shot-3"));
+      expect(json).not.toContain(OLD_1);
+      expect(json).not.toContain(OLD_2);
+      expect(json).not.toContain(OLD_3);
+    }
+  });
+
+  it("sends no image when a bot event starts the turn", () => {
+    const messages: ModelContent[] = [
+      ...olderUsers(),
+      { role: "assistant", text: "saw them" },
+      { role: "user", text: "Event: the calendar changed." },
+    ];
+    for (const wire of WIRES) {
+      const built = buildRequest(wire, request(messages));
+      expect(sentImages(built.body)).toEqual([]);
+      const json = JSON.stringify(built.body);
+      expect(json).toContain(named("shot-1.png", "media/ab/shot-1"));
+      expect(json).not.toContain(OLD_1);
+    }
+  });
+
+  it("keeps this turn's image when a tool call already happened", () => {
+    const messages: ModelContent[] = [
+      ...olderUsers(),
+      { role: "assistant", text: "saw them" },
+      user("the new shot", "shot-4.png", "media/ab/shot-4", NEW),
+      { role: "assistant", text: "", toolCalls: [{ id: "c1", name: "read", arguments: "{}" }] },
+      { role: "tool", callId: "c1", text: "ok" },
+    ];
+    for (const wire of WIRES) expect(sentImages(buildRequest(wire, request(messages)).body)).toEqual([NEW]);
+  });
+
+  it("sends only the new image when the previous turn stopped on a tool call", () => {
+    const messages: ModelContent[] = [
+      user("one", "shot-1.png", "media/ab/shot-1", OLD_1),
+      { role: "assistant", text: "", toolCalls: [{ id: "c1", name: "read", arguments: "{}" }] },
+      { role: "tool", callId: "c1", text: "ok" },
+      user("four", "shot-4.png", "media/ab/shot-4", NEW),
+    ];
+    for (const wire of WIRES) {
+      const built = buildRequest(wire, request(messages));
+      expect(sentImages(built.body)).toEqual([NEW]);
+      expect(JSON.stringify(built.body)).toContain(named("shot-1.png", "media/ab/shot-1"));
+      expect(JSON.stringify(built.body)).not.toContain(OLD_1);
+    }
+  });
+});
+
+function request(messages: readonly ModelContent[]): ModelRequest {
+  return { model: "test-model", messages };
+}
+
+function named(name: string, path: string): string {
+  return `Attached image ${name} (image/png) at ${path}`;
+}
+
+function user(text: string, name: string, path: string, data: string): ModelContent {
+  return { role: "user", text, images: [{ mediaType: "image/png", data, name, path }] };
+}
+
+function olderUsers(): ModelContent[] {
+  return [
+    user("one", "shot-1.png", "media/ab/shot-1", OLD_1),
+    user("two", "shot-2.png", "media/ab/shot-2", OLD_2),
+    user("three", "shot-3.png", "media/ab/shot-3", OLD_3),
+  ];
+}
+
+function historyWithNewImage(): ModelContent[] {
+  return [...olderUsers(), { role: "assistant", text: "saw them" }, user("four", "shot-4.png", "media/ab/shot-4", NEW)];
+}
+
+function sentImages(value: unknown): string[] {
+  if (typeof value === "string") return [];
+  if (Array.isArray(value)) return value.flatMap(sentImages);
+  if (value === null || typeof value !== "object") return [];
+  const record = value as Record<string, unknown>;
+  const found: string[] = [];
+  const source = record.source;
+  if (record.type === "image" && isRecord(source) && typeof source.data === "string") found.push(source.data);
+  const imageUrl = record.image_url;
+  if (record.type === "image_url" && isRecord(imageUrl) && typeof imageUrl.url === "string") found.push(bytesOf(imageUrl.url));
+  if (record.type === "input_image" && typeof imageUrl === "string") found.push(bytesOf(imageUrl));
+  for (const child of Object.values(record)) found.push(...sentImages(child));
+  return found;
+}
+
+function bytesOf(url: string): string {
+  const marker = "base64,";
+  const at = url.indexOf(marker);
+  return at === -1 ? url : url.slice(at + marker.length);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

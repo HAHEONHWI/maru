@@ -34,9 +34,18 @@ export function fileLines(files: readonly PromptFile[]): PromptBlock[] {
   return files.map((file) => ({ type: "text", text: fileLine(file) }));
 }
 
+/** One line naming an image from an earlier turn, so the model can read it without the bytes. */
+export function imageNameLine(image: PromptImage): string {
+  const { name, where } = imagePlace(image);
+  return `Attached image ${name} (${image.mediaType})${where}`;
+}
+
+export function imageNameLines(images: readonly PromptImage[]): PromptBlock[] {
+  return images.map((image) => ({ type: "text", text: imageNameLine(image) }));
+}
+
 function imageBlock(image: PromptImage, supported: boolean): PromptBlock {
-  const name = image.name ?? "image";
-  const where = image.path === undefined ? "" : ` at ${image.path}`;
+  const { name, where } = imagePlace(image);
   if (!supported) {
     return {
       type: "text",
@@ -51,6 +60,10 @@ function imageBlock(image: PromptImage, supported: boolean): PromptBlock {
     };
   }
   return imageContent(image);
+}
+
+function imagePlace(image: PromptImage): { readonly name: string; readonly where: string } {
+  return { name: image.name ?? "image", where: image.path === undefined ? "" : ` at ${image.path}` };
 }
 
 function fileLine(file: PromptFile): string {
