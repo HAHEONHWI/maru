@@ -1,6 +1,7 @@
 import type { Readable } from "node:stream";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
 import { field, list, Peer, RpcError, text } from "../providers/agent/jsonrpc.js";
+import { openStepIds, type AcpEndSignal } from "./acp-end.js";
 import { localAcpTransport, type AcpTransport } from "./acp-transport.js";
 import { clip } from "./transcript.js";
 import type { TranscriptRow } from "./transcript.js";
@@ -88,6 +89,8 @@ export type AcpWorker = {
   readonly exited: Promise<number | null>;
   /** Why the link failed, when that is not the agent's own exit. Null for a normal exit. */
   linkFailure(): string | null;
+  /** Why the link finished. Null while it is still up, including during a reconnect. */
+  endSignal(): AcpEndSignal | null;
   steer(prompt: string): Promise<AcpTurn>;
   stop(): Promise<void>;
   onRows(listener: AcpRowsListener): () => void;
@@ -231,6 +234,9 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     linkFailure(): string | null {
       return transport.failure();
     },
+    endSignal(): AcpEndSignal | null {
+      return transport.endSignal();
+    },
     steer,
     stop,
     onRows(listener: AcpRowsListener): () => void {
@@ -304,7 +310,9 @@ async function sendPrompt(state: AcpState, peer: Peer, prompt: string): Promise<
   if (stopped(state)) throw new Error("the acp worker has stopped");
   if (state.dead) throw new Error("the acp agent exited");
   noteUsage(state, field(result, "usage"));
-  if (!turnMayWait(state.config)) return finishTurn(state, result);
+  const open = openStepIds(state.rows);
+  for (const id of open) state.background.add(id);
+  if (!turnMayWait(state.config) && open.length === 0) return finishTurn(state, result);
   state.holding = true;
   armBackground(state);
   publish(state);
@@ -514,7 +522,7 @@ function turnMayWait(config: AcpEngineConfig): boolean {
 
 function turnHeld(state: AcpState): boolean {
   if (state.config.detachedRequests === true && state.openRequests > 0) return true;
-  if (state.config.deferWhileBackground === true && backgroundRunning(state)) return true;
+  if (backgroundRunning(state)) return true;
   return state.config.replyEndsWithUsage === true && !state.usageClosed;
 }
 

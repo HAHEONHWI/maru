@@ -9,6 +9,7 @@ import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { json, text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
+import { decideAcpEnd, openStepIds, type AcpEndSignal } from "../engines/acp-end.js";
 import { ACP_ENGINE_NAMES, acpAuthMethod, acpEngineEntry, engineAuthSettingKey, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { RECONNECTING_PREFIX, acpRelayWindow, openSshAcpTransport } from "../engines/acp-transport.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
@@ -129,7 +130,7 @@ export function stopAcpWorker(host: WorkerHost, caller: Caller, params: Params<"
   if (worker === null || !worker.stopRequested) return;
   const live = liveMap(host.db).get(worker.id);
   if (live === undefined) {
-    settleExit(host, worker, "stopped", null);
+    settleExit(host, worker, "stopped", null, "agent-exit", "stopped");
     return;
   }
   if (live.stopping) return;
@@ -144,7 +145,7 @@ export function settleLostAcpWorkers(host: WorkerHost): void {
       if (live.has(id)) continue;
       const worker = readWorker(host.db, id);
       if (worker === null) continue;
-      settleExit(host, worker, "interrupted", ACP_RESTART_PROGRESS);
+      settleExit(host, worker, "interrupted", ACP_RESTART_PROGRESS, "agent-exit", "restart");
     }
   } catch {
     return;
@@ -244,7 +245,9 @@ function turnEnded(host: WorkerHost, id: string, live: LiveAcp): void {
     if (worker === null) return;
     const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run: "running", turnEnded: true, followUp: false });
     if (status === null) return;
+    const ended = FINISHED_WORKER_STATUSES.has(status) && !FINISHED_WORKER_STATUSES.has(worker.status);
     settleWorker(host, id, { status });
+    if (ended) logWorkerEnd(host, id, "turn-end", "prompt");
     host.hub.flush();
   } catch {
     return;
@@ -268,44 +271,67 @@ function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null
     const worker = readWorker(host.db, id);
     if (worker === null) return;
     if (live.stopping) {
-      settleExit(host, worker, "stopped", null);
+      settleExit(host, worker, "stopped", null, "agent-exit", "stopped");
       return;
     }
     if (FINISHED_WORKER_STATUSES.has(worker.status)) return;
-    const link = live.agent.linkFailure();
-    if (link !== null) {
-      settleExit(host, worker, "failed", link);
-      return;
-    }
-    if (live.failure === null && code === 0) {
-      settleExit(host, worker, "succeeded", null);
-      return;
-    }
-    settleExit(host, worker, "failed", code === null && live.failure !== null ? live.failure : exitText(live.entry, code));
+    const decision = decideAcpEnd({
+      code,
+      turnOpen: live.turns > 0,
+      stepOpen: openStepIds(live.agent.rows).length > 0,
+      failure: live.failure,
+      link: live.agent.linkFailure(),
+      endSignal: live.agent.endSignal(),
+      stopping: false,
+      exitText: exitText(live.entry, code),
+    });
+    settleExit(host, worker, decision.run, decision.progress, decision.signal, decision.detail);
   } catch {
     return;
   }
 }
 
-function settleExit(host: WorkerHost, worker: Worker, run: RunFact, progress: string | null): void {
+function settleExit(
+  host: WorkerHost,
+  worker: Worker,
+  run: RunFact,
+  progress: string | null,
+  signal: AcpEndSignal,
+  detail: string,
+): void {
   const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run, turnEnded: false, followUp: false });
+  const ended = status !== null && FINISHED_WORKER_STATUSES.has(status) && !FINISHED_WORKER_STATUSES.has(worker.status);
   settleWorker(host, worker.id, {
     ...(status === null ? {} : { status }),
     ...(progress === null ? {} : { progress: redactStoredText(progress).slice(0, PROGRESS_MAX) }),
     capabilities: ENDED_CAPABILITIES,
   });
+  if (ended) logWorkerEnd(host, worker.id, signal, detail);
   host.hub.flush();
 }
 
 function settleFailed(host: WorkerHost, id: string, base: WorkerPatch, problem: string): Worker {
+  const before = readWorker(host.db, id);
   const settled = settleWorker(host, id, {
     ...base,
     status: "failed",
     progress: redactStoredText(problem).slice(0, PROGRESS_MAX),
     capabilities: ENDED_CAPABILITIES,
   });
+  if (before === null || !FINISHED_WORKER_STATUSES.has(before.status)) logWorkerEnd(host, id, startSignal(problem), "start");
   host.hub.flush();
   return settled;
+}
+
+function logWorkerEnd(host: WorkerHost, id: string, signal: AcpEndSignal, detail: string): void {
+  const log = host.log;
+  if (log === undefined) return;
+  log("info", "worker-end", { worker: id, signal, detail });
+}
+
+function startSignal(problem: string): AcpEndSignal {
+  if (problem.startsWith("ssh ") || problem.startsWith("the ssh ") || problem.startsWith("Could not start ssh")) return "transport-close";
+  return "agent-exit";
 }
 
 function storeLive(host: WorkerHost, id: string, live: LiveAcp, rows: readonly TranscriptRow[], all: boolean): void {
