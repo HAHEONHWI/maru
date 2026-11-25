@@ -1,0 +1,335 @@
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { migrate, openDatabase } from "../db/database.js";
+import {
+  removeTempDirs,
+  tempDatabaseFile,
+} from "../db/temp-database.test-util.js";
+import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
+import { MethodError } from "../protocol/errors.js";
+import { systemPath } from "../test/system-path.test-util.js";
+import {
+  createSelfUpdate,
+  installedServerDir,
+  installerEnv,
+  restartCommand,
+  restartScript,
+  runningService,
+  type SelfUpdateDeps,
+} from "./update.js";
+
+const dirs: string[] = [];
+const databases: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+  for (const db of databases.splice(0)) db.close();
+  removeTempDirs();
+});
+
+function deps(
+  overrides: Partial<SelfUpdateDeps> = {},
+): SelfUpdateDeps & { launched: string[] } {
+  const launched: string[] = [];
+  return {
+    current: () => "0.1.0",
+    serverDir: "/srv/maru-server",
+    service: "systemd",
+    port: () => 7420,
+    runInstaller: () => Promise.resolve({ code: 0, output: "done\n" }),
+    launch: (_service, script) => {
+      launched.push(script);
+    },
+    later: (fn) => {
+      fn();
+    },
+    launched,
+    ...overrides,
+  };
+}
+
+describe("createSelfUpdate", () => {
+  it("runs the kept installer for the release and starts the restart helper", async () => {
+    const runInstaller = vi.fn<SelfUpdateDeps["runInstaller"]>(() =>
+      Promise.resolve({ code: 0, output: "" }),
+    );
+    const fake = deps({ runInstaller });
+    await expect(createSelfUpdate(fake)("0.2.0")).resolves.toEqual({
+      from: "0.1.0",
+      to: "0.2.0",
+    });
+    expect(runInstaller).toHaveBeenCalledWith(
+      "/srv/maru-server/install.sh",
+      installerEnv("/srv/maru-server", "0.2.0"),
+    );
+    expect(installerEnv("/srv/maru-server", "0.2.0")).toEqual({
+      MARU_VERSION: "v0.2.0",
+      MARU_SERVER_DIR: "/srv/maru-server",
+      MARU_SERVER_KEEP_PREVIOUS: "1",
+    });
+    expect(fake.launched).toHaveLength(1);
+    expect(fake.launched[0]).toContain("systemctl --user restart maru.service");
+    expect(fake.launched[0]).toContain(`'"version":"0.2.0"'`);
+  });
+
+  it("does nothing when the server is already on the version", async () => {
+    const runInstaller = vi.fn<SelfUpdateDeps["runInstaller"]>();
+    const fake = deps({ runInstaller });
+    await expect(createSelfUpdate(fake)("0.1.0")).resolves.toEqual({
+      from: "0.1.0",
+      to: "0.1.0",
+    });
+    expect(runInstaller).not.toHaveBeenCalled();
+    expect(fake.launched).toEqual([]);
+  });
+
+  it("keeps the old server running and does not restart when the install fails", async () => {
+    const fake = deps({
+      runInstaller: () =>
+        Promise.resolve({
+          code: 1,
+          output: "downloading\ninstall.sh: error: source download failed\n",
+        }),
+    });
+    const update = createSelfUpdate(fake);
+    await expect(update("0.2.0")).rejects.toThrow(
+      "The server update failed: source download failed. Maru Server keeps running 0.1.0.",
+    );
+    expect(fake.launched).toEqual([]);
+  });
+
+  it("refuses a downgrade, a non-release version, and installs it cannot restart", async () => {
+    await expect(createSelfUpdate(deps())("0.0.9")).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(createSelfUpdate(deps())("latest")).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(
+      createSelfUpdate(deps({ serverDir: null }))("0.2.0"),
+    ).rejects.toThrow(/not installed with install\.sh/);
+    await expect(
+      createSelfUpdate(deps({ service: null }))("0.2.0"),
+    ).rejects.toThrow(/does not run as a user service/);
+  });
+
+  it("refuses a second update while one runs", async () => {
+    let finish: (value: { code: number; output: string }) => void = () =>
+      undefined;
+    const update = createSelfUpdate(
+      deps({
+        runInstaller: () => new Promise((resolve) => (finish = resolve)),
+      }),
+    );
+    const first = update("0.2.0");
+    await expect(update("0.2.0")).rejects.toMatchObject({ code: "conflict" });
+    finish({ code: 0, output: "" });
+    await expect(first).resolves.toEqual({ from: "0.1.0", to: "0.2.0" });
+  });
+});
+
+describe("restartScript", () => {
+  function box(health: string) {
+    const root = mkdtempSync(join(tmpdir(), "maru-update-test-"));
+    dirs.push(root);
+    const bin = join(root, "bin");
+    const app = join(root, "app");
+    mkdirSync(bin);
+    mkdirSync(app);
+    mkdirSync(`${app}.previous`);
+    writeFileSync(join(app, "build"), "new\n");
+    writeFileSync(join(`${app}.previous`, "build"), "old\n");
+    const fakeCurl = join(bin, "curl");
+    writeFileSync(fakeCurl, `#!/bin/sh\nprintf '%s' '${health}'\n`);
+    chmodSync(fakeCurl, 0o755);
+    const restarts = join(root, "restarts");
+    const restart = `echo restart >> '${restarts}'`;
+    return {
+      root,
+      app,
+      restarts,
+      restart,
+      env: { PATH: `${bin}:${systemPath()}` },
+    };
+  }
+
+  it("drops the kept copy once the new server answers with the target version", () => {
+    const fake = box('{"ok":true,"protocol":1,"version":"0.2.0"}');
+    const script = restartScript({
+      app: fake.app,
+      port: 7420,
+      target: "0.2.0",
+      restart: fake.restart,
+      waitSeconds: 2,
+    });
+    const run = spawnSync("sh", ["-c", script], {
+      env: fake.env,
+      encoding: "utf8",
+    });
+    expect(run.status).toBe(0);
+    expect(existsSync(`${fake.app}.previous`)).toBe(false);
+    expect(readFileSync(join(fake.app, "build"), "utf8")).toBe("new\n");
+    expect(readFileSync(fake.restarts, "utf8")).toBe("restart\n");
+  });
+
+  it("puts the old build back and restarts again when the new server never answers", () => {
+    const fake = box('{"ok":true,"protocol":1,"version":"0.1.0"}');
+    const script = restartScript({
+      app: fake.app,
+      port: 7420,
+      target: "0.2.0",
+      restart: fake.restart,
+      waitSeconds: 1,
+    });
+    const run = spawnSync("sh", ["-c", script], {
+      env: fake.env,
+      encoding: "utf8",
+    });
+    expect(run.status).toBe(1);
+    expect(readFileSync(join(fake.app, "build"), "utf8")).toBe("old\n");
+    expect(readFileSync(join(`${fake.app}.failed`, "build"), "utf8")).toBe(
+      "new\n",
+    );
+    expect(readFileSync(fake.restarts, "utf8")).toBe("restart\nrestart\n");
+  });
+
+  it("restarts the launchd job on macOS", () => {
+    expect(restartCommand("launchd")).toBe(
+      `launchctl kickstart -k "gui/$(id -u)/com.maru.server"`,
+    );
+  });
+});
+
+describe("install detection", () => {
+  it("finds the install.sh directory above the running build", () => {
+    const exists = (path: string) => path === "/srv/maru-server/install.sh";
+    expect(
+      installedServerDir(
+        "/srv/maru-server/app/apps/server/dist/release",
+        exists,
+      ),
+    ).toBe("/srv/maru-server");
+    expect(
+      installedServerDir("/work/maru/apps/server/src/release", exists),
+    ).toBeNull();
+    expect(
+      installedServerDir("/other/app/apps/server/dist/release", exists),
+    ).toBeNull();
+  });
+
+  it("knows the user service it runs under", () => {
+    expect(runningService("linux", { INVOCATION_ID: "abc" })).toBe("systemd");
+    expect(runningService("linux", {})).toBeNull();
+    expect(
+      runningService("darwin", { XPC_SERVICE_NAME: "com.maru.server" }),
+    ).toBe("launchd");
+    expect(
+      runningService("darwin", { XPC_SERVICE_NAME: "com.apple.Terminal" }),
+    ).toBeNull();
+  });
+});
+
+describe("server.update", () => {
+  function services(selfUpdate?: Services["selfUpdate"]): Services {
+    const db = openDatabase(tempDatabaseFile());
+    databases.push(db);
+    migrate(db);
+    const insert = db.prepare(
+      "INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    insert.run(
+      "dev-app",
+      "Laptop",
+      "client",
+      "key-a",
+      "2026-01-01T00:00:00.000Z",
+    );
+    insert.run(
+      "dev-joined",
+      "Box",
+      "joined",
+      "key-b",
+      "2026-01-01T00:00:00.000Z",
+    );
+    return {
+      db,
+      move: { assertAllows: () => undefined },
+      ...(selfUpdate === undefined ? {} : { selfUpdate }),
+    } as unknown as Services;
+  }
+
+  const request = {
+    id: 1,
+    method: "server.update" as const,
+    params: { version: "0.2.0" },
+  };
+
+  it("runs for the paired app and for the local CLI", async () => {
+    const selfUpdate = vi.fn(() =>
+      Promise.resolve({ from: "0.1.0", to: "0.2.0" }),
+    );
+    const live = services(selfUpdate);
+    await expect(
+      dispatch(live, { kind: "device", id: "dev-app" }, request),
+    ).resolves.toEqual({
+      id: 1,
+      ok: true,
+      result: { from: "0.1.0", to: "0.2.0" },
+    });
+    await expect(
+      dispatch(live, { kind: "local" }, request),
+    ).resolves.toMatchObject({ ok: true });
+    expect(selfUpdate).toHaveBeenCalledWith("0.2.0");
+  });
+
+  it("refuses a bot and a joined computer", async () => {
+    const selfUpdate = vi.fn(() =>
+      Promise.resolve({ from: "0.1.0", to: "0.2.0" }),
+    );
+    const live = services(selfUpdate);
+    const bot: Caller = {
+      kind: "bot",
+      botId: "bot-1",
+      conversationId: "c",
+      turnId: "t",
+      orchestrator: false,
+    };
+    const refused = [
+      await dispatch(live, bot, request),
+      await dispatch(live, { kind: "device", id: "dev-joined" }, request),
+    ];
+    for (const frame of refused)
+      expect(frame).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(selfUpdate).not.toHaveBeenCalled();
+  });
+
+  it("answers the installer's reason when the update fails", async () => {
+    const live = services(() =>
+      Promise.reject(
+        new MethodError("unavailable", "The server update failed: no network."),
+      ),
+    );
+    await expect(
+      dispatch(live, { kind: "local" }, request),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "unavailable",
+        message: "The server update failed: no network.",
+      },
+    });
+  });
+});

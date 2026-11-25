@@ -1,0 +1,75 @@
+# 0048. Server and app update together
+
+- Status: accepted
+- Issue: #949
+- Related: spec [0045](0045-shared-release.md), spec [0014](0014-desktop-auto-update.md), spec [0007](0007-one-line-installer.md), [releasing](../releasing.md)
+
+## Goal
+
+In production the desktop app and the paired Maru Server stay on the same release. Both read the release feed every 30 minutes. One click on the update button updates the server first and then the app. A failed server step leaves the old server running and the app unchanged.
+
+## Scope
+
+| In | Out |
+|---|---|
+| A 30-minute check on the desktop, on app start, and on wake from sleep | Updating a server that the desktop refuses for being below `minServer` (the connection is not live) |
+| A 30-minute check of `support.json` on the server, logged when a newer release exists | Updating the server by itself without a person |
+| `server.update` on the server, run by the person only | A `maru update` command |
+| One update action in the sidebar button and the restart notice | A new design token |
+| A banner when the app and the server run different versions | Beta builds of the server (the installer takes release tags only) |
+
+## Checks
+
+| Side | When | What it reads |
+|---|---|---|
+| Desktop | On start when `autoCheck` is on, every 30 minutes (`UPDATER_CHECK_INTERVAL_MS`), and on `powerMonitor` `resume` | The channel feed and `support.json`, as in spec 0014 and spec 0045. Each check also reads the paired server's version with `app.version`. |
+| Server | On start and every 30 minutes (`RELEASE_CHECK_INTERVAL_MS`) | `support.json` of `desktop/0/latest`, or `desktop/0/beta` when `MARU_CHANNEL=beta`. A newer `latest` writes one `release available` log line. A failed read keeps the last answer. |
+
+The server check does not run under the test engine guard (`MARU_ENGINE_GUARD=1`), so server tests never reach the network.
+
+## `server.update`
+
+| | Shape |
+|---|---|
+| params | `{ version }` |
+| result | `{ from, to }` |
+
+Only the person may call it: the local `maru` CLI or a paired app (`client` device). A bot or a joined computer gets `forbidden`. It is not a read method, so a main-device move refuses it.
+
+The server:
+
+1. Answers `{ from, to: from }` when it already runs `version`. A lower version or one that is not a release version is `invalid_params`.
+2. Refuses with `unavailable` and a reason when it was not installed by `install.sh --server` (no `install.sh` beside `app/`), or when it does not run as a user service (`INVOCATION_ID` under systemd, `XPC_SERVICE_NAME=com.maru.server` under launchd).
+3. Runs the kept `install.sh --server` with `MARU_VERSION=v<version>`, `MARU_SERVER_DIR`, and `MARU_SERVER_KEEP_PREVIOUS=1`. The installer downloads the release source, checks the tag, builds, and only then swaps `app/` and keeps the replaced build as `app.previous/`. A failed install answers `unavailable` with the installer's last line. The running server is untouched.
+4. Answers `{ from, to }`, then starts a restart helper apart from itself (`systemd-run --user` on Linux, a detached shell on macOS). The helper restarts the service and waits up to 90 seconds for `GET /healthz` to report `version`. On success it deletes `app.previous/`. Otherwise it moves the new build to `app.failed/`, puts `app.previous/` back, and restarts again.
+
+A second call while an install runs is `conflict`. A server on another computer reached over ssh or a joined address updates through the same method, because the desktop calls it over its live connection.
+
+## Desktop flow
+
+When an update is `ready` and the person clicks Update or Restart:
+
+1. Read the server version. No paired server, a server that does not answer, or one at the target version or newer: restart the app at once.
+2. Otherwise the status becomes `updating-server` ("Updating Maru Server to X…"). The sidebar button keeps the version and the click stays busy.
+3. Call `server.update` with the app's target version. An error stops here.
+4. Poll `app.version` every 2 seconds for up to 3 minutes, longer than the server's own rollback wait. The server must answer on the target version.
+5. Install the app update and restart.
+
+Any failure returns the status to `ready`, leaves the app as it was, and shows the reason where the click came from, ending with "The app was not restarted." The server is either still on the old version or put back on it by the helper.
+
+## Version mismatch
+
+The updater snapshot carries `server`, the paired server's release version or null. When it differs from the app's version, a banner in the same style as the restart notice shows:
+
+| Situation | Text | Action |
+|---|---|---|
+| Server behind | `Maru Server is <server>. This app is <app>.` | Update Maru Server: `server.update` to the app's version |
+| App behind | `This app is <app>. Maru Server is <server>.` | Update Maru: an update check, which downloads the newer app |
+
+A failure replaces the text with the reason. Dismiss hides the banner for that pair of versions. The banner stays hidden while a forced update owns the screen, and `minSupported` still forces as in spec 0045.
+
+## Test plan
+
+- Server: `startReleaseCheck` with fake timers (start, 30 minutes, stop, failed read). `createSelfUpdate` with a fake installer (success, already current, failed install leaves no restart, downgrade, no install, no service, busy). The restart helper with a fake `curl` (success drops `app.previous`, timeout puts it back). `server.update` dispatch: a paired app and the CLI run it, a bot and a joined computer are refused.
+- Installer: `MARU_SERVER_KEEP_PREVIOUS=1` keeps `app.previous`.
+- Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the banner. The banner shows each side, the failure reason, and stays hidden when versions match or an update is forced.

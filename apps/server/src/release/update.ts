@@ -1,0 +1,259 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { compareReleaseVersions } from "@chaeyn/maru-protocol";
+import { MethodError } from "../protocol/errors.js";
+import { LAUNCHD_LABEL, SYSTEMD_UNIT } from "../service/install.js";
+
+/** How long the restart helper waits for the new server to answer before it puts the old one back. */
+export const UPDATE_HEALTH_WAIT_SECONDS = 90;
+
+export type InstallerRun = (
+  installer: string,
+  env: NodeJS.ProcessEnv,
+) => Promise<{ code: number; output: string }>;
+
+export type SelfUpdateDeps = {
+  readonly current: () => string;
+  /** The `install.sh --server` directory (`MARU_SERVER_DIR`), or null when this server was installed another way. */
+  readonly serverDir: string | null;
+  /** How the running server restarts, or null when it does not run as a user service. */
+  readonly service: ServiceKind | null;
+  readonly port: () => number;
+  readonly runInstaller: InstallerRun;
+  /** Starts the restart helper apart from this process, so it outlives the restart. */
+  readonly launch: (service: ServiceKind, script: string) => void;
+  /** Runs `launch` after the answer is sent. */
+  readonly later?: (fn: () => void) => void;
+};
+
+export type ServiceKind = "systemd" | "launchd";
+
+export type SelfUpdate = (
+  version: string,
+) => Promise<{ from: string; to: string }>;
+
+/** Installs a release with the kept `install.sh`, then restarts the service with a rollback helper. */
+export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
+  let busy = false;
+  const later =
+    deps.later ??
+    ((fn: () => void) => {
+      setTimeout(fn, 500);
+    });
+  return async (version) => {
+    const from = deps.current();
+    const order = compareReleaseVersions(version, from);
+    if (order === null)
+      throw new MethodError(
+        "invalid_params",
+        `${version} is not a release version`,
+      );
+    if (order === 0) return { from, to: from };
+    if (order < 0)
+      throw new MethodError(
+        "invalid_params",
+        `Maru Server is ${from} and does not move back to ${version}`,
+      );
+    const serverDir = deps.serverDir;
+    if (serverDir === null) {
+      throw new MethodError(
+        "unavailable",
+        "This server was not installed with install.sh, so it cannot update itself. Update it by hand.",
+      );
+    }
+    if (deps.service === null) {
+      throw new MethodError(
+        "unavailable",
+        "This server does not run as a user service, so it cannot restart itself. Run maru service install, or update it by hand.",
+      );
+    }
+    if (busy)
+      throw new MethodError(
+        "conflict",
+        "an update of this server is already running",
+      );
+    busy = true;
+    try {
+      const installed = await deps.runInstaller(
+        join(serverDir, "install.sh"),
+        installerEnv(serverDir, version),
+      );
+      if (installed.code !== 0) {
+        throw new MethodError(
+          "unavailable",
+          `The server update failed: ${lastLine(installed.output)}. Maru Server keeps running ${from}.`,
+        );
+      }
+      const service = deps.service;
+      const script = restartScript({
+        app: join(serverDir, "app"),
+        port: deps.port(),
+        target: version,
+        restart: restartCommand(service),
+      });
+      later(() => {
+        deps.launch(service, script);
+      });
+      return { from, to: version };
+    } finally {
+      busy = false;
+    }
+  };
+}
+
+export function installerEnv(
+  serverDir: string,
+  version: string,
+): NodeJS.ProcessEnv {
+  return {
+    MARU_VERSION: `v${version}`,
+    MARU_SERVER_DIR: serverDir,
+    MARU_SERVER_KEEP_PREVIOUS: "1",
+  };
+}
+
+function lastLine(output: string): string {
+  const lines = output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const last = lines.at(-1) ?? "the installer stopped";
+  return last.replace(/^install\.sh:\s*(error:\s*)?/i, "").slice(0, 300);
+}
+
+export function restartCommand(service: ServiceKind): string {
+  if (service === "systemd") return `systemctl --user restart ${SYSTEMD_UNIT}`;
+  return `launchctl kickstart -k "gui/$(id -u)/${LAUNCHD_LABEL}"`;
+}
+
+/**
+ * Restarts the service and waits for `/healthz` to report `target`. When it does not,
+ * the helper moves the kept previous build back and restarts again.
+ */
+export function restartScript(input: {
+  app: string;
+  port: number;
+  target: string;
+  restart: string;
+  waitSeconds?: number;
+}): string {
+  const app = quote(input.app);
+  const previous = quote(`${input.app}.previous`);
+  const failed = quote(`${input.app}.failed`);
+  const health = quote(`http://127.0.0.1:${String(input.port)}/healthz`);
+  const wanted = quote(`"version":"${input.target}"`);
+  const wait = input.waitSeconds ?? UPDATE_HEALTH_WAIT_SECONDS;
+  return [
+    "set -u",
+    input.restart,
+    "n=0",
+    `while [ "$n" -lt ${String(wait)} ]; do`,
+    `  if curl -fsS --max-time 2 ${health} 2>/dev/null | grep -Fq ${wanted}; then`,
+    `    rm -rf ${previous}`,
+    "    exit 0",
+    "  fi",
+    "  sleep 1",
+    "  n=$((n + 1))",
+    "done",
+    `if [ -d ${previous} ]; then`,
+    `  rm -rf ${failed}`,
+    `  mv ${app} ${failed} && mv ${previous} ${app}`,
+    "fi",
+    input.restart,
+    "exit 1",
+  ].join("\n");
+}
+
+function quote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The `install.sh` directory when `entry` runs from `<dir>/app/apps/server/dist/...` and `<dir>/install.sh` exists. */
+export function installedServerDir(
+  entry: string,
+  exists: (path: string) => boolean = existsSync,
+): string | null {
+  const marker = `${sep}app${sep}apps${sep}server${sep}`;
+  const at = entry.lastIndexOf(marker);
+  if (at < 0) return null;
+  const dir = entry.slice(0, at);
+  return exists(join(dir, "install.sh")) ? dir : null;
+}
+
+/** systemd sets `INVOCATION_ID` and launchd sets `XPC_SERVICE_NAME` for the job. */
+export function runningService(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+): ServiceKind | null {
+  if (
+    platform === "linux" &&
+    typeof env.INVOCATION_ID === "string" &&
+    env.INVOCATION_ID.length > 0
+  )
+    return "systemd";
+  if (platform === "darwin" && env.XPC_SERVICE_NAME === LAUNCHD_LABEL)
+    return "launchd";
+  return null;
+}
+
+/** The real helpers. Tests pass fakes and never run an installer or restart a service. */
+export function systemSelfUpdate(options: {
+  current: () => string;
+  port: () => number;
+  env: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
+}): SelfUpdate {
+  const here = resolve(dirname(fileURLToPath(import.meta.url)));
+  return createSelfUpdate({
+    current: options.current,
+    serverDir: installedServerDir(here),
+    service: runningService(options.platform, options.env),
+    port: options.port,
+    runInstaller: (installer, env) =>
+      runInstaller(installer, { ...options.env, ...env }),
+    launch: (service, script) => {
+      launchHelper(service, script, options.env);
+    },
+  });
+}
+
+function runInstaller(
+  installer: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ code: number; output: string }> {
+  return new Promise((done) => {
+    const child = spawn("sh", [installer, "--server"], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    const keep = (chunk: Buffer) => {
+      output = (output + chunk.toString("utf8")).slice(-8000);
+    };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    child.on("error", (error) => {
+      done({ code: 1, output: error.message });
+    });
+    child.on("close", (code) => {
+      done({ code: code ?? 1, output });
+    });
+  });
+}
+
+/** systemd stops every process of the unit on restart, so the helper runs as its own transient unit. */
+function launchHelper(
+  service: ServiceKind,
+  script: string,
+  env: NodeJS.ProcessEnv,
+): void {
+  const [command, args] =
+    service === "systemd"
+      ? ["systemd-run", ["--user", "--collect", "--quiet", "sh", "-c", script]]
+      : ["sh", ["-c", script]];
+  const child = spawn(command, args, { env, detached: true, stdio: "ignore" });
+  child.on("error", () => undefined);
+  child.unref();
+}

@@ -15,6 +15,7 @@
 #   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
 #   MARU_SERVER_SOURCE   build from this local source directory instead of a release tag
 #   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
+#   MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as <dir>/app.previous (the server's own update rolls back to it)
 # Flags:
 #   --dry-run            print the plan; do not download or install
 #   --no-deps            skip host tool installs (tmux)
@@ -32,6 +33,7 @@ MARU_BIN_DIR="${MARU_BIN_DIR:-${HOME}/.local/bin}"
 MARU_SOURCE_BASE="${MARU_SOURCE_BASE:-https://github.com/chaeyn/maru}"
 MARU_SERVER_SOURCE="${MARU_SERVER_SOURCE:-}"
 MARU_SERVER_SHA256="${MARU_SERVER_SHA256:-}"
+MARU_SERVER_KEEP_PREVIOUS="${MARU_SERVER_KEEP_PREVIOUS:-0}"
 DRY_RUN=0
 NO_DEPS=0
 INSTALL_TARGET="desktop"
@@ -60,6 +62,7 @@ Env (--server only):
   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
   MARU_SERVER_SOURCE   build from this local source directory instead of a release tag
   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
+  MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as app.previous
 
 Flags:
   --dry-run            print the plan; do not download, install, or change packages
@@ -302,6 +305,10 @@ server_place() {
       mv "${SERVER_APP}.old" "${SERVER_APP}" || true
     fi
     die "failed to place the build in ${SERVER_APP}"
+  fi
+  if [ "${MARU_SERVER_KEEP_PREVIOUS}" = "1" ] && [ -d "${SERVER_APP}.old" ]; then
+    rm -rf "${SERVER_APP}.previous"
+    mv "${SERVER_APP}.old" "${SERVER_APP}.previous" || die "failed to keep the previous install"
   fi
   rm -rf "${SERVER_APP}.old"
   printf '%s\n' "${SERVER_LABEL}" >"${SERVER_DIR}/version"

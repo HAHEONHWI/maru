@@ -1,9 +1,12 @@
+import { compareReleaseVersions } from '@chaeyn/maru-protocol'
+
 export const UPDATER_CHANNELS = {
   get: 'updater:get',
   settings: 'updater:settings',
   saveSettings: 'updater:save-settings',
   check: 'updater:check',
   restart: 'updater:restart',
+  updateServer: 'updater:update-server',
   changed: 'updater:changed',
 } as const
 
@@ -17,6 +20,8 @@ export type UpdateStatus =
   | { readonly kind: 'not-available' }
   | { readonly kind: 'downloading'; readonly percent: number }
   | { readonly kind: 'ready'; readonly version: string }
+  /** The app update is downloaded and the paired server installs the same version first. */
+  | { readonly kind: 'updating-server'; readonly version: string }
   | { readonly kind: 'error'; readonly message: string }
 
 export type UpdateChannel = 'stable' | 'beta' | 'nightly'
@@ -39,7 +44,8 @@ export const UPDATE_FEED_URLS: Record<UpdateChannel, string> = {
   nightly: `${UPDATE_FEED_BASE}/0/nightly`,
 }
 
-export const UPDATER_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+/** The desktop and the server both read the release feed this often (spec 0048). */
+export const UPDATER_CHECK_INTERVAL_MS = 30 * 60 * 1000
 
 /** What the release feed says about this install. A failed read stays hidden. */
 export type UpdateGate =
@@ -55,14 +61,22 @@ export type UpdaterSnapshot = {
   readonly currentVersion: string
   readonly allowed: boolean
   readonly gate: UpdateGate
+  /** Release version of the paired server, or null when no server answered. */
+  readonly server: string | null
 }
+
+/** What a joint update or a server update did. A failure leaves the app as it was. */
+export type UpdateRestart = { readonly ok: true } | { readonly ok: false; readonly message: string }
 
 export interface UpdaterApi {
   get(): Promise<UpdaterSnapshot>
   settings(): Promise<UpdaterSettings>
   saveSettings(settings: UpdaterSettings): Promise<UpdaterSettings>
   check(): Promise<UpdaterSnapshot>
-  restartToUpdate(): Promise<void>
+  /** Updates the paired server to the downloaded version first, then restarts the app. */
+  restartToUpdate(): Promise<UpdateRestart>
+  /** Brings the paired server to this app's version. */
+  updateServer(): Promise<UpdateRestart>
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
 }
 
@@ -165,6 +179,8 @@ export function describeUpdateStatus(status: UpdateStatus): string {
       return `Downloading update… ${Math.round(status.percent)}%`
     case 'ready':
       return `Version ${status.version} is ready. Restart to update.`
+    case 'updating-server':
+      return `Updating Maru Server to ${status.version}…`
     case 'error':
       return status.message
   }
@@ -177,4 +193,25 @@ export function updateReadyNotice(status: UpdateStatus): string | null {
 
 export function restartWithActiveWorkMessage(): string {
   return 'Agent runs are still active. Restarting now can interrupt them. Restart anyway?'
+}
+
+/** App and paired server on different releases, as the mismatch banner shows it. */
+export type VersionMismatch = {
+  readonly behind: 'server' | 'app'
+  readonly app: string
+  readonly server: string
+}
+
+export function versionMismatch(app: string, server: string | null): VersionMismatch | null {
+  if (server === null) return null
+  const order = compareReleaseVersions(app, server)
+  if (order === null || order === 0) return null
+  return { behind: order > 0 ? 'server' : 'app', app, server }
+}
+
+export function versionMismatchText(mismatch: VersionMismatch): string {
+  if (mismatch.behind === 'server') {
+    return `Maru Server is ${mismatch.server}. This app is ${mismatch.app}.`
+  }
+  return `This app is ${mismatch.app}. Maru Server is ${mismatch.server}.`
 }

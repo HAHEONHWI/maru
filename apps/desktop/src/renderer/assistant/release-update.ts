@@ -1,4 +1,9 @@
-import { hasActiveAgentWork, type UpdateStatus, type UpdaterSnapshot } from '../../shared/updater'
+import {
+  hasActiveAgentWork,
+  type UpdateRestart,
+  type UpdateStatus,
+  type UpdaterSnapshot,
+} from '../../shared/updater'
 import type { AssistantState } from './store'
 
 export function assistantWorkRunning(state: AssistantState): boolean {
@@ -29,7 +34,7 @@ export type ReleaseInstall =
 export async function installReadyUpdate(input: {
   get: () => Promise<UpdaterSnapshot>
   check: () => Promise<UpdaterSnapshot>
-  restart: () => Promise<void>
+  restart: () => Promise<UpdateRestart>
   onChange: (listener: (snapshot: UpdaterSnapshot) => void) => () => void
   assistantRunning: boolean
   workspaceRunning: () => Promise<boolean>
@@ -53,7 +58,8 @@ export async function installReadyUpdate(input: {
       return { kind: 'confirm' }
     }
   }
-  await input.restart()
+  const outcome = await input.restart()
+  if (!outcome.ok) return { kind: 'failed', message: outcome.message }
   return { kind: 'started' }
 }
 

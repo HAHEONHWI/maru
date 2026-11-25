@@ -235,6 +235,11 @@ export const METHODS = {
     params: object({ version: releaseVersion, minServer: releaseVersion }),
     result: object({ version: releaseVersion, minDesktop: releaseVersion }),
   },
+  /** The person's app asks the server to install release `version` and restart (spec 0048). */
+  "server.update": {
+    params: object({ version: releaseVersion }),
+    result: object({ from: releaseVersion, to: releaseVersion }),
+  },
 
   "bot.list": {
     params: empty,

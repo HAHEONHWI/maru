@@ -92,6 +92,9 @@ import {
 } from "./paths.js";
 import type { DaemonStatus } from "./status.js";
 import { attachWebSocket, type WebSocketHub } from "./websocket.js";
+import { releaseFeedUrl, startReleaseCheck } from "../release/check.js";
+import { systemSelfUpdate } from "../release/update.js";
+import { serverVersion } from "../release/version.js";
 
 export { STOP_DEADLINE_MS } from "./listen.js";
 
@@ -340,6 +343,12 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       logger.write(level, event, fields);
     },
     platform: options.platform ?? process.platform,
+    selfUpdate: systemSelfUpdate({
+      current: serverVersion,
+      port: () => state.port,
+      env: process.env,
+      platform: options.platform ?? process.platform,
+    }),
   };
   holder.services = services;
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
@@ -418,6 +427,16 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
           fetch: (input, init) => globalThis.fetch(input, init),
           now: () => services.now(),
         });
+    const releaseCheck = engineGuardActive()
+      ? { stop() {} }
+      : startReleaseCheck({
+          fetch: (input, init) => globalThis.fetch(input, init),
+          feedUrl: releaseFeedUrl(process.env),
+          current: serverVersion,
+          onNewer: (latest) => {
+            logger.write("info", "release available", { latest, current: serverVersion() });
+          },
+        });
     const skills = skillLoopHost(services);
     const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills)], () => move.refusal() !== null);
     const reflector = createSkillReflector(skills);
@@ -450,6 +469,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       state: snapshot(state),
       stopModels: () => {
         manifestRefresh.stop();
+        releaseCheck.stop();
         maintenance.stop();
         reflector.stop();
         stopScheduler();

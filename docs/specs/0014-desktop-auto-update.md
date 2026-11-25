@@ -173,11 +173,14 @@ stable release. The release-day order is [docs/releasing.md](../releasing.md).
 - Preference: `userData/updater-settings.json` (`autoCheck` default true,
   `channel` default `stable`; older files without `channel` parse as Stable;
   `development` / `dev` map to Nightly).
-- When eligible and `autoCheck`, check on ready and every four hours; always
-  allow a manual check from Settings; re-check when the channel changes.
+- When eligible and `autoCheck`, check on ready, every 30 minutes, and on wake
+  from sleep; always allow a manual check from Settings; re-check when the
+  channel changes.
 - `autoDownload` on; push status to the renderer (`checking`, `available`,
   `downloading`, `ready`, `not-available`, `error`, `disabled`).
-- `restartToUpdate` calls `quitAndInstall` after the renderer confirms.
+- `restartToUpdate` updates the paired server first, then calls
+  `quitAndInstall` after the renderer confirms (spec
+  [0048](0048-joint-update.md)).
 
 ### UI
 

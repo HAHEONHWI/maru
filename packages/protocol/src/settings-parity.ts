@@ -139,10 +139,11 @@ export const SETTINGS_METHODS = [
   "import.exportSkill",
 ] as const satisfies readonly MethodName[];
 
-/** Methods with no `maru` command. `hello`, `app.version`, and the document session are the connection. `import.upload.start` is the desktop upload ticket (spec 0041 §5.3). */
+/** Methods with no `maru` command. `hello`, `app.version`, and the document session are the connection. `import.upload.start` is the desktop upload ticket (spec 0041 §5.3). `server.update` is the app's joint update (spec 0048). */
 export const HANDSHAKE_METHODS = [
   "hello",
   "app.version",
+  "server.update",
   "document.sync",
   "document.push",
   "document.open",

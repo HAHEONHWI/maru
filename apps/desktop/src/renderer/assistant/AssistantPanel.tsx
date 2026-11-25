@@ -37,6 +37,7 @@ import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { ReleaseUpdate } from './ReleaseUpdate'
 import { UpdateNotice } from './UpdateNotice'
+import { VersionMismatchNotice } from './VersionMismatchNotice'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
 import './fonts.css'
@@ -231,6 +232,7 @@ function Panel() {
         />
         <ToastHost />
         <UpdateNotice />
+        <VersionMismatchNotice />
         <ReleaseUpdate />
         <div className="assistant-body">
           <Sidebar

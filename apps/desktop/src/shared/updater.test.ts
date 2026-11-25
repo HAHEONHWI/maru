@@ -13,6 +13,8 @@ import {
   UPDATER_DEFAULTS,
   updaterFlagsForChannel,
   updatesAllowed,
+  versionMismatch,
+  versionMismatchText,
   type UpdateEligibility,
   type UpdateStatus,
 } from './updater'
@@ -175,5 +177,28 @@ describe('status copy', () => {
 
   it('warns before restarting over active work', () => {
     expect(restartWithActiveWorkMessage()).toMatch(/Agent runs are still active/)
+  })
+})
+
+describe('versionMismatch', () => {
+  it('names the side that is behind', () => {
+    const server = versionMismatch('0.3.0', '0.2.0')
+    expect(server).toEqual({ behind: 'server', app: '0.3.0', server: '0.2.0' })
+    expect(server && versionMismatchText(server)).toBe('Maru Server is 0.2.0. This app is 0.3.0.')
+    const app = versionMismatch('0.2.0', '0.3.0')
+    expect(app?.behind).toBe('app')
+    expect(app && versionMismatchText(app)).toBe('This app is 0.2.0. Maru Server is 0.3.0.')
+  })
+
+  it('stays quiet when versions match or the server is unknown', () => {
+    expect(versionMismatch('0.3.0', '0.3.0')).toBeNull()
+    expect(versionMismatch('0.3.0', null)).toBeNull()
+    expect(versionMismatch('0.3.0', 'unknown')).toBeNull()
+  })
+
+  it('describes the server step', () => {
+    expect(describeUpdateStatus({ kind: 'updating-server', version: '0.4.0' })).toBe(
+      'Updating Maru Server to 0.4.0…',
+    )
   })
 })

@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
-import { UPDATER_DEFAULTS, type UpdateEligibility } from '../../shared/updater'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  UPDATER_CHECK_INTERVAL_MS,
+  UPDATER_DEFAULTS,
+  type UpdateEligibility,
+} from '../../shared/updater'
+import type { JointClock, ServerPeer } from './joint'
 import { createUpdaterService, type AutoUpdaterLike } from './service'
 import type { UpdaterSettingsStore } from './settings'
 
@@ -107,7 +112,7 @@ describe('createUpdaterService', () => {
     expect(seen).toContain('downloading')
     expect(seen).toContain('ready')
 
-    service.restartToUpdate()
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
     expect(auto.quitAndInstall).toHaveBeenCalled()
   })
 
@@ -210,5 +215,167 @@ describe('createUpdaterService', () => {
     expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/0/latest')
     expect(auto.allowDowngrade).toBe(false)
     expect(checkForUpdates).toHaveBeenCalled()
+  })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** A server on `version` that moves to `target` when `update` succeeds. */
+function fakePeer(version: string | null, fail?: string): ServerPeer & { calls: string[] } {
+  let current = version
+  const calls: string[] = []
+  return {
+    calls,
+    version: async () => current,
+    update: async (target) => {
+      calls.push(target)
+      if (fail) throw new Error(fail)
+      current = target
+    },
+  }
+}
+
+const instantClock: JointClock = {
+  now: (() => {
+    let at = 0
+    return () => (at += 1000)
+  })(),
+  sleep: async () => undefined,
+}
+
+function readyService(peer: ServerPeer) {
+  const auto = fakeUpdater()
+  auto.checkForUpdates = async () => {
+    auto.emit('update-downloaded', { version: '0.4.0' })
+    return null
+  }
+  const service = createUpdaterService({
+    eligibility: signedMac,
+    currentVersion: '0.3.0',
+    settings: memorySettings(),
+    createAutoUpdater: () => auto,
+    peer,
+    clock: instantClock,
+  })
+  return { auto, service }
+}
+
+describe('update timing', () => {
+  it('checks on start, every 30 minutes, and on wake from sleep', async () => {
+    vi.useFakeTimers()
+    expect(UPDATER_CHECK_INTERVAL_MS).toBe(30 * 60 * 1000)
+    const auto = fakeUpdater()
+    const checkForUpdates = vi.fn(async () => {
+      auto.emit('update-not-available')
+      return null
+    })
+    auto.checkForUpdates = checkForUpdates
+    let wake: () => void = () => undefined
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.3.0',
+      settings: memorySettings(),
+      createAutoUpdater: () => auto,
+      onResume: (listener) => {
+        wake = listener
+        return () => {
+          wake = () => undefined
+        }
+      },
+    })
+    const stop = service.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(UPDATER_CHECK_INTERVAL_MS - 1)
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(checkForUpdates).toHaveBeenCalledTimes(2)
+    wake()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(checkForUpdates).toHaveBeenCalledTimes(3)
+    stop()
+    await vi.advanceTimersByTimeAsync(UPDATER_CHECK_INTERVAL_MS * 2)
+    expect(checkForUpdates).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('joint update', () => {
+  it('updates the paired server first, then restarts the app', async () => {
+    const peer = fakePeer('0.3.0')
+    const { auto, service } = readyService(peer)
+    await service.check()
+    expect(service.snapshot().server).toBe('0.3.0')
+    const kinds: string[] = []
+    service.onChange((snap) => kinds.push(snap.status.kind))
+
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+
+    expect(peer.calls).toEqual(['0.4.0'])
+    expect(kinds).toContain('updating-server')
+    expect(service.snapshot().server).toBe('0.4.0')
+    expect(auto.quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+
+  it('stops before the app restarts when the server update fails', async () => {
+    const peer = fakePeer(
+      '0.3.0',
+      'The server update failed: no network. Maru Server keeps running 0.3.0.',
+    )
+    const { auto, service } = readyService(peer)
+    await service.check()
+
+    const outcome = await service.restartToUpdate()
+
+    expect(outcome).toEqual({
+      ok: false,
+      message:
+        'Maru Server did not update. The server update failed: no network. Maru Server keeps running 0.3.0. The app was not restarted.',
+    })
+    expect(auto.quitAndInstall).not.toHaveBeenCalled()
+    expect(service.snapshot().server).toBe('0.3.0')
+    expect(service.snapshot().status).toEqual({ kind: 'ready', version: '0.4.0' })
+  })
+
+  it('stops when the server does not come back on the new version', async () => {
+    const peer: ServerPeer = { version: async () => '0.3.0', update: async () => undefined }
+    const { auto, service } = readyService(peer)
+    await service.check()
+
+    const outcome = await service.restartToUpdate()
+
+    expect(outcome.ok).toBe(false)
+    expect(outcome.ok ? '' : outcome.message).toContain(
+      'did not come back on 0.4.0, so it keeps 0.3.0',
+    )
+    expect(auto.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('restarts the app alone when no server answers or it is already current', async () => {
+    for (const peer of [fakePeer(null), fakePeer('0.4.0')]) {
+      const { auto, service } = readyService(peer)
+      await service.check()
+      await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+      expect(peer.calls).toEqual([])
+      expect(auto.quitAndInstall).toHaveBeenCalled()
+    }
+  })
+
+  it('brings a server that is behind to the app version', async () => {
+    const peer = fakePeer('0.2.0')
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.3.0',
+      settings: memorySettings(),
+      createAutoUpdater: fakeUpdater,
+      peer,
+      clock: instantClock,
+    })
+    await service.refreshServer()
+    expect(service.snapshot().server).toBe('0.2.0')
+    await expect(service.updateServer()).resolves.toEqual({ ok: true })
+    expect(peer.calls).toEqual(['0.3.0'])
+    expect(service.snapshot().server).toBe('0.3.0')
   })
 })

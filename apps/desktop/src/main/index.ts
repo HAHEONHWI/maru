@@ -103,6 +103,7 @@ import {
   registerUpdaterIpc,
 } from './updater'
 import { readSupportManifest } from './updater/feed'
+import { maruServerPeer } from './updater/peer'
 
 app.setName(APP_NAME)
 registerArtifactScheme(protocol)
@@ -738,7 +739,15 @@ async function runApp(): Promise<void> {
     settings: updaterSettings,
     createAutoUpdater: loadElectronAutoUpdater,
     readManifest: readSupportManifest,
+    peer: maruServerPeer(maruServer, app.getVersion()),
+    onResume: (listener) => {
+      powerMonitor.on('resume', listener)
+      return () => powerMonitor.off('resume', listener)
+    },
     log: (message, error) => log.warn('updater', message, error),
+  })
+  const stopServerVersion = maruServer.onView((view) => {
+    if (view.status.kind === 'connected') void updater.refreshServer()
   })
   const stopUpdaterIpc = registerUpdaterIpc({
     ipc: ipcMain,
@@ -749,6 +758,7 @@ async function runApp(): Promise<void> {
   app.on('will-quit', () => {
     stopUpdater()
     stopUpdaterIpc()
+    stopServerVersion()
   })
   {
     const snap = updater.snapshot()

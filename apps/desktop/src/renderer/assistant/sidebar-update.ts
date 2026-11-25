@@ -22,7 +22,11 @@ export function nextSidebarUpdateVersion(
   snapshot: UpdateView | null | undefined,
 ): string | null {
   if (!snapshot || snapshot.gate.kind === 'forced') return null
-  if (snapshot.status.kind === 'ready' || snapshot.status.kind === 'available') {
+  if (
+    snapshot.status.kind === 'ready' ||
+    snapshot.status.kind === 'available' ||
+    snapshot.status.kind === 'updating-server'
+  ) {
     return versionText(snapshot.status.version)
   }
   if (snapshot.gate.kind === 'optional') return versionText(snapshot.gate.latest)
