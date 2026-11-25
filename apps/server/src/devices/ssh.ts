@@ -26,6 +26,7 @@ export async function runSshScript(
   dataDir: string,
   env: NodeJS.ProcessEnv,
   script: string,
+  timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<SshScriptResult> {
   const socketDir = join(dataDir, "ssh");
   await mkdir(socketDir, { recursive: true, mode: DIRECTORY_MODE });
@@ -41,7 +42,7 @@ export async function runSshScript(
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       finish({ ok: false, problem: `timeout: ${describeSshFailure(host, null, stderr)}` });
-    }, PROBE_TIMEOUT_MS);
+    }, timeoutMs);
     function finish(result: SshScriptResult): void {
       if (settled) return;
       settled = true;

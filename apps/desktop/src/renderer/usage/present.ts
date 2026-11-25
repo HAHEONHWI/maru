@@ -32,7 +32,7 @@ export function countdown(resetsAt: string | null, now: number): string | null {
   const at = Date.parse(resetsAt)
   if (!Number.isFinite(at)) return null
   const ms = at - now
-  if (ms <= 0) return 'now'
+  if (ms <= 0) return null
   if (ms < MINUTE) return '<1m'
   const minutes = Math.floor(ms / MINUTE)
   if (ms < HOUR) return `${minutes}m`
@@ -75,10 +75,26 @@ export function topLimit(agent: UsageAgentView): UsageLimitView | null {
   return fullest(agent.limits)
 }
 
+/** The next reset strictly after `now`. A known window rolls a past reset forward. */
+export function nextResetAt(
+  resetsAt: string | null,
+  windowMinutes: number | null,
+  now: number,
+): number | null {
+  if (resetsAt === null) return null
+  const at = Date.parse(resetsAt)
+  if (!Number.isFinite(at)) return null
+  if (at > now) return at
+  if (windowMinutes === null || windowMinutes < 1) return null
+  const windowMs = windowMinutes * MINUTE
+  const steps = Math.floor((now - at) / windowMs) + 1
+  const next = at + steps * windowMs
+  return next > now ? next : null
+}
+
 export function resetsIn(limits: readonly UsageLimitView[], now: number): string | null {
-  const left = countdown(soonestReset(limits), now)
+  const left = formatReset(soonestNext(limits, now), now)
   if (left === null) return null
-  if (left === 'now') return 'Resets now'
   return `Resets in ${left}`
 }
 
@@ -88,10 +104,14 @@ export function limitCaption(
   now: number,
 ): string {
   const name = barLabel(limit, siblings)
-  const left = countdown(limit.resetsAt, now)
+  const left = formatReset(nextResetAt(limit.resetsAt, limit.window, now), now)
   if (left === null) return name
-  if (left === 'now') return `${name} · resets now`
   return `${name} · resets in ${left}`
+}
+
+function formatReset(at: number | null, now: number): string | null {
+  if (at === null) return null
+  return countdown(new Date(at).toISOString(), now)
 }
 
 export function updatedLabel(checkedAt: string, now: number): string {
@@ -110,7 +130,11 @@ function shortWindow(minutes: number | null): string | null {
   return windowLabel(minutes)
 }
 
-export function sortAgents(agents: readonly UsageAgentView[], sort: UsageSort): UsageAgentView[] {
+export function sortAgents(
+  agents: readonly UsageAgentView[],
+  sort: UsageSort,
+  now: number,
+): UsageAgentView[] {
   const copy = [...agents]
   copy.sort((a, b) => {
     if (sort === 'name') return label(a).localeCompare(label(b))
@@ -118,27 +142,22 @@ export function sortAgents(agents: readonly UsageAgentView[], sort: UsageSort): 
       const used = usedRank(b) - usedRank(a)
       return used !== 0 ? used : label(a).localeCompare(label(b))
     }
-    const left = resetRank(a)
-    const right = resetRank(b)
+    const left = resetRank(a, now)
+    const right = resetRank(b, now)
     if (left !== right) return left < right ? -1 : 1
     return label(a).localeCompare(label(b))
   })
   return copy
 }
 
-function soonestReset(limits: readonly UsageLimitView[]): string | null {
+function soonestNext(limits: readonly UsageLimitView[], now: number): number | null {
   let best: number | null = null
-  let iso: string | null = null
   for (const limit of limits) {
-    if (limit.resetsAt === null) continue
-    const at = Date.parse(limit.resetsAt)
-    if (!Number.isFinite(at)) continue
-    if (best === null || at < best) {
-      best = at
-      iso = limit.resetsAt
-    }
+    const at = nextResetAt(limit.resetsAt, limit.window, now)
+    if (at === null) continue
+    if (best === null || at < best) best = at
   }
-  return iso
+  return best
 }
 
 function label(agent: UsageAgentView): string {
@@ -175,9 +194,6 @@ function usedRank(agent: UsageAgentView): number {
   return top === null ? -1 : roundPercent(top.usedPercent)
 }
 
-function resetRank(agent: UsageAgentView): number {
-  const iso = soonestReset(agent.limits)
-  if (iso === null) return Number.POSITIVE_INFINITY
-  const at = Date.parse(iso)
-  return Number.isFinite(at) ? at : Number.POSITIVE_INFINITY
+function resetRank(agent: UsageAgentView, now: number): number {
+  return soonestNext(agent.limits, now) ?? Number.POSITIVE_INFINITY
 }

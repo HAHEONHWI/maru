@@ -2,6 +2,8 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useRef, useState } from 'react'
 import type { UsageAgentName, UsageAgentView, UsageLimitView } from '../../shared/usage'
 import { Icon } from '../assistant/icons'
+import { providerMarkId } from '../assistant/provider-mark-paths'
+import { ProviderMark } from '../assistant/provider-marks'
 import { requestOpenSettings } from '../assistant/settingsNav'
 import { IconButton } from '../assistant/ui'
 import { readFakeUsage, type UsageLoad } from './fixture'
@@ -157,7 +159,7 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
           {!load && <p className="usage-note">Reading usage…</p>}
           {list && (
             <div className="usage-body">
-              {sortAgents(list.agents, sort).map((agent) => (
+              {sortAgents(list.agents, sort, clock).map((agent) => (
                 <AgentRow
                   key={agent.agent}
                   agent={agent}
@@ -186,10 +188,10 @@ function AgentRow({
   onOpen: () => void
 }) {
   const name = AGENT_LABEL[agent.agent]
-  const plan = agent.plan ? ` · ${agent.plan}` : ''
   const blocked = agent.unknown !== null || agent.limits.length === 0
   const top = topLimit(agent)
   const topPercent = top ? roundPercent(top.usedPercent) : null
+  const reset = !blocked && view === 'detailed' ? resetsIn(agent.limits, clock) : null
   return (
     <button
       type="button"
@@ -198,41 +200,44 @@ function AgentRow({
       aria-label={`${name} usage`}
       onClick={onOpen}
     >
-      <span className="usage-mark" aria-hidden="true">
-        {name.slice(0, 1)}
-      </span>
-      <span className="usage-id">
-        <span className="usage-name">{name}</span>
-        {plan && <span className="usage-plan">{plan}</span>}
-      </span>
-      {view === 'detailed' && (
-        <span className="usage-reset">{blocked ? '' : (resetsIn(agent.limits, clock) ?? '')}</span>
-      )}
-      {blocked && <span className="usage-note">{agent.unknown ?? 'unknown'}</span>}
-      {!blocked && view === 'compact' && top && topPercent !== null && (
-        <>
-          <span className="usage-callout">
-            {barLabel(top, agent.limits)} {topPercent}%
-          </span>
-          <UsageMeter
-            name={barLabel(top, agent.limits)}
-            percent={topPercent}
-            warn={topPercent >= WARNING_AT}
-            inline
-          />
-        </>
-      )}
-      <span className="usage-chevron" aria-hidden="true">
-        <Icon name="chevronRight" size={14} />
+      <span className="usage-line">
+        <AgentMark agent={agent.agent} />
+        <span className="usage-id">
+          <span className="usage-name">{name}</span>
+          {agent.plan && (
+            <>
+              <span className="usage-sep">{'\u00a0·\u00a0'}</span>
+              <span className="usage-plan">{agent.plan}</span>
+            </>
+          )}
+        </span>
+        <span className="usage-device">{agent.device}</span>
+        {reset && <span className="usage-reset">{reset}</span>}
+        {blocked && <span className="usage-note">{agent.unknown ?? 'unknown'}</span>}
+        {!blocked && view === 'compact' && top && topPercent !== null && (
+          <>
+            <span className="usage-callout">
+              {barLabel(top, agent.limits)} {topPercent}%
+            </span>
+            <UsageMeter
+              name={barLabel(top, agent.limits)}
+              percent={topPercent}
+              warn={topPercent >= WARNING_AT}
+              inline
+            />
+          </>
+        )}
+        <span className="usage-chevron" aria-hidden="true">
+          <Icon name="chevronRight" size={14} />
+        </span>
       </span>
       {!blocked && view === 'detailed' && (
-        <span className="usage-limits">
+        <span className="usage-inline">
           {agent.limits.map((limit, index) => (
-            <LimitLine
+            <LimitChip
               key={`${limit.name}-${limit.window ?? 'none'}-${index}`}
               limit={limit}
               siblings={agent.limits}
-              caption={barLabel(limit, agent.limits)}
             />
           ))}
         </span>
@@ -265,12 +270,16 @@ function AgentDetail({
           onClick={onBack}
         />
         <div className="usage-title-block">
-          <h2 className="usage-title">{name}</h2>
+          <h2 className="usage-title">
+            <AgentMark agent={agent.agent} />
+            {name}
+          </h2>
           <p className="usage-checked">{updatedLabel(agent.checkedAt, clock)}</p>
         </div>
       </header>
       <article className="usage-account">
         <h3 className="usage-account-title">{agent.plan ?? agent.device}</h3>
+        {agent.plan && <p className="usage-device">{agent.device}</p>}
         {blocked ? (
           <p className="usage-note">{agent.unknown ?? 'unknown'}</p>
         ) : (
@@ -290,6 +299,32 @@ function AgentDetail({
         Add another account…
       </button>
     </div>
+  )
+}
+
+function AgentMark({ agent }: { agent: UsageAgentName }) {
+  return (
+    <span className="usage-mark" aria-hidden="true">
+      <ProviderMark id={providerMarkId(agent)} />
+    </span>
+  )
+}
+
+function LimitChip({
+  limit,
+  siblings,
+}: {
+  limit: UsageLimitView
+  siblings: readonly UsageLimitView[]
+}) {
+  const percent = roundPercent(limit.usedPercent)
+  const caption = barLabel(limit, siblings)
+  return (
+    <span className="usage-chip">
+      <span className="usage-limit-name">{caption}</span>
+      <UsageMeter name={caption} percent={percent} warn={percent >= WARNING_AT} />
+      <strong className="usage-percent">{percent}%</strong>
+    </span>
   )
 }
 
