@@ -8,12 +8,12 @@
   min-width: 0;
   overflow: hidden;
   padding: var(--space-3) var(--space-3) 0;
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .collection-kind {
   margin: 0;
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -39,11 +39,11 @@
 .collection-tab,
 .collection-filter-row button,
 .collection-filter-list button {
-  min-height: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px);
-  background: var(--surface, var(--bg));
-  color: var(--text);
+  min-height: var(--size-chip);
+  border: var(--hairline) solid var(--border-secondary-translucent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
   padding: var(--space-1) var(--space-2);
@@ -51,12 +51,13 @@
 }
 
 .collection-tab[data-state='active'] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--border-primary-translucent);
+  background: var(--bg-secondary-active);
+  color: var(--text-primary);
 }
 
 .collection-toolbar button:disabled {
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   cursor: default;
 }
 
@@ -87,7 +88,7 @@
   gap: var(--space-2);
   align-items: center;
   min-width: 0;
-  color: var(--text);
+  color: var(--text-primary);
   font-size: var(--text-sm);
 }
 
@@ -99,10 +100,10 @@
   width: 100%;
   min-width: 0;
   min-height: 28px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-secondary-translucent);
   border-radius: var(--radius-sm, 6px);
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg-pane);
+  color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
   padding: 0 var(--space-2);
@@ -118,7 +119,7 @@
 
 .collection-input[aria-invalid='true'],
 .collection-checks[data-invalid='true'] {
-  border-color: var(--danger);
+  border-color: var(--text-danger-primary);
 }
 
 .collection-filter-row input,
@@ -158,14 +159,14 @@
   top: 0;
   z-index: 1;
   min-height: 32px;
-  background: var(--bg);
-  color: var(--text-weak);
+  background: var(--bg-pane);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .collection-line {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-secondary-translucent);
 }
 
 .collection-cell {
@@ -177,7 +178,7 @@
   overflow: hidden;
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--text-primary);
   font: inherit;
   text-align: left;
   text-overflow: ellipsis;
@@ -206,12 +207,12 @@
   min-height: 8rem;
   padding: var(--space-2);
   border-radius: var(--radius-sm, 6px);
-  background: var(--surface-sunken, var(--surface-3, var(--bg)));
+  background: var(--bg-chrome);
 }
 
 .collection-column h3 {
   margin: 0;
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -222,14 +223,14 @@
   gap: var(--space-1);
   min-width: 0;
   padding: var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-secondary-translucent);
   border-radius: var(--radius-sm, 6px);
-  background: var(--surface, var(--bg));
+  background: var(--bg-active);
 }
 
 .collection-card-meta {
   overflow: hidden;
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -249,19 +250,24 @@
   align-items: center;
   min-width: 0;
   padding: var(--space-2) 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-secondary-translucent);
 }
 
 .collection-toolbar button:focus-visible,
 .collection-tab:focus-visible,
-.collection-open:focus-visible,
+.collection-open:focus-visible {
+  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .collection-input:focus-visible,
 .collection-filter-row input:focus-visible,
 .collection-filter-row select:focus-visible,
 .collection-add-view input:focus-visible,
 .collection-add-view select:focus-visible {
-  outline: var(--focus-ring-width) solid var(--accent-line);
-  outline-offset: var(--focus-ring-offset);
+  outline: none;
+  border-color: var(--border-primary-translucent);
+  background: var(--bg-elevated-hover);
 }
 
 @media (max-width: 720px) {

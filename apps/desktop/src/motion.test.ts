@@ -47,7 +47,7 @@ describe('motion system', () => {
       reduced.indexOf('.typing-row-dot {'),
     )
     expect(header).toContain('background-image: none')
-    expect(header).toContain('color: var(--text-muted)')
+    expect(header).toContain('color: var(--text-secondary)')
     expect(header).not.toContain('work-live')
   })
 

@@ -59,7 +59,11 @@ describe('shell layout CSS contracts', () => {
 
     const messageFocusVisible = blockBody(panelCss, '.message:focus-visible')
     expect(
-      hasDecl(messageFocusVisible, 'outline', 'var(--hairline) solid var(--border-focus)'),
+      hasDecl(
+        messageFocusVisible,
+        'outline',
+        'var(--hairline) solid var(--border-primary-translucent)',
+      ),
     ).toBe(true)
     expect(squashed).not.toMatch(
       /\.message:focus-visible\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
@@ -113,7 +117,7 @@ describe('shell layout CSS contracts', () => {
       hasDecl(
         blockBody(panelCss, '.composer-bar:focus-within'),
         'box-shadow',
-        'inset 0 0 0 var(--hairline) var(--border-focus)',
+        'inset 0 0 0 var(--hairline) var(--border-primary-translucent)',
       ),
     ).toBe(false)
   })

@@ -5,7 +5,7 @@
 
 .bot-computer-status {
   margin-left: var(--space-1);
-  color: var(--status-working);
+  color: var(--text-success-primary);
 }
 
 .bot-computer-mark {
@@ -18,8 +18,8 @@
   width: 14px;
   height: 14px;
   border-radius: var(--radius-full);
-  background: var(--surface-raised);
-  color: var(--status-working);
+  background: var(--bg-elevated);
+  color: var(--text-success-primary);
   box-shadow: 0 0 0 2px var(--bg-sidebar);
   pointer-events: none;
 }
@@ -29,7 +29,7 @@
   align-items: center;
   gap: var(--space-1-5);
   margin: 0 0 var(--space-3);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
@@ -40,8 +40,8 @@
   max-height: 60vh;
   object-fit: contain;
   border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-  box-shadow: 0 0 0 1px var(--border);
+  background: var(--bg-chrome);
+  box-shadow: 0 0 0 1px var(--border-secondary-translucent);
 }
 
 .bot-computer-output {
@@ -50,8 +50,8 @@
   max-height: 40vh;
   overflow: auto;
   border-radius: var(--radius-md);
-  background: var(--code-bg);
-  color: var(--text-muted);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   white-space: pre-wrap;
@@ -61,7 +61,7 @@
 .bot-computer-empty,
 .bot-computer-note {
   margin: 0;
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
 }
 
@@ -71,7 +71,7 @@
   z-index: var(--z-overlay);
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--bg-pane);
 }
 
 .bot-computer-takeover-bar {
@@ -80,8 +80,8 @@
   gap: var(--space-3);
   height: var(--size-topbar);
   padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-secondary-translucent);
+  color: var(--text-secondary);
 }
 
 .bot-computer-takeover-text {
@@ -94,14 +94,14 @@
 
 .bot-computer-takeover-title {
   overflow: hidden;
-  color: var(--text);
+  color: var(--text-primary);
   font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .bot-computer-takeover-meta {
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
   white-space: nowrap;
 }
@@ -166,7 +166,7 @@
 
 .bot-info-title,
 .bot-info-note {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
 }
 
@@ -183,7 +183,7 @@
   align-items: flex-start;
   gap: var(--space-1-5);
   padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-secondary-translucent);
 }
 
 .bot-info-section > .rail-list {
@@ -218,7 +218,7 @@
 .bot-info-files {
   flex-basis: 100%;
   padding-left: var(--space-3);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }

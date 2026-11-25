@@ -12,7 +12,7 @@
 }
 
 .document-status {
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-sm);
 }
 
@@ -25,12 +25,12 @@
 }
 
 .document-status-state {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .documents-pending {
   flex: none;
-  color: var(--text-weak);
+  color: var(--text-quaternary);
   font-size: var(--text-xs, 12px);
 }
 

@@ -27,11 +27,11 @@
 }
 
 .import-status {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .import-alert {
-  color: var(--danger);
+  color: var(--text-danger-primary);
 }
 
 .import-done {

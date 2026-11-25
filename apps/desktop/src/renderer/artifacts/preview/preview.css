@@ -35,7 +35,7 @@
 .cm-md-code {
   padding: 0 0.2em;
   border-radius: 4px;
-  background: var(--surface-sunken);
+  background: var(--bg-chrome);
   font-family: var(--font-mono);
 }
 
@@ -49,16 +49,16 @@
   display: inline-block;
   width: 100%;
   height: 0;
-  border-top: 1px solid var(--border-strong);
+  border-top: 1px solid var(--border-primary-translucent);
   color: transparent;
   font-size: 0;
   line-height: 0;
 }
 
 .cm-md-quote {
-  border-left: 3px solid var(--border-strong);
+  border-left: 3px solid var(--border-primary-translucent);
   padding-left: 0.6em;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .cm-md-callout {
@@ -98,19 +98,19 @@
 .cm-md-table th,
 .cm-md-table td {
   padding: 2px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-secondary-translucent);
   text-align: left;
 }
 
 .cm-md-table th {
-  background: var(--surface);
+  background: var(--bg-active);
   font-weight: 650;
 }
 
 .cm-md-details {
   margin: 0.2em 0;
   padding: 0.2em 0.6em;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-secondary-translucent);
   border-radius: 6px;
 }
 
