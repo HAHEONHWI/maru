@@ -76,12 +76,12 @@ describe('shell layout CSS contracts', () => {
     }
 
     const assistant = blockBody(panelCss, ".message[data-role='assistant'] .bubble")
-    expect(hasDecl(assistant, 'padding', 'var(--space-1) 0')).toBe(true)
+    expect(hasDecl(assistant, 'padding', 'var(--space-3) var(--space-4)')).toBe(true)
     const user = blockBody(panelCss, ".message[data-role='user'] .bubble")
     expect(hasDecl(user, 'padding', 'var(--space-2) var(--space-4)')).toBe(true)
   })
 
-  it('shows a subtle pane focus ring only when the workspace has two or more panes', () => {
+  it('draws no pane focus ring', () => {
     const squashed = squash(workspaceCss)
 
     expect(squashed).not.toMatch(
