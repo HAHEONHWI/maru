@@ -589,6 +589,10 @@ export const METHOD_SAMPLES: MethodSamples = {
       { device: "dev-1", eventSeq: 42 },
     ],
   },
+  "app.version": {
+    params: [{ version: "0.1.0", minServer: "0.1.0" }],
+    result: [{ version: "0.1.0", minDesktop: "0.1.0" }],
+  },
   "bot.list": { params: [{}], result: [{ bots: [sampleBot], conversations: [sampleConversation] }] },
   "bot.create": {
     params: [

@@ -6,6 +6,7 @@
 # Env:
 #   MARU_VERSION         release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
 #   MARU_CHANNEL         stable (default), beta, nightly, or legacy dev — when MARU_VERSION=latest
+#                        stable/beta/nightly read desktop/0/<channel>; legacy dev reads desktop/dev
 #   MARU_INSTALL_DIR     override install directory
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 # Env (--server only; MARU_CHANNEL, MARU_INSTALL_DIR and MARU_RELEASES_BASE are not used):
@@ -49,7 +50,7 @@ Usage: install.sh [--dry-run] [--no-deps] [--server [--service]]
 
 Env:
   MARU_VERSION         release tag or "latest" (default: latest)
-  MARU_CHANNEL         stable (default), beta, nightly, or legacy dev — feed under desktop/ when MARU_VERSION=latest
+  MARU_CHANNEL         stable (default), beta, nightly (desktop/0/…), or legacy dev (desktop/dev)
   MARU_INSTALL_DIR     install directory override
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 
@@ -472,9 +473,9 @@ resolve_release_path() {
   case "${MARU_VERSION}" in
     latest)
       case "${MARU_CHANNEL}" in
-        stable | latest) printf '%s\n' "latest" ;;
-        beta) printf '%s\n' "beta" ;;
-        nightly) printf '%s\n' "nightly" ;;
+        stable | latest) printf '%s\n' "0/latest" ;;
+        beta) printf '%s\n' "0/beta" ;;
+        nightly) printf '%s\n' "0/nightly" ;;
         dev | development) printf '%s\n' "dev" ;;
         *) printf '%s\n' "" ;;
       esac

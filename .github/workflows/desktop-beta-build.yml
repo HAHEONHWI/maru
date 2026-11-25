@@ -91,7 +91,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/beta'
+          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/0/beta'
           if [ "${{ steps.creds.outputs.signing }}" = "true" ]; then
             npm run dist:mac -w @chaeyn/maru-desktop -- -c.publish.url="${PUBLISH_URL}"
           else
@@ -167,7 +167,12 @@ jobs:
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
-      - name: Publish mac artifacts to R2 (desktop/beta)
+      - name: Write the update manifest
+        env:
+          TAG_NAME: ${{ needs.version.outputs.version }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --out apps/desktop/release/support.json
+      - name: Publish mac artifacts to R2 (desktop/0/beta)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

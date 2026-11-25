@@ -53,7 +53,11 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
-The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_CHANNEL=beta` / `nightly` select those feeds; legacy `dev` still selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. No GitHub token is required for install.
+The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/0/latest/` by default; `MARU_CHANNEL=beta` / `nightly` select `desktop/0/beta/` and `desktop/0/nightly/`; legacy `dev` still selects the frozen `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. No GitHub token is required for install.
+
+### Replacing an older build
+
+Quit Maru. Download the macOS arm64 disk image from [`releases.maru.chaeyn.com/desktop/0/latest/`](https://releases.maru.chaeyn.com/desktop/0/latest/) and replace `Maru.app` in Applications. The app id stays `com.chaeyn.maru`, so data, pairing, and saved secrets stay on this Mac. A 0.6.x install does not move onto this line by itself. Beta and Nightly use `desktop/0/beta/` and `desktop/0/nightly/`.
 
 Supported desktop release assets today: **macOS arm64** (DMG). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
 
@@ -91,7 +95,7 @@ Artifacts write to `apps/desktop/release/`.
 
 Apple Silicon only for the packaged app today.
 
-1. **Install a build.** Prefer the [Install](#install) one-liner (public R2). Or download the signed and notarized macOS arm64 DMG (or ZIP) from [`releases.maru.chaeyn.com/desktop/latest/`](https://releases.maru.chaeyn.com/desktop/latest/) or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
+1. **Install a build.** Prefer the [Install](#install) one-liner (public R2). Or download the signed and notarized macOS arm64 DMG (or ZIP) from [`releases.maru.chaeyn.com/desktop/0/latest/`](https://releases.maru.chaeyn.com/desktop/0/latest/) or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
 
    ```sh
    npm ci

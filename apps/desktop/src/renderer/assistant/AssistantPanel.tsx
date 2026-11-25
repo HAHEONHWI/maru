@@ -36,6 +36,7 @@ import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
+import { ReleaseUpdate } from './ReleaseUpdate'
 import { UpdateNotice } from './UpdateNotice'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
@@ -259,6 +260,7 @@ function Panel() {
         />
         <ToastHost />
         <UpdateNotice />
+        <ReleaseUpdate />
         <div className="assistant-body">
           <Sidebar
             collapsed={sidebarCollapsed}

@@ -1,6 +1,7 @@
 import type {
   UpdateChannel,
   UpdateEligibility,
+  UpdateGate,
   UpdateStatus,
   UpdaterSettings,
   UpdaterSnapshot,
@@ -8,11 +9,13 @@ import type {
 import {
   disableReason,
   feedUrlForChannel,
+  UPDATE_GATE_HIDDEN,
   UPDATER_CHECK_INTERVAL_MS,
   UPDATER_DEFAULTS,
   updaterFlagsForChannel,
   updatesAllowed,
 } from '../../shared/updater'
+import { decideFeed, type SupportManifest } from './feed'
 import type { UpdaterSettingsStore } from './settings'
 
 export type AutoUpdaterLike = {
@@ -42,6 +45,8 @@ export type UpdaterServiceDeps = {
   currentVersion: string
   settings: UpdaterSettingsStore
   createAutoUpdater: () => AutoUpdaterLike
+  /** Reads `support.json` for the feed. Omitted in tests so they never touch the network. */
+  readManifest?: (feedUrl: string) => Promise<SupportManifest | null>
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   log?: (message: string, error?: unknown) => void
@@ -57,6 +62,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
 
   let settingsCache: UpdaterSettings = { ...UPDATER_DEFAULTS }
   let status: UpdateStatus = initialStatus(deps.eligibility)
+  let gate: UpdateGate = UPDATE_GATE_HIDDEN
   const listeners = new Set<(snapshot: UpdaterSnapshot) => void>()
   let updater: AutoUpdaterLike | null = null
   let timer: ReturnType<typeof setInterval> | null = null
@@ -70,6 +76,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       settings: settingsCache,
       currentVersion: deps.currentVersion,
       allowed,
+      gate,
     }
   }
 
@@ -139,10 +146,27 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     return settingsCache
   }
 
+  async function refreshGate(): Promise<void> {
+    if (!deps.readManifest) return
+    let next: UpdateGate = UPDATE_GATE_HIDDEN
+    try {
+      const manifest = await deps.readManifest(feedUrlForChannel(settingsCache.channel))
+      next = decideFeed(deps.currentVersion, manifest)
+    } catch (error) {
+      log('update manifest failed', error)
+      next = UPDATE_GATE_HIDDEN
+    }
+    if (JSON.stringify(gate) === JSON.stringify(next)) return
+    gate = next
+    const view = snapshot()
+    for (const listener of listeners) listener(view)
+  }
+
   async function check(): Promise<UpdaterSnapshot> {
     if (!allowed) return snapshot()
-    if (status.kind === 'ready') return snapshot()
     await refreshSettings()
+    await refreshGate()
+    if (status.kind === 'ready') return snapshot()
     const instance = attachUpdater()
     if (!instance) return snapshot()
     if (checking) return snapshot()

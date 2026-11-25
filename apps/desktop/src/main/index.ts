@@ -97,6 +97,7 @@ import {
   readUpdateEligibility,
   registerUpdaterIpc,
 } from './updater'
+import { readSupportManifest } from './updater/feed'
 
 app.setName(APP_NAME)
 registerArtifactScheme(protocol)
@@ -336,6 +337,7 @@ function openMaruServer({ devices, access }: Identity): MaruServerService {
     headers: (url) => cloudflareAccessHeaders(url, access),
     fetch: (url, init) => net.fetch(url, init),
     deviceName: DEVICE_NAME,
+    appVersion: app.getVersion(),
     log: (message) => log.info('maru-server', message),
   })
 }
@@ -714,6 +716,7 @@ async function runApp(): Promise<void> {
     currentVersion: app.getVersion(),
     settings: updaterSettings,
     createAutoUpdater: loadElectronAutoUpdater,
+    readManifest: readSupportManifest,
     log: (message, error) => log.warn('updater', message, error),
   })
   const stopUpdaterIpc = registerUpdaterIpc({

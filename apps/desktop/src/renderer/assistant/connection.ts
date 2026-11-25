@@ -65,6 +65,7 @@ export function serverOfflineSummary(status: MaruServerStatus): Summary | null {
         detail: status.reason,
       }
     case 'refused':
+      if (status.code === 'version_mismatch') return { tone: 'error', text: status.reason }
       return { tone: 'error', text: 'Maru Server refused this device.', detail: status.reason }
     case 'moved':
       return { tone: 'error', text: maruServerMovedText(status.moved) }

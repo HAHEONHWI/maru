@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { serverVersion } from "../release/version.js";
 import { join } from "node:path";
 import { ASK_USAGE, parseAskArgs, runAsk, type AskArgs } from "./ask.js";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
@@ -84,6 +85,8 @@ export const COMMANDS = {
 
 export const USAGE = `usage: maru <command>
 
+  --version, -v                        print the release version
+
 commands:
   serve [--port <n>] [--host <addr>]   start the daemon
   serve --join <primary> [--code <c>]  run as a joined device; --code on the first start
@@ -146,6 +149,7 @@ type ServeArgs = {
 
 type Parsed =
   | { readonly command: "help" }
+  | { readonly command: "version" }
   | ServeArgs
   | { readonly command: "status" }
   | { readonly command: "doctor" }
@@ -189,6 +193,10 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === undefined || command === "help" || command === "--help" || command === "-h") {
     if (argv.length > 1) throw new UsageError("unexpected argument");
     return { command: "help" };
+  }
+  if (command === "--version" || command === "-v") {
+    if (argv.length > 1) throw new UsageError("unexpected argument");
+    return { command: "version" };
   }
   if (!isCommand(command)) throw new UsageError(`unknown command ${command}`);
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
@@ -251,6 +259,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
   try {
     const parsed = parseArgs(argv);
     if (parsed.command === "help") return { exitCode: 0, stdout: USAGE, stderr: "" };
+    if (parsed.command === "version") return { exitCode: 0, stdout: `${serverVersion()}\n`, stderr: "" };
     const env = options.env ?? process.env;
     const home = options.home ?? homedir();
     const dataDir = resolveDataDir(env, home);

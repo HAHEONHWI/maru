@@ -147,7 +147,7 @@ describe('createUpdaterService', () => {
     stop()
   })
 
-  it('points the Stable channel at desktop/latest without downgrade', async () => {
+  it('points the Stable channel at desktop/0/latest without downgrade', async () => {
     const auto = fakeUpdater()
     const service = createUpdaterService({
       eligibility: signedMac,
@@ -156,12 +156,12 @@ describe('createUpdaterService', () => {
       createAutoUpdater: () => auto,
     })
     await service.check()
-    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/latest')
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/0/latest')
     expect(auto.allowPrerelease).toBe(false)
     expect(auto.allowDowngrade).toBe(false)
   })
 
-  it('points Nightly at desktop/nightly and allows prerelease builds', async () => {
+  it('points Nightly at desktop/0/nightly and allows prerelease builds', async () => {
     const auto = fakeUpdater()
     const service = createUpdaterService({
       eligibility: signedMac,
@@ -170,12 +170,12 @@ describe('createUpdaterService', () => {
       createAutoUpdater: () => auto,
     })
     await service.check()
-    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/nightly')
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/0/nightly')
     expect(auto.allowPrerelease).toBe(true)
     expect(auto.allowDowngrade).toBe(false)
   })
 
-  it('points Beta at desktop/beta without enabling downgrade', async () => {
+  it('points Beta at desktop/0/beta without enabling downgrade', async () => {
     const auto = fakeUpdater()
     const service = createUpdaterService({
       eligibility: signedMac,
@@ -184,7 +184,7 @@ describe('createUpdaterService', () => {
       createAutoUpdater: () => auto,
     })
     await service.check()
-    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/beta')
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/0/beta')
     expect(auto.allowPrerelease).toBe(true)
     expect(auto.allowDowngrade).toBe(false)
   })
@@ -207,7 +207,7 @@ describe('createUpdaterService', () => {
     await service.saveSettings({ autoCheck: false, channel: 'stable' })
     await Promise.resolve()
     await Promise.resolve()
-    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/latest')
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/0/latest')
     expect(auto.allowDowngrade).toBe(false)
     expect(checkForUpdates).toHaveBeenCalled()
   })

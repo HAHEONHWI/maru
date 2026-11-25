@@ -330,6 +330,8 @@ export class FakeMaruServer {
   #move: Move | null = null
   #movedTo: MovedTo | null = null
   failHello: ErrorCode | null = null
+  /** Answer for `app.version`. `null` is a compatible 0.1.0. `'missing'` is an old server. */
+  peer: { version: string; minDesktop: string } | 'missing' | null = null
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -2625,6 +2627,9 @@ export class FakeMaruServer {
         }
         return { ok: true, result: { move: this.#move } }
       }
+      case 'app.version':
+        if (this.peer === 'missing') return fail('unknown_method', 'app.version is not available')
+        return { ok: true, result: this.peer ?? { version: '0.1.0', minDesktop: '0.1.0' } }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }

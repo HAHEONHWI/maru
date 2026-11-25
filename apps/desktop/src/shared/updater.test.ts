@@ -122,9 +122,9 @@ describe('parseUpdaterSettings', () => {
 
 describe('update channel policy', () => {
   it('maps Stable, Beta, and Nightly to their public feeds', () => {
-    expect(feedUrlForChannel('stable')).toBe('https://releases.maru.chaeyn.com/desktop/latest')
-    expect(feedUrlForChannel('beta')).toBe('https://releases.maru.chaeyn.com/desktop/beta')
-    expect(feedUrlForChannel('nightly')).toBe('https://releases.maru.chaeyn.com/desktop/nightly')
+    expect(feedUrlForChannel('stable')).toBe('https://releases.maru.chaeyn.com/desktop/0/latest')
+    expect(feedUrlForChannel('beta')).toBe('https://releases.maru.chaeyn.com/desktop/0/beta')
+    expect(feedUrlForChannel('nightly')).toBe('https://releases.maru.chaeyn.com/desktop/0/nightly')
   })
 
   it('never enables downgrade; Beta and Nightly allow prerelease', () => {

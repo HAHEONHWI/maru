@@ -38,11 +38,7 @@ BUCKET="s3://${R2_BUCKET:-maru-releases}"
 RELEASE_DIR="apps/desktop/release"
 STABLE_DIR="${RELEASE_DIR}/stable"
 VERSION_PREFIX="desktop/${TAG}"
-FEED_PREFIX="desktop/${CHANNEL}"
-COMPAT_FEED_PREFIX=""
-if [ "${CHANNEL}" = "nightly" ]; then
-  COMPAT_FEED_PREFIX="desktop/dev"
-fi
+FEED_PREFIX="desktop/0/${CHANNEL}"
 
 upload() {
   local src="$1"
@@ -52,9 +48,6 @@ upload() {
   # A channel folder is overwritten by every build, and the CDN would keep serving the old installer
   # next to the new checksum for hours. no-cache makes it ask the bucket each time.
   aws s3 cp "${src}" "${BUCKET}/${FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
-  if [ -n "${COMPAT_FEED_PREFIX}" ]; then
-    aws s3 cp "${src}" "${BUCKET}/${COMPAT_FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
-  fi
 }
 
 shopt -s nullglob
@@ -67,6 +60,7 @@ case "${PLATFORM}" in
     upload "${STABLE_DIR}/Maru-mac-arm64.dmg"
     upload "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
     upload "${RELEASE_DIR}/latest-mac.yml"
+    if [ -f "${RELEASE_DIR}/support.json" ]; then upload "${RELEASE_DIR}/support.json"; fi
     if [ -f "${RELEASE_DIR}/dev-mac.yml" ]; then upload "${RELEASE_DIR}/dev-mac.yml"; fi
     if [ -f "${RELEASE_DIR}/nightly-mac.yml" ]; then upload "${RELEASE_DIR}/nightly-mac.yml"; fi
     if [ -f "${RELEASE_DIR}/beta-mac.yml" ]; then upload "${RELEASE_DIR}/beta-mac.yml"; fi
@@ -76,10 +70,5 @@ case "${PLATFORM}" in
     ;;
 esac
 
-if [ -n "${COMPAT_FEED_PREFIX}" ]; then
-  printf 'published %s artifacts to %s/{%s,%s,%s}/\n' \
-    "${PLATFORM}" "${BUCKET}/desktop" "${TAG}" "${CHANNEL}" "dev"
-else
-  printf 'published %s artifacts to %s/{%s,%s}/\n' \
-    "${PLATFORM}" "${BUCKET}/desktop" "${TAG}" "${CHANNEL}"
-fi
+printf 'published %s artifacts to %s/{%s,0/%s}/\n' \
+  "${PLATFORM}" "${BUCKET}/desktop" "${TAG}" "${CHANNEL}"

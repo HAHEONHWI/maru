@@ -35,7 +35,7 @@ describe("maru serve", () => {
     expect(config).toEqual({ port: DEFAULT_PORT });
 
     const health = await fetch(`http://127.0.0.1:${String(daemon.port)}/healthz`);
-    expect(await health.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION });
+    expect(await health.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION, version: "0.1.0" });
     expect((await fetch(`http://127.0.0.1:${String(daemon.port)}/status`)).status).toBe(404);
 
     const status = await fetchStatus(daemon.socketPath);

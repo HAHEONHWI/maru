@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 export const CHANNELS = ['nightly', 'beta']
 export const RELEASES_URL = 'https://releases.maru.chaeyn.com/desktop'
-const FEED_DIRS = { nightly: 'nightly', beta: 'beta', stable: 'latest' }
+const FEED_DIRS = { nightly: '0/nightly', beta: '0/beta', stable: '0/latest' }
 export const MORE_STABLE = { nightly: ['beta', 'stable'], beta: ['stable'] }
 const FEED_FILES = ['latest-mac.yml']
 

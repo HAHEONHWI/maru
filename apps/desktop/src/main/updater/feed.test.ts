@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { decideFeed, parseSupportManifest, readSupportManifest } from './feed'
+
+const manifest = (latest: string, minSupported: string, text = 'Ship it.') =>
+  parseSupportManifest({ latest, minSupported, notes: text })
+
+describe('decideFeed', () => {
+  it('forces the update when the running version is below the floor', () => {
+    expect(decideFeed('0.1.0', manifest('0.1.2', '0.1.1', 'Required.'))).toEqual({
+      kind: 'forced',
+      latest: '0.1.2',
+      text: 'Required.',
+    })
+  })
+
+  it('offers an optional update between the floor and latest', () => {
+    expect(decideFeed('0.1.0', manifest('0.1.1', '0.1.0', 'Ready.'))).toEqual({
+      kind: 'optional',
+      latest: '0.1.1',
+      text: 'Ready.',
+    })
+  })
+
+  it('stays hidden when the running version is current', () => {
+    expect(decideFeed('0.1.2', manifest('0.1.2', '0.1.0'))).toEqual({ kind: 'hidden' })
+  })
+
+  it('stays hidden when the floor is above latest or the file is unusable', () => {
+    expect(decideFeed('0.1.0', manifest('0.1.1', '0.1.2'))).toEqual({ kind: 'hidden' })
+    expect(decideFeed('0.1.0', null)).toEqual({ kind: 'hidden' })
+    expect(parseSupportManifest({ latest: 'soon' })).toBeNull()
+    expect(decideFeed('nope', manifest('0.1.1', '0.1.0'))).toEqual({ kind: 'hidden' })
+  })
+})
+
+describe('readSupportManifest', () => {
+  it('stays hidden when the feed cannot be read', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = () => Promise.reject(new Error('offline'))
+    try {
+      expect(await readSupportManifest('https://releases.example.test/desktop/0/latest')).toBeNull()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('stays hidden on a non-200 response', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = () => Promise.resolve(new Response('missing', { status: 404 }))
+    try {
+      expect(await readSupportManifest('https://releases.example.test/desktop/0/latest')).toBeNull()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+})

@@ -73,21 +73,22 @@ hosts without Node.
 - Version: `MARU_VERSION` (`latest` or a tag such as `v0.2.1` / `0.2.1` →
   `desktop/v0.2.1/`).
 - Channel: when `MARU_VERSION=latest`, `MARU_CHANNEL=stable` (default) selects
-  `desktop/latest/`; `beta` / `nightly` select those feeds; legacy `dev`
-  still selects `desktop/dev/` (Nightly mirror; see
-  spec [0014](0014-desktop-auto-update.md)).
+  `desktop/0/latest/`; `beta` / `nightly` select `desktop/0/beta/` and
+  `desktop/0/nightly/`; legacy `dev` still selects the frozen `desktop/dev/`
+  (spec [0014](0014-desktop-auto-update.md), spec [0045](0045-shared-release.md)).
 - No `GH_TOKEN` / GitHub API.
 
 ### Assets the release workflow produces
 
 `desktop-build` (on `release: published`) attaches to the GitHub Release and
-publishes to R2 (`desktop/<tag>/` and `desktop/latest/`):
+publishes to R2 (`desktop/<tag>/` and `desktop/0/latest/`):
 
 | Platform | electron-builder name (example) | Stable name + checksum |
 |---|---|---|
 | macOS arm64 | `Maru-<ver>-arm64.dmg`, `Maru-<ver>-arm64-mac.zip` | `Maru-mac-arm64.dmg` + `.sha256` |
 
-Also on R2 for auto-update: `latest-mac.yml` and blockmaps.
+Also on R2 for auto-update: `latest-mac.yml`, blockmaps, and `support.json`
+(spec [0045](0045-shared-release.md)).
 
 Not produced (installer must refuse with a clear error): macOS x64, Linux
 desktop, `.deb`, `.tar`. Linux installs Maru Server with `--server`.

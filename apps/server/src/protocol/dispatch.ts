@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
+import { MIN_DESKTOP_VERSION, type MethodName, type Params, type RequestFrame, type ResponseFrame, type Result } from "@chaeyn/maru-protocol";
+import { serverVersion } from "../release/version.js";
 import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
@@ -474,6 +475,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return {};
   },
   "document.import": ({ db, now, hub, dataDir }, _caller, params) => documentImport(db, dataDir, now, hub, params),
+  "app.version": () => ({ version: serverVersion(), minDesktop: MIN_DESKTOP_VERSION }),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {

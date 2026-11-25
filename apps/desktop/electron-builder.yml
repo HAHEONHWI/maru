@@ -29,7 +29,7 @@ extraResources:
 
 publish:
   provider: generic
-  url: https://releases.maru.chaeyn.com/desktop/latest
+  url: https://releases.maru.chaeyn.com/desktop/0/latest
 
 mac:
   category: public.app-category.productivity
