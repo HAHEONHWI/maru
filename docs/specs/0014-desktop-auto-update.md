@@ -128,7 +128,7 @@ labeled "Nightly build" when the installed version matches `-nightly.<digits>`
 
 Tagged release (`desktop-build`):
 
-- mac: zip, DMG, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps
+- mac: zip, the versioned DMG named by the updater yml, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps, `support.json`
 - Objects under `desktop/<tag>/` and overwrite `desktop/0/latest/`
 - `<tag>` always starts with `v` (`desktop/v0.2.0-beta.2/`), also for a channel build whose
   version has none, because the installer asks for `desktop/v<version>/`
@@ -153,6 +153,19 @@ Beta (`desktop-beta-build`):
 
 `scripts/publish-desktop-r2.sh <tag> mac [latest|nightly|beta]`
 selects the feed prefix (`desktop/0/latest` by default). It does not mirror to `desktop/dev`.
+
+The script reads `url` and `path` from each updater yml it uploads (`latest-mac.yml`,
+and `beta-mac.yml`, `nightly-mac.yml`, or `dev-mac.yml` when that file was built).
+It uploads every named file from `apps/desktop/release/`. A name that is not a
+single file in that directory fails the job. electron-builder lists
+`Maru-<version>-arm64.dmg` next to the zip, so that DMG is uploaded too. The
+stable installer name `Maru-mac-arm64.dmg` is a separate object.
+
+Public `desktop-build` requires `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`,
+`APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`. If any are missing, the job fails.
+It does not build an unsigned app. Beta and Nightly dispatches still package
+unsigned when those secrets are absent. Those workflows are not the public
+stable release. The release-day order is [docs/releasing.md](../releasing.md).
 
 ### Main process
 
@@ -198,6 +211,7 @@ No `GH_TOKEN` is required on user machines for desktop updates or `install.sh`.
 - Service tests: Stable / Beta / Nightly `setFeedURL`, no downgrade on channel
   switch, re-check on channel change.
 - `npm run typecheck`, `lint`, `test`, `build` in the desktop workspace.
+- `node --test scripts/release-feed-files.test.mjs`
 - actionlint on the workflows; shellcheck on `scripts/*.sh`;
   `sh scripts/install.sh --dry-run`,
   `MARU_CHANNEL=nightly sh scripts/install.sh --dry-run`, and

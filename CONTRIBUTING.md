@@ -42,6 +42,8 @@ Record it in `docs/PROVENANCE.md` with source repo, path, commit, and license or
 
 This section and the two below describe what the maintainer does to ship a build. They need the repository's signing secrets and release bucket, so contributors do not need them.
 
+The release-day order for v0.1.0, and the checklist for every release after it, is [docs/releasing.md](docs/releasing.md).
+
 Releases are cut on demand, usually when a milestone is done or a fix needs to ship.
 To start one, run the `release-please` workflow from the Actions tab (Run workflow) or
 `gh workflow run release-please.yml`. It opens or refreshes the release PR from the
@@ -80,7 +82,7 @@ and [docs/specs/0045-shared-release.md](docs/specs/0045-shared-release.md).
 ### Desktop Mac packaging
 
 - **Dev / dogfood** (`npm run dist:mac:dev`, or the same script via `-w @chaeyn/maru-desktop`): always recompiles (deletes `apps/desktop/out/` first), Developer ID **sign only**, notarization off. Writes `apps/desktop/release/Maru-mac-arm64.dmg` and `Maru-mac-arm64.dmg.sha256`. Installs via `curl | sh` carry no quarantine flag, so Gatekeeper does not require notarization; signing keeps a stable Keychain identity for `safeStorage` and device pairing. Browser-downloaded non-notarized DMGs are blocked by Gatekeeper.
-- **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize** when Apple secrets are present.
+- **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize**. `desktop-build` fails if the Apple secrets are missing.
 - **CI Mac runners:** `desktop-dev-build`, `desktop-beta-build`, and `desktop-build` use the self-hosted Apple Silicon labels `maru-mac` / `maru-ci` as configured today. Setup and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
 - **CI Linux runner:** the `check` job in `ci.yml` runs on `[self-hosted, Linux, X64, maru-ci-linux]`: [docs/self-hosted-linux-runner.md](docs/self-hosted-linux-runner.md).
 

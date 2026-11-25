@@ -29,6 +29,14 @@ command -v aws >/dev/null 2>&1 || {
   printf 'aws CLI is required to publish to R2\n' >&2
   exit 1
 }
+command -v node >/dev/null 2>&1 || {
+  printf 'node is required to read updater feed filenames\n' >&2
+  exit 1
+}
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UPLOADED_NAMES="$(mktemp)"
+trap 'rm -f "${UPLOADED_NAMES}"' EXIT
 
 export AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
 export AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
@@ -44,10 +52,47 @@ upload() {
   local src="$1"
   local name
   name="$(basename "${src}")"
+  if grep -Fxq -- "${name}" "${UPLOADED_NAMES}"; then
+    return 0
+  fi
   aws s3 cp "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
   # A channel folder is overwritten by every build, and the CDN would keep serving the old installer
   # next to the new checksum for hours. no-cache makes it ask the bucket each time.
   aws s3 cp "${src}" "${BUCKET}/${FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
+  printf '%s\n' "${name}" >> "${UPLOADED_NAMES}"
+}
+
+# electron-builder lists the zip and the versioned DMG under url: and path:.
+# The yml on the feed 404s unless each of those objects is uploaded too.
+feed_names() {
+  node "${SCRIPT_DIR}/release-feed-files.mjs" "$1"
+}
+
+require_feed_files() {
+  local yml="$1"
+  local names name
+  names="$(feed_names "${yml}")"
+  while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    if [ ! -f "${RELEASE_DIR}/${name}" ]; then
+      printf 'updater feed %s names %s, which was not built\n' "$(basename "${yml}")" "${name}" >&2
+      return 1
+    fi
+  done <<EOF
+${names}
+EOF
+}
+
+upload_feed_files() {
+  local yml="$1"
+  local names name
+  names="$(feed_names "${yml}")"
+  while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    upload "${RELEASE_DIR}/${name}"
+  done <<EOF
+${names}
+EOF
 }
 
 shopt -s nullglob
@@ -57,13 +102,24 @@ case "${PLATFORM}" in
     test -f "${RELEASE_DIR}/latest-mac.yml"
     test -f "${STABLE_DIR}/Maru-mac-arm64.dmg"
     test -f "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
+    FEED_YMLS=("${RELEASE_DIR}/latest-mac.yml")
+    for extra in beta-mac.yml nightly-mac.yml dev-mac.yml; do
+      if [ -f "${RELEASE_DIR}/${extra}" ]; then
+        FEED_YMLS+=("${RELEASE_DIR}/${extra}")
+      fi
+    done
+    for yml in "${FEED_YMLS[@]}"; do
+      require_feed_files "${yml}"
+    done
     upload "${STABLE_DIR}/Maru-mac-arm64.dmg"
     upload "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
-    upload "${RELEASE_DIR}/latest-mac.yml"
+    for yml in "${FEED_YMLS[@]}"; do
+      upload "${yml}"
+    done
     if [ -f "${RELEASE_DIR}/support.json" ]; then upload "${RELEASE_DIR}/support.json"; fi
-    if [ -f "${RELEASE_DIR}/dev-mac.yml" ]; then upload "${RELEASE_DIR}/dev-mac.yml"; fi
-    if [ -f "${RELEASE_DIR}/nightly-mac.yml" ]; then upload "${RELEASE_DIR}/nightly-mac.yml"; fi
-    if [ -f "${RELEASE_DIR}/beta-mac.yml" ]; then upload "${RELEASE_DIR}/beta-mac.yml"; fi
+    for yml in "${FEED_YMLS[@]}"; do
+      upload_feed_files "${yml}"
+    done
     for f in "${RELEASE_DIR}"/*.zip "${RELEASE_DIR}"/*.blockmap; do
       upload "${f}"
     done

@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Issue: #842
-- Related: spec [0014](0014-desktop-auto-update.md), spec [0007](0007-one-line-installer.md), ADR [0011](../adr/0011-desktop-auto-update.md)
+- Related: spec [0014](0014-desktop-auto-update.md), spec [0007](0007-one-line-installer.md), ADR [0011](../adr/0011-desktop-auto-update.md), [releasing](../releasing.md)
 
 ## Goal
 
@@ -70,6 +70,8 @@ The Update button checks and downloads, then restarts. If an agent run is still 
 ## Replacing an older build
 
 Quit Maru. Download the macOS arm64 disk image from `https://releases.maru.chaeyn.com/desktop/0/latest/` (or `0/beta` or `0/nightly`). Replace `Maru.app` in Applications. Automatic update will not move a 0.6.x install onto this line.
+
+A desktop already on `0.7.0-beta.x` reinstalls by hand too. That build is newer than the beta versions this line publishes (`0.2.0-beta.N` from the `0.1.0` manifest), and the updater does not install an older version. Replacing `Maru.app` keeps user data, device pairing, and saved secrets. [docs/releasing.md](../releasing.md) records that this is accepted.
 
 ## Test plan
 
