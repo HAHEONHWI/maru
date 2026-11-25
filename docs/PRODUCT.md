@@ -15,7 +15,8 @@ In this document, "home server" means the always-on machine that runs Maru Serve
 - **The bot runtime is Maru's own agent loop.** Models are reached by subscription sign-in and by API key (BYOK). Each bot has a fallback chain, so a bot does not stop silently when a model fails (specs [0026](specs/0026-model-fallback-and-failed-turns.md) and 0027 §2.2). Agent CLIs such as Claude Code, Codex, and Cursor are Worker engines.
 - **Devices are registered.** One primary device holds settings and data. Other devices read the settings and cache them. Work is placed on a device by pin, then the bot's choice, then free memory and CPU (spec 0027 §2.9 and §2.12).
 - **Every setting is changed through the same server API by the settings screen and by the Maru bot.** There are no hidden settings files.
-- **Removed:** Discord (everything, including notifications) and "New topic" (one bot has one session).
+- **Removed:** Discord as a chat, notification, and approval channel, and "New topic" (one bot has one session).
+- **(Added 2026-11-25) Discord profile status.** The desktop app can show a fixed "using Maru" line on the local Discord profile. It is off by default, and it does not send a bot name or a message (spec [0047](specs/0047-discord-rich-presence.md)).
 - **(Added 2026-11-19) Connectors and plugins.** A bot calls external services through connectors (MCP servers) instead of a browser. Plugins (bundles of connectors, skills, and settings) are installed from a catalog. A message that goes to another person stops as a draft card in every permission mode (spec [0028](specs/0028-connectors.md), §7).
 - During the transition (up to spec 0027 phase 4), existing bots kept running on the OpenClaw Gateway, the earlier engine. The body below describes the state **after the transition**.
 - OpenClaw mentions in the v0.2–v0.4 summaries below are records of that time and are left as they are.
@@ -150,7 +151,7 @@ Assumption: early open-source users are developers who can run Maru Server thems
 | Google (more than one account) | **Use fully** | Gmail, Calendar, and Drive on each connected account. In M1 the bot uses them through CLIs and skill scripts on the home server (v0.5). The Maru calendar UI comes in M4 |
 | Calendar | **Replace (view)** | Maru's own calendar view + two-way sync with Google Calendar (M4) |
 | Figma | **Integrate** | Link previews, embeds, Figma MCP |
-| Discord | **Not integrated (v0.5)** | The plan relied on OpenClaw channels and has no code. Both the notification channel and the approval channel were removed. Notifications and approvals arrive in the Maru app |
+| Discord | **No chat channel (v0.5). Optional profile status.** | Discord is not a notification or approval channel. The desktop app can show "using Maru" on the local Discord profile, off by default, with no bot name or message (spec [0047](specs/0047-discord-rich-presence.md)) |
 | System default browser | **Integrate (keep using)** | Links open in the system default browser. A browser that offers a local MCP server or CLI is connected that way |
 | Claude Code | **Integrate** | Runs in the desktop terminal pane. Web and iOS run it through the home server's remote terminal |
 | flow (collaboration tool) and other MCP servers (for example Cloudflare) | **Keep** | Connected as MCP servers registered in Settings. The assistant uses them as tools (v0.5). flow is not in the built-in catalog; it is the optional plugin `plugins/flow/` |

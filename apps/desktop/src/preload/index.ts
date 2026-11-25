@@ -50,6 +50,11 @@ import { createWorkersApi } from './workersApi'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { CLIPBOARD_CHANNELS, type ClipboardApi } from '../shared/clipboard'
 import {
+  DISCORD_PRESENCE_CHANNELS,
+  type DiscordPresenceApi,
+  type DiscordPresenceSnapshot,
+} from '../shared/discord-presence'
+import {
   NOTIFICATIONS_CHANNELS,
   type NotificationSettings,
   type NotificationsApi,
@@ -433,6 +438,13 @@ const notifications: NotificationsApi = {
   onChange: (listener) => listen<NotificationSettings>(NOTIFICATIONS_CHANNELS.changed, listener),
 }
 
+const discord: DiscordPresenceApi = {
+  get: () => ipcRenderer.invoke(DISCORD_PRESENCE_CHANNELS.get),
+  save: (settings) => ipcRenderer.invoke(DISCORD_PRESENCE_CHANNELS.save, settings),
+  onChange: (listener) =>
+    listen<DiscordPresenceSnapshot>(DISCORD_PRESENCE_CHANNELS.changed, listener),
+}
+
 const documents: DocumentsApi = {
   state: (id) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.state, id),
   apply: (id, update) => ipcRenderer.invoke(DOCUMENTS_CHANNELS.apply, id, update),
@@ -549,6 +561,7 @@ const bridge: MaruBridge = {
   usage,
   updater,
   notifications,
+  discord,
   documents,
   clipboard: clipboardApi,
   setWindowMaterial: (material, theme) =>

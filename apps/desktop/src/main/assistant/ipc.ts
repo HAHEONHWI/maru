@@ -3,7 +3,12 @@ import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
-import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
+import {
+  ASSISTANT_CHANNELS,
+  type AssistantIndex,
+  type AssistantPush,
+  type Run,
+} from '../../shared/assistant'
 import { isBotTemplateId } from '../../shared/bot-templates'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
@@ -31,6 +36,7 @@ export function startAssistant(
     serverMedia,
     headers,
     warn,
+    onRun,
   }: {
     notificationSettings: NotificationSettingsStore
     dockBadge: DockBadge
@@ -41,6 +47,7 @@ export function startAssistant(
     serverMedia: Pick<ServerMedia, 'upload'>
     headers?: (url: string) => Record<string, string> | undefined
     warn: (message: string) => void
+    onRun?: (run: Run) => void
   },
 ): void {
   const liveWindow = () => {
@@ -48,6 +55,7 @@ export function startAssistant(
     return window && !window.isDestroyed() ? window : null
   }
   const broadcast = (message: AssistantPush) => {
+    if (message.type === 'run') onRun?.(message.run)
     const main = liveWindow()
     broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
