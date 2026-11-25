@@ -255,13 +255,13 @@ describe('sidebar avatar activity', () => {
     expect(chief.getAttribute('aria-label')).not.toMatch(/Working/)
   })
 
-  it('shows a working ring for a running turn and removes it when the turn ends', async () => {
+  it('draws no ring on the avatar and says Working only in the label while a turn runs', async () => {
     const roster = await renderRoster()
     const writing = () => screen.getByRole('button', { name: /Writing/ })
     expect(writing().querySelector('.avatar-working-ring')).toBeNull()
 
     roster.pushRun(turn('writing', 'running'))
-    expect(writing().querySelector('.avatar-working-ring')).toBeTruthy()
+    expect(writing().querySelector('.avatar-working-ring')).toBeNull()
     expect(writing().getAttribute('aria-label')).toMatch(/Working/)
     expect(
       screen.getByRole('button', { name: /Chief/ }).querySelector('.avatar-working-ring'),
@@ -291,7 +291,7 @@ describe('sidebar avatar activity', () => {
 
     roster.pushRun(turn('writing', 'running', [browserStep('running')]))
     expect(writing().querySelector('.bot-computer-mark')).toBeTruthy()
-    expect(writing().querySelector('.avatar-working-ring')).toBeTruthy()
+    expect(writing().querySelector('.avatar-working-ring')).toBeNull()
     expect(writing().querySelector('.count-badge')).toBeTruthy()
 
     roster.pushRun(turn('writing', 'done', [browserStep('done')]))
