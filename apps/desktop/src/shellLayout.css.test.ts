@@ -88,14 +88,8 @@ describe('shell layout CSS contracts', () => {
       /\.workspace-pane\[data-focused\]:focus-within\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
     )
 
-    const multiPaneFocus = blockBody(
-      workspaceCss,
-      ".workspace[data-pane-count]:not([data-pane-count='1']) .workspace-pane[data-focused]:focus-within",
-    )
-    expect(hasDecl(multiPaneFocus, 'outline', 'var(--hairline) solid var(--border-focus)')).toBe(
-      true,
-    )
-    expect(hasDecl(multiPaneFocus, 'outline-offset', 'calc(-1 * var(--hairline))')).toBe(true)
+    // The focused pane is not outlined: a border around the chat pane reads as a frame.
+    expect(squashed).not.toMatch(/\.workspace-pane\[data-focused\]:focus-within\s*\{\s*outline:\s*var\(--hairline\)/)
 
     expect(squashed).toContain('.workspace-popout .workspace-pane[data-focused]:focus-within')
     const popoutPane = blockBody(
@@ -108,6 +102,12 @@ describe('shell layout CSS contracts', () => {
       ].join(', '),
     )
     expect(hasDecl(popoutPane, 'outline', 'none')).toBe(true)
+  })
+
+  it('pads the agent bubble and draws no focus ring on the composer', () => {
+    const agent = blockBody(panelCss, ".message[data-role='assistant'] .bubble")
+    expect(hasDecl(agent, 'padding', 'var(--space-3) var(--space-4)')).toBe(true)
+    expect(hasDecl(blockBody(panelCss, '.composer-bar:focus-within'), 'box-shadow', 'inset 0 0 0 var(--hairline) var(--border-focus)')).toBe(false)
   })
 
   it('keeps the floating chat actions from covering the thread', () => {
