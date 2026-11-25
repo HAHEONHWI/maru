@@ -452,6 +452,12 @@ export const STATES = [
   { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
   { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
   {
+    id: "connect-apps-empty",
+    scenario: "server",
+    enter: ["connect-apps", "empty"],
+    reveal: ".connect-apps",
+  },
+  {
     id: "connect-apps-detail",
     scenario: "server",
     enter: ["connect-apps", "detail"],
@@ -1882,6 +1888,17 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("input[aria-label='Search apps and skills']"),
       "search apps",
     );
+    if (arg === "empty") {
+      const more = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-apps-chip")].find(
+            (button) => button.textContent.trim() === "More",
+          ),
+        "More category",
+      );
+      more.click();
+      await wait(() => document.querySelector(".connect-apps-empty"), "empty apps");
+    }
     const openGmail = async () => {
       const row = await wait(
         () =>

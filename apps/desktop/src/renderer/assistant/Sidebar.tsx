@@ -684,9 +684,11 @@ function HiddenRow({
 function UserChip({
   layout,
   onOpenSettings,
+  onConnectApps,
 }: {
   layout: RosterLayout
   onOpenSettings(section: SettingsSection): void
+  onConnectApps(): void
 }) {
   const container = usePortalContainer()
   const compact = layout === 'rail'
@@ -697,12 +699,7 @@ function UserChip({
           <span className="avatar" data-size="sm" data-glyph="initial" data-variant="user">
             Y
           </span>
-          {!compact && (
-            <>
-              <span className="user-chip-name">You</span>
-              <Icon name="more" />
-            </>
-          )}
+          {!compact && <span className="user-chip-name">You</span>}
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content
@@ -728,6 +725,9 @@ function UserChip({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      {!compact && (
+        <IconButton label="Connect apps" icon="apps" hintSide="top" onClick={onConnectApps} />
+      )}
       <SidebarReleaseButton />
     </div>
   )
@@ -1140,21 +1140,18 @@ export function Sidebar({
               hintSide="right"
               onClick={() => setConnectAppsOpen(true)}
             />
-            <UserChip layout={layout} onOpenSettings={onOpenSettings} />
+            <UserChip
+              layout={layout}
+              onOpenSettings={onOpenSettings}
+              onConnectApps={() => setConnectAppsOpen(true)}
+            />
           </div>
         ) : (
-          <>
-            <button
-              type="button"
-              className="connect-apps-launch"
-              aria-label="Connect apps"
-              onClick={() => setConnectAppsOpen(true)}
-            >
-              <Icon name="apps" />
-              Connect apps
-            </button>
-            <UserChip layout={layout} onOpenSettings={onOpenSettings} />
-          </>
+          <UserChip
+            layout={layout}
+            onOpenSettings={onOpenSettings}
+            onConnectApps={() => setConnectAppsOpen(true)}
+          />
         )}
       </div>
       <ConnectAppsDialog
