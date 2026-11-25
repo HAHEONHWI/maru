@@ -203,14 +203,15 @@ test("every state has a unique id and a known scenario", () => {
     assert.deepEqual(state?.enter, ["work-steps", arg]);
     assert.equal(state?.reveal, reveal, id);
   }
-  for (const [id, arg] of [
-    ["exchange-closed", "closed"],
-    ["exchange-open", "open"],
+  for (const [id, arg, reveal] of [
+    ["exchange-closed", "closed", ".exchange-row"],
+    ["exchange-open", "open", ".exchange-row"],
+    ["exchange-single", "single", ".system-event"],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
     assert.equal(state?.scenario, "default", id);
     assert.deepEqual(state?.enter, ["exchange", arg]);
-    assert.equal(state?.reveal, ".exchange-row", id);
+    assert.equal(state?.reveal, reveal, id);
   }
 });
 

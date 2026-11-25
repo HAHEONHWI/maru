@@ -43,7 +43,8 @@ export function exchangeNames(
 }
 
 /**
- * One closed row per exchange id, placed where its first message sat.
+ * One closed row per exchange that already has a reply (two or more messages),
+ * placed where its first message sat. A single message stays as its own row.
  * Messages to the person stay where they are. Empty rows are absorbed.
  */
 export function foldExchanges(
@@ -58,6 +59,14 @@ export function foldExchanges(
     const group = groups.get(id)
     if (group) group.members.push(message)
     else groups.set(id, { bots: message.exchange?.bots ?? [], members: [message] })
+  }
+
+  const fold = new Set<string>()
+  const dropIds = new Set<string>()
+  for (const [id, group] of groups) {
+    const count = linesOf(group.members, names).length
+    if (count >= 2) fold.add(id)
+    else if (count === 0) dropIds.add(id)
   }
 
   const emitted = new Set<string>()
@@ -79,12 +88,12 @@ export function foldExchanges(
     }
     const message = carried(item)
     const id = message?.exchange?.id
-    if (message && id) {
+    if (message && id && fold.has(id)) {
       if (!emitted.has(id)) {
         emitted.add(id)
         const group = groups.get(id)
         const lines = group ? linesOf(group.members, names) : []
-        if (lines.length === 0 || !group) {
+        if (!group || lines.length < 2) {
           drop()
           continue
         }
@@ -103,6 +112,11 @@ export function foldExchanges(
       }
       continue
     }
+    if (message && id && dropIds.has(id)) {
+      drop()
+      continue
+    }
+    if (message && id && bodyOf(message).length === 0) continue
     flush()
     out.push(item)
   }

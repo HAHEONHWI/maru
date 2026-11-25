@@ -40,9 +40,14 @@ function bubble(row: Message): ConversationItem {
   return { kind: 'bubble', key: row.id, message: row, delivery: { state: 'delivered' } }
 }
 
-function fromResearch(id: string, text: string, timestamp: number): ConversationItem {
+function fromResearch(
+  id: string,
+  text: string,
+  timestamp: number,
+  rowExchange: NonNullable<Message['exchange']> = exchange,
+): ConversationItem {
   const row = message(id, 'user', text, timestamp, {
-    exchange,
+    exchange: rowExchange,
     provenance: {
       kind: 'inter_session',
       sourceTool: 'bot.message',
@@ -113,6 +118,47 @@ describe('foldExchanges', () => {
       folded.findIndex((item) => item.kind === 'bubble' && item.message.id === 'ask'),
     )
     expect(personAt).toBeGreaterThan(rowAt)
+  })
+
+  it('leaves one message as a Message from row and folds the exchange once a reply arrives', () => {
+    const solo = { id: 'ex-solo', bots: ['research', 'writing'] }
+    const items: ConversationItem[] = [
+      { kind: 'day-stamp', key: 'stamp-solo', label: 'Today 3:01 PM' },
+      fromResearch('solo', 'The figures need a caption.', 1_500, solo),
+      bubble(message('blank', 'assistant', '  ', 1_600, { exchange: solo })),
+      bubble(
+        message('gone', 'assistant', '   ', 1_700, {
+          exchange: { id: 'ex-empty', bots: ['research', 'writing'] },
+        }),
+      ),
+      { kind: 'day-stamp', key: 'stamp-pair', label: 'Today 3:02 PM' },
+      fromResearch('e1', 'Can you check the draft length?', 2_000),
+      bubble(message('a1', 'assistant', 'The draft is four pages.', 3_000, { exchange })),
+    ]
+
+    const folded = foldExchanges(items, names)
+    const event = folded.find((item) => item.kind === 'system-event')
+    expect(event).toMatchObject({
+      kind: 'system-event',
+      message: { id: 'solo', text: 'The figures need a caption.' },
+      event: {
+        kind: 'inter-session',
+        label: 'Message from Research',
+        rawText: 'The figures need a caption.',
+      },
+    })
+    expect(folded.filter((item) => item.kind === 'exchange')).toHaveLength(1)
+    const row = folded.find((item) => item.kind === 'exchange')
+    if (row?.kind !== 'exchange') throw new Error('no exchange row')
+    expect(row.lines.map((line) => `${line.sender}: ${line.text}`)).toEqual([
+      'Research: Can you check the draft length?',
+      'Writing: The draft is four pages.',
+    ])
+    expect(folded.flatMap((item) => (item.kind === 'day-stamp' ? [item.key] : []))).toEqual([
+      'stamp-solo',
+      'stamp-pair',
+    ])
+    expect(folded.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : []))).toEqual([])
   })
 
   it('does not count an exchange reply as the first unread message', () => {
@@ -194,6 +240,69 @@ describe('selectTimeline exchange fold', () => {
     expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.text] : []))).toEqual([
       'How is the launch note going?',
       'I shortened the draft with Research.',
+    ])
+  })
+
+  it('draws one unanswered bot message as a Message from row', () => {
+    const agent = (id: string, name: string, isDefault = false): Agent => ({
+      id,
+      name,
+      emoji: null,
+      title: null,
+      isDefault,
+      status: 'idle',
+      unread: 0,
+      activity: null,
+    })
+    const session = (key: string, agentId: string): Session => ({
+      key,
+      agentId,
+      title: key,
+      preview: '',
+      updatedAt: 1,
+      unread: false,
+      unreadCount: 0,
+      readThrough: null,
+      running: false,
+      briefing: false,
+    })
+    const index: AssistantIndex = {
+      server: { kind: 'connected' },
+      agents: [agent('writing', 'Writing', true), agent('research', 'Research')],
+      sessions: [session('agent:writing:main', 'writing')],
+      routines: [],
+    }
+    const rows = [
+      message('ask', 'user', 'How is the launch note going?', 1_000),
+      message('solo', 'user', 'The figures need a caption.', 2_000, {
+        exchange: { id: 'ex-solo', bots: ['research', 'writing'] },
+        provenance: {
+          kind: 'inter_session',
+          sourceTool: 'bot.message',
+          sourceSessionKey: 'agent:research:main',
+        },
+      }),
+    ]
+    const events: StoreEvent[] = [
+      { type: 'index', index },
+      { type: 'select-agent', agentId: 'writing' },
+      {
+        type: 'transcript',
+        sessionKey: 'agent:writing:main',
+        transcript: { status: 'ready', messages: rows },
+      },
+    ]
+    const state = events.reduce(applyPush, initialState)
+    const items = selectTimeline(state, 5_000)
+    expect(items.some((item) => item.kind === 'exchange')).toBe(false)
+    const event = items.find((item) => item.kind === 'system-event')
+    expect(event).toMatchObject({
+      kind: 'system-event',
+      message: { text: 'The figures need a caption.' },
+      event: { kind: 'inter-session', label: 'Message from research' },
+    })
+    expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.text] : []))).toEqual([
+      'How is the launch note going?',
     ])
   })
 })
