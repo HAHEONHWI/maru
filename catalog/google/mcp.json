@@ -1,13 +1,13 @@
 {
   "mcpServers": {
     "gmail": {
-      "url": "https://maru.chaeyn.com/mcp/gmail"
+      "url": "https://google.maru.chaeyn.com/mcp/gmail"
     },
     "calendar": {
-      "url": "https://maru.chaeyn.com/mcp/calendar"
+      "url": "https://google.maru.chaeyn.com/mcp/calendar"
     },
     "drive": {
-      "url": "https://maru.chaeyn.com/mcp/drive"
+      "url": "https://google.maru.chaeyn.com/mcp/drive"
     },
     "gmail-bridge": {
       "command": "node",

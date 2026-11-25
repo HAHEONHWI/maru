@@ -9,17 +9,17 @@ import { startGateway, testEnv, TEST_GOOGLE, type GatewayHarness } from "./serve
 describe("gateway routes", () => {
   it("serves discovery without secrets and refuses OAuth until configured", async () => {
     const { env } = testEnv({ clientId: "", clientSecret: "", cookieKey: "" });
-    const privacy = await handle(new Request("https://maru.chaeyn.com/privacy"), env);
+    const privacy = await handle(new Request("https://google.maru.chaeyn.com/privacy"), env);
     expect(privacy.status).toBe(200);
-    const home = await handle(new Request("https://maru.chaeyn.com/"), env);
+    const home = await handle(new Request("https://google.maru.chaeyn.com/"), env);
     expect(await home.text()).toContain("/privacy");
     const metadata = await handle(new Request("https://evil.example/.well-known/oauth-authorization-server"), env);
     const body = (await metadata.json()) as { issuer: string; authorization_endpoint: string; code_challenge_methods_supported: string[] };
-    expect(body.issuer).toBe("https://maru.chaeyn.com");
-    expect(body.authorization_endpoint).toBe("https://maru.chaeyn.com/authorize");
+    expect(body.issuer).toBe("https://google.maru.chaeyn.com");
+    expect(body.authorization_endpoint).toBe("https://google.maru.chaeyn.com/authorize");
     expect(body.code_challenge_methods_supported).toEqual(["S256"]);
     expect(JSON.stringify(body)).not.toContain("evil.example");
-    const token = await handle(new Request("https://maru.chaeyn.com/token", { method: "POST", body: "" }), env);
+    const token = await handle(new Request("https://google.maru.chaeyn.com/token", { method: "POST", body: "" }), env);
     expect(token.status).toBe(503);
     expect(await token.json()).toEqual({ error: "server_error", error_description: "the gateway is not configured" });
   });
@@ -45,7 +45,7 @@ describe("gateway routes", () => {
   it("challenges an MCP call and refuses a foreign origin", async () => {
     const { env } = testEnv();
     const missing = await handle(
-      new Request("https://maru.chaeyn.com/mcp/calendar", {
+      new Request("https://google.maru.chaeyn.com/mcp/calendar", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",
@@ -54,11 +54,11 @@ describe("gateway routes", () => {
     );
     expect(missing.status).toBe(401);
     expect(missing.headers.get("www-authenticate")).toContain(
-      'resource_metadata="https://maru.chaeyn.com/.well-known/oauth-protected-resource/mcp/calendar"',
+      'resource_metadata="https://google.maru.chaeyn.com/.well-known/oauth-protected-resource/mcp/calendar"',
     );
-    expect((await handle(new Request("https://maru.chaeyn.com/mcp/calendar"), env)).status).toBe(405);
+    expect((await handle(new Request("https://google.maru.chaeyn.com/mcp/calendar"), env)).status).toBe(405);
     const foreign = await handle(
-      new Request("https://maru.chaeyn.com/token", {
+      new Request("https://google.maru.chaeyn.com/token", {
         method: "POST",
         headers: { origin: "https://evil.example" },
         body: "",
@@ -138,7 +138,7 @@ describe("one-click Google sign-in", () => {
 });
 
 function registerRequest(redirect: string): Request {
-  return new Request("https://maru.chaeyn.com/register", {
+  return new Request("https://google.maru.chaeyn.com/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({

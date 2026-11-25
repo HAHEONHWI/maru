@@ -31,7 +31,7 @@ export function testEnv(overrides: EnvOverrides = {}): { readonly env: GatewayEn
   const now = overrides.now ?? (() => Date.now());
   const kv = new MemoryKv(now);
   const env: GatewayEnv = {
-    issuer: overrides.issuer ?? "https://maru.chaeyn.com",
+    issuer: overrides.issuer ?? "https://google.maru.chaeyn.com",
     clientId: overrides.clientId ?? TEST_GOOGLE.clientId,
     clientSecret: overrides.clientSecret ?? TEST_GOOGLE.clientSecret,
     cookieKey: overrides.cookieKey ?? TEST_GOOGLE.cookieKey,
