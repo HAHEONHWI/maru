@@ -134,6 +134,19 @@ describe("resolveAccountModels", () => {
     ]);
   });
 
+  it("keeps dotted ids the catalog does not know, in the order they were given", () => {
+    const resolved = resolveAccountModels(
+      "openai",
+      [row("gpt-6.2-sol"), row("gpt-6.1-sol")],
+      manifest,
+      NOW,
+    );
+    expect(resolved.map((model) => [model.id, model.status])).toEqual([
+      ["gpt-6.2-sol", "current"],
+      ["gpt-6.1-sol", "current"],
+    ]);
+  });
+
   it("lists current Claude models first and folds aliases", () => {
     const resolved = resolveAccountModels(
       "claude",

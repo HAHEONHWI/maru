@@ -16,6 +16,9 @@ import { JOIN_STATES, type DaemonStatus } from "../daemon/status.js";
 import { DaemonError } from "../daemon/errors.js";
 
 const REQUEST_TIMEOUT_MS = 2_000;
+/** worker.start and worker.rerun wait on an ssh capacity probe (up to 15s) and the launch. */
+const LAUNCH_TIMEOUT_MS = 30_000;
+const LAUNCH_METHODS = new Set<MethodName>(["worker.start", "worker.rerun"]);
 
 const joinSchema = object({
   primary: string({ min: 1, max: 2048 }),
@@ -88,7 +91,8 @@ export async function callMethod<M extends MethodName>(
 ): Promise<Result<M>> {
   const token = env?.[TURN_TOKEN_ENV];
   const headed = typeof token === "string" && token.length > 0;
-  const timeout = headed ? Math.max(timeoutMs ?? 0, APPROVAL_WAIT_MS) : timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const base = LAUNCH_METHODS.has(method) ? LAUNCH_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+  const timeout = headed ? Math.max(timeoutMs ?? 0, APPROVAL_WAIT_MS) : timeoutMs ?? base;
   const headers = headed ? { [TURN_TOKEN_HEADER]: token } : undefined;
   const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params }, timeout, headers);
   const parsed = parseServerFrame(response.body, () => method);

@@ -367,14 +367,15 @@ describe("agent wire", () => {
     const fixture = await harness({
       permission: "full",
       idleMs: 60_000,
-      streamIdleMs: 300,
+      // Above the time a busy machine needs to start the fake CLI, and below the tool.
+      streamIdleMs: 2_000,
       wait: () => Promise.resolve(),
     });
     mkdirSync(botFolder(fixture.dataDir, "bot-1"), { recursive: true });
     const sent = sendConversation(fixture.host, {
       conversation: fixture.conversationId,
       id: "msg-1",
-      text: "MARU_FAKE_SHELL sleep 1.2",
+      text: "MARU_FAKE_SHELL sleep 5",
     });
     expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
     const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(
@@ -389,14 +390,15 @@ describe("agent wire", () => {
     const fixture = await harness({
       permission: "full",
       idleMs: 60_000,
-      streamIdleMs: 300,
+      // The writing beat is 100ms. Idle stays above a stalled beat and below this write.
+      streamIdleMs: 2_000,
       wait: () => Promise.resolve(),
     });
     mkdirSync(botFolder(fixture.dataDir, "bot-1"), { recursive: true });
     const sent = sendConversation(fixture.host, {
       conversation: fixture.conversationId,
       id: "msg-1",
-      text: "MARU_FAKE_SLOW_WRITE 1200",
+      text: "MARU_FAKE_SLOW_WRITE 5000",
     });
     expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
     const steps = listStoredMessages(fixture.db, fixture.conversationId).filter(

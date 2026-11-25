@@ -603,7 +603,8 @@ describe('Workers pane', () => {
   it("reads a subagent Worker's conversation from its session", async () => {
     const { api } = await renderApp()
     fireEvent.click(within(dock()).getByRole('button', { name: '1 Worker finished' }))
-    fireEvent.click(within(pane()).getByRole('button', { name: /^Research/ }))
+    const finished = within(pane()).getByRole('list', { name: 'Finished Workers' })
+    fireEvent.click(within(finished).getByRole('button', { name: /^Research/ }))
     const opened = pane()
     const log = await within(opened).findByRole('log', { name: 'Research conversation' })
     expect(within(log).getByText('Find three sources.')).toBeTruthy()
