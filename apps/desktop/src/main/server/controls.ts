@@ -244,6 +244,7 @@ export function createServerControls(deps: ServerControlsDeps): ServerControls {
           id: input.agentId,
           key: newId(),
           chain: chain.flatMap((entry) => (entry ? [entry] : [])),
+          ...(input.effort === undefined ? {} : { effort: input.effort }),
         })
         return { ok: true }
       } catch (error) {

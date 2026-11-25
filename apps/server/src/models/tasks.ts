@@ -18,6 +18,7 @@ import { modelAcceptsImages } from "../media/attach.js";
 import { MethodError } from "../protocol/errors.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
 import { decorateModel } from "./catalog.js";
+import { manifestChatDefault } from "./chat-default.js";
 import { closestEffort, familyRank, pickRoles, strengthOf } from "./rank.js";
 
 const USABLE_STATUS = new Set(["ok", "signed-in", "unknown", "usage-limit-reached"]);
@@ -310,9 +311,19 @@ function settingsEffort(db: DatabaseSync): string | null {
   }
 }
 
+function chatOrder(ordered: Listed[], listed: readonly Listed[], tier: TaskTierName): Listed[] {
+  if (tier !== "default") return ordered;
+  const slug = manifestChatDefault()?.slug;
+  if (slug === undefined) return ordered;
+  const match = listed.find((model) => model.id === slug);
+  if (match === undefined) return ordered;
+  const rest = ordered.filter((model) => model.account !== match.account || model.id !== match.id);
+  return [match, ...rest];
+}
+
 function resetTier(db: DatabaseSync, tier: TaskTierName): TaskTier {
   const listed = loadListed(db);
-  const ordered = orderFor(accountPicks(listed), listed, roleOf(tier));
+  const ordered = chatOrder(orderFor(accountPicks(listed), listed, roleOf(tier)), listed, tier);
   const filled = fill(emptyTier(tier === "default"), ordered);
   return { ...filled, followChat: tier === "default", change: null, source: "auto" };
 }
@@ -387,7 +398,7 @@ function nextTier(
   listed: readonly Listed[],
   full: boolean,
 ): TaskTier {
-  const ordered = orderFor(picks, listed, roleOf(tier));
+  const ordered = chatOrder(orderFor(picks, listed, roleOf(tier)), listed, tier);
   if (full) {
     const filled = fill(emptyTier(tier === "default"), ordered);
     return { ...filled, followChat: tier === "default" };

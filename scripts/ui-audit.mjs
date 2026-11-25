@@ -271,6 +271,24 @@ export const STATES = [
     enter: ["models-page", "status"],
   },
   {
+    id: "models-chat-defaults",
+    scenario: "default",
+    enter: ["models-page", "chat"],
+    reveal: ".chat-model-settings",
+  },
+  {
+    id: "composer-model-default",
+    scenario: "default",
+    enter: ["composer-model", "default"],
+    reveal: ".composer-model",
+  },
+  {
+    id: "composer-model-overridden",
+    scenario: "default",
+    enter: ["composer-model", "overridden"],
+    reveal: ".composer-model-reset",
+  },
+  {
     id: "composer-model-menu-server",
     scenario: "server",
     enter: ["server-model-menu"],
@@ -1548,6 +1566,11 @@ export async function enterState(action, arg, mac) {
         () => (document.body.textContent || "").includes("Signed out"),
         "provider status",
       );
+    } else if (arg === "chat") {
+      await wait(
+        () => document.querySelector(".chat-model-settings"),
+        "chat model settings",
+      );
     } else if (arg === "catalog" || arg === "catalog-open") {
       await wait(() => document.querySelector(".model-catalog"), "model catalog");
       if (arg === "catalog-open") {
@@ -1565,6 +1588,37 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
+  if (action === "composer-model") {
+    const trigger = await wait(
+      () =>
+        [...document.querySelectorAll("button[aria-label^='Model and effort:']")].find(
+          (button) => button.offsetParent,
+        ),
+      "model and effort",
+    );
+    if (arg === "overridden") {
+      trigger.focus();
+      trigger.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+      const item = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitemradio']")].find((el) =>
+            (el.textContent || "").includes("Claude Sonnet 5.5"),
+          ),
+        "Claude Sonnet 5.5",
+      );
+      item.click();
+      await wait(() => document.querySelector(".composer-model-reset"), "reset model");
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
   if (action === "server-model-menu") {
     const bot = await wait(
       () =>
@@ -1576,7 +1630,7 @@ export async function enterState(action, arg, mac) {
     bot.click();
     const trigger = await wait(
       () =>
-        [...document.querySelectorAll("button[aria-label='Model: GPT-5']")].find(
+        [...document.querySelectorAll("button[aria-label='Model and effort: GPT-5 · Medium']")].find(
           (button) => button.getAttribute("aria-haspopup") === "menu" && button.offsetParent,
         ),
       "model menu",

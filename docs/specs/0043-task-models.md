@@ -85,7 +85,7 @@ For a running turn the chain is chosen in this order. A conversation model overr
 2. The routine's tier, when the turn belongs to a routine that names one.
 3. The bot's concrete chain, when it is not empty.
 4. The bot's tier, when it names one and that tier has a model.
-5. The Default tier.
+5. The Default tier. When that tier is filled automatically, and the manifest's default chat model is on an account, that model is the Default primary.
 6. An empty chain. The turn ends with "this bot has no model", which is today's result when nothing is configured.
 
 A bot or routine field `tier` is omitted when null. Setting a tier clears a concrete chain unless a chain is sent as well. A non-empty chain wins and clears the tier.

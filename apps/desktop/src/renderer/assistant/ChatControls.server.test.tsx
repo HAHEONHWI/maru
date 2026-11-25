@@ -173,7 +173,7 @@ describe('composer controls for a Maru Server bot', () => {
     })
     const view = openWindow(windowApi(await openDevice(server)))
 
-    const menu = await openMenu(view, /^Model: Default/)
+    const menu = await openMenu(view, /^Model and effort: Default model/)
     const order = [...menu.querySelectorAll('.menu-group-label, .menu-item-title')].map(
       (node) => node.textContent,
     )
@@ -185,6 +185,13 @@ describe('composer controls for a Maru Server bot', () => {
       'Claude Opus',
       'Anthropic API key · Work key',
       'Claude Sonnet',
+      'Effort',
+      'Default',
+      'Off',
+      'Low',
+      'Medium',
+      'High',
+      'Max',
     ])
     const opus = within(menu).getByRole('menuitemradio', {
       name: 'Claude Opus, Claude subscription · Claude Pro',
@@ -216,13 +223,13 @@ describe('composer controls for a Maru Server bot', () => {
       },
     })
 
-    await pick(view, /^Model: Default/, 'Claude Sonnet')
+    await pick(view, /^Model and effort: Sonnet/, 'Claude Sonnet')
 
     expect(
-      await view.findByRole('button', { name: 'Model: Claude Sonnet. Switching model…' }),
+      await view.findByRole('button', { name: 'Model and effort: Sonnet · Low. Switching model…' }),
     ).toBeTruthy()
     await act(async () => release())
-    expect(await view.findByRole('button', { name: 'Model: Claude Sonnet' })).toBeTruthy()
+    expect(await view.findByRole('button', { name: 'Model and effort: Sonnet · Low' })).toBeTruthy()
     expect(settingsSent(server)).toEqual([
       {
         conversation: 'scout-main',
@@ -231,8 +238,10 @@ describe('composer controls for a Maru Server bot', () => {
       },
     ])
 
-    await pick(view, /^Reasoning effort/, 'High')
-    expect(await view.findByRole('button', { name: 'Reasoning effort: High' })).toBeTruthy()
+    await pick(view, /^Model and effort:/, 'High')
+    expect(
+      await view.findByRole('button', { name: 'Model and effort: Sonnet · High' }),
+    ).toBeTruthy()
     expect(server.conversation('scout-main').effort).toBe('high')
   })
 
@@ -256,7 +265,7 @@ describe('composer controls for a Maru Server bot', () => {
       })
     const view = openWindow(windowApi(await openDevice(server)))
 
-    const menu = await openMenu(view, /^Model: Default/)
+    const menu = await openMenu(view, /^Model and effort: Default model/)
     expect(within(menu).getByRole('status').textContent).toBe(
       'Couldn’t load models. Work key: HTTP 401',
     )
@@ -268,7 +277,7 @@ describe('composer controls for a Maru Server bot', () => {
     await vi.waitFor(() =>
       expect(server.requests.some((request) => request.method === 'model.refresh')).toBe(true),
     )
-    const again = await openMenu(view, /^Model: Default/)
+    const again = await openMenu(view, /^Model and effort: Sonnet/)
     expect(await within(again).findByRole('menuitemradio', { name: /^Claude Sonnet/ })).toBeTruthy()
     expect(within(again).queryByRole('status')).toBeNull()
   })
@@ -285,7 +294,7 @@ describe('composer controls for a Maru Server bot', () => {
     })
     const view = openWindow(windowApi(await openDevice(server)))
 
-    const menu = await openMenu(view, /^Model: Default/)
+    const menu = await openMenu(view, /^Model and effort: Sonnet/)
     expect(within(menu).getByRole('status').textContent).toBe(
       'Work key may be out of date: the provider did not answer',
     )
@@ -297,7 +306,7 @@ describe('composer controls for a Maru Server bot', () => {
     const server = await startServer()
     const view = openWindow(windowApi(await openDevice(server)))
 
-    await view.findByRole('button', { name: /^Model:/ })
+    await view.findByRole('button', { name: /^Model and effort:/ })
     expect(view.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(settingsSent(server)).toEqual([])
@@ -311,10 +320,10 @@ describe('composer controls for a Maru Server bot', () => {
       patchSession: async (): Promise<PatchResult> => ({ ok: false, error: 'busy' }),
     })
 
-    await pick(view, /^Model: Default/, 'Claude Sonnet')
+    await pick(view, /^Model and effort: Sonnet/, 'Claude Sonnet')
 
     expect((await view.findByRole('alert')).textContent).toBe('Could not change this chat: busy')
-    expect(await view.findByRole('button', { name: /^Model: Default/ })).toBeTruthy()
+    expect(await view.findByRole('button', { name: /^Model and effort: Sonnet/ })).toBeTruthy()
   })
 
   it('turns the controls off while Maru Server is not connected', async () => {
@@ -324,7 +333,7 @@ describe('composer controls for a Maru Server bot', () => {
     )
     expect(
       await view.findByRole('button', {
-        name: 'Model: Model. Connect to Maru Server to change this.',
+        name: 'Model and effort: Model · Medium. Connect to Maru Server to change this.',
       }),
     ).toBeTruthy()
   })

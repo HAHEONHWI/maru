@@ -44,7 +44,11 @@ All three live on the conversation row and persist on the server.
 | Reasoning effort | row `effort`; each model's `efforts` in `model.list` | `conversation.settings { effort }`, `null` clears |
 | Permission | row `permission`; bot `permission` from `bot.list`; the account default from `settings.get` | `conversation.settings { permission }`, `null` clears |
 
-A conversation counts as overridden only when its `model` is set. The effort menu lists the levels `model.list` reports for the selected model, and falls back to off, low, medium, high, and max when it reports none.
+A conversation is overridden when its `model` or its `effort` is set. The effort menu lists the levels `model.list` reports for the selected model, and falls back to off, low, medium, high, and max when it reports none.
+
+### Composer override
+
+The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets a model or an effort for this conversation only (`conversation.settings`). Reset clears both overrides and the chat returns to the bot's model and effort. A new chat does not ask: it uses Settings → Models. Settings → General → New chats points there. The account default is the Default task tier's model (the manifest's default chat model when that model is on an account) and the account effort. Each bot stores its own model chain and effort, and a turn uses those unless the conversation overrides them.
 
 Maru Server has one permission field, `permissionMode`; the retired Gateway session fields `execSecurity` and `execAsk` do not exist.
 
@@ -79,7 +83,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 `model.list` returns a tagged result: `fresh`, `refreshing`, `stale` with a `reason`, or `failed` with an `error`, each with the account's models, `builtIn`, and `fetchedAt`. Maru never shows a bare empty list in place of a failure. Now:
 
 - The composer shows the `error` or `reason` (for example a rejected credential or a timeout) instead of a silent empty list. A list with no `models` array is an error too.
-- The model menu in the composer and in Settings → General opens even when the list failed, and shows the error or notice under its choices with **Retry**. Retry calls `model.refresh { key }`, so the server rebuilds its catalog instead of answering from cache.
+- The model menu in the composer and in Settings → Models opens even when the list failed, and shows the error or notice under its choices with **Retry**. Retry calls `model.refresh { key }`, so the server rebuilds its catalog instead of answering from cache.
 - Opening the composer's model menu reads `model.list` again in the background, so a model account added in Settings shows without switching chats.
 - Settings → Account → Model accounts reloads when the connection changes and shows a failed read with **Retry** instead of staying on "Loading…".
 
