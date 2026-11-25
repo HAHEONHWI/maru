@@ -49,6 +49,10 @@ if (command === "sh -s") {
     process.stderr.write("Connection reset by peer\\n");
     process.exit(255);
   }
+  if (existsSync(join(fake, "ssh-eof"))) {
+    process.exit(0);
+  }
+  appendFileSync(join(fake, "ssh-pids"), String(process.pid) + "\\n");
   const child = spawn("sh", ["-c", command], { env: remoteEnv, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin.on("error", () => undefined);
   process.stdin.pipe(child.stdin);
@@ -66,6 +70,11 @@ if (command === "sh -s") {
       process.stderr.write("Connection reset by peer\\n");
       child.kill("SIGKILL");
       process.exit(255);
+    }
+    if (existsSync(join(fake, "ssh-eof"))) {
+      clearInterval(timer);
+      child.kill("SIGKILL");
+      process.exit(0);
     }
   }, 30);
   timer.unref();
@@ -181,6 +190,47 @@ function tmuxWindows(dir: string): string {
     encoding: "utf8",
   });
   return listed.stdout;
+}
+
+function promptLog(world: CopilotWorld): string {
+  const path = join(world.marks, "prompt-log");
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+function endLog(world: CopilotWorld, id: string, signal: string, detail: string): boolean {
+  return world.logs.some(
+    (line) =>
+      line.includes(`"event":"worker-end"`) &&
+      line.includes(`"worker":"${id}"`) &&
+      line.includes(`"signal":"${signal}"`) &&
+      line.includes(`"detail":"${detail}"`),
+  );
+}
+
+function killSsh(world: CopilotWorld): void {
+  const path = join(world.fakeDir, "ssh-pids");
+  const pids = existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
+  for (const pid of pids) {
+    if (!/^[1-9][0-9]*$/.test(pid)) continue;
+    try {
+      process.kill(Number(pid), "SIGTERM");
+    } catch {
+      continue;
+    }
+  }
+}
+
+async function startSsh(world: CopilotWorld, id: string, prompt: string): Promise<void> {
+  await callMethod(world.daemon.socketPath, "worker.start", {
+    id,
+    title: id,
+    kind: "local-agent",
+    prompt,
+    bot: "bot-1",
+    engine: "grok",
+    folder: world.work,
+    device: "dev-ssh",
+  });
 }
 
 function noticeCount(world: CopilotWorld, id: string): number {
@@ -335,6 +385,77 @@ describe("ACP Workers on an ssh device", () => {
     writeFileSync(join(world.fakeDir, "ssh-down"), "");
     const failed = await settled(world, "wrk-down", (worker) => worker.status === "failed", "the unreachable device");
     expect(failed.progress).toBe("ssh to test-box failed: Connection timed out.");
+    expect(endLog(world, "wrk-down", "transport-close", "transport-close")).toBe(true);
+  }, 30_000);
+
+  it("keeps three workers running when ssh is killed and lets them continue", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok", {
+      MARU_ACP_RECONNECT_MIN_MS: "300",
+      MARU_ACP_RECONNECT_MAX_MS: "600",
+    });
+    installSsh(world, true);
+    const ids = ["wrk-a", "wrk-b", "wrk-c"] as const;
+    const prompts = ["SLOW one", "SLOW two", "SLOW three"] as const;
+    for (const [index, id] of ids.entries()) {
+      const prompt = prompts[index] ?? id;
+      await startSsh(world, id, prompt);
+      await until(() => promptLog(world), (text) => text.includes(prompt), `${id} to reach the agent`);
+    }
+    killSsh(world);
+    const reconnecting = new Set<string>();
+    await until(
+      async () => {
+        const rows = await Promise.all(ids.map(async (id) => ({ id, worker: await read(world, id) })));
+        for (const row of rows) {
+          if (row.worker.status === "running" && row.worker.progress === "reconnecting to test-box…") reconnecting.add(row.id);
+        }
+        return rows.map((row) => ({ id: row.id, status: row.worker.status, progress: row.worker.progress, saw: reconnecting.has(row.id) }));
+      },
+      (rows) => rows.every((row) => row.status === "running" && row.saw),
+      "all three workers to reconnect",
+    );
+    await until(
+      async () => Promise.all(ids.map((id) => read(world, id))),
+      (workers) => workers.every((worker) => worker.status === "running" && worker.progress === null),
+      "all three bridges to return",
+    );
+    for (const id of ids) {
+      expect(world.logs.some((line) => line.includes(`"event":"worker-end"`) && line.includes(`"worker":"${id}"`))).toBe(false);
+      await callMethod(world.daemon.socketPath, "worker.steer", { id, key: `k-${id}`, text: `next ${id}` });
+    }
+    for (const [index, id] of ids.entries()) {
+      const prompt = prompts[index] ?? id;
+      await settled(world, id, (worker) => worker.status === "done", `${id} to finish after the steer`);
+      const rows = await transcript(world, id);
+      const users = rows.filter((message) => message.kind === "user").map((message) => message.text);
+      expect(users.filter((text) => text === prompt)).toHaveLength(1);
+      expect(users.filter((text) => text === `next ${id}`)).toHaveLength(1);
+      expect(endLog(world, id, "turn-end", "prompt")).toBe(true);
+    }
+  }, 90_000);
+
+  it("fails a worker whose agent exits before the turn ends", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok");
+    installSsh(world, true);
+    await startSsh(world, "wrk-exit", "EXIT0");
+    const failed = await settled(world, "wrk-exit", (worker) => worker.status === "failed", "the agent exit");
+    expect(failed.progress).toBe("Grok Build exited with code 0");
+    expect(endLog(world, "wrk-exit", "agent-exit", "0")).toBe(true);
+  }, 30_000);
+
+  it("logs relay-eof when the bridge ends without an agent exit", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok", {
+      MARU_ACP_RECONNECT_MIN_MS: "50",
+      MARU_ACP_RECONNECT_MAX_MS: "100",
+      MARU_ACP_RECONNECT_LIMIT_MS: "400",
+    });
+    installSsh(world, true);
+    await startSsh(world, "wrk-eof", "SLOW");
+    await until(() => promptLog(world), (text) => text.includes("SLOW"), "the prompt to reach the agent");
+    writeFileSync(join(world.fakeDir, "ssh-eof"), "");
+    const failed = await settled(world, "wrk-eof", (worker) => worker.status === "failed", "the relay end");
+    expect(failed.progress).toBe("the ssh connection to test-box dropped");
+    expect(endLog(world, "wrk-eof", "relay-eof", "relay-eof")).toBe(true);
   }, 30_000);
 
   it("reports a CLI the ssh device does not have", async () => {

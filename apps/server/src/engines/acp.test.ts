@@ -203,6 +203,22 @@ describe("startAcpWorker", () => {
     ).rejects.toThrow(`Grok Build is not installed on this device. Checked: /usr/bin/no-such-acp, /bin/no-such-acp, ${bin}/no-such-acp, `);
   });
 
+  it("keeps the turn open while a step is still running", async () => {
+    const { folder, marks, config } = await fixture();
+    let ended = false;
+    const worker = await started(startAcpWorker(config, { folder, prompt: "HOLD" }));
+    const done = worker.first.then(() => {
+      ended = true;
+    });
+    await untilMark(join(marks, "prompts"), "1");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ended).toBe(false);
+    expect(worker.rows.some((row) => row.kind === "step" && row.state === "running")).toBe(true);
+    await done;
+    expect(worker.rows.some((row) => row.kind === "step" && row.state === "running")).toBe(false);
+    expect(worker.rows.some((row) => row.kind === "step" && row.state === "done")).toBe(true);
+  });
+
   it("keeps the turn open until background work and the usage update finish", async () => {
     const { folder, marks, config } = await fixture();
     let ended = false;

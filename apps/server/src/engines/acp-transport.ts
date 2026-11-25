@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { chmod, mkdir } from "node:fs/promises";
 import { PassThrough, type Readable, type Writable } from "node:stream";
 import { DEFAULT_RUNS_SESSION, describeSshFailure, remotePath, shellQuote, sshErrorLine, sshOptions } from "@chaeyn/maru-runner";
+import type { AcpEndSignal } from "./acp-end.js";
 
 const KILL_AFTER_MS = 1_000;
 const DIRECTORY_MODE = 0o700;
@@ -48,6 +49,11 @@ export interface AcpTransport {
    * normal exit. Set before `exited` resolves.
    */
   failure(): string | null;
+  /**
+   * Why the link finished. Null until it finishes, including while a dropped
+   * ssh bridge is reconnecting. Set before `exited` resolves.
+   */
+  endSignal(): AcpEndSignal | null;
   stop(): Promise<void>;
 }
 
@@ -138,7 +144,7 @@ export async function openSshAcpTransport(target: SshAcpTarget): Promise<AcpTran
   const link = createLink(target);
   void maintain(link).catch((error: unknown) => {
     if (link.failure === null) link.failure = error instanceof Error ? error.message : "the ssh connection failed";
-    finishLink(link, null);
+    finishLink(link, null, "transport-close");
   });
   return {
     stdout: link.stdout,
@@ -146,6 +152,7 @@ export async function openSshAcpTransport(target: SshAcpTarget): Promise<AcpTran
     stderr: link.stderr,
     exited: link.exited,
     failure: () => link.failure,
+    endSignal: () => link.endSignal,
     stop: () => stopLink(link),
   };
 }
@@ -331,6 +338,7 @@ interface SshLink {
   delay: number;
   pgid: string | null;
   failure: string | null;
+  endSignal: AcpEndSignal | null;
   stopping: boolean;
   finished: boolean;
   generation: number;
@@ -345,7 +353,7 @@ interface SshLink {
 type ConnectOutcome =
   | { readonly kind: "agent-exit"; readonly code: number }
   | { readonly kind: "start-failed"; readonly reason: string; readonly code: number | null }
-  | { readonly kind: "dropped"; readonly reason: string; readonly code: number | null };
+  | { readonly kind: "dropped"; readonly reason: string; readonly code: number | null; readonly via: "transport-close" | "relay-eof" };
 
 function createLink(target: SshAcpTarget): SshLink {
   const stdout = new PassThrough();
@@ -372,6 +380,7 @@ function createLink(target: SshAcpTarget): SshLink {
     delay: timing.minMs,
     pgid: null,
     failure: null,
+    endSignal: null,
     stopping: false,
     finished: false,
     generation: 0,
@@ -391,35 +400,33 @@ function createLink(target: SshAcpTarget): SshLink {
 
 async function maintain(link: SshLink): Promise<void> {
   while (!link.stopping && !link.finished) {
-    const outcome = await connectOnce(link).catch((error: unknown): ConnectOutcome => ({
-      kind: link.wasUp ? "dropped" : "start-failed",
-      reason: error instanceof Error ? error.message : "the ssh connection failed",
-      code: null,
-    }));
+    const outcome = await connectOnce(link).catch((error: unknown): ConnectOutcome =>
+      connectFailure(link, error instanceof Error ? error.message : "the ssh connection failed"),
+    );
     if (linkEnded(link)) {
-      finishLink(link, null);
+      finishLink(link, null, "agent-exit");
       return;
     }
     if (outcome.kind === "agent-exit") {
-      finishLink(link, outcome.code);
+      finishLink(link, outcome.code, "agent-exit");
       return;
     }
     if (outcome.kind === "start-failed" || !link.wasUp) {
       if (link.failure === null) link.failure = outcome.reason;
-      finishLink(link, outcome.code);
+      finishLink(link, outcome.code, "transport-close");
       return;
     }
     const now = Date.now();
     if (link.downSince === null) link.downSince = now;
     if (now - link.downSince >= link.timing.limitMs) {
       if (link.failure === null) link.failure = outcome.reason;
-      finishLink(link, outcome.code);
+      finishLink(link, outcome.code, outcome.via);
       return;
     }
     safeOnLink(link.target, reconnectingProgress(link.target.deviceName));
     await sleep(link, link.delay);
     if (linkEnded(link)) {
-      finishLink(link, null);
+      finishLink(link, null, "agent-exit");
       return;
     }
     link.delay = nextReconnectDelay(link.delay, link.timing.maxMs);
@@ -488,7 +495,7 @@ function connectOnce(link: SshLink): Promise<ConnectOutcome> {
     });
     proc.on("error", (error: Error) => {
       const reason = spawnFailure(error);
-      settle(reconnecting || link.wasUp ? { kind: "dropped", reason, code: null } : { kind: "start-failed", reason, code: null });
+      settle(reconnecting || link.wasUp ? { kind: "dropped", reason, code: null, via: "transport-close" } : { kind: "start-failed", reason, code: null });
     });
     proc.on("close", (code, signal) => {
       if (lineBuf.trim() !== "") {
@@ -546,7 +553,18 @@ function classifyClose(
   if (sawExit !== null) return { kind: "agent-exit", code: sawExit };
   const reason = closeReason(link, timedOut, code, signal, stderrText);
   if (!reconnecting && !sawPgid) return { kind: "start-failed", reason, code };
-  return { kind: "dropped", reason, code };
+  return { kind: "dropped", reason, code, via: dropVia(timedOut, code, signal, stderrText) };
+}
+
+function dropVia(timedOut: boolean, code: number | null, signal: NodeJS.Signals | null, stderrText: string): "transport-close" | "relay-eof" {
+  if (timedOut || signal !== null || code === 255 || sshDetail(stderrText) !== null) return "transport-close";
+  if (code === 0) return "relay-eof";
+  return "transport-close";
+}
+
+function connectFailure(link: SshLink, reason: string): ConnectOutcome {
+  if (link.wasUp) return { kind: "dropped", reason, code: null, via: "transport-close" };
+  return { kind: "start-failed", reason, code: null };
 }
 
 function closeReason(link: SshLink, timedOut: boolean, code: number | null, signal: NodeJS.Signals | null, stderrText: string): string {
@@ -561,11 +579,12 @@ async function stopLink(link: SshLink): Promise<void> {
   wake(link);
   const current = link.active;
   await Promise.all([killRemote(link.target, link.pgid), current === null ? Promise.resolve() : endChild(current)]);
-  finishLink(link, null);
+  finishLink(link, null, "agent-exit");
 }
 
-function finishLink(link: SshLink, code: number | null): void {
+function finishLink(link: SshLink, code: number | null, signal: AcpEndSignal): void {
   if (link.finished) return;
+  link.endSignal = signal;
   link.finished = true;
   wake(link);
   link.resolveExited(code);
@@ -666,6 +685,7 @@ function fromChild(
   const stdout = child.stdout;
   if (stdin === null || stdout === null) throw new Error("the acp transport has no stdio");
   let failure: string | null = null;
+  let endSignal: AcpEndSignal | null = null;
   let stopping = false;
   let settled = false;
   const exited = new Promise<number | null>((resolve) => {
@@ -673,8 +693,11 @@ function fromChild(
       if (settled) return;
       settled = true;
       if (classifyExit) {
+        endSignal = "agent-exit";
         const reason = classify(code, signal, stopping);
         if (failure === null && reason !== null) failure = reason;
+      } else {
+        endSignal = "transport-close";
       }
       resolve(code);
     };
@@ -692,6 +715,7 @@ function fromChild(
     stderr: child.stderr,
     exited,
     failure: () => failure,
+    endSignal: () => endSignal,
     stop: async () => {
       stopping = true;
       await endChild(child);

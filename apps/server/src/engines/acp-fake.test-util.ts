@@ -84,9 +84,35 @@ async function prompt(params, id) {
   session.cancelled = false;
   mark("prompts", String(session.prompts));
   const said = params.prompt.map((block) => block.text ?? "").join("\n");
+  if (marker.length > 0) appendFileSync(join(marker, "prompt-log"), said + "\n");
   if (agy === "late") return latePrompt(params, id);
   chunk(params.sessionId, "working ");
   if (said.includes("DIE")) process.exit(3);
+  if (said.includes("EXIT0")) {
+    update(params.sessionId, {
+      sessionUpdate: "tool_call",
+      toolCallId: "call-exit",
+      title: "Read",
+      kind: "read",
+      status: "in_progress",
+      rawInput: {},
+    });
+    process.exit(0);
+  }
+  if (said.includes("HOLD")) {
+    update(params.sessionId, {
+      sessionUpdate: "tool_call",
+      toolCallId: "call-hold",
+      title: "Read",
+      kind: "read",
+      status: "in_progress",
+      rawInput: {},
+    });
+    write({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "call-hold", status: "completed" });
+    return undefined;
+  }
   if (said.includes("SLOW")) {
     chunk(params.sessionId, "waiting");
     await new Promise((resolve) => {
