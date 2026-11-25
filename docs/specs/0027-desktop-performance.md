@@ -47,7 +47,7 @@ The numbers depend on the machine. Compare runs on the same machine, before and 
 
 - Thread rows are memoised. The timeline is rebuilt from the store on every change, so `stableItems.ts` gives a row the same object as before when its content is the same. A new row kind needs no extra work as long as its item holds plain data.
 - A component inside a row never subscribes to the whole assistant state. It uses `useAssistantSelector` with a selector that returns a stable value.
-- Thread-level context (`ThreadContext`) must stay stable while only the streamed draft changes.
+- Thread-level context (`ThreadContext`) must stay stable while only the streamed draft changes. A value derived from the timeline, such as the artifact versions map, is computed from the stable list of bubble messages, not from the whole item list, which changes with every token. `Thread.streamRenders.test.tsx` checks that delivered bubbles do not re-render while the draft grows.
 
 ### A long thread opens with its newest rows
 
@@ -66,6 +66,7 @@ The numbers depend on the machine. Compare runs on the same machine, before and 
 
 - The Ghostty WASM module compiles once when the window opens. Each terminal still gets its own instance, because ghostty-web 0.4.0 stalls a shared instance after a terminal that held wide or emoji cells is freed. `node-pty` loads with the first terminal.
 - Markdown and its highlighter load with the first message. One highlighter instance is shared by every message.
+- The document editor (CodeMirror, Lezer, the Yjs bindings, and the artifact pane styles) loads with the first artifact pane. The in-memory documents fake still loads Yjs at startup because `getDocumentsApi` is synchronous.
 - The renderer bundle is minified.
 
 ## Measurements
@@ -130,10 +131,13 @@ After the change the module compiles once at window start (about 1 ms to compile
 
 Dev builds log `terminal open <key>: keyPress … firstPaint … ms`.
 
+The issue #942 pass (November 2026) found and fixed a regression in streaming cost; its before and after numbers are in [docs/perf/2026-11.md](../perf/2026-11.md).
+
 ## Test plan
 
 - `stableItems.test.ts`, `progressiveRows.test.ts`: the row-identity and chunk arithmetic.
 - `Thread.test.tsx`, `MessageActions.test.tsx`: unchanged thread behavior (stick-to-bottom, pill, keyboard, actions).
+- `Thread.streamRenders.test.tsx`: delivered bubbles keep their render while a reply streams.
 - `scripts/bench-desktop.test.mjs`: option parsing, bundle accounting, the side-by-side rows, the fake server's seed, and the streamed reply.
 
 ## Open questions

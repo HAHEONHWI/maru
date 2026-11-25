@@ -29,7 +29,7 @@ import { PaneHeader } from './PaneHeader'
 import { usePaneChrome } from './paneChrome'
 import { artifactPaneBranch } from '../../shared/artifact-ref'
 import { useArtifactPaneTitle } from '../artifacts/catalog'
-import { ArtifactPaneContent } from '../artifacts/ArtifactPane'
+import { LazyArtifactPaneContent } from '../artifacts/LazyArtifactPane'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
@@ -833,7 +833,7 @@ function ArtifactPaneBody({
       accessibleName={paneAccessibleName(pane.kind, title)}
       onClose={closePane}
     >
-      <ArtifactPaneContent pane={pane} />
+      <LazyArtifactPaneContent pane={pane} />
     </PaneShell>
   )
 }

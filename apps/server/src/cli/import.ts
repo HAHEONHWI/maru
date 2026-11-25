@@ -2,11 +2,6 @@ import { join } from "node:path";
 import type { ImportSourceName, Params } from "@chaeyn/maru-protocol";
 import { dataPaths } from "../daemon/paths.js";
 import { UsageError } from "../daemon/errors.js";
-import { writeGrokExportSkill } from "../import/agents/grok-bot-bundle.js";
-import { runDocumentImport } from "../documents/import/core.js";
-import { runNotionImport } from "../documents/import/notion/command.js";
-import { formatObsidianDryRun, readObsidianVault, storeVaultMedia } from "../documents/import/obsidian.js";
-import { syntheticReader } from "../documents/import/synthetic.js";
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 import type { CliResult } from "./run.js";
@@ -78,6 +73,7 @@ export async function runImportCommand(
   if (args.source === "synthetic") return runSynthetic(args, dataDir, env);
   if (args.source === "obsidian") return runObsidian(args, dataDir, now, env);
   if (args.source === "notion") {
+    const { runNotionImport } = await import("../documents/import/notion/command.js");
     return runNotionImport({
       label: args.label,
       dataDir,
@@ -90,6 +86,7 @@ export async function runImportCommand(
     });
   }
   if (args.source === "grok-bot" && "saveSkill" in args) {
+    const { writeGrokExportSkill } = await import("../import/agents/grok-bot-bundle.js");
     const file = await writeGrokExportSkill(args.saveSkill);
     return { exitCode: 0, stdout: `${file}\n`, stderr: "" };
   }
@@ -345,6 +342,10 @@ async function runSynthetic(
   env: NodeJS.ProcessEnv,
 ): Promise<CliResult> {
   const socketPath = dataPaths(dataDir).socketPath;
+  const [{ runDocumentImport }, { syntheticReader }] = await Promise.all([
+    import("../documents/import/core.js"),
+    import("../documents/import/synthetic.js"),
+  ]);
   const result = await runDocumentImport(
     syntheticReader({ label: args.label, kind: args.kind }),
     (params) => callMethod(socketPath, "document.import", params, DOCUMENT_IMPORT_TIMEOUT_MS, env),
@@ -403,6 +404,10 @@ async function runObsidian(
     throw error;
   }
   if (!info.isDirectory()) throw new UsageError(`${OBSIDIAN_USAGE}\nimport obsidian --from must be a vault folder`);
+  const [{ runDocumentImport }, { formatObsidianDryRun, readObsidianVault, storeVaultMedia }] = await Promise.all([
+    import("../documents/import/core.js"),
+    import("../documents/import/obsidian.js"),
+  ]);
   const loaded = await readObsidianVault(args.from, args.label);
   if (args.dryRun) return { exitCode: 0, stdout: `${formatObsidianDryRun(loaded.reader)}\n`, stderr: "" };
   await storeVaultMedia(dataDir, loaded.media, now);

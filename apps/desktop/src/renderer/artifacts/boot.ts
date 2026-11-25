@@ -1,7 +1,6 @@
 import { startCatalog } from './catalog'
 import { getDocumentsApi, getDocumentsMemory, documentsAreFake } from './client'
 import { openDocumentWhenReady, openArtifactsHomeWhenReady, setDocumentAlert } from './commands'
-import { insertActiveDocumentText } from './editorView'
 import type { DocumentStatusSeed, SeedDocument } from './memory'
 
 type DocumentsAuditHook = {
@@ -48,7 +47,7 @@ export function bootDocuments(): void {
       setDocumentAlert(message)
     },
     typeLinks(text) {
-      insertActiveDocumentText(text)
+      void import('./editorView').then((mod) => mod.insertActiveDocumentText(text))
     },
   }
 }

@@ -1,4 +1,3 @@
-import { availableParallelism, freemem, loadavg, totalmem } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import {
   deviceCapacity,
@@ -12,12 +11,14 @@ import { appendEvent, withTransaction } from "../db/database.js";
 import { int, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import { runSshScript } from "./ssh.js";
+import type { CapacityReading } from "./capacity-reading.js";
+
+export { describeCapacity, readLocalCapacity, type CapacityReading } from "./capacity-reading.js";
 
 export const REPORT_INTERVAL_MS = 30_000;
 export const REPORT_STALE_MS = 90_000;
 export const PROBE_KEEP_MS = 60_000;
 
-const BYTES_PER_GIGABYTE = 1024 ** 3;
 
 const CAPACITY_HEADER = "maru-capacity 1";
 
@@ -34,7 +35,6 @@ export const CAPACITY_SCRIPT = [
   "",
 ].join("\n");
 
-export type CapacityReading = Omit<DeviceCapacity, "reportedAt">;
 export type SshReading = Omit<CapacityReading, "workers">;
 export type CapacityProbe = (host: string) => Promise<SshReading | null>;
 
@@ -77,22 +77,6 @@ export function applyReport(db: DatabaseSync, deviceId: string, reading: Capacit
     }
     return store(db, row, { ...reading, state: "online", reportedAt: now.toISOString() }, now);
   });
-}
-
-export function readLocalCapacity(workers: number): CapacityReading {
-  return {
-    cores: Math.max(1, availableParallelism()),
-    load: Math.max(0, loadavg()[0] ?? 0),
-    totalMemory: totalmem(),
-    freeMemory: freemem(),
-    workers,
-  };
-}
-
-export function describeCapacity(reading: CapacityReading): string {
-  const cores = reading.cores === 1 ? "1 core" : `${String(reading.cores)} cores`;
-  const workers = reading.workers === 1 ? "1 worker" : `${String(reading.workers)} workers`;
-  return `${cores}  load ${reading.load.toFixed(2)}  free ${gigabytes(reading.freeMemory)} of ${gigabytes(reading.totalMemory)} GB  ${workers}`;
 }
 
 export function sweepCapacity(db: DatabaseSync, connected: (device: string) => boolean, now: Date): number {
@@ -206,10 +190,6 @@ function isStale(stored: unknown, now: Date): boolean {
   if (capacity === null) return true;
   const age = now.getTime() - Date.parse(capacity.reportedAt);
   return !(age <= REPORT_STALE_MS);
-}
-
-function gigabytes(bytes: number): string {
-  return (bytes / BYTES_PER_GIGABYTE).toFixed(1);
 }
 
 function runningWorkers(db: DatabaseSync, deviceId: string): number {

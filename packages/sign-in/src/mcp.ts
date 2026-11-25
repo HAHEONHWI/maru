@@ -1,16 +1,10 @@
-import {
-  OAuthError as SdkOAuthError,
-  OAuthErrorCode,
-  assertSecureTokenEndpoint,
-  auth,
-  discoverOAuthServerInfo,
-  refreshAuthorization,
-  type AuthorizationServerMetadata,
-  type OAuthClientInformationContext,
-  type OAuthClientMetadata,
-  type OAuthDiscoveryState,
-  type StoredOAuthClientInformation,
-  type StoredOAuthTokens,
+import type {
+  AuthorizationServerMetadata,
+  OAuthClientInformationContext,
+  OAuthClientMetadata,
+  OAuthDiscoveryState,
+  StoredOAuthClientInformation,
+  StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import { OAuthError, checkState, createState, listenLoopback } from "./index.js";
 
@@ -94,6 +88,7 @@ export async function signInConnector(input: {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
 }): Promise<SignInResult> {
+  const { auth, assertSecureTokenEndpoint, discoverOAuthServerInfo } = await loadSdk();
   const fetchFn = bindSignal(input.fetch, input.signal);
   const discovered = await discoverOAuthServerInfo(input.serverUrl, { fetchFn });
   const metadata = requireS256(discovered.authorizationServerMetadata);
@@ -145,6 +140,7 @@ export async function signInConnector(input: {
     ...(input.scope === undefined ? {} : { scope: input.scope }),
   });
   if (authorized !== "AUTHORIZED") throw new OAuthError("token", "the authorization server did not issue tokens");
+  assertSecureTokenEndpoint(metadata.token_endpoint);
   return { ok: true, credential: credentialFrom(provider, metadata, input) };
 }
 
@@ -152,6 +148,12 @@ export async function refreshConnector(
   credential: ConnectorCredential,
   deps: { readonly fetch: typeof fetch; readonly now: Date; readonly signal?: AbortSignal },
 ): Promise<RefreshResult> {
+  const {
+    OAuthError: SdkOAuthError,
+    OAuthErrorCode,
+    assertSecureTokenEndpoint,
+    refreshAuthorization,
+  } = await loadSdk();
   try {
     assertSecureTokenEndpoint(credential.tokenEndpoint);
     const tokens = await refreshAuthorization(credential.issuer, {
@@ -186,6 +188,11 @@ export async function refreshConnector(
     }
     return { ok: false, final: false, code: "network" };
   }
+}
+
+// The MCP SDK pulls in zod and takes about 140 ms to load; only a sign-in or refresh needs it.
+function loadSdk() {
+  return import("@modelcontextprotocol/client");
 }
 
 class MemoryProvider {
@@ -304,7 +311,6 @@ function credentialFrom(
   metadata: AuthorizationServerMetadata,
   input: { readonly serverUrl: string; readonly now: Date; readonly scope?: string; readonly clientMetadataUrl?: string },
 ): ConnectorCredential {
-  assertSecureTokenEndpoint(metadata.token_endpoint);
   const tokens = provider.tokens();
   if (tokens === undefined || tokens.refresh_token === undefined || tokens.refresh_token.length === 0) {
     throw new OAuthError("token", "the token response did not include a refresh token");
