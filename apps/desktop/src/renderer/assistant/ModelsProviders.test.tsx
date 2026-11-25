@@ -118,12 +118,19 @@ describe('Models providers', () => {
     ).toBeNull()
     expect(within(row('Subscription · Claude Max')).getByText('Signed out')).toBeTruthy()
     expect(
-      within(row('Subscription · Claude Pro')).getByRole('img', { name: 'No usage reported' }),
-    ).toBeTruthy()
-    expect(within(row('API key')).getByRole('img', { name: 'No usage reported' })).toBeTruthy()
+      within(row('Subscription · Claude Pro')).queryByRole('img', { name: 'No usage reported' }),
+    ).toBeNull()
+    expect(within(row('Subscription · Claude Pro')).getByText('Signed in')).toBeTruthy()
+    expect(within(row('API key')).queryByRole('img', { name: 'No usage reported' })).toBeNull()
+    expect(within(row('API key')).getByText('Unknown')).toBeTruthy()
+    const alex = row('Subscription · alex@example.com')
+    expect(within(alex).getByText('42%')).toBeTruthy()
+    expect(within(alex).getByRole('img', { name: '42% used' })).toBeTruthy()
     expect(
       within(row('Subscription · team@example.com')).getByText('Plan sharing not granted'),
     ).toBeTruthy()
+    const grok = screen.getByText('Grok').closest('li')
+    expect(grok?.querySelector('.models-status')?.getAttribute('title')).toContain('Grok Build')
   })
 
   it('signs out and signs in again from the row menu', async () => {

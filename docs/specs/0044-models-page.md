@@ -13,7 +13,7 @@ Replace Settings → Account with a Models page. Providers is one card: each con
 
 - I connect a Claude subscription and an API key from the app, without a terminal and without typing a label.
 - One account of a provider shows only the provider name. A second account of that provider adds the email or the plan so I can tell them apart.
-- Each subscription row has a small usage ring. An API key or a plan with no reported usage has an empty ring. Needs sign-in, signed out, or an error replaces the ring with the reason.
+- Each subscription row has a status label in one column. A usage ring sits beside that label only when a fraction is known. An API key or a plan with no reported usage shows the status and no ring. Needs sign-in, signed out, or an error shows the reason in that same column.
 - Usage windows are behind the row menu. The ring uses the usage already on the account snapshot, including the last fraction from this session when a refresh has not brought a new one.
 - Sign out and Sign in again are on the row menu. The sidebar does not show usage rings.
 
@@ -32,7 +32,7 @@ One `.settings-card`. One row per grouped account (same identity on two devices 
 
 The row shows a monochrome mark in `currentColor` at one size, the short provider name, and `Subscription` or `API key`. When that provider key appears more than once, the kind line adds the email, or the plan when the label is not an email and is not the provider name. A single account does not show a stored label such as "Anthropic backup".
 
-The right side is a usage ring or a status. The ring is empty when the kind is an API key or usage is null. `needs-sign-in`, `signed-out`, `unusable`, and `plan-sharing-not-granted` show the status instead of the ring. An error with no usage shows the error. `usage-limit-reached` can still show the ring when a fraction is known.
+The right side is a status label in a fixed column, so labels of different lengths share one edge and a long label stays on one line. A usage ring sits in a fixed slot beside that label only when a fraction is known, and the label is the percent. An API key or a plan with no reported usage shows the status label and no ring. `needs-sign-in`, `signed-out`, `unusable`, and `plan-sharing-not-granted` show the status and no ring. An error with no usage shows the error. `usage-limit-reached` can still show the ring when a fraction is known.
 
 The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is off for an API key and while a sign-in is open. Sign out is off for an API key and when every device is signed out. Usage lists windows with `formatUsageWindow`, or "No usage reported yet." Remove hides an agent-engine row; other accounts use `account.remove`.
 

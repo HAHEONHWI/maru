@@ -7,7 +7,12 @@
 .models-row,
 .models-connect-row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  grid-template-columns:
+    var(--size-swatch)
+    minmax(0, 1fr)
+    var(--size-swatch)
+    calc(var(--space-8) * 6)
+    auto;
   gap: var(--space-2);
   align-items: center;
   min-height: var(--size-titlebar-compact);
@@ -45,11 +50,18 @@
 }
 
 .models-row .models-status {
-  justify-self: end;
+  justify-self: stretch;
   min-width: 0;
-  max-width: 220px;
+  overflow: hidden;
   text-align: right;
-  white-space: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.models-meter {
+  width: var(--size-swatch);
+  height: var(--size-swatch);
+  justify-self: end;
 }
 
 .models-ring {

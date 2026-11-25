@@ -123,7 +123,10 @@ function ProviderRow({
 }) {
   const pending = group.devices.find((device) => device.signingIn)
   const meter: RowMeter = pending ? { kind: 'status', text: 'Signing in…' } : rowMeter(group)
-  const ringUsed = meter.kind === 'ring' ? usageRingFor(group.key, meter.used, fresh) : null
+  const fraction =
+    meter.kind === 'ring' && !meter.empty ? usageRingFor(group.key, meter.used, fresh) : null
+  const shown = fraction !== null && fraction > 0 ? fraction : null
+  const label = meterLabel(group.statusLabel, meter, shown)
   return (
     <li className="models-row" data-provider={providerKey} data-meter={meter.kind}>
       <ProviderMark id={providerMarkId(providerKey.replace(/^api:/, ''))} />
@@ -131,16 +134,21 @@ function ProviderRow({
         <div className="models-name">{title}</div>
         <div className="models-kind">{kindLine}</div>
       </div>
-      {meter.kind === 'status' ? (
-        <span className="models-status">{meter.text}</span>
-      ) : (
-        <UsageRing used={meter.empty ? null : ringUsed} />
-      )}
+      <span className="models-meter">{shown !== null ? <UsageRing used={shown} /> : null}</span>
+      <span className="models-status" title={label}>
+        {label}
+      </span>
       <RowMenu group={group} title={title} api={api} onUsage={onToggleUsage} />
       {usageOpen ? <UsageList group={group} title={title} /> : null}
       {pending ? <SignInStrip device={pending} api={api} /> : null}
     </li>
   )
+}
+
+function meterLabel(statusLabel: string, meter: RowMeter, shown: number | null): string {
+  if (meter.kind === 'status') return meter.text
+  if (shown !== null) return `${String(Math.round(shown * 100))}%`
+  return statusLabel
 }
 
 function UsageRing({ used }: { used: number | null }) {
