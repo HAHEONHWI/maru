@@ -10,6 +10,7 @@ import {
   createTmux,
   createWorkspacesStore,
   resolveLoginPath,
+  withFallbackPath,
   type SpawnPty,
   type SshConnection,
   type WorkspacesStore,
@@ -34,7 +35,10 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
   mkdirSync(socketDir, { recursive: true, mode: 0o700 })
   const ssh: SshConnection = { socketDir, hostKeys: 'ssh-config' }
   // tmux and the agent CLIs live on the login PATH, which a Dock launch lacks.
+  // Fallback directories are set now so the first terminal does not wait on
+  // that login shell. The login PATH replaces them when the shell returns.
   const env: NodeJS.ProcessEnv = { ...process.env }
+  env['PATH'] = withFallbackPath(process.env['PATH'] ?? '', process.env['HOME'] ?? '')
   const ready = resolveLoginPath(process.env).then((path) => (env['PATH'] = path))
   const tmux = createTmux(env)
   const exec = createLocalExec(env)

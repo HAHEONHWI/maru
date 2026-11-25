@@ -351,7 +351,7 @@ export interface OpenTerminalInput {
 }
 
 export type OpenTerminalResult =
-  | { readonly ok: true; readonly terminal: TerminalSummary }
+  | { readonly ok: true; readonly terminal: TerminalSummary; readonly shellMs: number }
   | { readonly ok: false; readonly reason: string }
 
 export interface LaunchInput {

@@ -6,6 +6,8 @@ import {
   type SessionKey,
 } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
+import { preloadGhosttyModule } from './terminal/ghosttyModule'
+import { beginTerminalOpen, bindTerminalOpen } from './terminal/terminalOpenTiming'
 import { sessionOpened } from './useRuns'
 
 export type TerminalPlace = { readonly location: LocationId; readonly folder: string }
@@ -41,15 +43,24 @@ export type NewTerminalResult =
 export async function openNewTerminal(
   opts: { place?: TerminalPlace; intoPaneId?: string } = {},
 ): Promise<NewTerminalResult> {
+  const trace = beginTerminalOpen()
+  trace.mark('keyPress')
+  // The WASM compile shares this promise with the pane, so it overlaps the IPC.
+  void preloadGhosttyModule()
   const place = opts.place ?? lastTerminalPlace()
   const folder = parseAbsolutePath(place.folder)
   if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
+  trace.mark('ipcStart')
+  const ipcStart = trace.marks.ipcStart ?? 0
   const result = await window.maru.runs
     .openTerminal({ location: place.location, folder })
     .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+  trace.mark('ipcReturn')
   if (!result.ok) return result
+  trace.set('shellDone', ipcStart + result.shellMs)
   rememberTerminalPlace({ location: place.location, folder })
   sessionOpened(result.terminal.key)
+  bindTerminalOpen(result.terminal.key, trace)
   openSessionInPane(result.terminal.key, { intoPaneId: opts.intoPaneId })
   return { ok: true, key: result.terminal.key }
 }

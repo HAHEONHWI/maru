@@ -125,6 +125,7 @@ function setup(
     remotes = [] as RunsSource[],
     remotesFor = null as ((settings: WorkspacesSettings) => RunsSource[]) | null,
     shell = (() => '') as (script: string) => string,
+    holdVersion = null as Promise<void> | null,
     spawnError = null as Error | null,
     foreground = null as { argv: string[] | null; pids: number[] } | null,
   } = {},
@@ -163,6 +164,9 @@ function setup(
   }
   const tmux = createFakeTmux(windows)
   tmux.state.sessions = sessions
+  const rawTmux = tmux.tmux
+  const gatedTmux: typeof rawTmux = (args) =>
+    holdVersion && args[0] === '-V' ? holdVersion.then(() => rawTmux(args)) : rawTmux(args)
   const scripts: string[] = []
   const exec: ShellExec = async (_command, stdin = '') => {
     scripts.push(stdin)
@@ -180,7 +184,7 @@ function setup(
     },
     createSources: (settings: WorkspacesSettings) => [
       createLocalSource(settings.local, {
-        tmux: tmux.tmux,
+        tmux: gatedTmux,
         exec,
         label: 'This Mac',
         home: '/home/test',
@@ -395,9 +399,12 @@ describe('runs IPC', () => {
       folder: '~/code',
     })) as { ok: true; terminal: { key: string } }
     const { key } = opened.terminal
-    expect(t.infos).toEqual([
-      `runs: open terminal ${key}: shell tmux /opt/homebrew/bin/tmux (tmux 3.6b); app tmux -V ; LC_ALL=unset LC_CTYPE=unset LANG=unset`,
-    ])
+    await vi.waitFor(() =>
+      expect(t.infos).toEqual([
+        `runs: open terminal ${key}: shell tmux /opt/homebrew/bin/tmux (tmux 3.6b); LC_ALL=unset LC_CTYPE=unset LANG=unset`,
+        `runs: open terminal ${key}: app tmux -V unknown`,
+      ]),
+    )
 
     await t.invoke(RUNS_CHANNEL.list)
     await t.invoke(RUNS_CHANNEL.list)
@@ -409,7 +416,38 @@ describe('runs IPC', () => {
     await t.invoke(RUNS_CHANNEL.list)
     await t.invoke(RUNS_CHANNEL.list)
     expect(t.infos.at(-1)).toBe('runs: terminals on local: 1 of 1 maru-term windows matched')
-    expect(t.infos).toHaveLength(2)
+    expect(t.infos).toHaveLength(3)
+  })
+
+  it('returns the new terminal before app tmux -V finishes', async () => {
+    let releaseVersion: () => void = () => undefined
+    const holdVersion = new Promise<void>((resolve) => {
+      releaseVersion = resolve
+    })
+    const t = setup(root, auditFile, {
+      shell: (script) =>
+        script.includes('maru-term') ? 'D\t/usr/bin/tmux\ttmux 3.0a\nO\t/home/test\n' : '',
+      holdVersion,
+    })
+    const opened = (await t.invoke(RUNS_CHANNEL.openTerminal, {
+      location: 'local',
+      folder: '~',
+    })) as { ok: true; shellMs: number; terminal: { key: string } }
+
+    expect(opened.ok).toBe(true)
+    expect(opened.shellMs).toBeGreaterThanOrEqual(0)
+    expect(t.infos).toEqual([
+      `runs: open terminal ${opened.terminal.key}: shell tmux /usr/bin/tmux (tmux 3.0a); LC_ALL=unset LC_CTYPE=unset LANG=unset`,
+    ])
+    expect(t.tmux.callsTo('-V')).toEqual([])
+
+    releaseVersion()
+    await vi.waitFor(() =>
+      expect(t.infos).toContain(`runs: open terminal ${opened.terminal.key}: app tmux -V unknown`),
+    )
+    expect(t.tmux.callsTo('-V')).toEqual([['-V']])
+    await t.invoke(RUNS_CHANNEL.openTerminal, { location: 'local', folder: '~' })
+    expect(t.tmux.callsTo('-V')).toEqual([['-V']])
   })
 
   it('falls back to a plain login shell when tmux is missing, kept until closed', async () => {

@@ -66,6 +66,7 @@ import {
 } from '@chaeyn/maru-runner'
 import type { MainLog } from '../log'
 import type { RemoteShell } from '../../shared/remote-shell'
+import { createTmuxVersionCache } from './tmuxVersion'
 import {
   createForegroundReader,
   createRemoteShellWatch,
@@ -235,9 +236,11 @@ export function registerRunsIpc({
     return { settings, sources }
   }
 
-  let registry: Promise<Registry> = Promise.resolve(deps.ready)
-    .then(() => deps.settings.load())
-    .then((stored) => build(stored.settings))
+  // The login PATH updates `deps.env` when it arrives. Opening a terminal
+  // does not wait for it: fallback directories are already on PATH, and the
+  // shell inside the new tmux window has its own startup files.
+  let registry: Promise<Registry> = deps.settings.load().then((stored) => build(stored.settings))
+  const tmuxVersions = createTmuxVersionCache()
 
   function sinkFor(sender: WebContents): RunSink {
     const sendRemote = (key: SessionKey, shell: RemoteShell | null) => {
@@ -470,7 +473,9 @@ export function registerRunsIpc({
     try {
       const source = await sourceFor(location)
       const id = newTerminalId()
+      const shellStarted = Date.now()
       const result = await source.exec('sh -s', openTerminalScript(id, folder))
+      const shellMs = Date.now() - shellStarted
       if (!result.ok) {
         deps.log?.warn('runs', `open terminal on ${location} failed: ${result.problem}`)
         return { ok: false, reason: result.problem }
@@ -482,12 +487,13 @@ export function registerRunsIpc({
         const key = terminalKey(source, id)
         terminal = { key, location, name, cwd: opened.cwd, persistent: true }
         justOpened.set(key, Date.now())
-        const version = await source.tmux(['-V'])
-        const app = version.ok ? version.stdout.trim() : `failed: ${version.error ?? 'no detail'}`
         deps.log?.info(
           'runs',
-          `open terminal ${key}: shell tmux ${openTerminalTmux(result.stdout) ?? 'unknown'}; app tmux -V ${app}; ${localeOf(deps.env)}`,
+          `open terminal ${key}: shell tmux ${openTerminalTmux(result.stdout) ?? 'unknown'}; ${localeOf(deps.env)}`,
         )
+        void tmuxVersions.version(source).then((app) => {
+          deps.log?.info('runs', `open terminal ${key}: app tmux -V ${app}`)
+        })
       } else if (opened.missing === 'tmux') {
         terminal = plain.open(source, folder, NEW_TERMINAL_SIZE)
         deps.log?.info('runs', `open terminal ${terminal.key}: no tmux on ${location}, plain shell`)
@@ -507,7 +513,7 @@ export function registerRunsIpc({
         key: terminal.key,
         detail: { persistent: terminal.persistent },
       })
-      return { ok: true, terminal }
+      return { ok: true, terminal, shellMs }
     } catch (error) {
       deps.log?.warn('runs', `open terminal on ${location} failed`, error)
       return { ok: false, reason: problemOf(error, 'Could not open a terminal.') }

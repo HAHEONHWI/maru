@@ -9,6 +9,7 @@ import { FindBar } from './terminal/FindBar'
 import { BACK_TAB } from './terminal/keys'
 import { TerminalScreen } from './terminal/TerminalScreen'
 import type { TerminalSession } from './terminal/transport'
+import { terminalOpenFor } from './terminal/terminalOpenTiming'
 import { useGhosttyTerminal } from './terminal/useGhosttyTerminal'
 
 const QUICK_KEYS = [
@@ -208,7 +209,11 @@ export function SessionTerminal({
     [sessionKey],
   )
   const [screenReader, setScreenReader] = useState(false)
-  const terminal = useGhosttyTerminal(transport, { screenReader, activity })
+  const terminal = useGhosttyTerminal(transport, {
+    screenReader,
+    activity,
+    trace: terminalOpenFor(sessionKey),
+  })
   const { session } = terminal
   const interactive = session.kind === 'live' && session.status !== 'disconnected'
   const inControl = interactive && control === 'control'
