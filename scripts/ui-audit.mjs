@@ -501,6 +501,12 @@ export const STATES = [
   { id: "exchange-closed", scenario: "default", enter: ["exchange", "closed"], reveal: ".exchange-row" },
   { id: "exchange-open", scenario: "default", enter: ["exchange", "open"], reveal: ".exchange-row" },
   {
+    id: "exchange-single",
+    scenario: "default",
+    enter: ["exchange", "single"],
+    reveal: ".system-event",
+  },
+  {
     id: "work-running-search",
     scenario: "work-steps",
     enter: ["work-steps", "search"],
@@ -2445,6 +2451,32 @@ export async function enterState(action, arg, mac) {
     );
     if (!button) throw new Error("no Writing bot");
     button.click();
+    if (arg === "single") {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".system-event")].find((el) =>
+            (el.querySelector(".system-event-label")?.textContent || "")
+              .trim()
+              .startsWith("Message from "),
+          ) || null,
+        "the Message from row",
+      );
+      if (row.closest(".exchange-row")) {
+        throw new Error("a single bot message must stay outside the exchange row");
+      }
+      const toggle = row.querySelector("button");
+      if (!toggle) throw new Error("no Message from disclosure");
+      toggle.click();
+      await wait(
+        () =>
+          (row.querySelector(".system-event-raw")?.textContent || "").includes(
+            "The figures need a caption.",
+          ),
+        "the single message text",
+      );
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
     const row = await wait(() => document.querySelector(".exchange-row"), "the exchange row");
     if (arg === "open") {
       const toggle = row.querySelector("button");
