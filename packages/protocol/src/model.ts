@@ -356,6 +356,14 @@ export const exchange = object({
 });
 export type Exchange = Infer<typeof exchange>;
 
+/** A direct-chat handoff shown in the source chat. `brief` is the text that was sent. */
+export const handoffBrief = object({ bot: id, name: label, conversation: id }, { brief: text });
+export type HandoffBrief = Infer<typeof handoffBrief>;
+
+/** Where a handoff reply card opens. */
+export const handoffLink = object({ bot: id, name: label, conversation: id });
+export type HandoffLink = Infer<typeof handoffLink>;
+
 export const message = tagged("kind", {
   user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange }),
   assistant: object(
@@ -378,10 +386,10 @@ export const message = tagged("kind", {
     },
     { worker: id, exchange, arguments: text, result: text },
   ),
-  event: object({ ...messageCommon, type: label, text }, { exchange }),
+  event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean }),
   card: object(
     { ...messageCommon, text, routine: nullable(id) },
-    { routineName: label, error: object({ code: label, message: text }), exchange },
+    { routineName: label, error: object({ code: label, message: text }), exchange, link: handoffLink },
   ),
   connect: object(
     {

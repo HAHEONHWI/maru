@@ -74,6 +74,7 @@ export type TimelineItem =
       writing?: boolean
     }
   | { kind: 'run-error'; key: string; at: number; failure: RunFailure; retry: boolean }
+  | { kind: 'handoff-card'; key: string; message: Message }
   | ExchangeItem
   | BriefingFeedItem
 
@@ -484,6 +485,17 @@ export function buildTimeline(input: {
 
   const pushMessage = ({ message, delivery }: TimelineEntry) => {
     pushStamp(message)
+    const handed = handoffEvent(message)
+    if (handed) {
+      items.push({ kind: 'system-event', key: message.id, message, event: handed })
+      previous = message
+      return
+    }
+    if (message.handoffReply) {
+      items.push({ kind: 'handoff-card', key: message.id, message })
+      previous = message
+      return
+    }
     const systemEvent = readSystemEvent(message)
     if (message.connect) {
       items.push({ kind: 'connect-card', key: message.id, message, card: message.connect })
@@ -574,8 +586,21 @@ function cleanOwnerMessage(message: Message): Message {
   return text === message.text ? message : { ...message, text }
 }
 
+function handoffEvent(message: Message): SystemEvent | null {
+  const handoff = message.handoff
+  if (!handoff) return null
+  return {
+    kind: 'handoff',
+    label: `Handed to ${handoff.name}`,
+    rawText: handoff.brief,
+    sourceAgentId: handoff.bot,
+  }
+}
+
 function groupVisible(entry: TimelineEntry, group: GroupThread): GroupVisible | null {
   const { message, delivery } = entry
+  const handed = handoffEvent(message)
+  if (handed) return { kind: 'system-event', message, event: handed }
   if (entry.source === 'direct') {
     if (entry.speakerAgentId === null) {
       return { kind: 'bubble', message: cleanOwnerMessage(message), delivery }

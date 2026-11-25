@@ -177,7 +177,22 @@ export function toMessage(
       }
     }
     case 'event':
-      return { ...base, role: 'system', text: row.text, attachments: [] }
+      return {
+        ...base,
+        role: 'system',
+        text: row.text,
+        attachments: [],
+        ...(row.handoff
+          ? {
+              handoff: {
+                bot: row.handoff.bot,
+                name: row.handoff.name,
+                brief: row.handoff.brief ?? '',
+                conversation: row.handoff.conversation,
+              },
+            }
+          : {}),
+      }
     case 'card':
       return { ...base, role: 'assistant', text: row.text, attachments: [] }
     case 'connect':
@@ -204,16 +219,33 @@ export function fromBot(message: Message, row: ServerMessage, bots: readonly Bot
   const match = BOT_MESSAGE.exec(row.text)
   const name = match?.[1]?.trim() ?? ''
   const sender = bots.find((bot) => bot.name === name || bot.id === name)
+  const forUser = row.forUser === true
+  const base = forUser ? omitExchange(message) : message
   return {
-    ...message,
+    ...base,
     role: 'user',
     text: match?.[2] ?? row.text,
+    ...(forUser && name
+      ? {
+          senderName: `${name} and you`,
+          senderKind: 'bot' as const,
+          senderIsOwner: false,
+          handoffInbound: true,
+        }
+      : {}),
     provenance: {
       kind: 'inter_session',
       sourceTool: 'bot.message',
       ...(sender ? { sourceSessionKey: mainSessionKey(sender.id) } : {}),
     },
   }
+}
+
+function omitExchange(message: Message): Message {
+  if (message.exchange === undefined) return message
+  const next = { ...message }
+  delete next.exchange
+  return next
 }
 
 function toRunAttempt(attempt: Attempt): RunAttempt {
@@ -288,6 +320,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const routineTurns = new Map<string, Turn['state']>()
   const routineSteps = new Map<string, RunStep[]>()
   const cards = new Map<string, CardRow>()
+  const handoffCards = new Map<string, Message>()
   const failedCards = new Set<string>()
   const drafts = new Map<string, { approval: DraftApproval; at: number }>()
   const cardKey = (conversation: string, seq: number) => `${conversation}:${String(seq)}`
@@ -389,6 +422,14 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const applyDelta = (data: DeltaFrame['data']) => {
+    const card = handoffCards.get(data.message)
+    if (card) {
+      const next = { ...card, text: card.text + data.text }
+      handoffCards.set(data.message, next)
+      const sessionKey = sessionKeyOf(data.conversation)
+      if (sessionKey) deps.emit({ type: 'message', sessionKey, message: next })
+      return
+    }
     updateRun(data.turn, (entry) => {
       if (entry.partial === data.message) return { draft: entry.run.draft + data.text }
       entry.partial = data.message
@@ -454,6 +495,18 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       if (routineStep(row)) return []
       const message = toMessage(row, quote)
       if (!message) return []
+      if (row.kind === 'card' && row.link) {
+        const linked: Message = {
+          ...message,
+          handoffReply: {
+            bot: row.link.bot,
+            name: row.link.name,
+            conversation: row.link.conversation,
+          },
+        }
+        handoffCards.set(linked.id, linked)
+        return [linked]
+      }
       if (row.kind === 'card') return [{ ...message, card: cardOf(row) }]
       return [failureOf(row, fromBot(message, row, deps.roster().bots))]
     })

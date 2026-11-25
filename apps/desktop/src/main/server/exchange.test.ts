@@ -59,4 +59,30 @@ describe('bot exchange mapping', () => {
     }
     expect(toMessage(person)?.exchange).toBeUndefined()
   })
+
+  it('attributes a user handoff to the sending bot and the user', () => {
+    const event: ServerMessage = {
+      kind: 'event',
+      id: 'm-handoff',
+      conversation: 'conv-scout',
+      seq: 4,
+      turn: 'turn-2',
+      createdAt: at,
+      replaced: false,
+      type: 'bot-message',
+      text: 'Message from Lead\nFor the user\ncheck the dock',
+      forUser: true,
+      exchange,
+    }
+    const mapped = toMessage(event)
+    if (mapped === null) throw new Error('event did not map')
+    const bots = [{ id: 'lead', name: 'Lead' } as Bot]
+    const drawn = fromBot(mapped, event, bots)
+    expect(drawn.role).toBe('user')
+    expect(drawn.text).toBe('For the user\ncheck the dock')
+    expect(drawn.senderName).toBe('Lead and you')
+    expect(drawn.handoffInbound).toBe(true)
+    expect(drawn.exchange).toBeUndefined()
+    expect(drawn.provenance?.sourceSessionKey).toBe('agent:lead:main')
+  })
 })

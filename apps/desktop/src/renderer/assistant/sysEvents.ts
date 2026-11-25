@@ -32,6 +32,7 @@ export type SystemEventKind =
   | 'subagent'
   | 'internal'
   | 'memory-speak-up'
+  | 'handoff'
 
 export type SystemEventAction = {
   readonly id: string
@@ -131,7 +132,8 @@ function fromProvenance(message: Message): SystemEvent | null {
         sourceAgentId,
       })
     }
-    const name = sourceAgentId ?? 'another bot'
+    const named = message.senderName?.trim()
+    const name = named || sourceAgentId || 'another bot'
     return event('inter-session', `Message from ${name}`, message, {
       sourceSessionKey,
       sourceAgentId,
@@ -191,6 +193,8 @@ export function systemEventIcon(
       return 'subagents'
     case 'memory-speak-up':
       return 'file'
+    case 'handoff':
+      return 'chat'
     case 'internal':
       return 'alert'
   }

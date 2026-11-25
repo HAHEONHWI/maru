@@ -33,7 +33,7 @@ export const MARU_COMMANDS_TEXT = [
   "When the user must pick one of a few options, do not write a numbered list. Run maru ask --option <label>[=<description>] --option … <question> with 2 to 6 options (labels up to 80 characters). It shows a card the user answers with one tap and ends your turn. The answer arrives as the user's next message.",
   "When a maru command has to be run by the person, run maru ask --run \"<command>\" \"<why>\" with the exact maru command and a one-line reason. Only a maru command is accepted. It ends your turn. The person presses Run, and the output arrives as their next message.",
   "maru react <message> <emoji> adds or removes a reaction.",
-  "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one exchange holds at most 5 messages.",
+  "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one exchange holds at most 5 messages. A direct-chat @mention already hands off through this command; do not send a second message, and do not mention the sender back.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
   "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers. maru worker start --device <name or id> runs the job on that device (maru device ls); start it directly, without checking the machine over ssh first.",
   "maru routine ls, add, edit, rm, and run manage routines.",

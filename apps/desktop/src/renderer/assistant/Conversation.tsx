@@ -50,6 +50,7 @@ import {
 import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
+import { directMentionMembers } from './directMentions'
 import { EMPTY_MENTION_MEMBERS, type MessageActions } from './thread-context'
 import { messageTargets, replyQuote, replyRef } from './messages'
 import {
@@ -365,6 +366,15 @@ export function Conversation({
       return { id, name, displayName }
     })
   }, [activeGroup, state.index.agents, appearanceMap])
+  const selfId = view?.kind === 'agent' ? view.agentId : ''
+  const directMembers = useMemo(
+    () =>
+      selfId.length === 0
+        ? EMPTY_MENTION_MEMBERS
+        : directMentionMembers(state.index.agents, selfId, appearanceMap),
+    [selfId, state.index.agents, appearanceMap],
+  )
+  const mentionMembers = isGroup ? groupMembers : directMembers
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
@@ -570,7 +580,7 @@ export function Conversation({
         items={items}
         label="Conversation"
         actions={actions}
-        mentionMembers={groupMembers}
+        mentionMembers={mentionMembers}
         older={older}
         onLoadOlder={onLoadOlder}
         onFollowingChange={reportFollowing}
@@ -653,7 +663,7 @@ export function Conversation({
               link={link}
               modelMenuOpen={modelMenuOpen}
               onModelMenuOpenChange={setModelMenuOpen}
-              mentionMembers={isGroup ? groupMembers : undefined}
+              mentionMembers={mentionMembers}
               running={running}
               disabled={!connected}
               onSend={(text, files) => {

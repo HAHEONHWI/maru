@@ -33,6 +33,8 @@ function itemTimestamp(item: ConversationItem): number | null {
       return item.at
     case 'briefing-card':
       return item.run.at
+    case 'handoff-card':
+      return item.message.timestamp
     case 'day-stamp':
     case 'new-divider':
     case 'typing':

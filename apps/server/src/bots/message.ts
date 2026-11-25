@@ -27,14 +27,28 @@ type BotMessageRequest = {
   readonly from?: string;
 };
 
+type HandoffDelivery = {
+  readonly source: string;
+};
+
 type ResolvedBotMessage = {
   readonly senderId: string;
   readonly bot: string;
   readonly text: string;
   readonly key: string;
+  readonly handoff?: HandoffDelivery;
 };
 
 type BotMessageInput = BotMessageRequest | ResolvedBotMessage;
+
+type HandoffAnswer = (host: LoopHost, turnId: string, text: string) => boolean;
+
+let handoffAnswer: HandoffAnswer | null = null;
+
+/** When this returns true, the answer stays in the source chat and is not sent back. */
+export function onHandoffAnswer(next: HandoffAnswer): void {
+  handoffAnswer = next;
+}
 
 type BotMessageResult = {
   readonly message: string;
@@ -49,6 +63,7 @@ export function deliverBotMessage(host: DeliveryHost, input: BotMessageInput): B
 }
 
 export function deliverBotAnswer(host: LoopHost, turnId: string, text: string): void {
+  if (handoffAnswer?.(host, turnId, text) === true) return;
   const from = botMessageFrom(host.db, turnId);
   if (from === null) return;
   const senderId = botIdForTurn(host.db, turnId);
@@ -63,6 +78,12 @@ function deliverOnce(host: DeliveryHost, input: BotMessageInput): {
   readonly skippedExchange: string | null;
 } {
   const senderId = senderOf(input);
+  if (!("senderId" in input) && input.caller.kind === "bot" && !input.key.startsWith("reply:")) {
+    const inboundFrom = handoffSender(host.db, input.caller.turnId);
+    if (inboundFrom !== null && inboundFrom === input.bot) {
+      throw new MethodError("invalid_params", "A handoff cannot mention the sender back.");
+    }
+  }
   if (input.text.trim().length === 0) throw new MethodError("invalid_params", "a message needs text");
   const sender = readBot(host.db, senderId);
   if (sender === null) throw new MethodError("not_found", `no bot ${senderId}`);
@@ -73,7 +94,8 @@ function deliverOnce(host: DeliveryHost, input: BotMessageInput): {
   if (existing !== null) return { result: existing, skippedExchange: null };
   const conversationId = mainConversation(host.db, recipient.id);
   const messageId = randomUUID();
-  const body = messageText(sender.name, input.text);
+  const relay = "handoff" in input ? input.handoff : undefined;
+  const body = messageText(sender.name, relay === undefined ? input.text : `For the user\n${input.text}`);
   const createdAt = host.now().toISOString();
   const marked = exchangeForDelivery(host.db, input.key, sender.id, recipient.id);
   const count = exchangeTurnCount(host.db, marked.id);
@@ -84,7 +106,13 @@ function deliverOnce(host: DeliveryHost, input: BotMessageInput): {
     authorBotId: sender.id,
     turnId: null,
     text: body,
-    data: { type: "bot-message", from: sender.id, key: input.key, exchange: marked },
+    data: {
+      type: "bot-message",
+      from: sender.id,
+      key: input.key,
+      exchange: marked,
+      ...(relay === undefined ? {} : { forUser: true, handoff: { source: relay.source, reply: null } }),
+    },
     createdAt,
     unread: false,
   });
@@ -152,6 +180,24 @@ function botIdForTurn(db: DatabaseSync, turnId: string): string | null {
     .get(turnId);
   if (row === undefined) return null;
   return text(row, "bot_id");
+}
+
+function handoffSender(db: DatabaseSync, turnId: string): string | null {
+  const rows = db.prepare("SELECT data FROM messages WHERE turn_id = ? AND kind = 'event'").all(turnId);
+  for (const row of rows) {
+    const data = recordOf(text(row, "data"));
+    if (data["type"] !== "bot-message") continue;
+    const relay = recordOrNull(data["handoff"]);
+    if (relay === null || typeof relay["source"] !== "string") continue;
+    const from = data["from"];
+    if (typeof from === "string" && from.length > 0) return from;
+  }
+  return null;
+}
+
+function recordOrNull(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
 }
 
 function botMessageFrom(db: DatabaseSync, turnId: string): string | null {
