@@ -24,6 +24,7 @@ import { ConnectCard } from './ConnectCard'
 import { DraftCard } from './DraftCard'
 import { RunCard } from './RunCard'
 import { ExchangeRow } from './ExchangeRow'
+import { HandoffReplyCard } from './HandoffReplyCard'
 import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
@@ -271,6 +272,8 @@ const Item = memo(function Item({
       return <ChoiceCard message={item.message} card={item.card} keys={item.keys} />
     case 'run-card':
       return <RunCard message={item.message} card={item.card} />
+    case 'handoff-card':
+      return <HandoffReplyCard message={item.message} />
     case 'exchange':
       return <ExchangeRow item={item} />
   }
@@ -283,6 +286,7 @@ function tailSignature(items: ThreadItem[]): string {
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
+  const reply = last?.kind === 'handoff-card' ? last.message.text.length : 0
   const typing = items
     .flatMap((item) =>
       item.kind === 'typing'
@@ -292,12 +296,13 @@ function tailSignature(items: ThreadItem[]): string {
         : [],
     )
     .join(',')
-  return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}:${typing}`
+  return `${last?.key}:${draft}:${steps}:${card}:${reply}:${incoming?.key}:${typing}`
 }
 
 function focusableId(item: ThreadItem): string | null {
   if (item.kind === 'bubble') return item.message.id
   if (item.kind === 'briefing-card') return item.run.id
+  if (item.kind === 'handoff-card') return item.message.id
   return null
 }
 

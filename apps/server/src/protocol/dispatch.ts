@@ -5,6 +5,7 @@ import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog }
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
+import { registerHandoffs } from "../conversations/handoff.js";
 import { BOT_TEMPLATES, botStart } from "../bots/templates.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { noteSchedule, runRoutine } from "../routines/scheduler.js";
@@ -160,6 +161,8 @@ type Handler<M extends MethodName> = (
 function atSeq<T extends object>(db: DatabaseSync, read: () => T): T & { eventSeq: number } {
   return withTransaction(db, () => ({ ...read(), eventSeq: newestSeq(db) }));
 }
+
+registerHandoffs();
 
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.list": ({ db }) => atSeq(db, () => listBots(db)),

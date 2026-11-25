@@ -24,6 +24,7 @@ import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import { readExchange } from "../bots/exchange.js";
 import { choiceOf } from "./choice.js";
+import { readHandoffBrief, readHandoffLink } from "./handoff-fields.js";
 import { runOf } from "./run-card.js";
 import { recountUnread } from "./read.js";
 
@@ -253,12 +254,23 @@ function toMessage(row: Row): Message {
       };
       break;
     }
-    case "event":
-      value = { ...common, kind: "event", type: clipLabel(stringField(data, "type", "event")), text: body };
+    case "event": {
+      const brief = readHandoffBrief(data["handoff"]);
+      const forUser = data["forUser"] === true;
+      value = {
+        ...common,
+        kind: "event",
+        type: clipLabel(stringField(data, "type", "event")),
+        text: body,
+        ...(brief === null ? {} : { handoff: brief }),
+        ...(forUser ? { forUser: true } : {}),
+      };
       break;
+    }
     case "card": {
       const routineName = stringOrNull(data["routineName"]);
       const error = cardError(data["error"]);
+      const link = readHandoffLink(data["link"]);
       value = {
         ...common,
         kind: "card",
@@ -266,6 +278,7 @@ function toMessage(row: Row): Message {
         routine: stringOrNull(data["routine"]),
         ...(routineName === null ? {} : { routineName }),
         ...(error === null ? {} : { error }),
+        ...(link === null ? {} : { link }),
       };
       break;
     }

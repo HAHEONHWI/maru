@@ -282,6 +282,12 @@ export type Message = {
   run?: RunCard
   /** Set on rows that belong to one bot-to-bot exchange. `bots` is the two bot ids, sorted. */
   exchange?: BotExchange
+  /** A direct-chat handoff the user asked this bot to send. */
+  handoff?: { bot: string; name: string; brief: string; conversation: string }
+  /** The mentioned bot's reply, linked back into this chat. */
+  handoffReply?: { bot: string; name: string; conversation: string }
+  /** A bot-message that a direct-chat handoff delivered for the user. */
+  handoffInbound?: boolean
 }
 
 export type BotExchange = {

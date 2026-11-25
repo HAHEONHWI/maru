@@ -39,12 +39,20 @@ export function SystemEvent({
       : undefined
   const showAvatar =
     (event.kind === 'inter-session' || event.kind === 'group-message') && !!sourceAgentId
+  const fromAgent =
+    event.kind === 'inter-session' && sourceAgentId
+      ? `Message from ${appearance.displayName || sourceAgentId}`
+      : null
+  const keptNamedSender =
+    fromAgent !== null &&
+    event.label.startsWith('Message from ') &&
+    event.label !== `Message from ${sourceAgentId}`
   const label =
     event.kind === 'group-message'
       ? `from team ${event.groupName ?? group?.name ?? event.label.replace(/^from (?:team|group) /, '')}`
-      : event.kind === 'inter-session' && sourceAgentId
-        ? `Message from ${appearance.displayName || sourceAgentId}`
-        : event.label
+      : keptNamedSender
+        ? event.label
+        : (fromAgent ?? event.label)
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
 

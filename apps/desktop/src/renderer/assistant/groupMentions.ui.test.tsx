@@ -506,7 +506,7 @@ describe('Conversation group vs 1:1 mention wiring', () => {
     }
   }
 
-  it('shows the picker only in a group chat and never in a 1:1 chat', async () => {
+  it('offers the other bots in a direct chat and every member in a group chat', async () => {
     const group = createBotGroup({
       name: 'Launch',
       coordinatorId: 'chief',
@@ -539,7 +539,10 @@ describe('Conversation group vs 1:1 mention wiring', () => {
 
     const oneToOneInput = screen.getByRole<HTMLTextAreaElement>('textbox')
     typeInto(oneToOneInput, '@')
-    expect(screen.queryByRole('listbox')).toBeNull()
+    const directList = screen.getByRole('listbox', { name: 'Mention a team member' })
+    const directOptions = within(directList).getAllByRole('option')
+    expect(directOptions).toHaveLength(2)
+    expect(directOptions.map((option) => option.textContent)).toEqual(['Research', 'Writer'])
 
     store.dispatch({
       type: 'select-group',

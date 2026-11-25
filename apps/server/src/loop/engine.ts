@@ -192,6 +192,43 @@ export function onBotTurnEnded(next: BotTurnEnded): void {
   botTurnEnded = next;
 }
 
+export interface DirectPost {
+  readonly conversationId: string;
+  readonly messageId: string;
+  readonly turnId: string;
+  readonly text: string;
+}
+
+type DirectPostListener = (host: LoopHost, post: DirectPost) => void;
+
+let directPostListener: DirectPostListener | null = null;
+
+/** A user post that was stored for the first time. Runs after that transaction commits. */
+export function onDirectPost(next: DirectPostListener): void {
+  directPostListener = next;
+}
+
+export interface PartialNotice {
+  text(host: LoopHost, turnId: string, full: string, piece: string): void;
+  clear(host: LoopHost, turnId: string): void;
+}
+
+let partialNotice: PartialNotice | null = null;
+
+/** Hears streamed text and the moment that text is dropped for a tool call. */
+export function onPartial(next: PartialNotice): void {
+  partialNotice = next;
+}
+
+type ContextExtra = (db: DatabaseSync, turnId: string) => string | null;
+
+let contextExtra: ContextExtra | null = null;
+
+/** Extra user text appended to one turn's model request. Empty means none. */
+export function onContextExtra(next: ContextExtra): void {
+  contextExtra = next;
+}
+
 type TurnEndListener = (turnId: string, conversationId: string) => void;
 
 const turnEndListeners = new WeakMap<DatabaseSync, TurnEndListener>();
@@ -226,7 +263,7 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       }
       const turnId = textOrNull(existing, "turn_id");
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
-      return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[] };
+      return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[], fresh: false };
     }
     const interrupted: string[] = [];
     const launches: string[] = [];
@@ -238,9 +275,17 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       if (first === undefined) first = { messageId: stored.messageId, turnId: stored.turnId };
     }
     if (first === undefined) throw new MethodError("not_found", "no conversation for the named bot");
-    return { messageId: first.messageId, turnId: first.turnId, launches, interrupted };
+    return { messageId: first.messageId, turnId: first.turnId, launches, interrupted, fresh: true };
   });
   for (const id of created.interrupted) controllerFor(host.db, id)?.abort();
+  if (created.fresh) {
+    directPostListener?.(host, {
+      conversationId: params.conversation,
+      messageId: created.messageId,
+      turnId: created.turnId,
+      text: params.text,
+    });
+  }
   host.hub.flush();
   for (const turnId of created.launches) launch(host, turnId);
   return { message: created.messageId, turn: created.turnId };
@@ -643,10 +688,13 @@ async function collect(
   const newest = rows.at(-1);
   if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
   const effort = effortFor(host.db, active.conversationId);
+  const contents = contextFor(rows, active, active.prompt);
+  const cue = contextExtra?.(host.db, active.id) ?? "";
+  const prompted = cue.length === 0 ? contents : [...contents, { role: "user" as const, text: cue }];
   const request: ModelRequest = {
     model: chain?.model ?? "",
     messages: await attachMedia({
-      contents: contextFor(rows, active, active.prompt),
+      contents: prompted,
       rows: contextRows,
       model: chain?.model ?? "",
       dataDir: host.dataDir,
@@ -802,6 +850,7 @@ function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, de
     .prepare("UPDATE turns SET partial_message_id = ?, partial_text = ? WHERE id = ? AND status = 'running'")
     .run(collected.messageId, collected.text, active.id);
   if (Number(updated.changes) === 0) throw new TurnEnded();
+  partialNotice?.text(host, active.id, collected.text, piece);
   return piece;
 }
 
@@ -843,6 +892,7 @@ async function runTools(
   const stored: { id: string; data: StepData }[] = [];
   withTransaction(host.db, () => {
     clearPartial(host.db, active.id);
+    partialNotice?.clear(host, active.id);
     collected.calls.forEach((call, index) => {
       const id = index === 0 && collected.messageId !== null ? collected.messageId : randomUUID();
       const data: StepData = {
@@ -1333,6 +1383,7 @@ function discardPartial(host: LoopHost, turnId: string): void {
     const row = host.db.prepare("SELECT partial_text, status FROM turns WHERE id = ?").get(turnId);
     if (row === undefined || text(row, "status") !== "running" || textOrNull(row, "partial_text") === null) return false;
     clearPartial(host.db, turnId);
+    partialNotice?.clear(host, turnId);
     appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
     return true;
   });
