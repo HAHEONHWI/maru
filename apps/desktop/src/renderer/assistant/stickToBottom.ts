@@ -2,6 +2,16 @@ export const STICK_THRESHOLD_PX = 96
 
 export const BOTTOM_SLOP_PX = 4
 
+/**
+ * Scroll to bottom stays quiet until the gap is larger than this or half the
+ * scroller height, whichever is larger. A badge or dot can show it sooner.
+ */
+export const JUMP_DISTANCE_PX = 320
+
+export function jumpDistancePx(clientHeight: number): number {
+  return Math.max(JUMP_DISTANCE_PX, clientHeight / 2)
+}
+
 export const PANE_SHOWN_EVENT = 'maru:pane-shown'
 
 export type StickState = {
@@ -36,6 +46,11 @@ export function isNearBottom(metrics: StickMetrics, thresholdPx = STICK_THRESHOL
 
 export function isAtTrueBottom(metrics: StickMetrics, slopPx = BOTTOM_SLOP_PX): boolean {
   return distanceFromBottom(metrics) <= slopPx
+}
+
+/** True when Scroll to bottom is far enough to show without a new-message cue. */
+export function isPastJumpDistance(metrics: StickMetrics): boolean {
+  return distanceFromBottom(metrics) > jumpDistancePx(metrics.clientHeight)
 }
 
 /**

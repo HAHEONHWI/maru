@@ -39,6 +39,7 @@ import {
 import type { TimelineItem, Work } from './timeline'
 import {
   isAtTrueBottom,
+  isPastJumpDistance,
   PANE_SHOWN_EVENT,
   reduceStick,
   resumesFollowing,
@@ -366,6 +367,14 @@ function isAtBottom(element: HTMLElement): boolean {
   })
 }
 
+function pastJumpDistance(element: HTMLElement): boolean {
+  return isPastJumpDistance({
+    scrollTop: element.scrollTop,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  })
+}
+
 function isScrollerVisible(element: HTMLElement): boolean {
   if (!element.isConnected) return false
   if (element.clientHeight <= 0 || element.scrollHeight <= 0) return false
@@ -568,6 +577,11 @@ export function Thread({
   const lastTailRef = useRef<string | null>(null)
   const seenIds = useRef(new Set<string>())
   const [stick, setStick] = useState(initialStick)
+  const [pastJump, setPastJump] = useState(false)
+  const noteJumpDistance = useCallback((element: HTMLElement) => {
+    const past = pastJumpDistance(element)
+    setPastJump((current) => (current === past ? current : past))
+  }, [])
   const applyStick = useCallback((event: StickEvent) => {
     const next = reduceStick(stickRef.current, event)
     const prev = stickRef.current
@@ -759,6 +773,7 @@ export function Thread({
         // A row above the viewport got its real height (or an image loaded).
         // Hold the visible row. This is not a prepend, so do not invent growth.
         holdReadingPosition(element, false)
+        noteJumpDistance(element)
       })
       resizeObserver.observe(element)
       if (contentRef.current) resizeObserver.observe(contentRef.current)
@@ -794,7 +809,7 @@ export function Thread({
       intersectionObserver?.disconnect()
       host?.removeEventListener(PANE_SHOWN_EVENT, onPaneShown)
     }
-  }, [holdReadingPosition, syncVisibility])
+  }, [holdReadingPosition, noteJumpDistance, syncVisibility])
 
   useLayoutEffect(() => {
     if (!placedRef.current) return
@@ -882,6 +897,9 @@ export function Thread({
       cancelProgrammaticScroll(programmaticScroll.current)
       lastUserScroll.current = performance.now()
       if (away) pauseAway()
+      // The gesture can land before the scroll event. Read the gap now so a
+      // stale "far" flag does not flash the button while the view is still close.
+      noteJumpDistance(element)
     }
     let draggingScrollbar = false
 
@@ -947,7 +965,7 @@ export function Thread({
       element.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointerup', onPointerUp)
     }
-  }, [applyStick])
+  }, [applyStick, noteJumpDistance])
 
   const requestOlder = useCallback(() => {
     const element = scroller.current
@@ -977,6 +995,7 @@ export function Thread({
     // count that write as the user scrolling.
     if (programmaticScroll.current.ignore) {
       rememberAnchor(element)
+      noteJumpDistance(element)
       return
     }
     if (!visibleRef.current || !isScrollerVisible(element)) {
@@ -993,6 +1012,7 @@ export function Thread({
         clientHeight: element.clientHeight,
       }),
     })
+    noteJumpDistance(element)
     requestOlder()
   }
 
@@ -1014,6 +1034,9 @@ export function Thread({
     stick.hasNew,
     rows.some((item) => item.kind === 'typing'),
   )
+  // Follow still pauses on the first pixel. The button waits until the view is
+  // well above the bottom, unless a badge or dot would otherwise be invisible.
+  const showScrollButton = !stick.following && (pastJump || cue.count !== null || cue.dot)
 
   return (
     <ThreadContext.Provider value={services}>
@@ -1050,7 +1073,7 @@ export function Thread({
             {announcement}
           </p>
         </div>
-        {!stick.following && (
+        {showScrollButton && (
           <div className="scroll-to-bottom-bar">
             <button
               type="button"
