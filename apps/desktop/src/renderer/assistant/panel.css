@@ -1095,11 +1095,11 @@ html:lang(ko)
 
 .user-chip-name {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--weight-medium);
-}
-
-.user-chip > .icon {
-  color: var(--text-secondary);
 }
 
 .assistant[data-sidebar='collapsed'] .sidebar {

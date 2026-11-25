@@ -183,6 +183,7 @@ const CATALOG: ServerCatalogPlugin[] = [
     ],
   }),
   catalogPlugin('chat', 'Team chat', 'Read channels and draft messages.', {
+    icon: 'slack',
     category: 'communication',
     recommended: true,
     installed: true,
@@ -203,6 +204,7 @@ const CATALOG: ServerCatalogPlugin[] = [
     ],
   }),
   catalogPlugin('code', 'Code hosting', 'Issues, pull requests, and reviews.', {
+    icon: 'github',
     category: 'developer',
     website: 'https://github.com',
     connectors: [
@@ -215,6 +217,7 @@ const CATALOG: ServerCatalogPlugin[] = [
     ],
   }),
   catalogPlugin('infra', 'Infrastructure', 'Zones, workers, and deployments.', {
+    icon: 'cloudflare',
     category: 'developer',
     website: 'https://www.cloudflare.com',
   }),

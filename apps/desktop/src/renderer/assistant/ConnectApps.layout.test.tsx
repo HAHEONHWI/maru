@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ConnectAppsDialog } from './ConnectApps'
+import { CONNECT_APPS_EMPTY_MESSAGE } from './connect-apps-empty'
 import { createFakeConnectors } from './fakeConnectors'
 import { UiProvider } from './ui'
 
@@ -35,6 +38,25 @@ describe('Connect apps layout', () => {
     const stack = document.querySelector('.connect-apps-stack')
     expect(stack?.querySelector('svg.app-mark-logo')).not.toBeNull()
     expect(stack?.querySelector('svg.app-mark:not(.app-mark-logo)')).toBeNull()
+  })
+
+  it('uses a colour logo for Team chat and one close control', async () => {
+    mount()
+    const chat = (await screen.findByText('Team chat')).closest('article')
+    expect(chat?.querySelector('svg.app-mark-logo')).not.toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Close' })?.textContent).toBe('')
+  })
+
+  it('keeps an empty category message instead of collapsing', async () => {
+    mount()
+    await screen.findByRole('heading', { name: 'Connect apps' })
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(await screen.findByText(CONNECT_APPS_EMPTY_MESSAGE)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'More' })).toBeTruthy()
+    const css = readFileSync(join(__dirname, 'connect-apps.css'), 'utf8')
+    expect(css).toContain('height: min(640px, 85vh)')
+    expect(css).toContain('width: var(--size-avatar-md)')
   })
 
   it('keeps the website on the accent link and the toast under the page', async () => {
