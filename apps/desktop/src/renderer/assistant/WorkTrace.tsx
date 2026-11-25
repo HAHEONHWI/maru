@@ -4,7 +4,7 @@ import type { RunStep } from '../../shared/assistant'
 import { useAssistant, useNow } from './context'
 import { Icon } from './icons'
 import { presentStep } from './stepLabel'
-import { SubagentList } from './Subagents'
+import { StatusMark, SubagentList } from './Subagents'
 import type { Work } from './timeline'
 import {
   subagentGroupLabel,
@@ -31,8 +31,29 @@ function LiveSubagentButton({
     >
       <Icon name={liveStep.icon} size={14} />
       <span className="step-title">{liveStep.label}</span>
-      {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
+      <span className="work-live-detail" hidden={!liveStep.detail}>
+        {liveStep.detail ?? ''}
+      </span>
+      <StatusMark status="running" />
     </button>
+  )
+}
+
+/** One mounted row for Thinking and for a tool step, so its spinner never restarts. */
+function LiveStepLine({ liveStep }: { liveStep: LiveStepSummary | null }) {
+  const thinking = liveStep === null
+  return (
+    <div
+      className={thinking ? 'work-live-step work-live-thinking' : 'work-live-step'}
+      data-testid={thinking ? 'work-live-thinking' : 'work-live-step'}
+    >
+      {liveStep ? <Icon name={liveStep.icon} size={14} /> : <span hidden />}
+      <span className="step-title">{liveStep ? liveStep.label : 'Thinking'}</span>
+      <span className="work-live-detail" hidden={!liveStep?.detail}>
+        {liveStep?.detail ?? ''}
+      </span>
+      <StatusMark status="running" />
+    </div>
   )
 }
 
@@ -111,6 +132,8 @@ export function WorkTrace({ work }: { work: Work }) {
   const hasBody = steps.length > 0 || work.subagents.length > 0
   const label = workLabel(work, now)
   const liveStep = live && !expanded ? traceLiveStep(work) : null
+  const showLive = live && !expanded
+  const subagentKey = liveStep?.subagentSessionKey ?? null
   return (
     <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
       <section className="work" data-run={work.state}>
@@ -122,21 +145,10 @@ export function WorkTrace({ work }: { work: Work }) {
           <span aria-hidden="true">{label}</span>
           {hasBody && <Icon name="chevronRight" size={14} />}
         </Collapsible.Trigger>
-        {liveStep?.subagentSessionKey ? (
-          <LiveSubagentButton liveStep={liveStep} sessionKey={liveStep.subagentSessionKey} />
+        {showLive && subagentKey && liveStep ? (
+          <LiveSubagentButton liveStep={liveStep} sessionKey={subagentKey} />
         ) : null}
-        {liveStep && !liveStep.subagentSessionKey ? (
-          <div className="work-live-step" data-testid="work-live-step">
-            <Icon name={liveStep.icon} size={14} />
-            <span className="step-title">{liveStep.label}</span>
-            {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
-          </div>
-        ) : null}
-        {live && !expanded && !liveStep ? (
-          <div className="work-live-step work-live-thinking" data-testid="work-live-thinking">
-            <span className="step-title">Thinking</span>
-          </div>
-        ) : null}
+        {showLive && !subagentKey ? <LiveStepLine liveStep={liveStep} /> : null}
         <Collapsible.Content className="work-body">
           <WorkBody work={work} now={now} />
         </Collapsible.Content>

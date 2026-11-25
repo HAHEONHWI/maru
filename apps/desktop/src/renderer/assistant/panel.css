@@ -1924,7 +1924,6 @@ html:lang(ko)
   color: var(--text-weak);
 }
 
-.work-live-step > .step-title,
 .step-row > .step-title {
   flex: 1;
 }
@@ -1935,6 +1934,10 @@ html:lang(ko)
   color: var(--text-weak);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.work-live-step > .status-mark {
+  margin-left: auto;
 }
 
 .step-list,

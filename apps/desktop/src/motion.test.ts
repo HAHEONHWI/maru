@@ -25,6 +25,24 @@ describe('motion system', () => {
     expect(motionCss).toContain('transition-duration: 0.01ms !important')
     expect(motionCss).toContain(".work[data-run='running'] .work-toggle > span:first-child")
     expect(motionCss).toContain('background-image: none')
+    expect(motionCss).not.toContain('work-live-thinking')
+  })
+
+  it('shimmers only the working header and leaves it as muted text under reduced motion', () => {
+    const rule = motionCss.slice(
+      motionCss.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
+      motionCss.indexOf('.typing-row-dot {'),
+    )
+    expect(rule).toContain('animation: motion-shimmer 1.4s var(--easing-standard) infinite')
+    expect(rule).not.toContain('work-live')
+    const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+    const header = reduced.slice(
+      reduced.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
+      reduced.indexOf('.typing-row-dot {'),
+    )
+    expect(header).toContain('background-image: none')
+    expect(header).toContain('color: var(--text-muted)')
+    expect(header).not.toContain('work-live')
   })
 
   it('covers the surfaces named in the motion spec', () => {
