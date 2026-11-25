@@ -1,0 +1,477 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { useEffect, useRef, useState } from 'react'
+import type {
+  ServerCatalogPlugin,
+  ServerConnector,
+  ServerConnectorsApi,
+} from '../../shared/server-connectors'
+import { AppMark } from './app-marks'
+import {
+  CONNECT_APP_CHIPS,
+  capabilityText,
+  categoryLabel,
+  connectedApps,
+  isPluginConnected,
+  visibleApps,
+  type ConnectAppChip,
+} from './connect-apps'
+import './connect-apps.css'
+import { usePortalContainer } from './context'
+import { Icon } from './icons'
+import { IconButton } from './ui'
+import { useServerConnectors } from './useServerConnectors'
+
+type Phase = 'idle' | 'connecting' | 'connected' | 'error'
+
+type CatalogState =
+  | { kind: 'loading' }
+  | { kind: 'error'; error: string }
+  | { kind: 'ready'; plugins: readonly ServerCatalogPlugin[] }
+
+export function ConnectAppsDialog({
+  api,
+  open,
+  onOpenChange,
+}: {
+  api: ServerConnectorsApi | null
+  open: boolean
+  onOpenChange(open: boolean): void
+}) {
+  const container = usePortalContainer()
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal container={container}>
+        <Dialog.Overlay className="scrim" data-align="center">
+          <Dialog.Content className="connect-apps" aria-describedby={undefined}>
+            {open ? <ConnectAppsBody api={api} onClose={() => onOpenChange(false)} /> : null}
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; onClose(): void }) {
+  const snapshot = useServerConnectors(api)
+  const connectors: readonly ServerConnector[] =
+    snapshot.state === 'ready' || snapshot.state === 'offline' ? (snapshot.connectors ?? []) : []
+  const [catalog, setCatalog] = useState<CatalogState>({ kind: 'loading' })
+  const [query, setQuery] = useState('')
+  const [chip, setChip] = useState<ConnectAppChip>('all')
+  const [view, setView] = useState<'store' | 'detail' | 'connected'>('store')
+  const [pluginId, setPluginId] = useState<string | null>(null)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const [fields, setFields] = useState<Record<string, string>>({})
+  const [toast, setToast] = useState<string | null>(null)
+  const ticket = useRef(0)
+
+  useEffect(() => {
+    if (!api) return
+    let live = true
+    void api.catalog('').then((result) => {
+      if (!live) return
+      if (!result.ok) setCatalog({ kind: 'error', error: result.error })
+      else setCatalog({ kind: 'ready', plugins: result.plugins })
+    })
+    return () => {
+      live = false
+    }
+  }, [api])
+
+  useEffect(() => {
+    if (toast === null) return
+    const timer = setTimeout(() => setToast(null), 4000)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  const plugins = catalog.kind === 'ready' ? catalog.plugins : []
+  const selected = plugins.find((plugin) => plugin.id === pluginId) ?? null
+  const linked = connectedApps(plugins, connectors)
+
+  const start = async (plugin: ServerCatalogPlugin, values: Record<string, string>) => {
+    if (!api) return
+    const connector = plugin.connectors[0]
+    if (connector === undefined) {
+      setPhase('error')
+      setError('This app has no connector.')
+      return
+    }
+    if (connector.auth === 'key' && missingKey(connector, values)) {
+      setPhase('error')
+      setError('Enter every field.')
+      return
+    }
+    const current = ticket.current + 1
+    ticket.current = current
+    setPhase('connecting')
+    setError(null)
+    const result = await api.connect({
+      connector: connector.id,
+      label: 'primary',
+      plugin: plugin.id,
+      ...(connector.auth === 'key' ? { fields: keyValues(connector, values) } : {}),
+    })
+    if (ticket.current !== current) return
+    if (!result.ok) {
+      setPhase('error')
+      setError(result.error)
+      return
+    }
+    setPhase('connected')
+    setToast(`Added ${plugin.title}`)
+  }
+
+  const openDetail = (plugin: ServerCatalogPlugin, connectNow: boolean) => {
+    setView('detail')
+    setPluginId(plugin.id)
+    setPhase('idle')
+    setError(null)
+    setFields({})
+    if (connectNow) void start(plugin, {})
+  }
+
+  let body
+  if (!api) body = <p className="connect-apps-description">Maru Server is not connected.</p>
+  else if (catalog.kind === 'loading')
+    body = <p className="connect-apps-description">Loading apps…</p>
+  else if (catalog.kind === 'error') body = <p className="connect-apps-error">{catalog.error}</p>
+  else if (view === 'connected')
+    body = <ConnectedList plugins={linked} onOpen={(plugin) => openDetail(plugin, false)} />
+  else if (view === 'detail' && selected)
+    body = (
+      <AppDetail
+        plugin={selected}
+        connectors={connectors}
+        phase={phase}
+        error={error}
+        fields={fields}
+        onField={(id, value) => setFields((current) => ({ ...current, [id]: value }))}
+        onConnect={() => void start(selected, fields)}
+      />
+    )
+  else {
+    const store = visibleApps(plugins, connectors, chip, query)
+    body = (
+      <Store
+        store={store}
+        connectors={connectors}
+        query={query}
+        chip={chip}
+        linked={linked}
+        onQuery={setQuery}
+        onChip={setChip}
+        onOpen={(plugin) => openDetail(plugin, false)}
+        onConnect={(plugin) => openDetail(plugin, plugin.connectors[0]?.auth !== 'key')}
+        onConnected={() => setView('connected')}
+      />
+    )
+  }
+
+  const title =
+    view === 'detail' && selected
+      ? selected.title
+      : view === 'connected'
+        ? 'Connected'
+        : 'Connect apps'
+
+  return (
+    <div data-view={view}>
+      <div className="connect-apps-header">
+        {view === 'store' ? null : (
+          <IconButton label="Back" icon="chevronLeft" onClick={() => setView('store')} />
+        )}
+        <Dialog.Title className="connect-apps-title">{title}</Dialog.Title>
+        <IconButton label="Close" icon="close" onClick={onClose} />
+      </div>
+      {body}
+      {toast ? (
+        <p className="connect-apps-toast" role="status">
+          {toast}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function Store({
+  store,
+  connectors,
+  query,
+  chip,
+  linked,
+  onQuery,
+  onChip,
+  onOpen,
+  onConnect,
+  onConnected,
+}: {
+  store: ReturnType<typeof visibleApps>
+  connectors: readonly ServerConnector[]
+  query: string
+  chip: ConnectAppChip
+  linked: readonly ServerCatalogPlugin[]
+  onQuery(value: string): void
+  onChip(chip: ConnectAppChip): void
+  onOpen(plugin: ServerCatalogPlugin): void
+  onConnect(plugin: ServerCatalogPlugin): void
+  onConnected(): void
+}) {
+  return (
+    <>
+      <div className="connect-apps-connected">
+        <div className="connect-apps-stack">
+          {linked.slice(0, 5).map((plugin) => (
+            <AppMark key={plugin.id} id={plugin.icon} />
+          ))}
+        </div>
+        <button type="button" className="text-button" onClick={onConnected}>
+          {linked.length} connected ›
+        </button>
+      </div>
+      <label className="connect-apps-search">
+        <Icon name="search" />
+        <input
+          aria-label="Search apps and skills"
+          value={query}
+          placeholder="Search apps and skills"
+          onChange={(event) => onQuery(event.target.value)}
+        />
+      </label>
+      <div className="connect-apps-chips" role="group" aria-label="Categories">
+        {CONNECT_APP_CHIPS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="connect-apps-chip"
+            aria-pressed={chip === item.id}
+            onClick={() => onChip(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {store.apps.length > 0 ? (
+        <section className="connect-apps-section" aria-label={store.heading}>
+          <h3 className="connect-apps-heading">{store.heading}</h3>
+          <AppGrid
+            plugins={store.apps}
+            connectors={connectors}
+            onOpen={onOpen}
+            onConnect={onConnect}
+          />
+        </section>
+      ) : null}
+      {store.thisMac.length > 0 ? (
+        <section className="connect-apps-section" aria-label="This Mac">
+          <h3 className="connect-apps-heading">This Mac</h3>
+          <AppGrid
+            plugins={store.thisMac}
+            connectors={connectors}
+            onOpen={onOpen}
+            onConnect={onConnect}
+          />
+        </section>
+      ) : null}
+    </>
+  )
+}
+
+function AppGrid({
+  plugins,
+  connectors,
+  onOpen,
+  onConnect,
+}: {
+  plugins: readonly ServerCatalogPlugin[]
+  connectors: readonly ServerConnector[]
+  onOpen(plugin: ServerCatalogPlugin): void
+  onConnect(plugin: ServerCatalogPlugin): void
+}) {
+  return (
+    <div className="connect-apps-grid">
+      {plugins.map((plugin) => {
+        const connected = isPluginConnected(plugin, connectors)
+        return (
+          <article key={plugin.id} className="connect-app-card">
+            <button type="button" className="connect-app-open" onClick={() => onOpen(plugin)}>
+              <AppMark id={plugin.icon} />
+              <span>{plugin.title}</span>
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              data-variant="primary"
+              disabled={connected}
+              onClick={() => onConnect(plugin)}
+            >
+              {connected ? '✓ Connected' : 'Connect'}
+            </button>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+function AppDetail({
+  plugin,
+  connectors,
+  phase,
+  error,
+  fields,
+  onField,
+  onConnect,
+}: {
+  plugin: ServerCatalogPlugin
+  connectors: readonly ServerConnector[]
+  phase: Phase
+  error: string | null
+  fields: Record<string, string>
+  onField(id: string, value: string): void
+  onConnect(): void
+}) {
+  const connected = phase === 'connected' || isPluginConnected(plugin, connectors)
+  const connector = plugin.connectors[0]
+  const label = actionLabel(phase, connected)
+  const name = actionName(plugin.title, phase, connected)
+  const includes = [
+    ...plugin.connectors.map((item) => item.title),
+    ...plugin.skills.map((skill) => skill.name),
+  ]
+  return (
+    <div className="connect-apps-hero">
+      <AppMark id={plugin.icon} />
+      <h3 className="connect-apps-name">{plugin.title}</h3>
+      <p className="connect-apps-description">{plugin.description}</p>
+      {connector?.auth === 'key' ? (
+        <div className="connect-apps-fields">
+          {connector.keyFields.map((field) => (
+            <label key={field.id}>
+              {field.label}
+              <input
+                aria-label={field.label}
+                type={field.secret ? 'password' : 'text'}
+                value={fields[field.id] ?? ''}
+                onChange={(event) => onField(field.id, event.target.value)}
+              />
+            </label>
+          ))}
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className="text-button connect-apps-action"
+        data-variant="primary"
+        data-connect={phase === 'idle' && connected ? 'connected' : phase}
+        aria-label={name}
+        disabled={phase === 'connecting' || (connected && phase !== 'error')}
+        onClick={onConnect}
+      >
+        {label}
+      </button>
+      {error ? (
+        <p className="connect-apps-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <section className="connect-apps-section" aria-label="Includes">
+        <h3 className="connect-apps-heading">Includes</h3>
+        {includes.length === 0 ? (
+          <p className="connect-apps-description">Nothing else.</p>
+        ) : (
+          <ul className="connect-apps-includes">
+            {includes.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="connect-apps-section" aria-label="Information">
+        <h3 className="connect-apps-heading">Information</h3>
+        <dl className="connect-apps-facts">
+          <Fact label="Capabilities" value={capabilityLine(plugin)} />
+          <Fact label="Developer" value={plugin.developer || '—'} />
+          <Fact label="Category" value={categoryLabel(plugin.category)} />
+          <Fact label="Website" value={plugin.website || '—'} href={plugin.website} />
+          <Fact label="Availability" value={availability(plugin)} />
+        </dl>
+      </section>
+    </div>
+  )
+}
+
+function ConnectedList({
+  plugins,
+  onOpen,
+}: {
+  plugins: readonly ServerCatalogPlugin[]
+  onOpen(plugin: ServerCatalogPlugin): void
+}) {
+  if (plugins.length === 0)
+    return <p className="connect-apps-description">No apps connected yet.</p>
+  return (
+    <div className="connect-apps-grid">
+      {plugins.map((plugin) => (
+        <article key={plugin.id} className="connect-app-card">
+          <button type="button" className="connect-app-open" onClick={() => onOpen(plugin)}>
+            <AppMark id={plugin.icon} />
+            <span>{plugin.title}</span>
+          </button>
+          <p className="connect-apps-description">✓ Connected</p>
+        </article>
+      ))}
+    </div>
+  )
+}
+
+function Fact({ label, value, href }: { label: string; value: string; href?: string }) {
+  const link = href?.startsWith('https://') || href?.startsWith('http://') ? href : null
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{link ? <a href={link}>{value}</a> : value}</dd>
+    </div>
+  )
+}
+
+function actionLabel(phase: Phase, connected: boolean): string {
+  if (phase === 'connecting') return 'Connecting…'
+  if (phase === 'error') return 'Retry'
+  if (connected) return '✓ Connected'
+  return 'Connect'
+}
+
+function actionName(title: string, phase: Phase, connected: boolean): string {
+  if (phase === 'connecting') return `Connecting ${title}`
+  if (phase === 'error') return `Retry ${title}`
+  if (connected) return `${title} connected`
+  return `Connect ${title}`
+}
+
+function capabilityLine(plugin: ServerCatalogPlugin): string {
+  const auths = [...new Set(plugin.connectors.map((connector) => connector.auth))]
+  if (auths.length === 0) return 'No sign-in'
+  return auths.map((auth) => capabilityText(auth)).join(', ')
+}
+
+function availability(plugin: ServerCatalogPlugin): string {
+  const local =
+    plugin.category === 'this-mac' ||
+    plugin.connectors.some((connector) => connector.auth === 'local')
+  return local ? 'On this computer' : 'Included with Maru'
+}
+
+function missingKey(
+  connector: ServerCatalogPlugin['connectors'][number],
+  values: Record<string, string>,
+): boolean {
+  return connector.keyFields.some((field) => (values[field.id] ?? '').trim() === '')
+}
+
+function keyValues(
+  connector: ServerCatalogPlugin['connectors'][number],
+  values: Record<string, string>,
+): { field: string; value: string }[] {
+  return connector.keyFields.map((field) => ({ field: field.id, value: values[field.id] ?? '' }))
+}

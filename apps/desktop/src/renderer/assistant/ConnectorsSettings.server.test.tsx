@@ -13,7 +13,12 @@ import {
   type ServerConnectorsService,
 } from '../../main/server/connectors'
 import { FakeOAuthProvider } from '../../main/server/fake-provider'
-import { FakeMaruServer, testConnection, testConnector } from '../../main/server/fake-server'
+import {
+  FakeMaruServer,
+  testCatalogPlugin,
+  testConnection,
+  testConnector,
+} from '../../main/server/fake-server'
 import { createMaruServerService } from '../../main/server/service'
 import { ConnectorsSettings } from './ConnectorsSettings'
 import { AssistantContext } from './context'
@@ -456,23 +461,17 @@ describe('Settings → Connectors on Maru Server', () => {
     const server = await startServer()
     server.setCatalog([
       {
-        plugin: {
-          id: 'notes',
+        plugin: testCatalogPlugin('notes', {
           title: 'Notes',
           summary: 'Search and edit pages.',
-          version: '1.0.0',
-          installed: false,
-        },
+        }),
         connectors: [testConnector('notes', { title: 'Notes' })],
       },
       {
-        plugin: {
-          id: 'code',
+        plugin: testCatalogPlugin('code', {
           title: 'Code hosting',
           summary: 'Issues and reviews.',
-          version: '1.0.0',
-          installed: false,
-        },
+        }),
         connectors: [testConnector('code', { title: 'Code hosting' })],
       },
     ])

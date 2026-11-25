@@ -850,12 +850,51 @@ export const pluginSkipped = object({
 });
 export type PluginSkipped = Infer<typeof pluginSkipped>;
 
+export const PLUGIN_CATEGORIES = [
+  "productivity",
+  "communication",
+  "design-media",
+  "developer",
+  "more",
+  "this-mac",
+] as const;
+export const pluginCategory = oneOf(PLUGIN_CATEGORIES);
+export type PluginCategory = Infer<typeof pluginCategory>;
+
+const catalogKeyField = object({
+  id: slug,
+  label,
+  secret: boolean,
+});
+
 export const catalogPlugin = object({
   id: slug,
   title: label,
   summary: string({ min: 1, max: 500 }),
   version: string({ min: 1, max: 64 }),
   installed: boolean,
+  icon: string({ min: 1, max: 64 }),
+  category: pluginCategory,
+  developer: string({ max: 200 }),
+  website: string({ max: 2048 }),
+  description: string({ max: 8000 }),
+  recommended: boolean,
+  skills: array(
+    object({
+      name: skillName,
+      description: string({ max: 1000 }),
+    }),
+    { max: 64 },
+  ),
+  connectors: array(
+    object({
+      id: slug,
+      title: label,
+      auth: connectorAuth,
+      keyFields: array(catalogKeyField, { max: 16 }),
+    }),
+    { max: 32 },
+  ),
 });
 export type CatalogPlugin = Infer<typeof catalogPlugin>;
 

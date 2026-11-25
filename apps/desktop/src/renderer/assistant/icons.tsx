@@ -29,6 +29,7 @@ import {
   Inbox,
   Info,
   KeyRound,
+  LayoutGrid,
   Maximize2,
   MessageSquare,
   Mic,
@@ -123,6 +124,7 @@ const ICONS = {
   computer: Monitor,
   info: Info,
   providerApiKey: KeyRound,
+  apps: LayoutGrid,
 } satisfies Record<string, LucideIcon>
 
 /**

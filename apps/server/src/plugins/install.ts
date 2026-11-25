@@ -134,26 +134,30 @@ export function catalogPlugins(db: DatabaseSync, query: string): Result<"plugin.
   const installed = listPluginRecords(db);
   const installedIds = new Set(installed.map((plugin) => plugin.id));
   const catalogIds = new Set(loaded.map((entry) => entry.id));
-  const catalogEntries = loaded.map((entry) => ({
-    id: entry.id,
-    title: entry.title,
-    summary: entry.summary,
-    version: entry.version,
-    installed: installedIds.has(entry.id),
-  }));
+  const catalogEntries = loaded.map((entry) => catalogEntryPlugin(entry, installedIds.has(entry.id)));
   const extras = installed
     .filter((plugin) => !catalogIds.has(plugin.id))
-    .map((plugin) => ({
-      id: plugin.id,
-      title: plugin.title,
-      summary: plugin.title,
-      version: plugin.version,
-      installed: true,
-    }));
+    .map((plugin) => extraCatalogPlugin(plugin));
   const plugins = [...listedMatches(catalogEntries, query), ...listedMatches(extras, query)].sort((left, right) =>
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
   );
   return { plugins: plugins.slice(0, 200) };
+}
+
+export function placeCatalogTree(source: string, dest: string, stage: string): void {
+  place(source, dest, stage);
+}
+
+export function removeInstalledTree(target: string): void {
+  removeTree(target);
+}
+
+export function catalogTreeIsDirectory(target: string): boolean {
+  return isRealDirectory(target);
+}
+
+export function insertCatalogPluginRow(db: DatabaseSync, manifest: PluginManifest, now: string): void {
+  insertPlugin(db, manifest, "catalog", now);
 }
 
 export function readPluginRecord(db: DatabaseSync, id: string): PluginRecord | null {
@@ -161,10 +165,49 @@ export function readPluginRecord(db: DatabaseSync, id: string): PluginRecord | n
   return row === undefined ? null : toPlugin(row);
 }
 
-function listedMatches(
-  entries: readonly { readonly id: string; readonly title: string; readonly summary: string; readonly version: string; readonly installed: boolean }[],
-  query: string,
-): CatalogPlugin[] {
+function catalogEntryPlugin(entry: ReturnType<typeof loadCatalog>[number], installed: boolean): CatalogPlugin {
+  const manifest = readPlugin(entry.dir);
+  return {
+    id: entry.id,
+    title: entry.title,
+    summary: entry.summary,
+    version: entry.version,
+    installed,
+    icon: entry.icon,
+    category: entry.category,
+    developer: entry.developer,
+    website: entry.website,
+    description: entry.description,
+    recommended: entry.recommended,
+    skills: manifest.skills.map((skill) => ({ name: skill.name, description: skill.description })),
+    connectors: manifest.connectors.map((connector) => ({
+      id: connector.id,
+      title: connector.title,
+      auth: connector.auth,
+      keyFields: connector.keyFields.map((field) => ({ id: field.id, label: field.label, secret: field.secret })),
+    })),
+  };
+}
+
+function extraCatalogPlugin(plugin: PluginRecord): CatalogPlugin {
+  return {
+    id: plugin.id,
+    title: plugin.title,
+    summary: plugin.title,
+    version: plugin.version,
+    installed: true,
+    icon: plugin.id,
+    category: "more",
+    developer: "",
+    website: "",
+    description: plugin.title,
+    recommended: false,
+    skills: plugin.skills.map((name) => ({ name, description: "" })),
+    connectors: [],
+  };
+}
+
+function listedMatches(entries: readonly CatalogPlugin[], query: string): CatalogPlugin[] {
   const matched = catalogPluginsForSearch({ entries, query, catalog: true, installedToolCount: 0 });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const result: CatalogPlugin[] = [];

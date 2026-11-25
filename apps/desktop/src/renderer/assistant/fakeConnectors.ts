@@ -127,52 +127,124 @@ function seed(): ServerConnector[] {
       keyFields: [{ id: 'key', label: 'Key', secret: true }],
       connections: [connection('wiki', 'work', { isDefault: true, state: 'disabled' })],
     },
+    {
+      id: 'reminders',
+      title: 'Reminders',
+      plugin: 'reminders',
+      transport: 'stdio',
+      target: 'reminders',
+      auth: 'local',
+      enabled: true,
+      keyFields: [],
+      connections: [],
+    },
   ]
 }
 
+function catalogPlugin(
+  id: string,
+  title: string,
+  summary: string,
+  change: Partial<ServerCatalogPlugin> = {},
+): ServerCatalogPlugin {
+  return {
+    id,
+    title,
+    summary,
+    version: '1.0.0',
+    installed: false,
+    icon: id,
+    category: 'more',
+    developer: 'Maru',
+    website: '',
+    description: summary,
+    recommended: false,
+    skills: [],
+    connectors: [],
+    ...change,
+  }
+}
+
 const CATALOG: ServerCatalogPlugin[] = [
-  {
-    id: 'notes',
-    title: 'Notes',
-    summary: 'Search, create, and comment on pages.',
-    version: '1.0.0',
+  catalogPlugin('notes', 'Notes', 'Search, create, and comment on pages.', {
+    category: 'productivity',
+    recommended: true,
     installed: true,
-  },
-  {
-    id: 'workspace',
-    title: 'Mail, calendar, and files',
-    summary: 'Read and draft mail, events, and files.',
-    version: '1.0.0',
+    website: 'https://example.com/notes',
+    connectors: [{ id: 'notes', title: 'Notes', auth: 'oauth', keyFields: [] }],
+  }),
+  catalogPlugin('workspace', 'Mail, calendar, and files', 'Read mail, events, and files.', {
+    category: 'productivity',
     installed: true,
-  },
-  {
-    id: 'chat',
-    title: 'Team chat',
-    summary: 'Read channels and draft messages.',
-    version: '1.0.0',
+    connectors: [
+      { id: 'mail', title: 'Mail', auth: 'oauth', keyFields: [] },
+      { id: 'files', title: 'Files', auth: 'oauth', keyFields: [] },
+    ],
+  }),
+  catalogPlugin('chat', 'Team chat', 'Read channels and draft messages.', {
+    category: 'communication',
+    recommended: true,
     installed: true,
-  },
-  {
-    id: 'design',
-    title: 'Design',
-    summary: 'Read files and frames, and post comments.',
-    version: '1.0.0',
+    connectors: [{ id: 'chat', title: 'Team chat', auth: 'oauth', keyFields: [] }],
+  }),
+  catalogPlugin('design', 'Design', 'Read files and frames, and post comments.', {
+    category: 'design-media',
+    recommended: true,
     installed: true,
-  },
-  {
-    id: 'code',
-    title: 'Code hosting',
-    summary: 'Issues, pull requests, and reviews.',
-    version: '1.0.0',
-    installed: false,
-  },
-  {
-    id: 'infra',
-    title: 'Infrastructure',
-    summary: 'Zones, workers, and deployments.',
-    version: '1.0.0',
-    installed: false,
-  },
+    connectors: [
+      {
+        id: 'design',
+        title: 'Design',
+        auth: 'key',
+        keyFields: [{ id: 'token', label: 'Personal access token', secret: true }],
+      },
+    ],
+  }),
+  catalogPlugin('code', 'Code hosting', 'Issues, pull requests, and reviews.', {
+    category: 'developer',
+    website: 'https://github.com',
+    connectors: [
+      {
+        id: 'code',
+        title: 'Code hosting',
+        auth: 'key',
+        keyFields: [{ id: 'token', label: 'Personal access token', secret: true }],
+      },
+    ],
+  }),
+  catalogPlugin('infra', 'Infrastructure', 'Zones, workers, and deployments.', {
+    category: 'developer',
+    website: 'https://www.cloudflare.com',
+  }),
+  catalogPlugin('gmail', 'Gmail', 'Mail.', {
+    category: 'communication',
+    description: 'Read mail and leave replies as drafts.',
+    recommended: true,
+    website: 'https://mail.google.com',
+    skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
+    connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
+  }),
+  catalogPlugin('google-calendar', 'Google Calendar', 'Calendar.', {
+    category: 'productivity',
+    description: 'See the day and add events.',
+    recommended: true,
+    website: 'https://calendar.google.com',
+    icon: 'google-calendar',
+    connectors: [{ id: 'calendar', title: 'Google Calendar', auth: 'oauth', keyFields: [] }],
+  }),
+  catalogPlugin('google-drive', 'Google Drive', 'Files.', {
+    category: 'productivity',
+    description: 'Find files and share them.',
+    recommended: true,
+    website: 'https://drive.google.com',
+    icon: 'google-drive',
+    connectors: [{ id: 'drive', title: 'Google Drive', auth: 'oauth', keyFields: [] }],
+  }),
+  catalogPlugin('reminders', 'Reminders', 'Lists that stay on this computer.', {
+    category: 'this-mac',
+    installed: true,
+    connectors: [{ id: 'reminders', title: 'Reminders', auth: 'local', keyFields: [] }],
+  }),
 ]
 
 export function createFakeConnectors(): ServerConnectorsApi {
@@ -206,12 +278,14 @@ export function createFakeConnectors(): ServerConnectorsApi {
       const text = query.trim().toLowerCase()
       return {
         ok: true,
-        plugins: catalog.filter(
-          (plugin) =>
-            !text ||
-            plugin.title.toLowerCase().includes(text) ||
-            plugin.summary.toLowerCase().includes(text),
-        ),
+        plugins: catalog.filter((plugin) => {
+          if (!text) return true
+          const skills = plugin.skills.flatMap((skill) => [skill.name, skill.description])
+          return [plugin.title, plugin.summary, plugin.description, ...skills]
+            .join('\n')
+            .toLowerCase()
+            .includes(text)
+        }),
       }
     },
     install: async (id) => {
@@ -289,6 +363,30 @@ export function createFakeConnectors(): ServerConnectorsApi {
       return ok('Removed.')
     },
     connect: async (input) => {
+      const pace = (globalThis as { __maruConnectPace?: string }).__maruConnectPace
+      if (pace === 'hang') return new Promise<ServerConnectorResult>(() => undefined)
+      if (pace === 'fail') return { ok: false, error: 'Sign-in did not finish.' }
+      catalog = catalog.map((plugin) =>
+        plugin.id === input.plugin ? { ...plugin, installed: true } : plugin,
+      )
+      if (!connectors.some((connector) => connector.id === input.connector)) {
+        const plugin = catalog.find((item) => item.id === input.plugin)
+        const described = plugin?.connectors.find((item) => item.id === input.connector)
+        connectors = [
+          ...connectors,
+          {
+            id: input.connector,
+            title: described?.title ?? plugin?.title ?? input.connector,
+            plugin: input.plugin ?? plugin?.id ?? null,
+            transport: 'http',
+            target: `https://${input.connector}.example.com/mcp`,
+            auth: described?.auth ?? 'oauth',
+            enabled: true,
+            keyFields: described?.keyFields.map((field) => ({ ...field })) ?? [],
+            connections: [],
+          },
+        ]
+      }
       const id = input.connection ?? `${input.connector}-${input.label}`
       const exists = connectors.some((connector) =>
         connector.connections.some((item) => item.id === id),

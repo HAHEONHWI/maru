@@ -1,5 +1,12 @@
 export function catalogPluginsForSearch(input: {
-  readonly entries: readonly { readonly id: string; readonly title: string; readonly summary: string; readonly installed: boolean }[];
+  readonly entries: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly summary: string;
+    readonly installed: boolean;
+    readonly description?: string;
+    readonly skills?: readonly { readonly name: string; readonly description: string }[];
+  }[];
   readonly query: string;
   readonly catalog: boolean;
   readonly installedToolCount: number;
@@ -8,11 +15,17 @@ export function catalogPluginsForSearch(input: {
   const query = input.query.toLowerCase();
   const matched = input.entries.filter((entry) => {
     if (query.length === 0) return true;
-    return (
-      entry.id.toLowerCase().includes(query) ||
-      entry.title.toLowerCase().includes(query) ||
-      entry.summary.toLowerCase().includes(query)
-    );
+    const skills = entry.skills ?? [];
+    const haystack = [
+      entry.id,
+      entry.title,
+      entry.summary,
+      entry.description ?? "",
+      ...skills.flatMap((skill) => [skill.name, skill.description]),
+    ]
+      .join("\n")
+      .toLowerCase();
+    return haystack.includes(query);
   });
   matched.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   return matched.map((entry) => ({

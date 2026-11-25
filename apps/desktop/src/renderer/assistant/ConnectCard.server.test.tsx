@@ -15,6 +15,7 @@ import {
   FakeMaruServer,
   SONNET,
   testApiAccount,
+  testCatalogPlugin,
   testConnection,
   testConnector,
 } from '../../main/server/fake-server'
@@ -290,13 +291,10 @@ describe('connect cards in a Maru Server conversation', () => {
     const server = await startServer()
     server.setCatalog([
       {
-        plugin: {
-          id: 'notes',
+        plugin: testCatalogPlugin('notes', {
           title: 'Notes',
           summary: 'Search and write pages.',
-          version: '1.0.0',
-          installed: false,
-        },
+        }),
         connectors: [
           testConnector('notes', {
             title: 'Notes',

@@ -37,6 +37,7 @@ import { startDesktopIdleLoop } from "../desktop/lifecycle.js";
 import { spawnRunner } from "../desktop/runner.js";
 import { ensureDesktopConnection, seedDesktopPlugin } from "../desktop/seed.js";
 import { seedDocumentsPlugin } from "../documents/mcp/seed.js";
+import { migrateGoogleSplit } from "../plugins/migrate-google.js";
 import { closeDocumentStore } from "../documents/store.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
@@ -358,6 +359,12 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   let previousRunner: ((call: StoredToolCall) => Promise<ToolOutcome>) | undefined;
   try {
     migrate(db);
+    try {
+      await migrateGoogleSplit(db, paths.root, services.now().toISOString(), "local", secrets);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "the Google plugins were not split";
+      logger.write("error", "google plugin split", { message });
+    }
     registerPrimary(db, services.now().toISOString());
     try {
       seedDocumentsPlugin(db, paths.root, services.now().toISOString());

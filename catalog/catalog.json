@@ -4,37 +4,97 @@
       "id": "cloudflare",
       "title": "Cloudflare",
       "summary": "Infrastructure.",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "icon": "cloudflare",
+      "category": "developer",
+      "developer": "Maru",
+      "website": "https://www.cloudflare.com",
+      "description": "Zones, workers, and deployments.",
+      "recommended": false
     },
     {
       "id": "figma",
       "title": "Figma",
       "summary": "Design files.",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "icon": "figma",
+      "category": "design-media",
+      "developer": "Maru",
+      "website": "https://www.figma.com",
+      "description": "Read design files and leave comments.",
+      "recommended": true
     },
     {
       "id": "github",
       "title": "GitHub",
       "summary": "Code hosting.",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "icon": "github",
+      "category": "developer",
+      "developer": "Maru",
+      "website": "https://github.com",
+      "description": "Issues, pull requests, and reviews.",
+      "recommended": false
     },
     {
-      "id": "google",
-      "title": "Google",
-      "summary": "Mail, calendar, and files.",
-      "version": "1.1.0"
+      "id": "gmail",
+      "title": "Gmail",
+      "summary": "Mail.",
+      "version": "1.0.0",
+      "icon": "gmail",
+      "category": "communication",
+      "developer": "Maru",
+      "website": "https://mail.google.com",
+      "description": "Read mail and leave replies as drafts.",
+      "recommended": true
+    },
+    {
+      "id": "google-calendar",
+      "title": "Google Calendar",
+      "summary": "Calendar.",
+      "version": "1.0.0",
+      "icon": "google-calendar",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://calendar.google.com",
+      "description": "See the day and add events.",
+      "recommended": true
+    },
+    {
+      "id": "google-drive",
+      "title": "Google Drive",
+      "summary": "Files.",
+      "version": "1.0.0",
+      "icon": "google-drive",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://drive.google.com",
+      "description": "Find files and share them.",
+      "recommended": true
     },
     {
       "id": "notion",
       "title": "Notion",
       "summary": "Notes and docs.",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "icon": "notion",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://www.notion.com",
+      "description": "Search, read, and write pages in a workspace.",
+      "recommended": true
     },
     {
       "id": "slack",
       "title": "Slack",
       "summary": "Team chat.",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "icon": "slack",
+      "category": "communication",
+      "developer": "Maru",
+      "website": "https://slack.com",
+      "description": "Read channels and draft messages.",
+      "recommended": true
     }
   ]
 }

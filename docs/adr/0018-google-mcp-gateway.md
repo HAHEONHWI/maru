@@ -24,3 +24,4 @@ The design is spec [0046](../specs/0046-google-mcp-gateway.md).
 - Gmail and Drive work only for test users until the restricted-scope assessment is finished.
 - Deploy uses the Wrangler config in `workers/google-mcp`. Wrangler itself is not a package dependency.
 - The shared tool module is `catalog/google/server/tools.mjs`, so the bridge and the Worker cannot drift.
+- The catalog lists three plugins (`gmail`, `google-calendar`, and `google-drive`) that share `catalog/google/server/tools.mjs`.

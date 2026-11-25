@@ -30,12 +30,14 @@ afterEach(async () => {
 describe("shipped bridges", () => {
   it("announces exactly the tools the catalog declares", async () => {
     const root = catalogRoot();
-    const google = readPlugin(join(root, "google"));
+    const gmail = readPlugin(join(root, "gmail"));
+    const calendar = readPlugin(join(root, "google-calendar"));
+    const drive = readPlugin(join(root, "google-drive"));
     const figma = readPlugin(join(root, "figma"));
     const cases: readonly { readonly connector: ParsedConnector; readonly bridge: Bridge }[] = [
-      { connector: connectorOf(google.connectors, "gmail"), bridge: googleBridge(root, "gmail") },
-      { connector: connectorOf(google.connectors, "calendar"), bridge: googleBridge(root, "calendar") },
-      { connector: connectorOf(google.connectors, "drive"), bridge: googleBridge(root, "drive") },
+      { connector: connectorOf(gmail.connectors, "gmail"), bridge: googleBridge(root, "gmail") },
+      { connector: connectorOf(calendar.connectors, "calendar"), bridge: googleBridge(root, "calendar") },
+      { connector: connectorOf(drive.connectors, "drive"), bridge: googleBridge(root, "drive") },
       { connector: connectorOf(figma.connectors, "figma"), bridge: { script: join(root, "figma", "server", "figma.mjs"), args: [] } },
     ];
     for (const item of cases) {
@@ -54,7 +56,9 @@ describe("shipped bridges", () => {
   it("maps every send rule onto arguments the tool takes", () => {
     const root = catalogRoot();
     const connectors = [
-      ...readPlugin(join(root, "google")).connectors,
+      ...readPlugin(join(root, "gmail")).connectors,
+      ...readPlugin(join(root, "google-calendar")).connectors,
+      ...readPlugin(join(root, "google-drive")).connectors,
       ...readPlugin(join(root, "figma")).connectors,
     ];
     const argued: Readonly<Record<string, Record<string, unknown>>> = {

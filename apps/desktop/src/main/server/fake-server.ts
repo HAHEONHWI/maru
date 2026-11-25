@@ -256,6 +256,25 @@ export function testConnection(
   }
 }
 
+export function testCatalogPlugin(id: string, change: Partial<CatalogPlugin> = {}): CatalogPlugin {
+  const summary = change.summary ?? id
+  return {
+    id,
+    title: change.title ?? id,
+    summary,
+    version: change.version ?? '1.0.0',
+    installed: change.installed ?? false,
+    icon: change.icon ?? id,
+    category: change.category ?? 'more',
+    developer: change.developer ?? '',
+    website: change.website ?? '',
+    description: change.description ?? summary,
+    recommended: change.recommended ?? false,
+    skills: change.skills ?? [],
+    connectors: change.connectors ?? [],
+  }
+}
+
 export function testConnector(id: string, change: Partial<Connector> = {}): Connector {
   return {
     id,
@@ -1420,12 +1439,14 @@ export class FakeMaruServer {
         const query = request.params.query?.toLowerCase() ?? ''
         const plugins = [...this.#catalog.values()]
           .map((entry) => entry.plugin)
-          .filter(
-            (plugin) =>
-              query === '' ||
-              plugin.title.toLowerCase().includes(query) ||
-              plugin.summary.toLowerCase().includes(query),
-          )
+          .filter((plugin) => {
+            if (query === '') return true
+            const skills = plugin.skills.flatMap((skill) => [skill.name, skill.description])
+            return [plugin.title, plugin.summary, plugin.description, ...skills]
+              .join('\n')
+              .toLowerCase()
+              .includes(query)
+          })
         return ok({ plugins })
       }
       case 'plugin.install': {

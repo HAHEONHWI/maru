@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { array, label, object, parse, slug, string } from "@chaeyn/maru-protocol";
+import { array, boolean, label, object, parse, pluginCategory, slug, string, type PluginCategory } from "@chaeyn/maru-protocol";
 import { errorCode } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import { pluginIdentity } from "./read.js";
@@ -11,6 +11,12 @@ export type CatalogEntry = {
   readonly title: string;
   readonly summary: string;
   readonly version: string;
+  readonly icon: string;
+  readonly category: PluginCategory;
+  readonly developer: string;
+  readonly website: string;
+  readonly description: string;
+  readonly recommended: boolean;
   readonly dir: string;
 };
 
@@ -21,6 +27,12 @@ const catalogFile = object({
       title: label,
       summary: string({ min: 1, max: 500 }),
       version: string({ min: 1, max: 64 }),
+      icon: string({ min: 1, max: 64 }),
+      category: pluginCategory,
+      developer: string({ min: 1, max: 200 }),
+      website: string({ min: 1, max: 2048 }),
+      description: string({ min: 1, max: 8000 }),
+      recommended: boolean,
     }),
     { max: 200 },
   ),
@@ -68,7 +80,19 @@ export function loadCatalog(root: string): CatalogEntry[] {
     if (identity.id !== entry.id || identity.version !== entry.version) {
       throw new MethodError("invalid_params", "a catalog plugin does not match its folder");
     }
-    entries.push({ id: entry.id, title: entry.title, summary: entry.summary, version: entry.version, dir });
+    entries.push({
+      id: entry.id,
+      title: entry.title,
+      summary: entry.summary,
+      version: entry.version,
+      icon: entry.icon,
+      category: entry.category,
+      developer: entry.developer,
+      website: entry.website,
+      description: entry.description,
+      recommended: entry.recommended,
+      dir,
+    });
   }
   entries.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   return entries;

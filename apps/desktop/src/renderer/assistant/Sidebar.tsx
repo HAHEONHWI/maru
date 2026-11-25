@@ -26,6 +26,7 @@ import { AgentAvatar, CountBadge } from './Avatar'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { DeleteAgentDialog } from './DeleteAgentDialog'
 import { BotComputerMark } from './BotComputer'
+import { ConnectAppsDialog } from './ConnectApps'
 import { EditAgentDialog } from './EditAgentDialog'
 import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './groups'
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
@@ -42,6 +43,7 @@ import {
   unpinAgent,
 } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
+import { useServerConnectorsApi } from './useServerConnectors'
 import {
   pinnedColumns,
   rosterLayout,
@@ -794,6 +796,8 @@ export function Sidebar({
     group: BotGroup
     mode: 'edit' | 'delete'
   } | null>(null)
+  const [connectAppsOpen, setConnectAppsOpen] = useState(false)
+  const serverConnectors = useServerConnectorsApi()
   const dragRef = useRef<DragPayload | null>(null)
   const [dragging, setDragging] = useState<DragPayload | null>(null)
   const [dropTarget, setDropTarget] = useState<DragPayload | null>(null)
@@ -1130,14 +1134,34 @@ export function Sidebar({
               hintSide="right"
               onClick={() => setCreatingGroup(true)}
             />
+            <IconButton
+              label="Connect apps"
+              icon="apps"
+              hintSide="right"
+              onClick={() => setConnectAppsOpen(true)}
+            />
             <UserChip layout={layout} onOpenSettings={onOpenSettings} />
           </div>
         ) : (
           <>
+            <button
+              type="button"
+              className="connect-apps-launch"
+              aria-label="Connect apps"
+              onClick={() => setConnectAppsOpen(true)}
+            >
+              <Icon name="apps" />
+              Connect apps
+            </button>
             <UserChip layout={layout} onOpenSettings={onOpenSettings} />
           </>
         )}
       </div>
+      <ConnectAppsDialog
+        api={serverConnectors}
+        open={connectAppsOpen}
+        onOpenChange={setConnectAppsOpen}
+      />
       {editing && (
         <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
       )}
