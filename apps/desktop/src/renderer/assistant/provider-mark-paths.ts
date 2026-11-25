@@ -1,6 +1,7 @@
 export const PROVIDER_MARK_IDS = [
   'claude',
   'openai',
+  'codex',
   'github',
   'grok',
   'kiro',
@@ -19,7 +20,7 @@ const MARK_FOR_PROVIDER: Readonly<Record<string, ProviderMarkId>> = {
   anthropic: 'claude',
   chatgpt: 'openai',
   openai: 'openai',
-  codex: 'openai',
+  codex: 'codex',
   copilot: 'github',
   grok: 'grok',
   xai: 'grok',

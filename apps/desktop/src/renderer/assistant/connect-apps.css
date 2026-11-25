@@ -7,13 +7,13 @@
   margin-bottom: var(--space-2);
   padding: var(--space-1-5) var(--space-2);
   border-radius: var(--radius-md);
-  color: var(--text);
+  color: var(--text-primary);
   background: transparent;
   text-align: left;
 }
 
 .connect-apps-launch:hover {
-  background: var(--hover);
+  background: var(--bg-hover);
 }
 
 .assistant[data-sidebar='collapsed'] .connect-apps-launch {
@@ -37,9 +37,17 @@
   overflow: auto;
   padding: var(--space-4);
   border-radius: var(--radius-xl);
-  background: var(--surface-overlay);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
-  color: var(--text);
+  color: var(--text-primary);
+}
+
+.connect-apps > [data-view] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
 }
 
 .connect-apps-header {
@@ -73,8 +81,8 @@
   margin-left: calc(var(--space-1) * -1);
   padding: var(--space-1);
   border-radius: var(--radius-full);
-  background: var(--surface-overlay);
-  box-shadow: 0 0 0 var(--hairline) var(--border);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 var(--hairline) var(--border-secondary-translucent);
 }
 
 .connect-apps-stack .app-mark:first-child {
@@ -86,10 +94,10 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-lg);
-  background: var(--bg);
-  color: var(--text-muted);
+  background: var(--bg-pane);
+  color: var(--text-secondary);
 }
 
 .connect-apps-search input {
@@ -97,7 +105,7 @@
   min-width: 0;
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--text-primary);
   font: inherit;
 }
 
@@ -116,13 +124,13 @@
   min-height: var(--size-chip);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
-  background: var(--hover);
-  color: var(--text);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .connect-apps-chip[aria-pressed='true'] {
-  background: var(--text);
-  color: var(--surface-overlay);
+  background: var(--bg-primary);
+  color: var(--text-inverted);
 }
 
 .connect-apps-heading {
@@ -133,7 +141,7 @@
 
 .connect-apps-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: var(--space-3);
 }
 
@@ -144,8 +152,19 @@
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-3);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-lg);
+}
+
+[data-view='connected'] .connect-apps-grid {
+  grid-template-columns: 1fr;
+}
+
+[data-view='connected'] .connect-app-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 .connect-app-open {
@@ -156,8 +175,13 @@
   min-width: 0;
   padding: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--text-primary);
   text-align: left;
+}
+
+[data-view='connected'] .connect-app-open {
+  width: auto;
+  flex: 1;
 }
 
 .connect-app-open span {
@@ -177,8 +201,8 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-lg);
-  background: var(--hover);
-  color: var(--text);
+  background: var(--bg-hover);
+  color: var(--text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--weight-medium);
 }
@@ -223,7 +247,7 @@
 
 .connect-apps-description {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .connect-apps-fields {
@@ -236,33 +260,52 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
 
 .connect-apps-fields input {
   padding: var(--space-2);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-md);
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg-pane);
+  color: var(--text-primary);
   font: inherit;
 }
 
 .connect-apps-error {
   margin: 0;
-  color: var(--danger);
+  color: var(--text-danger-primary);
 }
 
 .connect-apps-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .connect-apps-includes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   margin: 0;
-  padding-left: var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.connect-apps-includes li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Inside the hero, so this beats the hero plate padding. 12px padding on a 24px mark leaves no room for the glyph. */
+.connect-apps-includes .app-mark,
+.connect-apps-includes .app-mark-logo {
+  width: var(--size-avatar-sm);
+  height: var(--size-avatar-sm);
+  padding: var(--space-0);
 }
 
 .connect-apps-facts {
@@ -280,7 +323,7 @@
 
 .connect-apps-facts dt {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .connect-apps-facts dd {
@@ -296,7 +339,7 @@
   bottom: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-lg);
-  background: var(--text);
-  color: var(--surface-overlay);
+  background: var(--bg-primary);
+  color: var(--text-inverted);
   text-align: center;
 }

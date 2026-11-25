@@ -1,6 +1,7 @@
 .models-providers {
   display: flex;
   flex-direction: column;
+  padding-bottom: var(--space-2);
 }
 
 .models-row,
@@ -97,6 +98,13 @@
 .models-connect input {
   width: 100%;
   min-width: 0;
+  min-height: var(--size-input);
+  padding: 0 var(--space-3);
+  border: var(--hairline) solid var(--border-secondary-translucent);
+  border-radius: var(--radius-md);
+  background: var(--bg-pane);
+  color: var(--text-primary);
+  font: inherit;
 }
 
 .models-connect-row {
@@ -131,13 +139,24 @@
 .models-connect {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: 0 var(--space-3) var(--space-3);
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  scroll-margin-top: var(--space-4);
+  scroll-margin-bottom: var(--space-6);
 }
 
 .models-connect-list {
   max-height: min(280px, 36vh);
   overflow: auto;
+  padding-bottom: var(--space-3);
+}
+
+@media (max-height: 760px) {
+  .models-connect-list {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 .models-connect-group {

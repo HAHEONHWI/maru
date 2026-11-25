@@ -11,6 +11,7 @@ import {
   capabilityText,
   categoryLabel,
   connectedApps,
+  includedItems,
   isPluginConnected,
   visibleApps,
   type ConnectAppChip,
@@ -335,10 +336,7 @@ function AppDetail({
   const connector = plugin.connectors[0]
   const label = actionLabel(phase, connected)
   const name = actionName(plugin.title, phase, connected)
-  const includes = [
-    ...plugin.connectors.map((item) => item.title),
-    ...plugin.skills.map((skill) => skill.name),
-  ]
+  const includes = includedItems(plugin)
   return (
     <div className="connect-apps-hero">
       <AppMark id={plugin.icon} />
@@ -382,7 +380,10 @@ function AppDetail({
         ) : (
           <ul className="connect-apps-includes">
             {includes.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item.key}>
+                <AppMark id={item.icon} />
+                <span>{item.title}</span>
+              </li>
             ))}
           </ul>
         )}
