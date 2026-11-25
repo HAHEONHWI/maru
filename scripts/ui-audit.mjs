@@ -267,6 +267,24 @@ export const STATES = [
     scenario: "server",
     enter: ["server-model-menu"],
   },
+  {
+    id: "composer-model-menu-older",
+    scenario: "server",
+    enter: ["server-model-menu", "older"],
+    reveal: ".menu",
+  },
+  {
+    id: "models-catalog-folded",
+    scenario: "default",
+    enter: ["models-page", "catalog"],
+    reveal: ".model-catalog",
+  },
+  {
+    id: "models-catalog-open",
+    scenario: "default",
+    enter: ["models-page", "catalog-open"],
+    reveal: ".model-catalog",
+  },
   { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
   {
     id: "routine-card",
@@ -1522,6 +1540,19 @@ export async function enterState(action, arg, mac) {
         () => (document.body.textContent || "").includes("Signed out"),
         "provider status",
       );
+    } else if (arg === "catalog" || arg === "catalog-open") {
+      await wait(() => document.querySelector(".model-catalog"), "model catalog");
+      if (arg === "catalog-open") {
+        const older = [...document.querySelectorAll("button")].find(
+          (button) => (button.textContent || "").trim() === "Older models",
+        );
+        if (!older) throw new Error("no Older models row");
+        older.click();
+        await wait(
+          () => (document.body.textContent || "").includes("Claude Opus 4.6"),
+          "older model",
+        );
+      }
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
@@ -1552,6 +1583,14 @@ export async function enterState(action, arg, mac) {
       }),
     );
     await wait(() => document.querySelector(".menu .menu-group-label"), "grouped model menu");
+    if (arg === "older") {
+      const older = [...document.querySelectorAll("[role='menuitem']")].find((item) =>
+        (item.textContent || "").includes("Older models"),
+      );
+      if (!older) throw new Error("no Older models row");
+      older.click();
+      await wait(() => (document.body.textContent || "").includes("GPT-4o"), "older model");
+    }
     return true;
   }
   if (action === "work-steps") {

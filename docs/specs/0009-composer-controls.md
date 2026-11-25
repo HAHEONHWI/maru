@@ -83,6 +83,10 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 - Opening the composer's model menu reads `model.list` again in the background, so a model account added in Settings shows without switching chats.
 - Settings → Account → Model accounts reloads when the connection changes and shows a failed read with **Retry** instead of staying on "Loading…".
 
+### Model names
+
+The composer model menu shows each model's manifest name. The model id is a tooltip on that name. Current models are listed first. Legacy models sit under a collapsed **Older models** row, and a selected legacy model stays visible while the row is collapsed. A model released within the last 7 days shows a New badge. Task-model menus and Settings → Models use the same names and the same fold (spec 0043, spec 0044).
+
 ## Security and approvals
 
 - Full access requires a confirmation that says the bot can change any file and run any command without asking, that a command waiting for approval runs, and that switching back does not undo its work. The confirmation is a protocol field, so the `maru` CLI asks the same way.

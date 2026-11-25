@@ -60,7 +60,8 @@ function formatModelList(list: ModelList): string {
   const head = detail.length > 0 ? `${list.account}  ${list.state}  ${detail}${builtIn}` : `${list.account}  ${list.state}${builtIn}`;
   const lines = [`${head}\n`];
   for (const model of list.models) {
-    lines.push(model.label === null ? `  ${model.id}\n` : `  ${model.id}  ${model.label}\n`);
+    const shown = model.name ?? model.label;
+    lines.push(shown === null || shown === model.id ? `  ${model.id}\n` : `  ${model.id}  ${shown}\n`);
   }
   return lines.join("");
 }

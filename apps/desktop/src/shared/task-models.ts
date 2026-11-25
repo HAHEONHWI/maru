@@ -60,6 +60,8 @@ export type TaskModelChoice = {
   images: boolean
   icon: TaskProviderIcon
   accountLabel: string
+  status?: 'current' | 'legacy'
+  isNew?: boolean
 }
 
 export type TaskModelsView = {

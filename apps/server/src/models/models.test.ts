@@ -27,6 +27,9 @@ const SONNET = { id: "claude-sonnet-4-6", display_name: "Sonnet" };
 const SONNET_INFO = {
   id: "claude-sonnet-4-6",
   label: "Sonnet",
+  name: "Claude Sonnet 4.6",
+  status: "legacy" as const,
+  isNew: false,
   efforts: ["low", "medium", "high", "xhigh", "max"],
   contextWindow: 1_000_000,
   images: true,
@@ -282,8 +285,17 @@ describe("model.list and model.refresh", () => {
     if (fresh.state !== "fresh") return;
     expect(fresh.builtIn).toBe(false);
     expect(fresh.models).toEqual([
+      {
+        id: "o1",
+        label: null,
+        name: "O1",
+        status: "current",
+        isNew: false,
+        efforts: ["low", "medium", "high"],
+        contextWindow: 200_000,
+        images: false,
+      },
       SONNET_INFO,
-      { id: "o1", label: null, efforts: ["low", "medium", "high"], contextWindow: 200_000, images: false },
     ]);
     expect(JSON.stringify(fresh)).not.toContain(CANARY);
   });
@@ -340,7 +352,7 @@ describe("model.list and model.refresh", () => {
     const recoveredCli = await fixture.cli(["model", "refresh", "work"]);
     expect(recoveredCli.exitCode).toBe(0);
     expect(recoveredCli.stdout).toContain("work  fresh");
-    expect(recoveredCli.stdout).toContain("claude-haiku-4-5  Haiku");
+    expect(recoveredCli.stdout).toContain("claude-haiku-4-5  Claude Haiku 4.5");
     expect(recoveredCli.stdout).not.toContain(CANARY);
     const recovered = await oneList(fixture.daemon.socketPath);
     expect(recovered.state).toBe("fresh");

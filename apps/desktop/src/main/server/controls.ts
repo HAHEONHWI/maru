@@ -111,17 +111,20 @@ export function serverControlsView(input: {
     .sort((a, b) => accountKindOrder(a.account) - accountKindOrder(b.account) || a.index - b.index)
   const models: ModelOption[] = ordered.flatMap(({ list, account }) => {
     const group = account ? `${accountKindLabel(account)} · ${account.label}` : list.account
-    return list.models.map((model) => ({
-      ref: `${list.account}/${model.id}`,
-      name: named
-        ? `${model.label ?? model.id} · ${account?.label ?? list.account}`
-        : (model.label ?? model.id),
-      unavailable: unavailable(account),
-      thinkingLevels: levels(model.efforts),
-      thinkingDefault: null,
-      group,
-      short: model.label ?? model.id,
-    }))
+    return list.models.map((model) => {
+      const readable = model.name ?? model.label ?? model.id
+      return {
+        ref: `${list.account}/${model.id}`,
+        name: named ? `${readable} · ${account?.label ?? list.account}` : readable,
+        unavailable: unavailable(account),
+        thinkingLevels: levels(model.efforts),
+        thinkingDefault: null,
+        group,
+        short: readable,
+        ...(model.status === undefined ? {} : { status: model.status }),
+        ...(model.isNew === true ? { isNew: true } : {}),
+      }
+    })
   })
   const primary = modelRef(input.bot.chain[0] ?? null)
   const settings: SessionSettings = {

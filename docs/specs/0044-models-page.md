@@ -38,6 +38,10 @@ The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is o
 
 The last control is `+ Connect`.
 
+### Available models
+
+Under the providers card, Available models lists the models from `model.list` by manifest name. The model id is a tooltip. Current models are shown. Legacy models stay behind **Older models** until that row is opened. A legacy model selected for a task tier stays visible while the row is collapsed. A model with `isNew` shows a New badge. In the fake desktop audit the list comes from the demo controls, because the page is not talking to a server.
+
 ## Connect
 
 The popover opens under `+ Connect`. Search is at the top. Groups are Subscription (Claude, ChatGPT, Codex, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.

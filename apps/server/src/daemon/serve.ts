@@ -39,6 +39,8 @@ import { ensureDesktopConnection, seedDesktopPlugin } from "../desktop/seed.js";
 import { seedDocumentsPlugin } from "../documents/mcp/seed.js";
 import { migrateGoogleSplit } from "../plugins/migrate-google.js";
 import { closeDocumentStore } from "../documents/store.js";
+import { engineGuardActive } from "../engines/resolve.js";
+import { startManifestRefresh } from "../models/manifest.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
@@ -409,6 +411,13 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     finishHandOver(services, logger);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
+    const manifestRefresh = engineGuardActive()
+      ? { stop() {} }
+      : startManifestRefresh({
+          dataDir: paths.root,
+          fetch: (input, init) => globalThis.fetch(input, init),
+          now: () => services.now(),
+        });
     const skills = skillLoopHost(services);
     const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills)], () => move.refusal() !== null);
     const reflector = createSkillReflector(skills);
@@ -440,6 +449,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       mcp,
       state: snapshot(state),
       stopModels: () => {
+        manifestRefresh.stop();
         maintenance.stop();
         reflector.stop();
         stopScheduler();

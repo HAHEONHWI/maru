@@ -51,11 +51,13 @@ function choicesOf(cache: Cache): TaskModelChoice[] {
       choices.push({
         account: account.id,
         model: model.id,
-        name: model.label ?? model.id,
+        name: model.name ?? model.label ?? model.id,
         efforts: [...model.efforts],
         images: model.images,
         icon: taskProviderIcon(account),
         accountLabel: account.label,
+        ...(model.status === undefined ? {} : { status: model.status }),
+        ...(model.isNew === true ? { isNew: true } : {}),
       })
     }
   }

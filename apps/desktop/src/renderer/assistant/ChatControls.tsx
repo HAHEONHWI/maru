@@ -1,11 +1,13 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
+import { foldModelMenu, toggleGroup } from '../../shared/model-fold'
 import {
   DEFAULT_CHOICE,
   modelName,
   thinkingLabel,
   thinkingLevelsFor,
   type Availability,
+  type ModelOption,
 } from '../../shared/session-settings'
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
@@ -16,6 +18,7 @@ import {
   type Loaded,
   type MenuStatus,
 } from './useChatControls'
+import './model-menu.css'
 
 const SCROLL_AFTER = 7
 
@@ -25,6 +28,9 @@ type Item = {
   detail?: string
   disabledReason?: string | null
   group?: string
+  tooltip?: string
+  badge?: string
+  older?: { group: string; open: boolean }
 }
 
 export function ChoiceMenu({
@@ -42,6 +48,7 @@ export function ChoiceMenu({
   onOpen,
   onOpenChange,
   onSelect,
+  onToggleOlder,
 }: {
   name: string
   icon?: IconName
@@ -57,6 +64,7 @@ export function ChoiceMenu({
   onOpen?: () => void
   onOpenChange?: (open: boolean) => void
   onSelect(id: string): void
+  onToggleOlder?(group: string): void
 }) {
   const container = usePortalContainer()
   const label = `${name}: ${text}`
@@ -111,22 +119,52 @@ export function ChoiceMenu({
                 {item.group && item.group !== items[index - 1]?.group && (
                   <DropdownMenu.Label className="menu-group-label">{item.group}</DropdownMenu.Label>
                 )}
-                <DropdownMenu.RadioItem
-                  value={item.id}
-                  className="menu-item choice-item"
-                  disabled={Boolean(item.disabledReason)}
-                  {...(item.group ? { 'aria-label': `${item.label}, ${item.group}` } : {})}
-                >
-                  <span className="choice-text">
-                    <span className="menu-item-title">{item.label}</span>
-                    {(item.disabledReason ?? item.detail) && (
-                      <span className="choice-detail">{item.disabledReason ?? item.detail}</span>
-                    )}
-                  </span>
-                  <DropdownMenu.ItemIndicator className="choice-check">
-                    <Icon name="check" size={14} />
-                  </DropdownMenu.ItemIndicator>
-                </DropdownMenu.RadioItem>
+                {item.older ? (
+                  <DropdownMenu.Item
+                    className="menu-item model-older"
+                    aria-expanded={item.older.open}
+                    onSelect={(event) => {
+                      event.preventDefault()
+                      onToggleOlder?.(item.older?.group ?? '')
+                    }}
+                  >
+                    <Icon name={item.older.open ? 'chevronDown' : 'chevronRight'} size={14} />
+                    <span className="menu-item-title">Older models</span>
+                  </DropdownMenu.Item>
+                ) : (
+                  <DropdownMenu.RadioItem
+                    value={item.id}
+                    className="menu-item choice-item"
+                    disabled={Boolean(item.disabledReason)}
+                    {...(item.group
+                      ? {
+                          'aria-label': item.badge
+                            ? `${item.label}, ${item.badge}, ${item.group}`
+                            : `${item.label}, ${item.group}`,
+                        }
+                      : item.badge
+                        ? { 'aria-label': `${item.label}, ${item.badge}` }
+                        : {})}
+                  >
+                    <span className="choice-text">
+                      <span className="model-choice-line">
+                        <span
+                          className="menu-item-title"
+                          {...(item.tooltip ? { title: item.tooltip } : {})}
+                        >
+                          {item.label}
+                        </span>
+                        {item.badge && <span className="model-new-badge">{item.badge}</span>}
+                      </span>
+                      {(item.disabledReason ?? item.detail) && (
+                        <span className="choice-detail">{item.disabledReason ?? item.detail}</span>
+                      )}
+                    </span>
+                    <DropdownMenu.ItemIndicator className="choice-check">
+                      <Icon name="check" size={14} />
+                    </DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>
+                )}
               </Fragment>
             ))}
           </DropdownMenu.RadioGroup>
@@ -148,6 +186,42 @@ export function ChoiceMenu({
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   )
+}
+
+function modelIdOf(ref: string): string {
+  const slash = ref.indexOf('/')
+  return slash >= 0 ? ref.slice(slash + 1) : ref
+}
+
+function foldedModelItems(
+  models: readonly ModelOption[],
+  selected: string | null,
+  openGroups: ReadonlySet<string>,
+): Item[] {
+  const rows = foldModelMenu(
+    models.map((option) => ({ ...option, id: option.ref })),
+    new Set(selected ? [selected] : []),
+    openGroups,
+  )
+  return rows.map((row) => {
+    if (row.kind === 'older') {
+      return {
+        id: `older:${row.group}`,
+        label: 'Older models',
+        ...(row.group ? { group: row.group } : {}),
+        older: { group: row.group, open: row.open },
+      }
+    }
+    const option = row.model
+    return {
+      id: option.ref,
+      label: option.group ? (option.short ?? option.name) : option.name,
+      disabledReason: option.unavailable,
+      tooltip: modelIdOf(option.ref),
+      ...(option.isNew ? { badge: 'New' } : {}),
+      ...(option.group ? { group: option.group } : {}),
+    }
+  })
 }
 
 const LOADING: Availability = { ok: false, reason: 'Loading chat settings…' }
@@ -181,6 +255,7 @@ export function ModelControls({
   const status = modelListStatus(loaded, () => reload(true))
   const modelAvailability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
+  const [olderOpen, setOlderOpen] = useState<ReadonlySet<string>>(() => new Set())
   return (
     <>
       <ChoiceMenu
@@ -198,16 +273,12 @@ export function ModelControls({
             label: 'Default',
             detail: view ? modelName(view, defaults?.model ?? null) : undefined,
           },
-          ...(view?.models ?? []).map((option) => ({
-            id: option.ref,
-            label: option.group ? (option.short ?? option.name) : option.name,
-            disabledReason: option.unavailable,
-            ...(option.group ? { group: option.group } : {}),
-          })),
+          ...foldedModelItems(view?.models ?? [], effectiveModel, olderOpen),
         ]}
         value={settings.model ?? DEFAULT_CHOICE}
         align="end"
         onSelect={(id) => select({ model: id || null })}
+        onToggleOlder={(group) => setOlderOpen((open) => toggleGroup(open, group))}
       />
       <ChoiceMenu
         name="Reasoning effort"

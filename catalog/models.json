@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-25T00:00:00.000Z",
+  "currentModels": {
+    "claude": [
+      "claude-fable-5-2",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5"
+    ],
+    "codex": ["gpt-5-4", "gpt-5-4-mini"],
+    "grok": ["grok-4", "grok-4-fast"],
+    "cursor": ["composer-1-5", "cursor-small"],
+    "antigravity": ["gemini-3-pro", "gemini-3-flash"]
+  },
+  "providers": {
+    "claude": [
+      {
+        "slug": "claude-fable-5-2",
+        "name": "Claude Fable 5.2",
+        "aliases": ["fable", "fable-5.2", "claude-fable-5.2"],
+        "status": "current",
+        "releasedAt": "2026-11-20T00:00:00.000Z"
+      },
+      {
+        "slug": "claude-opus-5-5",
+        "name": "Claude Opus 5.5",
+        "aliases": ["opus", "opus-5.5", "claude-opus-5.5"],
+        "status": "current",
+        "releasedAt": "2026-11-19T00:00:00.000Z"
+      },
+      {
+        "slug": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5",
+        "aliases": ["sonnet", "sonnet-5.5", "claude-sonnet-5.5"],
+        "status": "current",
+        "releasedAt": "2026-09-15T00:00:00.000Z"
+      },
+      {
+        "slug": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5",
+        "aliases": ["haiku", "haiku-5.5", "claude-haiku-5.5"],
+        "status": "current",
+        "releasedAt": "2026-09-15T00:00:00.000Z"
+      },
+      {
+        "slug": "claude-opus-4-6",
+        "name": "Claude Opus 4.6",
+        "aliases": ["opus-4.6", "claude-opus-4.6"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-opus-4-5",
+        "name": "Claude Opus 4.5",
+        "aliases": ["claude-opus-4-5-20251101", "opus-4.5"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-sonnet-4-5",
+        "name": "Claude Sonnet 4.5",
+        "aliases": ["claude-sonnet-4-5-20250929"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-haiku-4-5",
+        "name": "Claude Haiku 4.5",
+        "aliases": ["claude-haiku-4-5-20251001", "haiku-4.5"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-sonnet-4",
+        "name": "Claude Sonnet 4",
+        "aliases": ["claude-sonnet-4-20250514"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-opus-4-1",
+        "name": "Claude Opus 4.1",
+        "aliases": ["claude-opus-4-1"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-3-7-sonnet",
+        "name": "Claude 3.7 Sonnet",
+        "aliases": ["claude-3-7-sonnet-20250219"],
+        "status": "legacy"
+      },
+      {
+        "slug": "claude-3-5-haiku",
+        "name": "Claude 3.5 Haiku",
+        "aliases": ["claude-3-5-haiku-20241022"],
+        "status": "legacy"
+      }
+    ],
+    "codex": [
+      {
+        "slug": "gpt-5-4",
+        "name": "GPT-5.4",
+        "aliases": ["gpt-5.4", "gpt-5-4"],
+        "status": "current",
+        "releasedAt": "2026-08-01T00:00:00.000Z"
+      },
+      {
+        "slug": "gpt-5-4-mini",
+        "name": "GPT-5.4 mini",
+        "aliases": ["gpt-5.4-mini", "gpt-5-4-mini"],
+        "status": "current",
+        "releasedAt": "2026-08-01T00:00:00.000Z"
+      },
+      {
+        "slug": "gpt-5",
+        "name": "GPT-5",
+        "aliases": ["gpt-5"],
+        "status": "legacy"
+      },
+      {
+        "slug": "gpt-5-mini",
+        "name": "GPT-5 mini",
+        "aliases": ["gpt-5-mini"],
+        "status": "legacy"
+      },
+      {
+        "slug": "gpt-4o",
+        "name": "GPT-4o",
+        "aliases": ["gpt-4o"],
+        "status": "legacy"
+      }
+    ],
+    "grok": [
+      {
+        "slug": "grok-4",
+        "name": "Grok 4",
+        "aliases": ["grok", "grok-4"],
+        "status": "current",
+        "releasedAt": "2026-07-01T00:00:00.000Z"
+      },
+      {
+        "slug": "grok-4-fast",
+        "name": "Grok 4 Fast",
+        "aliases": ["grok-4-fast"],
+        "status": "current",
+        "releasedAt": "2026-07-01T00:00:00.000Z"
+      },
+      {
+        "slug": "grok-3",
+        "name": "Grok 3",
+        "aliases": ["grok-3"],
+        "status": "legacy"
+      }
+    ],
+    "cursor": [
+      {
+        "slug": "composer-1-5",
+        "name": "Composer 1.5",
+        "aliases": ["composer", "composer-1.5", "composer-1-5"],
+        "status": "current",
+        "releasedAt": "2026-06-01T00:00:00.000Z"
+      },
+      {
+        "slug": "cursor-small",
+        "name": "Cursor Small",
+        "aliases": ["cursor-small"],
+        "status": "current",
+        "releasedAt": "2026-06-01T00:00:00.000Z"
+      },
+      {
+        "slug": "composer-1",
+        "name": "Composer 1",
+        "aliases": ["composer-1"],
+        "status": "legacy"
+      }
+    ],
+    "antigravity": [
+      {
+        "slug": "gemini-3-pro",
+        "name": "Gemini 3 Pro",
+        "aliases": ["gemini-3-pro", "gemini-3.0-pro"],
+        "status": "current",
+        "releasedAt": "2026-05-01T00:00:00.000Z"
+      },
+      {
+        "slug": "gemini-3-flash",
+        "name": "Gemini 3 Flash",
+        "aliases": ["gemini-3-flash"],
+        "status": "current",
+        "releasedAt": "2026-05-01T00:00:00.000Z"
+      },
+      {
+        "slug": "gemini-2-5-pro",
+        "name": "Gemini 2.5 Pro",
+        "aliases": ["gemini-2.5-pro", "gemini-2-5-pro"],
+        "status": "legacy"
+      }
+    ]
+  }
+}
