@@ -29,12 +29,12 @@
   margin: 0;
   font-size: var(--text-xs, 11px);
   font-weight: var(--weight-semibold, 600);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .runs-note {
   margin: 0;
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .runs-inline-link {
@@ -121,7 +121,7 @@
 .runs-row-meta {
   font-size: var(--text-sm, 12px);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .runs-row-detail {
@@ -167,7 +167,7 @@
   border: var(--hairline, 1px) solid
     var(--border-strong, color-mix(in srgb, currentColor 18%, transparent));
   border-radius: var(--radius-sm, 6px);
-  background: var(--surface-sunken, var(--bg, Canvas));
+  background: var(--bg-chrome, Canvas);
   color: inherit;
   font: inherit;
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -182,7 +182,7 @@
 .runs-find-status {
   min-width: 4.5rem;
   font-size: var(--text-sm, 12px);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
   white-space: nowrap;
 }
 
@@ -192,9 +192,9 @@
   min-height: 0;
   padding: var(--space-2, 8px);
   border: var(--hairline, 1px) solid
-    var(--border, color-mix(in srgb, currentColor 12%, transparent));
+    var(--border-secondary-translucent, color-mix(in srgb, currentColor 12%, transparent));
   border-radius: var(--radius-md, 8px);
-  background: var(--surface-sunken, var(--bg, Canvas));
+  background: var(--bg-chrome, Canvas);
 }
 
 .runs-terminal-frame:focus-within {
@@ -305,7 +305,7 @@
 .runs-dialog-description {
   margin: 0;
   line-height: var(--leading, 1.55);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .runs-dialog-actions {
@@ -328,7 +328,7 @@
     var(--border-strong, color-mix(in srgb, currentColor 18%, transparent));
   border-radius: var(--radius-sm, 6px);
   font-size: var(--text-xs, 11px);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
   white-space: nowrap;
 }
 
@@ -392,7 +392,7 @@ textarea.runs-settings-field {
 .runs-settings-result {
   margin: 0;
   font-size: var(--text-sm, 12px);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .runs-settings-result[data-ok='false'] {
@@ -450,7 +450,7 @@ textarea.runs-settings-field {
 
 .cleanup-item-meta {
   font-size: var(--text-xs, 11px);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .runs-toolbar {
@@ -513,7 +513,7 @@ textarea.runs-settings-field {
     var(--border, color-mix(in srgb, currentColor 12%, transparent));
   border-radius: var(--radius-full, 999px);
   background: none;
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--text-xs, 11px);
   text-overflow: ellipsis;
@@ -582,7 +582,7 @@ textarea.runs-settings-field {
 .workspace-candidate-detail {
   margin: var(--space-1, 4px) 0 0;
   font-size: var(--text-xs, 11px);
-  color: var(--text-muted, GrayText);
+  color: var(--text-secondary, GrayText);
 }
 
 .workspace-candidate-controls {
@@ -597,7 +597,7 @@ textarea.runs-settings-field {
 }
 
 .workspace-candidate-status[data-ok='true'] {
-  color: var(--status-done, var(--text-muted, GrayText));
+  color: var(--status-done, var(--text-secondary, GrayText));
 }
 
 .worker-pane-hint-group .workspace-candidates {

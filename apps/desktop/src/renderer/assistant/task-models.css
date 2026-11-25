@@ -12,7 +12,7 @@
 }
 
 .settings-card > .task-model-block + .task-model-block {
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid var(--border-secondary-translucent);
 }
 
 .task-model-block:has(.task-model-change, .task-model-warning) > .settings-row {
@@ -28,9 +28,9 @@
 }
 
 .task-model-change {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .task-model-warning {
-  color: var(--warning);
+  color: var(--text-warn-primary);
 }

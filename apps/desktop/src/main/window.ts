@@ -1,4 +1,5 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
+import { THEME_SURFACES } from '../shared/themeSurfaces'
 import type { ResolvedTheme, WindowMaterial } from '../shared/window-material'
 import type { WindowBounds } from '../shared/workspace-layout'
 
@@ -186,5 +187,5 @@ export function applyWindowMaterial(
     return
   }
   window.setVibrancy(null)
-  window.setBackgroundColor(theme === 'light' ? '#ffffff' : '#171717')
+  window.setBackgroundColor(THEME_SURFACES[theme].bg)
 }

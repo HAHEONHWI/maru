@@ -636,18 +636,18 @@ describe('Sidebar roster', () => {
     await renderSidebar({ width: 272 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-theme')).toBe('dark')
-    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(36, 39, 43)')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(14, 14, 14)')
 
     act(() => {
       appearanceStore.set({ theme: 'light', accent: '#4c8dff', material: 'solid' })
     })
     expect(sidebar.getAttribute('data-theme')).toBe('light')
-    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(240, 241, 243)')
-    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#f0f1f3')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(245, 245, 245)')
+    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#f5f5f5')
 
     act(() => {
       appearanceStore.set({ theme: 'light', accent: '#f4f4f5', material: 'solid' })
     })
-    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(240, 241, 243)')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(245, 245, 245)')
   })
 })

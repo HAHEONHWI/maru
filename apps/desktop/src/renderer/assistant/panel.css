@@ -353,8 +353,8 @@ html:lang(ko)
   width: var(--menu-width);
   padding: var(--space-1);
   border-radius: var(--radius-lg);
-  background: var(--surface-dropdown);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popup);
 }
 
 /* A menu opened inside a modal (Settings, dialogs) is portaled after its scrim.
@@ -1149,7 +1149,7 @@ html:lang(ko)
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--bg-pane);
 }
 
 .context-chip {
@@ -1610,7 +1610,7 @@ html:lang(ko)
 .message[data-role='assistant'] .bubble {
   padding: var(--space-1) 0;
   border-radius: var(--radius-xl);
-  background: transparent;
+  background: var(--fill-bubble-agent);
   box-shadow: none;
 }
 
@@ -1618,7 +1618,16 @@ html:lang(ko)
   max-width: var(--user-bubble-max);
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-2xl);
-  background: var(--bubble-user);
+  background: var(--fill-bubble-user);
+  color: var(--text-on-primary);
+}
+
+.message[data-role='user'] .bubble :where(a, code, .mention-sent) {
+  color: inherit;
+}
+
+.message[data-role='user'] .bubble .markdown code {
+  background: color-mix(in srgb, var(--text-on-primary) 14%, transparent);
 }
 
 .message[data-error] .bubble {
@@ -2928,8 +2937,8 @@ html:lang(ko)
   padding: var(--space-1);
   overflow-y: auto;
   border-radius: var(--radius-lg);
-  background: var(--surface-dropdown);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popup);
 }
 
 .mention-option {
@@ -4357,9 +4366,9 @@ button.library-row:hover {
   width: min(var(--palette-width), 100%);
   max-height: 64vh;
   overflow: hidden;
-  border-radius: var(--radius-xl);
-  background: var(--surface-overlay);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--palette-radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popup);
 }
 
 .palette-search {
@@ -4393,7 +4402,7 @@ button.library-row:hover {
 }
 
 .palette-list {
-  padding: var(--space-1) var(--space-2) var(--space-2);
+  padding: var(--space-1) var(--palette-inset) var(--space-2);
   overflow-y: auto;
 }
 
@@ -4409,7 +4418,7 @@ button.library-row:hover {
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--list-item-radius);
   cursor: pointer;
 }
 
@@ -4461,7 +4470,7 @@ button.library-row:hover {
   height: min(var(--modal-height), 100%);
   overflow: hidden;
   border-radius: var(--radius-xl);
-  background: var(--surface-overlay);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
 }
 

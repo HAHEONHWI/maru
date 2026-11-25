@@ -7,12 +7,18 @@ const tokensCss = readFileSync(new URL('./renderer/assistant/tokens.css', import
 describe('motion system', () => {
   it('defines the shared duration and easing tokens', () => {
     for (const token of [
-      '--duration-fast: 120ms',
-      '--duration: 200ms',
-      '--duration-slow: 280ms',
-      '--easing-standard: cubic-bezier(0.2, 0, 0, 1)',
-      '--easing-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1)',
-      '--easing: cubic-bezier(0.2, 0, 0, 1)',
+      '--duration-instant: 50ms',
+      '--duration-fast: 0.1s',
+      '--duration-normal: 0.15s',
+      '--duration: var(--duration-normal)',
+      '--duration-slow: 0.2s',
+      '--duration-slower: 0.3s',
+      '--duration-drawer: 0.5s',
+      '--easing-sharp: cubic-bezier(0.165, 0.84, 0.44, 1)',
+      '--easing-drawer: cubic-bezier(0.32, 0.72, 0, 1)',
+      '--easing-standard: var(--easing-sharp)',
+      '--easing-emphasized: var(--easing-drawer)',
+      '--easing: var(--easing-sharp)',
     ]) {
       expect(tokensCss).toContain(token)
     }
