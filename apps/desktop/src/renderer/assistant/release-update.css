@@ -39,8 +39,8 @@
   justify-content: center;
   gap: var(--space-6);
   padding: var(--space-6);
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg-pane);
+  color: var(--text-primary);
 }
 
 .forced-update-text {
@@ -53,7 +53,7 @@
 .forced-update-problem {
   max-width: 420px;
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   white-space: pre-wrap;
   text-align: center;
 }

@@ -81,9 +81,9 @@
 .work[data-run='running'] .work-toggle > span:first-child {
   background-image: linear-gradient(
     90deg,
-    var(--text-muted) 0%,
-    var(--text) 45%,
-    var(--text-muted) 90%
+    var(--text-secondary) 0%,
+    var(--text-primary) 45%,
+    var(--text-secondary) 90%
   );
   background-size: 200% 100%;
   background-clip: text;
@@ -115,9 +115,9 @@
   left: var(--space-0);
   width: calc((100% - 2 * var(--space-0)) / var(--tab-count, 4));
   border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  background: var(--bg-elevated);
   box-shadow:
-    inset 0 0 0 var(--hairline) var(--border),
+    inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
     var(--shadow-sm);
   transform: translateX(calc(var(--tab-index, 0) * 100%));
   transition: transform var(--duration) var(--easing-emphasized);
@@ -222,7 +222,7 @@
   .work[data-run='running'] .work-toggle > span:first-child {
     background-image: none;
     background-clip: border-box;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .typing-row-dot {

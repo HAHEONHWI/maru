@@ -11,7 +11,7 @@
 
 .cm-md-doc-link-unresolved {
   text-decoration-style: dotted;
-  text-decoration-color: var(--warning, var(--text-weak, currentColor));
+  text-decoration-color: var(--text-warn-primary);
 }
 
 .cm-md-link-offer {
@@ -23,8 +23,8 @@
 .cm-md-link-offer button {
   font: inherit;
   color: inherit;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--bg-pane);
+  border: 1px solid var(--border-secondary-translucent);
   border-radius: var(--radius-sm, 6px);
   padding: 0 var(--space-1, 4px);
   cursor: pointer;

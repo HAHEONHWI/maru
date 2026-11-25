@@ -7,8 +7,8 @@ body,
 
 body {
   overflow: hidden;
-  background: var(--chrome-bg, var(--bg));
-  color: var(--text);
+  background: var(--chrome-bg, var(--bg-pane));
+  color: var(--text-primary);
   font-family: var(--font-sans);
   letter-spacing: var(--tracking-body);
   -webkit-font-smoothing: antialiased;

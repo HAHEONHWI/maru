@@ -83,7 +83,9 @@ describe('light elevation', () => {
     const card = blockBody(panelCss, '.settings-card')
     expect(card).toContain('var(--shadow-card)')
     const lightCard = blockBody(panelCss, ":root[data-theme='light'] .settings-card")
-    expect(lightCard).toContain('box-shadow: inset 0 0 0 var(--hairline) var(--border)')
+    expect(lightCard).toContain(
+      'box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent)',
+    )
     expect(lightCard).not.toMatch(/shadow-(card|base|sm|lg|xl|popup)/)
   })
 })

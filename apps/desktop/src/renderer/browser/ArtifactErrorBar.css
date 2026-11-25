@@ -1,10 +1,10 @@
 .artifact-error-bar {
   display: flex;
   flex-direction: column;
-  border-bottom: var(--hairline) solid var(--border);
-  background: var(--surface);
+  border-bottom: var(--hairline) solid var(--border-secondary-translucent);
+  background: var(--bg-active);
   font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .artifact-error-bar-row {
@@ -17,7 +17,7 @@
 
 .artifact-error-bar-row > .icon {
   flex-shrink: 0;
-  color: var(--danger);
+  color: var(--text-danger-primary);
 }
 
 .artifact-error-bar-count {
@@ -26,7 +26,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-body);
+  color: var(--text-primary);
 }
 
 .artifact-error-bar-actions {
@@ -40,17 +40,17 @@
   min-height: var(--size-control-sm);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
-  color: var(--text-body);
+  color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
 }
 
 .artifact-error-bar-button:hover {
-  background: var(--hover);
+  background: var(--bg-hover);
 }
 
 .artifact-error-bar-button[aria-disabled='true'] {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: default;
 }
 
@@ -68,10 +68,10 @@
 
 .artifact-error-item {
   padding: var(--space-1) 0;
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid var(--border-secondary-translucent);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--text-body);
+  color: var(--text-primary);
 }

@@ -25,7 +25,7 @@
 .artifact-controls-note {
   max-width: 18em;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -33,5 +33,5 @@
 
 .artifact-controls-note[data-kind='error'] {
   max-width: 8em;
-  color: var(--danger);
+  color: var(--text-danger-primary);
 }

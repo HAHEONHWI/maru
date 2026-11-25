@@ -31,17 +31,17 @@ export function documentEditorExtensions(): Extension[] {
       '&': {
         height: '100%',
         backgroundColor: 'transparent',
-        color: 'var(--text)',
+        color: 'var(--text-primary)',
       },
       '.cm-scroller': {
         overflow: 'auto',
         fontFamily: 'var(--font-mono)',
         lineHeight: '1.5',
       },
-      '.cm-content': { caretColor: 'var(--text)', padding: '8px 0' },
-      '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
+      '.cm-content': { caretColor: 'var(--text-primary)', padding: '8px 0' },
+      '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text-primary)' },
       '&.cm-focused': { outline: 'none' },
-      '.cm-activeLine': { backgroundColor: 'var(--surface-1)' },
+      '.cm-activeLine': { backgroundColor: 'var(--bg-active)' },
     }),
     ...registered,
   ]

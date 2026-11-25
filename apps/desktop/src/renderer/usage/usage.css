@@ -4,7 +4,7 @@
   gap: var(--space-3);
   min-width: 0;
   max-width: 100%;
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .usage-head {
@@ -54,7 +54,7 @@
 .usage-device,
 .usage-note,
 .usage-callout {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
 }
 
@@ -67,7 +67,7 @@
 
 .usage-sort,
 .usage-add {
-  color: var(--text);
+  color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
 }
@@ -77,9 +77,9 @@
   align-items: center;
   height: var(--size-control-sm);
   padding: 0 var(--space-2);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
+  background: var(--bg-chrome);
 }
 
 .usage-body {
@@ -99,7 +99,7 @@
   max-width: 100%;
   min-width: 0;
   padding: var(--space-2) 0;
-  border-bottom: var(--hairline) solid var(--border);
+  border-bottom: var(--hairline) solid var(--border-secondary-translucent);
   text-align: left;
 }
 
@@ -233,18 +233,18 @@
   height: var(--space-1);
   overflow: hidden;
   border-radius: var(--radius-full);
-  background: var(--surface-3);
+  background: var(--bg-secondary);
 }
 
 .usage-meter > span {
   display: block;
   height: 100%;
   border-radius: var(--radius-full);
-  background: var(--text);
+  background: var(--text-primary);
 }
 
 .usage-meter[data-warn] > span {
-  background: var(--warning);
+  background: var(--text-warn-primary);
 }
 
 .usage-account {
@@ -255,9 +255,9 @@
   width: 100%;
   max-width: 100%;
   padding: var(--space-3);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--bg-active);
 }
 
 .usage-account-title {
@@ -267,16 +267,16 @@
 
 .usage-add {
   width: fit-content;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-align: left;
 }
 
 .usage-add:hover {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .usage-error {
-  color: var(--text);
+  color: var(--text-primary);
   font-size: var(--text-sm);
 }
 
