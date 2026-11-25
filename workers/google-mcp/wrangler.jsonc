@@ -1,0 +1,11 @@
+{
+  // The KV namespace id and the three secrets are set in the Cloudflare account.
+  // This file ships no client id, client secret, or account id.
+  "name": "maru-google-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-25",
+  "workers_dev": false,
+  "routes": [{ "pattern": "maru.chaeyn.com", "custom_domain": true }],
+  "vars": { "ISSUER": "https://maru.chaeyn.com" },
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "replace-with-kv-namespace" }]
+}
