@@ -5,6 +5,7 @@ import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
 import {
   createPane,
   createTabGroup,
+  findPane,
   isSplit,
   listTabGroups,
   resetPaneIds,
@@ -75,18 +76,20 @@ vi.mock('./PaneBodies', async () => {
         data-passthrough={pointerPassthrough || undefined}
         data-in-tabs={chrome.inTabs || undefined}
       >
-        <PaneHeader
-          kind={pane.kind}
-          title={title}
-          focused={focused}
-          maximized={false}
-          moveActions={chrome.moveActions}
-          inTabs={chrome.inTabs}
-          tabSlot={chrome.slot}
-          onTitlePointerDown={chrome.onTitlePointerDown}
-          onMaximize={() => undefined}
-          onClose={() => undefined}
-        />
+        {pane.kind === 'chat' ? null : (
+          <PaneHeader
+            kind={pane.kind}
+            title={title}
+            focused={focused}
+            maximized={false}
+            moveActions={chrome.moveActions}
+            inTabs={chrome.inTabs}
+            tabSlot={chrome.slot}
+            onTitlePointerDown={chrome.onTitlePointerDown}
+            onMaximize={() => undefined}
+            onClose={() => undefined}
+          />
+        )}
       </section>
     )
   }
@@ -318,16 +321,34 @@ describe('tab strip drag', () => {
   })
 
   it('merges a dragged pane header into the strip at the marker', () => {
-    oneGroup()
+    const group = createTabGroup(
+      [
+        createPane('terminal', null, 'term-a'),
+        createPane('browser', 'https://example.com', 'web-b'),
+        createPane('run', null, 'run-c'),
+      ],
+      'term-a',
+      'tabs-1',
+    )
+    const side = splitPane(
+      createPane('browser', 'https://example.com/side', 'web-side'),
+      'web-side',
+      'row',
+      group,
+    )
+    hydrate(splitPane(createPane('chat', null, 'chat-1'), 'chat-1', 'row', side), 'web-side')
     renderWorkspace()
-    const header = screen.getByTestId('pane-chat-1').querySelector<HTMLElement>('.pane-header-main')
+    const header = screen
+      .getByTestId('pane-web-side')
+      .querySelector<HTMLElement>('.pane-header-main')
     if (!header) throw new Error('no header')
     drag(header, { x: 100, y: 15 }, { x: tabCenter(1).x - 30, y: tabCenter(1).y })
     expect(document.querySelector('.workspace-tab-insert')).not.toBeNull()
     release({ x: tabCenter(1).x - 30, y: tabCenter(1).y })
-    expect(store.mergePaneIntoTabs).toHaveBeenCalledWith('chat-1', 'tabs-1')
-    expect(store.moveTab).toHaveBeenCalledWith('chat-1', 1, 'tabs-1')
-    expect(groupOrder()).toEqual(['term-a', 'chat-1', 'web-b', 'run-c'])
+    expect(store.mergePaneIntoTabs).toHaveBeenCalledWith('web-side', 'tabs-1')
+    expect(store.moveTab).toHaveBeenCalledWith('web-side', 1, 'tabs-1')
+    expect(groupOrder()).toEqual(['term-a', 'web-side', 'web-b', 'run-c'])
+    expect(findPane(store.getWorkspaceState().tree, 'chat-1')?.kind).toBe('chat')
   })
 
   it('cancels a drag with Escape', () => {
@@ -375,7 +396,7 @@ describe('tab strip drag', () => {
     expect(strip?.querySelector('.pane-header-merged')).not.toBeNull()
     expect(strip?.querySelector("button[aria-label='Move pane']")).not.toBeNull()
     expect(screen.getByTestId('pane-term-a').querySelector('header')).toBeNull()
-    expect(screen.getByTestId('pane-chat-1').querySelector('header.pane-header')).not.toBeNull()
+    expect(screen.getByTestId('pane-chat-1').querySelector('header.pane-header')).toBeNull()
   })
 
   it('maximizes a tab together with its group, so the strip with Restore pane stays', () => {

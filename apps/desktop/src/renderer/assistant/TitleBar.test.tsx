@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetBotGroupsCache, saveBotGroups } from './groups'
 import { TitleBar } from './TitleBar'
@@ -30,6 +30,7 @@ vi.mock('./context', async () => {
 
 vi.mock('./store', () => ({
   selectCurrentAgent: () => null,
+  selectTranscript: () => null,
 }))
 
 vi.mock('./agentAppearance', () => ({
@@ -91,6 +92,25 @@ describe('TitleBar sidebar toggle', () => {
     expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: /share/i })).toBeNull()
     expect(screen.queryByText(/share/i)).toBeNull()
+  })
+
+  it('opens Export from the conversation menu', async () => {
+    render(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          onNewBot={() => {}}
+        />
+      </UiProvider>,
+    )
+    const menu = screen.getByRole('button', { name: 'Conversation menu' })
+    await act(async () => {
+      fireEvent.pointerDown(menu, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    })
+    expect(await screen.findByRole('menuitem', { name: 'Export' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Library' })).toBeTruthy()
   })
 
   it('shows Team label and fallback name in the thread header for team views', () => {

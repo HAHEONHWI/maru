@@ -56,6 +56,46 @@ describe('parseWorkspaceLayoutDocument', () => {
     expect(parsed).toEqual({ ...raw, version: WORKSPACE_LAYOUT_VERSION })
   })
 
+  it('loads an old layout that stored the chat as a pane, with the chat fixed', () => {
+    const parsed = parseWorkspaceLayoutDocument({
+      version: 1,
+      tree: {
+        type: 'split',
+        id: 'split-old',
+        direction: 'row',
+        children: [
+          { type: 'pane', id: 'term-1', kind: 'terminal', ref: 'term/local/a' },
+          { type: 'pane', id: 'chat-1', kind: 'chat', ref: 'agent:main:s1' },
+        ],
+        sizes: [0.55, 0.45],
+      },
+      focusedPaneId: 'chat-1',
+      maximizedPaneId: 'chat-1',
+      poppedOut: [
+        {
+          id: 'pop-chat',
+          pane: { type: 'pane', id: 'chat-2', kind: 'chat', ref: 'agent:other:main' },
+          bounds: { x: 4, y: 5, width: 320, height: 240 },
+          displayId: null,
+        },
+      ],
+    })
+    expect(parsed).toMatchObject({
+      version: WORKSPACE_LAYOUT_VERSION,
+      focusedPaneId: 'chat-1',
+      maximizedPaneId: null,
+      poppedOut: [],
+      tree: {
+        direction: 'row',
+        children: [
+          { id: 'chat-1', kind: 'chat', ref: 'agent:main:s1' },
+          { id: 'term-1', kind: 'terminal' },
+        ],
+      },
+    })
+    expect('error' in parsed).toBe(false)
+  })
+
   it('rejects a corrupted tree and a newer version without throwing', () => {
     expect(parseWorkspaceLayoutDocument('{ nope')).toEqual({ error: 'not an object' })
     expect(parseWorkspaceLayoutDocument({ version: 1, tree: { type: 'pane' } })).toEqual({
@@ -195,14 +235,21 @@ describe('tab groups in the layout document', () => {
       expect(parsed).toMatchObject({
         version: WORKSPACE_LAYOUT_VERSION,
         tree: {
-          type: 'tabs',
-          id: 'tabs-notes',
-          tabs: [
-            { type: 'pane', id: 'notes-1', kind: 'artifact', ref: 'list' },
-            { type: 'pane', id: 'note-1', kind: 'artifact', ref: 'doc:note-plan' },
-            { type: 'pane', id: 'note-3', kind: 'artifact', ref: 'doc:note-plan' },
+          type: 'split',
+          direction: 'row',
+          children: [
+            { type: 'pane', kind: 'chat' },
+            {
+              type: 'tabs',
+              id: 'tabs-notes',
+              tabs: [
+                { type: 'pane', id: 'notes-1', kind: 'artifact', ref: 'list' },
+                { type: 'pane', id: 'note-1', kind: 'artifact', ref: 'doc:note-plan' },
+                { type: 'pane', id: 'note-3', kind: 'artifact', ref: 'doc:note-plan' },
+              ],
+              activeId: 'note-1',
+            },
           ],
-          activeId: 'note-1',
         },
         focusedPaneId: 'note-1',
         poppedOut: [
@@ -248,12 +295,19 @@ describe('tab groups in the layout document', () => {
     expect(parsed).toMatchObject({
       version: WORKSPACE_LAYOUT_VERSION,
       tree: {
-        type: 'tabs',
-        tabs: [
-          { id: 'doc-1', kind: 'artifact', ref: 'doc:plan' },
-          { id: 'home-1', kind: 'artifact', ref: 'list' },
-          { id: 'file-1', kind: 'artifact', ref: `file:${file}` },
-          { id: 'web-1', kind: 'browser', ref: 'https://example.com/' },
+        type: 'split',
+        direction: 'row',
+        children: [
+          { kind: 'chat' },
+          {
+            type: 'tabs',
+            tabs: [
+              { id: 'doc-1', kind: 'artifact', ref: 'doc:plan' },
+              { id: 'home-1', kind: 'artifact', ref: 'list' },
+              { id: 'file-1', kind: 'artifact', ref: `file:${file}` },
+              { id: 'web-1', kind: 'browser', ref: 'https://example.com/' },
+            ],
+          },
         ],
       },
       poppedOut: [{ pane: { id: 'file-2', kind: 'artifact', ref: `file:${file}#top` } }],
@@ -275,7 +329,14 @@ describe('tab groups in the layout document', () => {
     })
     expect(parsed).toMatchObject({
       version: 4,
-      tree: { type: 'pane', id: 'file-1', kind: 'artifact', ref: `file:${file}` },
+      tree: {
+        type: 'split',
+        direction: 'row',
+        children: [
+          { kind: 'chat' },
+          { type: 'pane', id: 'file-1', kind: 'artifact', ref: `file:${file}` },
+        ],
+      },
     })
   })
 
@@ -288,7 +349,15 @@ describe('tab groups in the layout document', () => {
       paneZooms: {},
     })
     expect(patch).toMatchObject({
-      tree: { type: 'pane', id: 'note-1', kind: 'artifact', ref: 'doc:note-plan' },
+      tree: {
+        type: 'split',
+        direction: 'row',
+        children: [
+          { kind: 'chat' },
+          { type: 'pane', id: 'note-1', kind: 'artifact', ref: 'doc:note-plan' },
+        ],
+      },
+      focusedPaneId: 'note-1',
     })
   })
 

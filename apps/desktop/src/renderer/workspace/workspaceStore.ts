@@ -13,6 +13,7 @@ import {
   resetArtifactTabNames,
   setArtifactOpenedName,
 } from './artifactTabNames'
+import { fixSavedDocument } from '../../shared/fixed-chat'
 import {
   describeLayoutNotice,
   type PoppedOutWindowV1,
@@ -265,23 +266,22 @@ function withoutPickers(tree: LayoutNode): LayoutNode {
 }
 
 export function hydrateWorkspace(document: WorkspaceLayoutDocument, notice: string | null): void {
-  const tree = withoutPickers(document.tree)
-  const saved = document.focusedPaneId
+  const fixed = fixSavedDocument(document)
+  const tree = withoutPickers(fixed.tree)
+  const saved = fixed.focusedPaneId
   const focusedPaneId =
     saved && !findPane(tree, saved)
-      ? focusAfterRemoval(document.tree, tree, saved, saved)
+      ? focusAfterRemoval(fixed.tree, tree, saved, saved)
       : ensureFocus(tree, saved)
   const activeTree = activateTab(tree, focusedPaneId)
-  paneZooms = { ...document.paneZooms }
-  poppedOutEntries = [...document.poppedOut]
+  paneZooms = { ...fixed.paneZooms }
+  poppedOutEntries = [...fixed.poppedOut]
   state = {
     tree: activeTree,
     focusedPaneId,
     maximizedPaneId:
-      document.maximizedPaneId && findPane(tree, document.maximizedPaneId)
-        ? document.maximizedPaneId
-        : null,
-    poppedOutPaneIds: document.poppedOut.map((entry) => entry.pane.id),
+      fixed.maximizedPaneId && findPane(tree, fixed.maximizedPaneId) ? fixed.maximizedPaneId : null,
+    poppedOutPaneIds: fixed.poppedOut.map((entry) => entry.pane.id),
     hydrated: true,
     loadNotice: notice,
   }
@@ -330,18 +330,22 @@ export async function flushWorkspaceLayout(): Promise<void> {
 }
 
 export function focusPane(paneId: string): void {
-  if (!findPane(state.tree, paneId)) return
+  const pane = findPane(state.tree, paneId)
+  if (!pane) return
   if (state.focusedPaneId === paneId && state.maximizedPaneId === null) return
   setState({
     ...state,
     focusedPaneId: paneId,
     maximizedPaneId:
-      state.maximizedPaneId && findPane(state.tree, paneId) ? paneId : state.maximizedPaneId,
+      pane.kind === 'chat' ? null : state.maximizedPaneId ? paneId : state.maximizedPaneId,
   })
 }
 
 export function setMaximizedPane(paneId: string | null): void {
-  if (paneId && !findPane(state.tree, paneId)) return
+  if (paneId) {
+    const pane = findPane(state.tree, paneId)
+    if (!pane || pane.kind === 'chat') return
+  }
   setState({
     ...state,
     maximizedPaneId: paneId,
@@ -534,8 +538,9 @@ export function fillNewPaneAsBrowser(paneId: string): void {
 export function fillNewPaneAsChat(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || pane.kind !== 'new') return
-  const tree = updatePane(state.tree, paneId, { kind: 'chat', ref: null })
-  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+  const chat = listPanes(state.tree).find((entry) => entry.kind === 'chat')
+  closeWorkspacePane(paneId)
+  if (chat) focusPane(chat.id)
 }
 
 export function fillNewPaneAsDesktop(paneId: string): void {
@@ -583,6 +588,7 @@ export function replacePaneSession(paneId: string, key: SessionKey): void {
 
 export function closeWorkspacePane(paneId: string): void {
   const pane = findPane(state.tree, paneId)
+  if (pane?.kind === 'chat') return
   if (paneKeepsGuest(pane)) destroyGuest(paneId)
   forgetArtifactName(paneId)
   if (paneId in paneZooms) {
@@ -654,7 +660,14 @@ export function splitFocusedPane(direction: 'row' | 'column'): string | null {
   const focus = findPane(state.tree, state.focusedPaneId)
   if (!focus) return null
   const incoming = createPane('new', null)
-  const tree = splitPane(state.tree, focus.id, direction, incoming, 'after')
+  // The chat stays one column. A split from it opens the new pane beside it.
+  const tree = splitPane(
+    state.tree,
+    focus.id,
+    focus.kind === 'chat' ? 'row' : direction,
+    incoming,
+    'after',
+  )
   setState({
     ...state,
     tree,
@@ -715,6 +728,7 @@ export function cycleTab(delta: 1 | -1): string | null {
 }
 
 export function moveTab(paneId: string, toIndex: number, groupId?: string): void {
+  if (findPane(state.tree, paneId)?.kind === 'chat') return
   const targetId = groupId ?? findTabGroup(state.tree, paneId)?.id
   if (!targetId) return
   const tree = moveIntoTabGroup(state.tree, paneId, targetId, toIndex)
@@ -732,7 +746,7 @@ export type TabDetachTarget =
 
 export function detachTab(paneId: string, target: TabDetachTarget = { kind: 'pane' }): void {
   const pane = findPane(state.tree, paneId)
-  if (!pane || !findTabGroup(state.tree, paneId)) return
+  if (!pane || pane.kind === 'chat' || !findTabGroup(state.tree, paneId)) return
   if (target.kind === 'window') {
     requestPopOut(paneId, target.title ?? pane.ref ?? pane.kind)
     return
@@ -743,6 +757,7 @@ export function detachTab(paneId: string, target: TabDetachTarget = { kind: 'pan
 }
 
 export function mergePaneIntoTabs(paneId: string, groupId?: string): void {
+  if (findPane(state.tree, paneId)?.kind === 'chat') return
   const popped = poppedOutEntries.find((entry) => entry.pane.id === paneId)
   if (popped) {
     void paneWindowsBridge()?.dock(popped.id, 'tabs')
@@ -784,6 +799,8 @@ export function moveFocusedPane(direction: PaneDirection): string | null {
   const focusId = state.focusedPaneId
   const neighbor = findNeighborPane(state.tree, focusId, direction)
   if (!neighbor) return null
+  const focus = findPane(state.tree, focusId)
+  if (focus?.kind === 'chat' || neighbor.kind === 'chat') return null
   transferGuests(focusId, neighbor.id)
   const zoomA = paneZooms[focusId]
   const zoomB = paneZooms[neighbor.id]
@@ -834,7 +851,7 @@ export function suggestPopOutBounds(paneEl: HTMLElement | null): WindowBounds {
 
 export function requestPopOut(paneId: string, title = 'Pane'): void {
   const pane = findPane(state.tree, paneId)
-  if (!pane || !paneWindowsApi) return
+  if (!pane || pane.kind === 'chat' || !paneWindowsApi) return
   if (state.poppedOutPaneIds.includes(paneId)) return
 
   const slot =
@@ -876,6 +893,21 @@ export function requestPopOut(paneId: string, title = 'Pane'): void {
 }
 
 export function dockPaneIntoWorkspace(pane: PaneNode, target: PaneDockTarget = 'split'): void {
+  if (pane.kind === 'chat') {
+    poppedOutEntries = poppedOutEntries.filter((item) => item.pane.id !== pane.id)
+    const existing = listPanes(state.tree).find((entry) => entry.kind === 'chat')
+    const tree =
+      existing && !existing.ref && pane.ref
+        ? updatePane(state.tree, existing.id, { ref: pane.ref })
+        : state.tree
+    setState({
+      ...state,
+      tree,
+      poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+      focusedPaneId: existing?.id ?? state.focusedPaneId,
+    })
+    return
+  }
   poppedOutEntries = poppedOutEntries.filter((item) => item.pane.id !== pane.id)
   if (target === 'tabs' && !findPane(state.tree, pane.id)) {
     setState({

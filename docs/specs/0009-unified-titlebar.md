@@ -53,6 +53,12 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - Same chat switcher as before (Radix DropdownMenu): avatar, agent name (or Briefings), optional session title, chevron.
 - Menu: New chat / All briefings, then the agent’s (or briefing) sessions.
 
+### Conversation menu
+
+- After the context chip, a `more` button labelled "Conversation menu" opens Export, Library, and Artifacts. It is not an Actions menu and has no Share item.
+- Export writes the open transcript as Markdown through the existing documents save dialog. Tool rows and blank text are left out.
+- Library lists files shared in this chat. Artifacts lists this conversation's files and documents when the server supports `artifact.list`.
+
 ### Right actions
 
 - Activity panel toggle (`panelRight`), same store action as before.

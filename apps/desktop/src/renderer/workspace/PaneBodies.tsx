@@ -11,10 +11,8 @@ import {
 } from '../../shared/runs'
 import { useResolvedAppearance } from '../assistant/agentAppearance'
 import { Conversation } from '../assistant/Conversation'
-import { useAssistant, useAssistantState, useNow } from '../assistant/context'
-import { formatBytes, formatAge } from '../assistant/format'
-import { Icon } from '../assistant/icons'
-import { selectCurrentAgent, selectTranscript } from '../assistant/store'
+import { useAssistant, useAssistantState } from '../assistant/context'
+import { selectCurrentAgent } from '../assistant/store'
 import { IconButton } from '../assistant/ui'
 import { locationLabel, STATE_LABEL } from '../runs/format'
 import { remoteCwd, remoteLabel, useRemoteShell } from '../runs/remoteShell'
@@ -23,7 +21,6 @@ import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
 import { openNewTerminal } from '../runs/newTerminal'
 import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/SessionTerminal'
 import { refreshRuns, sessionOpened, useRuns } from '../runs/useRuns'
-import { ChatArtifactsMenu } from '../artifacts/ChatArtifactsMenu'
 import { DesktopLivePane } from '../desktop/DesktopLivePane'
 import { isDesktopRef } from '../../shared/linux-desktop'
 import { BrowserPaneBody } from './BrowserPaneBody'
@@ -51,96 +48,6 @@ import {
 import { TerminalZoomContext } from '../runs/terminal/zoomContext'
 
 export { PaneWindowProvider } from './paneWindowContext'
-
-type LibraryFilter = 'all' | 'media' | 'files'
-
-function isMedia(mimeType: string): boolean {
-  return /^(image|video|audio)\//.test(mimeType)
-}
-
-function ChatLibraryMenu() {
-  const state = useAssistantState()
-  const now = useNow(true, 60_000)
-  const [open, setOpen] = useState(false)
-  const [filter, setFilter] = useState<LibraryFilter>('all')
-  const transcript = selectTranscript(state)
-  const attachments = (transcript?.status === 'ready' ? transcript.messages : []).flatMap(
-    (message) =>
-      message.attachments.map((attachment, index) => ({
-        key: `${message.id}-${index}`,
-        attachment,
-        timestamp: message.timestamp,
-      })),
-  )
-  const shown = attachments.filter(
-    ({ attachment }) => filter === 'all' || (filter === 'media') === isMedia(attachment.mimeType),
-  )
-
-  return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>
-        <IconButton
-          className="pane-header-button"
-          label="Library"
-          icon="file"
-          iconSize={14}
-          size="sm"
-        />
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="runs-dialog-overlay" />
-        <Dialog.Content className="pane-library-dialog" aria-describedby={undefined}>
-          <Dialog.Title className="pane-library-title">Library</Dialog.Title>
-          <div className="filter-chips" role="group" aria-label="Filter files">
-            {(
-              [
-                ['all', 'All'],
-                ['media', 'Media'],
-                ['files', 'Files'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className="filter-chip"
-                aria-pressed={filter === id}
-                onClick={() => setFilter(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {shown.length === 0 ? (
-            <p className="rail-empty">Files shared in this chat show up here.</p>
-          ) : (
-            <ul className="library-list">
-              {shown.map(({ key, attachment, timestamp }) => (
-                <li key={key} className="library-row">
-                  <span className="library-icon">
-                    <Icon name={isMedia(attachment.mimeType) ? 'image' : 'file'} size={16} />
-                  </span>
-                  <span className="library-row-text">
-                    <span className="library-row-title">{attachment.name}</span>
-                    <span className="library-row-detail">
-                      {formatBytes(attachment.size)} · {formatAge(timestamp, now)}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="pane-library-actions">
-            <Dialog.Close asChild>
-              <button type="button" className="runs-button">
-                Close
-              </button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  )
-}
 
 export function CloseTerminalDialog({
   open,
@@ -242,6 +149,7 @@ function PaneShell({
   secondary,
   leadingActions,
   onClose,
+  header = true,
   children,
 }: {
   pane: PaneNode
@@ -253,6 +161,8 @@ function PaneShell({
   secondary?: ReactNode
   leadingActions?: ReactNode
   onClose: () => void
+  /** The chat is fixed in the layout, so it has no pane header. */
+  header?: boolean
   children: ReactNode
 }) {
   const { platform } = useAssistant()
@@ -281,27 +191,29 @@ function PaneShell({
       aria-label={accessibleName}
       aria-hidden={concealed || undefined}
     >
-      <PaneHeader
-        kind={pane.kind}
-        title={title}
-        secondary={secondary}
-        focused={focused}
-        leadingActions={leadingActions}
-        maximized={maximized}
-        maximizeShortcut={shortcuts.maximize}
-        closeShortcut={shortcuts.close}
-        popOutShortcut={shortcuts.popOut}
-        poppedOut={poppedOut}
-        moveActions={chrome.moveActions}
-        inTabs={chrome.inTabs}
-        tabSlot={chrome.slot}
-        onTitlePointerDown={chrome.onTitlePointerDown}
-        dockDragId={chrome.dockDragId}
-        onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, title)}
-        onDockBack={poppedOut && windowId ? () => requestDockBack(windowId) : undefined}
-        onMaximize={() => toggleMaximize(pane.id)}
-        onClose={onClose}
-      />
+      {header ? (
+        <PaneHeader
+          kind={pane.kind}
+          title={title}
+          secondary={secondary}
+          focused={focused}
+          leadingActions={leadingActions}
+          maximized={maximized}
+          maximizeShortcut={shortcuts.maximize}
+          closeShortcut={shortcuts.close}
+          popOutShortcut={shortcuts.popOut}
+          poppedOut={poppedOut}
+          moveActions={chrome.moveActions}
+          inTabs={chrome.inTabs}
+          tabSlot={chrome.slot}
+          onTitlePointerDown={chrome.onTitlePointerDown}
+          dockDragId={chrome.dockDragId}
+          onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, title)}
+          onDockBack={poppedOut && windowId ? () => requestDockBack(windowId) : undefined}
+          onMaximize={() => toggleMaximize(pane.id)}
+          onClose={onClose}
+        />
+      ) : null}
       <div className="workspace-pane-body" style={scaled ? { zoom } : undefined}>
         <TerminalZoomContext.Provider value={terminal ? zoom : 1}>
           {children}
@@ -340,7 +252,6 @@ function ChatPaneBody({
   const title = appearance.displayName || sessionTitle || 'Chat'
   const secondary = sessionTitle && sessionTitle !== title ? sessionTitle : undefined
   const closePane = useClosePane(pane.id)
-  const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
 
   return (
     <PaneShell
@@ -351,12 +262,7 @@ function ChatPaneBody({
       title={title}
       accessibleName={paneAccessibleName('chat', title)}
       secondary={secondary}
-      leadingActions={
-        <>
-          <ChatLibraryMenu />
-          <ChatArtifactsMenu sessionKey={sessionKey} />
-        </>
-      }
+      header={false}
       onClose={closePane}
     >
       <Conversation

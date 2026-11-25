@@ -154,6 +154,9 @@ test("every state has a unique id and a known scenario", () => {
   const terminalTab = STATES.find((state) => state.id === "workspace-terminal-tab");
   assert.equal(terminalTab?.scenario, "default");
   assert.deepEqual(terminalTab?.enter, ["terminal-tab"]);
+  const sidePane = STATES.find((state) => state.id === "chat-side-pane");
+  assert.equal(sidePane?.scenario, "default");
+  assert.deepEqual(sidePane?.enter, ["terminal-tab"]);
   const longTab = STATES.find((state) => state.id === "workspace-long-tab");
   assert.equal(longTab?.scenario, "default");
   assert.deepEqual(longTab?.enter, ["long-tab"]);

@@ -27,6 +27,7 @@ import {
   defaultTabGroup,
   detachTab,
   dockPaneIntoWorkspace,
+  fillNewPaneAsBrowser,
   flushWorkspaceLayout,
   focusPane,
   getWorkspaceState,
@@ -299,11 +300,18 @@ describe('workspace tabs: detach and merge', () => {
     expect(tabs().activeId).toBe(browser.id)
   })
 
-  it('turns a lone pane into a group when there is none', () => {
+  it('turns a side pane into a group and leaves the chat fixed', () => {
     resetWorkspaceState()
     const chat = getWorkspaceState().focusedPaneId
     mergePaneIntoTabs(chat)
-    expect(findTabGroup(getWorkspaceState().tree, chat)?.tabs.map((tab) => tab.id)).toEqual([chat])
+    expect(findTabGroup(getWorkspaceState().tree, chat)).toBeNull()
+    const browserId = splitFocusedPane('row')
+    if (!browserId) throw new Error('expected pane')
+    fillNewPaneAsBrowser(browserId)
+    mergePaneIntoTabs(browserId)
+    expect(findTabGroup(getWorkspaceState().tree, browserId)?.tabs.map((tab) => tab.id)).toEqual([
+      browserId,
+    ])
   })
 
   it('asks main to dock a popped-out pane into the tabs', () => {

@@ -1,5 +1,6 @@
 import { isArtifactUrl } from './artifacts'
 import { fileArtifactRef } from './artifact-ref'
+import { fixSavedDocument, fixSavedPatch } from './fixed-chat'
 
 export const WORKSPACE_LAYOUT_VERSION = 4 as const
 
@@ -384,7 +385,7 @@ function parseCurrent(
   if (poppedOut === null) return { error: 'invalid poppedOut' }
   const paneZooms = parsePaneZooms(raw.paneZooms)
   if (paneZooms === null) return { error: 'invalid paneZooms' }
-  return {
+  return fixSavedDocument({
     version: WORKSPACE_LAYOUT_VERSION,
     tree: raw.tree,
     focusedPaneId: focused,
@@ -392,7 +393,7 @@ function parseCurrent(
     mainWindow,
     poppedOut,
     paneZooms,
-  }
+  })
 }
 
 export function parseWorkspaceLayoutPatch(raw: unknown): WorkspaceLayoutPatch | string {
@@ -416,13 +417,13 @@ export function parseWorkspaceLayoutPatch(raw: unknown): WorkspaceLayoutPatch | 
   if (poppedOut === null) return 'invalid poppedOut'
   const paneZooms = parsePaneZooms(patch.paneZooms ?? {})
   if (paneZooms === null) return 'invalid paneZooms'
-  return {
+  return fixSavedPatch({
     tree: patch.tree,
     focusedPaneId: focused ?? paneIds.values().next().value ?? null,
     maximizedPaneId: maximized,
     poppedOut,
     paneZooms,
-  }
+  })
 }
 
 export function describeLayoutNotice(notice: WorkspaceLayoutLoadNotice): string {

@@ -65,6 +65,26 @@ describe('paletteActions registry', () => {
     if (isSplit(tree)) expect(tree.direction).toBe('row')
   })
 
+  it('disables close, maximize, pop out, and move while the chat is focused', () => {
+    hydrateWorkspace(createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')), null)
+    const ctx = {
+      platform: 'linux',
+      store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
+      openSettings: vi.fn(),
+      browserHistoryClear: null,
+    }
+    for (const id of [
+      'workspace:close',
+      'workspace:maximize',
+      'workspace:pop-out',
+      'workspace:move-pane',
+      'workspace:move-to-tabs',
+    ]) {
+      const action = listPaletteActions().find((entry) => entry.id === id)
+      expect(action?.disabled?.(ctx)).toBe(true)
+    }
+  })
+
   it('lets later features add an action by id', () => {
     registerPaletteAction({
       id: 'open:custom',

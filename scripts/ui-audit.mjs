@@ -71,6 +71,11 @@ export const STATES = [
     enter: ["terminal-tab"],
   },
   {
+    id: "chat-side-pane",
+    scenario: "default",
+    enter: ["terminal-tab"],
+  },
+  {
     id: "workspace-terminal-maximized",
     scenario: "default",
     enter: ["terminal-maximized"],
@@ -721,6 +726,37 @@ export async function enterState(action, arg, mac) {
       throw new Error(`scroll to bottom shows a text label: ${label}`);
     }
   };
+  const openConversationArtifacts = async () => {
+    const direct = document.querySelector("button[aria-label='Artifacts']");
+    if (direct) {
+      direct.click();
+      return;
+    }
+    const menu = await wait(
+      () => document.querySelector("button[aria-label='Conversation menu']"),
+      "Conversation menu",
+    );
+    menu.focus();
+    menu.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerType: "mouse",
+      }),
+    );
+    const item = await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find(
+          (el) => (el.textContent || "").trim() === "Artifacts",
+        ),
+      "Artifacts menu item",
+    );
+    item.click();
+  };
+  const chatHasNoHeader = () =>
+    document.querySelector(".workspace-pane[data-kind='chat'] > .pane-header") ===
+    null;
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
       const deadline = performance.now() + ms;
@@ -814,7 +850,11 @@ export async function enterState(action, arg, mac) {
       );
       option.click();
     };
-    await pick("Chat");
+    await pick("New terminal");
+    await wait(
+      () => document.querySelector("[role='tab'][data-kind='terminal']"),
+      "terminal tab",
+    );
     await pick("Open URL");
     const address = await wait(
       () => document.querySelector(".browser-view-address"),
@@ -838,10 +878,10 @@ export async function enterState(action, arg, mac) {
         ].map((el) => el.textContent || "");
         return (
           titles.some((title) => title.includes("quarterly-budget-review")) &&
-          titles.some((title) => title.trim() === "Chat")
+          chatHasNoHeader()
         );
       },
-      "a long browser tab beside a short chat tab",
+      "a long browser tab beside the fixed chat",
     );
   }
   if (action === "tabs") {
@@ -856,14 +896,24 @@ export async function enterState(action, arg, mac) {
       );
       option.click();
     };
-    await pick("Chat");
+    await pick("New terminal");
+    await wait(
+      () => document.querySelector("[role='tab'][data-kind='terminal']"),
+      "terminal tab",
+    );
     await pick("Open URL");
+    await wait(
+      () => document.querySelector(".browser-view-address"),
+      "browser address",
+    );
     document.querySelector(".workspace-tab-new")?.click();
     return wait(
       () =>
         document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]")
-          .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
-      "three tabs with the merged header",
+          .length >= 3 &&
+        Boolean(document.querySelector(".pane-header-merged")) &&
+        chatHasNoHeader(),
+      "three tabs with the merged header and no chat header",
     );
   }
   if (action === "pane-zoomed") {
@@ -924,8 +974,10 @@ export async function enterState(action, arg, mac) {
       () =>
         Boolean(
           document.querySelector("[role='tablist'] [role='tab'][data-kind='terminal']"),
-        ) && Boolean(document.querySelector(".pane-header-merged")),
-      "single terminal tab with tab strip",
+        ) &&
+        Boolean(document.querySelector(".pane-header-merged")) &&
+        chatHasNoHeader(),
+      "single terminal tab with tab strip and no chat header",
     );
   }
   if (action === "click") {
@@ -985,11 +1037,7 @@ export async function enterState(action, arg, mac) {
     ).then(() => true);
   }
   if (action === "chat-artifacts") {
-    const button = await wait(
-      () => document.querySelector("button[aria-label='Artifacts']"),
-      "Artifacts",
-    );
-    button.click();
+    await openConversationArtifacts();
     return wait(() => {
       const dialog = document.querySelector(".pane-library-dialog");
       if (!dialog) return null;
@@ -1036,11 +1084,7 @@ export async function enterState(action, arg, mac) {
         trashed: true,
       },
     ]);
-    const button = await wait(
-      () => document.querySelector("button[aria-label='Artifacts']"),
-      "Artifacts",
-    );
-    button.click();
+    await openConversationArtifacts();
     return wait(() => {
       const dialog = document.querySelector(".pane-library-dialog");
       if (!dialog) return null;
