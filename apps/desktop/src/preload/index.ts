@@ -145,6 +145,7 @@ const runs: RunsApi = {
   testHost: (host) => ipcRenderer.invoke(RUNS_CHANNEL.testHost, host),
   copy: (text) => ipcRenderer.invoke(RUNS_CHANNEL.copy, text),
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
+  placeFiles: (target, input) => ipcRenderer.invoke(RUNS_CHANNEL.placeFiles, target, input),
   onData: (key, callback) => subscribe(RUNS_CHANNEL.data, key, callback),
   onStatus: (key, callback) => subscribe(RUNS_CHANNEL.status, key, callback),
   onRemote: (key, callback) => subscribe(RUNS_CHANNEL.remote, key, callback),

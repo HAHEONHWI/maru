@@ -270,6 +270,7 @@ export function SessionTerminal({
         announcement={terminal.announcement}
         background={terminal.background}
         linkMenu={terminal.linkMenu}
+        dropStatus={terminal.dropStatus}
         label={screenLabel}
       />
       {inControl && touch && <QuickKeys onKey={terminal.send} />}

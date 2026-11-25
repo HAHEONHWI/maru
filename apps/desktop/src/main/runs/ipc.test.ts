@@ -1,7 +1,8 @@
-import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import {
   LOCAL_LOCATION,
   RUNS_CHANNEL,
@@ -128,6 +129,8 @@ function setup(
     holdVersion = null as Promise<void> | null,
     spawnError = null as Error | null,
     foreground = null as { argv: string[] | null; pids: number[] } | null,
+    uploadExec = undefined as RunsIpcDeps['uploadExec'],
+    toPng = undefined as RunsIpcDeps['toPng'],
   } = {},
 ) {
   const handlers = new Map<string, Listener>()
@@ -196,6 +199,9 @@ function setup(
     env: { PATH: '/usr/bin', TMUX: '/tmp/tmux-1000/default,1,0', TMUX_PANE: '%1' },
     pid: 4242,
     hostname: 'test-mac',
+    home: root,
+    ...(uploadExec ? { uploadExec } : {}),
+    ...(toPng ? { toPng } : {}),
     ...(foreground
       ? {
           remoteProbeDelayMs: 1,
@@ -992,6 +998,87 @@ describe('runs IPC', () => {
     await vi.waitFor(() =>
       expect(t.tmux.callsTo('kill-session')).toEqual([['kill-session', '-t', '=maru-view-1-3']]),
     )
+  })
+
+  it('types a local terminal path and does not copy the file', async () => {
+    const t = setup(root, auditFile)
+    const file = join(root, 'note.txt')
+    await writeFile(file, 'hello')
+    const result = await t.invoke(
+      RUNS_CHANNEL.placeFiles,
+      { kind: 'session', key: 'term/local/shell-1' },
+      { paths: [file], files: [] },
+    )
+    expect(result).toEqual({ ok: true, text: file })
+    await expect(stat(join(root, '.cache', 'maru', 'drops'))).rejects.toThrow()
+  })
+
+  it('uploads an ssh terminal drop through sh and types the printed path', async () => {
+    const scripts: string[] = []
+    const t = setup(root, auditFile, {
+      remotes: [fakeRemote()],
+      uploadExec:
+        () =>
+        async (command, stdin = '') => {
+          scripts.push(`${command}\n${stdin}`)
+          const id = /dest="\$root\/([a-f0-9]{16})"/.exec(stdin)?.[1] ?? ''
+          return { ok: true, stdout: `/home/remote/.cache/maru/drops/${id}/note.txt\n` }
+        },
+    })
+    const file = join(root, 'note.txt')
+    await writeFile(file, 'hello')
+    const result = await t.invoke(
+      RUNS_CHANNEL.placeFiles,
+      { kind: 'session', key: 'term/ssh:test-box/shell-1' },
+      { paths: [file], files: [] },
+    )
+    expect(result).toEqual({
+      ok: true,
+      text: expect.stringMatching(
+        /^\/home\/remote\/\.cache\/maru\/drops\/[a-f0-9]{16}\/note\.txt$/,
+      ),
+    })
+    expect(scripts[0]).toContain('sh -s')
+    expect(scripts[0]).toContain(Buffer.from('hello').toString('base64'))
+  })
+
+  it('saves a pasted image on this computer and refuses a file over the chat limit', async () => {
+    const t = setup(root, auditFile, { toPng: () => new Uint8Array([1, 2, 3, 4]) })
+    const saved = await t.invoke(
+      RUNS_CHANNEL.placeFiles,
+      { kind: 'here' },
+      { paths: [], files: [{ name: 'shot.jpg', bytes: new Uint8Array([9]), png: true }] },
+    )
+    const text =
+      saved && typeof saved === 'object' && 'text' in saved && typeof saved.text === 'string'
+        ? saved.text
+        : ''
+    expect(text.startsWith(join(root, '.cache', 'maru', 'drops'))).toBe(true)
+    expect(text.endsWith('/shot.png')).toBe(true)
+    expect(new Uint8Array(await readFile(text))).toEqual(new Uint8Array([1, 2, 3, 4]))
+    const refused = await t.invoke(
+      RUNS_CHANNEL.placeFiles,
+      { kind: 'here' },
+      {
+        paths: [],
+        files: [{ name: 'big.png', bytes: new Uint8Array(MAX_ATTACHMENT_BYTES + 1), png: true }],
+      },
+    )
+    expect(refused).toEqual({ ok: false, reason: 'big.png is over the 20.0 MB limit.' })
+  })
+
+  it('refuses a drop main cannot place', async () => {
+    const t = setup(root, auditFile)
+    expect(
+      await t.invoke(RUNS_CHANNEL.placeFiles, { kind: 'nope' }, { paths: ['/srv/a'], files: [] }),
+    ).toEqual({ ok: false, reason: 'Could not place the file.' })
+    expect(
+      await t.invoke(
+        RUNS_CHANNEL.placeFiles,
+        { kind: 'ssh', host: 'test-box' },
+        { paths: ['/srv/a'], files: [] },
+      ),
+    ).toEqual({ ok: false, reason: 'Could not upload the file.' })
   })
 
   it('closes every attachment and unregisters on dispose', async () => {

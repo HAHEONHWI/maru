@@ -3,7 +3,7 @@ import type { GhosttyTerminal } from './useGhosttyTerminal'
 
 type TerminalScreenProps = Pick<
   GhosttyTerminal,
-  'mount' | 'screenReader' | 'announcement' | 'background' | 'linkMenu'
+  'mount' | 'screenReader' | 'announcement' | 'background' | 'linkMenu' | 'dropStatus'
 > & {
   readonly label: string
 }
@@ -14,11 +14,17 @@ export function TerminalScreen({
   announcement,
   background,
   linkMenu,
+  dropStatus,
   label,
 }: TerminalScreenProps) {
   return (
     <div className="runs-terminal-frame" style={{ background }}>
       <div ref={mount} className="runs-terminal-screen" role="group" aria-label={label} />
+      {dropStatus && (
+        <p className="runs-terminal-drop" role="status">
+          {dropStatus}
+        </p>
+      )}
       {screenReader && (
         <div className="runs-visually-hidden" aria-live="polite">
           {announcement}

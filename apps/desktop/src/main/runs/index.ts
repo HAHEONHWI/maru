@@ -1,11 +1,13 @@
-import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
+import { app, clipboard, ipcMain, nativeImage, type BrowserWindow } from 'electron'
 import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { MainLog } from '../log'
 import {
   createLocalExec,
   createLocalSource,
   createRunsAudit,
+  createSshExec,
   createSshSource,
   createTmux,
   createWorkspacesStore,
@@ -17,6 +19,7 @@ import {
 } from '@chaeyn/maru-runner'
 import { registerCandidatesIpc, spawnSsh } from './candidates-ipc'
 import { registerRunsIpc } from './ipc'
+import { TERMINAL_UPLOAD_TIMEOUT_MS } from './terminalDrop'
 
 export interface RunsHost {
   readonly settings?: WorkspacesStore
@@ -74,6 +77,18 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
       ready,
       pid: process.pid,
       log: host.log,
+      home: homedir(),
+      toPng: (bytes) => {
+        try {
+          const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+          if (image.isEmpty()) return null
+          const png = image.toPNG()
+          return png.byteLength === 0 ? null : new Uint8Array(png)
+        } catch {
+          return null
+        }
+      },
+      uploadExec: (host) => createSshExec({ ...ssh, host }, TERMINAL_UPLOAD_TIMEOUT_MS, env),
     },
   })
   return () => {
