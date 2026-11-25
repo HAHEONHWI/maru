@@ -27,7 +27,8 @@ import { documentShortcutLabel } from '../appShortcuts'
 import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import { paneTabTitle } from '../workspace/paneLabel'
-import type { AssistantStore } from './store'
+import { botComputerStore } from './botComputerModel'
+import { selectCurrentAgent, type AssistantStore } from './store'
 
 export type PaletteActionGroup = 'workspace' | 'open' | 'settings'
 
@@ -299,6 +300,19 @@ export function registerBuiltinPaletteActions(): void {
     },
   })
 
+  registerPaletteAction({
+    id: 'open:workers',
+    group: 'open',
+    title: 'Workers',
+    icon: 'bolt',
+    keywords: ['worker', 'subagent', 'jobs'],
+    disabled: (ctx) => selectCurrentAgent(ctx.store.getState()) === null,
+    run: (ctx) => {
+      const agent = selectCurrentAgent(ctx.store.getState())
+      if (!agent) return
+      botComputerStore.open(agent.id, 'preview', { kind: 'workers' })
+    },
+  })
   registerPaletteAction({
     id: 'open:new-terminal',
     group: 'open',

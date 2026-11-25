@@ -9,7 +9,9 @@ import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
-import { RoutineRow } from './RightRail'
+import { RoutineDialog } from './RoutineDialog'
+import { RoutineRow } from './RoutineRow'
+import { selectRoutines } from './store'
 import type { SettingsSection } from './Sidebar'
 import { IconButton } from './ui'
 import './bot-computer.css'
@@ -109,20 +111,18 @@ export function BotInfo({
   onOpenSettings(section: SettingsSection): void
 }) {
   const container = usePortalContainer()
-  const { store } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 30_000)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const pinned = pinnedIds.includes(agent.id)
-  const routines = state.index.routines.filter((routine) => routine.agentId === agent.id)
+  const routines = selectRoutines(state).filter((routine) => routine.agentId === agent.id)
   const [editing, setEditing] = useState(false)
+  const [creating, setCreating] = useState(false)
 
   const openMemory = () => {
-    store.dispatch({ type: 'select-agent', agentId: agent.id })
-    store.dispatch({ type: 'rail-open', open: true })
-    store.dispatch({ type: 'rail-tab', tab: 'memory' })
     onClose()
+    onOpenSettings('memory')
   }
 
   return (
@@ -179,6 +179,12 @@ export function BotInfo({
                   </ul>
                 ) : (
                   <p className="bot-info-note">No routines for this bot.</p>
+                )}
+                <button type="button" className="link-button" onClick={() => setCreating(true)}>
+                  New routine
+                </button>
+                {creating && (
+                  <RoutineDialog agentId={agent.id} onClose={() => setCreating(false)} />
                 )}
               </Section>
 

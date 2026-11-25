@@ -10,7 +10,15 @@ import { selectCurrentAgent, type AssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
 import { IconButton } from './ui'
 
-function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | null }) {
+function ContextChip({
+  state,
+  agent,
+  onOpen,
+}: {
+  state: AssistantState
+  agent: Agent | null
+  onOpen?: () => void
+}) {
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const view = state.view
@@ -32,9 +40,8 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
 
   const agentName = agent ? appearance.displayName : 'Agent'
   const subtitle = agent?.activity ?? null
-
-  return (
-    <div className="context-chip" data-static="true" aria-label={agentName}>
+  const body = (
+    <>
       {agent && (
         <span className="bot-avatar-frame">
           <AgentAvatar id={agent.id} name={agent.name} size="xs" />
@@ -49,6 +56,20 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
           <span className="context-chip-session">{subtitle}</span>
         </>
       )}
+    </>
+  )
+
+  if (agent && onOpen && view.kind === 'agent') {
+    return (
+      <button type="button" className="context-chip" aria-label={agentName} onClick={onOpen}>
+        {body}
+      </button>
+    )
+  }
+
+  return (
+    <div className="context-chip" data-static="true" aria-label={agentName}>
+      {body}
     </div>
   )
 }
@@ -68,10 +89,9 @@ export function TitleBar({
   onNewBot,
   onOpenBotInfo,
 }: Props) {
-  const { store, platform } = useAssistant()
+  const { platform } = useAssistant()
   const state = useAssistantState()
   const agent = useMemo(() => selectCurrentAgent(state), [state])
-  const railOpen = state.rail.open
   const searchLabel = `Search (${shortcutLabel(platform, 'K')})`
   const handleNewBot = onNewBot ?? (() => undefined)
   const appearance = useAppearance()
@@ -94,21 +114,19 @@ export function TitleBar({
         <IconButton label="New bot" icon="plus" onClick={handleNewBot} />
       </div>
       <div className="titlebar-section titlebar-center">
-        <ContextChip state={state} agent={agent} />
+        <ContextChip
+          state={state}
+          agent={agent}
+          onOpen={
+            agent && onOpenBotInfo && state.view?.kind === 'agent'
+              ? () => onOpenBotInfo(agent.id)
+              : undefined
+          }
+        />
         <ConversationMenu />
         {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
       </div>
-      <div className="titlebar-section titlebar-end">
-        {agent && onOpenBotInfo && state.view?.kind === 'agent' && (
-          <IconButton label="Bot info" icon="info" onClick={() => onOpenBotInfo(agent.id)} />
-        )}
-        <IconButton
-          label={railOpen ? 'Hide activity' : 'Show activity'}
-          icon="panelRight"
-          aria-pressed={railOpen}
-          onClick={() => store.dispatch({ type: 'rail-open', open: !railOpen })}
-        />
-      </div>
+      <div className="titlebar-section titlebar-end" />
     </header>
   )
 }

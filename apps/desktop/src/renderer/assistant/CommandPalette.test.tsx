@@ -6,12 +6,14 @@ import { resetCatalog, startCatalog } from '../artifacts/catalog'
 import { setDocumentsApi } from '../artifacts/client'
 import { createDocumentsMemory } from '../artifacts/memory'
 import { AssistantApp } from './AssistantPanel'
+import { botComputerStore } from './botComputerModel'
 import { resetPaletteActions } from './paletteActions'
 import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
 import { isSplit, listPanes } from '../workspace/splitTree'
 
 afterEach(() => {
   cleanup()
+  botComputerStore.close()
   resetPaletteActions()
   resetWorkspaceState()
   setDocumentsApi(null)
@@ -242,5 +244,15 @@ describe('CommandPalette', () => {
     if (!urlOption) throw new Error('expected URL option')
     fireEvent.click(urlOption)
     expect(listPanes(getWorkspaceState().tree).some((pane) => pane.kind === 'browser')).toBe(true)
+  })
+
+  it('opens Workers for the current bot', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+    fireEvent.change(input, { target: { value: 'workers' } })
+    fireEvent.click(screen.getByRole('option', { name: 'Workers' }))
+    expect(await screen.findByRole('heading', { name: 'Workers' })).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
   })
 })

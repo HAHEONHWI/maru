@@ -58,6 +58,7 @@ import {
   selectActiveRun,
   selectAgents,
   selectCurrentAgent,
+  selectOpenSubagent,
   selectRunningSubagentCount,
   selectTimeline,
   selectTranscript,
@@ -72,6 +73,7 @@ import { useSubscriptions } from './useSubscriptions'
 import { getStartedComplete, getStartedShown, getStartedSteps } from '../../shared/get-started'
 import { MovedBanner } from './MovedBanner'
 import { Thread } from './Thread'
+import { SubagentsPanel } from './SubagentsPanel'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
@@ -309,16 +311,12 @@ function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes('Files')
 }
 
-function SubagentChip({ count }: { count: number }) {
-  const { store } = useAssistant()
+function SubagentChip({ count, agentId }: { count: number; agentId: string }) {
   return (
     <button
       type="button"
       className="subagent-chip"
-      onClick={() => {
-        store.dispatch({ type: 'rail-open', open: true })
-        store.dispatch({ type: 'rail-tab', tab: 'workers' })
-      }}
+      onClick={() => botComputerStore.open(agentId, 'preview', { kind: 'workers' })}
     >
       <Icon name="subagents" size={14} />
       {subagentCountLabel(count)}
@@ -430,6 +428,7 @@ export function Conversation({
   const computerNow = useNow(computer?.live ?? false, 1000)
   const paneWorkers = useMemo(() => chatWorkers(workers).reverse(), [workers])
   const slot = botComputerSlot(computerView?.focus ?? null, computer)
+  const showChild = selectOpenSubagent(state) !== null
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
@@ -616,7 +615,7 @@ export function Conversation({
     <main
       className="conversation"
       data-dragging={dragging || undefined}
-      data-worker-pane={slot ? 'open' : undefined}
+      data-worker-pane={slot || showChild ? 'open' : undefined}
       {...dropHandlers}
     >
       <div className="conversation-main">
@@ -636,8 +635,8 @@ export function Conversation({
             {agent && (
               <WorkerDock key={agent.id} agentId={agent.id} dock={dock} onSeen={markDockSeen} />
             )}
-            {runningSubagents > 0 && !dockListsSubagents && (
-              <SubagentChip count={runningSubagents} />
+            {agent && runningSubagents > 0 && !dockListsSubagents && (
+              <SubagentChip count={runningSubagents} agentId={agent.id} />
             )}
             {openKey && (
               <MessageQueue
@@ -688,10 +687,15 @@ export function Conversation({
           </div>
         )}
       </div>
-      {agent && slot?.kind === 'workers' ? (
+      {showChild ? (
+        <div className="worker-pane">
+          <SubagentsPanel />
+        </div>
+      ) : null}
+      {agent && !showChild && slot?.kind === 'workers' ? (
         <WorkerPane agentId={agent.id} workers={paneWorkers} workerId={slot.workerId} />
       ) : null}
-      {agent && slot?.kind === 'computer' && computer ? (
+      {agent && !showChild && slot?.kind === 'computer' && computer ? (
         <BotComputerPreview computer={computer} agentId={agent.id} now={computerNow} />
       ) : null}
       {agent && computer && computerView?.level === 'takeover' ? (

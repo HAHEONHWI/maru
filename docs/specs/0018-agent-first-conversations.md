@@ -166,7 +166,7 @@ The pane keeps working for Workers. Computer and browser tool sources return whe
 | Status | Title chip icon and a small roster avatar mark while a computer step runs, a non-stale Worker is live, or the activity names browsing / screen work. |
 | Preview | The conversation's second column. Worker rows and the status icon open the same column; a Worker source renders the existing Worker pane, a tool source a matching "Computer" pane. One Workers watch per window stays owned by the conversation and is shared with the status icon. |
 | Takeover | Full-window overlay; Esc returns to preview. Workers use their existing take control / release / steer path behind the shared Watching pill. Browser tool frames hand over to a maximized workspace browser pane. Server-host tools are watch-only. No new action path bypasses approvals. |
-| Bot info | Dialog from the roster context menu and the title bar: identity, pin, memory link (rail Memory tab, [0020](0020-memory-and-artifacts.md)), routine rows (enable / run now / edit), work files via `bot.files.*` (`work/`, `artifacts/code/`, `artifacts/logs/`), link to Settings → Account. |
+| Bot info | Dialog from the roster context menu and the title-bar bot pill: identity, pin, memory link (Settings → Memory, [0020](0020-memory-and-artifacts.md)), routine rows (enable / run now / edit / new), work files via `bot.files.*` (`work/`, `artifacts/code/`, `artifacts/logs/`), link to Settings → Account. |
 | Account | Settings → **Account** replaces "Models & accounts": shared skills (`skill.list`), connectors and their states (spec [0028](0028-connectors.md)), then model accounts ([0019](0019-model-accounts.md)). Each list fails independently. |
 
 ### Account-wide vs per-bot; bot info; work files

@@ -61,7 +61,7 @@ All names and content in the shots are synthetic.
 
 ## Layout model
 
-- The main window has four regions: title bar, sidebar, workspace, and right rail. Sidebar and rail behave as in M1 (resize, collapse, rail floating below 1100 px). Below 1100 px the open rail floats under the title bar, and the workspace keeps a right margin of the rail's width so the chat, its title, and the Workers dock stay beside the rail. When the window cannot fit the sidebar, that rail, and a 240 px chat, the sidebar uses the avatar rail until the rail closes or the window grows. Expanding the sidebar in that state closes the rail.
+- The main window has three regions: title bar, sidebar, and workspace. There is no right sidebar, and the workspace does not keep a right margin for one. The sidebar still resizes and collapses as in M1.
 - The workspace holds a split tree. An inner node splits its area into a row or a column of two or more children with fractional sizes. A leaf is one pane or a tab group. ADR 0010 fixes the data shape; ADR 0014 adds the tab group.
 - Every pane shows one thing. A tab group shows one of its tabs at a time under a tab strip (see Tab groups).
 - The default layout is one chat pane, so a fresh install looks like M1.
@@ -220,7 +220,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 | Bots | Each bot with avatar and its last message as a one-line preview, ⌘⌥1–⌘⌥8 |
 | Chats | Recent chats by title and bot |
 | Workspace | New tab, Next tab, Previous tab, Move tab to new pane, Move pane to tabs, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
-| Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane"), Open artifact… (lists artifacts when the server has `artifact.list`, spec [0035](0035-artifacts.md)) |
+| Open | Workers (the current bot's worker column), New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane"), Open artifact… (lists artifacts when the server has `artifact.list`, spec [0035](0035-artifacts.md)) |
 | Settings | Settings sections, theme, clear browsing history |
 
 - With an empty query: Bots, then the five most recent actions under Workspace. Typing filters every group. A leading `>` limits results to actions.
@@ -228,6 +228,8 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 - Running an action closes the palette and returns focus to the affected pane.
 
 ## Right rail
+
+Removed (#912). The window has no right sidebar at any width, including a layout that saved the rail open. Workers open from chat cards and the command palette into the conversation column. Subagent follow-ups use that column. Bot info, including routines, opens from the title-bar bot pill. Memory is Settings → Memory.
 
 - The rail stays a list surface for status and steering. It does not host panes or full-height terminals any more.
 - Tabs: **Activity** (one activity list of chat runs and background runs — background/detached rows carry a Background badge and an All/Background filter; then Subagents, Approvals, and Upcoming routines; empty sections stay hidden), **Runs** (New terminal, New run, terminals, and runs from every location; padding matches the other rail tabs), **Memory** (as M1).

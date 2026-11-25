@@ -344,6 +344,13 @@ function serverBotDocument({ onEdit, card }) {
     querySelector: (selector) => {
       if (selector === ".assistant[data-rail='closed']") return null;
       if (selector === ".assistant[data-rail='open']") return null;
+      if (selector === ".titlebar button.context-chip") {
+        return {
+          getAttribute: (name) => (name === "aria-label" ? "Operations" : null),
+          click() {},
+        };
+      }
+      if (selector === ".bot-info [aria-label='Routines']") return {};
       if (selector.startsWith(".briefing-card")) return card;
       return onEdit(selector);
     },
@@ -365,7 +372,7 @@ test("routine-dialog opens Edit on the routine of each kind and waits for its fi
       globalThis.document = serverBotDocument({
         card: {},
         onEdit: (selector) => {
-          if (selector === `.right-rail button[aria-label='Edit ${name}']`)
+          if (selector === `.bot-info button[aria-label='Edit ${name}']`)
             return {
               click: () => {
                 setTimeout(() => {

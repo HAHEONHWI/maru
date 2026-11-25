@@ -132,11 +132,10 @@ describe('shell layout CSS contracts', () => {
     )
   })
 
-  it('floats the open right rail under the title bar and beside the chat', () => {
+  it('does not reserve workspace margin for an open right rail', () => {
     const squashed = squash(panelCss)
-    expect(squashed).toContain(
-      "@media (max-width: 1100px) { .right-rail { position: absolute; top: var(--size-topbar); right: 0; bottom: 0; z-index: var(--z-rail); box-shadow: var(--shadow-lg); } .assistant[data-rail='open'] .workspace { margin-right: var(--right-rail-width); } }",
-    )
+    expect(squashed).not.toContain(".assistant[data-rail='open'] .workspace { margin-right:")
+    expect(squashed).not.toContain('.right-rail { position: absolute;')
   })
 
   it("pads the sidebar scroller so the first bot's focus ring is not clipped in either layout", () => {

@@ -1149,17 +1149,22 @@ html:lang(ko)
   height: var(--size-avatar-md);
   padding: 0 var(--space-3) 0 var(--space-1-5);
   border-radius: var(--radius-full);
-  background: var(--bg-active);
-  box-shadow:
-    inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
-    var(--shadow-sm);
+  background: transparent;
   font-weight: var(--weight-medium);
   transition: background var(--duration-fast) var(--easing);
 }
 
-.context-chip:hover,
-.context-chip[data-state='open'] {
-  background: var(--bg-elevated);
+button.context-chip {
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg-hover);
+}
+
+button.context-chip:hover {
+  background: var(--bg-active);
+}
+
+button.context-chip:active {
+  background: var(--bg-secondary-active);
 }
 
 .context-chip[data-static='true'] {
@@ -5528,21 +5533,6 @@ button.library-row:hover {
 
 .hex-input[aria-invalid='true'] {
   border-color: var(--text-danger-primary);
-}
-
-@media (max-width: 1100px) {
-  .right-rail {
-    position: absolute;
-    top: var(--size-topbar);
-    right: 0;
-    bottom: 0;
-    z-index: var(--z-rail);
-    box-shadow: var(--shadow-lg);
-  }
-
-  .assistant[data-rail='open'] .workspace {
-    margin-right: var(--right-rail-width);
-  }
 }
 
 @keyframes spin {

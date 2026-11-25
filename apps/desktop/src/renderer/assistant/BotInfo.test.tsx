@@ -57,7 +57,11 @@ vi.mock('./context', async () => {
     useAssistant: () => ({ store: { dispatch }, memory }),
     useAssistantState: () => ({
       runs: {},
+      optimistic: null,
       index: {
+        server: { kind: 'connected' },
+        agents: [],
+        sessions: [],
         routines: [
           routine('r1', 'test-bot', 'Morning digest'),
           routine('r2', 'other-bot', 'Other routine'),
@@ -126,12 +130,12 @@ describe('BotInfo', () => {
     expect(loadPinnedAgents()).toContain('test-bot')
   })
 
-  it('opens this bot’s memory in the rail', () => {
-    const { onClose } = renderInfo()
+  it('opens this bot’s memory in Settings', () => {
+    const { onClose, onOpenSettings } = renderInfo()
     fireEvent.click(screen.getByRole('button', { name: 'Open memory' }))
-    expect(dispatch).toHaveBeenCalledWith({ type: 'select-agent', agentId: 'test-bot' })
-    expect(dispatch).toHaveBeenCalledWith({ type: 'rail-tab', tab: 'memory' })
+    expect(onOpenSettings).toHaveBeenCalledWith('memory')
     expect(onClose).toHaveBeenCalled()
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('sends shared skills and tools to account settings', () => {

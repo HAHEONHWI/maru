@@ -14,7 +14,8 @@ import { formatDuration } from './format'
 import { Icon } from './icons'
 import { ServerWorkerTerminal } from './ServerWorkerTerminal'
 import { StartWorkerDialog } from './StartWorkerDialog'
-import { selectAgents, selectSessionTimeline } from './store'
+import { selectAgents, selectRecentSubagents, selectSessionTimeline } from './store'
+import { SubagentList } from './Subagents'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
 import { WorkerDeviceChip, WorkerDot, WorkerList } from './WorkerRows'
@@ -452,6 +453,21 @@ function WorkerDetailView({
   )
 }
 
+const RECENT_SUBAGENTS = 6
+
+function RecentSubagents({ agentId }: { agentId: string }) {
+  const state = useAssistantState()
+  const now = useNow(true, 60_000)
+  const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
+  if (subagents.length === 0) return null
+  return (
+    <section className="worker-pane-subagents" aria-label="Subagents">
+      <h3 className="worker-section-title">Subagents</h3>
+      <SubagentList subagents={subagents} now={now} label="Recent subagents" />
+    </section>
+  )
+}
+
 const SECTION_TITLES: Record<keyof WorkerSections, string> = {
   running: 'Running',
   finished: 'Finished',
@@ -520,6 +536,7 @@ export function WorkerPane({
           </header>
           <div className="worker-pane-scroll">
             <WorkerSectionList agentId={agentId} workers={workers} />
+            <RecentSubagents agentId={agentId} />
           </div>
           {api?.start ? (
             <StartWorkerDialog

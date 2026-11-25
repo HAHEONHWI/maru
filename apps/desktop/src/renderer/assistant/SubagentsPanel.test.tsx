@@ -3,8 +3,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex, Message, Run, Subagent } from '../../shared/assistant'
 import { AssistantApp } from './AssistantPanel'
+import { botComputerStore } from './botComputerModel'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  botComputerStore.close()
+})
 
 const MAIN = 'agent:chief:main'
 const childKey = (letter: string) => `agent:chief:subagent:${letter}`
@@ -152,11 +156,11 @@ describe('subagents', () => {
     )
   })
 
-  it('counts running subagents above the composer and opens Activity from the chip', async () => {
+  it('counts running subagents above the composer and opens Workers from the chip', async () => {
     await renderPanel()
     fireEvent.click(screen.getByRole('button', { name: '2 subagents' }))
 
-    expect(screen.getByRole('tab', { name: 'Workers', selected: true })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Workers' })).toBeTruthy()
     const list = screen.getByRole('list', { name: 'Recent subagents' })
     expect(
       within(list)

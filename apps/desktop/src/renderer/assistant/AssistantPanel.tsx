@@ -24,10 +24,9 @@ import {
   startPaneWindows,
   startWorkspacePersistence,
 } from '../workspace/workspaceStore'
-import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
-import { sidebarFoldsForOpenRail, sidebarToggleAction } from './shellFit'
+import { SIDEBAR_WIDTH } from './panelWidths'
+import { shellRailOpen } from './shellFit'
 import { NewBotDialog } from './NewBotDialog'
-import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
@@ -44,6 +43,7 @@ import './fonts.css'
 import './tokens.css'
 import './panel.css'
 import './motion.css'
+import '../runs/runs.css'
 
 const SettingsModal = lazy(() =>
   import('./SettingsModal').then((mod) => ({ default: mod.SettingsModal })),
@@ -56,17 +56,6 @@ type Overlay =
   | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
 
-function useLayoutWidth(): number {
-  const [width, setWidth] = useState(() => document.documentElement.clientWidth)
-  useEffect(() => {
-    const read = () => setWidth(document.documentElement.clientWidth)
-    read()
-    window.addEventListener('resize', read)
-    return () => window.removeEventListener('resize', read)
-  }, [])
-  return width
-}
-
 function Panel() {
   const { store, platform, versions, connection, workspaceLayout } = useAssistant()
   const state = useAssistantState()
@@ -75,27 +64,12 @@ function Panel() {
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const sidebar = usePanelWidth(SIDEBAR_WIDTH)
-  const rightRail = usePanelWidth(RIGHT_RAIL_WIDTH)
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
+  const railOpen = shellRailOpen(state.rail.open)
 
-  const layoutWidth = useLayoutWidth()
-  const fit = {
-    windowWidth: layoutWidth,
-    sidebarWidth: sidebar.width,
-    railWidth: rightRail.width,
-    railOpen: state.rail.open,
-    userCollapsed: collapsed,
-  }
-  const sidebarCollapsed = collapsed || sidebarFoldsForOpenRail(fit)
-  const toggleSidebar = () => {
-    if (sidebarToggleAction(fit) === 'expand-and-close-rail') {
-      setCollapsed(false)
-      store.dispatch({ type: 'rail-open', open: false })
-      return
-    }
-    setCollapsed((value) => !value)
-  }
+  const toggleSidebar = () => setCollapsed((value) => !value)
+  const sidebarCollapsed = collapsed
   const collapseSidebarToRail = () => setCollapsed(true)
   const setSidebarWidth = (next: number) => {
     setCollapsed(false)
@@ -137,8 +111,6 @@ function Panel() {
   }, [workspaceLayout])
   useEffect(() => {
     const onMeasure = () => {
-      store.dispatch({ type: 'rail-open', open: true })
-      store.dispatch({ type: 'rail-tab', tab: 'runs' })
       void import('../runs/terminal/useGhosttyTerminal')
       void import('./Markdown')
       void import('./SettingsModal')
@@ -234,7 +206,6 @@ function Panel() {
 
   const panelStyle = {
     '--sidebar-width': `${sidebar.width}px`,
-    '--right-rail-width': `${rightRail.width}px`,
   } as CSSProperties
 
   return (
@@ -246,7 +217,7 @@ function Panel() {
         data-theme={resolvedTheme}
         data-material={appearance.material}
         data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
-        data-rail={state.rail.open ? 'open' : 'closed'}
+        data-rail={railOpen ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
         data-resizing={resizing ? 'true' : undefined}
         style={panelStyle}
@@ -280,14 +251,6 @@ function Panel() {
             onOpenConnection={() => openSettings('connection')}
             onNewBot={openNewBot}
             onOpenAccount={() => openSettings('account')}
-          />
-          <RightRail
-            width={rightRail.width}
-            widthMin={rightRail.min}
-            widthMax={rightRail.max}
-            onWidthChange={rightRail.setWidth}
-            onWidthReset={rightRail.resetWidth}
-            onResizeDragChange={setResizing}
           />
         </div>
         {overlay.kind === 'palette' && (

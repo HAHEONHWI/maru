@@ -112,14 +112,16 @@ async function renderPanel(api: AssistantApi = stubApi()) {
       connection={null}
     />,
   )
-  await screen.findByRole('heading', { name: 'Upcoming routines' })
+  const toolbar = await screen.findByRole('banner', { name: 'Toolbar' })
+  fireEvent.click(within(toolbar).getByRole('button', { name: 'Briefing' }))
+  await screen.findByRole('region', { name: 'Routines' })
   return api
 }
 
 describe('Upcoming routines', () => {
   it('shows schedule, next run, and last status on each row', async () => {
     await renderPanel()
-    const section = screen.getByRole('heading', { name: 'Upcoming routines' }).closest('section')
+    const section = screen.getByRole('region', { name: 'Routines' })
     expect(section).toBeTruthy()
     const list = within(section as HTMLElement)
     expect(list.getByText('Morning briefing')).toBeTruthy()
@@ -165,7 +167,7 @@ describe('Upcoming routines', () => {
     const openSession = vi.fn(async () => [] as Message[])
     await renderPanel(stubApi({ openRoutineSession, openSession }))
 
-    const section = screen.getByRole('heading', { name: 'Upcoming routines' }).closest('section')
+    const section = screen.getByRole('region', { name: 'Routines' })
     const open = within(section as HTMLElement)
       .getByText('Morning briefing')
       .closest('button.routine-row-open')
@@ -241,7 +243,7 @@ describe('Upcoming routines for a Maru Server bot', () => {
   it('offers New routine with no routines yet and creates one on the server', async () => {
     const api = serverApi([])
     await renderPanel(api)
-    expect(screen.getByText('No routines yet.')).toBeTruthy()
+    expect(screen.getByText('No routines for this bot.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'New routine' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Alerts' } })
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Check my inbox' } })

@@ -110,6 +110,14 @@ type PaletteItem =
       choice: ArtifactChoice
       files: readonly ListedArtifact[]
     }
+  | {
+      kind: 'subagent'
+      id: string
+      sessionKey: string
+      title: string
+      detail: string
+      icon: IconName
+    }
 
 type Section = { label: string; items: PaletteItem[] }
 
@@ -262,6 +270,21 @@ function buildRootSections(
             icon: 'fileText' as const,
           }))
 
+  const subagentItems: PaletteItem[] =
+    actionsOnly || !query
+      ? []
+      : Object.values(state.subagents)
+          .filter((subagent) => matches(query, subagent.label, subagent.activity ?? '', 'subagent'))
+          .slice(0, 8)
+          .map((subagent) => ({
+            kind: 'subagent' as const,
+            id: `subagent:${subagent.sessionKey}`,
+            sessionKey: subagent.sessionKey,
+            title: subagent.label,
+            detail: 'Subagent',
+            icon: 'subagents' as const,
+          }))
+
   const urlItems: PaletteItem[] = []
   if (!actionsOnly && query && !idle && /:\/\/|\.|localhost|127\.0\.0\.1|\[::1\]/i.test(trimmed)) {
     const normalized = normalizeAddress(trimmed)
@@ -286,7 +309,11 @@ function buildRootSections(
     },
     {
       label: 'Open',
-      items: [...openActions.map((action) => actionItem(action, platform, ctx)), ...urlItems],
+      items: [
+        ...openActions.map((action) => actionItem(action, platform, ctx)),
+        ...subagentItems,
+        ...urlItems,
+      ],
     },
     {
       label: 'Settings',
@@ -446,6 +473,7 @@ function Row({ item }: { item: PaletteItem }) {
     case 'open-url':
     case 'artifact':
     case 'document':
+    case 'subagent':
       return (
         <>
           <span className="palette-row-icon">
@@ -595,6 +623,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
       case 'artifact':
         if (item.choice.kind === 'document') openDocumentTab(item.choice.documentId)
         else openListedArtifact(item.choice.entry, item.files)
+        return
+      case 'subagent':
+        store.dispatch({ type: 'select-subagent', sessionKey: item.sessionKey })
         return
     }
   }
