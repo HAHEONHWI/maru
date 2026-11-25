@@ -288,7 +288,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return await runConnector(parsed.connector, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "plugin") {
-      return await runPlugin(parsed.plugin, dataPaths(dataDir).socketPath, { ...options, env });
+      return await runPlugin(parsed.plugin, dataPaths(dataDir).socketPath, { ...options, env }, dataDir);
     }
     if (parsed.command === "model") {
       return await runModel(parsed.model, dataPaths(dataDir).socketPath, env);

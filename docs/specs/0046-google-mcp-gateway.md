@@ -64,6 +64,8 @@ Dynamic registration accepts only `http` loopback (`127.0.0.1` or `localhost`, a
 
 `catalog/google/maru.json` sets `auth` to `oauth` and `fields` to `[]` for all three connectors. `mcp.json` lists the gateway URL first and keeps the `stdio` bridge. The plugin reader picks the first server that can carry the auth, so the gateway URL is the one Settings uses. The bridge remains for a custom connector that supplies the user's own client.
 
+The catalog version of this plugin is `1.1.0`. On the next daemon start, an install that is still the `1.0.0` plugin (`auth: key` and the stdio bridge) is updated in place to these three gateway connectors with `auth: oauth`. Connections, tool rules, and the enabled flag stay. The key fields are cleared. Spec [0028](0028-connectors.md) describes the update.
+
 Tool definitions are shared by `catalog/google/server/tools.mjs`. The bridge and the Worker call the same functions. Delete tools stay `irreversible`. `gmail_send_message` stays `send`.
 
 ## Owner setup

@@ -246,7 +246,7 @@ function insertPlugin(db: DatabaseSync, manifest: PluginManifest, source: "catal
   ).run(parsed.value.id, parsed.value.version, parsed.value.title, parsed.value.source, parsed.value.hash, parsed.value.installedAt, JSON.stringify(parsed.value.skills));
 }
 
-function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: ParsedConnector, dataDir: string): void {
+export function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: ParsedConnector, dataDir: string): void {
   const trust = connector.trustReadOnly ? 1 : 0;
   if (connector.transport === "http") {
     db.prepare(
@@ -288,7 +288,7 @@ function insertPluginConnector(db: DatabaseSync, pluginId: string, connector: Pa
 }
 
 /** A folder inside the data directory is stored relative to it, so a restored backup finds it under another home. */
-function storedCwd(cwd: string | null, dataDir: string, pluginId: string): string {
+export function storedCwd(cwd: string | null, dataDir: string, pluginId: string): string {
   const pluginDir = join(dataDir, "plugins", pluginId);
   const resolved = cwd === null ? pluginDir : isAbsolute(cwd) ? cwd : resolve(pluginDir, cwd);
   const inside = relative(resolve(dataDir), resolved);
@@ -341,6 +341,10 @@ function stageCopy(source: string, stage: string): void {
     removeTree(stage);
     throw error;
   }
+}
+
+export function replaceTree(source: string, dest: string, stage: string): void {
+  place(source, dest, stage);
 }
 
 function place(source: string, dest: string, stage: string): void {

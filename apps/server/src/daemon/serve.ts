@@ -24,6 +24,7 @@ import {
   type ToolOutcome,
 } from "../loop/engine.js";
 import { ensureShippedSkills } from "../skills/skills.js";
+import { updateInstalledCatalogPlugins } from "../plugins/update.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { startCapacitySweep } from "../devices/capacity.js";
@@ -371,6 +372,16 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     } catch (error) {
       const message = error instanceof Error ? error.message : "the desktop plugin was not installed";
       logger.write("error", "desktop plugin", { message });
+    }
+    try {
+      await updateInstalledCatalogPlugins(db, secrets, paths.root, services.now().toISOString(), "local", {
+        log(message) {
+          logger.write("error", "plugin update", { message });
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "catalog plugins were not updated";
+      logger.write("error", "plugin update", { message });
     }
     interruptRunningTurns(db, services.now().toISOString());
     await removeUploadRoot(paths.root);
