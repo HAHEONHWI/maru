@@ -1,15 +1,23 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { AccountLog } from "../accounts/accounts.js";
 import { readBot } from "../bots/bots.js";
 import { exchangeForDelivery } from "../bots/exchange.js";
+import {
+  EXCHANGE_CAP,
+  EXCHANGE_CAP_REASON,
+  exchangeTurnCount,
+  insertExchangeLimit,
+  logSkippedExchange,
+} from "../bots/exchange-cap.js";
 import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
-import { int, text, textOrNull } from "../db/rows.js";
+import { text, textOrNull } from "../db/rows.js";
 import { onBotTurnEnded, startTurn, type LoopHost } from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 
-const EXCHANGE_CAP = 5;
+type DeliveryHost = LoopHost & { readonly log?: AccountLog };
 
 type BotMessageRequest = {
   readonly caller: Caller;
@@ -31,44 +39,13 @@ type BotMessageInput = BotMessageRequest | ResolvedBotMessage;
 type BotMessageResult = {
   readonly message: string;
   readonly turn: string | null;
+  readonly reason?: string;
 };
 
-export function deliverBotMessage(host: LoopHost, input: BotMessageInput): BotMessageResult {
-  return withTransaction(host.db, () => {
-    const senderId = senderOf(input);
-    if (input.text.trim().length === 0) throw new MethodError("invalid_params", "a message needs text");
-    const sender = readBot(host.db, senderId);
-    if (sender === null) throw new MethodError("not_found", `no bot ${senderId}`);
-    const recipient = readBot(host.db, input.bot);
-    if (recipient === null) throw new MethodError("not_found", `no bot ${input.bot}`);
-    if (recipient.id === sender.id) throw new MethodError("invalid_params", "a bot cannot message itself");
-    const existing = messageForKey(host.db, input.key);
-    if (existing !== null) return existing;
-    const conversationId = mainConversation(host.db, recipient.id);
-    const count = botTurnCount(host.db, conversationId);
-    const messageId = randomUUID();
-    const body = messageText(sender.name, input.text);
-    const createdAt = host.now().toISOString();
-    const marked = exchangeForDelivery(host.db, input.key, sender.id, recipient.id);
-    insertMessage(host.db, {
-      id: messageId,
-      conversationId,
-      kind: "event",
-      authorBotId: sender.id,
-      turnId: null,
-      text: body,
-      data: { type: "bot-message", from: sender.id, key: input.key, exchange: marked },
-      createdAt,
-      unread: false,
-    });
-    let turn: string | null = null;
-    if (count < EXCHANGE_CAP) {
-      turn = startTurn(host, { conversationId, trigger: "bot", prompt: body }).turn;
-      host.db.prepare("UPDATE messages SET turn_id = ? WHERE id = ?").run(turn, messageId);
-    }
-    appendEvent(host.db, { type: "message", ref: messageId, createdAt });
-    return { message: messageId, turn };
-  });
+export function deliverBotMessage(host: DeliveryHost, input: BotMessageInput): BotMessageResult {
+  const outcome = withTransaction(host.db, () => deliverOnce(host, input));
+  if (outcome.skippedExchange !== null) logSkippedExchange(host.log, outcome.skippedExchange);
+  return outcome.result;
 }
 
 export function deliverBotAnswer(host: LoopHost, turnId: string, text: string): void {
@@ -80,6 +57,51 @@ export function deliverBotAnswer(host: LoopHost, turnId: string, text: string): 
 }
 
 onBotTurnEnded(deliverBotAnswer);
+
+function deliverOnce(host: DeliveryHost, input: BotMessageInput): {
+  readonly result: BotMessageResult;
+  readonly skippedExchange: string | null;
+} {
+  const senderId = senderOf(input);
+  if (input.text.trim().length === 0) throw new MethodError("invalid_params", "a message needs text");
+  const sender = readBot(host.db, senderId);
+  if (sender === null) throw new MethodError("not_found", `no bot ${senderId}`);
+  const recipient = readBot(host.db, input.bot);
+  if (recipient === null) throw new MethodError("not_found", `no bot ${input.bot}`);
+  if (recipient.id === sender.id) throw new MethodError("invalid_params", "a bot cannot message itself");
+  const existing = messageForKey(host.db, input.key);
+  if (existing !== null) return { result: existing, skippedExchange: null };
+  const conversationId = mainConversation(host.db, recipient.id);
+  const messageId = randomUUID();
+  const body = messageText(sender.name, input.text);
+  const createdAt = host.now().toISOString();
+  const marked = exchangeForDelivery(host.db, input.key, sender.id, recipient.id);
+  const count = exchangeTurnCount(host.db, marked.id);
+  insertMessage(host.db, {
+    id: messageId,
+    conversationId,
+    kind: "event",
+    authorBotId: sender.id,
+    turnId: null,
+    text: body,
+    data: { type: "bot-message", from: sender.id, key: input.key, exchange: marked },
+    createdAt,
+    unread: false,
+  });
+  let turn: string | null = null;
+  if (count < EXCHANGE_CAP) {
+    turn = startTurn(host, { conversationId, trigger: "bot", prompt: body }).turn;
+    host.db.prepare("UPDATE messages SET turn_id = ? WHERE id = ?").run(turn, messageId);
+  } else {
+    insertExchangeLimit(host.db, conversationId, createdAt);
+  }
+  appendEvent(host.db, { type: "message", ref: messageId, createdAt });
+  if (turn !== null) return { result: { message: messageId, turn }, skippedExchange: null };
+  return {
+    result: { message: messageId, turn: null, reason: EXCHANGE_CAP_REASON },
+    skippedExchange: marked.id,
+  };
+}
 
 function senderOf(input: BotMessageInput): string {
   if ("senderId" in input) return input.senderId;
@@ -107,15 +129,9 @@ function messageForKey(db: DatabaseSync, key: string): BotMessageResult | null {
     )
     .get(key);
   if (row === undefined) return null;
-  return { message: text(row, "id"), turn: textOrNull(row, "turn_id") };
-}
-
-function botTurnCount(db: DatabaseSync, conversationId: string): number {
-  const row = db
-    .prepare("SELECT count(*) AS n FROM turns WHERE conversation_id = ? AND trigger = 'bot'")
-    .get(conversationId);
-  if (row === undefined) return 0;
-  return int(row, "n");
+  const turn = textOrNull(row, "turn_id");
+  if (turn === null) return { message: text(row, "id"), turn: null, reason: EXCHANGE_CAP_REASON };
+  return { message: text(row, "id"), turn };
 }
 
 function mainConversation(db: DatabaseSync, botId: string): string {
