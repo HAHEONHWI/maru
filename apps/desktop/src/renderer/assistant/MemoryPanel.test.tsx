@@ -72,7 +72,7 @@ async function renderWithMemory(memory: MemoryApi) {
       memory={memory}
     />,
   )
-  await screen.findByRole('button', { name: 'Chief, Idle' })
+  await screen.findByRole('button', { name: 'Chief' })
   const toggle = screen.queryByRole('button', { name: 'Show activity' })
   if (toggle) fireEvent.click(toggle)
   // Radix Tabs selects on mouseDown, not click (jsdom).

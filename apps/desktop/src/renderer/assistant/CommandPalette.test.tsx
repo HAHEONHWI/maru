@@ -87,7 +87,7 @@ async function renderPanel() {
       connection={null}
     />,
   )
-  await screen.findByLabelText('Chief of Staff')
+  await screen.findByLabelText('Chief of Staff', { selector: '.context-chip' })
 }
 
 const press = (key: string) => fireEvent.keyDown(window, { key, ctrlKey: true })
@@ -121,7 +121,7 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
 
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
-    expect(screen.getByLabelText('Writing')).toBeTruthy()
+    expect(screen.getByLabelText('Writing', { selector: '.context-chip' })).toBeTruthy()
   })
 
   it('moves the highlight with the arrow keys', async () => {
@@ -131,16 +131,16 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    expect(screen.getByLabelText('Research')).toBeTruthy()
+    expect(screen.getByLabelText('Research', { selector: '.context-chip' })).toBeTruthy()
   })
 
   it('jumps to agents with Ctrl+Alt+1 through Ctrl+Alt+8 and lists the shortcut', async () => {
     await renderPanel()
     pressBot(3)
-    expect(screen.getByLabelText('Writing')).toBeTruthy()
+    expect(screen.getByLabelText('Writing', { selector: '.context-chip' })).toBeTruthy()
 
     pressBot(1)
-    expect(screen.getByLabelText('Chief of Staff')).toBeTruthy()
+    expect(screen.getByLabelText('Chief of Staff', { selector: '.context-chip' })).toBeTruthy()
 
     press('k')
     expect(optionNames()[1]).toContain('Ctrl+Alt+2')

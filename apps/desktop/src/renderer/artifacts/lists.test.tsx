@@ -252,7 +252,7 @@ describe('command palette artifacts', () => {
         connection={null}
       />,
     )
-    await screen.findByLabelText('Chief')
+    await screen.findByLabelText('Chief', { selector: '.context-chip' })
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
     fireEvent.change(input, { target: { value: 'artifact' } })
@@ -285,7 +285,7 @@ describe('command palette artifacts', () => {
         connection={null}
       />,
     )
-    await screen.findByLabelText('Chief')
+    await screen.findByLabelText('Chief', { selector: '.context-chip' })
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
     fireEvent.change(input, { target: { value: 'artifact' } })
@@ -324,7 +324,7 @@ describe('command palette artifacts', () => {
         connection={null}
       />,
     )
-    await screen.findByLabelText('Chief')
+    await screen.findByLabelText('Chief', { selector: '.context-chip' })
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
     fireEvent.change(input, { target: { value: 'artifact' } })

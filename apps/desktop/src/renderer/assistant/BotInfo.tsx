@@ -5,7 +5,8 @@ import type { Agent } from '../../shared/assistant'
 import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar } from './Avatar'
+import { AgentAvatar, WorkingRing } from './Avatar'
+import { useBotWorking } from './avatarActivity'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
@@ -113,6 +114,7 @@ export function BotInfo({
   const state = useAssistantState()
   const now = useNow(true, 30_000)
   const appearance = useResolvedAppearance(agent.id, agent.name)
+  const working = useBotWorking(agent.id)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const pinned = pinnedIds.includes(agent.id)
   const routines = state.index.routines.filter((routine) => routine.agentId === agent.id)
@@ -138,7 +140,10 @@ export function BotInfo({
             </header>
             <div className="bot-info-body">
               <div className="bot-info-identity">
-                <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+                <span className="bot-avatar-frame">
+                  <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+                  {working ? <WorkingRing /> : null}
+                </span>
                 <div className="bot-info-names">
                   <span className="bot-info-name">{appearance.displayName}</span>
                   {agent.title ? <span className="bot-info-title">{agent.title}</span> : null}

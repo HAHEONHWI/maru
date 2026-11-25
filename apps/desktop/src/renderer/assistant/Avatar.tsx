@@ -1,8 +1,6 @@
 import type { AvatarId, ResolvedAgentAppearance } from '../../shared/agent-appearance'
-import type { AgentStatus } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatarIcon } from './avatars'
-import { STATUS_LABELS } from './format'
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -37,8 +35,9 @@ export function AvatarPreview({
   return <Avatar appearance={{ avatarId, colorSlot, displayName: '' }} size={size} />
 }
 
-export function StatusDot({ status }: { status: AgentStatus }) {
-  return <span className="status-dot" data-status={status} title={STATUS_LABELS[status]} />
+/** Pulsing ring shown only while this bot has a running turn. */
+export function WorkingRing() {
+  return <span className="avatar-working-ring" data-working="" aria-hidden="true" />
 }
 
 export function CountBadge({ count, label }: { count: number; label: string }) {

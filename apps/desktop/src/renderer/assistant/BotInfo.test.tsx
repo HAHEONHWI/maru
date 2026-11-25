@@ -56,6 +56,7 @@ vi.mock('./context', async () => {
     ...actual,
     useAssistant: () => ({ store: { dispatch }, memory }),
     useAssistantState: () => ({
+      runs: {},
       index: {
         routines: [
           routine('r1', 'test-bot', 'Morning digest'),
