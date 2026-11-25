@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { cleanup, render } from '@testing-library/react'
+import { createElement } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { providerMarkId, PROVIDER_MARK_IDS } from '../provider-mark-paths'
+import { AppMark } from './app-mark'
+import { parseMark } from './parse-mark'
+import { ProviderMark } from './provider-mark'
+
+const vendor = join(__dirname, 'vendor')
+
+function read(path: string): string {
+  return readFileSync(join(vendor, path), 'utf8')
+}
+
+function files(dir: string): string[] {
+  return readdirSync(join(vendor, dir)).filter((name) => name.endsWith('.svg'))
+}
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('vendored service marks', () => {
+  it('keeps every provider mark and paints it with currentColor', () => {
+    const names = files('provider').map((name) => name.replace(/\.svg$/, ''))
+    expect(names.sort()).toEqual([...PROVIDER_MARK_IDS].sort())
+    for (const id of PROVIDER_MARK_IDS) {
+      const svg = read(`provider/${id}.svg`)
+      const mark = parseMark(svg)
+      expect(svg).not.toMatch(/<(?:image|use)\b|xlink:href=|href="https?:/)
+      expect(mark.fill).toBe('currentColor')
+      expect(mark.paths.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('uses the published geometry for each agent', () => {
+    expect(read('provider/claude.svg')).toContain('m4.7144 15.9555')
+    expect(read('provider/openai.svg')).toContain('M22.2819 9.8211')
+    expect(read('provider/cursor.svg')).toContain('M11.503.131')
+    expect(read('provider/gemini.svg')).toContain('M11.04 19.32')
+    expect(read('provider/github.svg')).toContain('M23.922 16.997')
+    expect(read('provider/grok.svg')).toContain('fill-rule="evenodd"')
+    expect(read('provider/kiro.svg')).toContain('M4.594 6.677')
+    expect(read('provider/auggie.svg')).toContain('M78.844 464.762')
+    expect(providerMarkId('codex')).toBe('openai')
+    expect(providerMarkId('chatgpt')).toBe('openai')
+    expect(providerMarkId('copilot')).toBe('github')
+    expect(providerMarkId('antigravity')).toBe('gemini')
+    expect(providerMarkId('xai')).toBe('grok')
+    expect(providerMarkId('auggie')).toBe('auggie')
+    expect(providerMarkId('google')).toBe('google')
+  })
+
+  it('keeps catalogue logos in their brand colour and off the network', () => {
+    const names = files('apps').map((name) => name.replace(/\.svg$/, ''))
+    expect(names.sort()).toEqual(
+      [
+        'cloudflare',
+        'figma',
+        'github',
+        'gmail',
+        'google-calendar',
+        'google-drive',
+        'notion',
+        'slack',
+      ].sort(),
+    )
+    expect(read('apps/gmail.svg')).toContain('fill="#EA4335"')
+    expect(read('apps/google-calendar.svg')).toContain('fill="#4285F4"')
+    expect(read('apps/google-drive.svg')).toContain('fill="#4285F4"')
+    expect(read('apps/slack.svg')).toContain('fill="#4A154B"')
+    expect(read('apps/figma.svg')).toContain('fill="#F24E1E"')
+    expect(read('apps/cloudflare.svg')).toContain('fill="#F38020"')
+    expect(read('apps/github.svg')).toContain('fill="#181717"')
+    expect(read('apps/notion.svg')).toContain('fill="#000000"')
+    for (const name of names) {
+      expect(read(`apps/${name}.svg`)).not.toMatch(/<(?:image|use)\b|xlink:href=|href="https?:/)
+    }
+  })
+
+  it('draws a grey provider mark and a colour app logo', () => {
+    render(createElement(ProviderMark, { id: 'claude' }))
+    const agent = document.querySelector('svg.provider-mark')
+    expect(agent?.getAttribute('fill')).toBe('currentColor')
+    expect(agent?.querySelector('path')?.getAttribute('d')).toContain('m4.7144 15.9555')
+
+    render(createElement(AppMark, { id: 'gmail' }))
+    const app = document.querySelector('svg.app-mark-logo')
+    expect(app?.getAttribute('fill')).toBe('#EA4335')
+    expect(app?.querySelector('path')?.getAttribute('d')).toContain('M24 5.457')
+
+    render(createElement(AppMark, { id: 'notes' }))
+    expect(document.querySelectorAll('svg.app-mark-logo')).toHaveLength(1)
+    expect(document.querySelector('svg.app-mark:not(.app-mark-logo)')).not.toBeNull()
+
+    render(createElement(AppMark, { id: 'not-a-service' }))
+    expect(document.querySelector('.app-mark-fallback')?.textContent).toBe('N')
+  })
+})
