@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -185,6 +185,77 @@ test('desktop install on Linux points at Maru Server', { skip: skip || !linuxDes
   assert.match(res.stderr, /macOS arm64 only/)
   assert.match(res.stderr, /--server/)
   assert.equal(readlinkSync(box.link), join(box.serverDir, 'bin', 'maru'))
+})
+
+test('desktop dry-run accepts 0.1.0, v0.1.0, and latest on the new feed', { skip }, (t) => {
+  const box = sandbox(t)
+  writeExecutable(
+    join(box.stubs, 'uname'),
+    '#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; *) echo Darwin;; esac\n',
+  )
+  // Nothing listens here. The dry-run probe fails closed and still prints the path.
+  const base = 'http://127.0.0.1:1'
+  for (const version of ['0.1.0', 'v0.1.0']) {
+    const res = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: version, MARU_RELEASES_BASE: base })
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /path=v0\.1\.0/)
+    assert.match(res.stdout, /\/v0\.1\.0\/Maru-mac-arm64\.dmg/)
+    assert.match(res.stdout, new RegExp(`version=${version.replaceAll('.', '\\.')}`))
+  }
+  const latest = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: 'latest', MARU_RELEASES_BASE: base })
+  assert.equal(latest.status, 0, latest.stderr)
+  assert.match(latest.stdout, /path=0\/latest/)
+  assert.match(latest.stdout, /\/0\/latest\/Maru-mac-arm64\.dmg/)
+})
+
+test('server install accepts 0.1.0 and v0.1.0', { skip }, (t) => {
+  const box = sandbox(t)
+  const base = publishArchive(box, 'v0.1.0', '0.1.0')
+  const bare = install(box, ['--server'], { MARU_VERSION: '0.1.0', MARU_SOURCE_BASE: base })
+  assert.equal(bare.status, 0, bare.stderr)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
+  const tagged = install(box, ['--server'], { MARU_VERSION: 'v0.1.0', MARU_SOURCE_BASE: base })
+  assert.equal(tagged.status, 0, tagged.stderr)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
+})
+
+test('server latest resolves releases/latest to the v0.1.0 tag', { skip }, async (t) => {
+  const box = sandbox(t)
+  // A child process, because install() uses spawnSync and would block an in-process server.
+  const serverPath = join(box.root, 'latest-server.mjs')
+  writeFileSync(
+    serverPath,
+    [
+      "import { createServer } from 'node:http'",
+      'const server = createServer((req, res) => {',
+      "  const path = (req.url || '').split('?')[0]",
+      "  if (path === '/releases/latest') {",
+      '    const port = server.address().port',
+      "    res.writeHead(302, { Location: `http://127.0.0.1:${port}/releases/tag/v0.1.0` })",
+      '    res.end()',
+      '    return',
+      '  }',
+      "  res.writeHead(path === '/releases/tag/v0.1.0' ? 200 : 404)",
+      '  res.end()',
+      '})',
+      "server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port) + '\\n'))",
+      '',
+    ].join('\n'),
+  )
+  const child = spawn(process.execPath, [serverPath], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => child.kill())
+  const port = await new Promise((resolve, reject) => {
+    let buf = ''
+    child.stdout.on('data', (chunk) => {
+      buf += String(chunk)
+      const line = buf.split('\n')[0]
+      if (line) resolve(line)
+    })
+    child.on('exit', (code) => reject(new Error(`latest server exited ${code}`)))
+  })
+  const res = install(box, ['--server', '--dry-run'], { MARU_SOURCE_BASE: `http://127.0.0.1:${port}` })
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, new RegExp(`source-archive=http://127\\.0\\.0\\.1:${port}/archive/refs/tags/v0\\.1\\.0\\.tar\\.gz`))
 })
 
 test('--service is refused without --server', { skip }, (t) => {

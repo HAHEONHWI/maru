@@ -212,7 +212,10 @@ link to the same launcher.
 After desktop packaging, copy versioned electron-builder outputs to the stable
 names above, write matching `.sha256` files, upload them as workflow artifacts,
 attach them to the GitHub Release, and sync them to R2 with
-`scripts/publish-desktop-r2.sh` (S3 API + R2 secrets).
+`scripts/publish-desktop-r2.sh` (S3 API + R2 secrets). The sync uploads every
+file named by the updater yml (`url` and `path`) and fails if one of those
+files was not built. `desktop-build` signs and notarizes, and fails if the
+Apple secrets are missing.
 
 ## Security
 
@@ -251,12 +254,14 @@ Maru Server (`--server`):
 - `sh scripts/install.sh --server --dry-run`
 - `npm run test:scripts` runs `scripts/install.test.mjs`. It runs the
   installer in a temporary `HOME` with a stub `npm`, against a local source
-  directory and a `file://` source base, and uses no network. It covers: the
-  dry-run writes nothing; two installs leave one `maru`, a link to the
-  launcher, and the launcher runs the built CLI; the tag check and the
-  checksum pin; refusing Node older than 24; refusing to replace a `maru` it
-  did not write; a Linux desktop install refusing and leaving the server
-  `maru` link in place.
+  directory and a `file://` source base, and uses no public network. The
+  `latest` case uses a loopback HTTP server. It covers: the dry-run writes
+  nothing; two installs leave one `maru`, a link to the launcher, and the
+  launcher runs the built CLI; the tag check and the checksum pin; refusing
+  Node older than 24; refusing to replace a `maru` it did not write; a Linux
+  desktop install refusing and leaving the server `maru` link in place;
+  desktop `0.1.0`, `v0.1.0`, and `latest` on `desktop/0/latest`; a server
+  install of `0.1.0` and `v0.1.0`; `releases/latest` resolving to `v0.1.0`.
 - By hand before a release: a real `--server` install into a temporary `HOME`
   from a checkout (`MARU_SERVER_SOURCE`), then `maru serve`, `maru status` and
   `maru doctor` against a temporary `MARU_HOME`.
