@@ -37,6 +37,8 @@ const SETTINGS_TABS = [
 
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
+  { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
+  { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
   { id: "chat-server-refused", scenario: "refused", enter: null },
   { id: "chat-bot3", scenario: "default", enter: ["bot", 3] },
@@ -2489,6 +2491,17 @@ export async function enterState(action, arg, mac) {
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
+  }
+  if (action === "reply-strip") {
+    const button = await wait(
+      () => document.querySelector(".message[data-role='user'] button[aria-label='Reply (R)']"),
+      "Reply",
+    );
+    button.click();
+    return wait(
+      () => document.querySelector(".composer-context[data-kind='reply']"),
+      "reply strip",
+    ).then(() => true);
   }
   throw new Error(`unknown state action ${action}`);
 }

@@ -69,7 +69,7 @@ The server writes the answer in the same transaction as the message and sends a 
 
 ### Desktop
 
-The card is drawn in place of the bubble (DESIGN.md, Choice card). Pressing a row, or its key while the composer is empty and focused, sends the answer. Only the newest open card listens for keys, and a key never fires while an input method is composing or with a modifier held. The row locks before the server answers, so a double click sends once.
+The card is drawn in place of the bubble (DESIGN.md, Choice card). Horizontal padding inside the card and the left inset of each option row are about half the previous token spacing; the vertical rhythm stays the same. Pressing a row, or its key while the composer is empty and focused, sends the answer. Only the newest open card listens for keys, and a key never fires while an input method is composing or with a modifier held. The row locks before the server answers, so a double click sends once.
 
 ## Security & approvals
 
