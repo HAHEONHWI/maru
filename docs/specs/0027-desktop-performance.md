@@ -64,7 +64,7 @@ The numbers depend on the machine. Compare runs on the same machine, before and 
 
 ### Heavy code loads when it is used
 
-- The terminal engine (`ghostty-web`, WASM inlined) and `node-pty` load with the first terminal.
+- The Ghostty WASM module compiles once when the window opens. Each terminal still gets its own instance, because ghostty-web 0.4.0 stalls a shared instance after a terminal that held wide or emoji cells is freed. `node-pty` loads with the first terminal.
 - Markdown and its highlighter load with the first message. One highlighter instance is shared by every message.
 - The renderer bundle is minified.
 
@@ -107,6 +107,28 @@ Mounting every row takes a little longer in total than before because it now yie
 | Heap growth after 20 bot switches                 | -7.3 MB                 | -7.2 MB                       |
 
 The columns do not measure the same amount of work. A server bot's chat opens with the newest page of 50 rows from `conversation.read` and loads older pages on scroll, while fake mode puts all 600 rows in the store. Fake mode also runs the demo Workers' spinners while idle. The server column's worst scroll frame is likely the older page that loads when the scroll reaches the top; its negative DOM node growth fits that, because the reopen goes back to the newest page (not traced frame by frame). The server column has no Gateway: the Gateway-offline banner is on screen, and the reply is sent through the bridge, not the composer (see Benchmark).
+
+### Opening a terminal
+
+Issue #845. ⌘T used to run the steps below one after another: the tmux script, then `tmux -V` (a log line), then `Ghostty.load()`, then attach. The login PATH lookup also blocked the first open, because the runs registry waited for it.
+
+Measured on one Linux machine, medians of 10, before the change:
+
+| Step                                                      | Median |
+| --------------------------------------------------------- | ------ |
+| Login PATH lookup (first open only)                       | 278 ms |
+| `sh -s` creates the tmux window                           | 22 ms  |
+| `tmux -V` (log only, before the IPC returned)             | 3 ms   |
+| `Ghostty.load` in an Electron renderer, on every terminal | 9 ms   |
+| Import of `ghostty-web`                                   | 11 ms  |
+| Three attach tmux commands, then the first pty byte       | 15 ms  |
+| Rendered prompt (`capture-pane` until a non-space glyph)  | 250 ms |
+
+The rendered prompt is the shell's own startup (min 235 ms, max 280 ms). The first pty bytes, including a cursor, arrived with the attach: about 37 ms from the start of the script when WASM was not on that path.
+
+After the change the module compiles once at window start (about 1 ms to compile the wasm bytes in Node, and one 9 ms `Ghostty.load` in Electron). A warm open runs the script in parallel with instantiating that module (median 21 ms), does not wait for `tmux -V` (the three attach commands were median 14 ms), and draws the cursor before the prompt. The first pty byte was median 38 ms. The rendered prompt stayed median 250 ms, and the pane is already up, so a slow shell shows a cursor instead of a blank wait. A warm spare tmux session was not added: creating the window is about 22 ms, not the main cost. No ssh host with a live ControlMaster was available on this machine, so that target was not timed. Dropping `tmux -V` removes one round trip from an ssh open.
+
+Dev builds log `terminal open <key>: keyPress … firstPaint … ms`.
 
 ## Test plan
 

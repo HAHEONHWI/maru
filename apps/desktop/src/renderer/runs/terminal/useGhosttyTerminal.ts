@@ -18,6 +18,8 @@ import { copyTerminalSelection, pasteTerminalText, textFromPasteEvent } from './
 import { terminalDefersToApp } from '../../appShortcuts'
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
+import { loadGhosttyInstance } from './ghosttyModule'
+import type { TerminalOpenTrace } from './terminalOpenTiming'
 import type { TerminalSession, TerminalTransport } from './transport'
 import { TerminalWriteGate } from './writeGate'
 
@@ -98,7 +100,11 @@ export interface GhosttyTerminal {
 
 export function useGhosttyTerminal(
   transport: TerminalTransport,
-  { screenReader, activity = 'foreground' }: { screenReader: boolean; activity?: PaneActivity },
+  {
+    screenReader,
+    activity = 'foreground',
+    trace,
+  }: { screenReader: boolean; activity?: PaneActivity; trace?: TerminalOpenTrace },
 ): GhosttyTerminal {
   const [container, mount] = useState<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -138,12 +144,15 @@ export function useGhosttyTerminal(
     const cleanups: (() => void)[] = []
 
     void (async () => {
-      // One WASM instance per terminal: with a shared instance, freeing a
-      // terminal that held wide or emoji cells made the next resize of any
-      // other terminal stall for over ten seconds (ghostty-web 0.4.0).
-      const { FitAddon, Ghostty, Terminal } = await import('ghostty-web')
-      const ghostty = await Ghostty.load()
+      // One instance per terminal. ghostty-web 0.4.0 stalls a shared instance
+      // on the next resize after a terminal that held wide or emoji cells is
+      // freed. The module itself is compiled once (ghosttyModule.ts).
+      const [{ FitAddon, Terminal }, ghostty] = await Promise.all([
+        import('ghostty-web'),
+        loadGhosttyInstance(),
+      ])
       if (disposed) return
+      trace?.mark('wasmReady')
       setSession({ kind: 'connecting' })
       const term = new Terminal({
         ...terminalOptions(appearance, activityRef.current),
@@ -154,7 +163,15 @@ export function useGhosttyTerminal(
       const platform = runtimePlatform()
       const mac = platform === 'darwin'
       const previous = document.activeElement
+      // The grid (and its cursor) is on screen before attach, so a slow login
+      // shell does not leave the pane blank.
       term.open(container)
+      if (trace) {
+        const paintFrame = requestAnimationFrame(() => {
+          if (!disposed) trace.mark('firstPaint')
+        })
+        cleanups.push(() => cancelAnimationFrame(paintFrame))
+      }
       term.attachCustomKeyEventHandler((event) => terminalDefersToApp(event, platform))
       if (previous instanceof HTMLElement && previous !== document.body) previous.focus()
       fit.fit()
@@ -182,6 +199,7 @@ export function useGhosttyTerminal(
       })
       cleanups.push(
         transport.onData((data) => {
+          trace?.mark('firstByte')
           gate.push(data)
         }),
         transport.onStatus((status) => setSession({ kind: 'live', status })),
@@ -190,6 +208,7 @@ export function useGhosttyTerminal(
       const result = await transport
         .attach(term.cols, term.rows)
         .catch((error: unknown) => ({ kind: 'error' as const, reason: String(error) }))
+      if (!disposed) trace?.mark('transportAttached')
       if (disposed) {
         if (result.kind === 'live') transport.detach()
         return
@@ -275,7 +294,7 @@ export function useGhosttyTerminal(
       if (attached) transport.detach()
       for (const cleanup of cleanups.reverse()) cleanup()
     }
-  }, [container, transport, appearance, generation])
+  }, [container, transport, appearance, generation, trace])
 
   useEffect(() => {
     if (!screenReader || findOpen) {

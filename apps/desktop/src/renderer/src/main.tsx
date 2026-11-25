@@ -2,8 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { resolveEnvironment } from '../assistant/environment'
 import { appearanceStore } from '../assistant/settings'
+import { preloadGhosttyModule } from '../runs/terminal/ghosttyModule'
 import { App } from './App'
 import './styles.css'
+
+preloadGhosttyModule()
 
 appearanceStore.start()
 
