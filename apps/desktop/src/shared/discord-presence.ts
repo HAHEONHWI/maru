@@ -7,7 +7,7 @@ export type DiscordPresenceSnapshot = DiscordPresenceSettings & {
 }
 
 export const DISCORD_PRESENCE_DEFAULTS: DiscordPresenceSettings = {
-  enabled: false,
+  enabled: true,
 }
 
 export const DISCORD_PRESENCE_CHANNELS = {

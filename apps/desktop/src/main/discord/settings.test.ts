@@ -20,7 +20,7 @@ describe('discord presence settings', () => {
     const file = join(dir, 'discord-presence.json')
     const store = createDiscordPresenceSettingsStore(file)
     expect(store.current()).toEqual(DISCORD_PRESENCE_DEFAULTS)
-    expect(await store.load()).toEqual({ enabled: false })
+    expect(await store.load()).toEqual({ enabled: true })
 
     await store.save({ enabled: true })
     expect((await stat(file)).mode & 0o777).toBe(0o600)
