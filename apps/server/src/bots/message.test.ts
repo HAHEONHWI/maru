@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MethodName, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
+import { EXCHANGE_CAP_REASON } from "../bots/exchange-cap.js";
 import { parseBotArgs } from "../cli/bot.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
@@ -23,7 +24,10 @@ const extra: DatabaseSync[] = [];
 const releases: Array<(events: ModelEvent[]) => void> = [];
 
 afterEach(async () => {
-  for (const release of releases.splice(0)) release(reply(""));
+  for (let guard = 0; guard < 20 && releases.length > 0; guard += 1) {
+    for (const release of releases.splice(0)) release(reply(""));
+    await pause(10);
+  }
   setToolRunner(unavailableTool);
   for (const client of clients.splice(0)) client.close();
   for (const db of extra.splice(0)) db.close();
@@ -111,38 +115,69 @@ describe("bot messages", () => {
     expect(page.turns.filter((turn) => turn.trigger === "bot")).toHaveLength(1);
   });
 
-  it("writes a sixth event and starts no sixth turn", async () => {
+  it("refuses the sixth message in one exchange and says why", async () => {
     const world = await boot("quiet");
-    const sentA = ok<"conversation.send">(
-      await world.a.call("conversation.send", { conversation: world.conversationA, id: "msg-a", text: "from a" }),
-    );
-    const tokenA = await untilToken(sentA.turn);
-    const env = tokenEnv(tokenA);
-    const results = [];
-    for (let index = 1; index <= 6; index += 1) {
-      results.push(
-        await callMethod(
-          world.daemon.socketPath,
-          "bot.message",
-          { bot: "bot-2", text: `note ${String(index)}`, key: `k-cap-${String(index)}` },
-          undefined,
-          env,
-        ),
-      );
+    const env = await senderEnv(world);
+    const first = await sendBot(world, env, "round 1", "k-one");
+    if (first.turn === null) throw new Error("expected a turn");
+    let previous = first.turn;
+    let sixth: Awaited<ReturnType<typeof sendBot>> | undefined;
+    for (let index = 2; index <= 6; index += 1) {
+      const sent = await sendBot(world, env, `round ${String(index)}`, `reply:${previous}`);
+      if (index < 6) {
+        if (sent.turn === null) throw new Error("expected a turn");
+        previous = sent.turn;
+      } else {
+        sixth = sent;
+      }
     }
-    const sixth = results[5];
     if (sixth === undefined) throw new Error("no sixth result");
     expect(sixth.turn).toBeNull();
+    expect(sixth.reason).toBe(EXCHANGE_CAP_REASON);
     expect(turnIds(world.db, world.conversationB, "bot")).toHaveLength(5);
-    for (const id of turnIds(world.db, world.conversationB, "bot")) await untilDone(world.db, id);
-    expect(turnIds(world.db, world.conversationB, "bot")).toHaveLength(5);
-    expect(botMessageCount(world.db, world.conversationB)).toBe(6);
-    expect(botMessageCount(world.db, world.conversationA)).toBe(0);
     const stored = world.db.prepare("SELECT kind, text, turn_id FROM messages WHERE id = ?").get(sixth.message);
     if (stored === undefined) throw new Error("no sixth message");
     expect(text(stored, "kind")).toBe("event");
-    expect(text(stored, "text")).toContain("note 6");
+    expect(text(stored, "text")).toContain("round 6");
     expect(textOrNull(stored, "turn_id")).toBeNull();
+    const page = ok<"conversation.read">(await world.b.call("conversation.read", { conversation: world.conversationB }));
+    expect(page.messages.some((message) => message.kind === "event" && message.text === EXCHANGE_CAP_REASON)).toBe(true);
+    expect(world.logs.some((line) => line.includes("bot-message.skipped") && line.includes(EXCHANGE_CAP_REASON))).toBe(true);
+    const again = await sendBot(world, env, "round 6", `reply:${previous}`);
+    expect(again).toEqual(sixth);
+  });
+
+  it("starts a turn for a new exchange after five earlier bot turns", async () => {
+    const world = await boot("quiet");
+    const env = await senderEnv(world);
+    for (let index = 1; index <= 5; index += 1) {
+      const sent = await sendBot(world, env, `earlier ${String(index)}`, `k-old-${String(index)}`);
+      expect(sent.turn).not.toBeNull();
+    }
+    expect(turnIds(world.db, world.conversationB, "bot")).toHaveLength(5);
+    const fresh = await sendBot(world, env, "a new exchange", "k-new");
+    expect(fresh.turn).not.toBeNull();
+    expect(fresh.reason).toBeUndefined();
+    expect(turnIds(world.db, world.conversationB, "bot")).toHaveLength(6);
+  });
+
+  it("stops a reply when the exchange is already at the cap", async () => {
+    const world = await boot("relay");
+    const held = releases.length;
+    const env = await senderEnv(world);
+    const first = await sendBot(world, env, "ask", "k-relay");
+    if (first.turn === null) throw new Error("expected a turn");
+    await untilDone(world.db, first.turn);
+    await untilBotMessages(world.db, world.conversationA, 1);
+    const release = releases[held];
+    if (release === undefined) throw new Error("no hold for the person's turn");
+    release(reply("for the person"));
+    await untilText(world.db, world.conversationA, EXCHANGE_CAP_REASON);
+    await untilIdle(world.db);
+    const counted = world.db.prepare("SELECT count(*) AS n FROM turns WHERE trigger = 'bot'").get();
+    if (counted === undefined) throw new Error("no turn count");
+    expect(int(counted, "n")).toBe(5);
+    expect(world.logs.some((line) => line.includes("bot-message.skipped") && line.includes(EXCHANGE_CAP_REASON))).toBe(true);
   });
 
   it("refuses a bot posting as another and stores the caller when from is omitted", async () => {
@@ -313,7 +348,7 @@ describe("bot messages", () => {
   });
 });
 
-type Mode = "hold" | "answer" | "quiet" | "drop" | "rounds";
+type Mode = "hold" | "answer" | "quiet" | "drop" | "rounds" | "relay";
 
 interface World {
   readonly daemon: RunningDaemon;
@@ -324,11 +359,13 @@ interface World {
   readonly conversationB: string;
   readonly captured: ModelRequest[];
   readonly hideSenderMain: { id: string | null };
+  readonly logs: string[];
 }
 
 async function boot(mode: Mode): Promise<World> {
   const { home, dataDir } = tempHome();
   const captured: ModelRequest[] = [];
+  const logs: string[] = [];
   const hideSenderMain: { id: string | null } = { id: null };
   const dbCell: { db: DatabaseSync | null } = { db: null };
   // One provider for the daemon. A fresh one per turn would reset the scripted reply count.
@@ -338,7 +375,9 @@ async function boot(mode: Mode): Promise<World> {
     home,
     port: 0,
     platform: "linux",
-    stderr: () => undefined,
+    stderr: (line) => {
+      logs.push(line);
+    },
     loadProvider: () => Promise.resolve({ provider, account: account() }),
   });
   running.push(daemon);
@@ -370,7 +409,23 @@ async function boot(mode: Mode): Promise<World> {
   const conversationA = listed.conversations.find((item) => item.bot === "bot-1" && item.kind === "main")?.id;
   const conversationB = listed.conversations.find((item) => item.bot === "bot-2" && item.kind === "main")?.id;
   if (conversationA === undefined || conversationB === undefined) throw new Error("no conversation");
-  return { daemon, db, a, b, conversationA, conversationB, captured, hideSenderMain };
+  return { daemon, db, a, b, conversationA, conversationB, captured, hideSenderMain, logs };
+}
+
+async function senderEnv(world: World): Promise<NodeJS.ProcessEnv> {
+  const sentA = ok<"conversation.send">(
+    await world.a.call("conversation.send", { conversation: world.conversationA, id: "msg-a", text: "from a" }),
+  );
+  return tokenEnv(await untilToken(sentA.turn));
+}
+
+function sendBot(
+  world: World,
+  env: NodeJS.ProcessEnv,
+  body: string,
+  key: string,
+): Promise<{ readonly message: string; readonly turn: string | null; readonly reason?: string }> {
+  return callMethod(world.daemon.socketPath, "bot.message", { bot: "bot-2", text: body, key }, undefined, env);
 }
 
 function tokenEnv(token: string): NodeJS.ProcessEnv {
@@ -479,6 +534,27 @@ async function untilExchangeSettled(db: DatabaseSync): Promise<void> {
   throw new Error(`exchange did not settle: ${JSON.stringify(turns)} texts ${JSON.stringify(stored)}`);
 }
 
+async function untilIdle(db: DatabaseSync): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const busy = db.prepare("SELECT count(*) AS n FROM turns WHERE status = 'running' OR queued = 1").get();
+    if (busy !== undefined && int(busy, "n") === 0) return;
+    await pause(5);
+  }
+  const turns = db.prepare("SELECT id, trigger, status, queued, error FROM turns").all();
+  throw new Error(`turns still busy: ${JSON.stringify(turns)}`);
+}
+
+async function untilText(db: DatabaseSync, conversationId: string, body: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const rows = db.prepare("SELECT text FROM messages WHERE conversation_id = ?").all(conversationId);
+    if (rows.some((row) => text(row, "text") === body)) return;
+    await pause(5);
+  }
+  throw new Error(`no row ${body}`);
+}
+
 async function untilBotMessages(db: DatabaseSync, conversationId: string, count: number): Promise<void> {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
@@ -559,6 +635,7 @@ function providerFor(
         const script = ["zephyrlength", "second round", "third round"];
         return events(reply(script[seen - 1] ?? ""));
       }
+      if (mode === "relay") return events(reply("pong"));
       return events(reply(mode === "quiet" || seen > 1 ? "" : "bring the chart"));
     },
     classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),

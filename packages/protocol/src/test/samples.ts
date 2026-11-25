@@ -642,6 +642,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [
       { message: "msg-bot", turn: "turn-bot" },
       { message: "msg-bot", turn: null },
+      { message: "msg-bot", turn: null, reason: "Not answered: this exchange reached 5 messages" },
     ],
   },
   "bot.files.list": {

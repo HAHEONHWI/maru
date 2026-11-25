@@ -249,7 +249,7 @@ export const METHODS = {
   },
   "bot.message": {
     params: object({ bot: id, text, key }, { from: id }),
-    result: object({ message: id, turn: nullable(id) }),
+    result: object({ message: id, turn: nullable(id) }, { reason: text }),
   },
   "bot.files.list": {
     params: object({ bot: id }, { dir: filePath }),
