@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
+import type { UpdaterSnapshot } from '../../shared/updater'
 import { resetAgentOrderCache } from './agentOrder'
 import { AssistantContext } from './context'
 import { resetHiddenAgentsCache } from './hiddenAgents'
@@ -111,6 +112,7 @@ describe('sidebar footer', () => {
 
   afterEach(() => {
     cleanup()
+    delete (window as { maru?: unknown }).maru
     window.localStorage.clear()
     resetPinnedAgentsCache()
     resetHiddenAgentsCache()
@@ -124,6 +126,7 @@ describe('sidebar footer', () => {
     expect(connect.closest('.connect-apps-launch')).toBeNull()
     expect(connect.textContent).toBe('')
     expect(screen.queryByText('Connect apps')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull()
 
     const account = screen.getByRole('button', { name: 'Account menu' })
     expect(account.textContent).toBe('YYou')
@@ -143,5 +146,60 @@ describe('sidebar footer', () => {
     expect(connect).toHaveLength(1)
     expect(connect[0]?.closest('.sidebar-rail-actions')).not.toBeNull()
     expect(connect[0]?.closest('.user-chip-row')).toBeNull()
+  })
+
+  it('puts the update button in the Connect apps slot and starts the update', async () => {
+    const restart = vi.fn(async () => undefined)
+    const ready: UpdaterSnapshot = {
+      status: { kind: 'ready', version: '0.2.0' },
+      settings: { autoCheck: true, channel: 'stable' },
+      currentVersion: '0.1.0',
+      allowed: true,
+      gate: { kind: 'hidden' },
+    }
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => ready,
+        check: async () => ready,
+        restartToUpdate: restart,
+        onChange: () => () => undefined,
+      },
+    }
+    await renderSidebar(false)
+    const connect = screen.getByRole('button', { name: 'Connect apps' })
+    const update = await screen.findByRole('button', { name: 'Update' })
+    expect(update.closest('.user-chip-row')).toBe(connect.closest('.user-chip-row'))
+    expect(connect.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    fireEvent.click(update)
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce())
+  })
+
+  it('stacks the update button after Connect apps in the rail', async () => {
+    const ready: UpdaterSnapshot = {
+      status: { kind: 'ready', version: '0.2.0' },
+      settings: { autoCheck: true, channel: 'stable' },
+      currentVersion: '0.1.0',
+      allowed: true,
+      gate: { kind: 'hidden' },
+    }
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => ready,
+        onChange: () => () => undefined,
+      },
+    }
+    await renderSidebar(true)
+    const connect = screen.getAllByRole('button', { name: 'Connect apps' })
+    expect(connect).toHaveLength(1)
+    const connectButton = connect[0]
+    if (!connectButton) throw new Error('Connect apps is missing')
+    const update = await screen.findByRole('button', { name: 'Update' })
+    expect(update.closest('.sidebar-rail-actions')).toBe(
+      connectButton.closest('.sidebar-rail-actions'),
+    )
+    expect(update.closest('.user-chip-row')).toBeNull()
+    expect(
+      connectButton.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0)
   })
 })

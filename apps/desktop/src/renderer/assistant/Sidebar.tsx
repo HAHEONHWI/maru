@@ -31,7 +31,7 @@ import { EditAgentDialog } from './EditAgentDialog'
 import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './groups'
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
-import { SidebarReleaseButton } from './ReleaseUpdate'
+import { SidebarUpdateButton } from './SidebarUpdateButton'
 import { ManageGroupDialog } from './ManageGroupDialog'
 import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notificationPrefs'
 import { NewGroupDialog } from './NewGroupDialog'
@@ -726,9 +726,11 @@ function UserChip({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       {!compact && (
-        <IconButton label="Connect apps" icon="apps" hintSide="top" onClick={onConnectApps} />
+        <>
+          <IconButton label="Connect apps" icon="apps" hintSide="top" onClick={onConnectApps} />
+          <SidebarUpdateButton hintSide="top" />
+        </>
       )}
-      <SidebarReleaseButton />
     </div>
   )
 }
@@ -1140,6 +1142,7 @@ export function Sidebar({
               hintSide="right"
               onClick={() => setConnectAppsOpen(true)}
             />
+            <SidebarUpdateButton hintSide="right" />
             <UserChip
               layout={layout}
               onOpenSettings={onOpenSettings}

@@ -62,8 +62,9 @@ When both sides are too old, the desktop sentence comes first. The status is the
 | Running version | Gate |
 |---|---|
 | Below `minSupported` | Forced. A blocking screen with the text and one Update button. The app stays on that screen until it restarts on the new version. |
-| At or above `minSupported` and below `latest` | Optional. The `⋯` control next to You stays. A round accent button with the cloud-download icon sits beside it, in the expanded sidebar and in the rail. The click shows the text with Restart to update and Later. |
-| Current, or the file is missing, not JSON, or has `minSupported` above `latest` | Hidden. A failed read never shows the forced screen. An unpackaged or unsigned build does not read the file. |
+| At or above `minSupported` and below `latest` | Optional. The account chip stays. A primary button with the cloud-download icon takes the Connect apps slot in the sidebar footer. Connect apps moves to its left in the expanded sidebar and sits above it in the rail. The tooltip is the version (`latest`). The click checks, downloads, and restarts. If an agent run is still active it asks before restarting. |
+| Updater status `ready` or `available`, and the gate is not forced | The same button, including when the feed gate is hidden. The tooltip is that status version. A download in progress keeps the last version on the button. |
+| Current, or the file is missing, not JSON, or has `minSupported` above `latest`, and the updater has not found a build | Hidden. No sidebar button. A failed read never shows the forced screen. An unpackaged or unsigned build does not read the file. |
 
 The Update button checks and downloads, then restarts. If an agent run is still active it asks before restarting, using the same warning as the quiet update banner. The quiet banner stays for an update that is already downloaded.
 

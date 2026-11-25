@@ -7,7 +7,6 @@ import {
 } from '../../shared/updater'
 import type { AssistantState } from './store'
 import { useAssistantState, usePortalContainer } from './context'
-import { Icon } from './icons'
 import './release-update.css'
 import { assistantWorkRunning, installReadyUpdate, releaseText } from './release-update'
 
@@ -83,14 +82,6 @@ function useReleaseInstall(state: AssistantState) {
   )
 
   return { busy, problem, warning, go }
-}
-
-export function UpdateAffordance({ onOpen }: { onOpen(): void }) {
-  return (
-    <button type="button" className="sidebar-update" aria-label="Update" onClick={onOpen}>
-      <Icon name="cloudDownload" size={14} />
-    </button>
-  )
 }
 
 export function ForcedUpdateScreen({
@@ -186,34 +177,6 @@ function ForcedController({ text }: { text: string }) {
       label={install.warning ? 'Restart anyway' : 'Update'}
       onUpdate={() => void install.go(install.warning)}
     />
-  )
-}
-
-function OptionalController({ text, onLater }: { text: string; onLater(): void }) {
-  const state = useAssistantState()
-  const install = useReleaseInstall(state)
-  return (
-    <OptionalUpdateDialog
-      text={releaseText(text, 'A newer version of Maru is ready.')}
-      open
-      busy={install.busy}
-      warning={install.warning}
-      problem={install.problem}
-      onLater={onLater}
-      onRestart={() => void install.go(install.warning)}
-    />
-  )
-}
-
-export function SidebarReleaseButton() {
-  const gate = useUpdateGate()
-  const [open, setOpen] = useState(false)
-  if (gate.kind !== 'optional') return null
-  return (
-    <>
-      <UpdateAffordance onOpen={() => setOpen(true)} />
-      {open ? <OptionalController text={gate.text} onLater={() => setOpen(false)} /> : null}
-    </>
   )
 }
 

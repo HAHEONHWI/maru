@@ -1,0 +1,24 @@
+.sidebar-footer-update {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  color: var(--text-inverted);
+  transition: background var(--duration-fast) var(--easing-sharp);
+}
+
+.sidebar-footer-update:hover:not(:disabled) {
+  background: var(--bg-primary-hover);
+}
+
+.sidebar-footer-update:disabled {
+  background: var(--bg-primary-disabled);
+}
+
+.sidebar-footer-update:focus-visible {
+  outline: var(--focus-ring-width) solid var(--border-focus-primary);
+  outline-offset: var(--focus-ring-offset);
+}

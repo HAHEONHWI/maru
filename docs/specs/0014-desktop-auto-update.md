@@ -183,6 +183,9 @@ stable release. The release-day order is [docs/releasing.md](../releasing.md).
 
 - Quiet banner (same tone as the workspace layout notice): "Restart to update"
   with Restart / Dismiss when status is `ready`.
+- Sidebar footer: when an update is ready, a primary cloud-download button
+  takes the Connect apps slot. The tooltip is the version. The click starts
+  the check, download, and restart flow (spec [0045](0045-shared-release.md)).
 - Restart with active assistant or workspace runs opens a confirm dialog.
 - Settings → General → Updates: channel segmented control (Stable / Beta /
   Nightly), automatic-check Switch, "Check for updates" button, short status
