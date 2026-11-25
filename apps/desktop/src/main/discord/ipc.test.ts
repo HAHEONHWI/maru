@@ -40,23 +40,23 @@ async function setup(available: boolean) {
 }
 
 describe('discord presence IPC', () => {
-  it('is off by default and shows the activity when the switch is turned on', async () => {
+  it('is on by default and clears the activity when the switch is turned off', async () => {
     const { call, webContents, setEnabled } = await setup(true)
     await expect(call(DISCORD_PRESENCE_CHANNELS.get, webContents)).resolves.toEqual({
       available: true,
-      enabled: false,
+      enabled: true,
     })
 
     await expect(
-      call(DISCORD_PRESENCE_CHANNELS.save, webContents, { enabled: true }),
+      call(DISCORD_PRESENCE_CHANNELS.save, webContents, { enabled: false }),
     ).resolves.toEqual({
       available: true,
-      enabled: true,
+      enabled: false,
     })
-    expect(setEnabled).toHaveBeenCalledWith(true)
+    expect(setEnabled).toHaveBeenCalledWith(false)
     expect(webContents.send).toHaveBeenCalledWith(DISCORD_PRESENCE_CHANNELS.changed, {
       available: true,
-      enabled: true,
+      enabled: false,
     })
   })
 
@@ -64,13 +64,13 @@ describe('discord presence IPC', () => {
     const { call, webContents, setEnabled } = await setup(false)
     await expect(call(DISCORD_PRESENCE_CHANNELS.get, webContents)).resolves.toEqual({
       available: false,
-      enabled: false,
+      enabled: true,
     })
     await expect(
-      call(DISCORD_PRESENCE_CHANNELS.save, webContents, { enabled: true }),
+      call(DISCORD_PRESENCE_CHANNELS.save, webContents, { enabled: false }),
     ).resolves.toEqual({
       available: false,
-      enabled: true,
+      enabled: false,
     })
     expect(setEnabled).not.toHaveBeenCalled()
   })
@@ -87,7 +87,7 @@ describe('discord presence IPC', () => {
     expect(setEnabled).not.toHaveBeenCalled()
     await expect(call(DISCORD_PRESENCE_CHANNELS.get, webContents)).resolves.toEqual({
       available: true,
-      enabled: false,
+      enabled: true,
     })
   })
 })

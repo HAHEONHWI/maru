@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { DISCORD_PRESENCE_DEFAULTS, parseDiscordPresenceSettings } from './discord-presence'
 
 describe('parseDiscordPresenceSettings', () => {
-  it('is off by default', () => {
-    expect(DISCORD_PRESENCE_DEFAULTS).toEqual({ enabled: false })
-    expect(parseDiscordPresenceSettings({})).toEqual({ enabled: false })
+  it('is on by default', () => {
+    expect(DISCORD_PRESENCE_DEFAULTS).toEqual({ enabled: true })
+    expect(parseDiscordPresenceSettings({})).toEqual({ enabled: true })
     expect(parseDiscordPresenceSettings({ enabled: true })).toEqual({ enabled: true })
   })
 

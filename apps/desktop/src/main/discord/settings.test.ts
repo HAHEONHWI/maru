@@ -20,7 +20,7 @@ describe('discord presence settings', () => {
     const file = join(dir, 'discord-presence.json')
     const store = createDiscordPresenceSettingsStore(file)
     expect(store.current()).toEqual(DISCORD_PRESENCE_DEFAULTS)
-    expect(await store.load()).toEqual({ enabled: false })
+    expect(await store.load()).toEqual({ enabled: true })
 
     await store.save({ enabled: true })
     expect((await stat(file)).mode & 0o777).toBe(0o600)
@@ -35,11 +35,11 @@ describe('discord presence settings', () => {
     await writeFile(file, '{ nope')
     const warnings: string[] = []
     const store = createDiscordPresenceSettingsStore(file, (message) => warnings.push(message))
-    expect(await store.load()).toEqual({ enabled: false })
+    expect(await store.load()).toEqual({ enabled: true })
     expect(warnings).toEqual(['ignoring discord presence settings: not JSON'])
     await expect(store.save({ enabled: 'yes' } as unknown as { enabled: boolean })).rejects.toThrow(
       'on or off',
     )
-    expect(store.current()).toEqual({ enabled: false })
+    expect(store.current()).toEqual({ enabled: true })
   })
 })
