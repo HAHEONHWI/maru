@@ -58,7 +58,7 @@ Agent engines (Codex, GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor) s
 
 ## Marks
 
-Marks live in `apps/desktop/src/renderer/assistant/provider-marks.tsx`, with the path strings in `provider-mark-paths.ts`. Each is one filled path, `currentColor`, 20 by 20. They are original drawings, recorded in `docs/PROVENANCE.md`. They are not press-kit files.
+Marks live in `apps/desktop/src/renderer/assistant/marks/vendor/provider/`. `provider-mark-paths.ts` maps a provider id to a file, and `ProviderMark` draws it at 20 by 20. Each file is the service's real mark. The only colour change is the fill: `currentColor`, painted with the `icon/secondary` token, so every row uses the same grey. Claude is the Claude mark. ChatGPT, OpenAI, and Codex share the OpenAI mark. Copilot is the Copilot mark. Antigravity is the Gemini mark. Google keeps the Google mark. An OpenAI-compatible endpoint keeps an original key, because it is not a brand. Sources and licences are in `marks/vendor/NOTICE.md`, `docs/PROVENANCE.md`, and `THIRD_PARTY_NOTICES.md`. The files do not load an image from the network.
 
 ## Sidebar
 

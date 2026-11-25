@@ -1,4 +1,4 @@
-/** Original line drawings. They are not a vendor logo. */
+/** Line drawings for a connector that has no vendored logo. They are not a vendor logo. */
 export const APP_MARK_PATHS: Record<string, readonly string[]> = {
   gmail: ['M3.2 6.2h13.6v8.4H3.2z', 'M3.2 6.2 10 11.4 16.8 6.2'],
   'google-calendar': ['M5 4.8h10v11H5z', 'M5 4.8h10v2.8H5z', 'M8 3.2v3', 'M12 3.2v3'],

@@ -199,6 +199,22 @@
   font-size: var(--font-size-xl);
 }
 
+.app-mark-logo {
+  box-sizing: border-box;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--bg-luminous);
+}
+
+.connect-apps-hero .app-mark-logo {
+  padding: var(--space-3);
+}
+
+.connect-apps-stack .app-mark-logo {
+  border-radius: var(--radius-full);
+  background: var(--bg-luminous);
+}
+
 .connect-apps-name {
   margin: 0;
   font-size: var(--font-size-xl);

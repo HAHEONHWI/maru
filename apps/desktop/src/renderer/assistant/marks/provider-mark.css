@@ -1,0 +1,5 @@
+.models-mark.provider-mark {
+  display: inline-block;
+  vertical-align: middle;
+  color: var(--icon-secondary);
+}
