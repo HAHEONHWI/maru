@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isPermissionMode, NO_OVERRIDES, type SessionSettings } from '../../shared/session-settings'
+import { THEME_SURFACES } from '../../shared/themeSurfaces'
 import { isWindowMaterial, type WindowMaterial } from '../../shared/window-material'
 
 export type { WindowMaterial }
@@ -74,11 +75,6 @@ export function resolveTheme(theme: ThemePreference): 'dark' | 'light' {
   return theme === 'system' ? (prefersDark() ? 'dark' : 'light') : theme
 }
 
-export const THEME_SURFACES = {
-  dark: { bg: '#171717', sidebar: '#24272b' },
-  light: { bg: '#ffffff', sidebar: '#f0f1f3' },
-} as const
-
 export function sidebarSurfaceColor(theme: 'dark' | 'light'): string {
   return THEME_SURFACES[theme].sidebar
 }
@@ -98,13 +94,14 @@ function apply(appearance: Appearance): void {
   const ink = contrastOn(appearance.accent)
   const bg = THEME_SURFACES[theme].bg
   const bgSidebar = sidebarSurfaceColor(theme)
+  const chrome = THEME_SURFACES[theme].chrome
   const transparent = appearance.material === 'transparent'
   const chromeBg = transparent ? 'transparent' : bg
   const chromeBar = transparent
     ? theme === 'dark'
-      ? 'color-mix(in srgb, var(--bg) 58%, transparent)'
-      : 'color-mix(in srgb, var(--bg) 62%, transparent)'
-    : bg
+      ? 'color-mix(in srgb, var(--bg-chrome) 58%, transparent)'
+      : 'color-mix(in srgb, var(--bg-chrome) 62%, transparent)'
+    : chrome
   const chromeSidebar = transparent
     ? theme === 'dark'
       ? 'color-mix(in srgb, var(--bg-sidebar) 72%, transparent)'
@@ -116,6 +113,8 @@ function apply(appearance: Appearance): void {
   root.style.setProperty('--accent', appearance.accent)
   root.style.setProperty('--on-accent', ink)
   root.style.setProperty('--bg', bg)
+  root.style.setProperty('--bg-pane', bg)
+  root.style.setProperty('--bg-chrome', chrome)
   root.style.setProperty('--bg-sidebar', bgSidebar)
   root.style.setProperty('--chrome-bg', chromeBg)
   root.style.setProperty('--chrome-bar', chromeBar)

@@ -70,6 +70,11 @@ function resolve(value: string, theme: Tokens, shared: Tokens, depth = 0): strin
 function parseColor(value: string, theme: Tokens, shared: Tokens): Rgba {
   const color = resolve(value.trim(), theme, shared)
   if (color === 'transparent') return [0, 0, 0, 0]
+  const hex8 = /^#([0-9a-f]{8})$/i.exec(color)
+  if (hex8?.[1]) {
+    const n = parseInt(hex8[1].slice(0, 6), 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, parseInt(hex8[1].slice(6), 16) / 255]
+  }
   const hex = /^#([0-9a-f]{6})$/i.exec(color)
   if (hex?.[1]) {
     const n = parseInt(hex[1], 16)
@@ -130,6 +135,13 @@ const PAIRS = [
   ...TEXT.flatMap((text) => BACKGROUNDS.map((background) => [text, background] as const)),
   ...INPUT_TEXT.map((text) => [text, '--surface-input-focus'] as const),
 ]
+const NEUTRAL_SURFACES = [
+  '--bg-pane',
+  '--bg-chrome',
+  '--bg-sidebar',
+  '--bg-elevated',
+  '--bg-elevated-hover',
+] as const
 
 describe('DESIGN.md', () => {
   const css = cssTokens()
@@ -160,6 +172,33 @@ describe('DESIGN.md', () => {
       expect(failures).toEqual([])
     },
   )
+
+  it.each(['dark', 'light'] as const)(
+    'keeps %s secondary text at 4.5:1 on neutral surfaces',
+    (theme) => {
+      const tokens = css[theme]
+      const color = (name: string) => parseColor(`var(${name})`, tokens, css.shared)
+      const failures = NEUTRAL_SURFACES.flatMap((background) => {
+        const surface = color(background)
+        const ratio = contrast(over(color('--text-secondary'), surface), surface)
+        return ratio >= 4.5 ? [] : [`--text-secondary on ${background}: ${ratio.toFixed(2)}`]
+      })
+      expect(failures).toEqual([])
+    },
+  )
+
+  it('keeps dark tertiary text at 4.5:1 and light tertiary text at large-text 3:1', () => {
+    const ratioOn = (theme: 'dark' | 'light', background: string) => {
+      const tokens = css[theme]
+      const color = (name: string) => parseColor(`var(${name})`, tokens, css.shared)
+      const surface = color(background)
+      return contrast(over(color('--text-tertiary'), surface), surface)
+    }
+    for (const background of NEUTRAL_SURFACES) {
+      expect(ratioOn('dark', background)).toBeGreaterThanOrEqual(4.5)
+      expect(ratioOn('light', background)).toBeGreaterThanOrEqual(3)
+    }
+  })
 
   it('keeps renderer CSS free of text-transform: uppercase', () => {
     const hits = RENDERER_CSS.flatMap((path) => {

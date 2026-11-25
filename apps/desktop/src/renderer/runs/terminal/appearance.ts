@@ -113,7 +113,10 @@ function readAppearance(): TerminalAppearance {
   }
   const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches
   const backgroundRgb = toRgb(
-    token('--surface-sunken') ?? token('--bg') ?? (prefersDark ? '#0c0c0c' : '#f1f1f1'),
+    token('--bg-chrome') ??
+      token('--bg-pane') ??
+      token('--bg') ??
+      (prefersDark ? '#161616' : '#ffffff'),
     prefersDark ? '#000000' : '#ffffff',
   )
   const background = hex(backgroundRgb)
@@ -124,7 +127,12 @@ function readAppearance(): TerminalAppearance {
     theme: {
       ...(dark ? DARK_ANSI : LIGHT_ANSI),
       background,
-      foreground: hex(toRgb(token('--text') ?? (dark ? '#ececec' : '#171717'), background)),
+      foreground: hex(
+        toRgb(
+          token('--text-primary') ?? token('--text') ?? (dark ? '#f5f5f5' : '#1c1c1c'),
+          background,
+        ),
+      ),
       cursor: hex(accentRgb),
       cursorAccent: background,
       selectionBackground: hex(mix(accentRgb, backgroundRgb, 0.35)),

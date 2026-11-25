@@ -127,7 +127,7 @@ describe('applyWindowMaterial', () => {
   it('restores an opaque background that matches the theme', () => {
     const dark = fakeWindow()
     applyWindowMaterial(dark, 'solid', 'dark', 'darwin')
-    expect(dark.calls).toEqual(['vibrancy:null', 'bg:#171717'])
+    expect(dark.calls).toEqual(['vibrancy:null', 'bg:#161616'])
 
     const light = fakeWindow()
     applyWindowMaterial(light, 'solid', 'light', 'darwin')

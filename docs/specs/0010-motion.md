@@ -21,7 +21,7 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 
 | In | Out |
 | --- | --- |
-| Motion tokens in DESIGN.md and `tokens.css` (120 / 200 / 280 ms; standard and emphasized easing) | Animation libraries (Framer Motion, etc.) |
+| Motion tokens in DESIGN.md and `tokens.css` (50ms to 300ms, plus drawer 0.5s; sharp and drawer easing) | Animation libraries (Framer Motion, etc.) |
 | Shared CSS for slides, scale+fade, message enter, shimmer, tab indicator, banner | Per-component JS animation drivers |
 | Radix `data-state` open/closed enter and exit where Presence applies | Custom spring physics |
 | `prefers-reduced-motion: reduce` disables non-essential motion | User toggle beyond the OS preference |
@@ -32,12 +32,18 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--duration-fast` | `120ms` | Fades, hover color, exit |
-| `--duration` | `200ms` | Standard enter, tab indicator |
-| `--duration-slow` | `280ms` | Panel slides, emphasized enter |
-| `--easing-standard` | `cubic-bezier(0.2, 0, 0, 1)` | Default transitions |
-| `--easing-emphasized` | `cubic-bezier(0.05, 0.7, 0.1, 1)` | Entrances and panel slides |
-| `--easing` | same as standard | Alias for existing rules |
+| `--duration-instant` | `50ms` | Pressed controls |
+| `--duration-fast` | `0.1s` | Fades, hover color, exit |
+| `--duration-normal` | `0.15s` | Standard enter, tab indicator |
+| `--duration` | same as normal | Alias for existing rules |
+| `--duration-slow` | `0.2s` | Panel slides |
+| `--duration-slower` | `0.3s` | Long fades |
+| `--duration-drawer` | `0.5s` | Drawers |
+| `--easing-sharp` | `cubic-bezier(0.165, 0.84, 0.44, 1)` | Default transitions |
+| `--easing-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Entrances and panel slides |
+| `--easing-standard` | same as sharp | Alias for existing rules |
+| `--easing-emphasized` | same as drawer | Alias for existing rules |
+| `--easing` | same as sharp | Alias for existing rules |
 
 ### Surfaces
 
