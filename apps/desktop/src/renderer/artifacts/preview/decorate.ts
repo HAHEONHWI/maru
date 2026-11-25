@@ -11,6 +11,7 @@ import {
 import { previewRefresh } from '../links/pendingPreview'
 import { documentMediaSignature, previewImageSource } from './mediaUrl'
 import { notePreviewWork } from './previewWork'
+import { richDecorations } from './rich'
 import { rangeIsSource } from './source'
 import {
   DetailsWidget,
@@ -207,13 +208,17 @@ function covered(from: number, blocks: readonly BlockRange[]): boolean {
 }
 
 /** Block widgets already record the ranges inline preview must skip. */
-function blockRanges(state: EditorState): BlockRange[] {
-  const decorations = state.field(blockDecorations, false)
-  if (!decorations || decorations.size === 0) return []
-  const ranges: BlockRange[] = []
-  decorations.between(0, state.doc.length, (from, to) => {
-    ranges.push({ from, to })
+function collectRanges(decorations: DecorationSet | undefined, ranges: BlockRange[]): void {
+  if (!decorations || decorations.size === 0) return
+  decorations.between(0, Number.POSITIVE_INFINITY, (from, to) => {
+    if (from < to) ranges.push({ from, to })
   })
+}
+
+function blockRanges(state: EditorState): BlockRange[] {
+  const ranges: BlockRange[] = []
+  collectRanges(state.field(blockDecorations, false), ranges)
+  collectRanges(state.field(richDecorations, false), ranges)
   return ranges
 }
 
@@ -223,6 +228,35 @@ function hide(pieces: Piece[], from: number, to: number): void {
 
 function mark(pieces: Piece[], from: number, to: number, className: string): void {
   if (from < to) pieces.push({ from, to, deco: HIDE, replace: false, className })
+}
+
+/** Keep a mark off inline math so the math widget can replace that span. */
+function markExceptMath(
+  node: SyntaxNode,
+  pieces: Piece[],
+  from: number,
+  to: number,
+  className: string,
+): void {
+  const holes: { from: number; to: number }[] = []
+  node.cursor().iterate((child) => {
+    if (child.name === 'InlineMath' && child.from < to && child.to > from) {
+      holes.push({ from: child.from, to: child.to })
+      return false
+    }
+    return undefined
+  })
+  if (holes.length === 0) {
+    mark(pieces, from, to, className)
+    return
+  }
+  holes.sort((a, b) => a.from - b.from)
+  let cursor = from
+  for (const hole of holes) {
+    mark(pieces, cursor, Math.max(cursor, hole.from), className)
+    cursor = Math.max(cursor, hole.to)
+  }
+  mark(pieces, cursor, to, className)
 }
 
 function bracketText(state: EditorState, node: SyntaxNodeRef): string {
@@ -239,8 +273,8 @@ function pushHeading(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): 
   const className = `cm-md-h${level}`
   const source = rangeIsSource(state, node.from, node.to)
   if (!source && contentFrom < node.to) hide(pieces, hashes.from, contentFrom)
-  if (contentFrom < node.to) mark(pieces, contentFrom, node.to, className)
-  else if (source) mark(pieces, hashes.from, contentFrom, className)
+  if (contentFrom < node.to) markExceptMath(node.node, pieces, contentFrom, node.to, className)
+  else if (source) markExceptMath(node.node, pieces, hashes.from, contentFrom, className)
 }
 
 function pushMarks(
@@ -254,7 +288,7 @@ function pushMarks(
   const open = marks[0]
   const close = marks[1]
   if (!open || !close || open.to >= close.from) return
-  mark(pieces, open.to, close.from, className)
+  markExceptMath(node.node, pieces, open.to, close.from, className)
   if (rangeIsSource(state, node.from, node.to)) return
   hide(pieces, open.from, open.to)
   hide(pieces, close.from, close.to)
@@ -268,7 +302,7 @@ function pushLink(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): voi
   const open = marks[0]
   const close = marks[1]
   if (!open || !close || open.to >= close.from) return
-  mark(pieces, open.to, close.from, 'cm-md-link')
+  markExceptMath(node.node, pieces, open.to, close.from, 'cm-md-link')
   if (rangeIsSource(state, node.from, node.to)) return
   hide(pieces, open.from, open.to)
   hide(pieces, close.from, node.to)
@@ -360,7 +394,15 @@ function pushQuote(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): vo
 
 function pushInline(state: EditorState, node: SyntaxNodeRef, pieces: Piece[]): boolean {
   const name = node.type.name
-  if (name === 'Table' || name === 'HTMLBlock') return false
+  if (
+    name === 'Table' ||
+    name === 'HTMLBlock' ||
+    name === 'InlineMath' ||
+    name === 'BlockMath' ||
+    name === 'FrontMatter'
+  ) {
+    return false
+  }
   if (HEADING.test(name)) {
     pushHeading(state, node, pieces)
     return true

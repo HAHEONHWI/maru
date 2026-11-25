@@ -60,6 +60,8 @@ test("every state has a unique id and a known scenario", () => {
     "artifacts-backlinks",
     "artifacts-search-results",
     "artifacts-search-offline",
+    "artifacts-empty",
+    "artifacts-math",
   ]) {
     assert.ok(ids.includes(id), id);
   }

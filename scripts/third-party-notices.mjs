@@ -25,6 +25,8 @@ const ALLOWED_LICENSES = new Set([
   "Zlib",
   "Unlicense",
   "Python-2.0",
+  // elkjs, required by Mermaid, is EPL-2.0 OR GPL-3.0-or-later. Ship the EPL choice.
+  "EPL-2.0",
 ]);
 
 const DISALLOWED_PATTERN =
@@ -220,6 +222,36 @@ function licenseBody(text) {
     .trim();
 }
 
+function licenseChoices(raw) {
+  if (/\bAND\b/.test(raw)) return [raw];
+  return raw
+    .replace(/[()]/g, " ")
+    .split(/\s+OR\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Keep a license the allowlist already accepts. Otherwise take one allowed OR branch. */
+function chooseLicense(raw, licenseText) {
+  if (ALLOWED_LICENSES.has(raw)) return raw;
+  const tokens = raw.split(/\s+(?:OR|AND)\s+|\/|\s+/).filter(Boolean);
+  const already =
+    !DISALLOWED_PATTERN.test(raw) &&
+    tokens.length > 0 &&
+    tokens.every((token) => ALLOWED_LICENSES.has(token));
+  if (already) return raw;
+  const allowed = licenseChoices(raw).find((choice) => ALLOWED_LICENSES.has(choice));
+  if (allowed) return allowed;
+  if (
+    raw === "UNKNOWN" &&
+    /MIT License/i.test(licenseText) &&
+    /Permission is hereby granted/i.test(licenseText)
+  ) {
+    return "MIT";
+  }
+  return raw;
+}
+
 function spdxOf(pkg, packageJson) {
   const raw =
     packageJson.license ??
@@ -282,11 +314,12 @@ function enrichPackages(deps) {
       throw new Error(`Missing package.json for ${id} at ${dir}`);
     }
     const packageJson = readJson(packageJsonPath);
-    const license = spdxOf(pkg, packageJson);
     const licenseFile = findLicenseFile(dir);
     const licenseText = licenseFile
       ? fs.readFileSync(licenseFile, "utf8").replace(/\r\n/g, "\n").trimEnd() + "\n"
-      : standardLicenseText(id, license, packageJson);
+      : null;
+    const license = chooseLicense(spdxOf(pkg, packageJson), licenseText ?? "");
+    const text = licenseText ?? standardLicenseText(id, license, packageJson);
     const repository = normalizeRepoUrl(packageJson.repository) ||
       (packageJson.homepage ? String(packageJson.homepage) : "");
     out.push({
@@ -294,9 +327,9 @@ function enrichPackages(deps) {
       version: pkg.version,
       license,
       repository,
-      licenseText,
-      copyrights: extractCopyrights(licenseText),
-      body: licenseBody(licenseText),
+      licenseText: text,
+      copyrights: extractCopyrights(text),
+      body: licenseBody(text),
     });
   }
   return out;

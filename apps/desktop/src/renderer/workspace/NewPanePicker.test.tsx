@@ -1,10 +1,15 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as Y from 'yjs'
 import { LOCAL_LOCATION, sessionKey, type RunId, type RunsApi } from '../../shared/runs'
 import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
 import { AssistantContext, type AssistantEnvironment } from '../assistant/context'
 import type { AssistantStore } from '../assistant/store'
+import { resetCatalog, startCatalog } from '../artifacts/catalog'
+import { setDocumentsApi } from '../artifacts/client'
+import { resetDocumentDocuments, retainDocument } from '../artifacts/documents'
+import { createDocumentsMemory } from '../artifacts/memory'
 import { NewPanePicker } from './NewPanePicker'
 import { createPane, findPane, listPanes } from './splitTree'
 import {
@@ -18,6 +23,9 @@ afterEach(() => {
   cleanup()
   resetWorkspaceState()
   window.localStorage.clear()
+  setDocumentsApi(null)
+  resetCatalog()
+  resetDocumentDocuments()
 })
 
 const TERM = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'shell-9' as RunId })
@@ -94,7 +102,7 @@ describe('NewPanePicker', () => {
     expect(document.activeElement).toBe(first)
   })
 
-  it('offers a terminal, a page, and a desktop, and no second chat', () => {
+  it('offers a terminal, a page, and a document, and no Desktop or second chat', () => {
     hydrateWorkspace(createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')), null)
     const newId = splitFocusedPane('row')
     expect(newId).toBeTruthy()
@@ -102,8 +110,43 @@ describe('NewPanePicker', () => {
     renderPicker(newId)
     expect(screen.getByRole('button', { name: /New terminal/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Open URL/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Desktop/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /New document/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Desktop/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
+  })
+
+  it('opens an empty document in the picker pane and syncs an edit', async () => {
+    const memory = createDocumentsMemory()
+    setDocumentsApi(memory)
+    startCatalog(memory)
+    const pickerId = chatAndPicker()
+    renderPicker(pickerId)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /New document/ }))
+    })
+    const pane = findPane(getWorkspaceState().tree, pickerId)
+    expect(pane?.kind).toBe('artifact')
+    expect(pane?.ref).toMatch(/^doc:document-/)
+    const stored = await memory.index()
+    expect(stored.documents).toHaveLength(1)
+    const created = stored.documents[0]
+    expect(created?.kind).toBe('page')
+    expect(created?.title).toBe('')
+    expect(created?.parent).toBeNull()
+    const id = created?.id
+    if (!id) throw new Error('expected a document')
+    const handle = await retainDocument(id, memory)
+    if (!handle) throw new Error('expected an open document')
+    handle.doc.transact(() => {
+      handle.doc.getText('body').insert(0, 'River')
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const encoded = await memory.state(id)
+    if (!encoded) throw new Error('expected stored state')
+    const copy = new Y.Doc()
+    Y.applyUpdate(copy, encoded)
+    expect(copy.getText('body').toString()).toBe('River')
+    copy.destroy()
   })
 
   it('opens a terminal right away in place of the picker without touching the rail', async () => {

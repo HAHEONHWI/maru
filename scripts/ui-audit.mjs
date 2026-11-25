@@ -97,6 +97,7 @@ export const STATES = [
   { id: "artifacts-list", scenario: "default", enter: ["artifacts", "list"] },
   { id: "artifacts-document", scenario: "default", enter: ["artifacts", "document"] },
   { id: "artifacts-empty", scenario: "default", enter: ["artifacts", "empty"] },
+  { id: "artifacts-math", scenario: "default", enter: ["artifacts", "math"] },
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
   { id: "collection-table", scenario: "default", enter: ["artifacts", "collection-table"] },
   { id: "collection-board", scenario: "default", enter: ["artifacts", "collection-board"] },
@@ -2450,6 +2451,61 @@ export async function enterState(action, arg, mac) {
     } else if (arg === "empty") {
       hook.seed([{ id: "document-empty", title: "" }]);
       await hook.openDocument("document-empty");
+    } else if (arg === "math") {
+      hook.seed([
+        {
+          id: "document-math",
+          title: "Field report",
+          body: [
+            "---",
+            "title: Field report",
+            "place: north",
+            "---",
+            "",
+            "The bank is $x^2$.",
+            "",
+            "$$",
+            "E = mc^2",
+            "$$",
+            "",
+            "```mermaid",
+            "graph LR",
+            "  A-->B",
+            "```",
+            "",
+            "Away.",
+          ].join("\n"),
+        },
+      ]);
+      await hook.openDocument("document-math");
+      const content = await wait(
+        () => document.querySelector(".documents-body .cm-content"),
+        "document body",
+      );
+      content.focus();
+      content.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "End",
+          code: "End",
+          bubbles: true,
+          cancelable: true,
+          metaKey: mac,
+          ctrlKey: !mac,
+        }),
+      );
+      await wait(
+        () => document.querySelector(".cm-md-frontmatter"),
+        "front matter",
+        20000,
+      );
+      await wait(() => document.querySelector(".katex"), "math", 20000);
+      await wait(
+        () => document.querySelector(".cm-md-diagram iframe"),
+        "diagram",
+        20000,
+      );
+      const scroller = document.querySelector(".documents-body .cm-scroller");
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
     } else if (arg === "trashed-remote") {
       hook.seed([field]);
       hook.show({

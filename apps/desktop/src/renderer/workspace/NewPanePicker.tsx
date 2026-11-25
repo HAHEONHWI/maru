@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
+import { openNewDocumentInPane } from '../artifacts/newDocumentPane'
 import { openNewTerminal } from '../runs/newTerminal'
-import { closeWorkspacePane, fillNewPaneAsBrowser, fillNewPaneAsDesktop } from './workspaceStore'
+import { closeWorkspacePane, fillNewPaneAsBrowser } from './workspaceStore'
 
 const OPTIONS: ReadonlyArray<{
-  id: 'terminal' | 'url' | 'desktop'
+  id: 'terminal' | 'url' | 'document'
   label: string
   hint: string
   icon: IconName
 }> = [
   { id: 'terminal', label: 'New terminal', hint: 'Open a shell', icon: 'terminal' },
   { id: 'url', label: 'Open URL', hint: 'Browse in a pane', icon: 'globe' },
-  { id: 'desktop', label: 'Desktop', hint: 'Watch a Linux desktop', icon: 'globe' },
+  { id: 'document', label: 'New document', hint: 'Write a page', icon: 'fileText' },
 ]
 
 function focusSiblingOption(current: HTMLButtonElement, key: string): void {
@@ -63,8 +64,14 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
       fillNewPaneAsBrowser(paneId)
       return
     }
-    if (id === 'desktop') {
-      fillNewPaneAsDesktop(paneId)
+    if (id === 'document') {
+      setBusy(true)
+      setFailure(null)
+      void openNewDocumentInPane(paneId).then((result) => {
+        if (result.ok) return
+        setBusy(false)
+        setFailure(result.reason)
+      })
       return
     }
     setBusy(true)
