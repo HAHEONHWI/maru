@@ -2,12 +2,20 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ServerSettingsSource } from './settings'
 import { createMacComputerService } from './mac-computer'
 
+const INSTALL =
+  'CUA_DRIVER_RS_VERSION=0.62.1 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"'
+
 const STATUS = JSON.stringify({
-  agentDesktop: { installed: true, version: '1.3.1', pinned: true },
+  backend: 'cua-driver',
+  cuaDriver: {
+    installed: true,
+    version: '0.62.1',
+    pinned: true,
+    reason: null,
+  },
   permissions: { accessibility: 'granted', screenRecording: 'denied' },
-  aside: { installed: false, version: null },
-  asideEnabled: false,
-  install: 'npm install -g agent-desktop@1.3.1',
+  aside: { installed: false, version: null, reason: 'Aside is not installed.' },
+  install: INSTALL,
 })
 
 function source(connected: boolean): {

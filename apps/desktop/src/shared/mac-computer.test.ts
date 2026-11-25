@@ -1,20 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { macAsideFromText, macStatusFromText } from './mac-computer'
+import { macBackendFromText, macStatusFromText } from './mac-computer'
+
+const INSTALL =
+  'CUA_DRIVER_RS_VERSION=0.62.1 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"'
 
 describe('mac computer status text', () => {
   it('reads the permission fields and drops the rest of the line', () => {
     const text = `${JSON.stringify({
-      agentDesktop: { installed: true, version: '1.3.1', pinned: true },
+      backend: 'cua-driver',
+      cuaDriver: { installed: true, version: '0.62.1', pinned: true, reason: null },
       permissions: { accessibility: 'granted', screenRecording: 'denied' },
-      aside: { installed: false, version: null },
-      asideEnabled: false,
-      install: 'npm install -g agent-desktop@1.3.1',
+      aside: { installed: false, version: null, reason: 'Aside is not installed.' },
+      install: INSTALL,
       clipboard: 'secret-phrase',
-    })}\nRun agent-desktop permissions --guide`
+    })}\nRun cua-driver permissions grant`
     const parsed = macStatusFromText(text)
+    expect(parsed?.backend).toBe('cua-driver')
     expect(parsed?.permissions).toEqual({ accessibility: 'granted', screenRecording: 'denied' })
-    expect(parsed?.asideEnabled).toBe(false)
+    expect(parsed?.cuaDriver.pinned).toBe(true)
+    expect(parsed?.aside.reason).toBe('Aside is not installed.')
     expect(JSON.stringify(parsed)).not.toContain('secret-phrase')
-    expect(macAsideFromText('{"aside":true}')).toBe(true)
+    expect(macBackendFromText('{"backend":"aside"}')).toBe('aside')
+    expect(macBackendFromText('{"aside":true}')).toBeNull()
   })
 })

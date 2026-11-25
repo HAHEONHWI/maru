@@ -129,7 +129,7 @@ async function runMacLive(
   sessions: readonly DesktopRecord[],
   index: number,
 ): Promise<DesktopCallResult> {
-  const reply = await runMacTool(ctx, name, args);
+  const reply = await runMacTool(ctx, name, args, current.bot);
   const media = await storeImage(ctx, reply.imageBase64);
   const text = name === "screenshot" && reply.ok ? `screenshot scale ${String(reply.scale ?? 1)}` : reply.text;
   const next = withFallback(touch(ctx, current), name, args);

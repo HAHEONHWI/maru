@@ -1,21 +1,26 @@
-/** Release installed in the Linux image and required on a Mac host. Not an npm dependency. */
-export const AGENT_DESKTOP_PIN = "1.3.1";
+/** Release required on a Mac host. Not an npm dependency. */
+export const CUA_DRIVER_PIN = "0.62.1";
 
-export const AGENT_DESKTOP_INSTALL = "npm install -g agent-desktop@1.3.1";
+export const CUA_DRIVER_INSTALL =
+  'CUA_DRIVER_RS_VERSION=0.62.1 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"';
 
 export type PinCheck = {
   readonly release: string | null;
   readonly pinned: boolean;
 };
 
+export function cuaInstallText(): string {
+  return `cua-driver ${CUA_DRIVER_PIN} is required. Install it with ${CUA_DRIVER_INSTALL}.`;
+}
+
 /**
- * `data.version` from `agent-desktop version` is the release.
- * A top-level `version` of the JSON envelope (such as 2.6) is not the release.
- * A plain line that contains a release is accepted when the output is not JSON.
+ * `data.version` is the cua-driver release.
+ * A top-level `version` of a JSON envelope is not the release.
+ * A plain line that contains a semver is also accepted (`cua-driver 0.62.1`).
  */
 export function pinnedRelease(stdout: string): PinCheck {
   const release = releaseFrom(stdout);
-  return { release, pinned: release === AGENT_DESKTOP_PIN };
+  return { release, pinned: release === CUA_DRIVER_PIN };
 }
 
 function releaseFrom(stdout: string): string | null {

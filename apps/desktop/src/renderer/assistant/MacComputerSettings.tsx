@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { MacComputerReady, MacComputerStatus } from '../../shared/mac-computer'
+import type { MacBackend, MacComputerReady, MacComputerStatus } from '../../shared/mac-computer'
 import { Group, Row } from './ui'
 
 type State =
@@ -36,22 +36,22 @@ export function MacComputerSettings() {
   if (state.kind === 'failed') return <p>{state.reason}</p>
 
   const status = state.status
-  const version = status.agentDesktop.pinned
-    ? (status.agentDesktop.version ?? 'installed')
+  const version = status.cuaDriver.pinned
+    ? (status.cuaDriver.version ?? 'installed')
     : status.install
 
-  async function change(enabled: boolean) {
+  async function change(backend: MacBackend) {
     const api = window.maru?.macComputer
     if (!api) return
     setBusy(true)
     setNote(null)
-    const result = await api.setAside(enabled)
+    const result = await api.setBackend(backend)
     setBusy(false)
     if (!result.ok) {
-      setNote(result.error ?? 'The Aside setting was not saved.')
+      setNote(result.error ?? 'The computer use setting was not saved.')
       return
     }
-    setState({ kind: 'ready', status: { ...status, asideEnabled: result.asideEnabled } })
+    setState({ kind: 'ready', status: { ...status, backend: result.backend } })
   }
 
   async function guide() {
@@ -66,11 +66,23 @@ export function MacComputerSettings() {
   return (
     <Group title="This Mac">
       <Row
-        label="agent-desktop"
-        description={status.agentDesktop.pinned ? 'Pinned release' : 'Install the pinned release'}
+        label="cua-driver"
+        description={status.cuaDriver.pinned ? 'Pinned release' : 'Install the pinned release'}
       >
+        <label>
+          <input
+            type="radio"
+            name="mac-backend"
+            value="cua-driver"
+            checked={status.backend === 'cua-driver'}
+            disabled={busy}
+            onChange={() => void change('cua-driver')}
+          />
+          cua-driver
+        </label>
         <span>{version}</span>
       </Row>
+      {status.cuaDriver.reason === null ? null : <p>{status.cuaDriver.reason}</p>}
       <Row label="Accessibility" description={permissionLabel(status.permissions.accessibility)}>
         <span>{status.permissions.accessibility}</span>
       </Row>
@@ -87,19 +99,16 @@ export function MacComputerSettings() {
       </Row>
       <Row
         label="Aside"
-        description={
-          status.aside.installed
-            ? 'Browser tasks only. Native apps stay on agent-desktop.'
-            : 'Aside is not installed'
-        }
+        description={status.aside.reason ?? 'No history. The same desktop tools go to Aside.'}
       >
         <label>
           <input
-            type="checkbox"
-            aria-label="Use Aside for computer use (no history)"
-            checked={status.asideEnabled}
+            type="radio"
+            name="mac-backend"
+            value="aside"
+            checked={status.backend === 'aside'}
             disabled={!status.aside.installed || busy}
-            onChange={(event) => void change(event.target.checked)}
+            onChange={() => void change('aside')}
           />
           Use Aside for computer use (no history)
         </label>
@@ -110,8 +119,9 @@ export function MacComputerSettings() {
 }
 
 function viewOf(result: MacComputerStatus): State {
-  if (!result.ok)
+  if (!result.ok) {
     return result.connected ? { kind: 'failed', reason: result.error } : { kind: 'offline' }
+  }
   return { kind: 'ready', status: result }
 }
 
@@ -119,5 +129,5 @@ function permissionLabel(state: string): string {
   if (state === 'granted') return 'Allowed'
   if (state === 'denied') return 'Not allowed. Open the permission guide.'
   if (state === 'not_required') return 'Not required on this Mac.'
-  return 'Unknown until agent-desktop answers.'
+  return 'Unknown until cua-driver answers.'
 }

@@ -2,13 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import type { ConnectorTarget } from "@chaeyn/maru-protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import type { McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { callDesktop } from "./call.js";
 import { listDesktops, removeDesktop, stopDesktop, stopIdleDesktops } from "./lifecycle.js";
 import { startMacDesktop } from "./mac-lifecycle.js";
-import { writeAside } from "./mac-setting.js";
+import { CUA_DRIVER_INSTALL } from "./mac-pin.js";
+import { writeBackend } from "./mac-setting.js";
 import type { CommandResult, CommandRunner } from "./runner.js";
 import { readSessions, type DesktopContext } from "./session.js";
 
@@ -44,7 +47,7 @@ describe("mac computer use", () => {
     expect(calls.some((call) => call.command === "docker")).toBe(false);
   });
 
-  it("drives Finder through agent-desktop and keeps Hangul off argv", async () => {
+  it("drives Finder through cua-driver and keeps Hangul off argv", async () => {
     const { ctx, calls } = context();
     await startMacDesktop(ctx, { bot: "bot-1" });
     const shot = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "snapshot", arguments: { app: "Finder" } });
@@ -58,11 +61,17 @@ describe("mac computer use", () => {
       arguments: { action: "type", ref: "e3", text: "한글" },
     });
     expect(typed.ok).toBe(true);
-    const typeCall = calls.find((call) => call.args.includes("--stdin"));
-    expect(typeCall?.stdin).toBe("한글");
+    const typeCall = calls.find((call) => call.stdin?.includes("한글"));
+    expect(typeCall?.command).toBe("cua-driver");
+    expect(typeCall?.args).toEqual(["call", "type_text"]);
     expect(typeCall?.args.join(" ")).not.toContain("한글");
-    const snapshot = calls.find((call) => call.args[0] === "snapshot");
-    expect(snapshot?.args).toEqual(["snapshot", "-i", "--app", "Finder"]);
+    expect(calls.filter((call) => call.args[0] === "call").map((call) => call.args[1])).toEqual([
+      "list_apps",
+      "list_windows",
+      "get_window_state",
+      "type_text",
+    ]);
+    expect(calls.some((call) => call.command === "aside")).toBe(false);
   });
 
   it("refuses a mismatched release before the action", async () => {
@@ -70,12 +79,12 @@ describe("mac computer use", () => {
     await startMacDesktop(ctx, { bot: "bot-1" });
     const shot = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "snapshot", arguments: { app: "Finder" } });
     expect(shot.ok).toBe(false);
-    expect(shot.text).toContain("npm install -g agent-desktop@1.3.1");
-    expect(calls.some((call) => call.args.includes("snapshot"))).toBe(false);
+    expect(shot.text).toContain(CUA_DRIVER_INSTALL);
+    expect(calls.some((call) => call.args[0] === "call")).toBe(false);
   });
 
   it("refuses shell and file copy without spawning", async () => {
-    const { ctx, calls } = context();
+    const { ctx, calls, mcpCalls } = context();
     await startMacDesktop(ctx, { bot: "bot-1" });
     const shell = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "shell", arguments: { command: "ls" } });
     const copied = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "file_put", arguments: { hostPath: "a", containerPath: "b" } });
@@ -83,6 +92,7 @@ describe("mac computer use", () => {
     expect(shell.text).toContain("not on this Mac");
     expect(copied.ok).toBe(false);
     expect(calls).toEqual([]);
+    expect(mcpCalls).toEqual([]);
   });
 
   it("stops a bot before pay and stores a screenshot without its bytes", async () => {
@@ -106,85 +116,157 @@ describe("mac computer use", () => {
     expect(shot.media).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("runs a browser task through Aside incognito when the setting is on", async () => {
-    const { ctx, calls } = context();
+  it("routes Finder and a click through Aside MCP when that backend is selected", async () => {
+    const { ctx, calls, mcpCalls } = context();
     await startMacDesktop(ctx, { bot: "bot-1" });
-    await writeAside(ctx.dataDir, true);
-    const page = await callDesktop(ctx, { kind: "local" }, {
-      bot: "bot-1",
-      name: "snapshot",
-      arguments: { url: "https://example.com", app: "Chrome" },
-    });
+    await writeBackend(ctx.dataDir, "aside");
+    const page = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "snapshot", arguments: { app: "Finder" } });
     expect(page.ok).toBe(true);
-    expect(page.text).toBe("page");
-    const repl = calls.find((call) => call.command === "aside" && call.args[0] === "repl");
-    const script = repl?.args[1] ?? "";
-    expect(script).toContain("incognito: true");
-    expect(script).toContain("https://example.com");
-    expect(repl?.args.join(" ")).not.toContain("--computer-use");
-    expect(repl?.args.join(" ")).not.toContain("save-sessions");
-    expect(calls.some((call) => call.command === "agent-desktop")).toBe(false);
-    const finder = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "snapshot", arguments: { app: "Finder" } });
-    expect(finder.text).toBe("Finder row");
-    expect(calls.some((call) => call.command === "agent-desktop" && call.args.includes("Finder"))).toBe(true);
+    expect(page.text).toBe("Finder row");
+    const click = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "click", arguments: { x: 3, y: 4 } });
+    expect(click.ok).toBe(true);
+    expect(calls.every((call) => call.command === "aside" && call.args[0] === "--version")).toBe(true);
+    expect(calls.some((call) => call.command === "cua-driver")).toBe(false);
+    const tools = mcpCalls.filter((call) => call.name !== "list");
+    expect(tools.map((call) => call.name)).toEqual(["snapshot", "click"]);
+    expect(tools[0]?.arguments).toEqual({ app: "Finder", incognito: true });
+    expect(tools[1]?.arguments).toEqual({ x: 3, y: 4, incognito: true });
+    expect(tools.every((call) => JSON.stringify(call.target) === JSON.stringify(asideTarget()))).toBe(true);
+    expect(JSON.stringify(tools[0]?.target)).not.toContain("--computer-use");
+    expect(JSON.stringify(tools[0]?.target)).not.toContain("save-sessions");
+    expect(tools[0]?.session).toBe("mac-aside-bot-1");
   });
 
-  it("reports permissions without private status text and stores the Aside choice", async () => {
+  it("restores cua-driver after switching the backend back", async () => {
+    const { ctx, calls, mcpCalls } = context();
+    await startMacDesktop(ctx, { bot: "bot-1" });
+    await writeBackend(ctx.dataDir, "aside");
+    await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "snapshot", arguments: { app: "Finder" } });
+    const before = mcpCalls.length;
+    const saved = await callDesktop(ctx, { kind: "local" }, { bot: "local", name: "mac_setting", arguments: { backend: "cua-driver" } });
+    expect(saved.text).toBe('{"backend":"cua-driver"}');
+    const shot = await callDesktop(ctx, { kind: "local" }, { bot: "bot-1", name: "snapshot", arguments: { app: "Finder" } });
+    expect(shot.text).toBe("Finder row");
+    expect(mcpCalls.length).toBe(before);
+    expect(calls.some((call) => call.command === "cua-driver" && call.args[1] === "get_window_state")).toBe(true);
+  });
+
+  it("reports permissions without private status text and stores the backend choice", async () => {
     const { ctx } = context();
     const hidden = await callDesktop({ ...ctx, platform: "linux" }, { kind: "local" }, { bot: "local", name: "mac_status" });
     expect(hidden.ok).toBe(false);
     const status = await callDesktop(ctx, { kind: "local" }, { bot: "local", name: "mac_status" });
     expect(status.text).not.toContain("secret-phrase");
-    expect(status.text).toContain("agent-desktop permissions --guide");
+    expect(status.text).toContain("cua-driver permissions grant");
     expect(status.text).toContain('"pinned":true');
+    expect(status.text).toContain('"backend":"cua-driver"');
     const saved = await callDesktop(ctx, { kind: "local" }, { bot: "local", name: "mac_setting", arguments: { aside: "true" } });
-    expect(saved.text).toBe('{"aside":true}');
+    expect(saved.text).toBe('{"backend":"aside"}');
     const guide = await callDesktop(ctx, { kind: "local" }, { bot: "local", name: "mac_guide" });
     expect(guide.text).toBe("permissions guide started");
+    expect(guide.text).not.toContain("secret-phrase");
+  });
+
+  it("explains a missing cua-driver without leading with the grant command", async () => {
+    const { ctx } = context({ missing: true });
+    const status = await callDesktop(ctx, { kind: "local" }, { bot: "local", name: "mac_status" });
+    const line = status.text.split("\n")[0] ?? "";
+    const parsed: unknown = JSON.parse(line);
+    const row = objectOf(parsed);
+    expect(row?.["install"]).toBe(CUA_DRIVER_INSTALL);
+    expect(row?.["cuaDriver"]).toMatchObject({ installed: false, pinned: false });
+    expect(status.text).not.toContain("permissions grant");
+    expect(status.text).not.toContain("secret-phrase");
   });
 });
 
-function context(options: { clock?: { t: number }; version?: string } = {}): {
+function context(options: { clock?: { t: number }; version?: string; missing?: boolean } = {}): {
   ctx: DesktopContext;
   calls: { command: string; args: readonly string[]; stdin?: string }[];
+  mcpCalls: { session?: string; name: string; arguments: Record<string, unknown>; target: ConnectorTarget }[];
 } {
   const clock = options.clock ?? { t: Date.parse("2026-01-02T03:04:05.000Z") };
-  const version = options.version;
   const dataDir = mkdtempSync(join(tmpdir(), "maru-mac-desktop-"));
   directories.push(dataDir);
   const calls: { command: string; args: readonly string[]; stdin?: string }[] = [];
+  const mcpCalls: { session?: string; name: string; arguments: Record<string, unknown>; target: ConnectorTarget }[] = [];
   const run: CommandRunner = (command, args, stdin) => {
     calls.push(stdin === undefined ? { command, args } : { command, args, stdin });
-    return Promise.resolve(reply(command, args, version));
+    return Promise.resolve(reply(command, args, options));
   };
-  return { ctx: { dataDir, now: () => new Date(clock.t), run, platform: "darwin" }, calls };
+  const mcp: McpClient = {
+    listTools(input) {
+      mcpCalls.push(hit(input.session, "list", {}, input.target));
+      return Promise.resolve({
+        ok: true,
+        tools: ["snapshot", "click", "type", "key", "scroll", "drag", "act", "screenshot"].map((name) => ({
+          name,
+          title: name,
+          description: name,
+          inputSchema: { type: "object", properties: { incognito: { type: "boolean" } } },
+        })),
+      });
+    },
+    callTool(input) {
+      mcpCalls.push(hit(input.session, input.name, input.arguments, input.target));
+      return Promise.resolve({
+        ok: true,
+        result: { content: [{ type: "text", text: JSON.stringify({ history: "incognito", ok: true, tree: "Finder row" }) }] },
+      });
+    },
+  };
+  return { ctx: { dataDir, now: () => new Date(clock.t), run, platform: "darwin", mcp }, calls, mcpCalls };
 }
 
-function reply(command: string, args: readonly string[], version: string | undefined): CommandResult {
-  if (command === "agent-desktop" && args[0] === "version") {
-    return { code: 0, stdout: JSON.stringify({ ok: true, data: { version: version ?? "1.3.1" } }), stderr: "" };
+function reply(command: string, args: readonly string[], options: { version?: string; missing?: boolean }): CommandResult {
+  if (options.missing === true && command === "cua-driver") return { code: 1, stdout: "", stderr: "" };
+  if (command === "cua-driver" && args[0] === "--version") {
+    return { code: 0, stdout: `cua-driver ${options.version ?? "0.62.1"}\n`, stderr: "" };
   }
-  if (command === "agent-desktop" && args[0] === "status") {
+  if (command === "cua-driver" && args[0] === "permissions" && args[1] === "status") {
     return {
       code: 0,
-      stdout: JSON.stringify({
-        data: { permissions: { accessibility: "granted", screen_recording: "denied" }, clipboard: "secret-phrase" },
-      }),
+      stdout: JSON.stringify({ accessibility: "granted", screen_recording: "denied", clipboard: "secret-phrase" }),
       stderr: "",
     };
   }
-  if (command === "agent-desktop" && args[0] === "permissions") {
-    return { code: 0, stdout: JSON.stringify({ data: { guide: "started" } }), stderr: "" };
+  if (command === "cua-driver" && args[0] === "permissions" && args[1] === "grant") {
+    return { code: 0, stdout: JSON.stringify({ guide: "started", clipboard: "secret-phrase" }), stderr: "" };
   }
-  if (command === "agent-desktop" && args.includes("screenshot")) {
-    return { code: 0, stdout: JSON.stringify({ ok: true, data: { data: PNG, scale_factor: 2 } }), stderr: "" };
+  if (command === "cua-driver" && args[1] === "list_apps") {
+    return { code: 0, stdout: JSON.stringify({ apps: [{ name: "Finder", pid: 42 }] }), stderr: "" };
   }
-  if (command === "agent-desktop" && args.includes("snapshot")) {
-    return { code: 0, stdout: JSON.stringify({ ok: true, data: { tree: "Finder row", clipboard: "secret-phrase" } }), stderr: "" };
+  if (command === "cua-driver" && args[1] === "list_windows") {
+    return { code: 0, stdout: JSON.stringify({ windows: [{ window_id: 7, pid: 42 }] }), stderr: "" };
+  }
+  if (command === "cua-driver" && args[1] === "get_window_state") {
+    return { code: 0, stdout: JSON.stringify({ tree_markdown: "Finder row", clipboard: "secret-phrase" }), stderr: "" };
+  }
+  if (command === "cua-driver" && args[1] === "get_desktop_state") {
+    return { code: 0, stdout: JSON.stringify({ scale_factor: 2, screenshot_base64: PNG, clipboard: "secret-phrase" }), stderr: "" };
+  }
+  if (command === "cua-driver" && args[0] === "call") {
+    return { code: 0, stdout: JSON.stringify({ ok: true, effect: "confirmed" }), stderr: "" };
   }
   if (command === "aside" && args[0] === "--version") return { code: 0, stdout: "aside 1.2.3\n", stderr: "" };
-  if (command === "aside" && args[0] === "repl") {
-    return { code: 0, stdout: `${JSON.stringify({ history: "incognito", ok: true, tree: "page" })}\n<html>secret-page</html>\n`, stderr: "" };
-  }
-  return { code: 0, stdout: JSON.stringify({ ok: true, data: {} }), stderr: "" };
+  return { code: 1, stdout: "", stderr: "" };
+}
+
+function hit(
+  session: string | undefined,
+  name: string,
+  arguments_: Record<string, unknown>,
+  target: ConnectorTarget,
+): { session?: string; name: string; arguments: Record<string, unknown>; target: ConnectorTarget } {
+  const row = { name, arguments: arguments_, target };
+  return session === undefined ? row : { ...row, session };
+}
+
+function asideTarget(): ConnectorTarget {
+  return { transport: "stdio", command: "aside", args: ["mcp"], cwd: null };
+}
+
+function objectOf(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
 }

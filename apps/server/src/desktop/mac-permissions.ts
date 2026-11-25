@@ -9,6 +9,9 @@ const STATES = new Set<PermissionState>(["granted", "denied", "not_required", "u
 
 const GUIDE = new Set(["started", "already_running", "not_needed"]);
 
+export const PERMISSION_FIX =
+  "Run cua-driver permissions grant, then allow CuaDriver in System Settings > Privacy & Security.";
+
 /** Permission states only. Clipboard text and trees in the same JSON are ignored. */
 export function parsePermissions(stdout: string): MacPermissions {
   const permissions = permissionsOf(stdout);
@@ -21,7 +24,7 @@ export function parsePermissions(stdout: string): MacPermissions {
 export function permissionText(permissions: MacPermissions): string {
   const lines = [`accessibility ${permissions.accessibility}`, `screen recording ${permissions.screenRecording}`];
   if (permissions.accessibility === "denied" || permissions.screenRecording === "denied") {
-    lines.push("Run agent-desktop permissions --guide, then allow Maru in System Settings.");
+    lines.push(PERMISSION_FIX);
   }
   return lines.join("\n");
 }
@@ -37,7 +40,10 @@ export function parseGuide(stdout: string): string {
 function permissionsOf(stdout: string): Record<string, unknown> | null {
   const row = dataOf(stdout);
   if (row === null) return null;
-  return objectOf(row["permissions"]);
+  const nested = objectOf(row["permissions"]);
+  if (nested !== null) return nested;
+  if ("accessibility" in row || "screen_recording" in row || "screenRecording" in row) return row;
+  return null;
 }
 
 function dataOf(stdout: string): Record<string, unknown> | null {
@@ -53,6 +59,8 @@ function dataOf(stdout: string): Record<string, unknown> | null {
 
 function stateOf(value: unknown): PermissionState {
   if (typeof value === "string" && STATES.has(value as PermissionState)) return value as PermissionState;
+  if (value === true) return "granted";
+  if (value === false) return "denied";
   return "unknown";
 }
 

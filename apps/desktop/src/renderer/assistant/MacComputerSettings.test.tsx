@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MacComputerApi, MacComputerReady } from '../../shared/mac-computer'
 import { MacComputerSettings } from './MacComputerSettings'
 
+const INSTALL =
+  'CUA_DRIVER_RS_VERSION=0.62.1 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"'
+
 afterEach(() => {
   cleanup()
   delete (window as { maru?: unknown }).maru
@@ -13,11 +16,17 @@ function ready(patch: Partial<MacComputerReady> = {}): MacComputerReady {
   return {
     ok: true,
     connected: true,
-    agentDesktop: { installed: true, version: '1.3.1', pinned: true },
+    backend: 'cua-driver',
+    cuaDriver: {
+      installed: true,
+      version: '0.62.1',
+      pinned: true,
+      reason:
+        'Run cua-driver permissions grant, then allow CuaDriver in System Settings > Privacy & Security.',
+    },
     permissions: { accessibility: 'granted', screenRecording: 'denied' },
-    aside: { installed: true, version: '1.2.3' },
-    asideEnabled: false,
-    install: 'npm install -g agent-desktop@1.3.1',
+    aside: { installed: true, version: '1.2.3', reason: null },
+    install: INSTALL,
     ...patch,
   }
 }
@@ -35,36 +44,50 @@ describe('Mac computer use settings', () => {
   it('leaves Aside off, and disables it when Aside is not installed', async () => {
     const status = vi.fn(async () =>
       ready({
-        aside: { installed: false, version: null },
-        agentDesktop: { installed: false, version: null, pinned: false },
+        aside: { installed: false, version: null, reason: 'Aside is not installed.' },
+        cuaDriver: {
+          installed: false,
+          version: null,
+          pinned: false,
+          reason: `cua-driver 0.62.1 is required. Install it with ${INSTALL}.`,
+        },
       }),
     )
-    install({ status, guide: vi.fn(), setAside: vi.fn() })
+    install({ status, guide: vi.fn(), setBackend: vi.fn() })
     render(<MacComputerSettings />)
-    const box = await screen.findByRole('checkbox', {
+    const aside = await screen.findByRole('radio', {
       name: 'Use Aside for computer use (no history)',
     })
-    expect((box as HTMLInputElement).checked).toBe(false)
-    expect((box as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getByText('Aside is not installed')).toBeTruthy()
-    expect(screen.getByText('npm install -g agent-desktop@1.3.1')).toBeTruthy()
+    const cua = screen.getByRole('radio', { name: 'cua-driver' })
+    expect((aside as HTMLInputElement).checked).toBe(false)
+    expect((aside as HTMLInputElement).disabled).toBe(true)
+    expect((cua as HTMLInputElement).checked).toBe(true)
+    expect((cua as HTMLInputElement).disabled).toBe(false)
+    expect(screen.getByText('Aside is not installed.')).toBeTruthy()
+    expect(screen.getByText(INSTALL)).toBeTruthy()
   })
 
-  it('turns Aside on and opens the permission guide', async () => {
-    const setAside = vi.fn(async () => ({ ok: true, asideEnabled: true }))
+  it('chooses Aside, switches back, and opens the permission guide', async () => {
+    const setBackend = vi.fn(async (backend: 'cua-driver' | 'aside') => ({ ok: true, backend }))
     const guide = vi.fn(async () => ({ ok: true, text: 'permissions guide started' }))
-    install({ status: vi.fn(async () => ready()), guide, setAside })
+    install({ status: vi.fn(async () => ready()), guide, setBackend })
     render(<MacComputerSettings />)
-    const box = await screen.findByRole('checkbox', {
+    const aside = await screen.findByRole('radio', {
       name: 'Use Aside for computer use (no history)',
     })
     await act(async () => {
-      fireEvent.click(box)
+      fireEvent.click(aside)
     })
-    expect(setAside).toHaveBeenCalledWith(true)
+    expect(setBackend).toHaveBeenCalledWith('aside')
+    const cua = screen.getByRole('radio', { name: 'cua-driver' })
+    await act(async () => {
+      fireEvent.click(cua)
+    })
+    expect(setBackend).toHaveBeenCalledWith('cua-driver')
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open permission guide' }))
     })
     expect(guide).toHaveBeenCalled()
+    expect(screen.getByText(/cua-driver permissions grant/)).toBeTruthy()
   })
 })
