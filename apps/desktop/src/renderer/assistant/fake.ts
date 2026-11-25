@@ -31,7 +31,13 @@ import {
   type ModelOption,
   type SessionSettings,
 } from '../../shared/session-settings'
-import { LONG_REPLY, LONG_THREAD_QUESTIONS, LONG_THREAD_REPLIES, REPLY } from './fakeText'
+import {
+  LONG_REPLY,
+  LONG_THREAD_QUESTIONS,
+  LONG_THREAD_REPLIES,
+  REPLY,
+  WIDE_REPLY,
+} from './fakeText'
 import { saveBotGroups } from './groups'
 import { workStepsFixture } from './workStepsFixture'
 
@@ -1333,6 +1339,7 @@ export type FakeAssistantOptions = {
   serverBot?: boolean
   server?: MaruServerStatus
   workSteps?: boolean
+  wideReply?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1379,6 +1386,12 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     transcripts[LONG_THREAD_KEY] = [
       ...longThreadHistory(longThread),
       ...(transcripts[LONG_THREAD_KEY] ?? []),
+    ]
+  }
+  if (!empty && options.wideReply === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Can you show a long code line, a wide table, and a long link?', at(0, 18, 2)),
+      msg('assistant', WIDE_REPLY, at(0, 18, 3)),
     ]
   }
   const timers = new Map<string, number[]>()

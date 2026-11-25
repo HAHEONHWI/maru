@@ -37,6 +37,7 @@ const SETTINGS_TABS = [
 
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
+  { id: "chat-wide-reply", scenario: "wide", enter: null, reveal: ".markdown pre" },
   { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
   { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -572,6 +573,7 @@ export const STATES = [
 
 export const SCENARIOS = {
   default: { messages: 0 },
+  wide: { messages: 0, query: { fakeWide: "1" } },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "usage-error": { messages: 0, query: { fakeUsage: "error" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
