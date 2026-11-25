@@ -4,6 +4,7 @@ import {
   createElement,
   memo,
   useContext,
+  useEffect,
   useMemo,
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -13,6 +14,7 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
+import { retainCodeBlockSelectAll } from './codeBlockSelect'
 import { MentionText } from './MentionText'
 
 /** Only `~~text~~` strikes through: a single `~` is a range ("3~5"), not markup. */
@@ -26,9 +28,33 @@ const rehypePlugins = [() => highlight]
 
 const BlockquoteContext = createContext(false)
 
+function MarkdownPre({
+  node: _node,
+  ...props
+}: ComponentPropsWithoutRef<'pre'> & { node?: unknown }) {
+  return (
+    // The block is not a form field. Tab stops here so select-all can stay inside it.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <pre {...props} tabIndex={0} />
+  )
+}
+
+function MarkdownTable({
+  node: _node,
+  ...props
+}: ComponentPropsWithoutRef<'table'> & { node?: unknown }) {
+  return (
+    <div className="markdown-table">
+      <table {...props} />
+    </div>
+  )
+}
+
 const baseComponents: Components = {
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ alt }) => <span className="md-image-alt">{alt ? `[${alt}]` : '[image]'}</span>,
+  pre: MarkdownPre,
+  table: MarkdownTable,
 }
 
 function renderWithMentions(children: ReactNode, members: readonly GroupMemberName[]): ReactNode {
@@ -83,6 +109,7 @@ export const Markdown = memo(function Markdown({
         : baseComponents,
     [mentionMembers],
   )
+  useEffect(() => retainCodeBlockSelectAll(), [])
   return (
     <div className="markdown">
       <ReactMarkdown

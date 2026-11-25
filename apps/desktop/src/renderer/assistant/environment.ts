@@ -98,6 +98,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       groupThread: query.get('fakeGroup') === '1',
       serverBot: query.get('fakeServer') === '1',
       workSteps: query.get('fakeWork') === '1',
+      wideReply: query.get('fakeWide') === '1',
       server: fakeServerStatus(query),
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),

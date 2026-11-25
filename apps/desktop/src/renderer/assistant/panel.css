@@ -1274,12 +1274,15 @@ html:lang(ko)
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 
 .thread-scroll {
   position: relative;
   flex: 1;
+  /* A long code line must not become this scroller's min-content width. */
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
 }
@@ -1287,6 +1290,7 @@ html:lang(ko)
 .thread {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   max-width: calc(var(--column-width) + var(--space-6) * 2);
   margin: 0 auto;
   padding: var(--space-2) var(--space-6) var(--space-8);
@@ -1568,6 +1572,7 @@ html:lang(ko)
 .message {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   max-width: 100%;
   margin-top: var(--space-2);
   border-radius: var(--radius-xl);
@@ -1589,6 +1594,7 @@ html:lang(ko)
 }
 
 .bubble {
+  min-width: 0;
   max-width: 100%;
   color: var(--text-primary);
   font-size: var(--text-base);
@@ -2130,6 +2136,12 @@ html:lang(ko)
   color: var(--text-primary);
 }
 
+.markdown {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .markdown > :first-child {
   margin-top: 0;
 }
@@ -2190,6 +2202,8 @@ html:lang(ko)
 }
 
 .markdown pre {
+  max-width: 100%;
+  min-width: 0;
   margin: var(--space-2) 0;
   padding: var(--space-3) var(--space-4);
   overflow-x: auto;
@@ -2201,16 +2215,24 @@ html:lang(ko)
 }
 
 .markdown pre code {
+  /* One block as wide as the longest line, so the line scrolls here and not in the thread. */
+  display: block;
+  width: max-content;
+  min-width: 100%;
   padding: 0;
   background: none;
   font-size: inherit;
 }
 
-.markdown table {
-  display: block;
+.markdown-table {
   max-width: 100%;
+  min-width: 0;
   margin: var(--space-2) 0;
   overflow-x: auto;
+}
+
+.markdown table {
+  width: max-content;
   border-collapse: collapse;
   font-size: var(--text-md);
 }

@@ -44,6 +44,21 @@ Harbor is cheapest; Hill is fastest.`,
   'Done. I saved the note and linked it from the weekly page, so it shows up in the next briefing. See [the example page](https://example.com/weekly) for the format.',
 ]
 
+/** One line, one nowrap table, and one long link. Shared by the layout test and fake mode. */
+export const WIDE_CODE_LINE = 'a'.repeat(300)
+export const WIDE_LINK = `https://example.com/${'north-campus-library-'.repeat(8)}notes`
+export const WIDE_TABLE = [
+  '| Shop | Window | Note |',
+  '| --- | --- | --- |',
+  `| North campus library | ${'tomorrow '.repeat(12).trim()} | ${'unbroken-token-'.repeat(8)} |`,
+].join('\n')
+
+export const WIDE_REPLY = [
+  `The notes are at ${WIDE_LINK}.`,
+  WIDE_TABLE,
+  `\`\`\`text\n${WIDE_CODE_LINE}\n\`\`\``,
+].join('\n\n')
+
 export const LONG_THREAD_QUESTIONS = [
   'Which of the two options would you pick, and why?',
   'What changed since yesterday?',
