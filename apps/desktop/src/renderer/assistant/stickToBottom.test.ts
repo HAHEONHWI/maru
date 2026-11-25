@@ -3,12 +3,16 @@ import {
   distanceFromBottom,
   isAtTrueBottom,
   isNearBottom,
+  isPastJumpDistance,
+  JUMP_DISTANCE_PX,
+  jumpDistancePx,
   reduceStick,
   resumesFollowing,
   STICK_THRESHOLD_PX,
   touchScrollsAway,
   trailingUserMessageId,
   wheelScrollsAway,
+  type StickMetrics,
   type StickState,
 } from './stickToBottom'
 
@@ -42,6 +46,24 @@ describe('stickToBottom metrics', () => {
     expect(distanceFromBottom(atBottom)).toBe(3)
     expect(resumesFollowing(atBottom)).toBe(true)
     expect(resumesFollowing({ scrollTop: 1600, scrollHeight: 2000, clientHeight: 400 })).toBe(true)
+  })
+
+  it('treats the jump distance as the larger of 320px and half the scroller', () => {
+    expect(JUMP_DISTANCE_PX).toBe(320)
+    expect(jumpDistancePx(400)).toBe(320)
+    expect(jumpDistancePx(640)).toBe(320)
+    expect(jumpDistancePx(1000)).toBe(500)
+
+    const gap = (distance: number, clientHeight: number): StickMetrics => ({
+      scrollTop: 0,
+      clientHeight,
+      scrollHeight: distance + clientHeight,
+    })
+    expect(isPastJumpDistance(gap(100, 400))).toBe(false)
+    expect(isPastJumpDistance(gap(320, 400))).toBe(false)
+    expect(isPastJumpDistance(gap(321, 400))).toBe(true)
+    expect(isPastJumpDistance(gap(500, 1000))).toBe(false)
+    expect(isPastJumpDistance(gap(501, 1000))).toBe(true)
   })
 
   it('treats wheel up and finger-down as scroll-away intent', () => {

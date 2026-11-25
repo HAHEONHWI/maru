@@ -696,6 +696,7 @@ describe('Thread stick-to-bottom', () => {
       fireEvent.wheel(box, { deltaY: -20 })
       box._scrollTop = 50
       box._scrollHeight = 3000
+      fireEvent.scroll(box)
       stallSmoothScroll()
       fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
       expect(box.scrollTop).toBe(98)
@@ -718,6 +719,7 @@ describe('Thread stick-to-bottom', () => {
     fireEvent.wheel(box, { deltaY: -20 })
     box._scrollTop = 40
     box._scrollHeight = 3000
+    fireEvent.scroll(box)
 
     stallSmoothScroll()
     fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
@@ -743,6 +745,7 @@ describe('Thread stick-to-bottom', () => {
     const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Draft')])
     fireEvent.wheel(box, { deltaY: -20 })
     box._scrollTop = 40
+    fireEvent.scroll(box)
     const scrollTo = vi.mocked(Element.prototype.scrollTo)
     scrollTo.mockClear()
 
@@ -759,6 +762,7 @@ describe('Thread stick-to-bottom', () => {
     ])
     fireEvent.wheel(box, { deltaY: -30 })
     box._scrollTop = 80
+    fireEvent.scroll(box)
     expect(screen.getByRole('button', { name: 'Scroll to bottom' })).toBeTruthy()
 
     act(() => {
@@ -833,6 +837,93 @@ describe('Thread stick-to-bottom', () => {
   })
 })
 
+describe('Thread scroll-to-bottom distance', () => {
+  function scrollUp(box: ScrollBox, px: number) {
+    const bottom = box.scrollHeight - box.clientHeight
+    box._scrollTop = bottom - px
+    fireEvent.scroll(box)
+  }
+
+  it('hides Scroll to bottom on a short scroll and shows it past the jump distance', () => {
+    const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    const threshold = Math.max(320, box.clientHeight / 2)
+
+    scrollUp(box, 100)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+
+    scrollUp(box, threshold)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+
+    scrollUp(box, threshold + 1)
+    expect(screen.getByRole('button', { name: 'Scroll to bottom' })).toBeTruthy()
+
+    scrollUp(box, 100)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('shows the badge when a new message arrives a short way up', () => {
+    const start = [bubble('u1', 'user', 'Hello'), bubble('a0', 'assistant', 'Earlier reply')]
+    const { box, rerenderItems } = renderThread(start)
+    scrollUp(box, 100)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    const held = box.scrollTop
+
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'A new reply')])
+    })
+
+    const button = screen.getByRole('button', { name: 'Scroll to bottom, New message' })
+    expect(button.querySelector('.scroll-to-bottom-count')?.textContent).toBe('1')
+    expect(box.scrollTop).toBe(held)
+  })
+
+  it('shows the dot when a stream grows a short way up', () => {
+    const start = [bubble('u1', 'user', 'Hello'), streaming('Hi')]
+    const { box, rerenderItems } = renderThread(start)
+    scrollUp(box, 100)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there')])
+    })
+
+    const button = screen.getByRole('button', { name: 'Scroll to bottom, new messages' })
+    expect(button.querySelector('.scroll-to-bottom-dot')).toBeTruthy()
+    expect(button.querySelector('.scroll-to-bottom-count')).toBeNull()
+  })
+
+  it('shows Scroll to bottom when a resize pushes the gap past the jump distance', () => {
+    let notify: ResizeObserverCallback | null = null
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        notify = callback
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        notify = null
+      }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+
+    const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
+    box._clientHeight = 1000
+    box._scrollHeight = 3000
+    // Half of 1000 is 500, so a 400px gap stays inside the jump distance.
+    scrollUp(box, 400)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+
+    box._clientHeight = 400
+    // Keep a 400px gap. The threshold is now 320, so the same gap is past it.
+    box._scrollTop = box.scrollHeight - box.clientHeight - 400
+    act(() => {
+      notify?.([], {} as ResizeObserver)
+    })
+
+    expect(screen.getByRole('button', { name: 'Scroll to bottom' })).toBeTruthy()
+  })
+})
+
 describe('Thread stream scroll hold', () => {
   function deferFrames(): () => void {
     const frames: FrameRequestCallback[] = []
@@ -883,7 +974,7 @@ describe('Thread stream scroll hold', () => {
     box._scrollTop = bottom - 40
     fireEvent.scroll(box)
 
-    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
     const held = box.scrollTop
     grow(rerenderItems, 'Hi there, still writing', box)
     expect(box.scrollTop).toBe(held)
@@ -896,9 +987,13 @@ describe('Thread stream scroll hold', () => {
     fireEvent.wheel(box, { deltaY: -24 })
     box._scrollTop = bottom - 5
     fireEvent.scroll(box)
-    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    const held = box.scrollTop
+    grow(rerenderItems, 'Hi there, still paused', box)
+    expect(box.scrollTop).toBe(held)
 
-    box._scrollTop = bottom - 2
+    const nextBottom = box.scrollHeight - box.clientHeight
+    box._scrollTop = nextBottom - 2
     fireEvent.scroll(box)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
     grow(rerenderItems, 'Hi there', box)
@@ -923,6 +1018,7 @@ describe('Thread stream scroll hold', () => {
     fireEvent.wheel(box, { deltaY: -48 })
     box._scrollTop = 220
     act(() => flush())
+    fireEvent.scroll(box)
     expect(box.scrollTop).toBe(220)
     expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
   })
@@ -935,6 +1031,7 @@ describe('Thread stream scroll hold', () => {
     fireEvent.touchMove(box, { touches: [{ clientY: 140 }] })
     box._scrollTop = 240
     act(() => flush())
+    fireEvent.scroll(box)
     expect(box.scrollTop).toBe(240)
     expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
   })
@@ -948,6 +1045,7 @@ describe('Thread stream scroll hold', () => {
       fireEvent.keyDown(box, { key })
       box._scrollTop = 180
       act(() => flush())
+      fireEvent.scroll(box)
       expect(box.scrollTop).toBe(180)
       expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
     },
@@ -968,7 +1066,7 @@ describe('Thread stream scroll hold', () => {
   it('stops following on ArrowUp before the next chunk', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
     fireEvent.keyDown(box, { key: 'ArrowUp' })
-    expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
     const bottom = box.scrollHeight - box.clientHeight
     box._scrollTop = bottom - 20
     fireEvent.scroll(box)
