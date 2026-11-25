@@ -128,7 +128,10 @@ describe('WorkTrace', () => {
     const { rerender } = render(<WorkTrace work={work({ steps: [step, secondStep] })} />)
     expect(screen.getByText('Reading plan.md')).toBeTruthy()
     expect(screen.queryByText('Exec ls notes')).toBeNull()
-    expect(document.querySelector('.status-mark')).toBeNull()
+    expect(
+      document.querySelector('.work-live-step .status-mark')?.getAttribute('data-status'),
+    ).toBe('running')
+    expect(document.querySelector('.step-list .status-mark')).toBeNull()
 
     const thirdStep: RunStep = {
       id: 'call-3',
@@ -162,6 +165,7 @@ describe('WorkTrace', () => {
     expect(screen.getByText('ls notes')).toBeTruthy()
     expect(screen.getByText('plan.md')).toBeTruthy()
     expect(document.querySelector('.status-mark')).toBeNull()
+    expect(document.querySelector('.work-live-step')).toBeNull()
   })
 
   it("lists the bot's background exec and its process polls as its own steps", () => {
@@ -219,13 +223,68 @@ describe('WorkTrace', () => {
     expect(screen.queryByText(/PNG image data/)).toBeNull()
     expect(screen.queryByText('Exec ls notes')).toBeNull()
     expect(screen.queryByTestId('work-live-thinking')).toBeNull()
-    expect(document.querySelector('.status-mark')).toBeNull()
+    expect(live.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
   })
 
   it('shows Thinking while a run is live and no tool is running', () => {
     render(<WorkTrace work={work({ steps: [step] })} />)
-    expect(screen.getByTestId('work-live-thinking').textContent).toBe('Thinking')
+    const line = screen.getByTestId('work-live-thinking')
+    expect(line.textContent).toBe('Thinking')
+    expect(line.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
     expect(screen.queryByText('Exec ls notes')).toBeNull()
     expect(screen.queryByTestId('work-live-step')).toBeNull()
+  })
+
+  it('keeps the same live line and spinner when Thinking gives way to a tool step', () => {
+    const { rerender } = render(<WorkTrace work={work({ steps: [step] })} />)
+    const line = screen.getByTestId('work-live-thinking')
+    const title = line.querySelector('.step-title')
+    const mark = line.querySelector('.status-mark')
+    expect(title?.textContent).toBe('Thinking')
+
+    const searching: RunStep = {
+      id: 'call-search',
+      tool: 'search',
+      title: '1 PNG image data, 640 x 480',
+      status: 'running',
+      startedAt: START + 2_000,
+      endedAt: null,
+      input: '{"query":"venue notes"}',
+      output: null,
+    }
+    rerender(<WorkTrace work={work({ steps: [{ ...step, status: 'done' }, searching] })} />)
+    const next = screen.getByTestId('work-live-step')
+    expect(next).toBe(line)
+    expect(next.querySelector('.step-title')).toBe(title)
+    expect(next.querySelector('.step-title')?.textContent).toBe('Searching "venue notes"')
+    expect(next.querySelector('.status-mark')).toBe(mark)
+
+    const reading: RunStep = {
+      id: 'call-read',
+      tool: 'read',
+      title: 'Read plan.md',
+      status: 'running',
+      startedAt: START + 3_000,
+      endedAt: null,
+      input: '{"path":"plan.md"}',
+      output: null,
+    }
+    rerender(
+      <WorkTrace
+        work={work({
+          steps: [
+            { ...step, status: 'done' },
+            { ...searching, status: 'done', endedAt: START + 3_000 },
+            reading,
+          ],
+        })}
+      />,
+    )
+    const later = screen.getByTestId('work-live-step')
+    expect(later).toBe(line)
+    expect(later.querySelector('.step-title')).toBe(title)
+    expect(later.querySelector('.step-title')?.textContent).toBe('Reading plan.md')
+    expect(later.querySelector('.status-mark')).toBe(mark)
+    expect(screen.queryByTestId('work-live-thinking')).toBeNull()
   })
 })

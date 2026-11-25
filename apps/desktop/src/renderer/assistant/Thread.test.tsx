@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Message, Run } from '../../shared/assistant'
+import type { Message, Run, RunStep } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
 import type { OlderStatus } from './olderHistory'
@@ -559,6 +559,56 @@ describe('Thread team activity row', () => {
       ])
     })
     expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+  })
+})
+
+describe('Thread live work line', () => {
+  it('keeps one live line while a turn moves from thinking to a tool step', () => {
+    const started = NOW
+    const doneStep = {
+      id: 's1',
+      tool: 'exec',
+      title: 'Exec ls',
+      status: 'done' as const,
+      startedAt: started,
+      endedAt: started + 1_000,
+      input: 'ls',
+      output: 'a',
+    }
+    const workItem = (steps: RunStep[]): ThreadItem => ({
+      kind: 'work',
+      key: 'work-1',
+      work: { state: 'running', startedAt: started, endedAt: null, steps, subagents: [] },
+    })
+    const { rerenderItems } = renderThread([
+      bubble('u1', 'user', 'Look around'),
+      workItem([doneStep]),
+    ])
+    const line = screen.getByTestId('work-live-thinking')
+    const title = line.querySelector('.step-title')
+    const mark = line.querySelector('.status-mark')
+    expect(title?.textContent).toBe('Thinking')
+    expect(mark?.getAttribute('data-status')).toBe('running')
+
+    const searching = {
+      id: 's2',
+      tool: 'web_search',
+      title: 'Web search venue',
+      status: 'running' as const,
+      startedAt: started + 2_000,
+      endedAt: null,
+      input: '{"query":"venue notes"}',
+      output: null,
+    }
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Look around'), workItem([doneStep, searching])])
+    })
+    const next = screen.getByTestId('work-live-step')
+    expect(next).toBe(line)
+    expect(next.querySelector('.step-title')).toBe(title)
+    expect(next.querySelector('.step-title')?.textContent).toBe('Searching "venue notes"')
+    expect(next.querySelector('.status-mark')).toBe(mark)
+    expect(screen.queryByTestId('work-live-thinking')).toBeNull()
   })
 })
 
