@@ -298,16 +298,6 @@ html:lang(ko)
   flex-shrink: 0;
 }
 
-.avatar-working-ring {
-  position: absolute;
-  z-index: 0;
-  inset: -3px;
-  border: 1.5px solid var(--status-working);
-  border-radius: var(--radius-full);
-  pointer-events: none;
-  animation: pulse 1.6s ease-in-out infinite;
-}
-
 .count-badge {
   display: inline-grid;
   place-items: center;

@@ -255,13 +255,13 @@ describe('sidebar avatar activity', () => {
     expect(chief.getAttribute('aria-label')).not.toMatch(/Working/)
   })
 
-  it('shows a working ring for a running turn and removes it when the turn ends', async () => {
+  it('draws no ring on the avatar and says Working only in the label while a turn runs', async () => {
     const roster = await renderRoster()
     const writing = () => screen.getByRole('button', { name: /Writing/ })
     expect(writing().querySelector('.avatar-working-ring')).toBeNull()
 
     roster.pushRun(turn('writing', 'running'))
-    expect(writing().querySelector('.avatar-working-ring')).toBeTruthy()
+    expect(writing().querySelector('.avatar-working-ring')).toBeNull()
     expect(writing().getAttribute('aria-label')).toMatch(/Working/)
     expect(
       screen.getByRole('button', { name: /Chief/ }).querySelector('.avatar-working-ring'),
@@ -291,7 +291,7 @@ describe('sidebar avatar activity', () => {
 
     roster.pushRun(turn('writing', 'running', [browserStep('running')]))
     expect(writing().querySelector('.bot-computer-mark')).toBeTruthy()
-    expect(writing().querySelector('.avatar-working-ring')).toBeTruthy()
+    expect(writing().querySelector('.avatar-working-ring')).toBeNull()
     expect(writing().querySelector('.count-badge')).toBeTruthy()
 
     roster.pushRun(turn('writing', 'done', [browserStep('done')]))
@@ -304,9 +304,7 @@ describe('sidebar avatar activity', () => {
     const panel = readFileSync(resolve(here, 'panel.css'), 'utf8')
     const computer = readFileSync(resolve(here, 'bot-computer.css'), 'utf8')
     expect(panel).not.toContain('.status-dot')
-    const ring = rule(panel, '.avatar-working-ring')
-    expect(ring).toContain('border: 1.5px solid var(--status-working)')
-    expect(ring).toContain('z-index: 0')
+    expect(panel).not.toContain('.avatar-working-ring')
     const badge = rule(panel, '.bot-row-avatar .count-badge')
     expect(badge).toContain('top:')
     expect(badge).toContain('right:')

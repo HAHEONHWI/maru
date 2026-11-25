@@ -1,8 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar, WorkingRing } from './Avatar'
-import { useBotWorking } from './avatarActivity'
+import { AgentAvatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
 import { shortcutLabel, useAssistant, useAssistantState } from './context'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
@@ -13,7 +12,6 @@ import { IconButton } from './ui'
 function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | null }) {
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
-  const working = useBotWorking(agent?.id ?? '')
   const view = state.view
   if (!view) return null
 
@@ -39,7 +37,6 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
       {agent && (
         <span className="bot-avatar-frame">
           <AgentAvatar id={agent.id} name={agent.name} size="xs" />
-          {working ? <WorkingRing /> : null}
         </span>
       )}
       <span className="context-chip-name">{agentName}</span>

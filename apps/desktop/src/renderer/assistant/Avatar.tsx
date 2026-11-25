@@ -36,10 +36,6 @@ export function AvatarPreview({
 }
 
 /** Pulsing ring shown only while this bot has a running turn. */
-export function WorkingRing() {
-  return <span className="avatar-working-ring" data-working="" aria-hidden="true" />
-}
-
 export function CountBadge({ count, label }: { count: number; label: string }) {
   if (count <= 0) return null
   return (

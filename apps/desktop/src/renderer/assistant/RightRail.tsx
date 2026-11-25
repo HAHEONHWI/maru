@@ -7,8 +7,7 @@ import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { useApprovals } from '../approvals/useApprovals'
 import '../runs/runs.css'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar, WorkingRing } from './Avatar'
-import { useBotWorking } from './avatarActivity'
+import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { formatNextRun } from './format'
@@ -274,7 +273,6 @@ function WorkersRail({
 
 function RailAgentHeader({ agent }: { agent: Agent }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const working = useBotWorking(agent.id)
   const [editing, setEditing] = useState(false)
   const sessionKey = null
   const snapshot = useJobs(agent.id, sessionKey)
@@ -284,7 +282,6 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
     <>
       <span className="bot-avatar-frame">
         <AgentAvatar id={agent.id} name={agent.name} size="lg" />
-        {working ? <WorkingRing /> : null}
       </span>
       <div className="rail-header-text">
         <h2 className="rail-title">{appearance.displayName}</h2>

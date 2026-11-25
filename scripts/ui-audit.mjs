@@ -1290,7 +1290,7 @@ export async function enterState(action, arg, mac) {
       const badge = button.querySelector(".count-badge");
       const mark = button.querySelector(".bot-computer-mark");
       if (arg === "idle") return !ring && !badge && !mark ? button : null;
-      if (arg === "working") return ring && !badge && !mark ? button : null;
+      if (arg === "working") return !ring && !badge && !mark && (button.getAttribute("aria-label") || "").includes("Working") ? button : null;
       if (arg === "unread") return badge && !ring && !mark ? button : null;
       // The demo chief is mid-turn (price check) and has a live computer session,
       // so the mark can sit on the working ring.

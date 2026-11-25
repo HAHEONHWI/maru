@@ -22,7 +22,7 @@ import {
   subscribeAgentOrder,
 } from './agentOrder'
 import { botPresence, useBotWorking } from './avatarActivity'
-import { AgentAvatar, CountBadge, WorkingRing } from './Avatar'
+import { AgentAvatar, CountBadge } from './Avatar'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { DeleteAgentDialog } from './DeleteAgentDialog'
 import { BotComputerMark } from './BotComputer'
@@ -515,7 +515,6 @@ function PinnedTile({
         >
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'xl'} />
-            {working ? <WorkingRing /> : null}
             <BotComputerMark agent={agent} />
             <CountBadge count={badgeCount} label="unread" />
           </span>
@@ -601,7 +600,6 @@ function UnpinnedRow({
         >
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
-            {working ? <WorkingRing /> : null}
             <BotComputerMark agent={agent} />
             <CountBadge count={badgeCount} label="unread" />
           </span>
@@ -668,7 +666,6 @@ function HiddenRow({
         >
           <span className="bot-row-avatar">
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
-            {working ? <WorkingRing /> : null}
             <BotComputerMark agent={agent} />
             <CountBadge count={badgeCount} label="unread" />
           </span>
