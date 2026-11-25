@@ -4,6 +4,7 @@ import { readPrimary } from "../devices/devices.js";
 import { ENGINES, WORKER_ENGINES, detectEngine, engineRunner, readSignInDetail } from "../engines/worker.js";
 import type { Runner, WorkerEngine } from "../engines/worker.js";
 import { workerEngineName } from "../engines/followers.js";
+import { detectDesktopAgents } from "../desktop/mac-detect.js";
 import { applyAgentReport, listAgentsFor, type AgentReport } from "./agents.js";
 
 export interface DetectHost {
@@ -23,8 +24,11 @@ const running = new WeakMap<DatabaseSync, Promise<Agent[]>>();
 const detected = new WeakSet<DatabaseSync>();
 
 export async function detectAgents(run: Runner): Promise<AgentReport[]> {
-  const found = await Promise.all(WORKER_ENGINES.map((name) => detectAgent(ENGINES[name], run)));
-  return found.filter((entry) => entry !== null);
+  const [found, desktop] = await Promise.all([
+    Promise.all(WORKER_ENGINES.map((name) => detectAgent(ENGINES[name], run))),
+    detectDesktopAgents(run),
+  ]);
+  return [...found.filter((entry) => entry !== null), ...desktop];
 }
 
 export function refreshOwnAgents(host: DetectHost, run: Runner = engineRunner(host.runEnv)): Promise<Agent[]> {

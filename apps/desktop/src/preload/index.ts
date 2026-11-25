@@ -44,6 +44,7 @@ import {
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
 import { createLinuxDesktopApi } from './linuxDesktopApi'
+import { createMacComputerApi } from './macComputerApi'
 import { createMemoryApi } from './memoryApi'
 import { createWorkersApi } from './workersApi'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
@@ -210,6 +211,7 @@ const connection: ConnectionApi = {
 
 const memory = createMemoryApi(ipcRenderer)
 const linuxDesktop = createLinuxDesktopApi(ipcRenderer)
+const macComputer = createMacComputerApi(ipcRenderer)
 
 const workers = createWorkersApi(ipcRenderer)
 
@@ -528,6 +530,7 @@ const bridge: MaruBridge = {
   taskModels,
   serverDevices,
   linuxDesktop,
+  macComputer,
   import: importApi,
   serverConnectors,
   cleanup,

@@ -65,6 +65,7 @@ export type SettingsSection =
   | 'import'
   | 'connectors'
   | 'setup'
+  | 'computer'
   | 'cleanup'
   | 'usage'
 

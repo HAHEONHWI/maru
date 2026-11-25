@@ -8,6 +8,7 @@ import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
 import { Icon, type IconName } from './icons'
+import { MacComputerSettings } from './MacComputerSettings'
 import { SetupCheckSettings } from './SetupCheckSettings'
 import {
   ACCENTS,
@@ -67,7 +68,19 @@ const SECTIONS: {
 ]
 
 function isSection(value: string): value is SettingsSection {
-  return SECTIONS.some((section) => section.id === value)
+  return value === 'computer' || SECTIONS.some((section) => section.id === value)
+}
+
+function withComputer(
+  sections: { id: SettingsSection; label: string; icon: IconName }[],
+  platform: string | undefined,
+) {
+  if (platform !== 'darwin') return sections
+  const computer = { id: 'computer' as const, label: 'Computer use', icon: 'computer' as const }
+  const at = sections.findIndex((section) => section.id === 'devices')
+  const next = sections.slice()
+  next.splice(at < 0 ? next.length : at + 1, 0, computer)
+  return next
 }
 
 function isTheme(value: string): value is ThemePreference {
@@ -251,10 +264,13 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
   const connectorsApi = useServerConnectorsApi()
   const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
-  const sections = SECTIONS.filter(
-    (candidate) =>
-      ((candidate.id !== 'devices' && candidate.id !== 'import') || serverPaired) &&
-      (candidate.id !== 'connectors' || connectorsShown),
+  const sections = withComputer(
+    SECTIONS.filter(
+      (candidate) =>
+        ((candidate.id !== 'devices' && candidate.id !== 'import') || serverPaired) &&
+        (candidate.id !== 'connectors' || connectorsShown),
+    ),
+    window.maru?.platform,
   )
   const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
   useLayoutEffect(() => {
@@ -324,6 +340,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   )}
                   {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
                   {candidate.id === 'setup' && <SetupCheckSettings />}
+                  {candidate.id === 'computer' && <MacComputerSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>

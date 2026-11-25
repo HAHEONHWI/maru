@@ -89,6 +89,13 @@ export async function stopDesktop(ctx: DesktopContext, bot: string): Promise<Pub
     const existing = index >= 0 ? sessions[index] : undefined;
     if (existing === undefined) throw new MethodError("not_found", "no desktop for that bot");
     if (existing.state === "stopped") return publicSession(existing);
+    if (existing.backend === "mac") {
+      const record: DesktopRecord = { ...existing, state: "stopped", takenOver: false };
+      const next = sessions.slice();
+      next[index] = record;
+      await writeSessions(ctx.dataDir, next);
+      return publicSession(record);
+    }
     const stopped = await ctx.run("docker", ["stop", existing.container]);
     if (stopped.code !== 0) throw new MethodError("unavailable", "the desktop container did not stop");
     const record: DesktopRecord = { ...existing, state: "stopped", takenOver: false };
@@ -104,9 +111,11 @@ export async function removeDesktop(ctx: DesktopContext, bot: string): Promise<v
     const sessions = await readSessions(ctx.dataDir);
     const existing = sessions.find((session) => session.bot === bot);
     if (existing === undefined) throw new MethodError("not_found", "no desktop for that bot");
-    const removed = await ctx.run("docker", ["rm", "-f", existing.container]);
-    if (removed.code !== 0 && !removed.stderr.includes("No such")) {
-      throw new MethodError("unavailable", "the desktop container did not go away");
+    if (existing.backend !== "mac") {
+      const removed = await ctx.run("docker", ["rm", "-f", existing.container]);
+      if (removed.code !== 0 && !removed.stderr.includes("No such")) {
+        throw new MethodError("unavailable", "the desktop container did not go away");
+      }
     }
     await writeSessions(
       ctx.dataDir,
@@ -129,6 +138,11 @@ export async function stopIdleDesktops(ctx: DesktopContext): Promise<number> {
       const used = Date.parse(session.lastUsedAt);
       if (!Number.isFinite(used) || now - used < session.idleMinutes * 60_000) {
         next.push(session);
+        continue;
+      }
+      if (session.backend === "mac") {
+        stopped += 1;
+        next.push({ ...session, state: "stopped", takenOver: false });
         continue;
       }
       const result = await ctx.run("docker", ["stop", session.container]);

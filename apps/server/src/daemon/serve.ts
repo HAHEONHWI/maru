@@ -335,6 +335,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     log: (level, event, fields) => {
       logger.write(level, event, fields);
     },
+    platform: options.platform ?? process.platform,
   };
   holder.services = services;
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
