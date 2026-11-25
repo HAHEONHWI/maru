@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { imageNameLine } from "./agent/image-part.js";
 import type { Wire } from "./reduce.js";
+import { newTurnFrom } from "./turn-input.js";
 import { ProviderError, type ModelContent, type ModelRequest, type ModelTool } from "./types.js";
 
 /** Sent when the caller does not set `maxTokens`. Anthropic requires one. */
@@ -77,10 +79,13 @@ function chatTool(tool: ModelTool): Readonly<Record<string, unknown>> {
 
 function chatMessagesOf(request: ModelRequest): unknown[] {
   const out: unknown[] = [];
+  const fresh = newTurnFrom(request.messages);
   if (request.system !== undefined && request.system.length > 0) out.push({ role: "system", content: request.system });
-  for (const message of request.messages) {
+  for (let index = 0; index < request.messages.length; index += 1) {
+    const message = request.messages[index];
+    if (message === undefined) continue;
     if (message.role === "user") {
-      out.push({ role: "user", content: messageParts(message) ? chatBlocks(message) : message.text });
+      out.push({ role: "user", content: messageParts(message) ? chatBlocks(message, index >= fresh) : message.text });
       continue;
     }
     if (message.role === "tool") {
@@ -107,12 +112,10 @@ function chatAssistant(message: Extract<ModelContent, { role: "assistant" }>): R
   };
 }
 
-function chatBlocks(message: UserContent): unknown[] {
+function chatBlocks(message: UserContent, bytes: boolean): unknown[] {
   const blocks: unknown[] = [];
   if (message.text.length > 0) blocks.push({ type: "text", text: message.text });
-  for (const image of message.images ?? []) {
-    blocks.push({ type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.data}` } });
-  }
+  for (const image of message.images ?? []) blocks.push(imagePart("chat-completions", image, bytes));
   for (const file of message.files ?? []) {
     assertReadable("chat-completions", file.path);
     blocks.push({ type: "text", text: fileText(file) });
@@ -137,6 +140,7 @@ function responseTool(tool: ModelTool): Readonly<Record<string, unknown>> {
 
 function messagesOf(messages: readonly ModelContent[]): unknown[] {
   const out: unknown[] = [];
+  const fresh = newTurnFrom(messages);
   let index = 0;
   while (index < messages.length) {
     const message = messages[index];
@@ -153,7 +157,7 @@ function messagesOf(messages: readonly ModelContent[]): unknown[] {
       continue;
     }
     if (message.role === "user") {
-      out.push({ role: "user", content: messageParts(message) ? messageBlocks(message) : message.text });
+      out.push({ role: "user", content: messageParts(message) ? messageBlocks(message, index >= fresh) : message.text });
     } else {
       out.push({ role: "assistant", content: assistantContent(message) });
     }
@@ -175,9 +179,12 @@ function assistantContent(message: Extract<ModelContent, { role: "assistant" }>)
 
 function responsesOf(messages: readonly ModelContent[]): unknown[] {
   const input: unknown[] = [];
-  for (const message of messages) {
+  const fresh = newTurnFrom(messages);
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (message === undefined) continue;
     if (message.role === "user") {
-      input.push({ role: "user", content: messageParts(message) ? responseBlocks(message) : message.text });
+      input.push({ role: "user", content: messageParts(message) ? responseBlocks(message, index >= fresh) : message.text });
       continue;
     }
     if (message.role === "tool") {
@@ -207,12 +214,10 @@ function messageParts(message: UserContent): boolean {
   return (message.images?.length ?? 0) > 0 || (message.files?.length ?? 0) > 0;
 }
 
-function messageBlocks(message: UserContent): unknown[] {
+function messageBlocks(message: UserContent, bytes: boolean): unknown[] {
   const blocks: unknown[] = [];
   if (message.text.length > 0) blocks.push({ type: "text", text: message.text });
-  for (const image of message.images ?? []) {
-    blocks.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } });
-  }
+  for (const image of message.images ?? []) blocks.push(imagePart("messages", image, bytes));
   for (const file of message.files ?? []) {
     assertReadable("messages", file.path);
     blocks.push({ type: "text", text: fileText(file) });
@@ -220,17 +225,27 @@ function messageBlocks(message: UserContent): unknown[] {
   return blocks;
 }
 
-function responseBlocks(message: UserContent): unknown[] {
+function responseBlocks(message: UserContent, bytes: boolean): unknown[] {
   const blocks: unknown[] = [];
   if (message.text.length > 0) blocks.push({ type: "input_text", text: message.text });
-  for (const image of message.images ?? []) {
-    blocks.push({ type: "input_image", image_url: `data:${image.mediaType};base64,${image.data}` });
-  }
+  for (const image of message.images ?? []) blocks.push(imagePart("responses", image, bytes));
   for (const file of message.files ?? []) {
     assertReadable("responses", file.path);
     blocks.push({ type: "input_text", text: fileText(file) });
   }
   return blocks;
+}
+
+type UserImage = NonNullable<UserContent["images"]>[number];
+
+function imagePart(wire: Wire, image: UserImage, bytes: boolean): unknown {
+  if (!bytes) {
+    const text = imageNameLine(image);
+    return wire === "responses" ? { type: "input_text", text } : { type: "text", text };
+  }
+  if (wire === "messages") return { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } };
+  if (wire === "responses") return { type: "input_image", image_url: `data:${image.mediaType};base64,${image.data}` };
+  return { type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.data}` } };
 }
 
 function fileText(file: { readonly name: string; readonly type: string; readonly size: number; readonly path: string }): string {

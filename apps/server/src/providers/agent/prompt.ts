@@ -1,5 +1,6 @@
 import type { ModelContent, ModelRequest } from "../types.js";
-import { fileLines, imageBlocks, type PromptBlock } from "./image-part.js";
+import { newTurnFrom } from "../turn-input.js";
+import { fileLines, imageBlocks, imageNameLines, type PromptBlock } from "./image-part.js";
 
 export type TextBlock = { readonly type: "text"; readonly text: string };
 
@@ -7,16 +8,22 @@ export type { PromptBlock } from "./image-part.js";
 
 /**
  * The blocks for one `session/prompt`. Images and files ride only on a user message, so each user message
- * sends its text first, then its images, then one line per file. `images` says whether the adapter takes
- * image blocks in a prompt at all; when it does not, each image becomes a line naming its stored path.
+ * sends its text first, then its images, then one line per file. Image bytes are only the new turn: the
+ * user messages after the last assistant reply. An older image is one line naming the file and its stored
+ * path. `images` says whether the adapter takes image blocks at all; when it does not, a new image is also
+ * a line naming its stored path.
  */
 export function promptBlocks(request: ModelRequest, images: boolean): PromptBlock[] {
   const blocks: PromptBlock[] = [];
+  const fresh = newTurnFrom(request.messages);
   if (request.system !== undefined && request.system.length > 0) blocks.push({ type: "text", text: request.system });
-  for (const message of request.messages) {
+  for (let index = 0; index < request.messages.length; index += 1) {
+    const message = request.messages[index];
+    if (message === undefined) continue;
     blocks.push({ type: "text", text: blockText(message) });
     if (message.role !== "user") continue;
-    blocks.push(...imageBlocks(message.images ?? [], images));
+    const pictures = message.images ?? [];
+    blocks.push(...(index >= fresh ? imageBlocks(pictures, images) : imageNameLines(pictures)));
     blocks.push(...fileLines(message.files ?? []));
   }
   if (blocks.length === 0) blocks.push({ type: "text", text: "" });
