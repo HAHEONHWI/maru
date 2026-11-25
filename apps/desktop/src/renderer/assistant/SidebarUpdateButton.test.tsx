@@ -1,0 +1,139 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { UpdaterSnapshot } from '../../shared/updater'
+import { AssistantContext } from './context'
+import { SidebarUpdateButton } from './SidebarUpdateButton'
+import type { AssistantState, AssistantStore } from './store'
+import { UiProvider } from './ui'
+
+function snapshot(
+  status: UpdaterSnapshot['status'],
+  gate: UpdaterSnapshot['gate'] = { kind: 'hidden' },
+): UpdaterSnapshot {
+  return {
+    status,
+    settings: { autoCheck: true, channel: 'stable' },
+    currentVersion: '0.1.0',
+    allowed: true,
+    gate,
+  }
+}
+
+function storeWith(running: boolean): AssistantStore {
+  const state = {
+    runs: running ? { r1: { state: 'running' } } : {},
+    subagents: {},
+    index: { sessions: [] },
+  } as unknown as AssistantState
+  return {
+    getState: () => state,
+    subscribe: () => () => undefined,
+  } as unknown as AssistantStore
+}
+
+function renderButton(running = false) {
+  render(
+    <AssistantContext.Provider
+      value={{
+        store: storeWith(running),
+        platform: 'linux',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+        workers: null,
+        workspaceLayout: null,
+      }}
+    >
+      <UiProvider container={document.body}>
+        <SidebarUpdateButton hintSide="top" />
+      </UiProvider>
+    </AssistantContext.Provider>,
+  )
+}
+
+afterEach(() => {
+  cleanup()
+  delete (window as { maru?: unknown }).maru
+  window.history.replaceState(null, '', '/')
+})
+
+describe('SidebarUpdateButton', () => {
+  it('renders nothing without an update', async () => {
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => snapshot({ kind: 'not-available' }),
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update' })).toBeNull())
+  })
+
+  it('shows a primary cloud button and restarts through the fake updater', async () => {
+    const restart = vi.fn(async () => undefined)
+    const ready = snapshot({ kind: 'ready', version: '0.2.0' })
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => ready,
+        check: async () => ready,
+        restartToUpdate: restart,
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    expect(button.className).toContain('sidebar-footer-update')
+    expect(button.querySelector('svg')).not.toBeNull()
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+    fireEvent.click(button)
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('asks before restarting over a running agent', async () => {
+    const restart = vi.fn(async () => undefined)
+    const ready = snapshot({ kind: 'ready', version: '0.2.0' })
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => ready,
+        check: async () => ready,
+        restartToUpdate: restart,
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton(true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    expect(restart).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Restart anyway' }))
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce())
+  })
+
+  it('checks when the feed reports an update that is not downloaded yet', async () => {
+    const check = vi.fn(async () => snapshot({ kind: 'error', message: 'offline' }))
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () =>
+          snapshot({ kind: 'idle' }, { kind: 'optional', latest: '0.3.0', text: 'Notes' }),
+        check,
+        restartToUpdate: vi.fn(),
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
+    await waitFor(() => expect(check).toHaveBeenCalledOnce())
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('offline')
+  })
+
+  it('uses the audit query when fake mode asks for an update', async () => {
+    window.history.replaceState(null, '', '/?fake=1&fakeUpdate=ready')
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+  })
+})

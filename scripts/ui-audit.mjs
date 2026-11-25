@@ -209,6 +209,8 @@ export const STATES = [
   },
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
+  { id: "sidebar-no-update", scenario: "default", enter: null },
+  { id: "sidebar-update-ready", scenario: "update-ready", enter: null },
   {
     id: "avatar-idle",
     scenario: "default",
@@ -606,6 +608,7 @@ export const STATES = [
 export const SCENARIOS = {
   default: { messages: 0 },
   wide: { messages: 0, query: { fakeWide: "1" } },
+  "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "usage-error": { messages: 0, query: { fakeUsage: "error" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },

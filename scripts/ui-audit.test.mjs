@@ -96,6 +96,7 @@ test("every state has a unique id and a known scenario", () => {
         "usage-error",
         "work-steps",
         "wide",
+        "update-ready",
       ].includes(state.scenario),
       state.id,
     );
@@ -127,6 +128,13 @@ test("every state has a unique id and a known scenario", () => {
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
+  const noUpdate = STATES.find((state) => state.id === "sidebar-no-update");
+  assert.equal(noUpdate?.scenario, "default");
+  assert.equal(noUpdate?.enter, null);
+  const updateReady = STATES.find((state) => state.id === "sidebar-update-ready");
+  assert.equal(updateReady?.scenario, "update-ready");
+  assert.equal(updateReady?.enter, null);
+  assert.equal(SCENARIOS["update-ready"]?.query?.fakeUpdate, "ready");
   for (const [id, kind] of [
     ["avatar-idle", "idle"],
     ["avatar-working", "working"],

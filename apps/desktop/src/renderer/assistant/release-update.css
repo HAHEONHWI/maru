@@ -15,21 +15,6 @@
   flex-direction: column;
 }
 
-.sidebar-update {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-avatar-sm);
-  height: var(--size-avatar-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  color: var(--on-accent);
-  cursor: pointer;
-}
-
 .forced-update {
   position: absolute;
   inset: 0;
