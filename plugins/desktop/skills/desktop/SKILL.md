@@ -10,6 +10,6 @@ Use desktop_screenshot, desktop_click, desktop_drag, desktop_type, desktop_key, 
 
 desktop_shell runs inside the container. desktop_file_put and desktop_file_get move files between the bot folder and /home/desktop.
 
-On a Mac the same names drive agent-desktop on the host. Pass `app` on desktop_snapshot when the task names an app, such as Finder, and pass `url` when the task is a browser page. A browser task uses Aside only when that Mac's Computer use setting is on, and that path opens an incognito window. desktop_shell, desktop_file_put, and desktop_file_get stay on the Linux desktop.
+On a Mac the same names drive cua-driver on the host. Pass `app` on desktop_snapshot when the task names an app, such as Finder, and pass `url` when the task is a browser page. Choosing Aside for that Mac sends every desktop tool to Aside and opens browser work in an incognito window. desktop_shell, desktop_file_put, and desktop_file_get stay on the Linux desktop.
 
 Sending, paying, deleting, or posting outside waits for approval. While the person has taken over, actions pause until they hand control back.

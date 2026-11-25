@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import type { McpClient } from "../connectors/connectors.js";
 import type { CommandRunner } from "./runner.js";
 
 export type DesktopNetwork = "open" | "restricted";
@@ -53,6 +54,8 @@ export type DesktopContext = {
   readonly db?: DatabaseSync;
   /** Tests set this. The daemon sets it from its process platform. */
   readonly platform?: NodeJS.Platform;
+  /** Tests pass a fake. The daemon uses one client for the Aside MCP process. */
+  readonly mcp?: McpClient;
 };
 
 export function sessionsPath(dataDir: string): string {

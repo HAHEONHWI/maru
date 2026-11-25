@@ -1,18 +1,25 @@
 export const MAC_COMPUTER_CHANNELS = {
   status: 'mac-computer:status',
   guide: 'mac-computer:guide',
-  aside: 'mac-computer:aside',
+  backend: 'mac-computer:backend',
 } as const
+
+export type MacBackend = 'cua-driver' | 'aside'
 
 export type MacPermissionState = 'granted' | 'denied' | 'not_required' | 'unknown'
 
 export type MacComputerReady = {
   ok: true
   connected: true
-  agentDesktop: { installed: boolean; version: string | null; pinned: boolean }
+  backend: MacBackend
+  cuaDriver: {
+    installed: boolean
+    version: string | null
+    pinned: boolean
+    reason: string | null
+  }
   permissions: { accessibility: MacPermissionState; screenRecording: MacPermissionState }
-  aside: { installed: boolean; version: string | null }
-  asideEnabled: boolean
+  aside: { installed: boolean; version: string | null; reason: string | null }
   install: string
 }
 
@@ -20,12 +27,12 @@ export type MacComputerStatus = MacComputerReady | { ok: false; connected: boole
 
 export type MacComputerGuide = { ok: boolean; text: string }
 
-export type MacComputerAside = { ok: boolean; asideEnabled: boolean; error?: string }
+export type MacComputerBackend = { ok: boolean; backend: MacBackend; error?: string }
 
 export type MacComputerApi = {
   status(): Promise<MacComputerStatus>
   guide(): Promise<MacComputerGuide>
-  setAside(enabled: boolean): Promise<MacComputerAside>
+  setBackend(backend: MacBackend): Promise<MacComputerBackend>
 }
 
 function isState(value: unknown): value is MacPermissionState {
@@ -34,27 +41,32 @@ function isState(value: unknown): value is MacPermissionState {
   )
 }
 
+function isBackend(value: unknown): value is MacBackend {
+  return value === 'cua-driver' || value === 'aside'
+}
+
 /** First JSON line from `mac_status`. Permission states only; other fields are ignored. */
 export function macStatusFromText(text: string): Omit<MacComputerReady, 'ok' | 'connected'> | null {
   const line = text.split('\n')[0] ?? ''
   let parsed: unknown
   try {
-    parsed = JSON.parse(line)
+    parsed = JSON.parse(line) as unknown
   } catch {
     return null
   }
-  if (typeof parsed !== 'object' || parsed === null) return null
-  const row = parsed as Record<string, unknown>
-  const agent = objectOf(row['agentDesktop'])
+  const row = objectOf(parsed)
+  if (row === null || !isBackend(row['backend']) || typeof row['install'] !== 'string') return null
+  const driver = objectOf(row['cuaDriver'])
   const permissions = objectOf(row['permissions'])
   const aside = objectOf(row['aside'])
-  if (agent === null || permissions === null || aside === null) return null
-  if (typeof row['asideEnabled'] !== 'boolean' || typeof row['install'] !== 'string') return null
+  if (driver === null || permissions === null || aside === null) return null
   return {
-    agentDesktop: {
-      installed: agent['installed'] === true,
-      version: typeof agent['version'] === 'string' ? agent['version'] : null,
-      pinned: agent['pinned'] === true,
+    backend: row['backend'],
+    cuaDriver: {
+      installed: driver['installed'] === true,
+      version: typeof driver['version'] === 'string' ? driver['version'] : null,
+      pinned: driver['pinned'] === true,
+      reason: typeof driver['reason'] === 'string' ? driver['reason'] : null,
     },
     permissions: {
       accessibility: stateOf(permissions['accessibility']),
@@ -63,18 +75,18 @@ export function macStatusFromText(text: string): Omit<MacComputerReady, 'ok' | '
     aside: {
       installed: aside['installed'] === true,
       version: typeof aside['version'] === 'string' ? aside['version'] : null,
+      reason: typeof aside['reason'] === 'string' ? aside['reason'] : null,
     },
-    asideEnabled: row['asideEnabled'],
     install: row['install'],
   }
 }
 
-export function macAsideFromText(text: string): boolean | null {
+export function macBackendFromText(text: string): MacBackend | null {
   try {
     const parsed = JSON.parse(text) as unknown
-    if (typeof parsed !== 'object' || parsed === null) return null
-    const aside = (parsed as { aside?: unknown }).aside
-    return typeof aside === 'boolean' ? aside : null
+    const row = objectOf(parsed)
+    if (row === null || !isBackend(row['backend'])) return null
+    return row['backend']
   } catch {
     return null
   }

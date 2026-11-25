@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import {
-  macAsideFromText,
+  macBackendFromText,
   macStatusFromText,
-  type MacComputerAside,
+  type MacBackend,
+  type MacComputerBackend,
   type MacComputerGuide,
   type MacComputerStatus,
 } from '../../shared/mac-computer'
@@ -13,7 +14,7 @@ const OFFLINE = "Connect to this Mac's Maru server."
 export type MacComputerService = {
   status(): Promise<MacComputerStatus>
   guide(): Promise<MacComputerGuide>
-  setAside(enabled: boolean): Promise<MacComputerAside>
+  setBackend(backend: MacBackend): Promise<MacComputerBackend>
 }
 
 export function createMacComputerService(deps: {
@@ -40,8 +41,9 @@ export function createMacComputerService(deps: {
       try {
         const result = await call('mac_status', {})
         const parsed = macStatusFromText(result.text)
-        if (parsed === null)
+        if (parsed === null) {
           return { ok: false, connected: true, error: 'Computer use status was not readable.' }
+        }
         return { ok: true, connected: true, ...parsed }
       } catch (error) {
         return {
@@ -63,20 +65,24 @@ export function createMacComputerService(deps: {
         }
       }
     },
-    async setAside(enabled) {
-      if (!deps.source.isConnected()) return { ok: false, asideEnabled: false, error: OFFLINE }
+    async setBackend(backend) {
+      if (!deps.source.isConnected()) return { ok: false, backend: 'cua-driver', error: OFFLINE }
       try {
-        const result = await call('mac_setting', { aside: enabled })
-        const aside = macAsideFromText(result.text)
-        if (!result.ok || aside === null) {
-          return { ok: false, asideEnabled: false, error: 'The Aside setting was not saved.' }
+        const result = await call('mac_setting', { backend })
+        const saved = macBackendFromText(result.text)
+        if (!result.ok || saved === null) {
+          return {
+            ok: false,
+            backend: 'cua-driver',
+            error: 'The computer use setting was not saved.',
+          }
         }
-        return { ok: true, asideEnabled: aside }
+        return { ok: true, backend: saved }
       } catch (error) {
         return {
           ok: false,
-          asideEnabled: false,
-          error: error instanceof Error ? error.message : 'The Aside setting was not saved.',
+          backend: 'cua-driver',
+          error: error instanceof Error ? error.message : 'The computer use setting was not saved.',
         }
       }
     },
