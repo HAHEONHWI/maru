@@ -1,0 +1,93 @@
+# 0046. Google MCP gateway
+
+- Status: accepted
+- Date: 2026-11-25
+- Issue: #847
+
+## Goal
+
+A fresh Maru connects Gmail, Calendar, and Drive from the catalog with one Google sign-in and no fields to type. The gateway is both the OAuth server Maru signs in to and the MCP server that calls Google.
+
+Decided 2026-11-25: all three products ship. Gmail and Drive stay limited to the Google consent screen's test users (at most 100) until the restricted-scope assessment is done. Calendar uses sensitive scopes.
+
+## Architecture
+
+Maru speaks MCP OAuth (dynamic registration, PKCE S256, loopback redirect `/oauth/callback`) to the gateway. The gateway speaks Google OAuth with one shared client that is not in this repository. Maru then calls MCP with the gateway token. The gateway calls Gmail, Calendar, and Drive with the Google access token.
+
+```text
+Maru -- MCP OAuth, PKCE, loopback --> gateway -- Google OAuth --> accounts.google.com
+Maru -- MCP, gateway token --> gateway -- REST, Google access token --> Gmail, Calendar, Drive
+```
+
+The Worker lives in `workers/google-mcp`. It does not depend on `@cloudflare/workers-oauth-provider` or on Wrangler. The OAuth 2.1 surface Maru already speaks, and the grant-encryption rule below, are implemented here. `wrangler.jsonc` is the deploy config the owner runs later.
+
+Public host: `https://maru.chaeyn.com`.
+
+| Path | Role |
+| --- | --- |
+| `/.well-known/oauth-authorization-server` | Authorization server metadata |
+| `/.well-known/oauth-protected-resource/mcp/{product}` | Protected resource metadata |
+| `/register` | Dynamic client registration |
+| `/authorize` | Consent, then Google |
+| `/token` | Gateway access and refresh tokens |
+| `/callback` | Google's redirect |
+| `/mcp/gmail`, `/mcp/calendar`, `/mcp/drive` | Streamable HTTP MCP |
+| `/privacy` | What the gateway stores |
+
+`{product}` is `gmail`, `calendar`, or `drive`. Those connector ids do not change.
+
+## Scopes
+
+Each connector asks only for its own scopes, plus `openid` and `email` so the grant can be told apart.
+
+| Product | Google scopes | Why |
+| --- | --- | --- |
+| Gmail | `gmail.readonly`, `gmail.compose`, `gmail.send` | Read, draft, and send. Not `mail.google.com` and not `gmail.modify`. Restricted until the assessment. |
+| Calendar | `calendar.events`, `calendar.readonly` | Events, plus calendar list. Not the broad `auth/calendar` scope. Sensitive. |
+| Drive | `auth/drive` | The tools address files by id. `drive.file` cannot see those files. Restricted until the assessment. |
+
+The gateway token's scope is the short product name, not the Google scope string.
+
+## Storage
+
+There is no user database. Cloudflare KV holds dynamic clients, short-lived transactions and authorization codes, and grants. A Google access token and refresh token live only inside the grant's encrypted props.
+
+The props key is random per grant. KV stores that key wrapped with a key derived from the token Maru holds (HKDF-SHA256, then AES-GCM with a random IV). A dump of KV cannot be opened without that token. Token and code lookups use SHA-256 hashes, not the raw values.
+
+Gateway access tokens last one hour. Gateway refresh tokens last 30 days. Refreshing Maru's token refreshes the Google access token when it is near expiry. A Google `invalid_grant` deletes the grant and is returned as `invalid_grant`, so Maru asks the user to sign in again. A network or `5xx` failure keeps the grant and returns `temporarily_unavailable`.
+
+`/register` allows 10 requests per minute per IP. `/authorize` allows 30. The IP is hashed before it is used as a KV key. A bad counter fails closed.
+
+Dynamic registration accepts only `http` loopback (`127.0.0.1` or `localhost`, any port, path `/oauth/callback`). PKCE S256 is required. The consent page names the Maru client and the Google ability, and an approved-client cookie skips that page on a later sign-in. It still redirects to Google. The page does not show the Google client id.
+
+## Catalog
+
+`catalog/google/maru.json` sets `auth` to `oauth` and `fields` to `[]` for all three connectors. `mcp.json` lists the gateway URL first and keeps the `stdio` bridge. The plugin reader picks the first server that can carry the auth, so the gateway URL is the one Settings uses. The bridge remains for a custom connector that supplies the user's own client.
+
+Tool definitions are shared by `catalog/google/server/tools.mjs`. The bridge and the Worker call the same functions. Delete tools stay `irreversible`. `gmail_send_message` stays `send`.
+
+## Owner setup
+
+The repository ships none of these values.
+
+1. In the Google Cloud console, create or select a project.
+2. Enable the Gmail API, the Google Calendar API, and the Google Drive API.
+3. On the OAuth consent screen, choose External. While the app is in testing, add test users (at most 100). Gmail and Drive need that list until the restricted-scope assessment. Calendar can be used more widely after verification.
+4. Create one OAuth client of type Web application. Register the redirect `https://maru.chaeyn.com/callback`.
+5. Create a Cloudflare account, a Worker, and a KV namespace. Bind the namespace as `OAUTH_KV`. Put the real namespace id in the local Wrangler config, not in git. The committed id is the placeholder `replace-with-kv-namespace`.
+6. Set the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `COOKIE_KEY` (at least 32 characters). Set `ISSUER` to `https://maru.chaeyn.com`. Attach the custom domain `maru.chaeyn.com`.
+7. Deploy `workers/google-mcp` with Wrangler. Names for a local `.dev.vars` file are listed in `.dev.vars.example` with empty values.
+
+## Privacy
+
+`/privacy` says that MCP traffic passes through the gateway and that the only stored credentials are encrypted grants. There is no separate copy of a Google token.
+
+## Test plan
+
+Tests use fakes. They do not call Google or Cloudflare. They cover loopback rejection, rate limits, scope lists, encryption (a KV dump does not contain the Google tokens, and the token Maru holds can decrypt them), and a sign-in through Maru's connector client against the local gateway. A clock jump past the Google access-token lifetime refreshes it without a new sign-in. `invalid_grant` removes that grant.
+
+A live Google sign-in is opt-in after the owner completes the setup above. It is not part of this change.
+
+## Non-goals
+
+The `gog` CLI and `permissions/command.ts` are unchanged. This spec does not create the Google Cloud project or the Cloudflare account.

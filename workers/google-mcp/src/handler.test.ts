@@ -1,0 +1,322 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { describe, expect, it } from "vitest";
+import type { Product } from "../../../catalog/google/server/tools.mjs";
+import { refreshConnector, signInConnector, type ConnectorCredential } from "../../../packages/sign-in/src/mcp.js";
+import { handle } from "./handler.js";
+import { openAccess } from "./grants.js";
+import { startGateway, testEnv, TEST_GOOGLE, type GatewayHarness } from "./serve.test-util.js";
+
+describe("gateway routes", () => {
+  it("serves discovery without secrets and refuses OAuth until configured", async () => {
+    const { env } = testEnv({ clientId: "", clientSecret: "", cookieKey: "" });
+    const privacy = await handle(new Request("https://maru.chaeyn.com/privacy"), env);
+    expect(privacy.status).toBe(200);
+    const home = await handle(new Request("https://maru.chaeyn.com/"), env);
+    expect(await home.text()).toContain("/privacy");
+    const metadata = await handle(new Request("https://evil.example/.well-known/oauth-authorization-server"), env);
+    const body = (await metadata.json()) as { issuer: string; authorization_endpoint: string; code_challenge_methods_supported: string[] };
+    expect(body.issuer).toBe("https://maru.chaeyn.com");
+    expect(body.authorization_endpoint).toBe("https://maru.chaeyn.com/authorize");
+    expect(body.code_challenge_methods_supported).toEqual(["S256"]);
+    expect(JSON.stringify(body)).not.toContain("evil.example");
+    const token = await handle(new Request("https://maru.chaeyn.com/token", { method: "POST", body: "" }), env);
+    expect(token.status).toBe(503);
+    expect(await token.json()).toEqual({ error: "server_error", error_description: "the gateway is not configured" });
+  });
+
+  it("refuses a non-loopback registration and limits /register", async () => {
+    const { env } = testEnv();
+    const refused = await handle(registerRequest("https://example.com/oauth/callback"), env);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: "invalid_redirect_uri" });
+    const loopback = await handle(registerRequest("http://[::1]/oauth/callback"), env);
+    expect(loopback.status).toBe(400);
+
+    const clock = { ms: 1_700_000_000_000 };
+    const limited = testEnv({ now: () => clock.ms });
+    for (let count = 0; count < 10; count += 1) {
+      const response = await handle(registerRequest("http://127.0.0.1:9/oauth/callback"), limited.env);
+      expect(response.status).toBe(201);
+    }
+    const blocked = await handle(registerRequest("http://127.0.0.1:9/oauth/callback"), limited.env);
+    expect(blocked.status).toBe(429);
+  });
+
+  it("challenges an MCP call and refuses a foreign origin", async () => {
+    const { env } = testEnv();
+    const missing = await handle(
+      new Request("https://maru.chaeyn.com/mcp/calendar", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+      env,
+    );
+    expect(missing.status).toBe(401);
+    expect(missing.headers.get("www-authenticate")).toContain(
+      'resource_metadata="https://maru.chaeyn.com/.well-known/oauth-protected-resource/mcp/calendar"',
+    );
+    expect((await handle(new Request("https://maru.chaeyn.com/mcp/calendar"), env)).status).toBe(405);
+    const foreign = await handle(
+      new Request("https://maru.chaeyn.com/token", {
+        method: "POST",
+        headers: { origin: "https://evil.example" },
+        body: "",
+      }),
+      env,
+    );
+    expect(foreign.status).toBe(403);
+  });
+});
+
+describe("one-click Google sign-in", () => {
+  it("connects Calendar, Gmail, and Drive without storing a readable Google token", async () => {
+    const calls: { path: string; token: string }[] = [];
+    let invalidRefresh = false;
+    const harness = await startGateway({
+      fetchImpl: (input, init) => fakeGoogle(input, init, calls, () => invalidRefresh),
+    });
+    try {
+      const jar = new Jar();
+      const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
+      const calendar = await signIn(harness, "calendar", jar, saved);
+      expect(saved.clientId.length).toBeGreaterThan(0);
+      const listed = await callTool(calendar, "calendar_list_events", { time_min: "2026-01-02T00:00:00Z" });
+      expect(listed).toContain("evt-1");
+      const names = await toolNames(calendar);
+      expect(names).toContain("calendar_list_calendars");
+      expect(names).toContain("calendar_update_event");
+      expect(calls.at(-1)?.path).toContain("/calendar/v3/calendars/primary/events?");
+      expect(calls.at(-1)?.token).toBe(TEST_GOOGLE.access);
+      const opened = await openAccess(harness.env, calendar.accessToken);
+      expect(opened?.props.accessToken).toBe(TEST_GOOGLE.access);
+      expect(opened?.props.email).toBe(TEST_GOOGLE.email);
+      assertPrivate(harness);
+
+      const skipped = await fetch(authorizeUrl(harness, saved), { headers: { cookie: jar.header() }, redirect: "manual" });
+      expect(skipped.status).toBe(302);
+      expect(new URL(skipped.headers.get("location") ?? "http://invalid").host).toBe("accounts.example");
+      expect(await skipped.text()).not.toContain("<form");
+
+      harness.clock.ms += 3_700_000;
+      const refreshed = await refreshConnector(calendar, { fetch, now: new Date(harness.clock.ms) });
+      expect(refreshed.ok).toBe(true);
+      if (!refreshed.ok) return;
+      const again = await callTool(refreshed.credential, "calendar_list_events", { time_min: "2026-01-02T00:00:00Z" });
+      expect(again).toContain("evt-1");
+      expect(calls.at(-1)?.token).toBe(TEST_GOOGLE.nextAccess);
+      const rotated = await openAccess(harness.env, refreshed.credential.accessToken);
+      expect(rotated?.props.accessToken).toBe(TEST_GOOGLE.nextAccess);
+      assertPrivate(harness);
+
+      const gmail = await signIn(harness, "gmail", jar, saved);
+      expect(await callTool(gmail, "gmail_search_messages", { query: "newer_than:1d" })).toContain("messages");
+      expect(calls.at(-1)?.path).toContain("/gmail/v1/users/me/messages?");
+      const drive = await signIn(harness, "drive", jar, saved);
+      const driveGrant = (await openAccess(harness.env, drive.accessToken))?.grantId ?? "";
+      expect(driveGrant.length).toBeGreaterThan(0);
+      expect(await callTool(drive, "drive_search_files", { query: "name contains 'plan'" })).toContain("files");
+      expect(calls.at(-1)?.path).toContain("/drive/v3/files?");
+      const wrong = await fetch(`${harness.issuer}/mcp/gmail`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${refreshed.credential.accessToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      expect(wrong.status).toBe(401);
+
+      invalidRefresh = true;
+      harness.clock.ms += 3_700_000;
+      const denied = await refreshConnector(drive, { fetch, now: new Date(harness.clock.ms) });
+      expect(denied).toEqual({ ok: false, final: true, code: "invalid_grant" });
+      expect(harness.kv.dump()).not.toContain(`grant:${driveGrant}`);
+      expect(await openAccess(harness.env, drive.accessToken)).toBeNull();
+      assertPrivate(harness);
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
+});
+
+function registerRequest(redirect: string): Request {
+  return new Request("https://maru.chaeyn.com/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Maru",
+      redirect_uris: [redirect],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+}
+
+function authorizeUrl(harness: GatewayHarness, saved: { readonly clientId: string; readonly redirect: string }): string {
+  const url = new URL(`${harness.issuer}/authorize`);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", saved.clientId);
+  url.searchParams.set("redirect_uri", saved.redirect);
+  url.searchParams.set("code_challenge", "a".repeat(43));
+  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("resource", `${harness.issuer}/mcp/calendar`);
+  url.searchParams.set("state", "state-1");
+  return url.href;
+}
+
+async function signIn(
+  harness: GatewayHarness,
+  product: Product,
+  jar: Jar,
+  saved: { clientId: string; redirect: string },
+): Promise<ConnectorCredential> {
+  const result = await signInConnector({
+    serverUrl: `${harness.issuer}/mcp/${product}`,
+    fetch,
+    now: new Date(harness.clock.ms),
+    timeoutMs: 8_000,
+    open: (authorize) => approve(harness, authorize, jar, saved),
+  });
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("sign-in did not finish");
+  return result.credential;
+}
+
+async function approve(
+  harness: GatewayHarness,
+  authorize: string,
+  jar: Jar,
+  saved: { clientId: string; redirect: string },
+): Promise<boolean> {
+  const page = new URL(authorize);
+  if (saved.clientId.length === 0) {
+    saved.clientId = page.searchParams.get("client_id") ?? "";
+    saved.redirect = page.searchParams.get("redirect_uri") ?? "";
+  }
+  const first = await fetch(authorize, { headers: { cookie: jar.header() }, redirect: "manual" });
+  jar.take(first);
+  let google = first;
+  if (first.status === 200) {
+    const html = await first.text();
+    expect(html).not.toContain(TEST_GOOGLE.clientId);
+    expect(html).not.toContain(TEST_GOOGLE.clientSecret);
+    const txn = /name="txn" value="([^"]+)"/.exec(html)?.[1];
+    expect(txn).toBeDefined();
+    if (txn === undefined) return false;
+    google = await fetch(`${harness.issuer}/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: jar.header(), "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ txn, decision: "approve" }),
+    });
+    jar.take(google);
+  }
+  expect(google.status).toBe(302);
+  const upstream = new URL(google.headers.get("location") ?? "http://invalid");
+  expect(upstream.host).toBe("accounts.example");
+  const callback = await fetch(
+    `${harness.issuer}/callback?code=${encodeURIComponent(TEST_GOOGLE.code)}&state=${encodeURIComponent(upstream.searchParams.get("state") ?? "")}`,
+    { headers: { cookie: jar.header() }, redirect: "manual" },
+  );
+  jar.take(callback);
+  expect(callback.status).toBe(302);
+  const back = callback.headers.get("location");
+  expect(back).toBeTruthy();
+  if (back === null) return false;
+  const done = await fetch(back, { redirect: "manual" });
+  return done.status < 500;
+}
+
+async function toolNames(credential: ConnectorCredential): Promise<string[]> {
+  const client = new Client({ name: "maru-test", version: "0.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(credential.resource), {
+    authProvider: { token: () => Promise.resolve(credential.accessToken) },
+  });
+  await client.connect(transport);
+  try {
+    const listed = await client.listTools();
+    return listed.tools.map((tool) => tool.name);
+  } finally {
+    await client.close();
+  }
+}
+
+async function callTool(credential: ConnectorCredential, name: string, args: Record<string, string>): Promise<string> {
+  const client = new Client({ name: "maru-test", version: "0.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(credential.resource), {
+    authProvider: { token: () => Promise.resolve(credential.accessToken) },
+  });
+  await client.connect(transport);
+  try {
+    const result = await client.callTool({ name, arguments: args });
+    const content = "content" in result && Array.isArray(result.content) ? result.content : [];
+    const block = content[0];
+    if (block === undefined || block.type !== "text") throw new Error("the tool did not return text");
+    return block.text;
+  } finally {
+    await client.close();
+  }
+}
+
+function fakeGoogle(
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+  calls: { path: string; token: string }[],
+  invalidRefresh: () => boolean,
+): Promise<Response> {
+  const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+  const parsed = new URL(url);
+  if (parsed.host !== "oauth2.example" && parsed.host !== "www.example") return Promise.reject(new Error(`refusing ${parsed.host}`));
+  const headers = new Headers(init?.headers);
+  if (parsed.pathname === "/token") {
+    const raw = init?.body;
+    const form = new URLSearchParams(typeof raw === "string" ? raw : raw instanceof URLSearchParams ? raw.toString() : "");
+    if (form.get("grant_type") === "refresh_token" && invalidRefresh()) {
+      return Promise.resolve(Response.json({ error: "invalid_grant" }, { status: 400 }));
+    }
+    const access = form.get("grant_type") === "refresh_token" ? TEST_GOOGLE.nextAccess : TEST_GOOGLE.access;
+    const refresh = form.get("grant_type") === "authorization_code" ? TEST_GOOGLE.refresh : "";
+    return Promise.resolve(Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, token_type: "Bearer" }));
+  }
+  const token = (headers.get("authorization") ?? "").replace(/^Bearer\s+/, "");
+  if (parsed.pathname === "/userinfo") return Promise.resolve(Response.json({ email: TEST_GOOGLE.email }));
+  if (token !== TEST_GOOGLE.access && token !== TEST_GOOGLE.nextAccess) {
+    return Promise.resolve(Response.json({ error: { message: "unauthorized" } }, { status: 401 }));
+  }
+  calls.push({ path: `${parsed.pathname}${parsed.search}`, token });
+  return Promise.resolve(Response.json({ items: [{ id: "evt-1" }], messages: [], files: [] }));
+}
+
+function assertPrivate(harness: GatewayHarness): void {
+  const dump = harness.kv.dump().join("\n");
+  for (const secret of [
+    TEST_GOOGLE.clientId,
+    TEST_GOOGLE.clientSecret,
+    TEST_GOOGLE.email,
+    TEST_GOOGLE.access,
+    TEST_GOOGLE.refresh,
+    TEST_GOOGLE.nextAccess,
+    TEST_GOOGLE.code,
+  ]) {
+    expect(dump).not.toContain(secret);
+  }
+}
+
+class Jar {
+  private readonly cookies = new Map<string, string>();
+
+  header(): string {
+    return [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  }
+
+  take(response: Response): void {
+    for (const line of response.headers.getSetCookie()) {
+      const pair = line.split(";")[0] ?? "";
+      const eq = pair.indexOf("=");
+      if (eq <= 0) continue;
+      const name = pair.slice(0, eq).trim();
+      const maxAge = /Max-Age=(\d+)/i.exec(line);
+      if (maxAge?.[1] === "0") this.cookies.delete(name);
+      else this.cookies.set(name, pair.slice(eq + 1));
+    }
+  }
+}
