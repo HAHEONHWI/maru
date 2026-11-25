@@ -292,33 +292,20 @@ html:lang(ko)
   overflow: visible;
 }
 
-.status-dot {
-  display: inline-block;
+.bot-avatar-frame {
+  position: relative;
+  display: inline-flex;
   flex-shrink: 0;
-  width: var(--size-dot);
-  height: var(--size-dot);
+}
+
+.avatar-working-ring {
+  position: absolute;
+  z-index: 0;
+  inset: -3px;
+  border: 1.5px solid var(--status-working);
   border-radius: var(--radius-full);
-  background: var(--status-idle);
-}
-
-.status-dot[data-status='thinking'] {
-  background: var(--status-thinking);
-}
-
-.status-dot[data-status='working'] {
-  background: var(--status-working);
-}
-
-.status-dot[data-status='waiting'] {
-  background: var(--status-waiting);
-}
-
-.status-dot[data-status='blocked'] {
-  background: var(--status-blocked);
-}
-
-.status-dot[data-status='done'] {
-  background: var(--status-done);
+  pointer-events: none;
+  animation: pulse 1.6s ease-in-out infinite;
 }
 
 .count-badge {
@@ -551,17 +538,9 @@ html:lang(ko)
   display: inline-flex;
 }
 
-.agent-tile-avatar .status-dot {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: var(--size-status-dot);
-  height: var(--size-status-dot);
-  box-shadow: 0 0 0 2px var(--bg-sidebar);
-}
-
 .agent-tile-avatar .count-badge {
   position: absolute;
+  z-index: 1;
   top: calc(var(--space-1) * -1);
   right: calc(var(--space-1-5) * -1);
   box-shadow: 0 0 0 2px var(--bg-sidebar);
@@ -946,17 +925,9 @@ html:lang(ko)
   flex-shrink: 0;
 }
 
-.bot-row-avatar .status-dot {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: var(--size-dot);
-  height: var(--size-dot);
-  box-shadow: 0 0 0 2px var(--bg-sidebar);
-}
-
 .bot-row-avatar .count-badge {
   position: absolute;
+  z-index: 1;
   top: calc(var(--space-1) * -1);
   right: calc(var(--space-1-5) * -1);
   box-shadow: 0 0 0 2px var(--bg-sidebar);
@@ -1062,17 +1033,9 @@ html:lang(ko)
   font-size: var(--text-lg);
 }
 
-.bot-rail-avatar .status-dot {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: var(--size-dot);
-  height: var(--size-dot);
-  box-shadow: 0 0 0 2px var(--bg-sidebar);
-}
-
 .bot-rail-avatar .count-badge {
   position: absolute;
+  z-index: 1;
   top: calc(var(--space-1) * -1);
   right: calc(var(--space-1-5) * -1);
   box-shadow: 0 0 0 2px var(--bg-sidebar);

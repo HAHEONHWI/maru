@@ -193,6 +193,30 @@ export const STATES = [
   },
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
+  {
+    id: "avatar-idle",
+    scenario: "default",
+    enter: ["avatar-roster", "idle"],
+    reveal: "[aria-label='Pinned bots'] button[aria-label='Projects']",
+  },
+  {
+    id: "avatar-working",
+    scenario: "default",
+    enter: ["avatar-roster", "working"],
+    reveal: "[aria-label='Pinned bots'] button[aria-label^='Research']",
+  },
+  {
+    id: "avatar-unread",
+    scenario: "default",
+    enter: ["avatar-roster", "unread"],
+    reveal: "[aria-label='Pinned bots'] button[aria-label^='Writing']",
+  },
+  {
+    id: "avatar-computer",
+    scenario: "default",
+    enter: ["avatar-roster", "computer"],
+    reveal: "[aria-label='Pinned bots'] button[aria-label^='Chief of Staff']",
+  },
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
   { id: "group-mention", scenario: "default", enter: ["group-mention"] },
@@ -1188,6 +1212,90 @@ export async function enterState(action, arg, mac) {
         !study.querySelector(".count-badge")
       );
     }, "pinned roster with muted badges hidden").then(() => true);
+  }
+  if (action === "avatar-roster") {
+    const subjects = {
+      idle: "Projects",
+      working: "Research",
+      unread: "Writing",
+      computer: "Chief of Staff",
+    };
+    const subject = subjects[arg];
+    if (!subject) throw new Error(`unknown avatar roster ${arg}`);
+    const bot = (needle) =>
+      [...document.querySelectorAll(".sidebar button")].find((button) =>
+        (button.getAttribute("aria-label") || "").includes(needle),
+      );
+    const item = (name) =>
+      [...document.querySelectorAll("[role='menuitem']")].find(
+        (el) => el.textContent.trim() === name,
+      );
+    const dismiss = async () => {
+      document.body.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 8,
+          clientY: 8,
+        }),
+      );
+      await wait(
+        () => document.querySelector("[role='menuitem']") == null,
+        "menu dismissed",
+      );
+    };
+    const pinnedAlready = (needle) =>
+      [...document.querySelectorAll("[aria-label='Pinned bots'] button")].some(
+        (button) => (button.getAttribute("aria-label") || "").includes(needle),
+      );
+    const pin = async (needle) => {
+      if (pinnedAlready(needle)) return;
+      const button = bot(needle);
+      if (!button) throw new Error(`no sidebar button matching ${needle}`);
+      button.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 24,
+          clientY: 24,
+        }),
+      );
+      await wait(() => item("Open"), `menu for ${needle}`);
+      if (item("Unpin")) {
+        await dismiss();
+        return;
+      }
+      const pinItem = item("Pin");
+      if (!pinItem) throw new Error(`missing Pin for ${needle}`);
+      pinItem.click();
+      await wait(
+        () => document.querySelector("[role='menuitem']") == null,
+        `menu closed after Pin ${needle}`,
+      );
+      await wait(() => pinnedAlready(needle), `${needle} pinned`);
+    };
+    for (const name of ["Projects", "Research", "Writing", "Chief of Staff"])
+      await pin(name);
+    return wait(() => {
+      if (document.querySelector(".status-dot")) return null;
+      const pinned = [
+        ...document.querySelectorAll("[aria-label='Pinned bots'] button"),
+      ];
+      const button = pinned.find((entry) =>
+        (entry.getAttribute("aria-label") || "").includes(subject),
+      );
+      if (!button) return null;
+      button.scrollIntoView({ block: "nearest" });
+      const ring = button.querySelector(".avatar-working-ring");
+      const badge = button.querySelector(".count-badge");
+      const mark = button.querySelector(".bot-computer-mark");
+      if (arg === "idle") return !ring && !badge && !mark ? button : null;
+      if (arg === "working") return ring && !badge && !mark ? button : null;
+      if (arg === "unread") return badge && !ring && !mark ? button : null;
+      // The demo chief is mid-turn (price check) and has a live computer session,
+      // so the mark can sit on the working ring.
+      return mark ? button : null;
+    }, `${arg} avatar`).then(() => true);
   }
   if (action === "group-mention") {
     const setReactValue = (el, value) => {
@@ -2778,7 +2886,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
             x: 0,
             y: 0,
           });
-        if (state.id === "sidebar-pins")
+        if (state.id === "sidebar-pins" || state.enter?.[0] === "avatar-roster")
           await cdp.evaluate(resetRosterAuditState);
       }
     }

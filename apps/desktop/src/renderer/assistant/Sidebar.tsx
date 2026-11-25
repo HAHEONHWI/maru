@@ -21,12 +21,12 @@ import {
   saveAgentOrder,
   subscribeAgentOrder,
 } from './agentOrder'
-import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
+import { botPresence, useBotWorking } from './avatarActivity'
+import { AgentAvatar, CountBadge, WorkingRing } from './Avatar'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { DeleteAgentDialog } from './DeleteAgentDialog'
 import { BotComputerMark } from './BotComputer'
 import { EditAgentDialog } from './EditAgentDialog'
-import { STATUS_LABELS } from './format'
 import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './groups'
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
@@ -89,17 +89,23 @@ function deleteDisabledReason(agent: Agent, serverConnected: boolean): string | 
   return null
 }
 
-function botLabel(name: string, agent: Agent): string {
+function botLabel(name: string, agent: Agent, working: boolean): string {
   const unread = agent.unread ? `, ${agent.unread} unread` : ''
-  const action = agent.activity ? `, ${agent.activity}` : ''
+  const action = botPresence(agent, working)
   const title = agent.title ? `, ${agent.title}` : ''
-  return `${name}${title}, ${STATUS_LABELS[agent.status]}${action}${unread}`
+  return `${name}${title}${action ? `, ${action}` : ''}${unread}`
 }
 
-function railTooltip(name: string, agent: Agent, subtitle: string | null = null): string {
-  if (agent.activity) return `${name} · ${agent.activity}`
+function railTooltip(
+  name: string,
+  agent: Agent,
+  working: boolean,
+  subtitle: string | null = null,
+): string {
+  const action = botPresence(agent, working)
+  if (action) return `${name} · ${action}`
   if (subtitle) return `${name} · ${subtitle}`
-  return `${name} · ${STATUS_LABELS[agent.status]}`
+  return name
 }
 
 function mainPreview(sessions: readonly Session[], agentId: string): string {
@@ -459,10 +465,12 @@ function PinnedTile({
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
+  const working = useBotWorking(agent.id)
+  const action = botPresence(agent, working)
   const hover =
     layout === 'rail'
-      ? railTooltip(appearance.displayName, agent, subtitle)
-      : (agent.activity ?? STATUS_LABELS[agent.status])
+      ? railTooltip(appearance.displayName, agent, working, subtitle)
+      : (action ?? appearance.displayName)
   const rail = layout === 'rail'
 
   return (
@@ -487,7 +495,7 @@ function PinnedTile({
           className={rail ? 'bot-rail-item' : 'agent-tile'}
           draggable
           aria-pressed={selected}
-          aria-label={botLabel(appearance.displayName, agent)}
+          aria-label={botLabel(appearance.displayName, agent, working)}
           aria-keyshortcuts={
             rail
               ? 'Alt+ArrowUp Alt+ArrowDown'
@@ -506,7 +514,7 @@ function PinnedTile({
         >
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'xl'} />
-            <StatusDot status={agent.status} />
+            {working ? <WorkingRing /> : null}
             <BotComputerMark agent={agent} />
             <CountBadge count={badgeCount} label="unread" />
           </span>
@@ -548,15 +556,13 @@ function UnpinnedRow({
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
+  const working = useBotWorking(agent.id)
+  const action = botPresence(agent, working)
   const rail = layout === 'rail'
   const line = subtitle ?? truncatePreview(preview, layout)
   const hover = rail
-    ? railTooltip(appearance.displayName, agent, subtitle)
-    : (agent.activity ??
-      (line ||
-        (agent.title
-          ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
-          : STATUS_LABELS[agent.status])))
+    ? railTooltip(appearance.displayName, agent, working, subtitle)
+    : (action ?? (line || agent.title || appearance.displayName))
 
   return (
     <BotMenu
@@ -579,7 +585,7 @@ function UnpinnedRow({
           className={rail ? 'bot-rail-item' : 'bot-row'}
           draggable={reorder ? true : undefined}
           aria-pressed={selected}
-          aria-label={botLabel(appearance.displayName, agent)}
+          aria-label={botLabel(appearance.displayName, agent, working)}
           aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-pending={pending || undefined}
           data-dragging={reorder?.dragging || undefined}
@@ -594,7 +600,7 @@ function UnpinnedRow({
         >
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
-            <StatusDot status={agent.status} />
+            {working ? <WorkingRing /> : null}
             <BotComputerMark agent={agent} />
             <CountBadge count={badgeCount} label="unread" />
           </span>
@@ -635,13 +641,10 @@ function HiddenRow({
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
+  const working = useBotWorking(agent.id)
+  const action = botPresence(agent, working)
   const line = subtitle ?? truncatePreview(preview, layout)
-  const hover =
-    agent.activity ??
-    (line ||
-      (agent.title
-        ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
-        : STATUS_LABELS[agent.status]))
+  const hover = action ?? (line || agent.title || appearance.displayName)
 
   return (
     <BotMenu
@@ -659,12 +662,12 @@ function HiddenRow({
           type="button"
           className="bot-row"
           aria-pressed={selected}
-          aria-label={botLabel(appearance.displayName, agent)}
+          aria-label={botLabel(appearance.displayName, agent, working)}
           onClick={onSelect}
         >
           <span className="bot-row-avatar">
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
-            <StatusDot status={agent.status} />
+            {working ? <WorkingRing /> : null}
             <BotComputerMark agent={agent} />
             <CountBadge count={badgeCount} label="unread" />
           </span>

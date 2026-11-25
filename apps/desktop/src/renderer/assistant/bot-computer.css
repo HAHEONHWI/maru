@@ -10,6 +10,7 @@
 
 .bot-computer-mark {
   position: absolute;
+  z-index: 1;
   left: calc(var(--space-1) * -1);
   bottom: calc(var(--space-1) * -1);
   display: inline-grid;
