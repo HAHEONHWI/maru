@@ -535,6 +535,14 @@ export function fillNewPaneAsBrowser(paneId: string): void {
   setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
 }
 
+export function fillNewPaneAsDocument(paneId: string, documentId: string): boolean {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || pane.kind !== 'new') return false
+  const tree = updatePane(state.tree, paneId, { kind: 'artifact', ref: `doc:${documentId}` })
+  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+  return true
+}
+
 export function fillNewPaneAsChat(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || pane.kind !== 'new') return

@@ -1,0 +1,36 @@
+.cm-md-frontmatter {
+  margin: 0.2em 0 0.6em;
+}
+
+.cm-md-frontmatter-error,
+.cm-md-diagram-error {
+  margin: 0.2em 0;
+  color: var(--text-danger-primary);
+  font-size: var(--text-sm);
+}
+
+.cm-md-math-block {
+  display: block;
+  margin: 0.4em 0;
+  overflow-x: auto;
+}
+
+.cm-md-diagram {
+  max-width: 100%;
+  margin: 0.4em 0;
+}
+
+.cm-md-diagram-frame {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--border-secondary-translucent);
+  border-radius: var(--radius-base);
+  background: transparent;
+  pointer-events: none;
+}
+
+.cm-md-diagram-pending {
+  margin: 0.2em 0;
+  color: var(--text-quaternary);
+  font-size: var(--text-sm);
+}

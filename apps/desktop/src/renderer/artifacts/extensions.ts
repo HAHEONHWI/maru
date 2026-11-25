@@ -1,9 +1,13 @@
 import { defaultKeymap, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
+import { languages } from '@codemirror/language-data'
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { highlightSelectionMatches, search } from '@codemirror/search'
 import { GFM } from '@lezer/markdown'
 import type { Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view'
+import { frontMatterMarkdown } from './preview/frontMatter'
+import { mathMarkdown } from './preview/math'
 
 const registered: Extension[] = []
 
@@ -21,11 +25,16 @@ export function registerDocumentEditorExtension(extension: Extension): () => voi
 
 export function documentEditorExtensions(): Extension[] {
   return [
-    markdown({ extensions: GFM }),
+    markdown({
+      codeLanguages: languages,
+      extensions: [GFM, frontMatterMarkdown, mathMarkdown],
+    }),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     drawSelection(),
     highlightActiveLine(),
     keymap.of(defaultKeymap.filter((binding) => !historyKeymap.includes(binding))),
+    search({ top: true }),
+    highlightSelectionMatches(),
     EditorView.lineWrapping,
     EditorView.theme({
       '&': {
