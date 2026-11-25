@@ -3,6 +3,7 @@ import type { Agent } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
+import { ConversationMenu } from './ConversationMenu'
 import { shortcutLabel, useAssistant, useAssistantState } from './context'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
 import { selectCurrentAgent, type AssistantState } from './store'
@@ -94,6 +95,7 @@ export function TitleBar({
       </div>
       <div className="titlebar-section titlebar-center">
         <ContextChip state={state} agent={agent} />
+        <ConversationMenu />
         {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
       </div>
       <div className="titlebar-section titlebar-end">

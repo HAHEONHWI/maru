@@ -104,6 +104,11 @@ function focusAfter(paneId: string | null): void {
   focus()
 }
 
+function focusedIsChat(): boolean {
+  const state = getWorkspaceState()
+  return findPane(state.tree, state.focusedPaneId)?.kind === 'chat'
+}
+
 function closeFocused(): void {
   const state = getWorkspaceState()
   const pane = findPane(state.tree, state.focusedPaneId)
@@ -167,7 +172,7 @@ export function registerBuiltinPaletteActions(): void {
     keywords: ['tab', 'detach', 'split', 'pane'],
     disabled: () => {
       const state = getWorkspaceState()
-      return !findTabGroup(state.tree, state.focusedPaneId)
+      return focusedIsChat() || !findTabGroup(state.tree, state.focusedPaneId)
     },
     run: () => {
       const id = getWorkspaceState().focusedPaneId
@@ -183,7 +188,7 @@ export function registerBuiltinPaletteActions(): void {
     keywords: ['tab', 'merge', 'pane'],
     disabled: () => {
       const state = getWorkspaceState()
-      return Boolean(findTabGroup(state.tree, state.focusedPaneId))
+      return focusedIsChat() || Boolean(findTabGroup(state.tree, state.focusedPaneId))
     },
     run: () => {
       const id = getWorkspaceState().focusedPaneId
@@ -224,6 +229,7 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'grip',
     keywords: ['move', 'swap', 'pane'],
     nested: 'move-pane',
+    disabled: () => focusedIsChat(),
   })
   registerPaletteAction({
     id: 'workspace:maximize',
@@ -232,6 +238,7 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'maximize',
     keywords: ['maximize', 'restore', 'pane'],
     shortcut: (platform) => labels(platform).maximize,
+    disabled: () => focusedIsChat(),
     run: () => {
       toggleMaximizeFocused()
       focusAfter(getWorkspaceState().focusedPaneId)
@@ -244,6 +251,7 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'share',
     keywords: ['pop', 'out', 'window'],
     shortcut: (platform) => labels(platform).popOut,
+    disabled: () => focusedIsChat(),
     run: () => {
       const state = getWorkspaceState()
       const pane = findPane(state.tree, state.focusedPaneId)
@@ -276,6 +284,7 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'close',
     keywords: ['close', 'pane'],
     shortcut: (platform) => labels(platform).close,
+    disabled: () => focusedIsChat(),
     run: () => closeFocused(),
   })
   registerPaletteAction({

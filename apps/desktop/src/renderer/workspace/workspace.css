@@ -558,49 +558,6 @@
   opacity: 1;
 }
 
-.workspace[data-pane-count='1']
-  .workspace-pane[data-kind='chat']:not([data-popped-out])
-  > .pane-header {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-2);
-  z-index: 3;
-  height: var(--size-control-sm);
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-  pointer-events: none;
-}
-
-.workspace[data-pane-count='1']
-  .workspace-pane[data-kind='chat']:not([data-popped-out]):has(
-    .conversation[data-worker-pane='open']
-  )
-  > .pane-header {
-  right: calc(var(--worker-pane-width) + var(--space-2));
-}
-
-.workspace[data-pane-count='1']
-  .workspace-pane[data-kind='chat']:not([data-popped-out])
-  > .pane-header
-  .pane-header-main {
-  display: none;
-}
-
-.workspace[data-pane-count='1']
-  .workspace-pane[data-kind='chat']:not([data-popped-out])
-  > .pane-header
-  .pane-header-actions {
-  pointer-events: auto;
-}
-
-.workspace[data-pane-count='1']
-  .workspace-pane[data-kind='chat']:not([data-popped-out])
-  > .workspace-pane-body
-  .conversation-main {
-  padding-top: calc(var(--space-1) + var(--size-control-sm) + var(--space-1));
-}
-
 .pane-header-button {
   /* Centre the icon: an inline svg sits on the text baseline, a little above the middle of the button. */
   display: inline-grid;

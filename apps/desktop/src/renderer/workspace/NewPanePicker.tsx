@@ -1,20 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
 import { openNewTerminal } from '../runs/newTerminal'
-import {
-  closeWorkspacePane,
-  fillNewPaneAsBrowser,
-  fillNewPaneAsChat,
-  fillNewPaneAsDesktop,
-} from './workspaceStore'
+import { closeWorkspacePane, fillNewPaneAsBrowser, fillNewPaneAsDesktop } from './workspaceStore'
 
 const OPTIONS: ReadonlyArray<{
-  id: 'chat' | 'terminal' | 'url' | 'desktop'
+  id: 'terminal' | 'url' | 'desktop'
   label: string
   hint: string
   icon: IconName
 }> = [
-  { id: 'chat', label: 'Chat', hint: 'Empty chat pane', icon: 'chat' },
   { id: 'terminal', label: 'New terminal', hint: 'Open a shell', icon: 'terminal' },
   { id: 'url', label: 'Open URL', hint: 'Browse in a pane', icon: 'globe' },
   { id: 'desktop', label: 'Desktop', hint: 'Watch a Linux desktop', icon: 'globe' },
@@ -65,10 +59,6 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
   }, [paneId])
 
   function choose(id: (typeof OPTIONS)[number]['id']): void {
-    if (id === 'chat') {
-      fillNewPaneAsChat(paneId)
-      return
-    }
     if (id === 'url') {
       fillNewPaneAsBrowser(paneId)
       return

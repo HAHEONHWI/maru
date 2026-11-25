@@ -78,10 +78,11 @@ describe('NewPanePicker', () => {
     const options = screen
       .getAllByRole('button')
       .filter((el) => el.classList.contains('pane-new-option'))
-    expect(options).toHaveLength(4)
+    expect(options).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
     const first = options[0]
     const second = options[1]
-    const last = options[3]
+    const last = options[2]
     expect(first && second && last).toBeTruthy()
     if (!first || !second || !last) return
     first.focus()
@@ -93,16 +94,16 @@ describe('NewPanePicker', () => {
     expect(document.activeElement).toBe(first)
   })
 
-  it('fills the focused new pane as chat from the first option', () => {
+  it('offers a terminal, a page, and a desktop, and no second chat', () => {
     hydrateWorkspace(createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')), null)
     const newId = splitFocusedPane('row')
     expect(newId).toBeTruthy()
     if (!newId) return
     renderPicker(newId)
-    fireEvent.click(screen.getByRole('button', { name: /Chat/i }))
-    const pane = findPane(getWorkspaceState().tree, newId)
-    expect(pane?.kind).toBe('chat')
-    expect(listPanes(getWorkspaceState().tree).some((entry) => entry.kind === 'new')).toBe(false)
+    expect(screen.getByRole('button', { name: /New terminal/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Open URL/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Desktop/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
   })
 
   it('opens a terminal right away in place of the picker without touching the rail', async () => {
@@ -135,7 +136,7 @@ describe('NewPanePicker', () => {
 
   it('closes the picker pane on Escape', () => {
     renderPicker(chatAndPicker())
-    fireEvent.keyDown(screen.getByRole('button', { name: /Chat/ }), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('button', { name: /New terminal/ }), { key: 'Escape' })
     expect(listPanes(getWorkspaceState().tree).map((pane) => pane.kind)).toEqual(['chat'])
   })
 

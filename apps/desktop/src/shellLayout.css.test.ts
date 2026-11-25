@@ -122,18 +122,14 @@ describe('shell layout CSS contracts', () => {
     ).toBe(false)
   })
 
-  it('keeps the floating chat actions from covering the thread', () => {
-    const band = blockBody(
-      workspaceCss,
+  it('does not reserve a header band above the chat', () => {
+    const squashed = squash(workspaceCss)
+    expect(squashed).not.toContain(
+      ".workspace[data-pane-count='1'] .workspace-pane[data-kind='chat']:not([data-popped-out]) > .pane-header",
+    )
+    expect(squashed).not.toContain(
       ".workspace[data-pane-count='1'] .workspace-pane[data-kind='chat']:not([data-popped-out]) > .workspace-pane-body .conversation-main",
     )
-    expect(
-      hasDecl(
-        band,
-        'padding-top',
-        'calc(var(--space-1) + var(--size-control-sm) + var(--space-1))',
-      ),
-    ).toBe(true)
   })
 
   it('floats the open right rail under the title bar and beside the chat', () => {
@@ -141,21 +137,6 @@ describe('shell layout CSS contracts', () => {
     expect(squashed).toContain(
       "@media (max-width: 1100px) { .right-rail { position: absolute; top: var(--size-topbar); right: 0; bottom: 0; z-index: var(--z-rail); box-shadow: var(--shadow-lg); } .assistant[data-rail='open'] .workspace { margin-right: var(--right-rail-width); } }",
     )
-  })
-
-  it('collapses the redundant chat pane header title and border in single-pane mode', () => {
-    const singleChatHeader = blockBody(
-      workspaceCss,
-      ".workspace[data-pane-count='1'] .workspace-pane[data-kind='chat']:not([data-popped-out]) > .pane-header",
-    )
-    expect(hasDecl(singleChatHeader, 'border-bottom', '0')).toBe(true)
-    expect(hasDecl(singleChatHeader, 'background', 'transparent')).toBe(true)
-
-    const singleChatMain = blockBody(
-      workspaceCss,
-      ".workspace[data-pane-count='1'] .workspace-pane[data-kind='chat']:not([data-popped-out]) > .pane-header .pane-header-main",
-    )
-    expect(hasDecl(singleChatMain, 'display', 'none')).toBe(true)
   })
 
   it("pads the sidebar scroller so the first bot's focus ring is not clipped in either layout", () => {

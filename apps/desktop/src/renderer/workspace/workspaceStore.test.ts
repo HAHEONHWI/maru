@@ -14,6 +14,7 @@ import {
   closeWorkspacePane,
   dockPaneIntoWorkspace,
   fillNewPaneAsBrowser,
+  fillNewPaneAsChat,
   flushWorkspaceLayout,
   focusNeighborPane,
   focusPane,
@@ -69,7 +70,7 @@ describe('workspaceStore', () => {
     const state = getWorkspaceState()
     expect(listPanes(state.tree)).toHaveLength(2)
     expect(state.focusedPaneId).toBe('term-1')
-    expect(state.maximizedPaneId).toBe('chat-1')
+    expect(state.maximizedPaneId).toBeNull()
     expect(state.hydrated).toBe(true)
     expect(state.loadNotice).toContain('reset')
   })
@@ -150,7 +151,9 @@ describe('workspaceStore', () => {
     expect(isPane(state.tree) || isSplit(state.tree)).toBe(true)
   })
 
-  it('toggles maximize on a pane', () => {
+  it('toggles maximize on a side pane', () => {
+    const key = sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId })
+    openSessionInPane(key)
     const paneId = getWorkspaceState().focusedPaneId
     toggleMaximize(paneId)
     expect(getWorkspaceState().maximizedPaneId).toBe(paneId)
@@ -186,15 +189,28 @@ describe('workspaceStore keyboard actions', () => {
     expect(findPane(state.tree, chatId)?.kind).toBe('chat')
   })
 
-  it('splits down with a column split', () => {
+  it('opens a pane beside the chat when the chat is split down', () => {
     splitFocusedPane('column')
     const state = getWorkspaceState()
     expect(isSplit(state.tree)).toBe(true)
     if (!isSplit(state.tree)) throw new Error('expected split')
-    expect(state.tree.direction).toBe('column')
+    expect(state.tree.direction).toBe('row')
+    expect(state.tree.children[0]).toMatchObject({ kind: 'chat' })
   })
 
-  it('moves focus to a neighbor and follows content when moving a pane', () => {
+  it('splits a side pane down into a column and leaves the chat on the left', () => {
+    const key = sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId })
+    openSessionInPane(key)
+    splitFocusedPane('column')
+    const state = getWorkspaceState()
+    expect(isSplit(state.tree)).toBe(true)
+    if (!isSplit(state.tree)) throw new Error('expected split')
+    expect(state.tree.direction).toBe('row')
+    expect(state.tree.children[0]).toMatchObject({ kind: 'chat' })
+    expect(state.tree.children[1]).toMatchObject({ type: 'split', direction: 'column' })
+  })
+
+  it('does not move the chat out of its place', () => {
     const chatId = getWorkspaceState().focusedPaneId
     const key = sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId })
     openSessionInPane(key)
@@ -202,11 +218,10 @@ describe('workspaceStore keyboard actions', () => {
     expect(focusNeighborPane('left')).toBe(chatId)
     expect(getWorkspaceState().focusedPaneId).toBe(chatId)
 
-    expect(moveFocusedPane('right')).toBe(runId)
+    expect(moveFocusedPane('right')).toBeNull()
     const after = getWorkspaceState()
-    expect(after.focusedPaneId).toBe(runId)
-    expect(findPane(after.tree, runId)).toMatchObject({ kind: 'chat' })
-    expect(findPane(after.tree, chatId)).toMatchObject({ kind: 'run', ref: key })
+    expect(findPane(after.tree, chatId)).toMatchObject({ kind: 'chat' })
+    expect(findPane(after.tree, runId)).toMatchObject({ kind: 'run', ref: key })
   })
 
   it('lands focus on a neighbor after closing the focused pane', () => {
@@ -229,7 +244,18 @@ describe('workspaceStore keyboard actions', () => {
     if (!chatId) throw new Error('expected chat pane')
     focusPane(chatId)
     expect(getWorkspaceState().focusedPaneId).toBe(chatId)
-    expect(getWorkspaceState().maximizedPaneId).toBe(chatId)
+    expect(getWorkspaceState().maximizedPaneId).toBeNull()
+  })
+
+  it('does not close, maximize, or pop out the chat', () => {
+    const chatId = getWorkspaceState().focusedPaneId
+    closeWorkspacePane(chatId)
+    toggleMaximize(chatId)
+    requestPopOut(chatId, 'Chat')
+    const state = getWorkspaceState()
+    expect(findPane(state.tree, chatId)).toMatchObject({ kind: 'chat' })
+    expect(state.maximizedPaneId).toBeNull()
+    expect(state.poppedOutPaneIds).toEqual([])
   })
 
   it('opens a URL in a browser pane split to the right', () => {
@@ -259,6 +285,17 @@ describe('New pane picker (#246)', () => {
     bindChatPane('agent:main:main')
     return chatId
   }
+
+  it('keeps a single chat when a new pane is filled as chat', () => {
+    const chatId = chatOnlyWithSession()
+    const pickerId = splitFocusedPane('row')
+    if (!pickerId) throw new Error('expected picker')
+    fillNewPaneAsChat(pickerId)
+    const panes = listPanes(getWorkspaceState().tree)
+    expect(panes.map((pane) => pane.kind)).toEqual(['chat'])
+    expect(panes[0]?.id).toBe(chatId)
+    expect(getWorkspaceState().focusedPaneId).toBe(chatId)
+  })
 
   it('opens the picker as the right half next to a lone chat', () => {
     chatOnlyWithSession()

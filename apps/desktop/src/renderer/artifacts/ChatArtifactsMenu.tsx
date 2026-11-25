@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ListedArtifact } from '../../shared/artifactList'
 import { Icon } from '../assistant/icons'
 import { IconButton } from '../assistant/ui'
@@ -16,41 +16,70 @@ type MenuList = {
 }
 
 /** Artifacts of the open conversation. Hidden until the server answers `artifact.list`. */
-export function ChatArtifactsMenu({ sessionKey }: { sessionKey: string | null }) {
+export function ChatArtifactsMenu({
+  sessionKey,
+  open: openProp,
+  onOpenChange,
+  trigger = true,
+}: {
+  sessionKey: string | null
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** False when a parent menu opens the dialog, so this stays mounted after that menu closes. */
+  trigger?: boolean
+}) {
   const support = useArtifactListSupport()
-  const [open, setOpen] = useState(false)
-  const [list, setList] = useState<MenuList | null>(null)
+  const [uncontrolled, setUncontrolled] = useState(false)
+  const [loaded, setLoaded] = useState<{ key: string; list: MenuList } | null>(null)
+  const open = openProp ?? uncontrolled
+  const requestKey = open && support === 'yes' && sessionKey ? sessionKey : ''
+
+  useEffect(() => {
+    if (!requestKey) return
+    let live = true
+    void loadArtifactPage({ sessionKey: requestKey }).then((page) => {
+      if (!live) return
+      const conversationId = page.conversationId ?? onlyConversation(page.artifacts)
+      setLoaded({
+        key: requestKey,
+        list: {
+          files: page.artifacts,
+          choices: artifactChoices({
+            files: page.artifacts,
+            documents: listDocuments(),
+            scope: { conversationId },
+            titleOf: (document) => documentTabTitle(document.id),
+          }),
+        },
+      })
+    })
+    return () => {
+      live = false
+    }
+  }, [requestKey])
+
+  const list = loaded?.key === requestKey ? loaded.list : null
+
   if (support !== 'yes' || !sessionKey) return null
 
   const show = (next: boolean) => {
-    setOpen(next)
-    if (!next) return
-    setList(null)
-    void loadArtifactPage({ sessionKey }).then((page) => {
-      const conversationId = page.conversationId ?? onlyConversation(page.artifacts)
-      setList({
-        files: page.artifacts,
-        choices: artifactChoices({
-          files: page.artifacts,
-          documents: listDocuments(),
-          scope: { conversationId },
-          titleOf: (document) => documentTabTitle(document.id),
-        }),
-      })
-    })
+    if (openProp === undefined) setUncontrolled(next)
+    onOpenChange?.(next)
   }
 
   return (
     <Dialog.Root open={open} onOpenChange={show}>
-      <Dialog.Trigger asChild>
-        <IconButton
-          className="pane-header-button"
-          label="Artifacts"
-          icon="file"
-          iconSize={14}
-          size="sm"
-        />
-      </Dialog.Trigger>
+      {trigger ? (
+        <Dialog.Trigger asChild>
+          <IconButton
+            className="pane-header-button"
+            label="Artifacts"
+            icon="file"
+            iconSize={14}
+            size="sm"
+          />
+        </Dialog.Trigger>
+      ) : null}
       <Dialog.Portal>
         <Dialog.Overlay className="runs-dialog-overlay" />
         <Dialog.Content className="pane-library-dialog" aria-describedby={undefined}>
@@ -66,7 +95,7 @@ export function ChatArtifactsMenu({ sessionKey }: { sessionKey: string | null })
                     className="library-row"
                     onClick={() => {
                       openChoice(choice, list.files)
-                      setOpen(false)
+                      show(false)
                     }}
                   >
                     <span className="library-icon">
