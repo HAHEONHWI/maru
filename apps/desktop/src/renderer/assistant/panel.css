@@ -2500,10 +2500,6 @@ html:lang(ko)
   object-fit: contain;
 }
 
-.message-images-single .attachment-thumb-meta {
-  width: 0;
-  min-width: 100%;
-}
 
 .message-images-grid .attachment-thumb {
   width: 100%;
@@ -2587,30 +2583,9 @@ html:lang(ko)
   }
 }
 
-.attachment-thumb-meta {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0);
-  min-width: 0;
-}
 
-.attachment-thumb-meta .attachment-name {
-  max-width: 100%;
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-}
 
-.message-images .attachment-thumb-meta {
-  flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
 
-.message-images .attachment-thumb-meta .attachment-name {
-  flex: 1;
-  font-size: var(--text-xs);
-}
 
 .attachment-thumb-remove {
   position: absolute;

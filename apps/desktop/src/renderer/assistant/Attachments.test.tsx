@@ -91,6 +91,8 @@ describe('AttachmentList', () => {
     expect(screen.getByRole('img', { name: 'Board photo' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open bundle.zip' })).toBeTruthy()
     expect(screen.getByText('4 KB')).toBeTruthy()
+    expect(screen.queryByText('board.png')).toBeNull()
+    expect(document.querySelector('.attachment-thumb-meta')).toBeNull()
   })
 
   it('opens a lightbox with Save as, copy, and close actions', () => {
