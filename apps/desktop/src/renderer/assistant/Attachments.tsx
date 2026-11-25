@@ -453,12 +453,6 @@ function ImageThumb({
           </div>
         )}
       </div>
-      <div className="attachment-thumb-meta">
-        <span className="attachment-name">{attachment.name}</span>
-        {attachment.size > 0 && (
-          <span className="attachment-size">{formatBytes(attachment.size)}</span>
-        )}
-      </div>
       {removable && onRemove && (
         <button
           type="button"
