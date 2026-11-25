@@ -2500,7 +2500,6 @@ html:lang(ko)
   object-fit: contain;
 }
 
-
 .message-images-grid .attachment-thumb {
   width: 100%;
   min-width: 0;
@@ -2582,10 +2581,6 @@ html:lang(ko)
     display: inline-grid;
   }
 }
-
-
-
-
 
 .attachment-thumb-remove {
   position: absolute;
