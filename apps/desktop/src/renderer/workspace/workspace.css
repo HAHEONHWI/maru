@@ -496,11 +496,6 @@
   outline-color: var(--border-strong);
 }
 
-.workspace[data-pane-count]:not([data-pane-count='1']) .workspace-pane[data-focused]:focus-within {
-  outline: var(--hairline) solid var(--border-focus);
-  outline-offset: calc(-1 * var(--hairline));
-}
-
 .pane-header {
   display: flex;
   align-items: center;
