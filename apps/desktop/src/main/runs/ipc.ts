@@ -6,10 +6,12 @@ import type {
   IpcMainInvokeEvent,
   WebContents,
 } from 'electron'
-import { hostname } from 'node:os'
+import { randomBytes } from 'node:crypto'
+import { homedir, hostname } from 'node:os'
 import { broadcastToWindows } from '../broadcast'
 import {
   INPUT_MAX_BYTES,
+  isSshHost,
   LOCAL_LOCATION,
   RUNS_CHANNEL,
   SCROLL_MAX_LINES,
@@ -66,6 +68,15 @@ import {
 } from '@chaeyn/maru-runner'
 import type { MainLog } from '../log'
 import type { RemoteShell } from '../../shared/remote-shell'
+import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import {
+  overLimitReason,
+  TERMINAL_DROP_MAX_FILES,
+  type TerminalDropFile,
+  type TerminalDropInput,
+  type TerminalDropTarget,
+} from '../../shared/terminal-drop'
+import { placeTerminalDrop, type DropExecResult } from './terminalDrop'
 import { createTmuxVersionCache } from './tmuxVersion'
 import {
   createForegroundReader,
@@ -80,6 +91,11 @@ const NEW_TERMINAL_SIZE: TermSize = { cols: 80, rows: 24 }
 export interface RunsIpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle' | 'on' | 'removeHandler' | 'removeListener'>
   readonly clipboard: Pick<Clipboard, 'writeText' | 'readText'>
+  readonly home?: string
+  readonly toPng?: (bytes: Uint8Array) => Uint8Array | null
+  readonly uploadExec?: (
+    host: string,
+  ) => (command: string, stdin?: string) => Promise<DropExecResult>
   readonly settings: WorkspacesStore
   readonly createSources: (settings: WorkspacesSettings) => RunsSource[]
   readonly spawnPty: SpawnPty
@@ -161,6 +177,86 @@ function parseScroll(raw: unknown): number | null {
     Math.abs(raw) <= SCROLL_MAX_LINES
     ? raw
     : null
+}
+
+const DROP_PATH_MAX = 4096
+const DROP_NAME_MAX = 200
+
+function parseDropTarget(raw: unknown): TerminalDropTarget | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as { kind?: unknown; key?: unknown; host?: unknown }
+  if (value.kind === 'here') return { kind: 'here' }
+  if (value.kind === 'session' && typeof value.key === 'string' && parseSessionKey(value.key)) {
+    return { kind: 'session', key: value.key }
+  }
+  if (value.kind === 'ssh' && typeof value.host === 'string' && isSshHost(value.host)) {
+    return { kind: 'ssh', host: value.host }
+  }
+  return null
+}
+
+function copyBytes(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) return new Uint8Array(raw)
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw)
+  return null
+}
+
+function parseDropFile(raw: unknown): TerminalDropFile | 'over' | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as { name?: unknown; bytes?: unknown; png?: unknown }
+  if (typeof value.name !== 'string' || value.name.length > DROP_NAME_MAX) return null
+  if (value.name.includes('\0') || typeof value.png !== 'boolean') return null
+  if (value.bytes instanceof Uint8Array && value.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    return 'over'
+  }
+  if (value.bytes instanceof ArrayBuffer && value.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    return 'over'
+  }
+  const bytes = copyBytes(value.bytes)
+  if (!bytes) return null
+  return { name: value.name, bytes, png: value.png }
+}
+
+function parseDropInput(raw: unknown): TerminalDropInput | { readonly reason: string } | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as { paths?: unknown; files?: unknown }
+  if (!Array.isArray(value.paths) || !Array.isArray(value.files)) return null
+  if (value.paths.length + value.files.length > TERMINAL_DROP_MAX_FILES) {
+    return { reason: `Drop up to ${String(TERMINAL_DROP_MAX_FILES)} files at once.` }
+  }
+  if (value.paths.length + value.files.length === 0) return null
+  const paths: string[] = []
+  for (const path of value.paths) {
+    if (typeof path !== 'string' || path.length < 1 || path.length > DROP_PATH_MAX) return null
+    if (path.includes('\0')) return null
+    paths.push(path)
+  }
+  const files: TerminalDropFile[] = []
+  const tooBig: string[] = []
+  for (const item of value.files) {
+    const file = parseDropFile(item)
+    if (file === null) return null
+    if (file === 'over') {
+      const name = (item as { name?: unknown }).name
+      tooBig.push(typeof name === 'string' && name !== '' ? name : 'That file')
+      continue
+    }
+    files.push(file)
+  }
+  if (tooBig.length > 0) return { reason: overLimitReason(tooBig) }
+  return { paths, files }
+}
+
+function asDropExec(
+  run: (
+    command: string,
+    stdin?: string,
+  ) => Promise<{ ok: true; stdout: string } | { ok: false; problem: string }>,
+): (script: string) => Promise<DropExecResult> {
+  return async (script) => {
+    const result = await run('sh -s', script)
+    return result.ok ? { ok: true, stdout: result.stdout } : { ok: false, problem: result.problem }
+  }
 }
 
 export function registerRunsIpc({
@@ -584,6 +680,42 @@ export function registerRunsIpc({
   })
 
   handle(RUNS_CHANNEL.readClipboard, () => deps.clipboard.readText())
+
+  handle(RUNS_CHANNEL.placeFiles, async (rawTarget, rawInput) => {
+    const target = parseDropTarget(rawTarget)
+    const parsed = target ? parseDropInput(rawInput) : null
+    if (!target || !parsed) return { ok: false as const, reason: 'Could not place the file.' }
+    if ('reason' in parsed) return { ok: false as const, reason: parsed.reason }
+    const input = parsed
+    const clock = {
+      now: Date.now(),
+      newId: () => randomBytes(8).toString('hex'),
+      toPng: deps.toPng ?? (() => null),
+    }
+    const home = deps.home ?? homedir()
+    try {
+      if (target.kind === 'here') {
+        return await placeTerminalDrop({ kind: 'local', home }, input, clock)
+      }
+      if (target.kind === 'ssh') {
+        const upload = deps.uploadExec?.(target.host)
+        if (!upload) return { ok: false as const, reason: 'Could not upload the file.' }
+        return await placeTerminalDrop({ kind: 'ssh', exec: asDropExec(upload) }, input, clock)
+      }
+      const ref = parseSessionKey(target.key)
+      if (!ref) return { ok: false as const, reason: 'Could not place the file.' }
+      const source = await sourceFor(ref.location)
+      if (source.location.kind === 'local') {
+        return await placeTerminalDrop({ kind: 'local', home }, input, clock)
+      }
+      const host = ref.location.slice(4)
+      if (!isSshHost(host)) return { ok: false as const, reason: 'Could not upload the file.' }
+      const upload = deps.uploadExec?.(host) ?? source.exec
+      return await placeTerminalDrop({ kind: 'ssh', exec: asDropExec(upload) }, input, clock)
+    } catch (error) {
+      return { ok: false as const, reason: problemOf(error, 'Could not place the file.') }
+    }
+  })
 
   // A reload drops the page without unmounting it, so its subscriptions go too.
   const onNavigate = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {

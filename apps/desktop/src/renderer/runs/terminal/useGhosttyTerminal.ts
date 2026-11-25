@@ -14,11 +14,14 @@ import {
   type FindMatch,
 } from './find'
 import { installTerminalHttpLinks, type TerminalLinkMenuRequest } from './httpLinkProvider'
-import { copyTerminalSelection, pasteTerminalText, textFromPasteEvent } from './clipboardActions'
+import { showToast } from '../../assistant/toasts'
+import { copyTerminalSelection, pasteTerminalText } from './clipboardActions'
+import { classifyPaste, filesToDropInput } from './dropPaste'
 import { terminalDefersToApp } from '../../appShortcuts'
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
 import { loadGhosttyInstance } from './ghosttyModule'
+import type { TerminalDropInput } from '../../../shared/terminal-drop'
 import type { TerminalOpenTrace } from './terminalOpenTiming'
 import type { TerminalSession, TerminalTransport } from './transport'
 import { TerminalWriteGate } from './writeGate'
@@ -94,6 +97,7 @@ export interface GhosttyTerminal {
   readonly background: string
   readonly find: TerminalFind
   readonly linkMenu: TerminalLinkMenu | null
+  readonly dropStatus: string | null
   send(data: string): void
   reconnect(): void
 }
@@ -119,6 +123,7 @@ export function useGhosttyTerminal(
   const [matches, setMatches] = useState<readonly FindMatch[]>([])
   const [activeIndex, setActiveIndex] = useState(-1)
   const [linkMenuRequest, setLinkMenuRequest] = useState<TerminalLinkMenuRequest | null>(null)
+  const [dropStatus, setDropStatus] = useState<string | null>(null)
   const baseAppearance = useTerminalAppearance()
   const zoom = useTerminalZoom()
   const appearance = useMemo(
@@ -255,22 +260,79 @@ export function useGhosttyTerminal(
           case 'copy':
             return copyTerminalSelection(term, (text) => transport.copy(text))
           case 'paste':
-            void transport.readClipboard().then((text) => pasteTerminalText(term, text))
-            return true
+            // Let the paste event through. preventDefault here would drop file and
+            // image data that clipboard text cannot carry.
+            return false
           case null:
             return terminalDefersToApp(event, platform)
         }
       })
       // Edit menu Paste and OS context-menu Paste deliver a paste event. ghostty's
       // InputHandler path skips bracketed paste; capture and use term.paste instead.
+      let pendingDrops = 0
+      const placeInput = (
+        load: () => Promise<{ input: TerminalDropInput; reason: string | null }>,
+      ) => {
+        pendingDrops += 1
+        if (!disposed) setDropStatus('Uploading…')
+        void load()
+          .then(async ({ input, reason }) => {
+            if (reason) showToast(reason)
+            if (input.paths.length === 0 && input.files.length === 0) return
+            const result = await transport.placeDrop(input)
+            if (disposed) return
+            if (!result.ok) {
+              showToast(result.reason)
+              return
+            }
+            if (result.warning) showToast(result.warning)
+            pasteTerminalText(term, result.text)
+          })
+          .catch(() => {
+            if (!disposed) showToast('Could not place the file.')
+          })
+          .finally(() => {
+            pendingDrops -= 1
+            if (pendingDrops === 0 && !disposed) setDropStatus(null)
+          })
+      }
+      const placeFiles = (files: readonly File[]) => {
+        placeInput(() =>
+          filesToDropInput(files, (file) => window.maru?.localFiles?.pathForFile(file) ?? null),
+        )
+      }
+      const placePaths = (paths: readonly string[]) => {
+        placeInput(async () => ({ input: { paths, files: [] }, reason: null }))
+      }
       const onPaste = (event: ClipboardEvent) => {
-        const text = textFromPasteEvent(event)
-        if (!text) return
+        const paste = classifyPaste(event.clipboardData)
+        if (paste.kind === 'empty') return
         event.preventDefault()
         event.stopPropagation()
-        pasteTerminalText(term, text)
+        if (paste.kind === 'text') {
+          pasteTerminalText(term, paste.text)
+          return
+        }
+        if (paste.kind === 'paths') {
+          placePaths(paste.paths)
+          return
+        }
+        placeFiles(paste.files)
+      }
+      const onDragOver = (event: DragEvent) => {
+        event.preventDefault()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      }
+      const onDrop = (event: DragEvent) => {
+        const paste = classifyPaste(event.dataTransfer)
+        if (paste.kind !== 'files') return
+        event.preventDefault()
+        event.stopPropagation()
+        placeFiles(paste.files)
       }
       container.addEventListener('paste', onPaste, true)
+      container.addEventListener('dragover', onDragOver)
+      container.addEventListener('drop', onDrop)
       term.attachCustomWheelEventHandler((event) => {
         scrollPending += wheelLines(event, term.rows)
         scrollTimer ??= setTimeout(flushScroll, SCROLL_FLUSH_MS)
@@ -283,6 +345,8 @@ export function useGhosttyTerminal(
       cleanups.push(() => {
         clearTimeout(scrollTimer)
         container.removeEventListener('paste', onPaste, true)
+        container.removeEventListener('dragover', onDragOver)
+        container.removeEventListener('drop', onDrop)
         for (const subscription of subscriptions) subscription.dispose()
       })
       transport.resize(term.cols, term.rows)
@@ -399,6 +463,7 @@ export function useGhosttyTerminal(
     background,
     find,
     linkMenu,
+    dropStatus,
     send,
     reconnect,
   }

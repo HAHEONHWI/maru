@@ -206,6 +206,21 @@
   inset: var(--space-2, 8px);
 }
 
+.runs-terminal-drop {
+  position: absolute;
+  z-index: 1;
+  left: var(--space-2, 8px);
+  bottom: var(--space-2, 8px);
+  margin: 0;
+  padding: 0 var(--space-2, 8px);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-chrome, Canvas);
+  color: var(--text-secondary, GrayText);
+  font-size: var(--text-xs, 11px);
+  line-height: var(--size-control-sm, 24px);
+  pointer-events: none;
+}
+
 .runs-quick-keys {
   display: flex;
   flex-wrap: wrap;

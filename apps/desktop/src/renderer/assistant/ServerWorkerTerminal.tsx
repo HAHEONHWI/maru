@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RunControl } from '../../shared/runs'
 import type { WorkerTerminalMode } from '../../shared/jobs'
 import { FindBar } from '../runs/terminal/FindBar'
+import { placeServerTerminalDrop } from '../runs/terminal/serverDrop'
 import { TerminalScreen } from '../runs/terminal/TerminalScreen'
 import type { TerminalTransport } from '../runs/terminal/transport'
 import { useGhosttyTerminal } from '../runs/terminal/useGhosttyTerminal'
@@ -153,6 +154,7 @@ export function ServerWorkerTerminal({
       },
       copy: (text) => window.maru?.clipboard?.writeText(text) ?? Promise.resolve(),
       readClipboard: () => window.maru?.clipboard?.readText() ?? Promise.resolve(''),
+      placeDrop: (input) => placeServerTerminalDrop(input),
     }),
     [api, detachCurrent, openSession],
   )
@@ -183,6 +185,7 @@ export function ServerWorkerTerminal({
         announcement={terminal.announcement}
         background={terminal.background}
         linkMenu={terminal.linkMenu}
+        dropStatus={terminal.dropStatus}
         label={screenLabel}
       />
       {interactive && (

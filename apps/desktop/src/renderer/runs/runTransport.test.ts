@@ -46,4 +46,17 @@ describe('sessionTransport clipboard', () => {
     expect(writeText).toHaveBeenCalledWith('selected')
     expect(readText).toHaveBeenCalled()
   })
+
+  it('places a dropped file on the session through the runs bridge', async () => {
+    const placeFiles = vi.fn(async () => ({ ok: true as const, text: '/srv/note.txt' }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { runs: { placeFiles }, clipboard: { writeText: vi.fn(), readText: vi.fn() } },
+    })
+    const key = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'shell-1' as RunId })
+    const transport = sessionTransport(key)
+    const input = { paths: ['/srv/note.txt'], files: [] }
+    await expect(transport.placeDrop(input)).resolves.toEqual({ ok: true, text: '/srv/note.txt' })
+    expect(placeFiles).toHaveBeenCalledWith({ kind: 'session', key }, input)
+  })
 })

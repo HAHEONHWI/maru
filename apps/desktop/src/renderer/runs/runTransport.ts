@@ -31,5 +31,6 @@ export function sessionTransport(key: SessionKey): TerminalTransport {
     onStatus: (callback) => runs.onStatus(key, callback),
     copy: (text) => window.maru.clipboard.writeText(text),
     readClipboard: () => window.maru.clipboard.readText(),
+    placeDrop: (input) => window.maru.runs.placeFiles({ kind: 'session', key }, input),
   }
 }

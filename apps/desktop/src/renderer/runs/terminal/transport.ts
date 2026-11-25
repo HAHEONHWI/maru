@@ -1,4 +1,5 @@
 import type { AttachResult, ConnectionStatus } from '../../../shared/runs'
+import type { TerminalDropInput, TerminalDropResult } from '../../../shared/terminal-drop'
 
 export interface TerminalTransport {
   attach(cols: number, rows: number): Promise<AttachResult>
@@ -10,6 +11,7 @@ export interface TerminalTransport {
   onStatus(callback: (status: ConnectionStatus) => void): () => void
   copy(text: string): Promise<void>
   readClipboard(): Promise<string>
+  placeDrop(input: TerminalDropInput): Promise<TerminalDropResult>
 }
 
 export type TerminalSession =
