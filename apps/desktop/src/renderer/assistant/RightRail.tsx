@@ -8,7 +8,6 @@ import { useApprovals } from '../approvals/useApprovals'
 import '../runs/runs.css'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
-import { useBotWorking } from './avatarActivity'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { formatNextRun } from './format'
@@ -274,7 +273,6 @@ function WorkersRail({
 
 function RailAgentHeader({ agent }: { agent: Agent }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const working = useBotWorking(agent.id)
   const [editing, setEditing] = useState(false)
   const sessionKey = null
   const snapshot = useJobs(agent.id, sessionKey)

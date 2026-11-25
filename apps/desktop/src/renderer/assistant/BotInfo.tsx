@@ -6,7 +6,6 @@ import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
-import { useBotWorking } from './avatarActivity'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
@@ -114,7 +113,6 @@ export function BotInfo({
   const state = useAssistantState()
   const now = useNow(true, 30_000)
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const working = useBotWorking(agent.id)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const pinned = pinnedIds.includes(agent.id)
   const routines = state.index.routines.filter((routine) => routine.agentId === agent.id)
