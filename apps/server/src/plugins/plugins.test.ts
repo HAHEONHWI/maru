@@ -280,9 +280,6 @@ describe("plugins", () => {
     const root = shippedCatalogRoot();
     if (root === null) throw new Error("shipped catalog missing");
     const optional = join(dirname(root), "plugins");
-    const flow = readPlugin(join(optional, "flow"));
-    expect(flow.connectors.map((connector) => connector.id)).toEqual(["flow"]);
-    expect(flow.skills.map((skill) => skill.name)).toEqual(["flow"]);
     expect(readPlugin(join(optional, "maru-brief")).skills.map((skill) => skill.name)).toEqual(["maru-brief"]);
     expect(readPlugin(join(optional, "maru-mail-send")).skills.map((skill) => skill.name)).toEqual(["maru-mail-send"]);
     const documents = readPlugin(join(optional, "documents"));
@@ -313,6 +310,7 @@ describe("plugins", () => {
     expect(catalog.map((entry) => entry.id)).toEqual([
       "cloudflare",
       "figma",
+      "flow",
       "github",
       "gmail",
       "google-calendar",
@@ -344,12 +342,31 @@ describe("plugins", () => {
       expect(connector.toolRules.length).toBeGreaterThan(0);
       expect(connector.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
     }
-    for (const id of ["cloudflare", "figma"] as const) {
+    for (const id of ["cloudflare", "figma", "flow"] as const) {
       const connector = readPlugin(catalogDir(catalog, id)).connectors.find((item) => item.id === id);
       expect(connector?.auth, id).toBe("oauth");
       expect(connector?.keyFields, id).toEqual([]);
       expect(connector?.transport, id).toBe("http");
     }
+    const flow = readPlugin(catalogDir(catalog, "flow")).connectors[0];
+    if (flow?.transport !== "http") throw new Error("flow is not a remote connector");
+    expect(flow.url).toBe("https://flow.team/ai/mcp");
+    expect(flow.toolRules).toHaveLength(43);
+    const flowEffect = new Map(flow.toolRules.map((rule) => [rule.name, rule.effect]));
+    for (const name of [
+      "flow_create_post",
+      "flow_create_comment",
+      "flow_create_schedule",
+      "flow_send_chat_message",
+      "flow_create_event",
+      "flow_update_event",
+      "flow_add_project_participants",
+    ]) {
+      expect(flowEffect.get(name), name).toBe("send");
+    }
+    expect(flowEffect.get("flow_delete_event")).toBe("irreversible");
+    expect(flowEffect.get("flow_query_tasks")).toBe("read");
+    expect(flowEffect.get("flow_update_task")).toBe("write");
     const github = readPlugin(catalogDir(catalog, "github"));
     expect(github.connectors[0]?.auth).toBe("key");
     const githubFields = github.connectors[0]?.keyFields ?? [];

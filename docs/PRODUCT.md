@@ -154,7 +154,7 @@ Assumption: early open-source users are developers who can run Maru Server thems
 | Discord | **No chat channel (v0.5). Optional profile status.** | Discord is not a notification or approval channel. The desktop app can show "using Maru" on the local Discord profile, off by default, with no bot name or message (spec [0047](specs/0047-discord-rich-presence.md)) |
 | System default browser | **Integrate (keep using)** | Links open in the system default browser. A browser that offers a local MCP server or CLI is connected that way |
 | Claude Code | **Integrate** | Runs in the desktop terminal pane. Web and iOS run it through the home server's remote terminal |
-| flow (collaboration tool) and other MCP servers (for example Cloudflare) | **Keep** | Connected as MCP servers registered in Settings. The assistant uses them as tools (v0.5). flow is not in the built-in catalog; it is the optional plugin `plugins/flow/` |
+| flow (collaboration tool) and other MCP servers (for example Cloudflare) | **Keep** | Connected as MCP servers registered in Settings. The assistant uses them as tools (v0.5). Flow is in the built-in catalog and signs in with one click (#986) |
 
 ---
 
@@ -196,7 +196,7 @@ flowchart LR
     MP["Model providers<br/>subscription or API key, fallback"]
     GG["Google accounts<br/>Gmail, Calendar, Drive"]
     FG["Figma MCP"]
-    FL["flow (optional plugin)"]
+    FL["Flow (catalog connector)"]
   end
 
   EDGE{{"Cloudflare Tunnel + Access<br/>the user's domain (§5.1)"}}
@@ -249,7 +249,7 @@ Legend: ● supported · ◐ reduced support · ○ not supported · (Mn) milest
 | Developer tools | Terminal (sessions kept), Claude Code runs, built-in browser pane | ● local + remote terminal (M2) | ● remote terminal (M5) | ● remote terminal (M6) |
 | Notes and knowledge | Markdown editing (CodeMirror + live preview), links/backlinks, search, database-style collections, sync (Yjs), MCP. Stored in Maru Server's SQLite (spec [0040](specs/0040-documents-and-knowledge.md)) | ● (M3) | ● (M5) | ◐ reading and quick notes (M6) |
 | Calendar | Day/week/month views, Google Calendar sync, event suggestions from the assistant (applied after approval) | ● (M4) | ● (M5) | ● (M6) |
-| Integrations | Figma preview/MCP, local browser MCP, flow as an assistant tool (optional plugin) (v0.5: Discord removed) | ● | ◐ no local browser | ◐ mostly notifications |
+| Integrations | Figma preview/MCP, local browser MCP, Flow as an assistant tool (catalog connector) (v0.5: Discord removed) | ● | ◐ no local browser | ◐ mostly notifications |
 
 ### Done criteria per area (summary)
 
@@ -276,7 +276,7 @@ Legend: ● supported · ◐ reduced support · ○ not supported · (Mn) milest
 | Model accounts | Both subscriptions (the sign-in of that vendor's agent CLI is used as it is; Maru does not store subscription tokens) and API keys (BYOK). An ordered fallback chain per bot. The model list is fetched live per account and cached. Secrets live only in the sealed store on the primary device. If there is no way to seal, saving is refused (no plain-text storage) |
 | Client connection | Maru protocol (WebSocket + HTTP), with public-key pairing per device |
 | Notes and knowledge | A module of the same daemon (M3): notes as Yjs documents in the same SQLite file, FTS5 search, and the MCP endpoint for outside agents (spec [0040](specs/0040-documents-and-knowledge.md), ADR [0016](adr/0016-documents-in-maru-server.md)) |
-| Extensions | Standard Agent Skills (`SKILL.md`) and a **plugin system**. A plugin is an install unit that bundles connectors (one external service = one MCP server), skills, and settings. Plugins are found in a catalog, installed, and signed in to. A connector is attached to an account and shared by every bot, and one service can have several accounts (one default). A plugin does not run code inside the server and does not hook into the loop (spec [0028](specs/0028-connectors.md)). The built-in skills are `maru` and `maru-jobs`. The briefing and mail-send skills and the flow connector are optional plugins in this repository (`plugins/maru-brief/`, `plugins/maru-mail-send/`, `plugins/flow/`), installed with `maru plugin install --folder <path>` |
+| Extensions | Standard Agent Skills (`SKILL.md`) and a **plugin system**. A plugin is an install unit that bundles connectors (one external service = one MCP server), skills, and settings. Plugins are found in a catalog, installed, and signed in to. A connector is attached to an account and shared by every bot, and one service can have several accounts (one default). A plugin does not run code inside the server and does not hook into the loop (spec [0028](specs/0028-connectors.md)). The built-in skills are `maru` and `maru-jobs`. The briefing and mail-send skills are optional plugins in this repository (`plugins/maru-brief/`, `plugins/maru-mail-send/`), installed with `maru plugin install --folder <path>` |
 
 ### Principles
 

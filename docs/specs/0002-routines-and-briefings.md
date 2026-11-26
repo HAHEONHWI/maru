@@ -151,7 +151,7 @@ It contains no data and no account information. A Maru Server bot reads the skil
 - When a send draft changes, its fingerprint changes and a new approval is needed. The audit log keeps only the time, account, recipients, and subject (no body). See spec [0003](0003-approvals-and-safety.md) for details.
 
 - Settings live outside the repository in `~/.config/maru/brief.json`. iCloud credentials are the environment variables `ICLOUD_USER` and `ICLOUD_APP_PASSWORD`, or `~/.config/maru/icloud.env`.
-- flow tasks are read by the agent with the flow MCP tools, not by the script. This needs the optional `flow` connector plugin (`plugins/flow/`), which is no longer in the built-in catalog. The connector holds the OAuth grant (spec 0027 §1 item 69, spec 0028).
+- flow tasks are read by the agent with the flow MCP tools, not by the script. This needs the `flow` connector from the built-in catalog (`catalog/flow/`). The connector holds the OAuth grant (spec 0027 §1 item 69, spec 0028).
 - When one source fails the others keep running, and the failed source is reported as a "source that could not be read".
 - An alert routine records every item it judged with `seen.mjs mark`, and ends with `maru send --quiet` when there is nothing to report. A briefing also records the mail and flow ids it reported, so the same item does not come back as an alert.
 - Delivery: the final text of the run becomes a card in the bot's `main` conversation, and a `notice` raises a macOS notification. There is no Briefings inbox (spec 0027 §2.5).

@@ -70,4 +70,16 @@ export const REAL_TARGETS: readonly RealTarget[] = [
       "when admitted: tool-count, annotations, and both protocol shapes",
     ],
   },
+  {
+    id: "flow",
+    title: "Flow remote MCP",
+    url: "https://flow.team/ai/mcp",
+    client: "admission",
+    question: "Does Flow's authorization server admit Maru's client metadata document, and does a read tool answer with the member's own permissions?",
+    records: [
+      "discovery: the RFC 9728 document at the resource path, the issuer on its own host, the `user` scope, S256, and both registration paths",
+      "registration-metadata-document, then registration-dynamic: which client the sign-in used, and the refusal text if one was refused",
+      "tool-count against the 43 tools in Flow's published list, annotations, both protocol shapes, and handoff-refresh",
+    ],
+  },
 ];
