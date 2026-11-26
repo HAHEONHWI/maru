@@ -47,12 +47,12 @@ export function toDraftCard(approval: DraftApproval): DraftCard {
   }
 }
 
-export function toDraftMessage(approval: DraftApproval, timestamp: number): Message {
+export function toDraftMessage(approval: DraftApproval): Message {
   return {
     id: draftMessageId(approval.id),
     role: 'system',
     text: '',
-    timestamp,
+    timestamp: Date.parse(approval.createdAt),
     attachments: [],
     error: false,
     tool: null,
