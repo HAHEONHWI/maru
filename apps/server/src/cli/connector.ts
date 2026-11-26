@@ -48,7 +48,14 @@ export type ConnectorArgs =
       readonly settings?: readonly SettingValue[];
     }
   | { readonly action: "rm"; readonly id: string }
-  | { readonly action: "signin"; readonly connector: string; readonly label: string; readonly id?: string; readonly clientId?: string }
+  | {
+      readonly action: "signin";
+      readonly connector: string;
+      readonly label: string;
+      readonly id?: string;
+      readonly clientId?: string;
+      readonly paste?: true;
+    }
   | { readonly action: "signout"; readonly connector: string; readonly label: string }
   | { readonly action: "test"; readonly connector: string; readonly label: string };
 
@@ -62,8 +69,9 @@ export const CONNECTOR_USAGE = `  connector ls                         list conn
   connector set <connector>/<label> [--label <new>] [--notes <text>] [--default]
                                        [--setting <field>=<value>]
   connector rm <id>                    remove a connector
-  connector signin <connector> --label <label> [--id <id>] [--client-id <id>]
-                                       read keys, or sign in with oauth
+  connector signin <connector> --label <label> [--id <id>] [--client-id <id>] [--paste]
+                                       read keys, or sign in with oauth; --paste skips the browser:
+                                       open the printed link anywhere, then paste the address it ends on
   connector signout <connector>/<label>
                                        remove a connection
   connector test <connector>/<label>   check a connection
@@ -350,6 +358,7 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
   let label: string | undefined;
   let id: string | undefined;
   let clientId: string | undefined;
+  let paste = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -372,6 +381,10 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
       index = read.index;
       continue;
     }
+    if (token === "--paste") {
+      paste = true;
+      continue;
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     if (connector !== undefined) throw new UsageError("usage: maru connector signin <connector> --label <label>");
     connector = token;
@@ -379,7 +392,14 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
   if (connector === undefined || label === undefined) {
     throw new UsageError("usage: maru connector signin <connector> --label <label>");
   }
-  return { action: "signin", connector, label, ...(id === undefined ? {} : { id }), ...(clientId === undefined ? {} : { clientId }) };
+  return {
+    action: "signin",
+    connector,
+    label,
+    ...(id === undefined ? {} : { id }),
+    ...(clientId === undefined ? {} : { clientId }),
+    ...(paste ? { paste: true } : {}),
+  };
 }
 
 async function signInOAuth(
@@ -391,7 +411,7 @@ async function signInOAuth(
   if (connector.target.transport !== "http") {
     throw new DaemonError("invalid-params", "an oauth connector needs a remote url");
   }
-  const { clientMetadataUrl, signInConnector } = await import("@chaeyn/maru-sign-in");
+  const { OAuthError, clientMetadataUrl, signInConnector } = await import("@chaeyn/maru-sign-in");
   const id = args.id ?? `${args.connector}-${args.label}`;
   const existing = connector.connections.find((item) => item.id === id);
   const storedClient = existing?.clientId;
@@ -399,22 +419,25 @@ async function signInOAuth(
   const remembered = existing?.scopes ?? [];
   const scope = remembered.length > 0 ? remembered.join(" ") : undefined;
   const secret = args.clientId === undefined ? undefined : await takeClientSecret(options);
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const browser = args.paste === true ? "skipped" : localBrowser(env, platform) ? "local" : "remote";
+  const opener = options.open ?? ((url: string) => openBrowser(url, platform));
   const pasteAbort = new AbortController();
-  let pasted = "";
   try {
     const signed = await signInConnector({
       serverUrl: connector.target.url,
       fetch: options.fetch ?? fetch,
       now: new Date(),
-      clientMetadataUrl: clientMetadataUrl(options.env ?? process.env),
+      clientMetadataUrl: clientMetadataUrl(env),
       ...(clientId === undefined ? {} : { clientId }),
       ...(secret?.value === undefined ? {} : { clientSecret: secret.value }),
       ...(scope === undefined ? {} : { scope }),
       open: async (authorizeUrl) => {
-        const opener = options.open ?? ((url: string) => openBrowser(url, options.platform ?? process.platform));
-        const opened = await opener(authorizeUrl);
-        if (!opened) pasted = `${authorizeUrl}\n`;
-        return opened;
+        if (browser === "local" && (await opener(authorizeUrl))) return true;
+        const reason = browser === "local" ? "could not open a browser" : browser === "remote" ? NO_BROWSER : undefined;
+        writeLine(options, pasteHelp(reason, authorizeUrl));
+        return false;
       },
       readPaste:
         options.readPaste ??
@@ -423,6 +446,7 @@ async function signInOAuth(
           return readRedirectLine(options, pasteAbort.signal);
         }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.signInTimeoutMs === undefined ? {} : { timeoutMs: options.signInTimeoutMs }),
     });
     if (!signed.ok) throw new Error("a client id is required");
     const credential = signed.credential;
@@ -442,10 +466,43 @@ async function signInOAuth(
         resource: credential.resource,
       },
     }, undefined, options.env);
-    return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: pasted };
+    return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: "" };
+  } catch (error) {
+    if (error instanceof OAuthError && error.code === "timeout" && options.signal?.aborted !== true) {
+      throw new Error(CALLBACK_TIMED_OUT, { cause: error });
+    }
+    throw error;
   } finally {
     pasteAbort.abort();
   }
+}
+
+const NO_BROWSER = "this machine has no browser (an ssh session or no display), so the sign-in page cannot return here by itself";
+
+const CALLBACK_TIMED_OUT =
+  "the sign-in callback timed out: the browser never came back to http://127.0.0.1 on this machine. " +
+  "A browser on another computer cannot reach it. Run again with --paste, or sign in from the Maru app: Settings → Connectors";
+
+// The redirect goes to 127.0.0.1 of the machine running this command. A browser on any other
+// machine lands on an address that does not load, but that address carries the code.
+function pasteHelp(reason: string | undefined, authorizeUrl: string): string {
+  return [
+    ...(reason === undefined ? [] : [`maru: ${reason}.`]),
+    "Open this link in a browser and approve:",
+    authorizeUrl,
+    "The browser then shows a page that does not load. Copy the whole address from its address bar, paste it here, and press Enter.",
+    "Or sign in from the Maru app: Settings → Connectors.",
+    "",
+  ].join("\n");
+}
+
+function localBrowser(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {
+  if (present(env.SSH_CONNECTION) || present(env.SSH_CLIENT) || present(env.SSH_TTY)) return false;
+  return platform !== "linux" || present(env.DISPLAY) || present(env.WAYLAND_DISPLAY);
+}
+
+function present(value: string | undefined): boolean {
+  return value !== undefined && value.length > 0;
 }
 
 // GitHub's MCP server has neither dynamic registration nor a client metadata document, so a

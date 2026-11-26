@@ -138,6 +138,7 @@ export interface RunOptions {
   readonly exitProcess?: boolean;
   readonly open?: (authorizeUrl: string) => boolean | Promise<boolean>;
   readonly readPaste?: () => string | Promise<string>;
+  readonly signInTimeoutMs?: number;
   readonly fetch?: typeof fetch;
   readonly now?: string;
 }
