@@ -56,6 +56,28 @@ describe("connector sign-in", () => {
     }
   });
 
+  it("keeps every scope a Cloudflare-sized grant names", async () => {
+    const granted = Array.from({ length: 405 }, (_, index) => `account.${String(index)}:read`);
+    const fake = await startIssuer({ registration: true, granted });
+    try {
+      const credential = await signedCredential(fake);
+      expect(credential.scopes).toEqual(granted);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("keeps the first 1024 scopes when a grant names more, and drops a scope too long to store", async () => {
+    const granted = ["x".repeat(257), ...Array.from({ length: 1100 }, (_, index) => `scope.${String(index)}`)];
+    const fake = await startIssuer({ registration: true, granted });
+    try {
+      const credential = await signedCredential(fake);
+      expect(credential.scopes).toEqual(granted.slice(1, 1025));
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("uses a metadata document and does not register", async () => {
     const fake = await startIssuer({ metadataDocument: true });
     try {
@@ -441,6 +463,7 @@ function startIssuer(options: {
   readonly metadata?: boolean;
   readonly refreshError?: "invalid_grant" | "invalid_client";
   readonly refuseDocumentToken?: boolean;
+  readonly granted?: readonly string[];
 }): Promise<Issuer> {
   const counts = { register: 0, token: 0 };
   const originHolder: { origin: string } = { origin: "" };
@@ -484,6 +507,7 @@ async function route(
     readonly metadata?: boolean;
     readonly refreshError?: "invalid_grant" | "invalid_client";
     readonly refuseDocumentToken?: boolean;
+    readonly granted?: readonly string[];
   },
   originHolder: { origin: string },
 ): Promise<void> {
@@ -546,7 +570,7 @@ async function route(
       token_type: "Bearer",
       expires_in: 90,
       refresh_token: refresh ? "refresh-2" : "refresh-1",
-      scope: "read write",
+      scope: (options.granted ?? ["read", "write"]).join(" "),
     });
     return;
   }
