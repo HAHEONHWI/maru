@@ -328,6 +328,26 @@ describe('server connectors service', () => {
 })
 
 describe('desktop connector sign-in', () => {
+  it('says which tools the server left out after a sign-in', async () => {
+    const provider = await FakeOAuthProvider.start({ registration: true })
+    cleanups.push(() => provider.close())
+    const server = await startServer()
+    server.setConnector(
+      testConnector('notes', { target: { transport: 'http', url: provider.origin } }),
+    )
+    server.connectionAddDetail =
+      'Left out 1 tool the server sent: bad name: name must be letters, digits, _ and -'
+    const client = openClient(
+      desktopConnectorSignIn({ open: (url) => provider.browser(url), env: {}, timeoutMs: 5000 }),
+    )
+    await pair(server, client)
+    expect(await client.connectors.connect({ connector: 'notes', label: 'work' })).toEqual({
+      ok: true,
+      message:
+        'Signed in to notes/work. Left out 1 tool the server sent: bad name: name must be letters, digits, _ and -',
+    })
+  })
+
   it('runs the OAuth flow against a fake provider and hands the credential to the server', async () => {
     const provider = await FakeOAuthProvider.start({ registration: true })
     cleanups.push(() => provider.close())

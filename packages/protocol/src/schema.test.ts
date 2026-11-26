@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { METHODS, pairRequest, pairResponse } from "./methods.js";
-import { account, chain, conversation, id, MAX_CHAIN_ENTRIES, MAX_USAGE_WINDOWS, message, slug, timestamp } from "./model.js";
-import { jsonValue, object, parse, string } from "./schema.js";
+import { account, chain, connectionTool, conversation, id, MAX_CHAIN_ENTRIES, MAX_USAGE_WINDOWS, message, slug, timestamp } from "./model.js";
+import { jsonValue, jsonValueOf, object, parse, string } from "./schema.js";
 
 describe("field rules", () => {
   it("accepts ids and refuses ids with spaces, slashes, or a leading dot", () => {
@@ -118,6 +118,20 @@ describe("field rules", () => {
     expect(parse(jsonValue, "한".repeat(10_923)).ok).toBe(false);
     expect(parse(jsonValue, "😀".repeat(8_191)).ok).toBe(true);
     expect(parse(jsonValue, "😀".repeat(8_192)).ok).toBe(false);
+  });
+
+  it("gives a connection tool's input schema 128 KiB and names the size it refused", () => {
+    const tool = { name: "flow_create_tasks", title: "Create", description: "", effect: "write", definitionHash: "0".repeat(64) };
+    const schema = (text: string) => ({ ...tool, inputSchema: { description: text } });
+    expect(parse(connectionTool, schema("한".repeat(13_000))).ok).toBe(true);
+    expect(parse(jsonValue, { description: "한".repeat(13_000) }).ok).toBe(false);
+    const refused = parse(connectionTool, schema("한".repeat(44_000)));
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.issues).toEqual([{ path: "inputSchema", message: "must be at most 131072 UTF-8 bytes, not 132018" }]);
+    }
+    expect(parse(jsonValueOf(10), "12345678").ok).toBe(true);
+    expect(parse(jsonValueOf(10), "123456789").ok).toBe(false);
   });
 
   it("parses each routine schedule and refuses cron, an extra field, and a bad zone", () => {
