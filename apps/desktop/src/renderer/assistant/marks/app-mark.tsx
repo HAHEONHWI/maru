@@ -1,5 +1,5 @@
 import { APP_MARK_PATHS } from '../app-mark-paths'
-import { parseMark, type ParsedMark } from './parse-mark'
+import { inlineLogo } from './inline-logo'
 
 const SOURCES = import.meta.glob<string>('./vendor/apps/*.svg', {
   eager: true,
@@ -7,13 +7,13 @@ const SOURCES = import.meta.glob<string>('./vendor/apps/*.svg', {
   import: 'default',
 })
 
-const LOGOS: Record<string, ParsedMark> = Object.fromEntries(
+const LOGOS: Record<string, string> = Object.fromEntries(
   Object.entries(SOURCES).flatMap(([path, svg]) => {
     const id = path
       .split('/')
       .pop()
       ?.replace(/\.svg$/, '')
-    return id ? [[id, parseMark(svg)]] : []
+    return id ? [[id, inlineLogo(svg)]] : []
   }),
 )
 
@@ -21,19 +21,7 @@ const LOGOS: Record<string, ParsedMark> = Object.fromEntries(
 export function AppMark({ id }: { id: string }) {
   const logo = LOGOS[id]
   if (logo) {
-    return (
-      <svg
-        className="app-mark app-mark-logo"
-        viewBox={logo.viewBox}
-        aria-hidden="true"
-        fill={logo.fill}
-        fillRule={logo.fillRule}
-      >
-        {logo.paths.map((d) => (
-          <path key={d} d={d} />
-        ))}
-      </svg>
-    )
+    return <span className="app-mark-slot" dangerouslySetInnerHTML={{ __html: logo }} />
   }
   const paths = APP_MARK_PATHS[id]
   if (paths === undefined) {
