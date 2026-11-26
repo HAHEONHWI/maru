@@ -1,3 +1,9 @@
+import {
+  ANOTHER_BOT,
+  botDisplayName,
+  isHumanSlug,
+  readableBotName,
+} from '../../shared/botDisplayName'
 import { parseGroupMentions, type GroupMemberName } from '../../shared/groupRouting'
 
 const NAME_CHAR = /[\p{L}\p{N}_-]/u
@@ -73,8 +79,9 @@ export function formatMentionToken(
   member: GroupMemberName,
   members: readonly GroupMemberName[],
 ): string {
-  const display = member.displayName.trim()
-  if (display && !/[\r\n]/.test(display)) {
+  const display = readableBotName(member.displayName) ?? readableBotName(member.name) ?? ''
+  const usable = display.length > 0 && !/[\r\n]/.test(display)
+  if (usable) {
     const lower = display.toLocaleLowerCase()
     const collides = members.some(
       (other) =>
@@ -88,7 +95,9 @@ export function formatMentionToken(
       if (parsed.length === 1 && parsed[0]?.agentId === member.id) return `@${display}`
     }
   }
-  return `@${member.id}`
+  if (isHumanSlug(member.id)) return `@${member.id}`
+  if (usable) return `@${display}`
+  return `@${ANOTHER_BOT}`
 }
 
 type SpellingRow = {
@@ -101,7 +110,7 @@ type SpellingRow = {
 function buildSpellings(members: readonly GroupMemberName[]): SpellingRow[] {
   const rows: SpellingRow[] = []
   for (const member of members) {
-    const displayName = member.displayName.trim() || member.name.trim() || member.id
+    const displayName = botDisplayName(member.displayName, member.name)
     rows.push({
       agentId: member.id,
       displayName,

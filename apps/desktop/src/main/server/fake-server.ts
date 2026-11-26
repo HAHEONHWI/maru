@@ -57,6 +57,7 @@ import {
   type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
+import { botDisplayName } from '../../shared/botDisplayName'
 import { FakeDocuments } from '../documents/fake-documents'
 
 const SAMPLE_BOT_TEMPLATES = [
@@ -2724,7 +2725,7 @@ export class FakeMaruServer {
       conversation: `${to}-main`,
       turn: null,
       type: 'bot-message',
-      text: `Message from ${sender?.name ?? from}\n${text}`,
+      text: `Message from ${botDisplayName(sender?.name)}\n${text}`,
     })
   }
 

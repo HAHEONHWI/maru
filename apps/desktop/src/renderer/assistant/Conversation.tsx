@@ -9,6 +9,7 @@ import {
   type DragEvent,
 } from 'react'
 import { resolveAgentAppearance } from '../../shared/agent-appearance'
+import { botDisplayName, readableBotName } from '../../shared/botDisplayName'
 import { ApprovalDock } from '../approvals'
 import { userBubbleName, type Agent, type Message } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
@@ -359,8 +360,12 @@ export function Conversation({
     if (!activeGroup) return EMPTY_MENTION_MEMBERS
     const byId = new Map(state.index.agents.map((candidate) => [candidate.id, candidate]))
     return activeGroup.memberIds.map((id) => {
-      const name = byId.get(id)?.name ?? id
-      const displayName = resolveAgentAppearance(id, name, appearanceMap[id]).displayName
+      const stored = byId.get(id)?.name
+      const name = stored ?? id
+      const displayName = botDisplayName(
+        resolveAgentAppearance(id, readableBotName(stored) ?? '', appearanceMap[id]).displayName,
+        stored,
+      )
       return { id, name, displayName }
     })
   }, [activeGroup, state.index.agents, appearanceMap])

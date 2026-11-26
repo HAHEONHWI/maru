@@ -1,4 +1,5 @@
 import { resolveAgentAppearance, type AgentAppearanceMap } from '../../shared/agent-appearance'
+import { botDisplayName, readableBotName } from '../../shared/botDisplayName'
 import type { GroupMemberName } from '../../shared/groupRouting'
 
 /** Bots the mention picker offers in a direct chat: every bot except the one in this chat. */
@@ -12,6 +13,10 @@ export function directMentionMembers(
     .map((agent) => ({
       id: agent.id,
       name: agent.name,
-      displayName: resolveAgentAppearance(agent.id, agent.name, appearance[agent.id]).displayName,
+      displayName: botDisplayName(
+        resolveAgentAppearance(agent.id, readableBotName(agent.name) ?? '', appearance[agent.id])
+          .displayName,
+        agent.name,
+      ),
     }))
 }

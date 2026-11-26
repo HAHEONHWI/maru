@@ -1,4 +1,5 @@
 import type { Message } from '../../shared/assistant'
+import { botDisplayName, isHumanSlug } from '../../shared/botDisplayName'
 import type { ConversationItem } from './conversationFeed'
 
 export type ExchangeLine = {
@@ -39,7 +40,11 @@ export function exchangeNames(
     const name = agent.name.trim()
     if (name.length > 0) byId[agent.id] = name
   }
-  return { selfName: byId[selfId] ?? selfId, byId }
+  return { selfName: shownName(selfId, byId), byId }
+}
+
+function shownName(id: string, byId: Readonly<Record<string, string>>): string {
+  return botDisplayName(byId[id], isHumanSlug(id) ? id : undefined)
 }
 
 /**
@@ -159,7 +164,7 @@ function bodyOf(message: Message): string {
 function senderOf(message: Message, names: ExchangeNames): string {
   const session = message.provenance?.sourceSessionKey
   const agentId = session ? /^agent:([^:]+):/.exec(session)?.[1] : undefined
-  if (agentId) return names.byId[agentId] ?? agentId
+  if (agentId) return shownName(agentId, names.byId)
   if (message.role === 'assistant') return names.selfName
   return names.selfName
 }
@@ -168,7 +173,7 @@ function partiesOf(
   bots: readonly string[],
   byId: Readonly<Record<string, string>>,
 ): ExchangeParty[] {
-  const parties = bots.slice(0, 2).map((id) => ({ id, name: byId[id] ?? id }))
+  const parties = bots.slice(0, 2).map((id) => ({ id, name: shownName(id, byId) }))
   return parties.length > 0 ? parties : [{ id: '', name: 'bots' }]
 }
 

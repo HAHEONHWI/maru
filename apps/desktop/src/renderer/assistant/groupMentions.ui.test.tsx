@@ -268,6 +268,30 @@ function cssBlock(css: string, selector: string): string {
   return squashed.slice(start, end)
 }
 
+describe('UUID mention insertion', () => {
+  it('shows the name without the UUID and inserts @Field Notes', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const roster: GroupMemberName[] = [
+      ...MEMBERS,
+      { id: uuid, name: 'Field Notes', displayName: 'Field Notes' },
+      { id: 'brief', name: 'Morning brief', displayName: 'Morning brief' },
+    ]
+    const { input } = renderGroupComposer(roster)
+    input.focus()
+    typeInto(input, '@')
+
+    const listbox = screen.getByRole('listbox', { name: 'Mention a team member' })
+    const text = listbox.textContent ?? ''
+    expect(text).toContain('Field Notes')
+    expect(text).toContain('Morning brief@brief')
+    expect(text).not.toContain(uuid)
+
+    fireEvent.click(screen.getByRole('option', { name: /Field Notes/ }))
+    expect(input.value).toBe('@Field Notes ')
+    expect(input.value).not.toContain(uuid)
+  })
+})
+
 describe('Sent message mentions', () => {
   it('renders group member mentions as plain inline text in sent user bubbles and leaves unknown @words and emails plain', async () => {
     const items: ThreadItem[] = [

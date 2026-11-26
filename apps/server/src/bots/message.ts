@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { AccountLog } from "../accounts/accounts.js";
+import { botMessageName } from "./bot-name.js";
 import { readBot } from "../bots/bots.js";
 import { exchangeForDelivery } from "../bots/exchange.js";
 import {
@@ -144,7 +145,7 @@ function senderOf(input: BotMessageInput): string {
 }
 
 function messageText(name: string, body: string): string {
-  return `Message from ${name}\n${body}`;
+  return `Message from ${botMessageName(name)}\n${body}`;
 }
 
 function messageForKey(db: DatabaseSync, key: string): BotMessageResult | null {

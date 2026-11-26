@@ -1,5 +1,6 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { useState, useSyncExternalStore } from 'react'
+import { readableBotName } from '../../shared/botDisplayName'
 import { useAssistantSelector } from './context'
 import type { AssistantState } from './store'
 import { AgentAvatar } from './Avatar'
@@ -7,7 +8,7 @@ import { useResolvedAppearance } from './agentAppearance'
 import { getBotGroup, getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEvents'
-import { systemEventIcon } from './sysEvents'
+import { messageFromName, systemEventIcon } from './sysEvents'
 import type { Work } from './timeline'
 import { WorkTrace } from './WorkTrace'
 
@@ -28,10 +29,8 @@ export function SystemEvent({
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const sourceAgentId = event.sourceAgentId
   const sourceAgent = sourceAgentId ? agents.find((agent) => agent.id === sourceAgentId) : undefined
-  const appearance = useResolvedAppearance(
-    sourceAgentId ?? '',
-    sourceAgent?.name ?? sourceAgentId ?? '',
-  )
+  const rosterName = readableBotName(sourceAgent?.name) ?? ''
+  const appearance = useResolvedAppearance(sourceAgentId ?? '', rosterName)
   const group =
     event.kind === 'group-message'
       ? ((event.groupId ? getBotGroup(event.groupId) : undefined) ??
@@ -39,20 +38,22 @@ export function SystemEvent({
       : undefined
   const showAvatar =
     (event.kind === 'inter-session' || event.kind === 'group-message') && !!sourceAgentId
-  const fromAgent =
-    event.kind === 'inter-session' && sourceAgentId
-      ? `Message from ${appearance.displayName || sourceAgentId}`
+  const fromName =
+    event.kind === 'inter-session'
+      ? messageFromName({
+          senderName: event.label.startsWith('Message from ')
+            ? event.label.slice('Message from '.length)
+            : '',
+          sourceAgentId,
+          appearanceName: appearance.displayName,
+        })
       : null
-  const keptNamedSender =
-    fromAgent !== null &&
-    event.label.startsWith('Message from ') &&
-    event.label !== `Message from ${sourceAgentId}`
   const label =
     event.kind === 'group-message'
       ? `from team ${event.groupName ?? group?.name ?? event.label.replace(/^from (?:team|group) /, '')}`
-      : keptNamedSender
-        ? event.label
-        : (fromAgent ?? event.label)
+      : fromName !== null
+        ? `Message from ${fromName}`
+        : event.label
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
 
@@ -68,7 +69,7 @@ export function SystemEvent({
   const actions = event.actions ?? []
   const lead =
     showAvatar && sourceAgentId ? (
-      <AgentAvatar id={sourceAgentId} name={sourceAgent?.name ?? sourceAgentId} size="xs" />
+      <AgentAvatar id={sourceAgentId} name={rosterName || 'another bot'} size="xs" />
     ) : (
       <Icon name={systemEventIcon(event.kind)} size={14} />
     )
