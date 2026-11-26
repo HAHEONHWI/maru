@@ -250,6 +250,7 @@ function SignInStrip({ device, api }: { device: SubscriptionDeviceState; api: Su
       {view.code ? <span>{view.code}</span> : null}
       {view.panel === 'code' ? (
         <form
+          className="models-signin-form"
           onSubmit={(event) => {
             event.preventDefault()
             void api.submitCode({ ...input, code })

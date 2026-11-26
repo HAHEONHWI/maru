@@ -106,6 +106,23 @@
   padding-bottom: var(--space-1);
 }
 
+/* The code field and its Continue button stay on one line; the field takes the free width. */
+.models-signin-form {
+  display: flex;
+  flex: 1 1 var(--hex-input-width);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.models-signin-form > input {
+  flex: 1 1 auto;
+}
+
+.models-signin-form > button {
+  flex: none;
+}
+
 .models-signin input,
 .models-connect input {
   width: 100%;
