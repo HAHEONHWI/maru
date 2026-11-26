@@ -37,36 +37,6 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 
 **Status:** pre-alpha. The repository is private and open to a few testers. Only the Beta line (`0.1.0-beta.N`, signed macOS arm64) is published; M1 (hosted-bot replacement dogfood) is in progress. Expect sharp edges.
 
-## Screenshots
-
-**Chat with a bot**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/chat-dark.png">
-  <img alt="Chat with a bot" src="docs/assets/screenshots/chat-light.png" width="800">
-</picture>
-
-**Documents: a page editor with Save as Markdown**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/document-dark.png">
-  <img alt="Documents: a page editor with Save as Markdown" src="docs/assets/screenshots/document-light.png" width="800">
-</picture>
-
-**Connect apps: Notion, Google, Figma, Cloudflare and more from one screen**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/connect-apps-dark.png">
-  <img alt="Connect apps: Notion, Google, Figma, Cloudflare and more from one screen" src="docs/assets/screenshots/connect-apps-light.png" width="800">
-</picture>
-
-**Models: API keys and subscriptions**
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/models-dark.png">
-  <img alt="Models: API keys and subscriptions" src="docs/assets/screenshots/models-light.png" width="800">
-</picture>
-
 ## Documents
 
 - [Install guide](docs/install.md) and [install guide for agents](INSTALL_FOR_AGENTS.md) ([llms.txt](llms.txt))
