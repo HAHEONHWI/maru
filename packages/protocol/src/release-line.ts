@@ -14,8 +14,12 @@ export const RELEASE_VERSION_PATTERN =
  */
 export const MIN_DESKTOP_VERSION = "0.1.0-beta.1";
 
-/** Oldest server this desktop will keep talking to. Same rule as the desktop floor. */
-export const MIN_SERVER_VERSION = "0.1.0-beta.1";
+/**
+ * Oldest server this desktop will keep talking to. One below the first Beta,
+ * because a server built from a checkout with no release stamp reports
+ * `X.Y.Z-beta.0` (below every Beta build) and must still connect.
+ */
+export const MIN_SERVER_VERSION = "0.1.0-beta.0";
 
 export type ReleaseChannel = "beta" | "dev" | "nightly";
 

@@ -109,7 +109,8 @@ yml names. A named file that was not built fails the job.
 Installed apps and servers read the feed every 30 minutes. The update button in the
 app updates the paired server first, then the app (spec
 [0048](specs/0048-joint-update.md)). A server installed with `install.sh --server` and
-running as a user service updates itself from the release tag and keeps the replaced
+running as a user service updates itself from the release tag (or, for a Beta app, from
+the commit of that Beta build) and keeps the replaced
 build until the new one answers on `/healthz`. A server installed another way must be
 updated by hand, and the app shows a banner until both sides match.
 

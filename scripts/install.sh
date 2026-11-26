@@ -9,7 +9,9 @@
 #                        stable/beta/nightly read desktop/0/<channel>; legacy dev reads desktop/dev
 #   MARU_INSTALL_DIR     override install directory
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
-# Env (--server only; MARU_CHANNEL, MARU_INSTALL_DIR and MARU_RELEASES_BASE are not used):
+# Env (--server only; MARU_INSTALL_DIR is not used):
+#   MARU_CHANNEL         stable (default) builds a release tag; beta builds the commit of the newest
+#                        Beta app (desktop/0/beta/support.json), stamped with its version
 #   MARU_SERVER_DIR      server install directory (default: ${XDG_DATA_HOME:-~/.local/share}/maru-server)
 #   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
 #   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
@@ -57,6 +59,7 @@ Env:
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 
 Env (--server only):
+  MARU_CHANNEL         stable (default, a release tag) or beta (the commit of the newest Beta app)
   MARU_SERVER_DIR      server install directory (default: ~/.local/share/maru-server)
   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
@@ -199,6 +202,31 @@ server_resolve_tag() {
   esac
 }
 
+# The Beta app's support.json names its version and the commit it was built from.
+server_resolve_beta() {
+  beta_feed="${MARU_RELEASES_BASE%/}/0/beta/support.json"
+  beta_json="$(curl -fsSL -H 'User-Agent: maru-install' "${beta_feed}")" \
+    || die "could not read the Beta line at ${beta_feed}"
+  SERVER_STAMP="$(printf '%s\n' "${beta_json}" | sed -n 's/^[[:space:]]*"latest":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  SERVER_COMMIT="$(printf '%s\n' "${beta_json}" | sed -n 's/^[[:space:]]*"commit":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  case "${SERVER_STAMP}" in
+    [0-9]*.[0-9]*.[0-9]*-beta.[0-9]*) ;;
+    *) die "${beta_feed} names no Beta version" ;;
+  esac
+  case "${SERVER_STAMP}" in
+    *[!0-9a-z.-]*) die "${beta_feed} names an invalid version: ${SERVER_STAMP}" ;;
+  esac
+  case "${SERVER_COMMIT}" in
+    *[!0-9a-f]*) SERVER_COMMIT="" ;;
+  esac
+  [ "${#SERVER_COMMIT}" -eq 40 ] \
+    || die "Beta ${SERVER_STAMP} names no source commit, so Maru Server cannot be built from it. Wait for the next Beta build."
+  case "${MARU_VERSION}" in
+    latest | "v${SERVER_STAMP}" | "${SERVER_STAMP}") ;;
+    *) die "MARU_VERSION=${MARU_VERSION} is not the newest Beta (${SERVER_STAMP}); only the newest Beta can be installed" ;;
+  esac
+}
+
 server_fetch_archive() {
   archive_path="${SERVER_WORK}/source.tar.gz"
   info "downloading ${SERVER_ARCHIVE_URL}"
@@ -226,6 +254,14 @@ server_fetch_archive() {
   tar -xzf "${archive_path}" -C "${SERVER_SRC}" --strip-components 1 \
     || die "failed to extract the source archive"
 
+  if [ -n "${SERVER_COMMIT}" ]; then
+    top="$(awk -F/ 'NR == 1 { print $1; exit }' "${listing}")"
+    case "${top}" in
+      *-"${SERVER_COMMIT}") ;;
+      *) die "the source archive is ${top}, not commit ${SERVER_COMMIT}" ;;
+    esac
+    return 0
+  fi
   manifest="${SERVER_SRC}/.release-please-manifest.json"
   [ -f "${manifest}" ] || die "release ${SERVER_TAG} has no .release-please-manifest.json; this is not a Maru release source"
   source_version="$(awk -F'"' '$2 == "." { print $4; exit }' "${manifest}")"
@@ -372,6 +408,8 @@ install_server() {
   need_cmd grep
   server_check_paths
 
+  SERVER_COMMIT=""
+  SERVER_STAMP=""
   if [ -n "${MARU_SERVER_SOURCE}" ]; then
     SERVER_TAG=""
     SERVER_LABEL="local source ${MARU_SERVER_SOURCE}"
@@ -379,18 +417,26 @@ install_server() {
   else
     need_cmd curl
     case "${MARU_CHANNEL}" in
-      stable | latest) ;;
-      *) die "Maru Server installs from a release tag only; MARU_CHANNEL=${MARU_CHANNEL} is not supported with --server" ;;
+      stable | latest)
+        SERVER_TAG="$(server_resolve_tag)"
+        case "${SERVER_TAG}" in
+          *[!A-Za-z0-9._-]*) die "invalid release tag: ${SERVER_TAG}" ;;
+        esac
+        if [ -z "${SERVER_TAG}" ] && [ "${DRY_RUN}" -eq 0 ]; then
+          die "could not find the latest release at ${SOURCE_BASE}/releases/latest. The repository must be readable without sign-in. Set MARU_VERSION to a tag, or MARU_SERVER_SOURCE to a checkout."
+        fi
+        SERVER_STAMP="${SERVER_TAG#v}"
+        SERVER_LABEL="release ${SERVER_TAG:-latest (not resolved)}"
+        SERVER_ARCHIVE_URL="${SOURCE_BASE}/archive/refs/tags/${SERVER_TAG:-<tag>}.tar.gz"
+        ;;
+      beta)
+        server_resolve_beta
+        SERVER_TAG="v${SERVER_STAMP}"
+        SERVER_LABEL="beta ${SERVER_STAMP} (commit ${SERVER_COMMIT})"
+        SERVER_ARCHIVE_URL="${SOURCE_BASE}/archive/${SERVER_COMMIT}.tar.gz"
+        ;;
+      *) die "Maru Server installs a release tag or the Beta line; MARU_CHANNEL=${MARU_CHANNEL} is not supported with --server" ;;
     esac
-    SERVER_TAG="$(server_resolve_tag)"
-    case "${SERVER_TAG}" in
-      *[!A-Za-z0-9._-]*) die "invalid release tag: ${SERVER_TAG}" ;;
-    esac
-    if [ -z "${SERVER_TAG}" ] && [ "${DRY_RUN}" -eq 0 ]; then
-      die "could not find the latest release at ${SOURCE_BASE}/releases/latest. The repository must be readable without sign-in. Set MARU_VERSION to a tag, or MARU_SERVER_SOURCE to a checkout."
-    fi
-    SERVER_LABEL="release ${SERVER_TAG:-latest (not resolved)}"
-    SERVER_ARCHIVE_URL="${SOURCE_BASE}/archive/refs/tags/${SERVER_TAG:-<tag>}.tar.gz"
   fi
 
   info "target=server os=${os} arch=${arch} source=${SERVER_LABEL}"
@@ -438,6 +484,10 @@ install_server() {
     server_copy_local_source
   else
     server_fetch_archive
+  fi
+  if [ -n "${SERVER_STAMP}" ]; then
+    printf '%s\n' "${SERVER_STAMP}" >"${SERVER_SRC}/apps/server/release-version" \
+      || die "failed to stamp the server version"
   fi
   server_build
   server_place

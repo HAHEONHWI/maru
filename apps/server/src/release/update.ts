@@ -2,7 +2,10 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareReleaseVersions } from "@chaeyn/maru-protocol";
+import {
+  compareReleaseVersions,
+  parseReleaseVersion,
+} from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
 import { LAUNCHD_LABEL, SYSTEMD_UNIT } from "../service/install.js";
 
@@ -103,12 +106,15 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   };
 }
 
+/** `MARU_CHANNEL` is always set, so a service started with `MARU_CHANNEL=beta` can still move to a stable release. */
 export function installerEnv(
   serverDir: string,
   version: string,
 ): NodeJS.ProcessEnv {
   return {
     MARU_VERSION: `v${version}`,
+    MARU_CHANNEL:
+      parseReleaseVersion(version)?.channel === "beta" ? "beta" : "stable",
     MARU_SERVER_DIR: serverDir,
     MARU_SERVER_KEEP_PREVIOUS: "1",
   };
