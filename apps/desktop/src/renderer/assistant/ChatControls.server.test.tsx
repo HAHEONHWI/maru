@@ -178,6 +178,7 @@ describe('composer controls for a Maru Server bot', () => {
       (node) => node.textContent,
     )
     expect(order).toEqual([
+      'Use default (Default model · Medium)',
       'Default',
       'ChatGPT plan · Personal',
       'GPT-5',

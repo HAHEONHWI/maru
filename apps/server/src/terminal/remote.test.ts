@@ -11,6 +11,7 @@ import { tempHome } from "../daemon/temp-home.test-util.js";
 import { deviceAsks } from "../join/ask.js";
 import { startJoinedDaemon, type JoinedDaemon } from "../join/daemon.js";
 import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, until, type TmuxWorld } from "../workers/tmux-world.test-util.js";
+import { roomyReading } from "../test/capacity.test-util.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
 const REPLY_TIMEOUT_MS = 20_000;
@@ -104,6 +105,7 @@ async function pairJoined(world: TmuxWorld, fake: FakePty): Promise<Joined> {
   if (issued.kind === "ssh") throw new Error("expected a pairing code");
   const daemon = await startJoinedDaemon({
     dataDir,
+    readCapacity: roomyReading,
     home,
     port: 0,
     join: `http://127.0.0.1:${String(world.daemon.port)}`,

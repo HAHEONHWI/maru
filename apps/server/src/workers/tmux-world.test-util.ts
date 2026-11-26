@@ -7,6 +7,7 @@ import { runEnvOf } from "../daemon/run-env.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
+import { roomyProbe } from "../test/capacity.test-util.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
 export const AGENT_SCRIPT = `#!/bin/sh
@@ -123,6 +124,7 @@ async function serve(
     env: {},
     stderr: () => undefined,
     runEnv,
+    probeCapacity: roomyProbe,
     workerWatchMs: watchMs,
     ready: (services) => {
       held.services = services;
