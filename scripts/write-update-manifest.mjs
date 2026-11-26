@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const VERSION =
@@ -24,15 +25,23 @@ export function manifestText(body) {
     .trim()
 }
 
-/** `commit` is the source commit of the build, so `install.sh --server` can build the same server. */
-export function buildSupportManifest({ latest, floor, body, commit }) {
+/**
+ * `commit` is the source commit of the build. `server` is that commit's packed source,
+ * published next to this file, so `install.sh --server` can build the same server.
+ */
+export function buildSupportManifest({ latest, floor, body, commit, server }) {
   const override = floorFromReleaseBody(body)
   return {
     latest: stripTag(latest),
     minSupported: override ?? floor,
     notes: manifestText(body),
     ...(commit ? { commit } : {}),
+    ...(server ? { serverArchive: server.name, serverSha256: server.sha256 } : {}),
   }
+}
+
+export function describeArchive(path) {
+  return { name: basename(path), sha256: createHash('sha256').update(readFileSync(path)).digest('hex') }
 }
 
 function assertVersion(value, label) {
@@ -53,19 +62,24 @@ function parseCli(argv) {
   let out = ''
   let body = process.env.RELEASE_BODY ?? ''
   let commit = ''
+  let serverArchive = ''
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--version') version = argv[(i += 1)] ?? ''
     else if (arg === '--out') out = argv[(i += 1)] ?? ''
     else if (arg === '--body') body = argv[(i += 1)] ?? ''
     else if (arg === '--commit') commit = argv[(i += 1)] ?? ''
+    else if (arg === '--server-archive') serverArchive = argv[(i += 1)] ?? ''
     else throw new Error(`unknown argument ${arg}`)
   }
   if (!version || !out) {
-    throw new Error('usage: write-update-manifest.mjs --version <version> --out <file> [--commit <sha>]')
+    throw new Error(
+      'usage: write-update-manifest.mjs --version <version> --out <file> [--commit <sha> [--server-archive <file>]]',
+    )
   }
   if (commit && !COMMIT.test(commit)) throw new Error(`--commit is not a commit hash: ${commit}`)
-  return { version, out, body, commit }
+  if (serverArchive && !commit) throw new Error('--server-archive needs --commit')
+  return { version, out, body, commit, serverArchive }
 }
 
 function main() {
@@ -76,9 +90,13 @@ function main() {
     floor: readFloorFile(root),
     body: cli.body,
     commit: cli.commit,
+    server: cli.serverArchive ? describeArchive(cli.serverArchive) : null,
   })
   assertVersion(manifest.latest, 'latest')
   assertVersion(manifest.minSupported, 'minSupported')
+  if (manifest.serverArchive && manifest.serverArchive !== `maru-server-${manifest.latest}.tar.gz`) {
+    throw new Error(`--server-archive ${manifest.serverArchive} is not maru-server-${manifest.latest}.tar.gz`)
+  }
   writeFileSync(cli.out, `${JSON.stringify(manifest, null, 2)}\n`)
 }
 

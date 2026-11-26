@@ -10,8 +10,8 @@
 #   MARU_INSTALL_DIR     override install directory
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 # Env (--server only; MARU_INSTALL_DIR is not used):
-#   MARU_CHANNEL         stable (default) builds a release tag; beta builds the commit of the newest
-#                        Beta app (desktop/0/beta/support.json), stamped with its version
+#   MARU_CHANNEL         stable (default) builds a release tag from MARU_SOURCE_BASE; beta builds the
+#                        source of the newest Beta app, published under MARU_RELEASES_BASE/0/beta/
 #   MARU_SERVER_DIR      server install directory (default: ${XDG_DATA_HOME:-~/.local/share}/maru-server)
 #   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
 #   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
@@ -59,7 +59,7 @@ Env:
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 
 Env (--server only):
-  MARU_CHANNEL         stable (default, a release tag) or beta (the commit of the newest Beta app)
+  MARU_CHANNEL         stable (default, a release tag) or beta (the source of the newest Beta app)
   MARU_SERVER_DIR      server install directory (default: ~/.local/share/maru-server)
   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
@@ -202,13 +202,21 @@ server_resolve_tag() {
   esac
 }
 
-# The Beta app's support.json names its version and the commit it was built from.
+beta_field() {
+  printf '%s\n' "${beta_json}" | sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1
+}
+
+# The Beta app's support.json names its version, the commit it was built from, and that commit's
+# source archive (published next to it by the Beta build) with its sha256.
 server_resolve_beta() {
-  beta_feed="${MARU_RELEASES_BASE%/}/0/beta/support.json"
+  beta_base="${MARU_RELEASES_BASE%/}/0/beta"
+  beta_feed="${beta_base}/support.json"
   beta_json="$(curl -fsSL -H 'User-Agent: maru-install' "${beta_feed}")" \
     || die "could not read the Beta line at ${beta_feed}"
-  SERVER_STAMP="$(printf '%s\n' "${beta_json}" | sed -n 's/^[[:space:]]*"latest":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-  SERVER_COMMIT="$(printf '%s\n' "${beta_json}" | sed -n 's/^[[:space:]]*"commit":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  SERVER_STAMP="$(beta_field latest)"
+  SERVER_COMMIT="$(beta_field commit)"
+  beta_archive="$(beta_field serverArchive)"
+  SERVER_ARCHIVE_SHA256="$(beta_field serverSha256)"
   case "${SERVER_STAMP}" in
     [0-9]*.[0-9]*.[0-9]*-beta.[0-9]*) ;;
     *) die "${beta_feed} names no Beta version" ;;
@@ -225,21 +233,31 @@ server_resolve_beta() {
     latest | "v${SERVER_STAMP}" | "${SERVER_STAMP}") ;;
     *) die "MARU_VERSION=${MARU_VERSION} is not the newest Beta (${SERVER_STAMP}); only the newest Beta can be installed" ;;
   esac
+  [ -n "${beta_archive}" ] \
+    || die "Beta ${SERVER_STAMP} has no Maru Server source at ${beta_base}; it was built before Beta builds published one. Wait for the next Beta build."
+  [ "${beta_archive}" = "maru-server-${SERVER_STAMP}.tar.gz" ] \
+    || die "${beta_feed} names ${beta_archive}, not the source of Beta ${SERVER_STAMP}"
+  case "${SERVER_ARCHIVE_SHA256}" in
+    *[!0-9a-f]*) SERVER_ARCHIVE_SHA256="" ;;
+  esac
+  [ "${#SERVER_ARCHIVE_SHA256}" -eq 64 ] || die "${beta_feed} names no sha256 for ${beta_archive}"
+  SERVER_ARCHIVE_URL="${beta_base}/${beta_archive}"
 }
 
 server_fetch_archive() {
   archive_path="${SERVER_WORK}/source.tar.gz"
   info "downloading ${SERVER_ARCHIVE_URL}"
   curl -fsSL -H 'User-Agent: maru-install' -o "${archive_path}" "${SERVER_ARCHIVE_URL}" \
-    || die "source download failed: ${SERVER_ARCHIVE_URL}. The repository must be readable without sign-in. With a checkout of the release, set MARU_SERVER_SOURCE to its directory."
+    || die "source download failed: ${SERVER_ARCHIVE_URL}. ${SERVER_FETCH_HINT}"
 
   actual="$(sha256_of "${archive_path}")"
   info "source sha256=${actual}"
-  if [ -n "${MARU_SERVER_SHA256}" ]; then
-    [ "${MARU_SERVER_SHA256}" = "${actual}" ] \
-      || die "checksum mismatch for the source archive (expected ${MARU_SERVER_SHA256}, got ${actual})"
+  for expected in "${SERVER_ARCHIVE_SHA256}" "${MARU_SERVER_SHA256}"; do
+    [ -n "${expected}" ] || continue
+    [ "${expected}" = "${actual}" ] \
+      || die "checksum mismatch for the source archive (expected ${expected}, got ${actual})"
     info "checksum ok"
-  fi
+  done
 
   listing="${SERVER_WORK}/source.list"
   tar -tzf "${archive_path}" >"${listing}" || die "the source archive is not a readable tar.gz"
@@ -256,10 +274,8 @@ server_fetch_archive() {
 
   if [ -n "${SERVER_COMMIT}" ]; then
     top="$(awk -F/ 'NR == 1 { print $1; exit }' "${listing}")"
-    case "${top}" in
-      *-"${SERVER_COMMIT}") ;;
-      *) die "the source archive is ${top}, not commit ${SERVER_COMMIT}" ;;
-    esac
+    [ "${top}" = "maru-${SERVER_STAMP}-${SERVER_COMMIT}" ] \
+      || die "the source archive is ${top}, not Beta ${SERVER_STAMP} at commit ${SERVER_COMMIT}"
     return 0
   fi
   manifest="${SERVER_SRC}/.release-please-manifest.json"
@@ -410,6 +426,8 @@ install_server() {
 
   SERVER_COMMIT=""
   SERVER_STAMP=""
+  SERVER_ARCHIVE_SHA256=""
+  SERVER_FETCH_HINT="The repository must be readable without sign-in. With a checkout of the release, set MARU_SERVER_SOURCE to its directory."
   if [ -n "${MARU_SERVER_SOURCE}" ]; then
     SERVER_TAG=""
     SERVER_LABEL="local source ${MARU_SERVER_SOURCE}"
@@ -433,7 +451,7 @@ install_server() {
         server_resolve_beta
         SERVER_TAG="v${SERVER_STAMP}"
         SERVER_LABEL="beta ${SERVER_STAMP} (commit ${SERVER_COMMIT})"
-        SERVER_ARCHIVE_URL="${SOURCE_BASE}/archive/${SERVER_COMMIT}.tar.gz"
+        SERVER_FETCH_HINT="Check that ${MARU_RELEASES_BASE%/} is reachable."
         ;;
       *) die "Maru Server installs a release tag or the Beta line; MARU_CHANNEL=${MARU_CHANNEL} is not supported with --server" ;;
     esac
