@@ -36,9 +36,11 @@ export function MacComputerSettings() {
   if (state.kind === 'failed') return <p>{state.reason}</p>
 
   const status = state.status
-  const version = status.cuaDriver.pinned
+  // The install command lives in the reason note under the row, so the control column only says
+  // what is on this Mac.
+  const version = status.cuaDriver.installed
     ? (status.cuaDriver.version ?? 'installed')
-    : status.install
+    : 'not installed'
 
   async function change(backend: MacBackend) {
     const api = window.maru?.macComputer
@@ -69,7 +71,7 @@ export function MacComputerSettings() {
         label="cua-driver"
         description={status.cuaDriver.pinned ? 'Pinned release' : 'Install the pinned release'}
       >
-        <label>
+        <label className="settings-radio">
           <input
             type="radio"
             name="mac-backend"
@@ -80,9 +82,11 @@ export function MacComputerSettings() {
           />
           cua-driver
         </label>
-        <span>{version}</span>
+        <span className="settings-value">{version}</span>
       </Row>
-      {status.cuaDriver.reason === null ? null : <p>{status.cuaDriver.reason}</p>}
+      {status.cuaDriver.reason === null ? null : (
+        <p className="settings-card-note">{status.cuaDriver.reason}</p>
+      )}
       <Row label="Accessibility" description={permissionLabel(status.permissions.accessibility)}>
         <span>{status.permissions.accessibility}</span>
       </Row>
@@ -101,7 +105,7 @@ export function MacComputerSettings() {
         label="Aside"
         description={status.aside.reason ?? 'No history. The same desktop tools go to Aside.'}
       >
-        <label>
+        <label className="settings-radio">
           <input
             type="radio"
             name="mac-backend"
@@ -113,7 +117,7 @@ export function MacComputerSettings() {
           Use Aside for computer use (no history)
         </label>
       </Row>
-      {note === null ? null : <p>{note}</p>}
+      {note === null ? null : <p className="settings-card-note">{note}</p>}
     </Group>
   )
 }

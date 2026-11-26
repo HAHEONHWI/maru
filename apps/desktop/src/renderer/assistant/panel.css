@@ -5425,6 +5425,29 @@ button.library-row:hover {
   overflow-wrap: anywhere;
 }
 
+/* A note under a row belongs to that row, so the next row still gets its divider. */
+.settings-card-note + .settings-row {
+  border-top: var(--hairline) solid var(--border-secondary-translucent);
+}
+
+/* A radio choice with its name, and an optional short value beside it that never wraps. */
+.settings-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.settings-row-control:has(> .settings-radio) {
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.settings-row-control:has(> .settings-radio) > .settings-value {
+  flex: none;
+  white-space: nowrap;
+}
+
 .settings-row-label,
 .settings-row-description {
   overflow-wrap: anywhere;
