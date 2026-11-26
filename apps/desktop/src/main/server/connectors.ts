@@ -308,7 +308,10 @@ export function createServerConnectorsService(
       putConnection(added)
       return added.state === 'error' || added.state === 'needs_permission'
         ? { ok: false, error: stateMessage(added) }
-        : { ok: true, message: `Signed in to ${connectionAddress(added)}.` }
+        : {
+            ok: true,
+            message: `Signed in to ${connectionAddress(added)}.${added.detail ? ` ${added.detail}` : ''}`,
+          }
     } catch (failure) {
       if (controller.signal.aborted) return { ok: false, error: 'Sign-in was cancelled.' }
       return failed(failure)

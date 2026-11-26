@@ -32,7 +32,8 @@ export function connectionSummary(connection: ServerConnection): string {
     case 'connected': {
       const count = `${String(connection.tools.length)} ${connection.tools.length === 1 ? 'tool' : 'tools'}`
       const when = checkedAt(connection.toolsFetchedAt)
-      return when ? `${count} · checked ${when}` : count
+      const summary = when ? `${count} · checked ${when}` : count
+      return connection.detail ? `${summary} · ${connection.detail}` : summary
     }
     case 'loading':
       return 'Connecting and listing tools…'

@@ -217,6 +217,17 @@ describe('Settings → Connectors on Maru Server', () => {
         connections: [testConnection('wiki', 'work')],
       }),
     )
+    server.setConnector(
+      testConnector('tasks', {
+        title: 'Tasks',
+        connections: [
+          testConnection('tasks', 'work', {
+            detail:
+              'Left out 1 tool the server sent: bad name: name must be letters, digits, _ and -',
+          }),
+        ],
+      }),
+    )
     server.setConnector(testConnector('files', { title: 'Files' }))
     const view = await renderSettings(server)
 
@@ -225,6 +236,14 @@ describe('Settings → Connectors on Maru Server', () => {
     expect(work.getByText(/^2 tools · checked/)).toBeTruthy()
     expect(work.getByText('Default')).toBeTruthy()
     expect(work.getByRole('button', { name: 'Test notes/work' })).toBeTruthy()
+
+    const tasks = row(view, 'tasks/work')
+    expect(tasks.getByText('Connected')).toBeTruthy()
+    expect(
+      tasks.getByText(
+        /^2 tools · checked .* · Left out 1 tool the server sent: bad name: name must be/,
+      ),
+    ).toBeTruthy()
 
     const personal = row(view, 'notes/personal')
     expect(personal.getByText('Needs sign-in')).toBeTruthy()

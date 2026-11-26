@@ -405,6 +405,8 @@ export class FakeMaruServer {
   readonly #catalog = new Map<string, FakeCatalogEntry>()
   readonly #connectorKeys = new Map<string, object>()
   readonly connectionAdds: Params<'connection.add'>[] = []
+  /** The detail an OAuth `connection.add` stores, like the server's note of tools it left out. */
+  connectionAddDetail: string | null = null
   readonly testOutcomes = new Map<string, Result<'connection.test'>>()
   readonly claudeSignIns = new Map<string, string>()
   claudeSignInCode = 'good-code#fake-state'
@@ -1389,7 +1391,7 @@ export class FakeMaruServer {
           ? {
               ...base,
               state: 'connected',
-              detail: null,
+              detail: this.connectionAddDetail,
               lastError: null,
               issuer: oauth.issuer,
               clientId: oauth.clientId,
