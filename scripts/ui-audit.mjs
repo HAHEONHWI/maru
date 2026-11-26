@@ -495,6 +495,12 @@ export const STATES = [
     reveal: ".connect-apps",
   },
   {
+    id: "connect-apps-productivity",
+    scenario: "server",
+    enter: ["connect-apps", "productivity"],
+    reveal: ".connect-apps",
+  },
+  {
     id: "connect-apps-detail",
     scenario: "server",
     enter: ["connect-apps", "detail"],
@@ -2018,16 +2024,28 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("input[aria-label='Search apps and skills']"),
       "search apps",
     );
-    if (arg === "empty") {
-      const more = await wait(
+    const chip = { empty: "More", productivity: "Productivity" }[arg];
+    if (chip !== undefined) {
+      const category = await wait(
         () =>
           [...document.querySelectorAll(".connect-apps-chip")].find(
-            (button) => button.textContent.trim() === "More",
+            (button) => button.textContent.trim() === chip,
           ),
-        "More category",
+        `${chip} category`,
       );
-      more.click();
+      category.click();
+    }
+    if (arg === "empty") {
       await wait(() => document.querySelector(".connect-apps-empty"), "empty apps");
+    }
+    if (arg === "productivity") {
+      await wait(
+        () =>
+          [...document.querySelectorAll(".connect-app-open")].find(
+            (button) => button.getAttribute("aria-label") === "Flow",
+          ),
+        "Flow card",
+      );
     }
     const openGmail = async () => {
       const row = await wait(

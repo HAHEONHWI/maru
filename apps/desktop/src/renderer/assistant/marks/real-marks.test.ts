@@ -63,6 +63,7 @@ describe('vendored service marks', () => {
       [
         'cloudflare',
         'figma',
+        'flow',
         'github',
         'gmail',
         'google-calendar',
@@ -81,6 +82,8 @@ describe('vendored service marks', () => {
     expect(read('apps/figma.svg')).toContain('fill="#FF3737"')
     expect(read('apps/figma.svg')).toContain('fill="#00B6FF"')
     expect(read('apps/figma.svg')).toContain('M312 840C312 784.772')
+    expect(read('apps/flow.svg')).toContain('fill="rgb(95,73,219)"')
+    expect(read('apps/flow.svg')).toContain('M 17.119 0 L 6.835 0')
     expect(read('apps/cloudflare.svg')).toContain('fill="#F38020"')
     expect(read('apps/github.svg')).toContain('fill="#181717"')
     expect(read('apps/notion.svg')).toContain('fill="#000"')
