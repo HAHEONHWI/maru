@@ -25,6 +25,18 @@
       "recommended": true
     },
     {
+      "id": "flow",
+      "title": "Flow",
+      "summary": "Team work.",
+      "version": "1.0.0",
+      "icon": "flow",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://flow.team",
+      "description": "Projects, tasks, posts, calendar, and wiki.",
+      "recommended": false
+    },
+    {
       "id": "github",
       "title": "GitHub",
       "summary": "Code hosting.",

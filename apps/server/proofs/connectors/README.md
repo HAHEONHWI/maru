@@ -39,6 +39,8 @@ MARU_CONNECTOR_PROOF=1 MARU_CONNECTOR_PROOF_URL=… MARU_CONNECTOR_PROOF_CLIENT_
   npm run proof:connectors -w @chaeyn/maru-server -- --target google-personal --paste
 MARU_CONNECTOR_PROOF=1 MARU_OAUTH_CLIENT_METADATA_URL=… \
   npm run proof:connectors -w @chaeyn/maru-server -- --target figma
+MARU_CONNECTOR_PROOF=1 MARU_CONNECTOR_PROOF_TOOL=flow_get_my_profile \
+  npm run proof:connectors -w @chaeyn/maru-server -- --target flow
 ```
 
 | Target | Client | What it records |
@@ -47,3 +49,4 @@ MARU_CONNECTOR_PROOF=1 MARU_OAUTH_CLIENT_METADATA_URL=… \
 | `gmail`, `calendar`, `drive` | The same typed client | Tool count and sizes, annotations, both protocol shapes, refresh in a second process |
 | `slack` | The user's own Slack app (typed) | The registration paths offered, loopback port rules, the pasted URL, refresh, tools, annotations, protocol shapes |
 | `figma` | Maru's client metadata document, then dynamic registration | Whether the server admits Maru, and the refusal text if not |
+| `flow` | Maru's client metadata document, then dynamic registration | Whether Flow's separate authorization server admits Maru, the client used, tool count against the published list, and one read with `flow_get_my_profile` |

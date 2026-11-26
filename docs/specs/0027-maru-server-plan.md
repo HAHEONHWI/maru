@@ -99,7 +99,7 @@ Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C14). Deci
 | C10 | Plugins and the shipped catalog | When C3 lands | C3 |
 | C4 | `connector_search` and `connector_call` | When C3 and 1.4 land | C3, 1.4 |
 | C5 | Effects, `decide`, and the automatic review | When C4 and 1.5 land | C4, 1.5 |
-| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare). flow is now the optional plugin `plugins/flow/`, not a built-in catalog entry | When C6 and C10 land | C1, C6, C10 |
+| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare). Flow joined the built-in catalog with one-click OAuth in #986 | When C6 and C10 land | C1, C6, C10 |
 | C8s | Connect card on the server | When C5 lands | C5 |
 | C9s | Draft card on the server | When C5 lands | C5 |
 | C11s | Routing rule and the scripted path | When C8s, C9s, and 1.11s land | C8s, C9s, 1.11s |

@@ -221,6 +221,12 @@ const CATALOG: ServerCatalogPlugin[] = [
     category: 'developer',
     website: 'https://www.cloudflare.com',
   }),
+  catalogPlugin('flow', 'Flow', 'Team work.', {
+    category: 'productivity',
+    description: 'Projects, tasks, posts, calendar, and wiki.',
+    website: 'https://example.com/flow',
+    connectors: [{ id: 'flow', title: 'Flow', auth: 'oauth', keyFields: [] }],
+  }),
   catalogPlugin('gmail', 'Gmail', 'Mail.', {
     category: 'communication',
     description: 'Read mail and leave replies as drafts.',

@@ -151,25 +151,6 @@ describe("shipped bridges", () => {
       expect(outcome?.content?.[0]?.text).toContain("[redacted]");
     }
   });
-
-  it("answers a broken flow endpoint with a JSON-RPC error, not a tool result", async () => {
-    const root = catalogRoot();
-    let echoed = "";
-    const broken = await fakeApi((_request, response) => {
-      response.writeHead(500, { "content-type": "text/plain" });
-      response.end(`down at ${echoed}`);
-    });
-    const endpoint = `${broken.base}/mcp/${CANARY}`;
-    echoed = endpoint;
-    const exchange = await speak({ script: join(root, "..", "plugins", "flow", "server", "flow.mjs"), args: [] }, [
-      listRequest(1),
-    ], 1, { FLOW_MCP_URL: endpoint });
-    expect(exchange.replies[0]?.result).toBeUndefined();
-    expect(exchange.replies[0]?.error).toMatchObject({ code: -32603 });
-    expect(exchange.stdout).not.toContain(endpoint);
-    expect(exchange.stdout).not.toContain(CANARY);
-    expect(exchange.stderr).not.toContain(CANARY);
-  });
 });
 
 function catalogRoot(): string {
