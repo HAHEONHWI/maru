@@ -1,30 +1,60 @@
 # Maru
 
-> Maru runs AI bots on the user's own computers. Maru Server (the `maru` command, Node 24, macOS or Linux) keeps the bots, conversations, memory, and secrets, and runs work on the computers the user adds over ssh or joins to it. The Maru desktop app (macOS arm64) is where the user chats with bots, approves actions, watches Workers, and opens artifacts and documents. Open source (MIT), no hosted part, pre-alpha. The repository is private: installs build the server from a checkout and take the app from the Beta feed.
+> Maru runs AI bots on the user's own computers. Maru Server (the `maru` command, Node 24, macOS or Linux) keeps the bots, conversations, memory, and secrets, and runs work on the computers the user adds over ssh or joins to it. The Maru desktop app (macOS arm64) is where the user chats with bots, approves actions, watches Workers, and opens artifacts and documents. Open source (MIT), no hosted part, pre-alpha.
 
-Paths below are relative to the repository root.
+This file is also served at https://maru.chaeyn.com/llms.txt. Links to the repository need read access to github.com/chaeyn/maru.
 
 ## Install
 
-- [INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md): step-by-step install for an AI agent on the user's Mac, with a check and a fix for every step. Start here when asked to install Maru.
-- [docs/install.md](docs/install.md): the same install for people.
-- [scripts/install.sh](scripts/install.sh): the installer. Desktop app by default (`MARU_CHANNEL=beta`), Maru Server with `--server --service` and `MARU_SERVER_SOURCE=<checkout>`. `--help` lists every option.
+The installer is https://maru.chaeyn.com/install.sh. It always installs the newest stable release from https://releases.maru.chaeyn.com/desktop/0/latest/ and needs no GitHub access. Run `sh install.sh --help` for every option.
+
+Requirements: the desktop app needs macOS on Apple Silicon (arm64). Maru Server needs macOS or Linux with Node.js 24 or newer and npm; on Linux also `make`, `python3`, and a C++ compiler (the installer builds `node-pty`). On a Mac without Node: `brew install node`.
+
+Desktop app and server on one Mac:
+
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh && curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service && ~/.local/bin/maru device pair "My Mac"
+```
+
+Server only (Linux or macOS), then pair the app on another Mac:
+
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service && ~/.local/bin/maru device pair "<device name>"
+```
+
+Desktop app only (macOS arm64):
+
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh
+```
+
+Then open Maru, go to Settings → Connection, and enter the server address (`127.0.0.1:8787` on the same machine) and the pairing code that `maru device pair` printed.
+
+- `--service` runs `maru service install`: a systemd user service on Linux, launchd on macOS. The server listens on `127.0.0.1:8787` and keeps its data in `~/.maru`.
+- The Beta line: put `MARU_CHANNEL=beta` before `sh`, for example `curl -fsSL https://maru.chaeyn.com/install.sh | MARU_CHANNEL=beta sh -s -- --server --service`.
+- Check: `~/.local/bin/maru --version` prints the installed version, and `curl -s 127.0.0.1:8787/healthz` answers `{"ok":true,...}`.
+- Updates: the update button in the app's sidebar updates the paired server first, then the app.
+
+More detail, with a check and a fix for every step:
+
+- [INSTALL_FOR_AGENTS.md](https://github.com/chaeyn/maru/blob/main/INSTALL_FOR_AGENTS.md): step-by-step install for an AI agent.
+- [docs/install.md](https://github.com/chaeyn/maru/blob/main/docs/install.md): the same install for people.
 
 ## Docs
 
-- [README.md](README.md): what Maru does today, requirements, status.
-- [docs/PRODUCT.md](docs/PRODUCT.md): product definition and milestones.
-- [docs/specs/0027-maru-server.md](docs/specs/0027-maru-server.md): Maru Server, its protocol, the `maru` commands, devices, and remote access.
-- [docs/specs/0038-main-device.md](docs/specs/0038-main-device.md): where Maru Server lives, first run, and pairing over ssh.
-- [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md): how to change the code; AGENTS.md has the rules for AI agents.
+- [README.md](https://github.com/chaeyn/maru/blob/main/README.md): what Maru does today, requirements, status.
+- [docs/PRODUCT.md](https://github.com/chaeyn/maru/blob/main/docs/PRODUCT.md): product definition and milestones.
+- [docs/specs/0027-maru-server.md](https://github.com/chaeyn/maru/blob/main/docs/specs/0027-maru-server.md): Maru Server, its protocol, the `maru` commands, devices, and remote access.
+- [docs/specs/0038-main-device.md](https://github.com/chaeyn/maru/blob/main/docs/specs/0038-main-device.md): where Maru Server lives, first run, and pairing over ssh.
+- [CONTRIBUTING.md](https://github.com/chaeyn/maru/blob/main/CONTRIBUTING.md) and [AGENTS.md](https://github.com/chaeyn/maru/blob/main/AGENTS.md): how to change the code; AGENTS.md has the rules for AI agents.
 
 ## Specs
 
-- [docs/specs/](docs/specs/): one spec per feature, `NNNN-name.md`, written before the code.
-- [docs/adr/](docs/adr/): architecture decision records.
+- [docs/specs/](https://github.com/chaeyn/maru/tree/main/docs/specs): one spec per feature, `NNNN-name.md`, written before the code.
+- [docs/adr/](https://github.com/chaeyn/maru/tree/main/docs/adr): architecture decision records.
 
 ## Optional
 
-- [docs/POSITIONING.md](docs/POSITIONING.md): positioning and comparison with nearby tools.
-- [skills/](skills/): skills every Maru Server ships with.
-- [plugins/](plugins/): optional plugins, installed with `maru plugin install --folder plugins/<name>`.
+- [docs/POSITIONING.md](https://github.com/chaeyn/maru/blob/main/docs/POSITIONING.md): positioning and comparison with nearby tools.
+- [skills/](https://github.com/chaeyn/maru/tree/main/skills): skills every Maru Server ships with.
+- [plugins/](https://github.com/chaeyn/maru/tree/main/plugins): optional plugins, installed with `maru plugin install --folder plugins/<name>`.
