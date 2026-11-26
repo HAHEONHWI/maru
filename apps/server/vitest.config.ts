@@ -9,7 +9,7 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "proofs/**/*.test.ts"],
     environment: "node",
     globalSetup: ["./src/test/global-setup.ts", "./src/test/keychain-guard.global.ts"],
-    setupFiles: ["./src/test/platform.setup.ts"],
+    setupFiles: ["./src/test/platform.setup.ts", "./src/test/tmux-isolation.setup.ts"],
     env: {
       MARU_KEYCHAIN_GUARD: "1",
       MARU_ENGINE_GUARD: "1",
