@@ -18,6 +18,15 @@
   background: var(--bg-primary-disabled);
 }
 
+.sidebar-footer-update[aria-busy='true'] {
+  background: var(--bg-primary);
+}
+
+.sidebar-footer-update .spinner {
+  border-color: currentColor;
+  border-top-color: transparent;
+}
+
 .sidebar-footer-update:focus-visible {
   outline: var(--focus-ring-width) solid var(--border-focus-primary);
   outline-offset: var(--focus-ring-offset);

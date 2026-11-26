@@ -92,6 +92,29 @@ describe('SidebarUpdateButton', () => {
     fireEvent.click(button)
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(button.querySelector('.spinner')).not.toBeNull()
+  })
+
+  it('brings the button back with the error when the restart fails', async () => {
+    const restart = vi.fn(async () => ({ ok: false as const, message: 'Server update failed.' }))
+    const ready = snapshot({ kind: 'ready', version: '0.2.0' })
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => ready,
+        check: async () => ready,
+        restartToUpdate: restart,
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    fireEvent.click(button)
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('Server update failed.')
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+    expect(button.querySelector('.spinner')).toBeNull()
+    expect(button.querySelector('svg')).not.toBeNull()
   })
 
   it('asks before restarting over a running agent', async () => {
@@ -111,6 +134,8 @@ describe('SidebarUpdateButton', () => {
     expect(restart).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Restart anyway' }))
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Update' }).querySelector('.spinner')).not.toBeNull()
   })
 
   it('checks when the feed reports an update that is not downloaded yet', async () => {
@@ -132,9 +157,16 @@ describe('SidebarUpdateButton', () => {
 
   it('uses the audit query when fake mode asks for an update', async () => {
     window.history.replaceState(null, '', '/?fake=1&fakeUpdate=ready')
+    const get = vi.fn(async () => snapshot({ kind: 'disabled', reason: 'dev' }))
+    ;(window as { maru?: unknown }).maru = {
+      updater: { get, check: get, restartToUpdate: vi.fn(), onChange: () => () => undefined },
+    }
     renderButton()
     const button = await screen.findByRole('button', { name: 'Update' })
     fireEvent.focus(button)
     expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+    fireEvent.click(button)
+    await waitFor(() => expect(button.querySelector('.spinner')).not.toBeNull())
+    expect(get).not.toHaveBeenCalled()
   })
 })

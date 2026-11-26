@@ -218,6 +218,11 @@ export const STATES = [
   { id: "sidebar-no-update", scenario: "default", enter: null },
   { id: "sidebar-update-ready", scenario: "update-ready", enter: null },
   {
+    id: "sidebar-update-restarting",
+    scenario: "update-ready",
+    enter: ["update-restart"],
+  },
+  {
     id: "avatar-idle",
     scenario: "default",
     enter: ["avatar-roster", "idle"],
@@ -1073,6 +1078,18 @@ export async function enterState(action, arg, mac) {
         chatHasNoHeader(),
       "single terminal tab with tab strip and no chat header",
     );
+  }
+  if (action === "update-restart") {
+    return wait(
+      () => document.querySelector("button.sidebar-footer-update"),
+      "update button",
+    ).then((button) => {
+      button.click();
+      return wait(
+        () => document.querySelector(".sidebar-footer-update .spinner"),
+        "update spinner",
+      ).then(() => true);
+    });
   }
   if (action === "click") {
     return wait(() => document.querySelector(arg), arg).then((button) => {

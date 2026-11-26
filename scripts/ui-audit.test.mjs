@@ -138,6 +138,11 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(updateReady?.scenario, "update-ready");
   assert.equal(updateReady?.enter, null);
   assert.equal(SCENARIOS["update-ready"]?.query?.fakeUpdate, "ready");
+  const restarting = STATES.find(
+    (state) => state.id === "sidebar-update-restarting",
+  );
+  assert.equal(restarting?.scenario, "update-ready");
+  assert.deepEqual(restarting?.enter, ["update-restart"]);
   for (const [id, kind] of [
     ["avatar-idle", "idle"],
     ["avatar-working", "working"],

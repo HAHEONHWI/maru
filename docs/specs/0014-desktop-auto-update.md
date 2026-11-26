@@ -35,7 +35,7 @@ A build below the feed floor is forced to update (spec [0045](0045-shared-releas
 | `electron-updater` + generic provider on R2 (ADR 0011) | Windows |
 | mac arm64 zip (+ keep DMG) | Linux desktop packages; unsigned / unpackaged update checks |
 | `latest-mac.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/0/latest/`, `desktop/0/beta/`, `desktop/0/nightly/`) plus `support.json` | Shipping a GitHub or R2 token in the repo or binary |
-| Settings → Updates channel + automatic-check + quiet "Restart to update" notice | Forcing install while a run is active without warning |
+| Settings → Updates channel + automatic-check + sidebar update button | Forcing install while a run is active without warning |
 | `desktop-dev-build` (Nightly) and `desktop-beta-build` CI (manual dispatch) | End-to-end update against a live R2 object in CI |
 | Unit tests for update policy and channel/version logic | |
 
@@ -184,11 +184,12 @@ stable release. The release-day order is [docs/releasing.md](../releasing.md).
 
 ### UI
 
-- Quiet banner (same tone as the workspace layout notice): "Restart to update"
-  with Restart / Dismiss when status is `ready`.
 - Sidebar footer: when an update is ready, a primary cloud-download button
-  takes the Connect apps slot. The tooltip is the version. The click starts
-  the check, download, and restart flow (spec [0045](0045-shared-release.md)).
+  takes the Connect apps slot. It is the only update control; there is no
+  banner at the top of the window. The tooltip is the version. One click
+  turns the icon into a spinner and runs the check, download, and restart
+  flow (spec [0045](0045-shared-release.md)). The spinner stays until the app
+  quits. On failure the icon comes back and a dialog shows the error.
 - Restart with active assistant or workspace runs opens a confirm dialog.
 - Settings → General → Updates: channel segmented control (Stable / Beta /
   Nightly), automatic-check Switch, "Check for updates" button, short status

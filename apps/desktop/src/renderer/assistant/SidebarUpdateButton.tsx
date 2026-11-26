@@ -10,9 +10,11 @@ import { Hint } from './ui'
 
 type HintSide = 'top' | 'right'
 
-function useOfferedVersion(): string | null {
-  const fake =
-    typeof window === 'undefined' ? null : fakeSidebarUpdateVersion(window.location.search)
+function fakeVersion(): string | null {
+  return typeof window === 'undefined' ? null : fakeSidebarUpdateVersion(window.location.search)
+}
+
+function useOfferedVersion(fake: string | null): string | null {
   const [live, setLive] = useState<string | null>(null)
   useEffect(() => {
     if (fake) return
@@ -47,7 +49,8 @@ async function workspaceRunning(): Promise<boolean> {
 }
 
 export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide }) {
-  const version = useOfferedVersion()
+  const fake = fakeVersion()
+  const version = useOfferedVersion(fake)
   const state = useAssistantState()
   const [busy, setBusy] = useState(false)
   const [warning, setWarning] = useState(false)
@@ -56,10 +59,11 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
 
   const go = useCallback(
     async (confirmed: boolean) => {
-      const api = window.maru?.updater
-      if (!api) return
       setBusy(true)
+      setDialog(false)
       setProblem(null)
+      const api = window.maru?.updater
+      if (fake || !api) return
       try {
         const result = await installReadyUpdate({
           get: () => api.get(),
@@ -90,7 +94,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
         setBusy(false)
       }
     },
-    [state],
+    [fake, state],
   )
 
   if (!version) return null
@@ -102,10 +106,15 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
           type="button"
           className="sidebar-footer-update"
           aria-label="Update"
+          aria-busy={busy}
           disabled={busy}
           onClick={() => void go(false)}
         >
-          <Icon name="cloudDownload" size={18} />
+          {busy ? (
+            <span className="spinner" aria-hidden="true" />
+          ) : (
+            <Icon name="cloudDownload" size={18} />
+          )}
         </button>
       </Hint>
       {dialog ? (
