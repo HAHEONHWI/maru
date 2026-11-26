@@ -1,0 +1,30 @@
+# Maru
+
+> Maru runs AI bots on the user's own computers. Maru Server (the `maru` command, Node 24, macOS or Linux) keeps the bots, conversations, memory, and secrets, and runs work on the computers the user adds over ssh or joins to it. The Maru desktop app (macOS arm64) is where the user chats with bots, approves actions, watches Workers, and opens artifacts and documents. Open source (MIT), no hosted part, pre-alpha. The repository is private: installs build the server from a checkout and take the app from the Beta feed.
+
+Paths below are relative to the repository root.
+
+## Install
+
+- [INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md): step-by-step install for an AI agent on the user's Mac, with a check and a fix for every step. Start here when asked to install Maru.
+- [docs/install.md](docs/install.md): the same install for people.
+- [scripts/install.sh](scripts/install.sh): the installer. Desktop app by default (`MARU_CHANNEL=beta`), Maru Server with `--server --service` and `MARU_SERVER_SOURCE=<checkout>`. `--help` lists every option.
+
+## Docs
+
+- [README.md](README.md): what Maru does today, requirements, status.
+- [docs/PRODUCT.md](docs/PRODUCT.md): product definition and milestones.
+- [docs/specs/0027-maru-server.md](docs/specs/0027-maru-server.md): Maru Server, its protocol, the `maru` commands, devices, and remote access.
+- [docs/specs/0038-main-device.md](docs/specs/0038-main-device.md): where Maru Server lives, first run, and pairing over ssh.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md): how to change the code; AGENTS.md has the rules for AI agents.
+
+## Specs
+
+- [docs/specs/](docs/specs/): one spec per feature, `NNNN-name.md`, written before the code.
+- [docs/adr/](docs/adr/): architecture decision records.
+
+## Optional
+
+- [docs/POSITIONING.md](docs/POSITIONING.md): positioning and comparison with nearby tools.
+- [skills/](skills/): skills every Maru Server ships with.
+- [plugins/](plugins/): optional plugins, installed with `maru plugin install --folder plugins/<name>`.
