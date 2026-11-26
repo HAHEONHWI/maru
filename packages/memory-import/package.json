@@ -1,6 +1,6 @@
 {
   "name": "@chaeyn/maru-memory-import",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Convert a Grok Bot export into Maru profile, memory, and episodic files, plus a proposal list of maru routine add commands and a redaction report.",
   "author": "Geunyoung Chae (chaeyn)",

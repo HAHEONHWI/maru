@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The public line starts at 0.1.0. History from the previous line is not in this file.
 The steps that publish this version are in [docs/releasing.md](docs/releasing.md).
 
+## [0.1.1](https://github.com/chaeyn/maru/compare/v0.1.0...v0.1.1) (2026-11-26)
+
+
+### Bug Fixes
+
+* **cli:** let connector signin finish on a machine with no browser ([f5e53cd](https://github.com/chaeyn/maru/commit/f5e53cdd3280dabc7a64162083983bb26e681cce))
+* **cli:** let connector signin finish on a machine with no browser ([#997](https://github.com/chaeyn/maru/issues/997)) ([709f319](https://github.com/chaeyn/maru/commit/709f3195da4099342fa6c21ba9f90e1c9b9167e8))
+* **server:** keep up to 1024 granted OAuth scopes so a large grant still connects ([19bd296](https://github.com/chaeyn/maru/commit/19bd29645b0d634648026b825640d4682e5d1175))
+* **server:** keep up to 1024 granted OAuth scopes so a large grant still connects ([#996](https://github.com/chaeyn/maru/issues/996)) ([45a637d](https://github.com/chaeyn/maru/commit/45a637d90114606ed42dc14140d2814708800803))
+
 ## [0.1.0]
 
 First public release. Maru is the on-prem control plane for CLI-like agent bots.
