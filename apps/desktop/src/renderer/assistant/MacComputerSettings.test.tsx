@@ -64,7 +64,20 @@ describe('Mac computer use settings', () => {
     expect((cua as HTMLInputElement).checked).toBe(true)
     expect((cua as HTMLInputElement).disabled).toBe(false)
     expect(screen.getByText('Aside is not installed.')).toBeTruthy()
-    expect(screen.getByText(INSTALL)).toBeTruthy()
+    // The control column says the state; the install command appears once, in the row's note.
+    expect(screen.getByText('not installed')).toBeTruthy()
+    expect(screen.queryByText(INSTALL)).toBeNull()
+    const note = screen.getByText(`cua-driver 0.62.1 is required. Install it with ${INSTALL}.`)
+    expect(note.classList.contains('settings-card-note')).toBe(true)
+    expect(document.body.textContent?.split(INSTALL).length).toBe(2)
+  })
+
+  it('shows the installed version, not the install command, when cua-driver is pinned', async () => {
+    install({ status: vi.fn(async () => ready()), guide: vi.fn(), setBackend: vi.fn() })
+    render(<MacComputerSettings />)
+    await screen.findByRole('radio', { name: 'cua-driver' })
+    expect(screen.getByText('0.62.1')).toBeTruthy()
+    expect(document.body.textContent).not.toContain(INSTALL)
   })
 
   it('chooses Aside, switches back, and opens the permission guide', async () => {
