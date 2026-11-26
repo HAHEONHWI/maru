@@ -18,6 +18,7 @@ jobs:
   build-mac:
     name: mac arm64
     runs-on: [self-hosted, macOS, ARM64, maru-mac]
+    environment: release
     concurrency:
       group: maru-mac-runner
       cancel-in-progress: false

@@ -36,6 +36,7 @@ jobs:
     name: mac arm64 (beta)
     needs: [version]
     runs-on: [self-hosted, macOS, ARM64, maru-mac]
+    environment: release
     concurrency:
       group: maru-mac-runner
       cancel-in-progress: false
