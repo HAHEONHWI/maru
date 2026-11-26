@@ -425,9 +425,16 @@ function expiresAt(now: Date, expiresIn: unknown): string {
   return new Date(now.getTime() + seconds * 1000).toISOString();
 }
 
+// The same limits as oauthCredential in @chaeyn/maru-protocol: a server may grant more, and the sign-in still succeeds.
+const SCOPES_MAX = 1024;
+const SCOPE_CHARS_MAX = 256;
+
 function scopeList(scope: string | undefined): readonly string[] {
   if (scope === undefined || scope.length === 0) return [];
-  return scope.split(" ").filter((item) => item.length > 0);
+  return scope
+    .split(" ")
+    .filter((item) => item.length > 0 && item.length <= SCOPE_CHARS_MAX)
+    .slice(0, SCOPES_MAX);
 }
 
 function bindSignal(fetchFn: typeof fetch, signal: AbortSignal | undefined): typeof fetch {

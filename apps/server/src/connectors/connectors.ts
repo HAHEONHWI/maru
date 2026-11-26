@@ -32,6 +32,7 @@ import {
   encodeOAuthSeal,
   parseOAuthSeal,
   sealSecretValues,
+  scopesNote,
   unionScopes,
   useOAuthCredential,
   type OAuthAccess,
@@ -455,7 +456,7 @@ export async function replaceCachedTools(
   withTransaction(db, () => {
     const row = readConnection(db, id);
     if (row === null || row.state === "disabled") return;
-    const detail = row.state === "connected" ? accepted.warning : row.detail;
+    const detail = row.state === "connected" ? listedDetail(accepted.warning, row.scopes) : row.detail;
     if (sameToolHashes(row.tools, accepted.tools) && row.detail === detail) return;
     const dropped = changedToolNames(row.tools, accepted.tools);
     if (dropped.length > 0) dropConnectorAllowlist(db, row.connector, dropped, now);
@@ -1116,7 +1117,7 @@ function project(row: Connection, write: ConnectionWrite, now: string): StoredFi
   let tools = row.tools;
   let toolsFetchedAt = row.toolsFetchedAt;
   if (write.signal === "listed") {
-    detail = write.warning ?? null;
+    detail = listedDetail(write.warning ?? null, row.scopes);
     lastError = null;
     const incoming = write.tools ?? [];
     const same = sameToolHashes(row.tools, incoming);
@@ -1140,6 +1141,11 @@ function project(row: Connection, write: ConnectionWrite, now: string): StoredFi
     return null;
   }
   return { state, detail, lastError, tools, toolsFetchedAt };
+}
+
+function listedDetail(warning: string | null, scopes: readonly string[]): string | null {
+  const notes = [scopesNote(scopes), warning].filter((note) => note !== null);
+  return notes.length === 0 ? null : clip(notes.join(" "));
 }
 
 function sameToolHashes(stored: Connection["tools"], incoming: Connection["tools"]): boolean {

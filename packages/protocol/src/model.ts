@@ -794,6 +794,11 @@ export type SettingValue = Infer<typeof settingValue>;
 
 export const settingValues = array(settingValue, { max: 32 });
 
+/** Cloudflare's authorization server alone offers 405 scopes, and a token can grant all of them. */
+export const OAUTH_SCOPES_MAX = 1024;
+export const OAUTH_SCOPE_CHARS_MAX = 256;
+const grantedScopes = array(string({ min: 1, max: OAUTH_SCOPE_CHARS_MAX }), { max: OAUTH_SCOPES_MAX });
+
 export const oauthCredential = object(
   {
     issuer: url,
@@ -802,7 +807,7 @@ export const oauthCredential = object(
     accessToken: string({ min: 1, max: 16_384 }),
     refreshToken: string({ min: 1, max: 16_384 }),
     expiresAt: timestamp,
-    scopes: array(string({ min: 1, max: 256 }), { max: 64 }),
+    scopes: grantedScopes,
     resource: url,
   },
   { clientSecret: string({ min: 1, max: 16_384 }) },
@@ -819,7 +824,7 @@ export const connection = object({
   detail: nullable(boundedText(2000)),
   issuer: nullable(string({ max: 2048 })),
   clientId: nullable(string({ max: 512 })),
-  scopes: array(string({ max: 256 }), { max: 64 }),
+  scopes: grantedScopes,
   settings: settingValues,
   notes: boundedText(8000),
   tools: array(connectionTool, { max: 200 }),

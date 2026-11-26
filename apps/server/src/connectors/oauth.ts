@@ -4,7 +4,13 @@ import {
   computeScopeUnion,
   discoverOAuthServerInfo,
 } from "@modelcontextprotocol/client";
-import type { ConnectionState, Connector, OAuthCredential } from "@chaeyn/maru-protocol";
+import {
+  OAUTH_SCOPES_MAX,
+  OAUTH_SCOPE_CHARS_MAX,
+  type ConnectionState,
+  type Connector,
+  type OAuthCredential,
+} from "@chaeyn/maru-protocol";
 import { refreshConnector, type ConnectorCredential } from "@chaeyn/maru-sign-in";
 import type { FetchLike } from "../providers/types.js";
 import { MethodError } from "../protocol/errors.js";
@@ -157,8 +163,14 @@ export function unionScopes(current: readonly string[], required: string | undef
   if (joined === undefined) return [...current];
   return joined
     .split(" ")
-    .filter((item) => item.length > 0 && item.length <= 256)
-    .slice(0, 64);
+    .filter((item) => item.length > 0 && item.length <= OAUTH_SCOPE_CHARS_MAX)
+    .slice(0, OAUTH_SCOPES_MAX);
+}
+
+/** A full list means the server may have granted more scopes than Maru keeps. */
+export function scopesNote(scopes: readonly string[]): string | null {
+  if (scopes.length < OAUTH_SCOPES_MAX) return null;
+  return `Kept the first ${String(OAUTH_SCOPES_MAX)} scopes the server granted; any beyond them are not remembered for the next sign-in.`;
 }
 
 export async function useOAuthCredential(input: {

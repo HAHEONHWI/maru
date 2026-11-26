@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { OAUTH_SCOPES_MAX, parseParams, parseResult } from "@chaeyn/maru-protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { eventsAfter, migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
@@ -16,6 +17,7 @@ import {
   type McpClient,
   type McpToolList,
 } from "./connectors.js";
+import { unionScopes } from "./oauth.js";
 
 const ORIGIN = "http://127.0.0.1:9";
 const RESOURCE = `${ORIGIN}/mcp`;
@@ -178,6 +180,47 @@ describe("oauth connections", () => {
     expect(await secrets.get("connection/cloud-1")).toContain(REFRESH);
   });
 
+  it("saves a connection whose server granted 405 scopes and lists its tools", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const scopes = Array.from({ length: 405 }, (_, index) => `account.${String(index)}:read`);
+    const params = parseParams("connection.add", withScopes(oauthParams("cloud-1", far()), scopes));
+    if (!params.ok) throw new Error(JSON.stringify(params.issues));
+    const added = await addConnection(db, secrets, params.value, NOW, { fetch: issuer.fetch, mcp: listing("ok") });
+    expect(parseResult("connection.add", added).ok).toBe(true);
+    expect(added.state).toBe("connected");
+    expect(added.scopes).toEqual(scopes);
+    expect(added.detail).toBeNull();
+    expect(added.tools.map((item) => item.name)).toEqual(["search"]);
+  });
+
+  it("says so in the detail when the scope list is full", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const scopes = Array.from({ length: OAUTH_SCOPES_MAX }, (_, index) => `scope.${String(index)}`);
+    const params = parseParams("connection.add", withScopes(oauthParams("cloud-1", far()), scopes));
+    if (!params.ok) throw new Error(JSON.stringify(params.issues));
+    const added = await addConnection(db, secrets, params.value, NOW, { fetch: issuer.fetch, mcp: listing("ok") });
+    expect(added.state).toBe("connected");
+    expect(added.scopes).toHaveLength(OAUTH_SCOPES_MAX);
+    expect(added.detail).toBe(
+      "Kept the first 1024 scopes the server granted; any beyond them are not remembered for the next sign-in.",
+    );
+    const over = withScopes(oauthParams("cloud-2", far()), [...scopes, "one.more"]);
+    expect(parseParams("connection.add", over).ok).toBe(false);
+  });
+
+  it("keeps a scope union past 64 and stops at the limit", () => {
+    const current = Array.from({ length: 100 }, (_, index) => `scope.${String(index)}`);
+    expect(unionScopes(current, "extra")).toEqual([...current, "extra"]);
+    const full = Array.from({ length: OAUTH_SCOPES_MAX }, (_, index) => `scope.${String(index)}`);
+    expect(unionScopes(full, `extra ${"x".repeat(257)}`)).toEqual(full);
+  });
+
   it("keeps the previous refresh token when refresh cannot reach the network", async () => {
     const db = open();
     const secrets = memorySecrets();
@@ -312,6 +355,10 @@ function oauthParams(id: string, expiresAt: string, refresh = REFRESH) {
       resource: RESOURCE,
     },
   };
+}
+
+function withScopes<T extends { oauth: { scopes: string[] } }>(params: T, scopes: readonly string[]): T {
+  return { ...params, oauth: { ...params.oauth, scopes: [...scopes] } };
 }
 
 function listing(kind: "ok" | "permission"): McpClient {
