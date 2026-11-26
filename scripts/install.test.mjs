@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,14 @@ const linuxDesktop = process.platform === 'linux' && process.arch === 'x64'
 const npmStub = `#!/bin/sh
 set -eu
 case "$1" in
-  ci) exit 0 ;;
+  ci)
+    for arch in darwin-arm64 darwin-x64; do
+      mkdir -p "node_modules/node-pty/prebuilds/$arch"
+      printf 'helper\\n' > "node_modules/node-pty/prebuilds/$arch/spawn-helper"
+      chmod 0644 "node_modules/node-pty/prebuilds/$arch/spawn-helper"
+    done
+    exit 0
+    ;;
   run)
     mkdir -p apps/server/dist/cli
     printf '%s\\n' 'console.log(["maru-stub", ...process.argv.slice(2)].join(" "))' > apps/server/dist/cli/bin.js
@@ -108,6 +116,16 @@ test('server install from a local source is idempotent and leaves one maru', { s
   const run = spawnSync(box.link, ['status'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(run.stdout.trim(), 'maru-stub status')
+})
+
+test('server install makes every node-pty spawn-helper executable', { skip }, (t) => {
+  const box = sandbox(t)
+  const res = install(box, ['--server'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(res.status, 0, res.stderr)
+  for (const arch of ['darwin-arm64', 'darwin-x64']) {
+    const helper = join(box.serverDir, 'app', 'node_modules', 'node-pty', 'prebuilds', arch, 'spawn-helper')
+    assert.equal(statSync(helper).mode & 0o777, 0o755, `${arch} spawn-helper`)
+  }
 })
 
 test('server install keeps the replaced build when MARU_SERVER_KEEP_PREVIOUS=1', { skip }, (t) => {
