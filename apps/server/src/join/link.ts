@@ -17,6 +17,7 @@ export const RETRY_MS = 1_000;
 export const MAX_RETRY_MS = 30_000;
 export const IDLE_MS = 60_000;
 const CLOSE_GOING_AWAY = 1001;
+const CLOSE_ABNORMAL = 1006;
 const CLOSE_REFUSED = 4401;
 const CLOSE_REVOKED = 4403;
 const CLOSE_WAIT_MS = 1_000;
@@ -149,18 +150,25 @@ export class PrimaryLink {
     socket.on("error", (error: Error) => {
       this.#options.log("error", "join-socket", { message: error.message });
     });
-    socket.on("close", (code) => {
-      this.#closed(socket, code);
+    socket.on("close", (code, reason) => {
+      this.#closed(socket, code, reason.length > 0 ? reason.toString("utf8") : "the connection closed");
     });
   }
 
   #touch(socket: WebSocket): void {
+    if (socket !== this.#socket) return;
     if (this.#idle !== null) clearTimeout(this.#idle);
+    const idleMs = this.#options.idleMs ?? IDLE_MS;
     this.#idle = setTimeout(() => {
-      this.#options.log("info", "join-idle");
-      socket.terminate();
-    }, this.#options.idleMs ?? IDLE_MS);
+      this.#drop(socket, `no frame or ping from the primary for ${String(idleMs)} ms`);
+    }, idleMs);
     this.#idle.unref();
+  }
+
+  /** Ends `socket` and dials again now, without waiting for `ws` to report the close. */
+  #drop(socket: WebSocket, reason: string): void {
+    socket.terminate();
+    this.#closed(socket, CLOSE_ABNORMAL, reason);
   }
 
   #receive(socket: WebSocket, data: RawData): void {
@@ -172,8 +180,7 @@ export class PrimaryLink {
     }
     const parsed = json.ok ? parseServerFrame(json.value, (frameId) => this.#methodOf(frameId)) : null;
     if (parsed === null || !parsed.ok) {
-      this.#options.log("error", "join-frame", { message: "the primary sent a frame this build cannot read" });
-      socket.terminate();
+      this.#drop(socket, "the primary sent a frame this build cannot read");
       return;
     }
     if (parsed.value.kind === "response") {
@@ -234,7 +241,7 @@ export class PrimaryLink {
     else if (code === "revoked") this.#halt("revoked");
     else if (code === "unauthorized") this.#halt("unauthorized");
     else if (code === "version_mismatch") this.#halt("version-mismatch");
-    else socket.terminate();
+    else this.#drop(socket, `hello refused: ${code}`);
   }
 
   #moveTo(seq: number): void {
@@ -255,7 +262,7 @@ export class PrimaryLink {
     this.#options.onHalted?.(state, moved);
   }
 
-  #closed(socket: WebSocket, code: number): void {
+  #closed(socket: WebSocket, code: number, reason: string): void {
     if (socket !== this.#socket) return;
     this.#socket = null;
     this.#failPending();
@@ -269,11 +276,11 @@ export class PrimaryLink {
       this.#halt("unauthorized");
       return;
     }
-    if (this.#state === "connected") this.#options.log("info", "join-dropped", { code });
-    this.#state = "offline";
     const max = this.#options.maxRetryMs ?? MAX_RETRY_MS;
     const wait = Math.round(this.#delay * (1 + Math.random() * 0.2));
     this.#delay = Math.min(this.#delay * 2, max);
+    this.#options.log("info", "join-dropped", { state: this.#state, code, reason, retryMs: wait });
+    this.#state = "offline";
     this.#retry = setTimeout(() => {
       this.#dial();
     }, wait);

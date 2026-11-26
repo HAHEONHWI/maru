@@ -30,11 +30,14 @@ interface Proxy {
   readonly port: number;
   down(): void;
   up(): void;
+  /** Stops forwarding on the open connections and keeps them open, like a path that went dead. */
+  silence(): void;
   close(): Promise<void>;
 }
 
 async function startProxy(target: number): Promise<Proxy> {
   const open = new Set<Socket>();
+  const pairs = new Set<readonly [Socket, Socket]>();
   let refusing = false;
   const server: Server = createServer((inbound) => {
     if (refusing) {
@@ -44,6 +47,7 @@ async function startProxy(target: number): Promise<Proxy> {
     const outbound = connect(target, "127.0.0.1");
     open.add(inbound);
     open.add(outbound);
+    pairs.add([inbound, outbound]);
     inbound.pipe(outbound);
     outbound.pipe(inbound);
     const drop = () => {
@@ -72,6 +76,15 @@ async function startProxy(target: number): Promise<Proxy> {
     up: () => {
       refusing = false;
     },
+    silence: () => {
+      for (const [inbound, outbound] of pairs) {
+        inbound.unpipe(outbound);
+        outbound.unpipe(inbound);
+        inbound.pause();
+        outbound.pause();
+      }
+      pairs.clear();
+    },
     close: () =>
       new Promise((resolve) => {
         proxy.down();
@@ -84,9 +97,17 @@ async function startProxy(target: number): Promise<Proxy> {
   return proxy;
 }
 
-async function startPrimary(): Promise<RunningDaemon> {
+async function startPrimary(pingIntervalMs?: number): Promise<RunningDaemon> {
   const { home, dataDir } = tempHome();
-  const daemon = await startDaemon({ dataDir, home, port: 0, platform: "linux", env: {}, stderr: quiet });
+  const daemon = await startDaemon({
+    dataDir,
+    home,
+    port: 0,
+    platform: "linux",
+    env: {},
+    stderr: quiet,
+    ...(pingIntervalMs === undefined ? {} : { pingIntervalMs }),
+  });
   running.push(daemon);
   return daemon;
 }
@@ -101,7 +122,7 @@ async function startJoined(
   dataDir: string,
   home: string,
   primary: string,
-  extra: { readonly code?: string; readonly events?: EventFrame[]; readonly reportTimer?: ReportTimer } = {},
+  extra: { readonly code?: string; readonly events?: EventFrame[]; readonly reportTimer?: ReportTimer; readonly idleMs?: number } = {},
 ): Promise<Joined> {
   const daemon = await startDaemon({
     dataDir,
@@ -112,6 +133,7 @@ async function startJoined(
     stderr: quiet,
     ...(extra.code === undefined ? {} : { code: extra.code }),
     ...(extra.reportTimer === undefined ? {} : { reportTimer: extra.reportTimer }),
+    ...(extra.idleMs === undefined ? {} : { idleMs: extra.idleMs }),
     ...(extra.events === undefined ? {} : { onJoinEvent: (frame: EventFrame) => extra.events?.push(frame) }),
   });
   running.push(daemon);
@@ -445,6 +467,57 @@ describe("maru serve --join", () => {
     await expect(
       callMethod(primary.socketPath, "device.report", { cores: 1, load: 0, totalMemory: 1, freeMemory: 1, workers: 0 }),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+describe("a dead link to the primary", () => {
+  const noTimer: ReportTimer = () => () => undefined;
+
+  async function reportedAt(primary: RunningDaemon, device: string | undefined): Promise<string | undefined> {
+    const { devices } = await callMethod(primary.socketPath, "device.list", {});
+    return devices.find((item) => item.id === device)?.capacity?.reportedAt;
+  }
+
+  async function logOf(dataDir: string): Promise<string> {
+    return readFile(join(dataDir, "logs", "daemon.log"), "utf8");
+  }
+
+  it("reconnects and reports again when the primary closes the socket after hello", async () => {
+    const primary = await startPrimary();
+    const url = `http://127.0.0.1:${String(primary.port)}`;
+    const { home, dataDir } = tempHome();
+    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary), reportTimer: noTimer });
+    const device = joined.status().join?.device;
+    await until(async () => (await reportedAt(primary, device)) !== undefined, "the first report");
+    const first = await reportedAt(primary, device);
+
+    primary.dropClients?.();
+
+    await until(async () => (await reportedAt(primary, device)) !== first, "a fresh report after the reconnect");
+    expect(linkState(joined)).toBe("connected");
+    await until(async () => (await logOf(dataDir)).includes('"event":"join-dropped"'), "the drop in the joined log");
+    expect(await logOf(dataDir)).toMatch(/"event":"join-dropped","state":"connected","code":1006/);
+    await until(async () => (await logOf(primary.dataDir)).includes('"event":"device-dropped"'), "the drop in the primary log");
+    expect(await logOf(primary.dataDir)).toContain(`"device":"${device ?? ""}","code":1006,"reason":"the server dropped its clients"`);
+  });
+
+  it("reconnects and reports again when the primary stops answering", async () => {
+    const primary = await startPrimary(100);
+    const proxy = await startProxy(primary.port);
+    const url = `http://127.0.0.1:${String(proxy.port)}`;
+    const { home, dataDir } = tempHome();
+    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary), reportTimer: noTimer, idleMs: 500 });
+    const device = joined.status().join?.device;
+    await until(async () => (await reportedAt(primary, device)) !== undefined, "the first report");
+    const first = await reportedAt(primary, device);
+
+    proxy.silence();
+
+    await until(async () => (await reportedAt(primary, device)) !== first, "a fresh report after the reconnect");
+    expect(linkState(joined)).toBe("connected");
+    expect(await logOf(dataDir)).toContain('"reason":"no frame or ping from the primary for 500 ms"');
+    await until(async () => (await logOf(primary.dataDir)).includes("no pong within 100 ms"), "the drop in the primary log");
+    expect(await logOf(primary.dataDir)).toContain(`"event":"device-dropped","device":"${device ?? ""}"`);
   });
 });
 
