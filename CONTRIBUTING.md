@@ -1,20 +1,36 @@
 # Contributing to Maru
 
-Thanks for your interest! Maru is in early development and has one maintainer. Issues and pull requests are welcome.
+Thanks for your interest! Maru is pre-alpha and has one maintainer. Issues and pull requests are welcome.
 
-## Host tools for Runs and terminals
+## Feedback
 
-Background runs and lasting terminals need **tmux** on each runs location. The one-line installer installs missing required tools after the app unless you pass `--no-deps`; the desktop app repeats the check under **Settings → Setup check**. Catalog and recipes: [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md) and `apps/desktop/src/shared/required-tools.ts`.
+Questions, ideas, and first impressions go to the Maru Discord: DISCORD_INVITE_URL. Bugs and feature requests go to [GitHub issues](https://github.com/chaeyn/maru/issues/new/choose) (bug, feature, and task templates).
+
+## Find something to work on
+
+Look for issues labeled [`good first issue`](https://github.com/chaeyn/maru/labels/good%20first%20issue): small and clear. [`help wanted`](https://github.com/chaeyn/maru/labels/help%20wanted) marks larger ones. Comment on the issue before you start, so two people do not do the same work.
+
+## Set up
+
+Node 24 or newer (`.nvmrc`) and the npm version in `packageManager` of `package.json`. Then:
+
+```sh
+npm ci
+npm run check                          # the same checks as CI, fail-fast
+npm run dev -w @chaeyn/maru-desktop    # the desktop app with hot reload
+```
+
+`npm test` runs the full test suite; `npm run check` runs only the tests your change affects (`npm run test:changed`). On Linux, if Electron stops with a `chrome-sandbox` error, make `node_modules/electron/dist/chrome-sandbox` owned by root with mode 4755. Background runs and lasting terminals need tmux on each runs location ([spec 0022](docs/specs/0022-required-tools-setup.md)).
 
 ## Workflow
 
-1. **Open or pick an issue.** Use the bug / feature / task templates. Every PR links to an issue.
-2. **Spec first.** Non-trivial features start with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
-3. **Branch.** `type/short-description`, e.g. `feat/assistant-panel`.
-4. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/): `feat(assistant): stream replies`, `fix(sync): …`, `docs: …`, `chore: …`.
-5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title and a changelog line ([commit-titles skill](.claude/skills/commit-titles/SKILL.md)). CI does not run on PRs, because the CI runners are the maintainer's own machines and never run code from a pull request. Run `npm run check` locally and paste the command and its result in the PR; CI `check` runs on pushes to `main`. AI agents must also follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (PR labels, English metadata, verification commands).
-6. **Run the same checks as CI locally** before asking for review: `npm run check` (Node 24 / npm from `.nvmrc` and `packageManager`). Use `npm run test:changed` alone when you only need affected tests; `npm test` still runs the full suite. Cursor Cloud Agents should run `bash scripts/cloud-agent-setup.sh` first.
-7. **Merging.** `main` is protected and the maintainer merges. PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
+1. **Fork** the repository and clone your fork.
+2. **Pick or open an issue.** Every pull request links to one.
+3. **Spec first.** A non-trivial feature starts with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
+4. **Branch** as `type/short-description`, for example `feat/assistant-panel`.
+5. **Commit** with [Conventional Commits](https://www.conventionalcommits.org/): `feat(desktop): …`, `fix(server): …`, `docs: …`. Types and scopes: [commit-titles skill](.claude/skills/commit-titles/SKILL.md).
+6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title follows Conventional Commits too; it becomes the merge commit and a changelog line. CI does not run on pull requests, because the CI runners are the maintainer's own machines and never run code from a pull request, so your local run is the gate. AI agents also follow [AGENTS.md](AGENTS.md) and [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md).
+7. **Merging.** `main` is protected and the maintainer merges. Pull requests land as merge commits.
 
 ## Privacy: never commit personal data
 

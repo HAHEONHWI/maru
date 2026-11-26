@@ -29,6 +29,8 @@ body:
     id: version
     attributes:
       label: Maru version / commit
+      description: The app build is in Settings → General → Updates. For the server, run `maru --version`.
+      placeholder: "app 0.1.0-beta.4, server 0.1.0"
   - type: textarea
     id: logs
     attributes:
