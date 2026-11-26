@@ -31,3 +31,13 @@ test('without that line the saved floor stays', () => {
 test('a prerelease floor line is kept', () => {
   assert.equal(floorFromReleaseBody('minSupported: 0.2.0-beta.1\n'), '0.2.0-beta.1')
 })
+
+test('a Beta manifest names the commit the server is built from', () => {
+  const commit = 'a'.repeat(40)
+  assert.deepEqual(buildSupportManifest({ latest: '0.1.0-beta.5', floor: '0.1.0', body: '', commit }), {
+    latest: '0.1.0-beta.5',
+    minSupported: '0.1.0',
+    notes: '',
+    commit,
+  })
+})

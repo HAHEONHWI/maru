@@ -21,3 +21,4 @@ DerivedData/
 
 # opencode session state
 .omo/
+apps/server/release-version

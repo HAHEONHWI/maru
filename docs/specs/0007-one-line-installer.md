@@ -115,22 +115,32 @@ tools such as `tmux` unless `--no-deps` is set ([0022](0022-required-tools-setup
 No release workflow produces a server asset: `desktop-build` and its beta and
 dev variants publish only the desktop DMG and ZIP. Maru Server is
 not an npm package (spec 0027 plan, decision 10). So the installer builds the
-server from the source of a release tag.
+server from the source of a release tag, or of the commit of the newest Beta app.
 
 | Input | Meaning |
 |---|---|
 | `--server` | Install Maru Server instead of the desktop app |
 | `--service` | After the install, run `maru service install`. Refused without `--server` |
-| `MARU_VERSION` | `latest` (default) or a tag such as `v0.7.0` / `0.7.0` |
+| `MARU_VERSION` | `latest` (default) or a tag such as `v0.7.0` / `0.7.0`. With `MARU_CHANNEL=beta`, `latest` or the newest Beta version |
+| `MARU_CHANNEL` | `stable` (default) builds a release tag. `beta` builds the commit named by `<MARU_RELEASES_BASE>/0/beta/support.json` |
 | `MARU_SERVER_DIR` | Install directory. Default `${XDG_DATA_HOME:-~/.local/share}/maru-server` |
 | `MARU_BIN_DIR` | Directory that gets `maru`. Default `~/.local/bin` |
 | `MARU_SOURCE_BASE` | Source repository URL. Default `https://github.com/chaeyn/maru` |
 | `MARU_SERVER_SOURCE` | A local source directory to build instead of a release tag. For development and for a host that cannot read the repository |
 | `MARU_SERVER_SHA256` | Expected SHA-256 of the source archive. Optional |
 
-`MARU_CHANNEL`, `MARU_INSTALL_DIR` and `MARU_RELEASES_BASE` belong to the
-desktop install. With `--server`, a channel other than `stable` is refused,
-because only release tags have a source archive.
+`MARU_INSTALL_DIR` belongs to the desktop install. With `--server`,
+`MARU_CHANNEL=beta` reads `latest` and `commit` from the Beta `support.json`,
+downloads `<MARU_SOURCE_BASE>/archive/<commit>.tar.gz`, and checks that the
+archive's top folder ends in that commit. Only the newest Beta can be installed,
+because the feed names one commit. `nightly` and `dev` are refused: their
+builds record no commit.
+
+Every archive install writes the version it installed (the tag without `v`, or
+the Beta version) to `apps/server/release-version`. Maru Server reports that
+stamp. A tree without the stamp (a checkout, or `MARU_SERVER_SOURCE`) reports
+its `package.json` version as `X.Y.Z-beta.0`, below every Beta build of that
+line, so it never looks newer than the app it pairs with.
 
 Steps, in order. Steps 1 to 5 write nothing.
 

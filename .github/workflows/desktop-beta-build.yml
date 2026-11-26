@@ -47,7 +47,7 @@ jobs:
           set -euo pipefail
           rm -rf apps/desktop/out apps/desktop/release
       - uses: ./.github/actions/setup-npm
-      - name: Set Beta package version
+      - name: Set Beta package and server version
         env:
           CHANNEL_VERSION: ${{ needs.version.outputs.version }}
         run: |
@@ -60,6 +60,8 @@ jobs:
             fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
             console.log('apps/desktop version ->', pkg.version);
           "
+          printf '%s\n' "${CHANNEL_VERSION}" > apps/server/release-version
+          echo "apps/server release-version -> ${CHANNEL_VERSION}"
       - name: Detect Apple signing credentials
         id: creds
         env:
@@ -172,7 +174,7 @@ jobs:
         env:
           TAG_NAME: ${{ needs.version.outputs.version }}
           RELEASE_BODY: ${{ github.event.release.body }}
-        run: node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --out apps/desktop/release/support.json
+        run: node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --commit "${GITHUB_SHA}" --out apps/desktop/release/support.json
       - name: Publish mac artifacts to R2 (desktop/0/beta)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

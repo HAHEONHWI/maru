@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const VERSION =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(beta|nightly|dev)\.(0|[1-9]\d*))?$/
+const COMMIT = /^[0-9a-f]{40}$/
 const FLOOR_LINE =
   /^minSupported:\s*((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:beta|nightly|dev)\.(?:0|[1-9]\d*))?)\s*$/m
 
@@ -23,12 +24,14 @@ export function manifestText(body) {
     .trim()
 }
 
-export function buildSupportManifest({ latest, floor, body }) {
+/** `commit` is the source commit of the build, so `install.sh --server` can build the same server. */
+export function buildSupportManifest({ latest, floor, body, commit }) {
   const override = floorFromReleaseBody(body)
   return {
     latest: stripTag(latest),
     minSupported: override ?? floor,
     notes: manifestText(body),
+    ...(commit ? { commit } : {}),
   }
 }
 
@@ -49,17 +52,20 @@ function parseCli(argv) {
   let version = ''
   let out = ''
   let body = process.env.RELEASE_BODY ?? ''
+  let commit = ''
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--version') version = argv[(i += 1)] ?? ''
     else if (arg === '--out') out = argv[(i += 1)] ?? ''
     else if (arg === '--body') body = argv[(i += 1)] ?? ''
+    else if (arg === '--commit') commit = argv[(i += 1)] ?? ''
     else throw new Error(`unknown argument ${arg}`)
   }
   if (!version || !out) {
-    throw new Error('usage: write-update-manifest.mjs --version <version> --out <file>')
+    throw new Error('usage: write-update-manifest.mjs --version <version> --out <file> [--commit <sha>]')
   }
-  return { version, out, body }
+  if (commit && !COMMIT.test(commit)) throw new Error(`--commit is not a commit hash: ${commit}`)
+  return { version, out, body, commit }
 }
 
 function main() {
@@ -69,6 +75,7 @@ function main() {
     latest: cli.version,
     floor: readFloorFile(root),
     body: cli.body,
+    commit: cli.commit,
   })
   assertVersion(manifest.latest, 'latest')
   assertVersion(manifest.minSupported, 'minSupported')

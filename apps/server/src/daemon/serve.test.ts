@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
 import { fetchStatus } from "../cli/client.js";
 import { run } from "../cli/run.js";
+import { serverVersion } from "../release/version.js";
 import { parseConfig } from "./config.js";
 import { DEFAULT_PORT, SOCKET_MODE, permissionBits } from "./paths.js";
 import { startDaemon, type RunningDaemon } from "./serve.js";
@@ -35,7 +36,7 @@ describe("maru serve", () => {
     expect(config).toEqual({ port: DEFAULT_PORT });
 
     const health = await fetch(`http://127.0.0.1:${String(daemon.port)}/healthz`);
-    expect(await health.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION, version: "0.1.0" });
+    expect(await health.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION, version: serverVersion() });
     expect((await fetch(`http://127.0.0.1:${String(daemon.port)}/status`)).status).toBe(404);
 
     const status = await fetchStatus(daemon.socketPath);

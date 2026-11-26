@@ -77,12 +77,29 @@ describe("createSelfUpdate", () => {
     );
     expect(installerEnv("/srv/maru-server", "0.2.0")).toEqual({
       MARU_VERSION: "v0.2.0",
+      MARU_CHANNEL: "stable",
       MARU_SERVER_DIR: "/srv/maru-server",
       MARU_SERVER_KEEP_PREVIOUS: "1",
     });
     expect(fake.launched).toHaveLength(1);
     expect(fake.launched[0]).toContain("systemctl --user restart maru.service");
     expect(fake.launched[0]).toContain(`'"version":"0.2.0"'`);
+  });
+
+  it("installs the app's Beta from the Beta line, even from a checkout without a stamp", async () => {
+    const runInstaller = vi.fn<SelfUpdateDeps["runInstaller"]>(() =>
+      Promise.resolve({ code: 0, output: "done\n" }),
+    );
+    const fake = deps({ current: () => "0.1.0-beta.0", runInstaller });
+    await expect(createSelfUpdate(fake)("0.1.0-beta.5")).resolves.toEqual({
+      from: "0.1.0-beta.0",
+      to: "0.1.0-beta.5",
+    });
+    expect(runInstaller.mock.calls[0]?.[1]).toMatchObject({
+      MARU_VERSION: "v0.1.0-beta.5",
+      MARU_CHANNEL: "beta",
+    });
+    expect(fake.launched[0]).toContain(`'"version":"0.1.0-beta.5"'`);
   });
 
   it("does nothing when the server is already on the version", async () => {
