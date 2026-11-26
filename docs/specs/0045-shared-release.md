@@ -57,7 +57,7 @@ When both sides are too old, the desktop sentence comes first. The status is the
 { "latest": "0.1.2", "minSupported": "0.1.1", "notes": "…" }
 ```
 
-`notes` is the release text with the `minSupported:` line removed. The Beta build adds `commit`, the source commit of that build, which `install.sh --server` builds with `MARU_CHANNEL=beta`. The app stores that string as `text`.
+`notes` is the release text with the `minSupported:` line removed. The Beta build adds `commit`, the source commit of that build, and `serverArchive` and `serverSha256`, the name and SHA-256 of that commit's source archive published in the same folder. `install.sh --server` with `MARU_CHANNEL=beta` downloads and builds that archive (spec 0007). The app stores that string as `text`.
 
 | Running version | Gate |
 |---|---|

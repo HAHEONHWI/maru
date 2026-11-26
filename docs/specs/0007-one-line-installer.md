@@ -112,29 +112,42 @@ tools such as `tmux` unless `--no-deps` is set ([0022](0022-required-tools-setup
 
 ### Maru Server (`--server`)
 
-No release workflow produces a server asset: `desktop-build` and its beta and
-dev variants publish only the desktop DMG and ZIP. Maru Server is
-not an npm package (spec 0027 plan, decision 10). So the installer builds the
-server from the source of a release tag, or of the commit of the newest Beta app.
+No release workflow produces a built server asset. Maru Server is not an npm
+package (spec 0027 plan, decision 10). So the installer builds the server from
+source: a release tag's archive from the repository, or the source of the
+newest Beta app, which `desktop-beta-build` publishes to the releases host.
 
 | Input | Meaning |
 |---|---|
 | `--server` | Install Maru Server instead of the desktop app |
 | `--service` | After the install, run `maru service install`. Refused without `--server` |
 | `MARU_VERSION` | `latest` (default) or a tag such as `v0.7.0` / `0.7.0`. With `MARU_CHANNEL=beta`, `latest` or the newest Beta version |
-| `MARU_CHANNEL` | `stable` (default) builds a release tag. `beta` builds the commit named by `<MARU_RELEASES_BASE>/0/beta/support.json` |
+| `MARU_CHANNEL` | `stable` (default) builds a release tag. `beta` builds the source archive named by `<MARU_RELEASES_BASE>/0/beta/support.json` |
 | `MARU_SERVER_DIR` | Install directory. Default `${XDG_DATA_HOME:-~/.local/share}/maru-server` |
 | `MARU_BIN_DIR` | Directory that gets `maru`. Default `~/.local/bin` |
-| `MARU_SOURCE_BASE` | Source repository URL. Default `https://github.com/chaeyn/maru` |
+| `MARU_RELEASES_BASE` | With `MARU_CHANNEL=beta`, the releases root that holds the Beta feed and source. Same default as the desktop install |
+| `MARU_SOURCE_BASE` | Source repository URL for tag installs. Default `https://github.com/chaeyn/maru` |
 | `MARU_SERVER_SOURCE` | A local source directory to build instead of a release tag. For development and for a host that cannot read the repository |
 | `MARU_SERVER_SHA256` | Expected SHA-256 of the source archive. Optional |
 
 `MARU_INSTALL_DIR` belongs to the desktop install. With `--server`,
-`MARU_CHANNEL=beta` reads `latest` and `commit` from the Beta `support.json`,
-downloads `<MARU_SOURCE_BASE>/archive/<commit>.tar.gz`, and checks that the
-archive's top folder ends in that commit. Only the newest Beta can be installed,
-because the feed names one commit. `nightly` and `dev` are refused: their
-builds record no commit.
+`MARU_CHANNEL=beta` reads `latest`, `commit`, `serverArchive` and
+`serverSha256` from the Beta `support.json` and downloads
+`<MARU_RELEASES_BASE>/0/beta/<serverArchive>`. It needs no access to the
+repository. It checks that the archive is named `maru-server-<latest>.tar.gz`,
+that its SHA-256 equals `serverSha256`, and that its top folder is
+`maru-<latest>-<commit>`. A feed without `serverArchive` (a Beta built before
+the source was published) stops the install and says to wait for the next Beta
+build. Only the newest Beta can be installed, because the feed names one
+archive. `nightly` and `dev` are refused: their builds publish no source.
+
+The Beta build packs the source with `scripts/pack-server-source.sh`: `git
+archive` of the built commit, so only committed files go in, never an untracked
+or git-ignored file such as `.env`. The script also refuses a commit that tracks
+a file that looks like a secret (`.env` other than `.env.example`, `*.pem`,
+`*.key`, `*.p12`, `*.pfx`, ssh private keys). `scripts/publish-desktop-r2.sh`
+uploads the archive to `desktop/v<version>/` and `desktop/0/beta/` before the
+`support.json` that names it.
 
 Every archive install writes the version it installed (the tag without `v`, or
 the Beta version) to `apps/server/release-version`. Maru Server reports that
@@ -146,11 +159,12 @@ Steps, in order. Steps 1 to 5 write nothing.
 
 1. **Platform.** macOS and Linux, any architecture Node 24 runs on. The
    desktop platform list does not apply.
-2. **Source.** `latest` is resolved without the GitHub API: the redirect of
-   `<MARU_SOURCE_BASE>/releases/latest` ends in the tag. The archive is
-   `<MARU_SOURCE_BASE>/archive/refs/tags/<tag>.tar.gz`. Both need a
+2. **Source.** For a tag, `latest` is resolved without the GitHub API: the
+   redirect of `<MARU_SOURCE_BASE>/releases/latest` ends in the tag. The
+   archive is `<MARU_SOURCE_BASE>/archive/refs/tags/<tag>.tar.gz`. Both need a
    repository that is readable without sign-in. When either request fails, the
-   installer stops and names `MARU_VERSION` and `MARU_SERVER_SOURCE`.
+   installer stops and names `MARU_VERSION` and `MARU_SERVER_SOURCE`. For the
+   Beta line, the source is the archive on the releases host described above.
 3. **Node and npm.** `node` must be on `PATH` and report major version 24 or
    newer, and `npm` must be on `PATH`. Otherwise the installer refuses with the
    version it found. It does not install Node.
@@ -208,7 +222,10 @@ link to the same launcher.
   the way the desktop install does, and needs no compiler and no readable
   repository. Until then, an install from a tag works only when the
   repository is readable without sign-in; with a private repository the way in
-  is `MARU_SERVER_SOURCE` with a checkout.
+  is the Beta line, or `MARU_SERVER_SOURCE` with a checkout.
+- **Stable source on the releases host.** `desktop-build` could publish the
+  tag's source the same way the Beta build does, so tag installs stop needing a
+  readable repository.
 - **What plan row 1.17s still decides.** How `maru` reaches `PATH` on a client
   host that only has the desktop app. Whether the CLI bundled in the desktop
   app, a Homebrew formula, or this installer owns the command when more than
@@ -238,8 +255,10 @@ Maru Server (`--server`):
 
 - No sudo, and nothing is written outside `MARU_SERVER_DIR` and the one link
   in `MARU_BIN_DIR`. `maru service install` itself refuses to run as root.
-- GitHub publishes no checksum for a tag's source archive, so the archive
-  cannot be verified against a published value. What the installer does
+- The Beta source archive is checked against the SHA-256 in the Beta
+  `support.json` and refused on a mismatch. GitHub publishes no checksum for a
+  tag's source archive, so a tag archive cannot be verified against a
+  published value. What the installer does
   check: the download is HTTPS from the repository host; every entry in the
   archive is under one top directory and none has a `..` part, checked before
   extraction; the release manifest inside the archive names the same version

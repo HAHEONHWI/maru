@@ -110,10 +110,13 @@ Installed apps and servers read the feed every 30 minutes. The update button in 
 app updates the paired server first, then the app (spec
 [0048](specs/0048-joint-update.md)). A server installed with `install.sh --server` and
 running as a user service updates itself from the release tag (or, for a Beta app, from
-the commit of that Beta build) and keeps the replaced
-build until the new one answers on `/healthz`. A server installed another way must be
+the server source that the Beta build publishes next to it, `desktop/0/beta/maru-server-<version>.tar.gz`)
+and keeps the replaced build until the new one answers on `/healthz`. A server installed another way must be
 updated by hand, and the app shows a banner until both sides match.
 
 Beta and Nightly stay manual: `desktop-beta-build` and `desktop-dev-build`. They
-do not write the stable feed. A dispatch without Apple secrets still packages an
+do not write the stable feed. `desktop-beta-build` also packs the server source of
+the built commit (`scripts/pack-server-source.sh`) and publishes it before the Beta
+`support.json` that names it with its SHA-256. After a Beta publish, confirm that
+`desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an
 unsigned build for those two workflows. Unsigned builds do not update themselves.

@@ -116,7 +116,15 @@ case "${PLATFORM}" in
     for yml in "${FEED_YMLS[@]}"; do
       upload "${yml}"
     done
-    if [ -f "${RELEASE_DIR}/support.json" ]; then upload "${RELEASE_DIR}/support.json"; fi
+    if [ -f "${RELEASE_DIR}/support.json" ]; then
+      # The Beta feed names the server source archive. Upload it first, so the feed never names a missing file.
+      SERVER_ARCHIVE="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).serverArchive ?? "")' "${RELEASE_DIR}/support.json")"
+      if [ -n "${SERVER_ARCHIVE}" ]; then
+        test -f "${RELEASE_DIR}/${SERVER_ARCHIVE}"
+        upload "${RELEASE_DIR}/${SERVER_ARCHIVE}"
+      fi
+      upload "${RELEASE_DIR}/support.json"
+    fi
     for yml in "${FEED_YMLS[@]}"; do
       upload_feed_files "${yml}"
     done

@@ -170,11 +170,15 @@ jobs:
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
-      - name: Write the update manifest
+      - name: Pack the server source and write the update manifest
         env:
           TAG_NAME: ${{ needs.version.outputs.version }}
           RELEASE_BODY: ${{ github.event.release.body }}
-        run: node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --commit "${GITHUB_SHA}" --out apps/desktop/release/support.json
+        run: |
+          set -euo pipefail
+          archive="$(sh scripts/pack-server-source.sh "${TAG_NAME}" "${GITHUB_SHA}" apps/desktop/release)"
+          node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --commit "${GITHUB_SHA}" --server-archive "${archive}" --out apps/desktop/release/support.json
+          cat apps/desktop/release/support.json
       - name: Publish mac artifacts to R2 (desktop/0/beta)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

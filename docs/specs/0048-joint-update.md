@@ -16,7 +16,7 @@ In production the desktop app and the paired Maru Server stay on the same releas
 | A 30-minute check of `support.json` on the server, logged when a newer release exists | Updating the server by itself without a person |
 | `server.update` on the server, run by the person only | A `maru update` command |
 | One update action in the sidebar button and the restart notice | A new design token |
-| A banner when the app and the server run different versions | Nightly builds of the server (their feed names no commit) |
+| A banner when the app and the server run different versions | Nightly builds of the server (their feed names no source archive) |
 | Beta builds of the server (`install.sh --server` with `MARU_CHANNEL=beta`) | |
 
 ## Checks
@@ -41,7 +41,7 @@ The server:
 
 1. Answers `{ from, to: from }` when it already runs `version`. A lower version or one that is not a release version is `invalid_params`.
 2. Refuses with `unavailable` and a reason when it was not installed by `install.sh --server` (no `install.sh` beside `app/`), or when it does not run as a user service (`INVOCATION_ID` under systemd, `XPC_SERVICE_NAME=com.maru.server` under launchd).
-3. Runs the kept `install.sh --server` with `MARU_VERSION=v<version>`, `MARU_CHANNEL` (`beta` for a Beta version, otherwise `stable`), `MARU_SERVER_DIR`, and `MARU_SERVER_KEEP_PREVIOUS=1`. A Beta version builds the commit that the Beta `support.json` names and stamps that version, so the server then reports the app's Beta version. The installer downloads the release source, checks the tag, builds, and only then swaps `app/` and keeps the replaced build as `app.previous/`. A failed install answers `unavailable` with the installer's last line. The running server is untouched.
+3. Runs the kept `install.sh --server` with `MARU_VERSION=v<version>`, `MARU_CHANNEL` (`beta` for a Beta version, otherwise `stable`), `MARU_SERVER_DIR`, and `MARU_SERVER_KEEP_PREVIOUS=1`. A Beta version builds the source archive that the Beta `support.json` names, from the releases host (no repository access), and stamps that version, so the server then reports the app's Beta version. The installer downloads the release source, checks the tag, builds, and only then swaps `app/` and keeps the replaced build as `app.previous/`. A failed install answers `unavailable` with the installer's last line. The running server is untouched.
 4. Answers `{ from, to }`, then starts a restart helper apart from itself (`systemd-run --user` on Linux, a detached shell on macOS). The helper restarts the service and waits up to 90 seconds for `GET /healthz` to report `version`. On success it deletes `app.previous/`. Otherwise it moves the new build to `app.failed/`, puts `app.previous/` back, and restarts again.
 
 A second call while an install runs is `conflict`. A server on another computer reached over ssh or a joined address updates through the same method, because the desktop calls it over its live connection.
