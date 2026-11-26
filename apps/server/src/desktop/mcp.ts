@@ -21,6 +21,7 @@ const TOOLS: readonly { readonly name: string; readonly call: string; readonly t
   { name: "desktop_shell", call: "shell", title: "Desktop shell", description: "Run a command inside the desktop container.", fields: ["bot", "command"] },
   { name: "desktop_file_put", call: "file_put", title: "Desktop file put", description: "Copy a file from the bot folder into the container.", fields: ["bot", "hostPath", "containerPath"] },
   { name: "desktop_file_get", call: "file_get", title: "Desktop file get", description: "Copy a file from the container into the bot folder.", fields: ["bot", "hostPath", "containerPath"] },
+  { name: "desktop_task", call: "task", title: "Desktop task", description: "Hand a browser task in plain words to Aside on the Mac and get its report. Use it for work in the person's signed-in browser. Send, publish, and pay still need approval.", fields: ["bot", "task", "url"] },
   { name: "desktop_fallback", call: "fallback", title: "Desktop fallback counts", description: "How often each app used the coordinate fallback.", fields: ["bot"] },
 ];
 
@@ -83,11 +84,16 @@ function register(
         socketPath,
         "desktop.call",
         { bot, name: call, key: randomUUID(), arguments: forwarded },
-        undefined,
+        desktopCallWaitMs(call),
         env,
       );
     }),
   );
+}
+
+/** How long a client waits for `desktop.call`: one action, or a task that Aside may work on for minutes. */
+export function desktopCallWaitMs(name: string): number {
+  return name === "task" ? 630_000 : 90_000;
 }
 
 function schema(fields: readonly string[]): JsonSchemaType {

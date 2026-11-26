@@ -8,6 +8,7 @@ import { isMacHostTool, runMacHost, runMacTool } from "./mac-bridge.js";
 import { summaryText } from "./osworld.js";
 import { containerPath, execPlan, hostPathInside } from "./plan.js";
 import {
+  isHostless,
   publicSession,
   readSessions,
   withSessions,
@@ -36,9 +37,12 @@ const TOOLS = new Set([
   "status",
   "fallback",
   "record",
+  "task",
 ]);
 
-const LIVE = new Set(["snapshot", "act", "screenshot", "click", "drag", "type", "key", "scroll", "shell", "file_put", "file_get"]);
+const LIVE = new Set(["snapshot", "act", "screenshot", "click", "drag", "type", "key", "scroll", "shell", "file_put", "file_get", "task"]);
+/** A task handed to Aside may take minutes, and an action on a joined device waits on that device. Neither holds the sessions lock. */
+const TASK_NEEDS_MAC = "desktop_task hands a browser task to Aside on a Mac. Start this bot's desktop on a Mac: maru desktop start <bot> --device <mac>";
 const FALLBACK = new Set(["screenshot", "click", "drag", "type", "key", "scroll"]);
 const OPEN_WHILE_PAUSED = new Set(["handback", "status", "view", "fallback", "takeover"]);
 
@@ -59,8 +63,19 @@ export async function callDesktop(
   const args = argsOf(params.arguments);
   if (isMacHostTool(params.name)) return hostResult(await runMacHost(ctx, params.name, args));
   if (!TOOLS.has(params.name)) throw new MethodError("invalid_params", "unknown desktop tool");
-  return withSessions(() => runCall(ctx, caller, params.bot, params.name, args));
+  const outcome = await withSessions(() => runCall(ctx, caller, params.bot, params.name, args));
+  if (!("reply" in outcome)) return outcome;
+  const reply = await outcome.reply();
+  return withSessions(() => finishLive(ctx, params.bot, params.name, args, reply));
 }
+
+/** Whether `name` acts on the desktop itself. A joined device answers only these for the primary. */
+export function isLiveDesktopTool(name: string): boolean {
+  return LIVE.has(name);
+}
+
+/** Work that runs after the sessions lock is released, and is stored under it again. */
+type Deferred = { readonly reply: () => Promise<ToolReply> };
 
 async function runCall(
   ctx: DesktopContext,
@@ -68,7 +83,7 @@ async function runCall(
   bot: string,
   name: string,
   args: Record<string, unknown>,
-): Promise<DesktopCallResult> {
+): Promise<DesktopCallResult | Deferred> {
   const sessions = await readSessions(ctx.dataDir);
   const index = sessions.findIndex((session) => session.bot === bot);
   const current = index >= 0 ? sessions[index] : undefined;
@@ -104,7 +119,10 @@ async function runCall(
   if (caller.kind === "bot" && desktopCallEffect(name, args) === "send") {
     throw new MethodError("confirmation_required", "This desktop action needs approval.");
   }
-  if (current.backend === "mac") return runMacLive(ctx, current, name, args, sessions, index);
+  if (current.backend === "remote") return { reply: () => remoteReply(ctx, current, name, args) };
+  if (current.backend === "mac" && name === "task") return { reply: () => macReply(ctx, current.bot, name, args) };
+  if (current.backend === "mac") return finishLive(ctx, current.bot, name, args, await macReply(ctx, current.bot, name, args));
+  if (name === "task") return done(current, false, TASK_NEEDS_MAC, false, null);
   if (name === "file_put" || name === "file_get") {
     const text = await copyFile(ctx, current, name, args);
     const next = withFallback(touch(ctx, current), name, args);
@@ -121,20 +139,40 @@ async function runCall(
   return done(next, reply.ok, text, false, media);
 }
 
-async function runMacLive(
+async function remoteReply(
   ctx: DesktopContext,
   current: DesktopRecord,
   name: string,
   args: Record<string, unknown>,
-  sessions: readonly DesktopRecord[],
-  index: number,
+): Promise<ToolReply> {
+  if (ctx.remote === undefined || current.device === null) throw new MethodError("unavailable", "this desktop is on another device");
+  return ctx.remote.call(current.device, current.bot, name, args);
+}
+
+async function macReply(ctx: DesktopContext, bot: string, name: string, args: Record<string, unknown>): Promise<ToolReply> {
+  const reply = await runMacTool(ctx, name, args, bot);
+  if (name !== "screenshot" || !reply.ok) return reply;
+  return { ...reply, text: `screenshot scale ${String(reply.scale ?? 1)}` };
+}
+
+/** Stores what a deferred action answered. The session may have changed while it ran, so it is read again. */
+async function finishLive(
+  ctx: DesktopContext,
+  bot: string,
+  name: string,
+  args: Record<string, unknown>,
+  reply: ToolReply,
 ): Promise<DesktopCallResult> {
-  const reply = await runMacTool(ctx, name, args, current.bot);
+  const sessions = await readSessions(ctx.dataDir);
+  const index = sessions.findIndex((session) => session.bot === bot);
+  const current = index >= 0 ? sessions[index] : undefined;
   const media = await storeImage(ctx, reply.imageBase64);
-  const text = name === "screenshot" && reply.ok ? `screenshot scale ${String(reply.scale ?? 1)}` : reply.text;
+  if (current === undefined) {
+    return { ok: reply.ok, text: reply.text.slice(0, 100_000), approval: "clear", media, paused: false, viewPath: null };
+  }
   const next = withFallback(touch(ctx, current), name, args);
   await save(ctx, sessions, index, next);
-  return done(next, reply.ok, text, false, media);
+  return done(next, reply.ok, reply.text, false, media);
 }
 
 function hostResult(host: { readonly ok: boolean; readonly text: string }): DesktopCallResult {
@@ -186,7 +224,12 @@ async function copyFile(
 }
 
 async function storeImage(ctx: DesktopContext, imageBase64: string | undefined): Promise<string | null> {
-  if (imageBase64 === undefined || ctx.db === undefined) return null;
+  if (imageBase64 === undefined) return null;
+  if (ctx.keepImage !== undefined) {
+    ctx.keepImage(imageBase64);
+    return null;
+  }
+  if (ctx.db === undefined) return null;
   try {
     const stored = await storeStream({
       db: ctx.db,
@@ -271,7 +314,7 @@ function done(
     approval: "clear",
     media,
     paused,
-    viewPath: record.backend === "mac" ? null : viewPathFor(record),
+    viewPath: isHostless(record) ? null : viewPathFor(record),
   };
 }
 

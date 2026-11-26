@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
+import { deviceIdFor } from "./device-ref.js";
 
 export const DESKTOP_USAGE = `  desktop ls                           list desktop sessions
-  desktop start <bot> [--network open|restricted] [--idle <minutes>] [--device <id> | --no-device]
+  desktop start <bot> [--network open|restricted] [--idle <minutes>] [--device <id or name> | --no-device]
+                                       --device with a joined device runs the desktop there (a Mac)
   desktop stop <bot>                   stop a desktop and keep its home
   desktop rm <bot>                     remove a desktop container and keep its home
   desktop status <bot>                 print one desktop session
   desktop tool <bot> <name> [--arg <key=value>]
+  desktop task <bot> [--url <url>] <task>
+                                       hand a browser task to Aside on the bot's Mac desktop
   desktop mcp                          serve desktop tools over stdio
 `;
 
@@ -36,7 +40,8 @@ export function parseDesktopArgs(argv: readonly string[]): DesktopArgs {
     return { action, bot };
   }
   if (action === "tool") return parseTool(rest);
-  throw new UsageError("usage: maru desktop ls | start | stop | rm | status | tool | mcp");
+  if (action === "task") return parseTask(rest);
+  throw new UsageError("usage: maru desktop ls | start | stop | rm | status | tool | task | mcp");
 }
 
 export async function runDesktop(
@@ -70,7 +75,7 @@ export async function runDesktop(
         key: randomUUID(),
         ...(args.network === undefined ? {} : { network: args.network }),
         ...(args.idleMinutes === undefined ? {} : { idleMinutes: args.idleMinutes }),
-        ...(args.device === undefined ? {} : { device: args.device }),
+        ...(args.device === undefined ? {} : { device: typeof args.device === "string" ? await deviceIdFor(socketPath, env, args.device) : null }),
       },
       undefined,
       env,
@@ -91,7 +96,7 @@ export async function runDesktop(
     socketPath,
     "desktop.call",
     { bot: args.bot, name, key: randomUUID(), arguments: argumentsValue },
-    undefined,
+    name === "status" ? undefined : name === "task" ? TASK_WAIT_MS : TOOL_WAIT_MS,
     env,
   );
   return `${called.text}\n`;
@@ -140,6 +145,27 @@ function parseStart(rest: readonly string[]): DesktopArgs {
     ...(idleMinutes === undefined ? {} : { idleMinutes }),
     ...(device === undefined ? {} : { device }),
   };
+}
+
+const TASK_USAGE = "usage: maru desktop task <bot> [--url <url>] <task>";
+/** One desktop action, or a task that Aside may work on for minutes. */
+const TOOL_WAIT_MS = 90_000;
+const TASK_WAIT_MS = 630_000;
+
+function parseTask(rest: readonly string[]): DesktopArgs {
+  const bot = rest[0];
+  if (bot === undefined || bot.startsWith("-")) throw new UsageError(TASK_USAGE);
+  const words = rest.slice(1);
+  const argumentsValue: Record<string, string> = {};
+  if (words[0] === "--url") {
+    const url = words[1];
+    if (url === undefined || url.length === 0) throw new UsageError(TASK_USAGE);
+    argumentsValue["url"] = url;
+    words.splice(0, 2);
+  }
+  const task = words.join(" ").trim();
+  if (task.length === 0) throw new UsageError(TASK_USAGE);
+  return { action: "tool", bot, name: "task", arguments: { ...argumentsValue, task } };
 }
 
 function parseTool(rest: readonly string[]): DesktopArgs {

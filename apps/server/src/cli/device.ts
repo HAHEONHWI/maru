@@ -5,6 +5,7 @@ import { describeCapacity, readLocalCapacity } from "../devices/capacity-reading
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 import { DEVICE_EXEC_USAGE, parseDeviceExecArgs, type DeviceExecArgs } from "./device-exec.js";
+import { DEVICE_WORK_USAGE, isDeviceWorkAction, parseDeviceWorkArgs, runDeviceWork, type DeviceWorkArgs } from "./device-work.js";
 
 export type DeviceArgs =
   | { readonly action: "pair"; readonly name: string; readonly kind: "client" | "joined" }
@@ -16,7 +17,8 @@ export type DeviceArgs =
   | { readonly action: "pin-ls" }
   | { readonly action: "pin-set"; readonly scope: Pin["scope"]; readonly target: string; readonly device: string }
   | { readonly action: "pin-clear"; readonly scope: Pin["scope"]; readonly target: string }
-  | DeviceExecArgs;
+  | DeviceExecArgs
+  | DeviceWorkArgs;
 
 const PIN_SET_USAGE = "usage: maru device pin set (--bot <id> | --workspace <folder>) <device>";
 const PIN_CLEAR_USAGE = "usage: maru device pin clear (--bot <id> | --workspace <folder>)";
@@ -32,10 +34,11 @@ export const DEVICE_USAGE = `  device pair <name> [--joined]        print a one-
                                        run a bot's or a folder's work on one device
   device pin clear (--bot <id> | --workspace <folder>)
                                        remove a standing pin
-${DEVICE_EXEC_USAGE}`;
+${DEVICE_EXEC_USAGE}${DEVICE_WORK_USAGE}`;
 
 export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   const [action, ...rest] = argv;
+  if (isDeviceWorkAction(action)) return parseDeviceWorkArgs(action, rest);
   if (action === "ls") {
     if (rest.length > 0) throw new UsageError("device ls takes no arguments");
     return { action };
@@ -74,7 +77,7 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   }
   if (action === "pin") return parsePinArgs(rest);
   if (action === "exec") return parseDeviceExecArgs(rest);
-  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | report | pin | exec");
+  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | report | pin | exec | find | read");
 }
 
 function parsePinArgs(argv: readonly string[]): DeviceArgs {
@@ -175,6 +178,9 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
       return `cleared ${args.scope}  ${args.target}\n`;
     case "exec":
       throw new UsageError("maru device exec answers an exit code; run it through the maru command");
+    case "find":
+    case "read":
+      return runDeviceWork(args, socketPath, env);
   }
 }
 

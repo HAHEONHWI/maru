@@ -47,6 +47,14 @@ const WORKER_METHODS: ReadonlySet<string> = new Set([
   "worker.dismiss",
 ]);
 
+/** A bot's desktop, here or on a joined device. Full access covers it, and an action that sends still stops in `desktop.call`. */
+const DESKTOP_METHODS: ReadonlySet<string> = new Set([
+  "desktop.list",
+  "desktop.start",
+  "desktop.stop",
+  "desktop.call",
+]);
+
 const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "device.add",
   "device.rename",
@@ -81,11 +89,14 @@ export async function gateBot(services: Services, caller: Caller, method: string
     method === "message.react" ||
     method === "connector.propose" ||
     method === "device.exec" ||
+    method === "device.find" ||
+    method === "device.read" ||
     BOT_READS.has(method) ||
     ROUTINE_METHODS.has(method) ||
     HOOK_METHODS.has(method) ||
     WAKE_METHODS.has(method) ||
-    WORKER_METHODS.has(method)
+    WORKER_METHODS.has(method) ||
+    DESKTOP_METHODS.has(method)
   ) {
     return;
   }
@@ -113,6 +124,16 @@ export async function gateBot(services: Services, caller: Caller, method: string
     throw new MethodError("forbidden", "only the orchestrator bot can change settings");
   }
   if (decision === "allow") return;
+  await approved(services, caller, method, `Settings: ${method}`, params);
+}
+
+async function approved(
+  services: Services,
+  caller: Extract<Caller, { kind: "bot" }>,
+  method: string,
+  summary: string,
+  params: unknown,
+): Promise<void> {
   const answer = await requestApproval({
     db: services.db,
     hub: services.hub,
@@ -121,7 +142,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
     conversationId: caller.conversationId,
     turnId: caller.turnId,
     tool: method,
-    summary: `Settings: ${method}`,
+    summary,
     detail: publicParams(params),
     actor: `bot:${caller.botId}`,
   });

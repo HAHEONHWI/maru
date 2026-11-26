@@ -30,7 +30,7 @@ async function testHost(fake?: FakeTmux): Promise<{ readonly host: ExecHost; rea
 }
 
 function request(command: readonly string[], options: Partial<ExecRequest> = {}): ExecRequest {
-  return { exec: "exec-1", command, cwd: null, timeoutMs: 10_000, ...options };
+  return { exec: "exec-1", command, cwd: null, timeoutMs: 10_000, ...options, stdinFrom: options.stdinFrom ?? null };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<{ readonly code: string; readonly message: string }> {

@@ -150,9 +150,39 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
   "device.exec": {
     params: [
       { exec: "exec-1", command: ["echo", "ok"], cwd: null, timeoutMs: 60_000, interactive: false },
-      { exec: "exec-2", command: ["gh", "secret", "set", "TEST_KEY"], cwd: "/tmp/work", timeoutMs: 600_000, interactive: true },
+      {
+        exec: "exec-2",
+        command: ["gh", "secret", "set", "TEST_KEY"],
+        cwd: "/work/test-box",
+        timeoutMs: 600_000,
+        interactive: false,
+        stdinFrom: "base64 -i ~/test.p12",
+      },
     ],
     part: [{ tmux: "maru-exec:@3" }],
     result: [{ exitCode: 0, stdout: "ok\n", stderr: "" }],
+  },
+  "device.find": {
+    params: [{ glob: "~/Downloads/AuthKey_*.p8" }, { glob: "**/*.p12", limit: 10 }],
+    part: [{}],
+    result: [{ paths: ["/work/test-box/AuthKey_TEST.p8"], truncated: false }],
+  },
+  "device.read": {
+    params: [{ path: "~/.config/test/config.toml" }, { path: "/work/test-box/notes.txt", maxBytes: 1024 }],
+    part: [{}],
+    result: [{ text: "name = \"test\"\n", bytes: 14, truncated: false }],
+  },
+  "desktop.call": {
+    params: [{ bot: "bot-1", name: "snapshot" }, { bot: "bot-1", name: "task", arguments: { task: "open the settings page" } }],
+    part: [{ data: "aGVsbG8K" }],
+    result: [
+      { ok: true, text: "e1", image: false },
+      { ok: true, text: "screenshot scale 2", image: true },
+    ],
+  },
+  "desktop.stop": {
+    params: [{ bot: "bot-1", remove: false }],
+    part: [{}],
+    result: [{}],
   },
 };

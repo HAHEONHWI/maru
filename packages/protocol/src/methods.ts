@@ -106,6 +106,7 @@ import {
   USAGE_AGENTS,
 } from "./model.js";
 import { DESKTOP_METHODS } from "./desktop-methods.js";
+import { DEVICE_WORK_METHODS } from "./device-work.js";
 import { execParams, execResult } from "./exec.js";
 import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
@@ -1054,6 +1055,7 @@ export const METHODS = {
     }),
   },
   ...DESKTOP_METHODS,
+  ...DEVICE_WORK_METHODS,
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 
 export type Methods = typeof METHODS;

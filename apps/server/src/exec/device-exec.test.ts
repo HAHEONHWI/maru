@@ -156,7 +156,7 @@ describe("a bot runs a command on a joined device", () => {
     await until(() => !deviceAsks(primary.services.db).online(joined.device));
     expect(await refusal(exec(primary, env, { device: joined.device, command: ["echo", "ok"] }))).toEqual({
       code: "unavailable",
-      message: "the device test-box is offline",
+      message: "device test-box is offline. Maru must be running on it. Ask whether to wait, then run this again with --wait <seconds>.",
     });
     expect(await refusal(exec(primary, env, { device: "no-such-device", command: ["echo", "ok"] }))).toEqual({
       code: "not_found",

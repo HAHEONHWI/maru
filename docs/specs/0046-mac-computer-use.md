@@ -2,7 +2,7 @@
 
 - Status: accepted (with the implementation PR)
 - Date: 2026-11-25
-- Issue: #892
+- Issue: #892, #961 (a Mac that is not the primary, and `desktop_task`)
 - Related: spec [0045](0045-linux-computer-use.md), spec [0003](0003-approvals-and-safety.md), spec [0028](0028-connectors.md), ADR [0017](../adr/0017-docker-desktop-on-devices.md). #849 and #850 are the Linux desktop and the previous Mac bridge. This spec replaces the Mac backend from #850. It does not change the Linux image.
 
 ## Goal
@@ -16,12 +16,13 @@ On a Mac, a bot operates apps with the same tool names as the Linux desktop. The
 - Switching the choice back to cua-driver sends the next action to cua-driver again.
 - The person sees, per Mac, whether cua-driver and Aside are usable, and the fix when one is not.
 - `maru agent ls` lists cua-driver and Aside when those CLIs are installed. They are not conversation workers.
+- A bot running on the home server starts the desktop on the person's Mac and drives apps and the browser there, including a plain-language task handed to Aside.
 
 ## Scope
 
 | In | Out |
 | --- | --- |
-| Host bridge for the shared desktop tools on macOS | A new protocol method, or a change to the Linux image |
+| Host bridge for the shared desktop tools on macOS | A new client method, or a change to the Linux image |
 | Device choice `cua-driver` (default) or `aside` | cua-driver or Aside as an npm dependency |
 | Permission check and the in-app grant step | `cua-driver mcp` as the action transport (the action path is the CLI) |
 | Approval for send, pay, delete, and post, shared with Linux | A clipboard tool |
@@ -109,6 +110,27 @@ The bridge checks `cua-driver --version` before a cua-driver action. A missing b
 
 An app name that is not a short display name is refused before any process starts. A missing app says `No running app matches <name>.` A missing window says `<name> has no window.`
 
+### A Mac that is not the primary
+
+When the primary is a home server, a bot there still operates the person's Mac. The Mac runs `maru serve --join` (spec [0027](0027-maru-server.md) §2.9).
+
+- **Start.** `desktop.start { bot, device }` with the id of a joined device that is not revoked stores a session with `backend: "remote"` on the primary and starts nothing there: no container and no Docker call. The container field is the label `remote-desktop-<bot>`, `viewPort` is 0, and `viewPath` is null. `maru desktop start <bot> --device <id or name>` is the command. `--no-device` starts the desktop on the machine the server is running on. A later start without `device` keeps the device. A device that is offline refuses the start with the offline sentence of spec 0027. A bot with a desktop running on the primary must stop it first (`conflict`). A `device` that is not a joined device keeps the old meaning, a label on a local session.
+- **Call.** `desktop.call` on a remote session checks the pause and the approval on the primary, then asks the device with the device request `desktop.call { bot, name, arguments }`. The device accepts only the action tools (snapshot, act, screenshot, click, drag, type, key, scroll, shell, file_put, file_get, task). It opens its own session for the bot on the first action, the host session on a Mac, and runs the action with that Mac's backend choice. It answers `{ ok, text, image }`. A screenshot travels back as base64 parts of at most 512 KiB and is stored in the primary's media store. The device stores no picture. One action waits 60 seconds for the device, and a task waits ten minutes. The sessions lock is not held while the device works.
+- **Stop.** Stop and remove on the primary change the stored session, then ask the device `desktop.stop { bot, remove }`. A device that does not answer keeps its session until it is asked again. Idle stop on the primary marks the session stopped and asks the device the same `desktop.stop`.
+- **Offline.** A call to a device with no connection fails `unavailable` with "device <name> is offline. Maru must be running on it. …". Nothing falls back to the primary's own desktop.
+- **Bots.** A bot's turn may call `desktop.list`, `desktop.start`, `desktop.stop`, and `desktop.call`. The approval of `desktopCallEffect` still applies.
+
+### desktop_task
+
+`desktop_task { bot, task, url? }` hands a browser task in plain words to Aside's own agent on the Mac and returns its report. `desktop.call` names it `task`, and `maru desktop task <bot> [--url <url>] <task>` is the command.
+
+- It works with either backend choice, because it is an explicit hand-off to Aside and not one of the shared tools. It needs a Mac session, on the primary or on a joined device. On a Linux desktop it answers with the advice to start the desktop on a Mac.
+- The task is 1 to 8,000 characters. `url`, when present, must be `http` or `https`, and is appended to the prompt as "Start at <url>".
+- The bridge checks `aside --version`, lists the tools of `aside mcp`, and calls the first of `exec`, `task`, or `run_task`. The prompt goes in the schema's string field `prompt`, `task`, `input`, `message`, or `query`, otherwise the only required string, otherwise `prompt`. Process arguments stay `mcp`.
+- The report is the text of the MCP result, with secrets masked like device output (spec 0027 §2.9) and cut at 20,000 characters. A result marked as an error is `ok: false`.
+- This tool does not claim no-history mode. The task runs in the person's signed-in browser, which is its purpose.
+- Approval: a task whose words include send, post, pay, delete, publish, share, invite, buy, or purchase is a `send` effect. A bot's call stops with `confirmation_required`, or waits for approval on the connector path, before anything reaches the Mac. A password or a one-time code is typed by the person in the interactive terminal of `device.exec` (spec 0027). It is not a field of `desktop_task` and it is not collected in the chat. The `maru` skill tells a bot to do this Mac work itself.
+
 ### Aside setting
 
 The choice lives in `desktop/mac.json` as `{ "backend": "cua-driver" }` or `{ "backend": "aside" }`, written by a temp file and rename, mode `0600`. A missing file means `cua-driver`. An older file `{ "aside": true }` is read as `aside`, and `{ "aside": false }` is read as `cua-driver`. Writes always store `backend`. `mac_setting` accepts `backend`, and still accepts `aside` true or false so one app update does not drop the saved choice. The response line is `{ "backend": "cua-driver" }` or `{ "backend": "aside" }`.
@@ -166,6 +188,10 @@ A screenshot's base64 is stored with the media store, same as Linux, and the bot
 - The setting file defaults to `cua-driver`, migrates `{ "aside": true }`, and round-trips. Switching back to `cua-driver` does not call the MCP client on the next snapshot.
 - Stop, remove, and idle of a Mac session do not call Docker.
 - The settings section renders cua-driver selected, disables Aside when it is missing, keeps cua-driver selectable, shows the install line, and asks for a connection when the server is down.
+- A server-hosted bot's snapshot runs on the joined Mac's fake cua-driver, and `desktop_task` runs on that Mac's fake Aside MCP. A task that pays is refused before the Mac is asked. A secret piped into a command on that Mac is absent from the result, the audit row, the daemon log, and the conversation.
+
+- Two daemons, a Linux primary and a joined daemon that stands for a Mac with a fake cua-driver and a fake Aside MCP: a start stores a remote session and runs nothing, snapshot and type reach cua-driver on the Mac, a screenshot is stored on the primary, a task reaches Aside's `exec` with the prompt and the start page, a bot's task that would publish stops before the Mac, an offline Mac is named, and a stop reaches the Mac's session.
+- Task planning: an empty or long task and a non-web url are refused, the tool and its prompt field are chosen from the schema, and the report is masked.
 
 Tests use fakes only. They do not run a cua-driver or Aside binary installed on the machine. A live Finder rename, a live native form, and a live Aside history check are not part of the unit suite.
 

@@ -1,7 +1,8 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { execAskParams, execAskPart, execResult } from "./exec.js";
 import { id, importSourceName, permissionMode, timestamp, workerPrompt } from "./model.js";
-import { array, boolean, integer, isPlainObject, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
+import { DEVICE_WORK_REQUESTS } from "./device-work.js";
+import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
 
 const workerEventRow = tagged("kind", {
   user: object({ text: string({ max: 100_000 }) }),
@@ -128,6 +129,18 @@ export const DEVICE_REQUESTS = {
   },
   "terminal.resize": {
     params: object({ terminal: id, cols: integer({ min: 1, max: 1000 }), rows: integer({ min: 1, max: 1000 }) }),
+    part: object({}),
+    result: object({}),
+  },
+  ...DEVICE_WORK_REQUESTS,
+  "desktop.call": {
+    params: object({ bot: id, name: string({ min: 1, max: 64, pattern: /^[a-z0-9_]+$/ }) }, { arguments: jsonValue }),
+    // Base64 of a screenshot, in pieces of at most 512 KiB.
+    part: object({ data: string({ min: 1, max: 699_052 }) }),
+    result: object({ ok: boolean, text: string({ max: 100_000 }), image: boolean }),
+  },
+  "desktop.stop": {
+    params: object({ bot: id, remove: boolean }),
     part: object({}),
     result: object({}),
   },

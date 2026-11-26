@@ -64,6 +64,10 @@ import {
 } from "./worker-events.js";
 import { acpRequestHandlers, closeJoinedAcp, settleRestartedAcpWorkers } from "./acp-requests.js";
 import { workerRequestHandlers } from "./worker-requests.js";
+import { deviceWorkHandlers } from "./work-requests.js";
+import { desktopRequestHandlers } from "./desktop-requests.js";
+import type { McpClient } from "../connectors/connectors.js";
+import type { CommandRunner } from "../desktop/runner.js";
 import { terminalRequestHandlers } from "./terminal-requests.js";
 import { execRequestHandlers } from "../exec/requests.js";
 import { reportOwnAgents } from "./agents.js";
@@ -90,6 +94,12 @@ export interface JoinOptions {
   readonly deviceRequests?: DeviceRequestHandlers;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly exitProcess?: boolean;
+  /** How this device runs cua-driver, aside, and docker for a desktop the primary points here. Tests pass a fake. */
+  readonly desktopRun?: CommandRunner;
+  /** The Aside MCP client of this device. Tests pass a fake. */
+  readonly desktopMcp?: McpClient;
+  /** This device's platform. Tests pass `darwin` for a fake Mac. */
+  readonly platform?: NodeJS.Platform;
 }
 
 export interface JoinedDaemon extends DaemonStatus {
@@ -133,6 +143,16 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       ...(options.loadPty === undefined ? {} : { loadPty: options.loadPty }),
     }),
     ...execRequestHandlers({ runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...deviceWorkHandlers({
+      env: runEnvOf(options.runEnv ?? process.env),
+      ...(options.home === undefined ? {} : { home: options.home }),
+    }),
+    ...desktopRequestHandlers({
+      dataDir: paths.root,
+      ...(options.desktopRun === undefined ? {} : { run: options.desktopRun }),
+      ...(options.desktopMcp === undefined ? {} : { mcp: options.desktopMcp }),
+      ...(options.platform === undefined ? {} : { platform: options.platform }),
+    }),
     "primary.moved": async (params) => {
       if (params.address === null) {
         logger.write("info", "join-moved", { name: params.name });
