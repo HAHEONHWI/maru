@@ -38,7 +38,7 @@ describe("shipped bridges", () => {
       { connector: connectorOf(gmail.connectors, "gmail"), bridge: googleBridge(root, "gmail") },
       { connector: connectorOf(calendar.connectors, "calendar"), bridge: googleBridge(root, "calendar") },
       { connector: connectorOf(drive.connectors, "drive"), bridge: googleBridge(root, "drive") },
-      { connector: connectorOf(figma.connectors, "figma"), bridge: { script: join(root, "figma", "server", "figma.mjs"), args: [] } },
+      { connector: connectorOf(figma.connectors, "figma-token"), bridge: { script: join(root, "figma", "server", "figma.mjs"), args: [] } },
     ];
     for (const item of cases) {
       const exchange = await speak(item.bridge, [

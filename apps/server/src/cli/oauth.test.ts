@@ -111,6 +111,66 @@ describe("oauth connector sign-in", () => {
     expect(issuer.counts.register).toBe(0);
   });
 
+  it("signs in to GitHub with the device flow when a client id is configured", async () => {
+    const { env, home, daemon } = await boot();
+    const add = ["connector", "add", "github", "--title", "GitHub", "--url", "https://mcp.example.com/", "--auth", "key"];
+    expect((await run([...add, "--field", "token:header:Authorization:secret"], { env, home, platform: "linux" })).exitCode).toBe(0);
+    expect((await run(["unlock"], { env, home, platform: "linux", stdinText: PASSPHRASE })).exitCode).toBe(0);
+    const requests: string[] = [];
+    const opened: string[] = [];
+    const lines: string[] = [];
+    const signed = await run(["connector", "signin", "github", "--label", "work"], {
+      env: { ...env, MARU_GITHUB_CLIENT_ID: "Iv1.synthetic" },
+      home,
+      platform: "linux",
+      stderr: (line) => {
+        lines.push(line);
+      },
+      open: (url) => {
+        opened.push(url);
+        return true;
+      },
+      fetch: (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        requests.push(url);
+        if (url === "https://github.com/login/device/code") {
+          return Promise.resolve(
+            Response.json({ device_code: "device-1", user_code: "ABCD-1234", verification_uri: "https://github.com/login/device", interval: 0 }),
+          );
+        }
+        return Promise.resolve(Response.json({ access_token: ACCESS, token_type: "bearer", scope: "repo" }));
+      },
+    });
+    expect(signed.exitCode).toBe(0);
+    expect(signed.stdout).toBe("signed in github/work\n");
+    expect(signed.stdout + signed.stderr + lines.join("")).not.toContain(ACCESS);
+    expect(lines.join("")).toContain("ABCD-1234");
+    expect(opened).toEqual(["https://github.com/login/device"]);
+    expect(requests).toEqual(["https://github.com/login/device/code", "https://github.com/login/oauth/access_token"]);
+    expect(await daemon.secrets.get("connection/github-work")).toContain(`Bearer ${ACCESS}`);
+  });
+
+  it("keeps the GitHub token form when no client id is configured", async () => {
+    const { env, home, daemon } = await boot();
+    const add = ["connector", "add", "github", "--title", "GitHub", "--url", "https://mcp.example.com/", "--auth", "key"];
+    expect((await run([...add, "--field", "token:header:Authorization:secret"], { env, home, platform: "linux" })).exitCode).toBe(0);
+    expect((await run(["unlock"], { env, home, platform: "linux", stdinText: PASSPHRASE })).exitCode).toBe(0);
+    let calls = 0;
+    const signed = await run(["connector", "signin", "github", "--label", "work"], {
+      env,
+      home,
+      platform: "linux",
+      stdinText: `Bearer ${SECRET}`,
+      fetch: () => {
+        calls += 1;
+        return Promise.reject(new Error("fetched"));
+      },
+    });
+    expect(signed.exitCode).toBe(0);
+    expect(calls).toBe(0);
+    expect(await daemon.secrets.get("connection/github-work")).toContain(SECRET);
+  });
+
   it("refuses an oauth connector with no remote url before any request", async () => {
     const { env, home } = await boot();
     let calls = 0;

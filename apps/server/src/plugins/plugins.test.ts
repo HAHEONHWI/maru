@@ -320,7 +320,8 @@ describe("plugins", () => {
       "notion",
       "slack",
     ]);
-    expect(catalog.every((entry) => entry.version === "1.0.0")).toBe(true);
+    const bumped = new Set(["cloudflare", "figma"]);
+    expect(catalog.every((entry) => entry.version === (bumped.has(entry.id) ? "1.1.0" : "1.0.0"))).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);
       expect(manifest.id).toBe(entry.id);
@@ -342,6 +343,12 @@ describe("plugins", () => {
       if (connector.transport === "http") expect(connector.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
       expect(connector.toolRules.length).toBeGreaterThan(0);
       expect(connector.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
+    }
+    for (const id of ["cloudflare", "figma"] as const) {
+      const connector = readPlugin(catalogDir(catalog, id)).connectors.find((item) => item.id === id);
+      expect(connector?.auth, id).toBe("oauth");
+      expect(connector?.keyFields, id).toEqual([]);
+      expect(connector?.transport, id).toBe("http");
     }
     const github = readPlugin(catalogDir(catalog, "github"));
     expect(github.connectors[0]?.auth).toBe("key");

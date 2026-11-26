@@ -6,6 +6,8 @@ description: Work with GitHub repositories, issues, and pull requests.
 
 The connector talks to GitHub's remote MCP server, signed in with a personal access token the user creates. Maru ships no token.
 
+When Maru's GitHub app is configured, `maru connector signin github --label <label>` signs in with one click instead: it prints a short code and opens GitHub's device page, where the user enters the code and approves. The token is stored the same way as a typed one. Until then, the steps below apply.
+
 ## Settings: a personal access token
 
 The user does this once, before the first connection. Settings shows the same list beside the connector.

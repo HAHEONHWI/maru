@@ -8,11 +8,12 @@ import type {
 } from "@modelcontextprotocol/client";
 import { OAuthError, checkState, createState, listenLoopback } from "./index.js";
 
-export const DEFAULT_CLIENT_METADATA_URL = "https://maru.chaeyn.com/oauth/client-metadata.json";
+export const DEFAULT_CLIENT_METADATA_URL = "https://google.maru.chaeyn.com/oauth/client-metadata.json";
 
 const CLIENT_METADATA_URL_ENV = "MARU_OAUTH_CLIENT_METADATA_URL";
 const CALLBACK_PATH = "/oauth/callback";
 const DEFAULT_EXPIRES_IN = 3600;
+const REFUSED_CLIENT_CODES: ReadonlySet<string> = new Set(["invalid_client", "invalid_request", "unauthorized_client"]);
 
 export class SignInError extends Error {
   override name = "SignInError";
@@ -37,8 +38,10 @@ export type ConnectorCredential = {
   readonly resource: string;
 };
 
+export type SignInClient = "typed" | "document" | "registered";
+
 export type SignInResult =
-  | { readonly ok: true; readonly credential: ConnectorCredential }
+  | { readonly ok: true; readonly credential: ConnectorCredential; readonly client: SignInClient }
   | { readonly ok: false; readonly reason: "needs_client" };
 
 export type RefreshResult =
@@ -75,7 +78,7 @@ export function parseClientMetadata(value: unknown): { readonly clientId: string
   return { clientId, redirectUris };
 }
 
-export async function signInConnector(input: {
+type SignInInput = {
   readonly serverUrl: string;
   readonly fetch: typeof fetch;
   readonly now: Date;
@@ -87,15 +90,50 @@ export async function signInConnector(input: {
   readonly readPaste?: () => string | Promise<string>;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
-}): Promise<SignInResult> {
-  const { auth, assertSecureTokenEndpoint, discoverOAuthServerInfo } = await loadSdk();
+  readonly log?: (message: string) => void;
+};
+
+type Sdk = Awaited<ReturnType<typeof loadSdk>>;
+
+type Attempt = {
+  readonly sdk: Sdk;
+  readonly input: SignInInput;
+  readonly fetchFn: typeof fetch;
+  readonly discovered: OAuthDiscoveryState;
+  readonly metadata: AuthorizationServerMetadata;
+};
+
+// Errors that mean the authorization server refused the client id. A WeakSet, not a subclass:
+// index.ts re-exports this module before OAuthError is defined.
+const refusedErrors = new WeakSet<Error>();
+
+export async function signInConnector(input: SignInInput): Promise<SignInResult> {
+  const sdk = await loadSdk();
   const fetchFn = bindSignal(input.fetch, input.signal);
-  const discovered = await discoverOAuthServerInfo(input.serverUrl, { fetchFn });
+  const discovered = await sdk.discoverOAuthServerInfo(input.serverUrl, { fetchFn });
   const metadata = requireS256(discovered.authorizationServerMetadata);
-  const metadataUrl = selectMetadataUrl(input, metadata);
-  if (input.clientId === undefined && metadataUrl === undefined && typeof metadata.registration_endpoint !== "string") {
+  const registers = typeof metadata.registration_endpoint === "string";
+  let metadataUrl = selectMetadataUrl(input, metadata);
+  if (metadataUrl !== undefined && registers && !(await documentServed(metadataUrl, fetchFn))) {
+    input.log?.("the client metadata document could not be read; registering a client instead");
+    metadataUrl = undefined;
+  }
+  if (input.clientId === undefined && metadataUrl === undefined && !registers) {
     return { ok: false, reason: "needs_client" };
   }
+  const attempt: Attempt = { sdk, input, fetchFn, discovered, metadata };
+  if (metadataUrl === undefined || !registers) return signInOnce(attempt, metadataUrl);
+  try {
+    return await signInOnce(attempt, metadataUrl);
+  } catch (error) {
+    if (!refusedClient(sdk, error)) throw error;
+    input.log?.("the authorization server refused the client metadata document; registering a client instead");
+    return signInOnce(attempt, undefined);
+  }
+}
+
+async function signInOnce(attempt: Attempt, metadataUrl: string | undefined): Promise<SignInResult> {
+  const { sdk, input, fetchFn, metadata } = attempt;
   const provider = new MemoryProvider(
     {
       ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
@@ -103,7 +141,7 @@ export async function signInConnector(input: {
     },
     metadataUrl,
   );
-  provider.saveDiscoveryState(discovered);
+  provider.saveDiscoveryState(attempt.discovered);
   const callback = await listenLoopback({
     path: CALLBACK_PATH,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
@@ -111,7 +149,7 @@ export async function signInConnector(input: {
     ...(input.readPaste === undefined ? {} : { readPaste: input.readPaste }),
     open: async (redirectUri) => {
       provider.redirectUri = redirectUri;
-      const result = await auth(provider, {
+      const result = await sdk.auth(provider, {
         serverUrl: input.serverUrl,
         fetchFn,
         ...(input.scope === undefined ? {} : { scope: input.scope }),
@@ -124,6 +162,7 @@ export async function signInConnector(input: {
     },
   });
   checkState(provider.state(), callback.params.state);
+  checkCallbackError(callback.params.error);
   const iss = callback.params.iss;
   if (iss !== undefined && iss !== metadata.issuer) {
     throw new OAuthError("token", "the callback issuer does not match");
@@ -132,7 +171,7 @@ export async function signInConnector(input: {
   if (code === undefined || code.length === 0) {
     throw new OAuthError("redirect", "the callback did not include a code");
   }
-  const authorized = await auth(provider, {
+  const authorized = await sdk.auth(provider, {
     serverUrl: input.serverUrl,
     fetchFn,
     authorizationCode: code,
@@ -140,8 +179,45 @@ export async function signInConnector(input: {
     ...(input.scope === undefined ? {} : { scope: input.scope }),
   });
   if (authorized !== "AUTHORIZED") throw new OAuthError("token", "the authorization server did not issue tokens");
-  assertSecureTokenEndpoint(metadata.token_endpoint);
-  return { ok: true, credential: credentialFrom(provider, metadata, input) };
+  sdk.assertSecureTokenEndpoint(metadata.token_endpoint);
+  const client = clientKind(input, metadataUrl);
+  input.log?.(`signed in with ${clientLabel(client)}`);
+  return { ok: true, credential: credentialFrom(provider, metadata, input), client };
+}
+
+function checkCallbackError(error: string | undefined): void {
+  if (error === undefined || error.length === 0) return;
+  if (REFUSED_CLIENT_CODES.has(error)) {
+    const refused = new OAuthError("client", `the authorization server refused the client (${error})`);
+    refusedErrors.add(refused);
+    throw refused;
+  }
+  throw new OAuthError("redirect", `the authorization server answered ${error.slice(0, 64)}`);
+}
+
+function refusedClient(sdk: Sdk, error: unknown): boolean {
+  if (error instanceof Error && refusedErrors.has(error)) return true;
+  return error instanceof sdk.OAuthError && REFUSED_CLIENT_CODES.has(error.code);
+}
+
+async function documentServed(url: string, fetchFn: typeof fetch): Promise<boolean> {
+  try {
+    const response = await fetchFn(url, { headers: { accept: "application/json" } });
+    if (!response.ok) return false;
+    return parseClientMetadata(await response.json()).clientId === url;
+  } catch {
+    return false;
+  }
+}
+
+function clientKind(input: { readonly clientId?: string }, metadataUrl: string | undefined): SignInClient {
+  if (input.clientId !== undefined) return "typed";
+  return metadataUrl === undefined ? "registered" : "document";
+}
+
+function clientLabel(client: SignInClient): string {
+  if (client === "typed") return "the typed client id";
+  return client === "document" ? "the client metadata document" : "a registered client";
 }
 
 export async function refreshConnector(
