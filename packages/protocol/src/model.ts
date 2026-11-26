@@ -3,6 +3,7 @@ import {
   boolean,
   integer,
   jsonValue,
+  jsonValueOf,
   nullable,
   number,
   object,
@@ -767,12 +768,17 @@ export const definitionHash = string({
   message: "must be 64 hex characters",
 });
 
+export const CONNECTION_TOOL_TITLE_MAX = 200;
+export const CONNECTION_TOOL_DESCRIPTION_MAX = 8000;
+/** Four times other JSON fields: real servers send schemas of tens of kilobytes, and Korean text is 3 bytes a character. */
+export const CONNECTION_TOOL_SCHEMA_BYTES = 131_072;
+
 export const connectionTool = object(
   {
     name: toolName,
-    title: string({ max: 200 }),
-    description: string({ max: 8000 }),
-    inputSchema: jsonValue,
+    title: string({ max: CONNECTION_TOOL_TITLE_MAX }),
+    description: string({ max: CONNECTION_TOOL_DESCRIPTION_MAX }),
+    inputSchema: jsonValueOf(CONNECTION_TOOL_SCHEMA_BYTES),
     effect: toolEffect,
     definitionHash,
   },

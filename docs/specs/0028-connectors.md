@@ -213,13 +213,14 @@ Maru's loop has no web or browser tool today (0027 §1 item 43). Until it does, 
 | State | Meaning | What the user sees |
 | --- | --- | --- |
 | `loading` | Connecting, or listing tools | A spinner in Settings |
-| `connected` | The last call or test worked | Tool count and last use |
+| `connected` | The last call or test worked | Tool count and last use, and the tools the service sent that Maru left out |
 | `needs_auth` | Installed, never signed in; or the refresh failed for good; or the key was rejected | A connect card; Sign in in Settings |
 | `needs_permission` | Signed in, but the service refused for missing scope or consent | A connect card that names what is missing |
 | `error` | Unreachable, the command would not start, or a protocol error; with the service's message | The message and Retry. No card |
 | `disabled` | The user turned it off | Greyed out; hidden from bots |
 
 - State is a stored value. A change sends a `connection` event (0027 §2.4). A list that failed to load is never shown as an empty list.
+- **Stored tools.** A tool's title is cut to 200 characters and its description to 8,000. The definition hash is taken from what is stored, so a cut tool keeps one hash between lists. A tool whose name is not letters, digits, `_` and `-`, or whose input schema is not JSON within 20 levels and 128 KiB of UTF-8, is left out. The rest connect, and the connection's detail names each tool left out and the field that failed, such as `flow_x: inputSchema must be at most 131072 UTF-8 bytes, not 140000`. Only more than 200 tools fails the whole list.
 - A failed start of a `stdio` server is retried with backoff from 30 seconds to 10 minutes. A call during that time gets the `error` at once.
 - A call to a connection that is not `connected` returns an error to the model that names the state and tells it to report, not to work around it.
 

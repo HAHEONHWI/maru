@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  CONNECTION_TOOL_DESCRIPTION_MAX,
+  CONNECTION_TOOL_TITLE_MAX,
   connection as connectionSchema,
   connectionTool as connectionToolSchema,
   connector as connectorSchema,
@@ -427,7 +429,7 @@ export async function testConnection(
   }
   const accepted = acceptTools(listed.tools, material.secrets, connector);
   if (!accepted.ok) return finishFailure(db, id, now, material.secrets, "failed", accepted.error);
-  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools });
+  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools, warning: accepted.warning });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
   if (stored.state !== "connected") return { outcome: "failed", error: connectionStateMessage(stored.state) };
   return { outcome: "ok", tools: stored.tools.length };
@@ -453,12 +455,14 @@ export async function replaceCachedTools(
   withTransaction(db, () => {
     const row = readConnection(db, id);
     if (row === null || row.state === "disabled") return;
-    if (sameToolHashes(row.tools, accepted.tools)) return;
+    const detail = row.state === "connected" ? accepted.warning : row.detail;
+    if (sameToolHashes(row.tools, accepted.tools) && row.detail === detail) return;
     const dropped = changedToolNames(row.tools, accepted.tools);
     if (dropped.length > 0) dropConnectorAllowlist(db, row.connector, dropped, now);
-    db.prepare("UPDATE connections SET tools = ?, tools_fetched_at = ? WHERE id = ?").run(
+    db.prepare("UPDATE connections SET tools = ?, tools_fetched_at = ?, detail = ? WHERE id = ?").run(
       JSON.stringify(accepted.tools),
       now,
+      detail,
       id,
     );
     appendEvent(db, { type: "connection", ref: id, createdAt: now });
@@ -651,7 +655,7 @@ async function settleOAuthList(
     applyConnection(db, id, now, { signal: "failed", message });
     return { ok: false, error: message };
   }
-  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools });
+  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools, warning: accepted.warning });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
   if (stored.state !== "connected") return { ok: false, error: connectionStateMessage(stored.state) };
   return { ok: true };
@@ -1023,6 +1027,8 @@ interface ConnectionWrite {
   readonly signal: ConnectionSignal;
   readonly message?: string;
   readonly tools?: Connection["tools"];
+  /** Which tools a `listed` write left out, and why. */
+  readonly warning?: string | null;
   readonly scopes?: readonly string[];
 }
 
@@ -1110,7 +1116,7 @@ function project(row: Connection, write: ConnectionWrite, now: string): StoredFi
   let tools = row.tools;
   let toolsFetchedAt = row.toolsFetchedAt;
   if (write.signal === "listed") {
-    detail = null;
+    detail = write.warning ?? null;
     lastError = null;
     const incoming = write.tools ?? [];
     const same = sameToolHashes(row.tools, incoming);
@@ -1186,47 +1192,66 @@ function changedToolNames(stored: Connection["tools"], incoming: Connection["too
   return names;
 }
 
-function acceptTools(
-  tools: readonly McpToolList[],
-  secrets: readonly string[],
-  connector: Connector,
-): { readonly ok: true; readonly tools: Connection["tools"] } | { readonly ok: false; readonly error: string } {
+type AcceptedTools =
+  | { readonly ok: true; readonly tools: Connection["tools"]; readonly warning: string | null }
+  | { readonly ok: false; readonly error: string };
+
+function acceptTools(tools: readonly McpToolList[], secrets: readonly string[], connector: Connector): AcceptedTools {
   if (tools.length > 200) return { ok: false, error: "the server returned too many tools" };
   const stored: Connection["tools"][number][] = [];
+  const skipped: string[] = [];
   for (const tool of tools) {
-    const name = redact(tool.name, secrets);
-    const title = redact(tool.title, secrets);
-    const description = redact(tool.description, secrets);
-    const inputSchema = redactValue(tool.inputSchema, secrets);
-    let hash: string;
-    try {
-      hash = definitionHash({ name, title, description, inputSchema });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "a tool from the server was not valid";
-      return { ok: false, error: redact(message, secrets) };
-    }
-    const effect = effectFor({
-      name,
-      userEffect: ruleEffect(connector.toolRules, name),
-      pluginEffect: null,
-      trustReadOnly: connector.trustReadOnly,
-      readOnlyHint: tool.readOnlyHint === true,
-      destructiveHint: tool.destructiveHint === true,
-    });
-    const parsed = parse(connectionToolSchema, {
-      name,
-      title,
-      description,
-      inputSchema,
-      effect,
-      definitionHash: hash,
-      ...(tool.readOnlyHint === true ? { readOnlyHint: true } : {}),
-      ...(tool.destructiveHint === true ? { destructiveHint: true } : {}),
-    });
-    if (!parsed.ok) return { ok: false, error: "a tool from the server was not valid" };
-    stored.push(parsed.value);
+    const accepted = acceptTool(tool, secrets, connector);
+    if (typeof accepted === "string") skipped.push(accepted);
+    else stored.push(accepted);
   }
-  return { ok: true, tools: stored };
+  if (skipped.length === 0) return { ok: true, tools: stored, warning: null };
+  const count = `${String(skipped.length)} ${skipped.length === 1 ? "tool" : "tools"}`;
+  return { ok: true, tools: stored, warning: clip(`Left out ${count} the server sent: ${skipped.join("; ")}`) };
+}
+
+/** The tool as stored, or why it was left out. */
+function acceptTool(tool: McpToolList, secrets: readonly string[], connector: Connector): Connection["tools"][number] | string {
+  const name = redact(tool.name, secrets);
+  const title = cutText(redact(tool.title, secrets), CONNECTION_TOOL_TITLE_MAX);
+  const description = cutText(redact(tool.description, secrets), CONNECTION_TOOL_DESCRIPTION_MAX);
+  const inputSchema = redactValue(tool.inputSchema, secrets);
+  const label = name.length === 0 ? "a tool with no name" : cutText(name, 128);
+  let hash: string;
+  try {
+    hash = definitionHash({ name, title, description, inputSchema });
+  } catch {
+    return `${label}: inputSchema must be JSON`;
+  }
+  const effect = effectFor({
+    name,
+    userEffect: ruleEffect(connector.toolRules, name),
+    pluginEffect: null,
+    trustReadOnly: connector.trustReadOnly,
+    readOnlyHint: tool.readOnlyHint === true,
+    destructiveHint: tool.destructiveHint === true,
+  });
+  const parsed = parse(connectionToolSchema, {
+    name,
+    title,
+    description,
+    inputSchema,
+    effect,
+    definitionHash: hash,
+    ...(tool.readOnlyHint === true ? { readOnlyHint: true } : {}),
+    ...(tool.destructiveHint === true ? { destructiveHint: true } : {}),
+  });
+  if (parsed.ok) return parsed.value;
+  const problems = parsed.issues.map((issue) => `${issue.path} ${issue.message}`.trim()).join(", ");
+  return `${label}: ${problems}`;
+}
+
+/** At most `max` UTF-16 units, never ending in half of a surrogate pair. */
+function cutText(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 function redactValue(value: unknown, secrets: readonly string[]): unknown {

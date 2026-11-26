@@ -207,23 +207,31 @@ export function tagged<const K extends string, V extends Variants>(
 const MAX_JSON_DEPTH = 20;
 const MAX_JSON_BYTES = 32_768;
 
+/** Any JSON value, at most 20 nested arrays or objects and `maxBytes` UTF-8 bytes of JSON.stringify. */
+export function jsonValueOf(maxBytes: number): Schema<unknown> & { readonly json: true } {
+  return {
+    json: true,
+    check: (value, path, issues) => {
+      if (!isJsonValue(value, 0)) {
+        return fail(issues, path, `must be JSON nested at most ${String(MAX_JSON_DEPTH)} levels deep`);
+      }
+      let encoded: string;
+      try {
+        encoded = JSON.stringify(value);
+      } catch {
+        return fail(issues, path, "must be JSON");
+      }
+      const bytes = utf8Bytes(encoded);
+      if (bytes > maxBytes) {
+        return fail(issues, path, `must be at most ${String(maxBytes)} UTF-8 bytes, not ${String(bytes)}`);
+      }
+      return true;
+    },
+  };
+}
+
 /** Any JSON value, at most 20 nested arrays or objects and 32768 UTF-8 bytes of JSON.stringify. */
-export const jsonValue: Schema<unknown> & { readonly json: true } = {
-  json: true,
-  check: (value, path, issues) => {
-    if (!isJsonValue(value, 0)) return fail(issues, path, "must be JSON");
-    let encoded: string;
-    try {
-      encoded = JSON.stringify(value);
-    } catch {
-      return fail(issues, path, "must be JSON");
-    }
-    if (utf8Bytes(encoded) > MAX_JSON_BYTES) {
-      return fail(issues, path, `must be at most ${String(MAX_JSON_BYTES)} UTF-8 bytes`);
-    }
-    return true;
-  },
-};
+export const jsonValue = jsonValueOf(MAX_JSON_BYTES);
 
 function utf8Bytes(value: string): number {
   let bytes = 0;

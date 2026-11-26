@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
@@ -138,6 +138,53 @@ describe("connection state", () => {
     await testConnection(db, secrets, auto, "auto-1", T0);
     expect(readConnection(db, "auto-1")?.toolsFetchedAt).toBe(fetchedAt);
     expect(eventsAfter(db, again)).toHaveLength(2);
+  });
+
+  it("keeps the tools it can store and names each one it leaves out", async () => {
+    const longKorean = "업무를 만든다. ".repeat(1_000);
+    const flowSized = { type: "object", properties: { contents: { type: "string", description: "본".repeat(13_000) } } };
+    const oversized = { type: "object", properties: { contents: { type: "string", description: "본".repeat(50_000) } } };
+    const fixture = await listenMcp(() => {
+      const server = new McpServer({ name: "fixture", version: "1.0.0" });
+      const tool = (name: string, description: string, schema: object) => {
+        server.registerTool(
+          name,
+          { title: "업".repeat(300), description, inputSchema: fromJsonSchema(schema) },
+          () => ({ content: [{ type: "text", text: "pong" }] }),
+        );
+      };
+      tool("flow_create_tasks", longKorean, flowSized);
+      tool("flow_oversized", "short", oversized);
+      tool("bad name", "short", { type: "object" });
+      tool("echo", "echo", { type: "object" });
+      return server;
+    });
+    const db = open();
+    const secrets = memorySecrets();
+    const client = createMcpClient();
+    closers.push(() => client.close?.() ?? Promise.resolve());
+    addConnector(db, httpTarget("flow", fixture.url), T0);
+    await addConnection(db, secrets, { id: "flow-1", connector: "flow", label: "primary" }, T0);
+
+    expect(await testConnection(db, secrets, client, "flow-1", T0)).toEqual({ outcome: "ok", tools: 2 });
+    const stored = readConnection(db, "flow-1");
+    expect(stored?.state).toBe("connected");
+    expect(stored?.tools.map((tool) => tool.name)).toEqual(["flow_create_tasks", "echo"]);
+    const flow = stored?.tools[0];
+    if (flow === undefined) throw new Error("missing tool");
+    expect(flow.title).toBe("업".repeat(200));
+    expect(flow.description).toBe(longKorean.slice(0, 8000));
+    expect(flow.inputSchema).toMatchObject(flowSized);
+    expect(flow.definitionHash).toBe(
+      definitionHash({ name: flow.name, title: flow.title, description: flow.description, inputSchema: flow.inputSchema }),
+    );
+    expect(stored?.detail).toMatch(/^Left out 2 tools the server sent: /);
+    expect(stored?.detail).toMatch(/flow_oversized: inputSchema must be at most 131072 UTF-8 bytes, not \d+/);
+    expect(stored?.detail).toContain("bad name: name must be letters, digits, _ and -");
+    expect(stored?.lastError).toBeNull();
+
+    await testConnection(db, secrets, client, "flow-1", T0);
+    expect(readConnection(db, "flow-1")?.tools).toEqual(stored?.tools);
   });
 
   it("reaches each connection state and keeps the previous tools after a failure", async () => {
@@ -466,12 +513,15 @@ describe("calls and refresh", () => {
       inputSchema: {},
     };
     const beforeInvalid = lastSeq(db);
-    await replaceCachedTools(db, secrets, "note-1", [invalid], T0);
-    expect(readConnection(db, "note-1")?.state).toBe("error");
-    expect(readConnection(db, "note-1")?.tools[0]?.description).toBe("changed");
+    await replaceCachedTools(db, secrets, "note-1", [listedTool(refreshed), invalid], T0);
+    expect(readConnection(db, "note-1")).toMatchObject({
+      state: "connected",
+      detail: "Left out 1 tool the server sent: bad name: name must be letters, digits, _ and -",
+    });
+    expect(readConnection(db, "note-1")?.tools.map((tool) => tool.description)).toEqual(["changed"]);
     expect(eventsAfter(db, beforeInvalid)).toHaveLength(1);
     const again = lastSeq(db);
-    await replaceCachedTools(db, secrets, "note-1", [invalid], T0);
+    await replaceCachedTools(db, secrets, "note-1", [listedTool(refreshed), invalid], T0);
     expect(eventsAfter(db, again)).toEqual([]);
   }, 60_000);
 

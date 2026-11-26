@@ -9,8 +9,6 @@ export const STDIO_START_ERROR = "the local server failed to start";
 const IDLE_MS = 600_000;
 const BACKOFF_START_MS = 30_000;
 const BACKOFF_CAP_MS = 600_000;
-const TITLE_MAX = 200;
-const DESCRIPTION_MAX = 8000;
 
 export interface McpClock {
   now(): number;
@@ -432,14 +430,11 @@ function toToolList(tool: {
   const destructiveHint = tool.annotations?.destructiveHint === true;
   return {
     name: tool.name,
-    title: clipText(tool.title ?? tool.name, TITLE_MAX),
-    description: clipText(tool.description ?? "", DESCRIPTION_MAX),
+    title: tool.title ?? tool.name,
+    description: tool.description ?? "",
     inputSchema: tool.inputSchema,
     ...(readOnlyHint ? { readOnlyHint: true } : {}),
     ...(destructiveHint ? { destructiveHint: true } : {}),
   };
 }
 
-function clipText(value: string, max: number): string {
-  return value.length > max ? value.slice(0, max) : value;
-}
