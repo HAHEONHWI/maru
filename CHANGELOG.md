@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The public line starts at 0.1.0. History from the previous line is not in this file.
 The steps that publish this version are in [docs/releasing.md](docs/releasing.md).
 
+## [0.1.2](https://github.com/chaeyn/maru/compare/v0.1.1...v0.1.2) (2026-11-26)
+
+
+### Bug Fixes
+
+* **desktop:** keep Computer use rows and the sign-in code field in their layout ([#1007](https://github.com/chaeyn/maru/issues/1007)) ([a551034](https://github.com/chaeyn/maru/commit/a551034e2ff0a39e2fc50ed8e5d3ff06a0fe04a2))
+* **desktop:** keep the Computer use settings rows in their layout ([5ec939e](https://github.com/chaeyn/maru/commit/5ec939eb4ba2365e1c0f63a887e1d65116676cf2)), closes [#1004](https://github.com/chaeyn/maru/issues/1004)
+* **desktop:** keep the sign-in code field and Continue on one line ([b746aeb](https://github.com/chaeyn/maru/commit/b746aeb2ffaebeebdaa0a82b1d9cfcdafb7d045c))
+* **install:** make node-pty spawn-helper executable in the server build ([4207100](https://github.com/chaeyn/maru/commit/420710072bfb0931849ddc8a987bc1d7e59b1c26)), closes [#1002](https://github.com/chaeyn/maru/issues/1002)
+* **install:** make node-pty spawn-helper executable in the server build ([#1003](https://github.com/chaeyn/maru/issues/1003)) ([088bc40](https://github.com/chaeyn/maru/commit/088bc40937c987c2d5b9005e9a1c5e06da4be7f1))
+* **server:** redial a dead join link at once and log why either side dropped it ([4238f01](https://github.com/chaeyn/maru/commit/4238f0116a02b35cea7cdc1978046d27ffa31f1b))
+* **server:** redial a dead join link at once and log why either side dropped it ([#1010](https://github.com/chaeyn/maru/issues/1010)) ([81f7ce9](https://github.com/chaeyn/maru/commit/81f7ce9910e8d49eb6045bad8cbf55aad286bad7))
+
 ## [0.1.1](https://github.com/chaeyn/maru/compare/v0.1.0...v0.1.1) (2026-11-26)
 
 
