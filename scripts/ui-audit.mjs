@@ -218,6 +218,11 @@ export const STATES = [
   { id: "sidebar-no-update", scenario: "default", enter: null },
   { id: "sidebar-update-ready", scenario: "update-ready", enter: null },
   {
+    id: "sidebar-update-server-behind",
+    scenario: "update-server-behind",
+    enter: null,
+  },
+  {
     id: "sidebar-update-restarting",
     scenario: "update-ready",
     enter: ["update-restart"],
@@ -640,6 +645,10 @@ export const SCENARIOS = {
   "uuid-bots": { messages: 0, query: { fakeUuidBots: "1" } },
   wide: { messages: 0, query: { fakeWide: "1" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
+  "update-server-behind": {
+    messages: 0,
+    query: { fakeUpdate: "server-behind" },
+  },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "usage-error": { messages: 0, query: { fakeUsage: "error" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },

@@ -36,7 +36,6 @@ import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { ReleaseUpdate } from './ReleaseUpdate'
-import { VersionMismatchNotice } from './VersionMismatchNotice'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
 import './fonts.css'
@@ -230,7 +229,6 @@ function Panel() {
           onOpenBotInfo={openBotInfo}
         />
         <ToastHost />
-        <VersionMismatchNotice />
         <ReleaseUpdate />
         <div className="assistant-body">
           <Sidebar

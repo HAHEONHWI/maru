@@ -4,27 +4,32 @@ import { useAssistantState } from './context'
 import { Icon } from './icons'
 import { OptionalUpdateDialog } from './ReleaseUpdate'
 import { assistantWorkRunning, installReadyUpdate } from './release-update'
-import { fakeSidebarUpdateVersion, nextSidebarUpdateVersion } from './sidebar-update'
+import {
+  fakeSidebarUpdate,
+  nextSidebarUpdate,
+  sidebarUpdateLabel,
+  type SidebarUpdate,
+} from './sidebar-update'
 import './sidebar-update.css'
 import { Hint } from './ui'
 
 type HintSide = 'top' | 'right'
 
-function fakeVersion(): string | null {
-  return typeof window === 'undefined' ? null : fakeSidebarUpdateVersion(window.location.search)
+function fakeUpdate(): SidebarUpdate | null {
+  return typeof window === 'undefined' ? null : fakeSidebarUpdate(window.location.search)
 }
 
-function useOfferedVersion(fake: string | null): string | null {
-  const [live, setLive] = useState<string | null>(null)
+function useOfferedUpdate(fake: SidebarUpdate | null): SidebarUpdate | null {
+  const [live, setLive] = useState<SidebarUpdate | null>(null)
   useEffect(() => {
     if (fake) return
     const api = window.maru?.updater
     if (!api) return
     let active = true
-    let previous: string | null = null
+    let previous: SidebarUpdate | null = null
     const apply = (snapshot: UpdaterSnapshot) => {
       if (!active) return
-      previous = nextSidebarUpdateVersion(previous, snapshot)
+      previous = nextSidebarUpdate(previous, snapshot)
       setLive(previous)
     }
     void api.get().then(apply)
@@ -49,8 +54,8 @@ async function workspaceRunning(): Promise<boolean> {
 }
 
 export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide }) {
-  const fake = fakeVersion()
-  const version = useOfferedVersion(fake)
+  const fake = fakeUpdate()
+  const update = useOfferedUpdate(fake)
   const state = useAssistantState()
   const [busy, setBusy] = useState(false)
   const [warning, setWarning] = useState(false)
@@ -63,8 +68,18 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
       setDialog(false)
       setProblem(null)
       const api = window.maru?.updater
-      if (fake || !api) return
+      if (fake || !api || !update) return
       try {
+        if (update.target === 'server') {
+          const outcome = await api.updateServer()
+          setBusy(false)
+          if (!outcome.ok) {
+            setWarning(false)
+            setProblem(outcome.message)
+            setDialog(true)
+          }
+          return
+        }
         const result = await installReadyUpdate({
           get: () => api.get(),
           check: () => api.check(),
@@ -94,14 +109,14 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
         setBusy(false)
       }
     },
-    [fake, state],
+    [fake, state, update],
   )
 
-  if (!version) return null
+  if (!update) return null
 
   return (
     <>
-      <Hint label={version} side={hintSide}>
+      <Hint label={sidebarUpdateLabel(update)} side={hintSide}>
         <button
           type="button"
           className="sidebar-footer-update"

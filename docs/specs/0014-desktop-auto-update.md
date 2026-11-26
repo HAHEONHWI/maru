@@ -184,9 +184,11 @@ stable release. The release-day order is [docs/releasing.md](../releasing.md).
 
 ### UI
 
-- Sidebar footer: when an update is ready, a primary cloud-download button
-  takes the Connect apps slot. It is the only update control; there is no
-  banner at the top of the window. The tooltip is the version. One click
+- Sidebar footer: as soon as an update is known (available, downloading,
+  ready, an optional feed update, or app and server on different versions,
+  spec [0048](0048-joint-update.md)), a primary cloud-download button takes
+  the Connect apps slot. It is the only update control; there is no banner at
+  the top of the window in any state. The tooltip is the version. One click
   turns the icon into a spinner and runs the check, download, and restart
   flow (spec [0045](0045-shared-release.md)). The spinner stays until the app
   quits. On failure the icon comes back and a dialog shows the error.

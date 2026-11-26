@@ -15,8 +15,8 @@ In production the desktop app and the paired Maru Server stay on the same releas
 | A 30-minute check on the desktop, on app start, and on wake from sleep | Updating a server that the desktop refuses for being below `minServer` (the connection is not live) |
 | A 30-minute check of `support.json` on the server, logged when a newer release exists | Updating the server by itself without a person |
 | `server.update` on the server, run by the person only | A `maru update` command |
-| One update action in the sidebar button and the restart notice | A new design token |
-| A banner when the app and the server run different versions | Nightly builds of the server (their feed names no source archive) |
+| One update action in the sidebar button | A new design token |
+| The sidebar button when the app and the server run different versions | Nightly builds of the server (their feed names no source archive) |
 | Beta builds of the server (`install.sh --server` with `MARU_CHANNEL=beta`) | |
 
 ## Checks
@@ -60,17 +60,18 @@ Any failure returns the status to `ready`, leaves the app as it was, and shows t
 
 ## Version mismatch
 
-The updater snapshot carries `server`, the paired server's release version or null. When it differs from the app's version, a banner in the same style as the restart notice shows:
+The updater snapshot carries `server`, the paired server's release version or null. When it differs from the app's version, the sidebar update button (spec [0014](0014-desktop-auto-update.md)) appears. There is no banner at the top of the window.
 
-| Situation | Text | Action |
+| Situation | Tooltip | One press |
 |---|---|---|
-| Server behind | `Maru Server is <server>. This app is <app>.` | Update Maru Server: `server.update` to the app's version |
-| App behind | `This app is <app>. Maru Server is <server>.` | Update Maru: an update check, which downloads the newer app |
+| Server behind, no app update known | `Maru Server <app>` | `server.update` to the app's version |
+| Server behind, app update known | the new version | the joint update, which brings the server to the new version first |
+| App behind | `<server>` | an update check, the download, and the joint update |
 
-A failure replaces the text with the reason. Dismiss hides the banner for that pair of versions. The banner stays hidden while a forced update owns the screen, and `minSupported` still forces as in spec 0045.
+When a server read shows the app behind (on connect or reconnect), the desktop starts an update check at once instead of waiting for the 30-minute timer, unless automatic checks are off. A failure brings the icon back and shows the reason in the button's dialog. The button stays hidden while a forced update owns the screen, and `minSupported` still forces as in spec 0045.
 
 ## Test plan
 
 - Server: `startReleaseCheck` with fake timers (start, 30 minutes, stop, failed read). `createSelfUpdate` with a fake installer (success, already current, failed install leaves no restart, downgrade, no install, no service, busy). The restart helper with a fake `curl` (success drops `app.previous`, timeout puts it back). `server.update` dispatch: a paired app and the CLI run it, a bot and a joined computer are refused.
 - Installer: `MARU_SERVER_KEEP_PREVIOUS=1` keeps `app.previous`.
-- Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the banner. The banner shows each side, the failure reason, and stays hidden when versions match or an update is forced.
+- Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the sidebar button. A server that is ahead starts a check at once. The button appears for a mismatch either way, shows the failure reason in its dialog, and stays hidden when versions match or an update is forced.
