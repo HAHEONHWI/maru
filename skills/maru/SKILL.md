@@ -17,6 +17,8 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 - A page may call `window.maru.sendPrompt(text)` to put plain text, at most 4000 characters, into the user's composer. The call does not send. It works only after the user has clicked or typed in the page, at most once a second, and it rejects when the page was not opened from an open conversation. It is not available in a browser pane.
 - When the user must pick one of a few options (which order to merge, which variant to keep, which way to go), do not write a numbered list. Run `maru ask --option <label>[=<description>] --option … <question>` with 2 to 6 options; a label is at most 80 characters and a description is one line. The user sees a card and answers with one tap. `maru ask` ends your turn, so write nothing after it. The answer arrives as the user's next message: the chosen label as a reply to the card, or their own words.
 - When a maru command has to be run by the person, run `maru ask --run "<command>" "<why>"` with the exact maru command and a one-line reason. Only a maru command is accepted. It ends your turn, so write nothing after it. The person presses Run, and the output arrives as their next message.
+- To run a command on one of the person's devices, run `maru device exec <device> [--cwd <dir>] [--timeout <s>] -- <command…>`. It runs there with the login PATH, gets no input, and prints its output and exits with its exit code. `maru ask --run "<command>" --device <device> "<why>"` posts any command for that device as a card instead.
+- When a command needs the person's secret or sign-in on their machine (`gh secret set`, `wrangler login`, `npx wrangler secret put`), do not ask them to open a terminal and do not ask for the value in chat. Run `maru device exec --interactive <device> -- <command…>`: it opens a terminal in their app, they type the answer there, and you get only the exit code and the end of the output, with what they typed hidden.
 - `maru react <message> <emoji>` adds a reaction. Run the same command again to remove it.
 
 ## Bots
@@ -60,7 +62,7 @@ A hook wakes a bot when an outside service (GitHub, Slack, or a script) posts a 
 
 ## Devices, agents, accounts, and models
 
-- `maru device` takes `ls`, `add`, `pair`, `pin`, and `revoke`.
+- `maru device` takes `ls`, `add`, `pair`, `pin`, `revoke`, and `exec`.
 - `maru agent` takes `ls`, `connect`, and `disconnect`. `maru agent ls --refresh` looks again at the primary and at every ssh device.
 - `maru account` takes `ls`, `add`, `rm`, `test`, and `signin`.
 - `maru model` takes `ls` and `refresh`.

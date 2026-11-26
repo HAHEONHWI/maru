@@ -30,6 +30,14 @@ function parseWorkerTarget(raw: unknown): { agentId: string; workerId: string } 
   return { agentId: value.agentId, workerId: value.workerId }
 }
 
+function parseExecTarget(
+  value: Record<string, unknown>,
+): { agentId: string; workerId: string; execId: string } | null {
+  if (typeof value.execId !== 'string' || value.execId === '') return null
+  const agentId = typeof value.agentId === 'string' ? value.agentId : ''
+  return { agentId, workerId: value.execId, execId: value.execId }
+}
+
 function parseWorkerStart(raw: unknown): WorkersStartInput | null {
   const value = record(raw)
   if (!value) return null
@@ -52,7 +60,7 @@ function parseWorkerStart(raw: unknown): WorkersStartInput | null {
 function parseTerminalAttach(raw: unknown): WorkerTerminalAttachInput | null {
   const value = record(raw)
   if (!value) return null
-  const target = parseWorkerTarget(value)
+  const target = parseExecTarget(value) ?? parseWorkerTarget(value)
   if (!target) return null
   if (value.mode !== 'watch' && value.mode !== 'control') return null
   if (typeof value.cols !== 'number' || typeof value.rows !== 'number') return null

@@ -138,8 +138,11 @@ export function attachTerminals(
     };
     socket.on("message", (data, isBinary) => {
       if (isBinary) {
-        if (grant.mode === "control" && pty !== null && !exited)
-          pty.write(decoder.write(bytesOf(data)));
+        if (grant.mode === "control" && pty !== null && !exited) {
+          const typed = decoder.write(bytesOf(data));
+          grant.typed?.(typed);
+          pty.write(typed);
+        }
         return;
       }
       const text = bytesOf(data).toString("utf8");

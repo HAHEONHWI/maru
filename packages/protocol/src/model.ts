@@ -335,15 +335,22 @@ export const runOutcome = tagged("by", {
 });
 export type RunOutcome = Infer<typeof runOutcome>;
 
-/** A command the person can run with one press. `text` carries a plain-text copy for older clients. */
+/**
+ * A command the person can run with one press. `text` carries a plain-text copy for older clients.
+ * `device`, when present, is the device the command runs on in a terminal the person types into, and
+ * `exec` is the id of that terminal while the command runs (`terminal.open` target `exec`).
+ */
 export const runCard = object(
   { command: runCommandText, reason: runReasonText, binding: runBindingText, approval: id },
-  { outcome: runOutcome },
+  { outcome: runOutcome, device: id, exec: id },
 );
 export type RunCard = Infer<typeof runCard>;
 
-/** What `maru ask --run` sends. The server stores the binding hash of `command`. */
-export const runRequest = object({ command: runCommandText, reason: runReasonText });
+/**
+ * What `maru ask --run` sends. The server stores the binding hash of `command`. With `device`, the
+ * command may be any program, and Run starts it in a terminal on that device.
+ */
+export const runRequest = object({ command: runCommandText, reason: runReasonText }, { device: id });
 export type RunRequest = Infer<typeof runRequest>;
 
 /**

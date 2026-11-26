@@ -65,6 +65,7 @@ import {
 import { acpRequestHandlers, closeJoinedAcp, settleRestartedAcpWorkers } from "./acp-requests.js";
 import { workerRequestHandlers } from "./worker-requests.js";
 import { terminalRequestHandlers } from "./terminal-requests.js";
+import { execRequestHandlers } from "../exec/requests.js";
 import { reportOwnAgents } from "./agents.js";
 import { importFilesHandler } from "../import/agents/remote.js";
 import { createJoinWriter, type JoinWriter } from "./join-write.js";
@@ -131,6 +132,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       runEnv: runEnvOf(options.runEnv ?? process.env),
       ...(options.loadPty === undefined ? {} : { loadPty: options.loadPty }),
     }),
+    ...execRequestHandlers({ runEnv: runEnvOf(options.runEnv ?? process.env) }),
     "primary.moved": async (params) => {
       if (params.address === null) {
         logger.write("info", "join-moved", { name: params.name });

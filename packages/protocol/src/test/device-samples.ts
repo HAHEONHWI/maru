@@ -147,4 +147,12 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "device.exec": {
+    params: [
+      { exec: "exec-1", command: ["echo", "ok"], cwd: null, timeoutMs: 60_000, interactive: false },
+      { exec: "exec-2", command: ["gh", "secret", "set", "TEST_KEY"], cwd: "/tmp/work", timeoutMs: 600_000, interactive: true },
+    ],
+    part: [{ tmux: "maru-exec:@3" }],
+    result: [{ exitCode: 0, stdout: "ok\n", stderr: "" }],
+  },
 };

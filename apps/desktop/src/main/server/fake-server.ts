@@ -2509,6 +2509,7 @@ export class FakeMaruServer {
       }
       case 'terminal.open': {
         const { target, mode } = request.params
+        if (target.kind === 'exec') return this.#openExecTerminal(target.id, mode)
         if (target.kind !== 'worker') return fail('not_found', 'run terminals are not in the fake')
         const worker = this.#workers.get(target.id)
         if (!worker) return fail('not_found', `no worker ${target.id}`)
@@ -2817,6 +2818,21 @@ export class FakeMaruServer {
     for (const socket of this.#wss.clients) socket.terminate()
     await new Promise<void>((resolve) => this.#wss.close(() => resolve()))
     await new Promise<void>((resolve) => this.#http.close(() => resolve()))
+  }
+
+  /** A device run card's terminal: the fake opens it like a Worker terminal named `exec:<id>`. */
+  #openExecTerminal(id: string, mode: 'watch' | 'control') {
+    const ticket = randomBytes(12).toString('hex')
+    this.#terminalTickets.set(ticket, { workerId: `exec:${id}`, mode })
+    this.terminalOpens.push({ workerId: `exec:${id}`, mode })
+    return {
+      ok: true as const,
+      result: {
+        ticket,
+        path: `/terminal/${ticket}`,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    }
   }
 
   #store(frame: EventFrame): void {

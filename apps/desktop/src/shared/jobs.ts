@@ -135,6 +135,8 @@ export type WorkerTerminalAttachInput = {
   readonly mode: WorkerTerminalMode
   readonly cols: number
   readonly rows: number
+  /** The terminal of a command the person answers (a device run card), instead of a Worker's. */
+  readonly execId?: string
 }
 
 export type WorkerTerminalAttachResult =

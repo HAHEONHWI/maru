@@ -16,6 +16,7 @@ function toMode(control: RunControl): WorkerTerminalMode {
 export function ServerWorkerTerminal({
   agentId,
   workerId,
+  execId,
   label,
   screenLabel,
   controlRequest,
@@ -24,6 +25,8 @@ export function ServerWorkerTerminal({
 }: {
   agentId: string
   workerId: string
+  /** Attach to the terminal of a command the person answers, not to a Worker's. */
+  execId?: string
   label: string
   screenLabel: string
   controlRequest: RunControl
@@ -71,6 +74,7 @@ export function ServerWorkerTerminal({
       const result = await api.terminalAttach({
         agentId,
         workerId,
+        ...(execId ? { execId } : {}),
         mode: toMode(nextControl),
         cols,
         rows,
@@ -100,7 +104,7 @@ export function ServerWorkerTerminal({
       }
       return { ok: true }
     },
-    [agentId, workerId, api, detachCurrent],
+    [agentId, workerId, execId, api, detachCurrent],
   )
 
   const switchControl = useCallback(

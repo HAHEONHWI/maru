@@ -1,4 +1,5 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
+import { execAskParams, execAskPart, execResult } from "./exec.js";
 import { id, importSourceName, permissionMode, timestamp, workerPrompt } from "./model.js";
 import { array, boolean, integer, isPlainObject, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
 
@@ -119,6 +120,11 @@ export const DEVICE_REQUESTS = {
     params: object({ name: string({ min: 1, max: 200 }), address: nullable(string({ min: 1, max: 2048, pattern: /^wss?:\/\/\S+$/, message: "must be a ws or wss URL" })) }),
     part: object({}),
     result: object({}),
+  },
+  "device.exec": {
+    params: execAskParams,
+    part: execAskPart,
+    result: execResult,
   },
   "terminal.resize": {
     params: object({ terminal: id, cols: integer({ min: 1, max: 1000 }), rows: integer({ min: 1, max: 1000 }) }),

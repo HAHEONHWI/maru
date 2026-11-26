@@ -57,6 +57,7 @@ import { refreshSshAgents } from "../agents/ssh.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
 import type { TicketStore } from "../terminal/tickets.js";
 import { openTerminal } from "../terminal/open.js";
+import { deviceExec } from "../exec/device-exec.js";
 import {
   editConversation,
   retryConversation,
@@ -246,6 +247,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     applyReport(db, caller.id, params, now());
     return {};
   },
+  "device.exec": (services, caller, params) => deviceExec(services, caller, params),
   "pin.list": ({ db }) => atSeq(db, () => ({ pins: listPins(db) })),
   "pin.set": ({ db, now }, _caller, params) => setPin(db, params, now().toISOString()),
   "pin.clear": ({ db, now }, _caller, params) => clearPin(db, params, now().toISOString()),

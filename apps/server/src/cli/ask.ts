@@ -12,6 +12,8 @@ const MAX_OPTIONS = 6;
 export const ASK_USAGE = `  ask --option <label>[=<description>] --option … <question>
                                        ask the person to pick one of 2 to 6 options, then end the turn
   ask --run "<command>" "<why>"        post that maru command; Run runs it once, then end the turn
+  ask --run "<command>" --device <device> "<why>"
+                                       post any command; Run opens it in a terminal on that device
 `;
 
 export type AskArgs = ChoiceRequest | RunRequest;

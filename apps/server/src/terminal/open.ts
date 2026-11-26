@@ -5,6 +5,7 @@ import type { Caller, Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { findRecord, openSource, requireRunnable } from "../runs/runs.js";
 import { readWorker } from "../workers/workers.js";
+import { execGrant } from "../exec/terminal.js";
 import type { TerminalGrant } from "./tickets.js";
 
 export async function openTerminal(
@@ -15,7 +16,9 @@ export async function openTerminal(
   const grant =
     params.target.kind === "run"
       ? await runGrant(services, caller, params.target.device, params.target.id, params.mode)
-      : workerGrant(services, caller, params.target.id, params.mode);
+      : params.target.kind === "exec"
+        ? execGrant(services.db, caller.kind === "bot", params.target.id, params.mode, actorOf(caller))
+        : workerGrant(services, caller, params.target.id, params.mode);
   const { ticket, expiresAt } = services.tickets.issue(grant);
   return { ticket, path: "/terminal/" + ticket, expiresAt };
 }

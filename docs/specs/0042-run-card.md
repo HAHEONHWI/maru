@@ -39,6 +39,8 @@ run: {
   binding: string             // sha256 hex of the command, 64 characters
   approval: string            // the approval row
   outcome?: { by: "ran" | "failed"; exitCode: number } | { by: "dismissed" }
+  device?: string             // a device card: the command runs there, in a terminal (#957)
+  exec?: string               // set while that terminal is open (terminal.open target exec)
 }
 ```
 
@@ -72,11 +74,17 @@ Dismiss calls `approval.resolve` with `deny`. The card's outcome becomes `dismis
 
 After Run the card shows `Exit N` and locks on every client through the message event. A second resolve does not run the command again.
 
+### A command on a device (#957)
+
+`maru ask --run "<command>" --device <device> "<why>"` posts a card whose command may be any program with its arguments, still without shell syntax. The card carries `device`, and the binding hashes `{ command, device }`, so Run cannot move it to another device. Run starts the command as an interactive `device.exec` (spec 0027 §2.9, Running a command on a device) and returns at once. When the window is open the card gains `exec`, and the app draws the terminal inside the card; the person answers prompts there. When the command ends the card locks with the exit code, and the tail of the terminal, with each typed line hidden, arrives as the person's next message. A bot's `maru device exec --interactive` posts the same card already running: it has `exec` and no buttons.
+
 ### Desktop and web
 
 The card is drawn in place of the bubble (DESIGN.md, Run card). Desktop and web share that renderer. The reason is the title. The command is a monospace block that scrolls when it is long. Run and Dismiss use the same buttons as a draft card's Send and Discard. A double click resolves once. The buttons stay disabled, labelled Running… or Dismissing…, until the message arrives with an outcome. A refusal is shown on the card and the buttons work again. A run approval is tracked so Run can resolve it, and it does not join the ask dock.
 
-`npm run ui:audit` states: `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-dismissed`.
+A device card's Run reads Run in terminal, with a line under the command saying that what the person types stays out of the chat. While `exec` is set the card shows Waiting for your answer and a terminal in control mode, and no buttons.
+
+`npm run ui:audit` states: `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-dismissed`, `run-card-device`.
 
 ## Security & approvals
 
@@ -88,4 +96,5 @@ Only a `maru` command can be posted. The press runs the command whose hash was s
 - `apps/server/src/approvals/run.test.ts`: Run applies `maru profile write` once and the next turn sees the output; a changed command cannot be run; a non-maru command is refused at post; a failed `maru` command locks with its exit code and still posts the output; Dismiss and expiry lock the card as dismissed and do not start a turn. Audit rows name the bot and the device.
 - `apps/desktop/src/renderer/assistant/RunCard.test.tsx`: the command, one resolve for a double click, Dismiss, a refusal that can be tried again, and the ran, failed, and dismissed states.
 - `apps/desktop/src/main/server/approvals.test.ts`: a run approval resolves and stays out of the ask dock.
-- `npm run ui:audit` states `run-card-open`, `run-card-ran`, `run-card-failed`, and `run-card-dismissed`.
+- `apps/server/src/exec/device-exec.test.ts`: a device card binds its device, Run opens the terminal on a joined device, and the typed line stays out of the posted output and every stored row; a card for an unknown device is refused.
+- `npm run ui:audit` states `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-dismissed`, and `run-card-device`.

@@ -1137,6 +1137,7 @@ function runCard(
   command: string,
   outcome: RunCard['outcome'],
   reason: string,
+  device: string | null = null,
 ): Message {
   const run: RunCard = {
     command,
@@ -1144,6 +1145,8 @@ function runCard(
     binding: 'a'.repeat(64),
     approval: `appr-${name}`,
     outcome,
+    device,
+    exec: null,
   }
   return msg('assistant', `${reason}\n\n${command}`, timestamp, { id: `run:fake-${name}`, run })
 }
@@ -1162,6 +1165,14 @@ function seedRunCards(start: number): Message[] {
     ),
     runCard('dismissed', start + 90 * SECOND, RUN_COMMAND, { by: 'dismissed' }, 'Skip this one'),
     runCard('open', start + 120 * SECOND, RUN_LONG, null, 'Save a long preference'),
+    runCard(
+      'device',
+      start + 150 * SECOND,
+      'gh secret set TEST_KEY --env release',
+      null,
+      'Store the release key',
+      'dev-laptop',
+    ),
   ]
 }
 

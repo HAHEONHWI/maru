@@ -5,6 +5,7 @@ import { redactStoredText } from "../tools/redact.js";
 export const RUN_OUTPUT_MAX = 4000;
 
 export const NOT_MARU = "only a maru command can be posted on a run card";
+export const NOT_PROGRAM = "a run command is one program and its arguments, with no shell operators";
 export const NEEDS_RUN = "maru ask --run needs a command and a one-line reason";
 export const ONE_LINE = "a reason is one line";
 export const UNMATCHED_QUOTE = "a run command has an unmatched quote";
@@ -37,6 +38,21 @@ export function checkedCommand(command: string): string {
   return trimmed;
 }
 
+/** A command for a device card: any program and its arguments, with no shell operators. */
+export function checkedDeviceCommand(command: string): string {
+  const trimmed = command.trim();
+  if (trimmed.length === 0) throw new RunCommandError(NOT_PROGRAM);
+  if (trimmed.length > RUN_COMMAND_MAX) throw new RunCommandError(COMMAND_TOO_LONG);
+  if (SHELL.test(trimmed)) throw new RunCommandError(NOT_PROGRAM);
+  if (tokenize(trimmed).length === 0) throw new RunCommandError(NOT_PROGRAM);
+  return trimmed;
+}
+
+/** The argv of a device card's command. */
+export function deviceCommandArgv(command: string): string[] {
+  return tokenize(checkedDeviceCommand(command));
+}
+
 /** Argv for `run()`, including the leading `maru`. The caller drops that token. */
 export function commandArgv(command: string): string[] {
   return tokenize(checkedCommand(command));
@@ -50,13 +66,15 @@ export function checkedReason(reason: string): string {
   return line;
 }
 
-export function runBindingOf(command: string): string {
-  return approvalBinding({ address: "maru", tool: "run", arguments: { command } });
+/** The hash a card binds. A device card binds its device too, so Run cannot move it to another one. */
+export function runBindingOf(command: string, device?: string): string {
+  const args = device === undefined ? { command } : { command, device };
+  return approvalBinding({ address: "maru", tool: "run", arguments: args });
 }
 
-export function prepareRun(command: string, reason: string): PreparedRun {
-  const checked = checkedCommand(command);
-  return { command: checked, reason: checkedReason(reason), binding: runBindingOf(checked) };
+export function prepareRun(command: string, reason: string, device?: string): PreparedRun {
+  const checked = device === undefined ? checkedCommand(command) : checkedDeviceCommand(command);
+  return { command: checked, reason: checkedReason(reason), binding: runBindingOf(checked, device) };
 }
 
 /** Plain text an older client shows in place of the card. */

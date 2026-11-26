@@ -502,4 +502,28 @@ describe('Workers from Maru Server', () => {
       }),
     ).resolves.toEqual({ ok: false, error: 'This Worker has no live terminal.' })
   })
+
+  it('opens the terminal of a device run card through terminal.open with an exec target', async () => {
+    const h = await setup()
+    const opened = await h.api.terminalAttach?.({
+      agentId: 'chief',
+      workerId: 'exec-1',
+      execId: 'exec-1',
+      mode: 'control',
+      cols: 80,
+      rows: 24,
+    })
+    expect(opened?.ok).toBe(true)
+    if (!opened?.ok) throw new Error('expected exec attach')
+    h.api.terminalInput?.(opened.sessionId, 'answer\r')
+    await vi.waitFor(() =>
+      expect(h.server.terminalInputs).toContainEqual({
+        workerId: 'exec:exec-1',
+        mode: 'control',
+        data: 'answer\r',
+      }),
+    )
+    h.api.terminalDetach?.(opened.sessionId)
+    expect(h.server.terminalOpens).toEqual([{ workerId: 'exec:exec-1', mode: 'control' }])
+  })
 })
