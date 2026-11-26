@@ -5,6 +5,7 @@ import { DEFAULT_RUNS_SESSION, describeSshFailure, remotePath, shellQuote, sshEr
 import type { AcpEndSignal } from "./acp-end.js";
 
 const KILL_AFTER_MS = 1_000;
+const REMOTE_STOP_MS = 15_000;
 const DIRECTORY_MODE = 0o700;
 const STDERR_MAX = 8_192;
 const START_PID_MS = 5_000;
@@ -403,10 +404,7 @@ async function maintain(link: SshLink): Promise<void> {
     const outcome = await connectOnce(link).catch((error: unknown): ConnectOutcome =>
       connectFailure(link, error instanceof Error ? error.message : "the ssh connection failed"),
     );
-    if (linkEnded(link)) {
-      finishLink(link, null, "agent-exit");
-      return;
-    }
+    if (linkEnded(link)) return;
     if (outcome.kind === "agent-exit") {
       finishLink(link, outcome.code, "agent-exit");
       return;
@@ -425,10 +423,7 @@ async function maintain(link: SshLink): Promise<void> {
     }
     safeOnLink(link.target, reconnectingProgress(link.target.deviceName));
     await sleep(link, link.delay);
-    if (linkEnded(link)) {
-      finishLink(link, null, "agent-exit");
-      return;
-    }
+    if (linkEnded(link)) return;
     link.delay = nextReconnectDelay(link.delay, link.timing.maxMs);
   }
 }
@@ -760,7 +755,7 @@ function killRemote(target: SshAcpTarget, pgid: string | null): Promise<void> {
     const timer = setTimeout(() => {
       killer.kill("SIGKILL");
       resolve();
-    }, KILL_AFTER_MS);
+    }, REMOTE_STOP_MS);
     const done = (): void => {
       clearTimeout(timer);
       resolve();
