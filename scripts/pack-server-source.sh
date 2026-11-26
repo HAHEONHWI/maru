@@ -1,6 +1,6 @@
 #!/bin/sh
 # Packs the committed tree of <commit> as <out-dir>/maru-server-<version>.tar.gz, under the top
-# folder maru-<version>-<commit>/. install.sh --server with MARU_CHANNEL=beta builds it.
+# folder maru-<version>-<commit>/. install.sh --server builds it (stable and Beta lines).
 # git archive takes only committed files, so nothing untracked or git-ignored (.env, keys) gets in.
 # Usage: pack-server-source.sh <version> <commit> <out-dir>
 set -eu

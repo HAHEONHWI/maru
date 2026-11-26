@@ -36,7 +36,8 @@ command -v node >/dev/null 2>&1 || {
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UPLOADED_NAMES="$(mktemp)"
-trap 'rm -f "${UPLOADED_NAMES}"' EXIT
+UPLOADED_PATHS="$(mktemp)"
+trap 'rm -f "${UPLOADED_NAMES}" "${UPLOADED_PATHS}"' EXIT
 
 export AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
 export AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
@@ -58,8 +59,35 @@ upload() {
   aws s3 cp "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
   # A channel folder is overwritten by every build, and the CDN would keep serving the old installer
   # next to the new checksum for hours. no-cache makes it ask the bucket each time.
-  aws s3 cp "${src}" "${BUCKET}/${FEED_PREFIX}/${name}" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
+  to_feed "${src}" "${FEED_PREFIX}" "${name}"
   printf '%s\n' "${name}" >> "${UPLOADED_NAMES}"
+  printf '%s\n' "${src}" >> "${UPLOADED_PATHS}"
+}
+
+to_feed() {
+  aws s3 cp "$1" "${BUCKET}/$2/$3" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
+}
+
+# A stable release also becomes the build of each Beta or Nightly feed that is older or empty, so
+# those apps update to it and install.sh --server on that line builds it. support.json and the
+# updater ymls go last, after the files they name. Each channel reads latest-mac.yml or <channel>-mac.yml.
+fall_through() {
+  local channel="$1"
+  local prefix="desktop/0/${channel}"
+  local src name
+  while IFS= read -r src; do
+    case "$(basename "${src}")" in
+      *.yml | support.json) ;;
+      *) to_feed "${src}" "${prefix}" "$(basename "${src}")" ;;
+    esac
+  done <"${UPLOADED_PATHS}"
+  if [ -f "${RELEASE_DIR}/support.json" ]; then
+    to_feed "${RELEASE_DIR}/support.json" "${prefix}" support.json
+  fi
+  for name in "${channel}-mac.yml" latest-mac.yml; do
+    to_feed "${RELEASE_DIR}/latest-mac.yml" "${prefix}" "${name}"
+  done
+  printf 'stable %s also published to %s/%s/\n' "${TAG}" "${BUCKET}" "${prefix}"
 }
 
 # electron-builder lists the zip and the versioned DMG under url: and path:.
@@ -95,6 +123,12 @@ ${names}
 EOF
 }
 
+FALL_THROUGH=""
+if [ "${CHANNEL}" = "latest" ]; then
+  # Before any upload, so an unreadable channel feed stops the publish instead of leaving it half done.
+  FALL_THROUGH="$(node "${SCRIPT_DIR}/desktop-channel-version.mjs" behind "${TAG#v}")"
+fi
+
 shopt -s nullglob
 
 case "${PLATFORM}" in
@@ -117,7 +151,7 @@ case "${PLATFORM}" in
       upload "${yml}"
     done
     if [ -f "${RELEASE_DIR}/support.json" ]; then
-      # The Beta feed names the server source archive. Upload it first, so the feed never names a missing file.
+      # support.json names the server source archive. Upload it first, so the feed never names a missing file.
       SERVER_ARCHIVE="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).serverArchive ?? "")' "${RELEASE_DIR}/support.json")"
       if [ -n "${SERVER_ARCHIVE}" ]; then
         test -f "${RELEASE_DIR}/${SERVER_ARCHIVE}"
@@ -136,3 +170,7 @@ esac
 
 printf 'published %s artifacts to %s/{%s,0/%s}/\n' \
   "${PLATFORM}" "${BUCKET}/desktop" "${TAG}" "${CHANNEL}"
+
+for channel in ${FALL_THROUGH}; do
+  fall_through "${channel}"
+done

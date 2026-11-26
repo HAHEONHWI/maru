@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -78,18 +78,6 @@ function install(box, args, env = {}) {
   })
 }
 
-function publishArchive(box, tag, version) {
-  const tree = join(box.root, 'tree')
-  const top = `maru-${version}`
-  rmSync(tree, { recursive: true, force: true })
-  writeSource(join(tree, top), version)
-  const tags = join(box.root, 'base', 'archive', 'refs', 'tags')
-  mkdirSync(tags, { recursive: true })
-  const packed = spawnSync('tar', ['-czf', join(tags, `${tag}.tar.gz`), '-C', tree, top], { encoding: 'utf8' })
-  assert.equal(packed.status, 0, packed.stderr)
-  return `file://${join(box.root, 'base')}`
-}
-
 test('server dry-run prints the plan and writes nothing', { skip }, (t) => {
   const box = sandbox(t)
   const res = install(box, ['--server', '--dry-run'], { MARU_SERVER_SOURCE: box.source })
@@ -152,31 +140,6 @@ test('--server --service hands the service file to maru service install', { skip
   assert.doesNotMatch(res.stdout, /next: maru service install/)
 })
 
-test('server install from a release archive checks the tag and the pin', { skip }, (t) => {
-  const box = sandbox(t)
-  const base = publishArchive(box, 'v1.2.3', '1.2.3')
-  const env = { MARU_VERSION: '1.2.3', MARU_SOURCE_BASE: base }
-
-  const wrongPin = install(box, ['--server'], { ...env, MARU_SERVER_SHA256: '00' })
-  assert.notEqual(wrongPin.status, 0)
-  assert.match(wrongPin.stderr, /checksum mismatch for the source archive/)
-  assert.equal(existsSync(box.link), false)
-
-  const res = install(box, ['--server'], env)
-  assert.equal(res.status, 0, res.stderr)
-  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v1.2.3\n')
-  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
-  assert.equal(readFileSync(join(box.serverDir, 'install.sh'), 'utf8'), readFileSync(script, 'utf8'))
-
-  const otherBase = publishArchive(box, 'v9.9.9', '1.2.3')
-  const mismatch = install(box, ['--server'], { MARU_VERSION: 'v9.9.9', MARU_SOURCE_BASE: otherBase })
-  assert.notEqual(mismatch.status, 0)
-  assert.match(mismatch.stderr, /is release v1\.2\.3, not v9\.9\.9/)
-  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v1.2.3\n')
-  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
-  assert.equal(readFileSync(join(box.serverDir, 'install.sh'), 'utf8'), readFileSync(script, 'utf8'))
-})
-
 test('server install refuses a Node older than 24', { skip }, (t) => {
   const box = sandbox(t)
   writeExecutable(join(box.stubs, 'node'), '#!/bin/sh\necho 22.11.0\n')
@@ -229,18 +192,6 @@ test('desktop dry-run accepts 0.1.0, v0.1.0, and latest on the new feed', { skip
   assert.match(latest.stdout, /\/0\/latest\/Maru-mac-arm64\.dmg/)
 })
 
-test('server install accepts 0.1.0 and v0.1.0', { skip }, (t) => {
-  const box = sandbox(t)
-  const base = publishArchive(box, 'v0.1.0', '0.1.0')
-  const bare = install(box, ['--server'], { MARU_VERSION: '0.1.0', MARU_SOURCE_BASE: base })
-  assert.equal(bare.status, 0, bare.stderr)
-  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
-  const tagged = install(box, ['--server'], { MARU_VERSION: 'v0.1.0', MARU_SOURCE_BASE: base })
-  assert.equal(tagged.status, 0, tagged.stderr)
-  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
-  assert.equal(readFileSync(join(box.serverDir, 'app', 'apps', 'server', 'release-version'), 'utf8'), '0.1.0\n')
-})
-
 const packScript = fileURLToPath(new URL('./pack-server-source.sh', import.meta.url))
 const manifestScript = fileURLToPath(new URL('./write-update-manifest.mjs', import.meta.url))
 
@@ -253,9 +204,10 @@ function git(cwd, args) {
   return res.stdout.trim()
 }
 
-// Does what the Beta build does: pack a commit, write its support.json, and lay both out as the releases host.
-function publishBeta(box, { version, manifestCommit }) {
-  const repo = join(box.root, 'beta-repo')
+// Does what a desktop build does: pack a commit, write its support.json, and lay both out as the
+// releases host. `feed` is 0/latest for a stable release and 0/beta for a Beta build.
+function publishRelease(box, { version, feed = '0/beta', manifestCommit }) {
+  const repo = join(box.root, 'release-repo')
   rmSync(repo, { recursive: true, force: true })
   writeSource(repo, '0.1.0')
   rmSync(join(repo, 'node_modules'), { recursive: true })
@@ -263,11 +215,11 @@ function publishBeta(box, { version, manifestCommit }) {
   writeFileSync(join(repo, '.gitignore'), '.env\n')
   git(repo, ['init', '-q'])
   git(repo, ['add', '.'])
-  git(repo, ['commit', '-q', '-m', 'beta'])
+  git(repo, ['commit', '-q', '-m', 'release'])
   const commit = git(repo, ['rev-parse', 'HEAD'])
 
-  const feed = join(box.root, 'releases', '0', 'beta')
-  const packed = spawnSync('sh', [packScript, version, commit, feed], { cwd: repo, encoding: 'utf8' })
+  const dir = join(box.root, 'releases', ...feed.split('/'))
+  const packed = spawnSync('sh', [packScript, version, commit, dir], { cwd: repo, encoding: 'utf8' })
   assert.equal(packed.status, 0, packed.stderr)
   const written = spawnSync(
     process.execPath,
@@ -280,21 +232,107 @@ function publishBeta(box, { version, manifestCommit }) {
       '--server-archive',
       packed.stdout.trim(),
       '--out',
-      join(feed, 'support.json'),
+      join(dir, 'support.json'),
     ],
     { encoding: 'utf8' },
   )
   assert.equal(written.status, 0, written.stderr)
   return {
     commit,
-    feed,
+    feed: dir,
     env: {
-      MARU_CHANNEL: 'beta',
-      MARU_SOURCE_BASE: 'file:///nonexistent-source-base',
+      ...(feed === '0/beta' ? { MARU_CHANNEL: 'beta' } : {}),
       MARU_RELEASES_BASE: `file://${join(box.root, 'releases')}`,
     },
   }
 }
+
+const publishBeta = (box, options) => publishRelease(box, { ...options, feed: '0/beta' })
+const publishStable = (box, options) => publishRelease(box, { ...options, feed: '0/latest' })
+
+test('server install on the stable line builds the source on the releases host, not GitHub', { skip }, (t) => {
+  const box = sandbox(t)
+  const { env } = publishStable(box, { version: '0.1.0' })
+
+  const wrongPin = install(box, ['--server'], { ...env, MARU_SERVER_SHA256: '00' })
+  assert.notEqual(wrongPin.status, 0)
+  assert.match(wrongPin.stderr, /checksum mismatch for the source archive/)
+  assert.equal(existsSync(box.link), false)
+
+  const res = install(box, ['--server'], env)
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /0\/latest\/maru-server-0\.1\.0\.tar\.gz/)
+  assert.match(res.stdout, /checksum ok/)
+  assert.doesNotMatch(res.stdout + res.stderr, /github/i)
+  const app = join(box.serverDir, 'app')
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
+  assert.equal(readFileSync(join(app, 'apps', 'server', 'release-version'), 'utf8'), '0.1.0\n')
+  assert.equal(existsSync(join(app, '.env')), false)
+  assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
+
+  // What the joint update passes (installerEnv in apps/server/src/release/update.ts), with and without the v.
+  for (const version of ['v0.1.0', '0.1.0']) {
+    const joint = install(box, ['--server'], {
+      ...env,
+      MARU_CHANNEL: 'stable',
+      MARU_VERSION: version,
+      MARU_SERVER_KEEP_PREVIOUS: '1',
+    })
+    assert.equal(joint.status, 0, joint.stderr)
+    assert.equal(existsSync(join(box.serverDir, 'app.previous')), true)
+  }
+
+  const older = install(box, ['--server'], { ...env, MARU_VERSION: 'v0.0.9' })
+  assert.notEqual(older.status, 0)
+  assert.match(older.stderr, /MARU_VERSION=v0\.0\.9 is not the newest stable release \(0\.1\.0\)/)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
+})
+
+test('server dry-run on the stable line names the archive from the feed', { skip }, (t) => {
+  const box = sandbox(t)
+  const { env } = publishStable(box, { version: '0.1.0' })
+  const res = install(box, ['--server', '--dry-run'], env)
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /source=release v0\.1\.0/)
+  assert.match(res.stdout, /source-archive=file:\/\/.*\/0\/latest\/maru-server-0\.1\.0\.tar\.gz/)
+  assert.equal(existsSync(box.serverDir), false)
+})
+
+test('server install on the stable line refuses a prerelease in the stable feed', { skip }, (t) => {
+  const box = sandbox(t)
+  const { env } = publishStable(box, { version: '0.1.0-beta.6' })
+  const res = install(box, ['--server'], env)
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /names 0\.1\.0-beta\.6, which is not on the stable line/)
+})
+
+test('server install on the stable line stops when the feed has no server source', { skip }, (t) => {
+  const box = sandbox(t)
+  const res = install(box, ['--server'], { MARU_RELEASES_BASE: 'file:///nonexistent-releases' })
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /could not read the stable line at file:\/\/\/nonexistent-releases\/0\/latest\/support\.json/)
+
+  const feed = join(box.root, 'releases', '0', 'latest')
+  mkdirSync(feed, { recursive: true })
+  const manifest = { latest: '0.1.0', minSupported: '0.1.0', notes: '', commit: 'c'.repeat(40) }
+  writeFileSync(join(feed, 'support.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  const bare = install(box, ['--server'], { MARU_RELEASES_BASE: `file://${join(box.root, 'releases')}` })
+  assert.notEqual(bare.status, 0)
+  assert.match(bare.stderr, /stable 0\.1\.0 has no Maru Server source at .*Wait for the next stable build/)
+})
+
+test('server install on the Beta line takes a stable release that fell through to the Beta feed', { skip }, (t) => {
+  const box = sandbox(t)
+  const { env } = publishBeta(box, { version: '0.1.0' })
+  const res = install(box, ['--server'], env)
+  assert.equal(res.status, 0, res.stderr)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
+  assert.equal(readFileSync(join(box.serverDir, 'app', 'apps', 'server', 'release-version'), 'utf8'), '0.1.0\n')
+  const nightly = publishBeta(box, { version: '0.1.0-nightly.3' })
+  const refused = install(box, ['--server'], nightly.env)
+  assert.notEqual(refused.status, 0)
+  assert.match(refused.stderr, /names 0\.1\.0-nightly\.3, which is not on the Beta line/)
+})
 
 test('server install on the Beta line builds the source on the releases host and stamps its version', { skip }, (t) => {
   const box = sandbox(t)
@@ -316,7 +354,7 @@ test('server install on the Beta line builds the source on the releases host and
 
   const older = install(box, ['--server'], { ...env, MARU_VERSION: 'v0.1.0-beta.4' })
   assert.notEqual(older.status, 0)
-  assert.match(older.stderr, /not the newest Beta \(0\.1\.0-beta\.5\)/)
+  assert.match(older.stderr, /not the newest Beta release \(0\.1\.0-beta\.5\)/)
 })
 
 test('server install on the Beta line refuses an archive that does not match the feed', { skip }, (t) => {
@@ -335,7 +373,7 @@ test('server install on the Beta line refuses an archive of another commit', { s
   const { env } = publishBeta(box, { version: '0.1.0-beta.5', manifestCommit: other })
   const res = install(box, ['--server'], env)
   assert.notEqual(res.status, 0)
-  assert.match(res.stderr, new RegExp(`not Beta 0\\.1\\.0-beta\\.5 at commit ${other}`))
+  assert.match(res.stderr, new RegExp(`not 0\\.1\\.0-beta\\.5 at commit ${other}`))
   assert.equal(existsSync(join(box.serverDir, 'app')), false)
 })
 
@@ -378,45 +416,6 @@ test('server install refuses a channel with no server build', { skip }, (t) => {
   const res = install(box, ['--server', '--dry-run'], { MARU_CHANNEL: 'nightly' })
   assert.notEqual(res.status, 0)
   assert.match(res.stderr, /MARU_CHANNEL=nightly is not supported with --server/)
-})
-
-test('server latest resolves releases/latest to the v0.1.0 tag', { skip }, async (t) => {
-  const box = sandbox(t)
-  // A child process, because install() uses spawnSync and would block an in-process server.
-  const serverPath = join(box.root, 'latest-server.mjs')
-  writeFileSync(
-    serverPath,
-    [
-      "import { createServer } from 'node:http'",
-      'const server = createServer((req, res) => {',
-      "  const path = (req.url || '').split('?')[0]",
-      "  if (path === '/releases/latest') {",
-      '    const port = server.address().port',
-      "    res.writeHead(302, { Location: `http://127.0.0.1:${port}/releases/tag/v0.1.0` })",
-      '    res.end()',
-      '    return',
-      '  }',
-      "  res.writeHead(path === '/releases/tag/v0.1.0' ? 200 : 404)",
-      '  res.end()',
-      '})',
-      "server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port) + '\\n'))",
-      '',
-    ].join('\n'),
-  )
-  const child = spawn(process.execPath, [serverPath], { stdio: ['ignore', 'pipe', 'inherit'] })
-  t.after(() => child.kill())
-  const port = await new Promise((resolve, reject) => {
-    let buf = ''
-    child.stdout.on('data', (chunk) => {
-      buf += String(chunk)
-      const line = buf.split('\n')[0]
-      if (line) resolve(line)
-    })
-    child.on('exit', (code) => reject(new Error(`latest server exited ${code}`)))
-  })
-  const res = install(box, ['--server', '--dry-run'], { MARU_SOURCE_BASE: `http://127.0.0.1:${port}` })
-  assert.equal(res.status, 0, res.stderr)
-  assert.match(res.stdout, new RegExp(`source-archive=http://127\\.0\\.0\\.1:${port}/archive/refs/tags/v0\\.1\\.0\\.tar\\.gz`))
 })
 
 test('--service is refused without --server', { skip }, (t) => {

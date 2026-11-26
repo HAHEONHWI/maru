@@ -12,7 +12,7 @@ Desktop and server ship as one version, `MAJOR.MINOR.PATCH`, from one tag. On th
 
 | In | Out |
 |---|---|
-| One version in the desktop package, the server package, and `memory-import` | Deleting old tags and GitHub releases, rewriting `CHANGELOG.md`, and the signed `v0.1.0` build (#844) |
+| One version in the desktop package, the server package, and `memory-import` | Rewriting `CHANGELOG.md`, and the signed `v0.1.0` build (#844) |
 | New feed prefix `desktop/0/` | Changing `appId` or `productName` |
 | `support.json` next to `latest-mac.yml` | Auto-moving a 0.6.x install down to 0.1.0 |
 | `app.version` after hello | Adding fields to `hello` |
@@ -57,7 +57,11 @@ When both sides are too old, the desktop sentence comes first. The status is the
 { "latest": "0.1.2", "minSupported": "0.1.1", "notes": "…" }
 ```
 
-`notes` is the release text with the `minSupported:` line removed. The Beta build adds `commit`, the source commit of that build, and `serverArchive` and `serverSha256`, the name and SHA-256 of that commit's source archive published in the same folder. `install.sh --server` with `MARU_CHANNEL=beta` downloads and builds that archive (spec 0007). The app stores that string as `text`.
+`notes` is the release text with the `minSupported:` line removed. The app stores that string as `text`. Both the stable and the Beta build add `commit`, the source commit of that build, and `serverArchive` and `serverSha256`, the name and SHA-256 of that commit's source archive (`scripts/pack-server-source.sh`) published in the same folder. `install.sh --server` downloads and builds that archive from `0/latest` or `0/beta` (spec 0007).
+
+`release-floor.json` is `0.1.0-beta.1`, so a `0.1.0-beta.N` app is at or above the floor of `0.1.0` and sees it as an optional update, not a forced one.
+
+A stable publish also copies its build, `support.json`, and updater files into each Beta or Nightly feed that is empty or holds an older version (`scripts/desktop-channel-version.mjs behind <version>`, checked before any upload). A Beta or Nightly app, and a server on `MARU_CHANNEL=beta`, then sees the stable release as its update. A feed already on the next minor keeps its own build. The next Beta build numbers from the next minor (`0.2.0-beta.1`) because the stable feed is no longer empty.
 
 | Running version | Gate |
 |---|---|

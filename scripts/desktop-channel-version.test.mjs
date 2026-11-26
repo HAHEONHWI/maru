@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   channelBase,
   computeChannelVersion,
+  feedsBehindStable,
   fetchPublishedVersions,
   nextChannelVersion,
   nextMinorBase,
@@ -289,4 +290,28 @@ test("after a stable release a channel moves to the next minor and refuses a new
     }),
     "0.1.0-beta.2",
   );
+});
+
+test("a stable release falls through to every channel feed that is older or empty", async () => {
+  const { impl } = feedFetch({ beta: "0.1.0-beta.6", nightly: "0.0.9" });
+  assert.deepEqual(await feedsBehindStable("0.1.0", impl), ["nightly", "beta"]);
+  const empty = feedFetch({});
+  assert.deepEqual(await feedsBehindStable("0.1.0", empty.impl), [
+    "nightly",
+    "beta",
+  ]);
+});
+
+test("a channel feed already at or past the stable release keeps its own build", async () => {
+  const { impl } = feedFetch({ beta: "0.2.0-beta.1", nightly: "0.1.0" });
+  assert.deepEqual(await feedsBehindStable("0.1.0", impl), []);
+});
+
+test("only a stable version falls through, and an unreadable feed fails", async () => {
+  await assert.rejects(
+    feedsBehindStable("0.1.0-beta.6", feedFetch({}).impl),
+    /not a stable version/,
+  );
+  const { impl } = fakeFetch({ "latest-mac.yml": { status: 503 } });
+  await assert.rejects(feedsBehindStable("0.1.0", impl), /HTTP 503/);
 });

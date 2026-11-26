@@ -10,12 +10,11 @@
 #   MARU_INSTALL_DIR     override install directory
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 # Env (--server only; MARU_INSTALL_DIR is not used):
-#   MARU_CHANNEL         stable (default) builds a release tag from MARU_SOURCE_BASE; beta builds the
-#                        source of the newest Beta app, published under MARU_RELEASES_BASE/0/beta/
+#   MARU_CHANNEL         stable (default) or beta: builds the server source that the newest release of
+#                        that line published under MARU_RELEASES_BASE/0/latest/ or 0/beta/
 #   MARU_SERVER_DIR      server install directory (default: ${XDG_DATA_HOME:-~/.local/share}/maru-server)
 #   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
-#   MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
-#   MARU_SERVER_SOURCE   build from this local source directory instead of a release tag
+#   MARU_SERVER_SOURCE   build from this local source directory instead of a release
 #   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
 #   MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as <dir>/app.previous (the server's own update rolls back to it)
 # Flags:
@@ -32,7 +31,6 @@ MARU_INSTALL_DIR="${MARU_INSTALL_DIR:-}"
 MARU_RELEASES_BASE="${MARU_RELEASES_BASE:-https://releases.maru.chaeyn.com/desktop}"
 MARU_SERVER_DIR="${MARU_SERVER_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/maru-server}"
 MARU_BIN_DIR="${MARU_BIN_DIR:-${HOME}/.local/bin}"
-MARU_SOURCE_BASE="${MARU_SOURCE_BASE:-https://github.com/chaeyn/maru}"
 MARU_SERVER_SOURCE="${MARU_SERVER_SOURCE:-}"
 MARU_SERVER_SHA256="${MARU_SERVER_SHA256:-}"
 MARU_SERVER_KEEP_PREVIOUS="${MARU_SERVER_KEEP_PREVIOUS:-0}"
@@ -59,11 +57,10 @@ Env:
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 
 Env (--server only):
-  MARU_CHANNEL         stable (default, a release tag) or beta (the source of the newest Beta app)
+  MARU_CHANNEL         stable (default) or beta: the server source of the newest release of that line
   MARU_SERVER_DIR      server install directory (default: ~/.local/share/maru-server)
   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
-  MARU_SOURCE_BASE     source repository URL (default: https://github.com/chaeyn/maru)
-  MARU_SERVER_SOURCE   build from this local source directory instead of a release tag
+  MARU_SERVER_SOURCE   build from this local source directory instead of a release
   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
   MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as app.previous
 
@@ -189,66 +186,58 @@ server_check_link() {
   fi
 }
 
-server_resolve_tag() {
-  case "${MARU_VERSION}" in
-    latest)
-      effective="$(curl -fsSLI -H 'User-Agent: maru-install' -o /dev/null -w '%{url_effective}' "${SOURCE_BASE}/releases/latest" 2>/dev/null || true)"
-      case "${effective}" in
-        */releases/tag/*) printf '%s\n' "${effective##*/releases/tag/}" ;;
-        *) printf '%s\n' "" ;;
-      esac
-      ;;
-    *) normalize_version_path "${MARU_VERSION}" ;;
-  esac
+feed_field() {
+  printf '%s\n' "${feed_json}" | sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1
 }
 
-beta_field() {
-  printf '%s\n' "${beta_json}" | sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1
-}
-
-# The Beta app's support.json names its version, the commit it was built from, and that commit's
-# source archive (published next to it by the Beta build) with its sha256.
-server_resolve_beta() {
-  beta_base="${MARU_RELEASES_BASE%/}/0/beta"
-  beta_feed="${beta_base}/support.json"
-  beta_json="$(curl -fsSL -H 'User-Agent: maru-install' "${beta_feed}")" \
-    || die "could not read the Beta line at ${beta_feed}"
-  SERVER_STAMP="$(beta_field latest)"
-  SERVER_COMMIT="$(beta_field commit)"
-  beta_archive="$(beta_field serverArchive)"
-  SERVER_ARCHIVE_SHA256="$(beta_field serverSha256)"
-  case "${SERVER_STAMP}" in
-    [0-9]*.[0-9]*.[0-9]*-beta.[0-9]*) ;;
-    *) die "${beta_feed} names no Beta version" ;;
+# The support.json of a line names its newest version, the commit it was built from, and that
+# commit's source archive (published next to it by the desktop build) with its sha256.
+# A stable release also lands in the Beta feed, so the Beta line accepts a stable version.
+server_resolve_feed() {
+  case "${MARU_CHANNEL}" in
+    beta) feed_line="Beta" feed_dir="0/beta" ;;
+    *) feed_line="stable" feed_dir="0/latest" ;;
   esac
-  case "${SERVER_STAMP}" in
-    *[!0-9a-z.-]*) die "${beta_feed} names an invalid version: ${SERVER_STAMP}" ;;
+  feed_base="${MARU_RELEASES_BASE%/}/${feed_dir}"
+  feed_url="${feed_base}/support.json"
+  feed_json="$(curl -fsSL -H 'User-Agent: maru-install' "${feed_url}")" \
+    || die "could not read the ${feed_line} line at ${feed_url}"
+  SERVER_STAMP="$(feed_field latest)"
+  SERVER_COMMIT="$(feed_field commit)"
+  feed_archive="$(feed_field serverArchive)"
+  SERVER_ARCHIVE_SHA256="$(feed_field serverSha256)"
+  case "${feed_line}:${SERVER_STAMP}" in
+    *:*[!0-9a-z.-]*) die "${feed_url} names an invalid version: ${SERVER_STAMP}" ;;
+    Beta:[0-9]*.[0-9]*.[0-9]*-beta.[0-9]*) ;;
+    *:[0-9]*.[0-9]*.[0-9]*-*) die "${feed_url} names ${SERVER_STAMP}, which is not on the ${feed_line} line" ;;
+    *:[0-9]*.[0-9]*.[0-9]*) ;;
+    *) die "${feed_url} names no ${feed_line} version" ;;
   esac
   case "${SERVER_COMMIT}" in
     *[!0-9a-f]*) SERVER_COMMIT="" ;;
   esac
   [ "${#SERVER_COMMIT}" -eq 40 ] \
-    || die "Beta ${SERVER_STAMP} names no source commit, so Maru Server cannot be built from it. Wait for the next Beta build."
+    || die "${feed_line} ${SERVER_STAMP} names no source commit, so Maru Server cannot be built from it. Wait for the next ${feed_line} build."
   case "${MARU_VERSION}" in
     latest | "v${SERVER_STAMP}" | "${SERVER_STAMP}") ;;
-    *) die "MARU_VERSION=${MARU_VERSION} is not the newest Beta (${SERVER_STAMP}); only the newest Beta can be installed" ;;
+    *) die "MARU_VERSION=${MARU_VERSION} is not the newest ${feed_line} release (${SERVER_STAMP}); only the newest one can be installed. Unset MARU_VERSION, or build a checkout with MARU_SERVER_SOURCE." ;;
   esac
-  [ -n "${beta_archive}" ] \
-    || die "Beta ${SERVER_STAMP} has no Maru Server source at ${beta_base}; it was built before Beta builds published one. Wait for the next Beta build."
-  [ "${beta_archive}" = "maru-server-${SERVER_STAMP}.tar.gz" ] \
-    || die "${beta_feed} names ${beta_archive}, not the source of Beta ${SERVER_STAMP}"
+  [ -n "${feed_archive}" ] \
+    || die "${feed_line} ${SERVER_STAMP} has no Maru Server source at ${feed_base}; it was built before releases published one. Wait for the next ${feed_line} build."
+  [ "${feed_archive}" = "maru-server-${SERVER_STAMP}.tar.gz" ] \
+    || die "${feed_url} names ${feed_archive}, not the source of ${SERVER_STAMP}"
   case "${SERVER_ARCHIVE_SHA256}" in
     *[!0-9a-f]*) SERVER_ARCHIVE_SHA256="" ;;
   esac
-  [ "${#SERVER_ARCHIVE_SHA256}" -eq 64 ] || die "${beta_feed} names no sha256 for ${beta_archive}"
-  SERVER_ARCHIVE_URL="${beta_base}/${beta_archive}"
+  [ "${#SERVER_ARCHIVE_SHA256}" -eq 64 ] || die "${feed_url} names no sha256 for ${feed_archive}"
+  SERVER_ARCHIVE_URL="${feed_base}/${feed_archive}"
 }
 
 server_fetch_archive() {
   archive_path="${SERVER_WORK}/source.tar.gz"
   info "downloading ${SERVER_ARCHIVE_URL}"
   curl -fsSL -H 'User-Agent: maru-install' -o "${archive_path}" "${SERVER_ARCHIVE_URL}" \
-    || die "source download failed: ${SERVER_ARCHIVE_URL}. ${SERVER_FETCH_HINT}"
+    || die "source download failed: ${SERVER_ARCHIVE_URL}. Check that ${MARU_RELEASES_BASE%/} is reachable."
 
   actual="$(sha256_of "${archive_path}")"
   info "source sha256=${actual}"
@@ -272,17 +261,9 @@ server_fetch_archive() {
   tar -xzf "${archive_path}" -C "${SERVER_SRC}" --strip-components 1 \
     || die "failed to extract the source archive"
 
-  if [ -n "${SERVER_COMMIT}" ]; then
-    top="$(awk -F/ 'NR == 1 { print $1; exit }' "${listing}")"
-    [ "${top}" = "maru-${SERVER_STAMP}-${SERVER_COMMIT}" ] \
-      || die "the source archive is ${top}, not Beta ${SERVER_STAMP} at commit ${SERVER_COMMIT}"
-    return 0
-  fi
-  manifest="${SERVER_SRC}/.release-please-manifest.json"
-  [ -f "${manifest}" ] || die "release ${SERVER_TAG} has no .release-please-manifest.json; this is not a Maru release source"
-  source_version="$(awk -F'"' '$2 == "." { print $4; exit }' "${manifest}")"
-  [ "v${source_version}" = "${SERVER_TAG}" ] \
-    || die "the source archive is release v${source_version:-unknown}, not ${SERVER_TAG}"
+  top="$(awk -F/ 'NR == 1 { print $1; exit }' "${listing}")"
+  [ "${top}" = "maru-${SERVER_STAMP}-${SERVER_COMMIT}" ] \
+    || die "the source archive is ${top}, not ${SERVER_STAMP} at commit ${SERVER_COMMIT}"
 }
 
 server_copy_local_source() {
@@ -416,7 +397,6 @@ install_server() {
   SERVER_APP="${SERVER_DIR}/app"
   SERVER_LAUNCHER="${SERVER_DIR}/bin/maru"
   SERVER_LINK="${SERVER_BIN_DIR}/maru"
-  SOURCE_BASE="${MARU_SOURCE_BASE%/}"
 
   need_cmd tar
   need_cmd awk
@@ -427,33 +407,19 @@ install_server() {
   SERVER_COMMIT=""
   SERVER_STAMP=""
   SERVER_ARCHIVE_SHA256=""
-  SERVER_FETCH_HINT="The repository must be readable without sign-in. With a checkout of the release, set MARU_SERVER_SOURCE to its directory."
   if [ -n "${MARU_SERVER_SOURCE}" ]; then
-    SERVER_TAG=""
     SERVER_LABEL="local source ${MARU_SERVER_SOURCE}"
     SERVER_ARCHIVE_URL=""
   else
     need_cmd curl
     case "${MARU_CHANNEL}" in
-      stable | latest)
-        SERVER_TAG="$(server_resolve_tag)"
-        case "${SERVER_TAG}" in
-          *[!A-Za-z0-9._-]*) die "invalid release tag: ${SERVER_TAG}" ;;
-        esac
-        if [ -z "${SERVER_TAG}" ] && [ "${DRY_RUN}" -eq 0 ]; then
-          die "could not find the latest release at ${SOURCE_BASE}/releases/latest. The repository must be readable without sign-in. Set MARU_VERSION to a tag, or MARU_SERVER_SOURCE to a checkout."
-        fi
-        SERVER_STAMP="${SERVER_TAG#v}"
-        SERVER_LABEL="release ${SERVER_TAG:-latest (not resolved)}"
-        SERVER_ARCHIVE_URL="${SOURCE_BASE}/archive/refs/tags/${SERVER_TAG:-<tag>}.tar.gz"
-        ;;
-      beta)
-        server_resolve_beta
-        SERVER_TAG="v${SERVER_STAMP}"
-        SERVER_LABEL="beta ${SERVER_STAMP} (commit ${SERVER_COMMIT})"
-        SERVER_FETCH_HINT="Check that ${MARU_RELEASES_BASE%/} is reachable."
-        ;;
-      *) die "Maru Server installs a release tag or the Beta line; MARU_CHANNEL=${MARU_CHANNEL} is not supported with --server" ;;
+      stable | latest | beta) server_resolve_feed ;;
+      *) die "Maru Server installs the stable or the Beta line; MARU_CHANNEL=${MARU_CHANNEL} is not supported with --server" ;;
+    esac
+    # ssh-carry reads "release vX.Y.Z" back from the version file to pin the same release on another host.
+    case "${SERVER_STAMP}" in
+      *-*) SERVER_LABEL="beta ${SERVER_STAMP} (commit ${SERVER_COMMIT})" ;;
+      *) SERVER_LABEL="release v${SERVER_STAMP}" ;;
     esac
   fi
 
@@ -476,7 +442,7 @@ install_server() {
 
   if [ "${DRY_RUN}" -eq 1 ]; then
     info "dry-run: no download, build, or install"
-    if [ -n "${SERVER_ARCHIVE_URL}" ] && [ -n "${SERVER_TAG}" ]; then
+    if [ -n "${SERVER_ARCHIVE_URL}" ]; then
       HTTP_CODE="$(curl -sIL -o /dev/null -w '%{http_code}' "${SERVER_ARCHIVE_URL}" || true)"
       info "dry-run: source archive probe returned HTTP ${HTTP_CODE:-000}"
     fi

@@ -132,6 +132,29 @@ export async function computeChannelVersion({
   };
 }
 
+/**
+ * The channel feeds a stable release also publishes to: each one that is empty or holds an
+ * older version, so a Beta or Nightly app sees the stable release as its update. A feed that
+ * is already ahead (the next minor's Beta) keeps its own build.
+ */
+export async function feedsBehindStable(stable, fetchImpl = fetch) {
+  const target = parseOrThrow(stable);
+  if (target.channel !== "stable")
+    throw new Error(`not a stable version: ${stable}`);
+  const behind = [];
+  for (const channel of CHANNELS) {
+    const published = (await fetchPublishedVersions(channel, fetchImpl)).map(
+      parseOrThrow,
+    );
+    const older = published.every((v) => {
+      const order = compareBase(v.base, target.base);
+      return order < 0 || (order === 0 && v.channel !== "stable");
+    });
+    if (older) behind.push(channel);
+  }
+  return behind;
+}
+
 function normalBase(packageVersion) {
   const base = String(packageVersion ?? "").split("-")[0];
   parseBase(base);
@@ -140,8 +163,15 @@ function normalBase(packageVersion) {
 
 async function main() {
   const channel = process.argv[2] ?? "";
+  if (channel === "behind") {
+    const behind = await feedsBehindStable(process.argv[3] ?? "");
+    process.stdout.write(behind.map((c) => `${c}\n`).join(""));
+    return;
+  }
   if (!CHANNELS.includes(channel)) {
-    throw new Error("usage: desktop-channel-version.mjs <nightly|beta>");
+    throw new Error(
+      "usage: desktop-channel-version.mjs <nightly|beta> | behind <stable-version>",
+    );
   }
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const pkg = JSON.parse(

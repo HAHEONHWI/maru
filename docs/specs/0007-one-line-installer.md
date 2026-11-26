@@ -17,8 +17,8 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
 The same script installs Maru Server (spec [0027](0027-maru-server.md)) when it
-is asked to with `--server`. It builds the server from the source of a release
-tag, puts it in a per-user directory, links one `maru` command, and names
+is asked to with `--server`. It builds the server from the source a release
+publishes on the releases host, puts it in a per-user directory, links one `maru` command, and names
 `maru service install` as the next step. It never uses sudo.
 
 ```sh
@@ -58,7 +58,7 @@ hosts without Node.
 | Required `.sha256` verify for stable assets | `.deb` / `.tar` (not produced today) |
 | shellcheck in CI | A prebuilt Maru Server asset (follow-up; no workflow produces one) |
 | README Install section + PRODUCT.md notes | In-app auto-update (spec [0014](0014-desktop-auto-update.md), ADR [0011](../adr/0011-desktop-auto-update.md)) |
-| `--server`: Maru Server built from a release tag's source | An npm package of Maru Server (spec 0027 plan, decision 10) |
+| `--server`: Maru Server built from the source a release publishes on the releases host | An npm package of Maru Server (spec 0027 plan, decision 10) |
 | `scripts/install.test.mjs` (`npm run test:scripts`) | The desktop app installing Maru Server (plan row 4.10d) |
 | | Installing Node, npm, or a compiler for the server build |
 
@@ -114,43 +114,46 @@ tools such as `tmux` unless `--no-deps` is set ([0022](0022-required-tools-setup
 
 No release workflow produces a built server asset. Maru Server is not an npm
 package (spec 0027 plan, decision 10). So the installer builds the server from
-source: a release tag's archive from the repository, or the source of the
-newest Beta app, which `desktop-beta-build` publishes to the releases host.
+source: the source of the newest stable release or the newest Beta app, which
+`desktop-build` and `desktop-beta-build` publish to the releases host next to the
+app. The install needs no access to the repository.
 
 | Input | Meaning |
 |---|---|
 | `--server` | Install Maru Server instead of the desktop app |
 | `--service` | After the install, run `maru service install`. Refused without `--server` |
-| `MARU_VERSION` | `latest` (default) or a tag such as `v0.7.0` / `0.7.0`. With `MARU_CHANNEL=beta`, `latest` or the newest Beta version |
-| `MARU_CHANNEL` | `stable` (default) builds a release tag. `beta` builds the source archive named by `<MARU_RELEASES_BASE>/0/beta/support.json` |
+| `MARU_VERSION` | `latest` (default), or the newest version of the line, with or without `v`. Any other version is refused |
+| `MARU_CHANNEL` | `stable` (default) builds the source archive named by `<MARU_RELEASES_BASE>/0/latest/support.json`. `beta` builds the one named by `<MARU_RELEASES_BASE>/0/beta/support.json` |
 | `MARU_SERVER_DIR` | Install directory. Default `${XDG_DATA_HOME:-~/.local/share}/maru-server` |
 | `MARU_BIN_DIR` | Directory that gets `maru`. Default `~/.local/bin` |
-| `MARU_RELEASES_BASE` | With `MARU_CHANNEL=beta`, the releases root that holds the Beta feed and source. Same default as the desktop install |
-| `MARU_SOURCE_BASE` | Source repository URL for tag installs. Default `https://github.com/chaeyn/maru` |
-| `MARU_SERVER_SOURCE` | A local source directory to build instead of a release tag. For development and for a host that cannot read the repository |
+| `MARU_RELEASES_BASE` | The releases root that holds the feeds and the server source. Same default as the desktop install |
+| `MARU_SERVER_SOURCE` | A local source directory to build instead of a release. For development, or for a version that is no longer the newest |
 | `MARU_SERVER_SHA256` | Expected SHA-256 of the source archive. Optional |
 
-`MARU_INSTALL_DIR` belongs to the desktop install. With `--server`,
-`MARU_CHANNEL=beta` reads `latest`, `commit`, `serverArchive` and
-`serverSha256` from the Beta `support.json` and downloads
-`<MARU_RELEASES_BASE>/0/beta/<serverArchive>`. It needs no access to the
-repository. It checks that the archive is named `maru-server-<latest>.tar.gz`,
+`MARU_INSTALL_DIR` belongs to the desktop install. With `--server`, the
+installer reads `latest`, `commit`, `serverArchive` and `serverSha256` from the
+`support.json` of the line (`0/latest` for stable, `0/beta` for Beta) and
+downloads `<MARU_RELEASES_BASE>/<line>/<serverArchive>`. It checks that the
+stable feed names a version without a prerelease part and the Beta feed a Beta
+or stable version, that the archive is named `maru-server-<latest>.tar.gz`,
 that its SHA-256 equals `serverSha256`, and that its top folder is
-`maru-<latest>-<commit>`. A feed without `serverArchive` (a Beta built before
-the source was published) stops the install and says to wait for the next Beta
-build. Only the newest Beta can be installed, because the feed names one
-archive. `nightly` and `dev` are refused: their builds publish no source.
+`maru-<latest>-<commit>`. A feed without `serverArchive` (a build made before
+the source was published) stops the install and says to wait for the next
+build. Only the newest version of a line can be installed, because the feed
+names one archive; a pinned older `MARU_VERSION` stops with a message that
+names the newest one. A stable release is also copied into a Beta feed that
+is behind it (spec 0045), so the Beta line accepts a stable version.
+`nightly` and `dev` are refused: their builds publish no source.
 
-The Beta build packs the source with `scripts/pack-server-source.sh`: `git
+Both builds pack the source with `scripts/pack-server-source.sh`: `git
 archive` of the built commit, so only committed files go in, never an untracked
 or git-ignored file such as `.env`. The script also refuses a commit that tracks
 a file that looks like a secret (`.env` other than `.env.example`, `*.pem`,
 `*.key`, `*.p12`, `*.pfx`, ssh private keys). `scripts/publish-desktop-r2.sh`
-uploads the archive to `desktop/v<version>/` and `desktop/0/beta/` before the
+uploads the archive to `desktop/v<version>/` and the feed folder before the
 `support.json` that names it.
 
-Every archive install writes the version it installed (the tag without `v`, or
-the Beta version) to `apps/server/release-version`. Maru Server reports that
+Every archive install writes the version it installed (`latest` from the feed) to `apps/server/release-version`. Maru Server reports that
 stamp. A tree without the stamp (a checkout, or `MARU_SERVER_SOURCE`) reports
 its `package.json` version as `X.Y.Z-beta.0`, below every Beta build of that
 line, so it never looks newer than the app it pairs with.
@@ -159,12 +162,8 @@ Steps, in order. Steps 1 to 5 write nothing.
 
 1. **Platform.** macOS and Linux, any architecture Node 24 runs on. The
    desktop platform list does not apply.
-2. **Source.** For a tag, `latest` is resolved without the GitHub API: the
-   redirect of `<MARU_SOURCE_BASE>/releases/latest` ends in the tag. The
-   archive is `<MARU_SOURCE_BASE>/archive/refs/tags/<tag>.tar.gz`. Both need a
-   repository that is readable without sign-in. When either request fails, the
-   installer stops and names `MARU_VERSION` and `MARU_SERVER_SOURCE`. For the
-   Beta line, the source is the archive on the releases host described above.
+2. **Source.** The archive on the releases host described above. When the
+   feed cannot be read, the installer stops and names the feed URL.
 3. **Node and npm.** `node` must be on `PATH` and report major version 24 or
    newer, and `npm` must be on `PATH`. Otherwise the installer refuses with the
    version it found. It does not install Node.
@@ -219,13 +218,7 @@ link to the same launcher.
 - **Prebuilt server asset (follow-up).** A release workflow should publish a
   built Maru Server archive and its `.sha256` to the releases host, per
   platform because of `node-pty`. The installer then downloads and verifies it
-  the way the desktop install does, and needs no compiler and no readable
-  repository. Until then, an install from a tag works only when the
-  repository is readable without sign-in; with a private repository the way in
-  is the Beta line, or `MARU_SERVER_SOURCE` with a checkout.
-- **Stable source on the releases host.** `desktop-build` could publish the
-  tag's source the same way the Beta build does, so tag installs stop needing a
-  readable repository.
+  the way the desktop install does, and needs no compiler.
 - **What plan row 1.17s still decides.** How `maru` reaches `PATH` on a client
   host that only has the desktop app. Whether the CLI bundled in the desktop
   app, a Homebrew formula, or this installer owns the command when more than
@@ -255,15 +248,11 @@ Maru Server (`--server`):
 
 - No sudo, and nothing is written outside `MARU_SERVER_DIR` and the one link
   in `MARU_BIN_DIR`. `maru service install` itself refuses to run as root.
-- The Beta source archive is checked against the SHA-256 in the Beta
-  `support.json` and refused on a mismatch. GitHub publishes no checksum for a
-  tag's source archive, so a tag archive cannot be verified against a
-  published value. What the installer does
-  check: the download is HTTPS from the repository host; every entry in the
-  archive is under one top directory and none has a `..` part, checked before
-  extraction; the release manifest inside the archive names the same version
-  as the tag; and `MARU_SERVER_SHA256`, when set, must equal the archive's
-  SHA-256. The installer always prints that SHA-256.
+- The source archive is checked against the SHA-256 in the `support.json`
+  of its line and refused on a mismatch. The installer also checks that every
+  entry in the archive is under one top directory named for the version and
+  commit and none has a `..` part, before extraction; and
+  `MARU_SERVER_SHA256`, when set, must equal the archive's SHA-256. The installer always prints that SHA-256.
 - Dependencies come from the npm registry through `npm ci`, which installs
   exactly the lockfile and checks each package against the lockfile's
   integrity hash.
@@ -272,7 +261,7 @@ Maru Server (`--server`):
   install asks for. The prebuilt asset with a checksum is the fix.
 - `MARU_SERVER_SOURCE` is not verified at all; the installer says so when it
   is used.
-- The tag is used in a URL and must match `[A-Za-z0-9._-]`.
+- The version from the feed is used in a URL and must match `[0-9a-z.-]`.
 
 ## Test plan
 
@@ -283,14 +272,16 @@ Maru Server (`--server`):
 - `sh scripts/install.sh --server --dry-run`
 - `npm run test:scripts` runs `scripts/install.test.mjs`. It runs the
   installer in a temporary `HOME` with a stub `npm`, against a local source
-  directory and a `file://` source base, and uses no public network. The
-  `latest` case uses a loopback HTTP server. It covers: the dry-run writes
-  nothing; two installs leave one `maru`, a link to the launcher, and the
-  launcher runs the built CLI; the tag check and the checksum pin; refusing
+  directory and a `file://` releases base laid out by the real
+  `pack-server-source.sh` and manifest writer, and uses no public network. It
+  covers: the dry-run writes nothing; two installs leave one `maru`, a link to
+  the launcher, and the launcher runs the built CLI; stable and Beta installs
+  from the feed with the joint-update env, an older pinned version, a
+  prerelease in the stable feed, a feed with no source, a tampered archive,
+  and the checksum pin; refusing
   Node older than 24; refusing to replace a `maru` it did not write; a Linux
   desktop install refusing and leaving the server `maru` link in place;
-  desktop `0.1.0`, `v0.1.0`, and `latest` on `desktop/0/latest`; a server
-  install of `0.1.0` and `v0.1.0`; `releases/latest` resolving to `v0.1.0`.
+  desktop `0.1.0`, `v0.1.0`, and `latest` on `desktop/0/latest`.
 - By hand before a release: a real `--server` install into a temporary `HOME`
   from a checkout (`MARU_SERVER_SOURCE`), then `maru serve`, `maru status` and
   `maru doctor` against a temporary `MARU_HOME`.
