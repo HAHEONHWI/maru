@@ -1,0 +1,52 @@
+import { stringify } from "yaml";
+
+export interface PageFile {
+  readonly title: string;
+  readonly props: Record<string, unknown>;
+  readonly body: string;
+}
+
+/** A document as one Markdown file: the title is the file name, properties are front matter. */
+export function pageMarkdown(page: PageFile): {
+  readonly fileName: string;
+  readonly markdown: string;
+} {
+  const fileName = pageFileName(page.title);
+  const props = exportedProps(page.props);
+  if (Object.keys(props).length === 0) return { fileName, markdown: page.body };
+  const yaml = stringify(props).trimEnd();
+  return { fileName, markdown: `---\n${yaml}\n---\n${page.body}` };
+}
+
+function pageFileName(title: string): string {
+  const base =
+    title
+      .split(/[/\\]/)
+      .pop()
+      ?.replace(/[\r\n]/g, " ")
+      .trim() || "Untitled";
+  return base.toLowerCase().endsWith(".md") ? base : `${base}.md`;
+}
+
+/** Values the vault importer turns back into the same properties. A `{ start }` date is a date string. */
+function exportedProps(props: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(props).sort()) {
+    const value = exportValue(props[key]);
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+function exportValue(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const keys = Object.keys(value);
+  if (keys.length === 1 && keys[0] === "start" && typeof value.start === "string") {
+    return value.start;
+  }
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

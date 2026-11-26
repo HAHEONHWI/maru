@@ -97,7 +97,12 @@ export const STATES = [
   { id: "artifacts-list", scenario: "default", enter: ["artifacts", "list"] },
   { id: "artifacts-document", scenario: "default", enter: ["artifacts", "document"] },
   { id: "artifacts-empty", scenario: "default", enter: ["artifacts", "empty"] },
-  { id: "artifacts-math", scenario: "default", enter: ["artifacts", "math"] },
+  {
+    id: "artifacts-math",
+    scenario: "default",
+    enter: ["artifacts", "math"],
+    reveal: ".cm-md-diagram",
+  },
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
   { id: "collection-table", scenario: "default", enter: ["artifacts", "collection-table"] },
   { id: "collection-board", scenario: "default", enter: ["artifacts", "collection-board"] },
@@ -2561,8 +2566,12 @@ export async function enterState(action, arg, mac) {
         "diagram",
         20000,
       );
+      const frame = document.querySelector(".cm-md-diagram") || document.querySelector(".katex");
+      frame?.scrollIntoView({ block: "center", inline: "nearest" });
       const scroller = document.querySelector(".documents-body .cm-scroller");
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const page = document.querySelector(".documents-page");
+      if (page) page.scrollTop = page.scrollHeight;
     } else if (arg === "trashed-remote") {
       hook.seed([field]);
       hook.show({
@@ -2644,6 +2653,8 @@ export async function enterState(action, arg, mac) {
       await wait(() => document.querySelector(".cm-md-h1"), "preview heading");
       const scroller = document.querySelector(".documents-body .cm-scroller");
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const page = document.querySelector(".documents-page");
+      if (page) page.scrollTop = page.scrollHeight;
       const summary = await wait(
         () => document.querySelector(".cm-md-details summary"),
         "details summary",

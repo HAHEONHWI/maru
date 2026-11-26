@@ -27,8 +27,10 @@ import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { usePaneChrome } from './paneChrome'
-import { artifactPaneBranch } from '../../shared/artifact-ref'
-import { useArtifactPaneTitle } from '../artifacts/catalog'
+import { artifactPaneBranch, documentIdFromRef } from '../../shared/artifact-ref'
+import { useArtifactPaneTitle, useDocumentsSnapshot } from '../artifacts/catalog'
+import { DocumentPageMenu } from '../artifacts/page/DocumentPageMenu'
+import { DocumentSaveMark } from '../artifacts/page/DocumentSaveMark'
 import { LazyArtifactPaneContent } from '../artifacts/LazyArtifactPane'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
@@ -827,7 +829,13 @@ function ArtifactPaneBody({
   concealed?: boolean
 }) {
   const title = useArtifactPaneTitle(pane)
+  const snapshot = useDocumentsSnapshot()
   const closePane = useClosePane(pane.id)
+  const documentId = artifactPaneBranch(pane) === 'document' ? documentIdFromRef(pane.ref) : null
+  const record = documentId
+    ? (snapshot.documents.find((document) => document.id === documentId) ?? null)
+    : null
+  const page = documentId !== null && record !== null && record.kind !== 'collection'
   return (
     <PaneShell
       pane={pane}
@@ -836,6 +844,8 @@ function ArtifactPaneBody({
       concealed={concealed}
       title={title}
       accessibleName={paneAccessibleName(pane.kind, title)}
+      secondary={page && documentId ? <DocumentSaveMark documentId={documentId} /> : undefined}
+      leadingActions={page && documentId ? <DocumentPageMenu documentId={documentId} /> : undefined}
       onClose={closePane}
     >
       <LazyArtifactPaneContent pane={pane} />

@@ -21,11 +21,16 @@ import { RowProperties } from './collections/cells'
 import { parseSchema } from './collections/model'
 import { propertyKey, propertyText, schemaFields } from './properties'
 import { DocumentStatus } from './status/DocumentStatus'
+import { exportOpenPage, isSaveChord } from './page/pageExport'
+import './page/pageFont'
 import './artifacts.css'
+import './page/page.css'
 
 export function DocumentEditor({ documentId }: { documentId: string }) {
   const api = getDocumentsApi()
   const [handle, setHandle] = useState<DocumentHandle | null>(null)
+
+  const pageRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -40,13 +45,27 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     }
   }, [api, documentId])
 
+  useEffect(() => {
+    const page = pageRef.current
+    if (!page) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isSaveChord(event)) return
+      event.preventDefault()
+      void exportOpenPage(documentId, 'save')
+    }
+    page.addEventListener('keydown', onKeyDown)
+    return () => page.removeEventListener('keydown', onKeyDown)
+  }, [documentId, handle])
+
   if (!handle) return <p className="documents-empty">Opening document…</p>
   return (
-    <div className="documents-editor">
-      <DocumentStatus documentId={documentId} />
-      <TitleField documentId={documentId} doc={handle.doc} />
-      <PropertiesHeader documentId={documentId} doc={handle.doc} />
-      <DocumentBody documentId={documentId} doc={handle.doc} undo={handle.undo} />
+    <div className="documents-editor documents-page" ref={pageRef}>
+      <div className="documents-page-column">
+        <DocumentStatus documentId={documentId} />
+        <TitleField documentId={documentId} doc={handle.doc} />
+        <PropertiesHeader documentId={documentId} doc={handle.doc} />
+        <DocumentBody documentId={documentId} doc={handle.doc} undo={handle.undo} />
+      </div>
     </div>
   )
 }
@@ -145,7 +164,7 @@ function AddProperty({ onAdd }: { onAdd: (name: string) => void }) {
   if (!open) {
     return (
       <button type="button" className="documents-add-property" onClick={() => setOpen(true)}>
-        Add property
+        + Add property
       </button>
     )
   }
