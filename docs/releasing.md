@@ -101,8 +101,10 @@ yml names. A named file that was not built fails the job.
    Change `release-floor.json` on `main` before the build, or put one line
    `minSupported: X.Y.Z` in that release's body. The body line applies to that
    publish only.
-4. Smoke test the same three checks as v0.1.0, with the version you just built.
-   Use a scratch feed for the optional button and the forced screen.
+4. Smoke test the same checks as v0.1.0, with the version you just built. To see
+   the forced screen, package a build with `npm run dist:mac -w @chaeyn/maru-desktop`
+   and `-c.publish.url` pointed at a scratch feed you control, never `desktop/0/*`,
+   and raise `minSupported` there above the installed version.
 5. Publish is the R2 upload from the green `desktop-build` job. Confirm
    `desktop/0/latest/support.json` and every file named by `latest-mac.yml`.
 
