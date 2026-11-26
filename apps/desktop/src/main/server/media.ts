@@ -4,8 +4,10 @@ import {
   MEDIA_NAME_HEADER,
   MEDIA_SIGNATURE_HEADER,
   MEDIA_URL_TTL_SECONDS,
+  encodeMediaName,
   fileNameFromContentDisposition,
   mediaSignedText,
+  nfc,
   type Attachment,
 } from '@chaeyn/maru-protocol'
 import type { OutgoingFile } from '../../shared/assistant'
@@ -57,17 +59,6 @@ export function serverMediaUrl(serverUrl: string, pathname: string): string {
   url.search = ''
   url.hash = ''
   return url.toString()
-}
-
-export function headerName(name: string): string {
-  const trimmed = name.trim()
-  const ascii = trimmed
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^\x20-\x7e]+/g, '_')
-  if (ascii === trimmed) return trimmed
-  const ext = extensionOfName(ascii)
-  return /[A-Za-z0-9]/.test(ascii.slice(0, ascii.length - ext.length)) ? ascii : `file${ext}`
 }
 
 function errorText(error: unknown): string {
@@ -142,7 +133,7 @@ export function createServerMedia(deps: ServerMediaDeps): ServerMedia {
           headers: {
             ...signed(target, 'PUT', '/media'),
             'content-type': file.mimeType || 'application/octet-stream',
-            [MEDIA_NAME_HEADER]: headerName(file.name),
+            [MEDIA_NAME_HEADER]: encodeMediaName(nfc(file.name)),
           },
           body: new Uint8Array(file.data),
           redirect: 'error',
