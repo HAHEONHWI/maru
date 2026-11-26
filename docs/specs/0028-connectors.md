@@ -151,7 +151,7 @@ Owner setup for the GitHub app:
 1. The desktop app, or `maru connector signin <connector> [--label <l>]` in a terminal on that computer, does discovery and registration, listens on `127.0.0.1`, opens the browser, checks `state` and `iss`, and exchanges the code.
 2. It sends the credential to the primary with `connection.add` in `oauth`: issuer, token endpoint, client id (and secret, if one was issued), access token and expiry, refresh token, granted scopes, and the resource URL. The result still has no token or secret.
 3. The server checks that the issuer and resource match the connector, seals the credential, lists the tools once, and does every later refresh. The client keeps no copy.
-4. On a computer with no browser, `maru connector signin` prints the URL and accepts the pasted redirect URL. opencode and OpenClaw both do this (§10).
+4. On a computer with no browser, `maru connector signin` prints the URL and accepts the pasted redirect URL. opencode and OpenClaw both do this (§10). It treats the computer as having no browser in an ssh session (`SSH_CONNECTION`, `SSH_CLIENT`, or `SSH_TTY`) and on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`, and says so before it waits; `--paste` asks for the paste in any other case, such as a Run card on a computer whose browser is not the one in use. When it opened a browser and no callback arrives, the timeout message says the browser may be on another computer and names `--paste` and Settings → Connectors (#995).
 
 The server takes no part in the callback, so it still binds loopback only (0027 §2.10). A server-side callback on a public address, which two of the systems in §10 use, would need the server to be reachable from the internet and is not built.
 

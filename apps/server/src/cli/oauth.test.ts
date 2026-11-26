@@ -32,14 +32,19 @@ describe("oauth connector sign-in", () => {
     expect(added.exitCode).toBe(0);
     expect((await run(["unlock"], { env, home, platform: "linux", stdinText: PASSPHRASE })).exitCode).toBe(0);
 
-    const first = await run(["connector", "signin", "cloud", "--label", "work"], pasteOptions(env, home, issuer));
+    const prompts: string[] = [];
+    const first = await run(["connector", "signin", "cloud", "--label", "work"], {
+      ...pasteOptions(env, home, issuer),
+      stderr: (line) => prompts.push(line),
+    });
     expect(first.exitCode).toBe(0);
     expect(first.stdout).toBe("signed in cloud/work\n");
     expect(first.stdout).not.toContain(ACCESS);
     expect(first.stdout).not.toContain(REFRESH);
     expect(first.stderr).not.toContain(ACCESS);
     expect(first.stderr).not.toContain(REFRESH);
-    expect(first.stderr).toContain(`${issuer.origin}/authorize`);
+    expect(prompts.join("")).toContain(`${issuer.origin}/authorize`);
+    expect(prompts.join("")).toContain("maru: could not open a browser.");
     expect(issuer.counts.register).toBe(1);
     expect(issuer.counts.token).toBe(1);
     const seal = await daemon.secrets.get("connection/cloud-work");
@@ -63,6 +68,72 @@ describe("oauth connector sign-in", () => {
     expect(issuer.counts.token).toBe(2);
   });
 
+  it("on a machine with no browser, prints the link before waiting and signs in from the pasted address", async () => {
+    const issuer = await startIssuer({ registration: true });
+    const { env, home } = await signedOut(issuer);
+    for (const remote of [{ SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22", DISPLAY: ":0" }, {}]) {
+      const prompts: string[] = [];
+      let opened = 0;
+      const signed = await run(["connector", "signin", "cloud", "--label", "work"], {
+        env: { ...env, ...remote },
+        home,
+        platform: "linux",
+        stderr: (line) => prompts.push(line),
+        open: () => {
+          opened += 1;
+          return true;
+        },
+        readPaste: () => callbackFor(authorizeLink(prompts.join("")), issuer.origin),
+        signInTimeoutMs: 5_000,
+      });
+      expect(signed).toMatchObject({ exitCode: 0, stdout: "signed in cloud/work\n" });
+      expect(opened).toBe(0);
+      const text = prompts.join("");
+      expect(text).toContain("maru: this machine has no browser (an ssh session or no display)");
+      expect(text).toContain("Copy the whole address from its address bar, paste it here");
+      expect(text).toContain("Settings → Connectors");
+      expect(text).not.toContain(ACCESS);
+    }
+  });
+
+  it("--paste skips the browser even where one would open", async () => {
+    const issuer = await startIssuer({ registration: true });
+    const { env, home } = await signedOut(issuer);
+    const prompts: string[] = [];
+    let opened = 0;
+    const signed = await run(["connector", "signin", "cloud", "--label", "work", "--paste"], {
+      env: { ...env, DISPLAY: ":0" },
+      home,
+      platform: "linux",
+      stderr: (line) => prompts.push(line),
+      open: () => {
+        opened += 1;
+        return true;
+      },
+      readPaste: () => callbackFor(authorizeLink(prompts.join("")), issuer.origin),
+    });
+    expect(signed.exitCode).toBe(0);
+    expect(opened).toBe(0);
+    expect(prompts.join("")).not.toContain("maru: ");
+  });
+
+  it("says why when the browser never comes back", async () => {
+    const issuer = await startIssuer({ registration: true });
+    const { env, home } = await signedOut(issuer);
+    const signed = await run(["connector", "signin", "cloud", "--label", "work"], {
+      env: { ...env, DISPLAY: ":0" },
+      home,
+      platform: "linux",
+      open: () => true,
+      signInTimeoutMs: 200,
+    });
+    expect(signed.exitCode).toBe(1);
+    expect(signed.stderr).toContain(
+      "maru: the sign-in callback timed out: the browser never came back to http://127.0.0.1 on this machine.",
+    );
+    expect(signed.stderr).toContain("A browser on another computer cannot reach it. Run again with --paste");
+  });
+
   it("asks for a client id, and reads a client secret from stdin", async () => {
     const issuer = await startIssuer({});
     const { env, home, dataDir, daemon } = await boot();
@@ -83,9 +154,10 @@ describe("oauth connector sign-in", () => {
 
     expect((await run(["unlock"], { env, home, platform: "linux", stdinText: PASSPHRASE })).exitCode).toBe(0);
     const options = {
-      env,
+      env: { ...env, DISPLAY: ":0" },
       home,
       platform: "linux" as const,
+      stderr: () => undefined,
       stdinText: `${SECRET}\npending`,
       open: (url: string) => {
         options.stdinText = callbackFor(url, issuer.origin);
@@ -217,10 +289,27 @@ async function boot(): Promise<{
   return { env: { MARU_HOME: dataDir }, home, dataDir, daemon };
 }
 
+async function signedOut(issuer: Issuer): Promise<{ readonly env: NodeJS.ProcessEnv; readonly home: string }> {
+  const { env, home } = await boot();
+  const added = await run(
+    ["connector", "add", "cloud", "--title", "Cloud", "--url", issuer.origin, "--auth", "oauth"],
+    { env, home, platform: "linux" },
+  );
+  expect(added.exitCode).toBe(0);
+  expect((await run(["unlock"], { env, home, platform: "linux", stdinText: PASSPHRASE })).exitCode).toBe(0);
+  return { env, home };
+}
+
+function authorizeLink(prompt: string): string {
+  const link = prompt.split("\n").find((line) => line.includes("/authorize?"));
+  if (link === undefined) throw new Error("the link was not printed before the paste was read");
+  return link;
+}
+
 function pasteOptions(env: NodeJS.ProcessEnv, home: string, issuer: Issuer): RunOptions {
   let authorize = "";
   return {
-    env,
+    env: { ...env, DISPLAY: ":0" },
     home,
     platform: "linux",
     open: (url) => {
@@ -228,6 +317,7 @@ function pasteOptions(env: NodeJS.ProcessEnv, home: string, issuer: Issuer): Run
       return false;
     },
     readPaste: () => callbackFor(authorize, issuer.origin),
+    stderr: () => undefined,
   };
 }
 
