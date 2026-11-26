@@ -1,11 +1,17 @@
+import { readFileSync } from "node:fs";
 import { compareReleaseVersions } from "@chaeyn/maru-protocol";
 import { describe, expect, it } from "vitest";
 import { serverVersion, versionFrom } from "./version.js";
 
 describe("serverVersion", () => {
   it("reports a checkout without a stamp below every Beta build of its line", () => {
-    expect(serverVersion()).toBe("0.1.0-beta.0");
-    expect(compareReleaseVersions(serverVersion(), "0.1.0-beta.1")).toBe(-1);
+    const line = (
+      JSON.parse(
+        readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+      ) as { version: string }
+    ).version;
+    expect(serverVersion()).toBe(`${line}-beta.0`);
+    expect(compareReleaseVersions(serverVersion(), `${line}-beta.1`)).toBe(-1);
   });
 });
 
