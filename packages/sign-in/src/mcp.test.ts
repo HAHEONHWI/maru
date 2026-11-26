@@ -178,6 +178,92 @@ describe("connector sign-in", () => {
   });
 });
 
+describe("client metadata document fallback", () => {
+  it("signs in with a served document at a Notion-like server", async () => {
+    const fake = await startIssuer({ metadataDocument: true, registration: true });
+    const site = documentSite({ client_id: METADATA_URL, redirect_uris: ["http://127.0.0.1/oauth/callback"] });
+    const logs: string[] = [];
+    try {
+      const result = await notionLike(fake, site.fetch, logs);
+      expect(result).toMatchObject({ ok: true, client: "document", credential: { clientId: METADATA_URL } });
+      expect(fake.counts.register).toBe(0);
+      expect(site.reads).toBeGreaterThanOrEqual(2);
+      expect(logs).toEqual(["signed in with the client metadata document"]);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("registers a client when the document cannot be read", async () => {
+    const fake = await startIssuer({ metadataDocument: true, registration: true });
+    const site = documentSite(null);
+    const logs: string[] = [];
+    try {
+      const result = await notionLike(fake, site.fetch, logs);
+      expect(result).toMatchObject({ ok: true, client: "registered", credential: { clientId: "issued-client" } });
+      expect(fake.counts.register).toBe(1);
+      expect(logs[0]).toContain("could not be read");
+      expect(logs.at(-1)).toBe("signed in with a registered client");
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("registers a client when the authorize step refuses the document", async () => {
+    const fake = await startIssuer({ metadataDocument: true, registration: true });
+    const site = documentSite({ client_id: METADATA_URL, redirect_uris: ["http://127.0.0.1/oauth/callback"] });
+    const logs: string[] = [];
+    let opens = 0;
+    try {
+      const result = await notionLike(fake, site.fetch, logs, () => {
+        opens += 1;
+        return opens === 1 ? "invalid_client" : undefined;
+      });
+      expect(result).toMatchObject({ ok: true, client: "registered", credential: { clientId: "issued-client" } });
+      expect(opens).toBe(2);
+      expect(fake.counts.register).toBe(1);
+      expect(fake.counts.token).toBe(1);
+      expect(logs.some((line) => line.includes("refused the client metadata document"))).toBe(true);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("registers a client when the token endpoint refuses the document", async () => {
+    const fake = await startIssuer({ metadataDocument: true, registration: true, refuseDocumentToken: true });
+    const site = documentSite({ client_id: METADATA_URL, redirect_uris: ["http://127.0.0.1/oauth/callback"] });
+    try {
+      const result = await notionLike(fake, site.fetch, []);
+      expect(result).toMatchObject({ ok: true, client: "registered", credential: { clientId: "issued-client" } });
+      expect(fake.counts.register).toBe(1);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("does not register when the server refuses the document and offers no registration", async () => {
+    const fake = await startIssuer({ metadataDocument: true });
+    const site = documentSite({ client_id: METADATA_URL, redirect_uris: ["http://127.0.0.1/oauth/callback"] });
+    try {
+      await expect(notionLike(fake, site.fetch, [], () => "invalid_client")).rejects.toMatchObject({ code: "client" });
+      expect(fake.counts.register).toBe(0);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("does not fall back on a callback error unrelated to the client", async () => {
+    const fake = await startIssuer({ metadataDocument: true, registration: true });
+    const site = documentSite({ client_id: METADATA_URL, redirect_uris: ["http://127.0.0.1/oauth/callback"] });
+    try {
+      await expect(notionLike(fake, site.fetch, [], () => "access_denied")).rejects.toMatchObject({ code: "redirect" });
+      expect(fake.counts.register).toBe(0);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
 describe("connector refresh", () => {
   it("stores the rotated refresh token", async () => {
     const fake = await startIssuer({ registration: true });
@@ -266,6 +352,65 @@ function signIn(
   });
 }
 
+type DocumentSite = { readonly fetch: typeof fetch; reads: number };
+
+// Serves the client metadata document at METADATA_URL, or answers 404 when `document` is null.
+// Every other request goes to the local fake issuer.
+function documentSite(document: Record<string, unknown> | null): DocumentSite {
+  const site: DocumentSite = {
+    reads: 0,
+    fetch: (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url !== METADATA_URL) return fetch(input, init);
+      site.reads += 1;
+      return Promise.resolve(document === null ? new Response("", { status: 404 }) : Response.json(document));
+    },
+  };
+  return site;
+}
+
+// Plays the browser at a Notion-like server: a URL client id is fetched and checked the way such
+// a server checks it, and the callback carries `error` when the check fails or `refuse` asks for one.
+function notionLike(
+  fake: Issuer,
+  fetchFn: typeof fetch,
+  logs: string[],
+  refuse?: () => string | undefined,
+): ReturnType<typeof signInConnector> {
+  return signInConnector({
+    serverUrl: fake.origin,
+    fetch: fetchFn,
+    now: NOW,
+    scope: "read write",
+    clientMetadataUrl: METADATA_URL,
+    log: (line) => {
+      logs.push(line);
+    },
+    open: async (authorizeUrl) => {
+      const authorize = new URL(authorizeUrl);
+      const clientId = authorize.searchParams.get("client_id") ?? "";
+      const error = refuse?.() ?? (clientId.startsWith("https://") ? await documentError(fetchFn, clientId) : undefined);
+      const callback = new URL(callbackUrl(authorizeUrl, fake.origin, "browser-code"));
+      if (error !== undefined) {
+        callback.searchParams.delete("code");
+        callback.searchParams.set("error", error);
+      }
+      await fetch(callback);
+      return true;
+    },
+  });
+}
+
+async function documentError(fetchFn: typeof fetch, clientId: string): Promise<string | undefined> {
+  const response = await fetchFn(clientId);
+  if (!response.ok) return "invalid_client";
+  try {
+    return parseClientMetadata(await response.json()).clientId === clientId ? undefined : "invalid_client";
+  } catch {
+    return "invalid_client";
+  }
+}
+
 function callbackUrl(authorizeUrl: string, issuer: string, code: string, iss?: string, state?: string): string {
   const authorize = new URL(authorizeUrl);
   const redirect = authorize.searchParams.get("redirect_uri");
@@ -295,6 +440,7 @@ function startIssuer(options: {
   readonly s256?: boolean;
   readonly metadata?: boolean;
   readonly refreshError?: "invalid_grant" | "invalid_client";
+  readonly refuseDocumentToken?: boolean;
 }): Promise<Issuer> {
   const counts = { register: 0, token: 0 };
   const originHolder: { origin: string } = { origin: "" };
@@ -337,6 +483,7 @@ async function route(
     readonly s256?: boolean;
     readonly metadata?: boolean;
     readonly refreshError?: "invalid_grant" | "invalid_client";
+    readonly refuseDocumentToken?: boolean;
   },
   originHolder: { origin: string },
 ): Promise<void> {
@@ -387,6 +534,10 @@ async function route(
     const params = new URLSearchParams(await readBody(request));
     if (options.refreshError !== undefined && params.get("grant_type") === "refresh_token") {
       send(response, 400, { error: options.refreshError });
+      return;
+    }
+    if (options.refuseDocumentToken === true && (params.get("client_id") ?? "").startsWith("https://")) {
+      send(response, 401, { error: "invalid_client" });
       return;
     }
     const refresh = params.get("grant_type") === "refresh_token";

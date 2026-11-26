@@ -33,8 +33,13 @@ Public host: `https://google.maru.chaeyn.com`.
 | `/callback` | Google's redirect |
 | `/mcp/gmail`, `/mcp/calendar`, `/mcp/drive` | Streamable HTTP MCP |
 | `/privacy` | What the gateway stores |
+| `/oauth/client-metadata.json` | Maru's OAuth client metadata document (#954) |
 
 `{product}` is `gmail`, `calendar`, or `drive`. Those connector ids do not change.
+
+`/oauth/client-metadata.json` is not part of the Google flow. It is the document whose URL Maru sends as its client id to other services' authorization servers, such as Notion's (spec [0028](0028-connectors.md) §4.1). The Worker builds it from its issuer, so its `client_id` is always its own URL. It needs no secret and no configuration, answers with CORS, and may be cached for an hour.
+
+A Slack broker on the gateway (endpoints that hold the Slack client secret and return tokens to Maru over the same registration and PKCE flow, with the Slack app redirect `https://google.maru.chaeyn.com/callback/slack`) was proposed in #954 and is not built. Slack still uses the user's own Slack app.
 
 ## Scopes
 
@@ -79,6 +84,7 @@ The repository ships none of these values.
 5. Create a Cloudflare account, a Worker, and a KV namespace. Bind the namespace as `OAUTH_KV`. Put the real namespace id in the local Wrangler config, not in git. The committed id is the placeholder `replace-with-kv-namespace`.
 6. Set the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `COOKIE_KEY` (at least 32 characters). Set `ISSUER` to `https://google.maru.chaeyn.com`. Attach the custom domain `google.maru.chaeyn.com`.
 7. Deploy `workers/google-mcp` with Wrangler. Names for a local `.dev.vars` file are listed in `.dev.vars.example` with empty values.
+8. After the deploy, open `https://google.maru.chaeyn.com/oauth/client-metadata.json` and check that it answers. Notion and other servers that prefer the document read it from there.
 
 ## Privacy
 

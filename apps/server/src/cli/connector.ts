@@ -139,6 +139,8 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
       const connector = listed.connectors.find((item) => item.id === args.connector);
       if (connector === undefined) throw new DaemonError("not_found", `no connector ${args.connector}`);
       if (connector.auth === "oauth") return signInOAuth(args, connector, socketPath, options);
+      const device = await signInGitHubDevice(args, connector, socketPath, options);
+      if (device !== null) return device;
       const fields = await readSecretFields(connector.keyFields, options);
       const added = await callMethod(socketPath, "connection.add", {
         id: args.id ?? `${args.connector}-${args.label}`,
@@ -444,6 +446,52 @@ async function signInOAuth(
   } finally {
     pasteAbort.abort();
   }
+}
+
+// GitHub's MCP server has neither dynamic registration nor a client metadata document, so a
+// one-click sign-in uses the device flow with Maru's public GitHub OAuth App. The token fills the
+// connector's single Authorization field. Without a configured client id the token form stays.
+async function signInGitHubDevice(
+  args: Extract<ConnectorArgs, { action: "signin" }>,
+  connector: Connector,
+  socketPath: string,
+  options: RunOptions,
+): Promise<CliResult | null> {
+  if (connector.id !== "github" || connector.auth !== "key") return null;
+  const field = authorizationField(connector.keyFields);
+  if (field === null) return null;
+  const { githubClientId, signInGitHubDevice: deviceFlow } = await import("@chaeyn/maru-sign-in");
+  const clientId = githubClientId(options.env ?? process.env);
+  if (clientId === undefined) return null;
+  const token = await deviceFlow({
+    clientId,
+    fetch: options.fetch ?? fetch,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    show: async (code) => {
+      writeLine(options, `open ${code.verificationUri} and enter the code ${code.userCode}\n`);
+      const opener = options.open ?? ((url: string) => openBrowser(url, options.platform ?? process.platform));
+      await opener(code.verificationUri);
+    },
+  });
+  const added = await callMethod(socketPath, "connection.add", {
+    id: args.id ?? `${args.connector}-${args.label}`,
+    connector: args.connector,
+    label: args.label,
+    fields: [{ field: field.id, value: bounded(`Bearer ${token.accessToken}`) }],
+  }, undefined, options.env);
+  return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: "" };
+}
+
+function authorizationField(fields: readonly KeyField[]): KeyField | null {
+  const secret = fields.filter((field) => field.secret);
+  const only = secret[0];
+  if (secret.length !== 1 || only === undefined) return null;
+  return only.where === "header" && only.name.toLowerCase() === "authorization" ? only : null;
+}
+
+function writeLine(options: RunOptions, text: string): void {
+  if (options.stderr) options.stderr(text);
+  else process.stderr.write(text);
 }
 
 async function takeClientSecret(options: RunOptions): Promise<{ readonly value?: string; readonly hold: boolean; readonly source?: string; readonly paste: string }> {

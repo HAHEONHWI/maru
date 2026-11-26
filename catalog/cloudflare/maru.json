@@ -3,17 +3,9 @@
     "cloudflare": {
       "server": "cloudflare",
       "title": "Cloudflare",
-      "auth": "key",
+      "auth": "oauth",
       "guidelines": "Read the zone and the record before changing either, and name the zone in your answer. The API server reaches everything with one tool, so say what you are about to run and why. A DNS change, a purge, or a deletion cannot be undone from here: show the record and the value first, and keep the change to what the user asked for.",
-      "fields": [
-        {
-          "id": "token",
-          "label": "API token, typed as Bearer <token>",
-          "where": "header",
-          "name": "Authorization",
-          "secret": true
-        }
-      ],
+      "fields": [],
       "tools": {
         "search": { "effect": "read" },
         "docs": { "effect": "read" },

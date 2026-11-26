@@ -86,8 +86,10 @@ When the daemon starts, each plugin row with source `catalog` is compared with t
 | Notes and docs (Notion) | OAuth; the server accepts a client metadata document or dynamic registration | The vendor's remote server, with Maru's client metadata document (§4.1) |
 | Team chat (Slack) | OAuth with the user's own Slack app (client id and secret) | The vendor's remote server. The user creates the app once in their workspace and types its client id and secret into Settings, which links to a step list |
 | Mail, calendar, files (Gmail, Google Calendar, Google Drive) | OAuth on Maru's gateway. One Google sign-in per app, and no client id or secret to type | Three plugins, `gmail`, `google-calendar`, and `google-drive`. Each has one connector. The catalog URLs are `https://google.maru.chaeyn.com/mcp/gmail`, `https://google.maru.chaeyn.com/mcp/calendar`, and `https://google.maru.chaeyn.com/mcp/drive` (spec [0046](0046-google-mcp-gateway.md)). The `stdio` bridge stays at `catalog/google/server/google.mjs` for a custom client |
-| Design (Figma) | The vendor's remote server admits only clients it has approved | Maru applies for admission with its client metadata document. Until Figma admits it, the plugin ships a Maru-maintained `stdio` server over Figma's public REST API, signed in with the user's own Figma OAuth app (client id and secret) or a personal access token (task C14). It reads files, frames, images, and comments and posts comments; it cannot edit a design, which the vendor's server can. When admitted, the remote server becomes the plugin's first choice and the bridge stays as the fallback |
-| Infrastructure (Cloudflare), code hosting (GitHub) | OAuth, or an API token typed as a key | The key path works first |
+| Design (Figma) | OAuth on the vendor's remote server, which offers dynamic registration (#954) | Two connectors in one plugin. `figma` is one-click OAuth on the remote server with no fields. `figma-token` keeps the Maru-maintained `stdio` bridge over Figma's public REST API, signed in with a personal access token; it reads files, frames, images, and comments and posts comments |
+| Infrastructure (Cloudflare) | OAuth on the vendor's remote server, which offers dynamic registration (#954) | One-click OAuth with no fields |
+| Code hosting (GitHub) | The remote server's authorization server (github.com) has neither dynamic registration nor a client metadata document | The device flow with Maru's public GitHub OAuth App (§4.1). Until the owner registers that app, a personal access token typed as a key |
+| Team chat (Slack), one click | `mcp.slack.com` has neither dynamic registration nor a client metadata document | Not built yet: a broker on Maru's gateway that holds the Slack client secret. Until then the user's own Slack app, as above |
 | Collaboration tool used in briefings (flow) | Whatever its MCP server announces; found by the probe in §4 | Optional plugin `plugins/flow/`, not in the built-in catalog. Also read by the optional `maru-brief` plugin |
 | Coding agent (Cursor) | No vendor MCP server was found | Stays a Worker engine (0027 §2.3), not a connector |
 
@@ -112,13 +114,13 @@ Maru follows the MCP authorization specification (§10): OAuth 2.1 with PKCE (`S
 
 Maru never uses another program's client id, and the repository ships none (0027 vendor sign-in rule).
 
-**Maru's client metadata document (owner decision 2026-11-19).** The project site serves it at the fixed path `/oauth/client-metadata.json`, the same way it serves the one-line installer (spec 0007): `https://maru.chaeyn.com/oauth/client-metadata.json`. That URL is the client id. The source is `apps/server/oauth/client-metadata.json` in this repository, and the server reads the URL from one constant that `MARU_OAUTH_CLIENT_METADATA_URL` overrides, so a fork serves its own file from its own site. The file holds no secret:
+**Maru's client metadata document (owner decision 2026-11-19, moved in #954).** Maru's gateway Worker (spec [0046](0046-google-mcp-gateway.md)) serves it at the fixed path `/oauth/client-metadata.json`: `https://google.maru.chaeyn.com/oauth/client-metadata.json`. That URL is the client id. The project site's host had no DNS record, so a server that preferred the document (Notion) could not read it and refused the client id. The source is `apps/server/oauth/client-metadata.json` in this repository; the Worker builds the same document from its issuer, and a Worker test checks that the two match. The sign-in module reads the URL from one constant that `MARU_OAUTH_CLIENT_METADATA_URL` overrides, so a fork serves its own file from its own gateway. The file holds no secret:
 
 ```json
 {
-  "client_id": "https://maru.chaeyn.com/oauth/client-metadata.json",
+  "client_id": "https://google.maru.chaeyn.com/oauth/client-metadata.json",
   "client_name": "Maru",
-  "client_uri": "https://maru.chaeyn.com",
+  "client_uri": "https://google.maru.chaeyn.com",
   "redirect_uris": ["http://127.0.0.1/oauth/callback", "http://localhost/oauth/callback"],
   "grant_types": ["authorization_code", "refresh_token"],
   "response_types": ["code"],
@@ -127,6 +129,22 @@ Maru never uses another program's client id, and the repository ships none (0027
 ```
 
 The redirect addresses are loopback, so the port may change per sign-in (RFC 8252). A change to the file is a pull request like any code, and C6 adds a test that the file in the repository and the one the site serves match.
+
+**When the document fails (#954).** The document comes first, but it falls back to dynamic registration when the server offers it:
+
+- Before the browser opens, the sign-in reads the document. If it cannot be read, or its `client_id` is not its own URL, the sign-in registers a client instead.
+- If the callback carries `error` set to `invalid_client`, `invalid_request`, or `unauthorized_client`, or the token endpoint answers with one of those codes, the sign-in registers a client and opens the browser once more.
+- Any other callback error, or a server with no registration endpoint, ends the sign-in with that error.
+
+The sign-in reports which client it used (`typed`, `document`, or `registered`) and logs it through an optional callback.
+
+**GitHub device flow (#954).** GitHub's MCP server sends the user to github.com, which offers neither registration path, so one click needs a registered app. Maru uses a GitHub OAuth App with the device flow enabled: its client id is public and it has no secret. The client id is the constant `DEFAULT_GITHUB_CLIENT_ID` in the sign-in module (empty until the owner registers the app) and `MARU_GITHUB_CLIENT_ID` overrides it. When a client id is set, `maru connector signin github` asks GitHub for a device code, prints the address and the code, opens the address, and polls the token endpoint at the interval GitHub gives (slower on `slow_down`). The token fills the connector's `Authorization` field as `Bearer <token>`, so it is stored as the connection's key credential. An OAuth App token does not expire; when GitHub revokes it, the connection fails its test and the user signs in again. With no client id the token form stays. The desktop Add account button uses the same module in a later change.
+
+Owner setup for the GitHub app:
+
+1. On GitHub, open Settings, then Developer settings, then OAuth Apps, and register a new app named Maru. The homepage is the project's repository page. The callback URL is required by the form but unused by the device flow; use `https://google.maru.chaeyn.com/callback/github`.
+2. Tick Enable Device Flow and save. Do not create a client secret.
+3. Put the client id in `DEFAULT_GITHUB_CLIENT_ID` in `packages/sign-in/src/github.ts` in a pull request.
 
 **Where it runs.** The redirect is a loopback address, so it reaches the computer that runs the browser, which is often not the primary. The sign-in therefore runs like the ChatGPT account sign-in of 0027 §2.2 (the Self-hosted VMs decision), with the same shared module:
 

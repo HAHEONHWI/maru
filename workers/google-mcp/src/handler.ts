@@ -1,3 +1,4 @@
+import { CLIENT_METADATA_PATH, serveClientMetadata } from "./client-metadata.js";
 import { configured, type GatewayEnv } from "./env.js";
 import { corsPreflight, html, json, oauthError, withCors } from "./http.js";
 import { handleMcp } from "./mcp.js";
@@ -31,6 +32,7 @@ export async function handle(request: Request, env: GatewayEnv): Promise<Respons
 async function route(request: Request, env: GatewayEnv, path: string): Promise<Response> {
   if (path === "/" && request.method === "GET") return html(homePage());
   if (path === "/privacy" && request.method === "GET") return html(privacyPage());
+  if (path === CLIENT_METADATA_PATH && request.method === "GET") return serveClientMetadata(env);
   if (path === "/.well-known/oauth-authorization-server" && request.method === "GET") return authorizationMetadata(env);
   if (path.startsWith("/.well-known/oauth-protected-resource") && request.method === "GET") {
     return protectedResourceMetadata(env, path) ?? json({ error: "not_found" }, 404);
@@ -53,6 +55,7 @@ function allowsCors(path: string): boolean {
   return (
     path === "/register" ||
     path === "/token" ||
+    path === CLIENT_METADATA_PATH ||
     path.startsWith("/.well-known/") ||
     path.startsWith("/mcp/")
   );

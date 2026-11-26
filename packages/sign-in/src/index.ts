@@ -342,7 +342,8 @@ export {
   signInConnector,
 } from "./mcp.js";
 
-export type { ConnectorCredential, RefreshResult, SignInResult } from "./mcp.js";
+export type { ConnectorCredential, RefreshResult, SignInClient, SignInResult } from "./mcp.js";
 
 export * from "./chatgpt.js";
+export * from "./github.js";
 export * from "./host-id.js";

@@ -104,7 +104,7 @@ describe("catalog plugin update", () => {
     expect(lines).not.toContain("google  Google  Mail, calendar, and files.  installed 1.1.0  shipped 1.1.0");
     expect(lines).toContain("slack  Slack  Team chat.  installed 1.0.0  shipped 1.0.0");
     expect(lines).toContain("notion  Notion  Notes and docs.  shipped 1.0.0");
-    expect(lines).toContain("cloudflare  Cloudflare  Infrastructure.  shipped 1.0.0");
+    expect(lines).toContain("cloudflare  Cloudflare  Infrastructure.  shipped 1.1.0");
     expect(lines).toContain("notes  Notes  Notes  installed 0.9.0");
     expect(await run(["plugin", "search", "google"], { env, home })).toMatchObject({
       exitCode: 0,
