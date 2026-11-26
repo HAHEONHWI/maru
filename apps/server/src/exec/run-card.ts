@@ -32,6 +32,7 @@ export async function runCardOnDevice(host: DeviceRunHost, card: DeviceRunCard, 
       command: deviceCommandArgv(card.command),
       cwd: null,
       timeoutMs: EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S * 1000,
+      stdinFrom: null,
     };
     const result = await runInPane(host, device, request, () => {
       withTransaction(host.db, () => {

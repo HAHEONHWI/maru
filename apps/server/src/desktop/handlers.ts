@@ -3,6 +3,7 @@ import type { Caller, Services } from "../protocol/dispatch.js";
 import { callDesktop } from "./call.js";
 import { listDesktops, removeDesktop, startDesktop, stopDesktop } from "./lifecycle.js";
 import { startMacDesktop } from "./mac-lifecycle.js";
+import { remoteDesktop, remoteDeviceOf, startRemoteDesktop } from "./remote.js";
 import { spawnRunner, type CommandRunner } from "./runner.js";
 import type { DesktopContext } from "./session.js";
 
@@ -14,6 +15,7 @@ export function desktopContext(
     now: services.now,
     db: services.db,
     run: services.desktopRun ?? spawnRunner,
+    remote: remoteDesktop(services.db),
     ...(services.platform === undefined ? {} : { platform: services.platform }),
   };
 }
@@ -22,7 +24,7 @@ export function listDesktopSessions(services: Services): Promise<Result<"desktop
   return listDesktops(desktopContext(services));
 }
 
-export function startDesktopSession(services: Services, params: Params<"desktop.start">): Promise<Result<"desktop.start">> {
+export async function startDesktopSession(services: Services, params: Params<"desktop.start">): Promise<Result<"desktop.start">> {
   const ctx = desktopContext(services);
   const input = {
     bot: params.bot,
@@ -30,6 +32,10 @@ export function startDesktopSession(services: Services, params: Params<"desktop.
     ...(params.network === undefined ? {} : { network: params.network }),
     ...(params.idleMinutes === undefined ? {} : { idleMinutes: params.idleMinutes }),
   };
+  // A desktop on a joined device (a Mac, with the bot on a home server) starts there, not on this machine.
+  const device = params.device === undefined ? await remoteDeviceOf(ctx, params.bot) : params.device;
+  const joined = device === null ? null : (ctx.remote?.joined(device) ?? null);
+  if (device !== null && joined !== null) return startRemoteDesktop(ctx, input, { id: device, name: joined });
   if ((services.platform ?? process.platform) === "darwin") return startMacDesktop(ctx, input);
   return startDesktop(ctx, input);
 }

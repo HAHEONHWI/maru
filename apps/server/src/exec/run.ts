@@ -3,7 +3,7 @@ import type { Tmux } from "@chaeyn/maru-runner";
 import { MethodError } from "../protocol/errors.js";
 import type { ExecHost, ShellRun } from "./host.js";
 import { tailOf } from "./output.js";
-import { NO_FOLDER_EXIT, NO_FOLDER_MARK, NOT_FOUND_EXIT, NOT_FOUND_MARK, execScript } from "./script.js";
+import { NO_FOLDER_EXIT, NO_FOLDER_MARK, NOT_FOUND_EXIT, NOT_FOUND_MARK, STDIN_FAILED_MARK, STDIN_LARGE_MARK, execScript, pipedScript } from "./script.js";
 
 /** The tmux session interactive commands open their windows in, on every device. */
 export const EXEC_SESSION = "maru-exec";
@@ -18,6 +18,8 @@ export interface ExecRequest {
   readonly command: readonly string[];
   readonly cwd: string | null;
   readonly timeoutMs: number;
+  /** A file or a command on the device whose output is the command's stdin. Null runs with no stdin. */
+  readonly stdinFrom: string | null;
   readonly signal?: AbortSignal;
 }
 
@@ -35,6 +37,25 @@ export async function execOnce(host: ExecHost, request: ExecRequest): Promise<Ex
   if (request.signal?.aborted === true) throw new MethodError("unavailable", "the command was cancelled");
   if (ran.timedOut) throw timedOut(request.timeoutMs);
   refuseSetup(ran, request);
+  return { exitCode: ran.code, stdout: tailOf(ran.stdout), stderr: tailOf(ran.stderr) };
+}
+
+/**
+ * Pipes on an ssh device. The script redacts the piped bytes before printing them, so the secret
+ * never comes back over ssh. The primary and a joined device pipe in process instead.
+ */
+export async function execPiped(host: ExecHost, request: ExecRequest): Promise<ExecResult> {
+  const source = request.stdinFrom ?? "";
+  const ran = await host.run(pipedScript(request.command, request.cwd, source), request.timeoutMs, request.signal);
+  if (request.signal?.aborted === true) throw new MethodError("unavailable", "the command was cancelled");
+  if (ran.timedOut) throw timedOut(request.timeoutMs);
+  refuseSetup(ran, request);
+  if (ran.stderr.includes(STDIN_LARGE_MARK)) {
+    throw new MethodError("invalid_params", "the --stdin-from value is larger than 8 MiB");
+  }
+  if (ran.stderr.includes(STDIN_FAILED_MARK)) {
+    throw new MethodError("unavailable", `the --stdin-from command failed, so the command did not run`);
+  }
   return { exitCode: ran.code, stdout: tailOf(ran.stdout), stderr: tailOf(ran.stderr) };
 }
 

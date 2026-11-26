@@ -1,7 +1,9 @@
 const OUTBOUND = /\b(send|post|pay|delete)\b/i;
 const SHELL_DELETE = /(^|[;&|]\s*)rm(\s|$)/;
+/** A task in plain words reaches further than one click, so publish, share, invite, and buy ask too. */
+const TASK_OUTBOUND = /\b(send|post|pay|delete|publish|share|invite|buy|purchase)\b/i;
 
-const OUTBOUND_TOOLS = new Set(["desktop_act", "act", "desktop_type", "type", "desktop_click", "click", "desktop_key", "key", "desktop_shell", "shell"]);
+const OUTBOUND_TOOLS = new Set(["desktop_act", "act", "desktop_type", "type", "desktop_click", "click", "desktop_key", "key", "desktop_shell", "shell", "desktop_task", "task"]);
 
 function textOf(args: Record<string, unknown>, field: string): string {
   const value = args[field];
@@ -21,6 +23,7 @@ export function desktopCallEffect(name: string, args: Record<string, unknown>): 
     if (OUTBOUND.test(command) || SHELL_DELETE.test(command)) return "send";
     return null;
   }
+  if (tool === "task") return TASK_OUTBOUND.test(textOf(args, "task")) ? "send" : null;
   const haystack = joined(args, ["text", "value", "element", "name", "label", "key", "command"]);
   return OUTBOUND.test(haystack) ? "send" : null;
 }

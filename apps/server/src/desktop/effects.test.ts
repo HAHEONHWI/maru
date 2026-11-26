@@ -10,4 +10,10 @@ describe("desktop outbound actions", () => {
     expect(desktopCallEffect("shell", { command: "ls /home/desktop" })).toBeNull();
     expect(desktopCallEffect("snapshot", { text: "delete" })).toBeNull();
   });
+
+  it("asks when a task in plain words would send, publish, or pay", () => {
+    expect(desktopCallEffect("task", { task: "Publish the draft release" })).toBe("send");
+    expect(desktopCallEffect("desktop_task", { task: "pay the open invoice" })).toBe("send");
+    expect(desktopCallEffect("task", { task: "read the repository settings page and list the secret names" })).toBeNull();
+  });
 });

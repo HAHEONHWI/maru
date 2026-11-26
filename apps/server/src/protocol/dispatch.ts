@@ -103,6 +103,7 @@ import {
   stopDesktopSession,
 } from "../desktop/handlers.js";
 import type { CommandRunner } from "../desktop/runner.js";
+import { findOnAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -248,6 +249,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return {};
   },
   "device.exec": (services, caller, params) => deviceExec(services, caller, params),
+  "device.find": (services, caller, params) => findOnAnyDevice(services, caller, params),
+  "device.read": (services, caller, params) => readOnAnyDevice(services, caller, params),
   "pin.list": ({ db }) => atSeq(db, () => ({ pins: listPins(db) })),
   "pin.set": ({ db, now }, _caller, params) => setPin(db, params, now().toISOString()),
   "pin.clear": ({ db, now }, _caller, params) => clearPin(db, params, now().toISOString()),

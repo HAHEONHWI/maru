@@ -9,6 +9,7 @@ import { PERMISSION_FIX, parseGuide, parsePermissions, permissionText } from "./
 import { parseCuaReply, type MacReply } from "./mac-reply.js";
 import { afterApps, afterWindows } from "./mac-resolve.js";
 import { backendChoice, readBackend, writeBackend } from "./mac-setting.js";
+import { chooseTaskTool, planTask, taskResult, TASK_NOT_READY } from "./mac-task.js";
 
 const HOST = new Set(["mac_status", "mac_setting", "mac_guide"]);
 const ASIDE_START = "Aside MCP did not start. Install Aside and run aside mcp.";
@@ -36,6 +37,7 @@ export async function runMacTool(
   args: Record<string, unknown>,
   bot: string,
 ): Promise<MacReply> {
+  if (name === "task") return runAsideTask(ctx, args, bot);
   const backend = await readBackend(ctx.dataDir);
   const plan = planMacTool(name, args, backend);
   if (plan.kind === "refuse") return { ok: false, text: plan.text };
@@ -88,6 +90,27 @@ async function runAside(ctx: DesktopContext, name: string, fields: Record<string
     });
     if (!called.ok) return { ok: false, text: "Aside did not confirm an incognito window." };
     return asideResult(name, called.result);
+  } catch {
+    return { ok: false, text: ASIDE_START };
+  }
+}
+
+/** Hands a browser task to Aside's own agent over MCP and returns what it reports, whichever backend is chosen. */
+async function runAsideTask(ctx: DesktopContext, args: Record<string, unknown>, bot: string): Promise<MacReply> {
+  const plan = planTask(args);
+  if (plan.kind === "refuse") return { ok: false, text: plan.text };
+  const probe = await capture(ctx, "aside", ["--version"]);
+  if (probe.code !== 0) return { ok: false, text: "Aside is not installed." };
+  const client = mcpClient(ctx);
+  const input = { target: ASIDE_TARGET, auth: "none" as const, headers: {}, env: {}, session: asideSession(bot) };
+  try {
+    const listed = await client.listTools(input);
+    if (!listed.ok || client.callTool === undefined) return { ok: false, text: ASIDE_START };
+    const tool = chooseTaskTool(listed.tools);
+    if (tool === null) return { ok: false, text: TASK_NOT_READY };
+    const called = await client.callTool({ ...input, name: tool.name, arguments: { [tool.field]: plan.prompt } });
+    if (!called.ok) return { ok: false, text: "Aside did not finish the task." };
+    return taskResult(called.result);
   } catch {
     return { ok: false, text: ASIDE_START };
   }

@@ -34,7 +34,8 @@ import { PairingCodes } from "../devices/pairing.js";
 import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startDailyJob } from "../daily/daily.js";
 import { startDesktopIdleLoop } from "../desktop/lifecycle.js";
-import { spawnRunner } from "../desktop/runner.js";
+import { remoteDesktop } from "../desktop/remote.js";
+import { spawnRunner, type CommandRunner } from "../desktop/runner.js";
 import { ensureDesktopConnection, seedDesktopPlugin } from "../desktop/seed.js";
 import { seedDocumentsPlugin } from "../documents/mcp/seed.js";
 import { migrateGoogleSplit } from "../plugins/migrate-google.js";
@@ -131,6 +132,8 @@ export interface ServeOptions {
    * `keychain`, so this process never runs the `security` command.
    */
   readonly platform?: NodeJS.Platform;
+  /** How desktop lifecycle runs Docker, cua-driver, and aside. Tests pass a fake. */
+  readonly desktopRun?: CommandRunner;
   /** Replaces the macOS Keychain. Tests pass a fake. Production omits this. */
   readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
@@ -343,6 +346,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       logger.write(level, event, fields);
     },
     platform: options.platform ?? process.platform,
+    ...(options.desktopRun === undefined ? {} : { desktopRun: options.desktopRun }),
     selfUpdate: systemSelfUpdate({
       current: serverVersion,
       port: () => state.port,
@@ -454,7 +458,13 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     watcher.start();
     const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
     const stopCapacity = startCapacitySweep(services);
-    stopDesktopIdle = startDesktopIdleLoop({ dataDir: paths.root, now: services.now, db, run: services.desktopRun ?? spawnRunner });
+    stopDesktopIdle = startDesktopIdleLoop({
+      dataDir: paths.root,
+      now: services.now,
+      db,
+      run: services.desktopRun ?? spawnRunner,
+      remote: remoteDesktop(db),
+    });
     void refreshSshAgents(services);
     return {
       paths,

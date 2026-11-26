@@ -18,11 +18,13 @@ import { decide } from "../permissions/decide.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { redactStoredText } from "../tools/redact.js";
+import { untilOnline } from "../devices/work-methods.js";
 import { postExecCard } from "./card.js";
 import { localHost, sshHost, type ExecHost } from "./host.js";
 import { presentResult } from "./output.js";
+import { pipedHere } from "./piped-local.js";
 import { closeExec, openExec } from "./registry.js";
-import { execInteractive, execOnce, type ExecRequest } from "./run.js";
+import { execInteractive, execOnce, execPiped, type ExecRequest } from "./run.js";
 
 /** What running a command on a device needs from the primary. */
 export type ExecServices = Pick<Services, "db" | "hub" | "now" | "dataDir" | "runEnv">;
@@ -38,13 +40,23 @@ export async function deviceExec(services: Services, caller: Caller, params: Par
   const device = requireExecDevice(services.db, params.device);
   const interactive = params.interactive === true;
   const display = shellJoin(params.command);
+  if (interactive && params.stdinFrom !== undefined) {
+    throw new MethodError("invalid_params", "a piped command takes its input on the device; it does not open a terminal");
+  }
   if (interactive && caller.kind !== "bot") {
     throw new MethodError("invalid_params", "device exec --interactive runs inside a bot turn; in your own terminal, run the command there");
   }
   if (caller.kind === "bot") await allowForBot(services, caller, device, display);
   const seconds = params.timeout ?? (interactive ? EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S : EXEC_TIMEOUT_DEFAULT_S);
-  const request: ExecRequest = { exec: randomUUID(), command: params.command, cwd: params.cwd ?? null, timeoutMs: seconds * 1000 };
+  const request: ExecRequest = {
+    exec: randomUUID(),
+    command: params.command,
+    cwd: params.cwd ?? null,
+    timeoutMs: seconds * 1000,
+    stdinFrom: params.stdinFrom ?? null,
+  };
   return audited(services, actorOf(caller), device, display, async () => {
+    if (device.kind === "joined") await untilOnline(deviceAsks(services.db), device, params.waitSeconds);
     if (!interactive || caller.kind !== "bot") return presentResult(await runOnceOn(services, device, request));
     return lockCardAfter(services, request.exec, runInPane(services, device, request, () => {
       postExecCard(
@@ -118,7 +130,13 @@ export async function runInPane(
         ? await deviceAsks(services.db).ask(
             device.id,
             "device.exec",
-            { exec: request.exec, command: request.command, cwd: request.cwd, timeoutMs: request.timeoutMs, interactive: true },
+            {
+              exec: request.exec,
+              command: request.command,
+              cwd: request.cwd,
+              timeoutMs: request.timeoutMs,
+              interactive: true,
+            },
             { timeoutMs: null, signal: AbortSignal.timeout(request.timeoutMs + ASK_GRACE_MS), onPart: (part) => {
               onTarget(part.tmux);
             } },
@@ -131,12 +149,23 @@ export async function runInPane(
 }
 
 async function runOnceOn(services: ExecServices, device: Device, request: ExecRequest): Promise<ExecResult> {
+  if (request.stdinFrom !== null && device.kind !== "joined") {
+    if (device.kind === "ssh") return execPiped(await hostOf(services, device), request);
+    return pipedHere(services.runEnv, request);
+  }
   if (device.kind !== "joined") return execOnce(await hostOf(services, device), request);
   return deviceAsks(services.db)
     .ask(
       device.id,
       "device.exec",
-      { exec: request.exec, command: request.command, cwd: request.cwd, timeoutMs: request.timeoutMs, interactive: false },
+      {
+        exec: request.exec,
+        command: request.command,
+        cwd: request.cwd,
+        timeoutMs: request.timeoutMs,
+        interactive: false,
+        ...(request.stdinFrom === null ? {} : { stdinFrom: request.stdinFrom }),
+      },
       { timeoutMs: request.timeoutMs + ASK_GRACE_MS },
     )
     .catch(offline(device));
@@ -151,7 +180,12 @@ function hostOf(services: ExecServices, device: Device): Promise<ExecHost> | Exe
 function offline(device: Device): (error: unknown) => never {
   return (error) => {
     if (!(error instanceof MethodError) || error.code !== "unavailable") throw error;
-    if (error.message.endsWith(" is offline")) throw new MethodError("unavailable", `the device ${device.name} is offline`);
+    if (error.message.endsWith(" is offline")) {
+      throw new MethodError(
+        "unavailable",
+        `device ${device.name} is offline. Maru must be running on it. Ask whether to wait, then run this again with --wait <seconds>.`,
+      );
+    }
     if (error.message.endsWith(" disconnected")) {
       throw new MethodError("unavailable", `the device ${device.name} disconnected before the command ended`);
     }

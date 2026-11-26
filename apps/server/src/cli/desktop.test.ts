@@ -10,6 +10,17 @@ describe("maru desktop", () => {
       network: "restricted",
       idleMinutes: 15,
     });
+    expect(parseDesktopArgs(["start", "bot-1", "--device", "mac"])).toEqual({
+      action: "start",
+      bot: "bot-1",
+      device: "mac",
+    });
+    expect(parseDesktopArgs(["task", "bot-1", "--url", "https://example.com/settings", "open settings"])).toEqual({
+      action: "tool",
+      bot: "bot-1",
+      name: "task",
+      arguments: { url: "https://example.com/settings", task: "open settings" },
+    });
     expect(parseDesktopArgs(["tool", "bot-1", "type", "--arg", "text=한글"])).toEqual({
       action: "tool",
       bot: "bot-1",

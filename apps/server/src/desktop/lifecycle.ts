@@ -6,6 +6,7 @@ import { containerName, volumeName } from "./names.js";
 import { IDLE_DEFAULT_MINUTES, parsePublishedPort, runArgs, VIEW_CONTAINER_PORT } from "./plan.js";
 import {
   freshToken,
+  isHostless,
   publicSession,
   readSessions,
   withSessions,
@@ -83,37 +84,36 @@ export async function startDesktop(ctx: DesktopContext, input: StartInput): Prom
 }
 
 export async function stopDesktop(ctx: DesktopContext, bot: string): Promise<PublicDesktop> {
-  return withSessions(async () => {
+  const remote: DesktopRecord[] = [];
+  const stopped = await withSessions(async () => {
     const sessions = await readSessions(ctx.dataDir);
     const index = sessions.findIndex((session) => session.bot === bot);
     const existing = index >= 0 ? sessions[index] : undefined;
     if (existing === undefined) throw new MethodError("not_found", "no desktop for that bot");
     if (existing.state === "stopped") return publicSession(existing);
-    if (existing.backend === "mac") {
-      const record: DesktopRecord = { ...existing, state: "stopped", takenOver: false };
-      const next = sessions.slice();
-      next[index] = record;
-      await writeSessions(ctx.dataDir, next);
-      return publicSession(record);
+    if (isHostless(existing)) remote.push(existing);
+    else {
+      const ended = await ctx.run("docker", ["stop", existing.container]);
+      if (ended.code !== 0) throw new MethodError("unavailable", "the desktop container did not stop");
     }
-    const stopped = await ctx.run("docker", ["stop", existing.container]);
-    if (stopped.code !== 0) throw new MethodError("unavailable", "the desktop container did not stop");
     const record: DesktopRecord = { ...existing, state: "stopped", takenOver: false };
     const next = sessions.slice();
     next[index] = record;
     await writeSessions(ctx.dataDir, next);
     return publicSession(record);
   });
+  for (const record of remote) await stopRemote(ctx, record, false);
+  return stopped;
 }
 
 export async function removeDesktop(ctx: DesktopContext, bot: string): Promise<void> {
-  await withSessions(async () => {
+  const removed = await withSessions(async () => {
     const sessions = await readSessions(ctx.dataDir);
     const existing = sessions.find((session) => session.bot === bot);
     if (existing === undefined) throw new MethodError("not_found", "no desktop for that bot");
-    if (existing.backend !== "mac") {
-      const removed = await ctx.run("docker", ["rm", "-f", existing.container]);
-      if (removed.code !== 0 && !removed.stderr.includes("No such")) {
+    if (!isHostless(existing)) {
+      const gone = await ctx.run("docker", ["rm", "-f", existing.container]);
+      if (gone.code !== 0 && !gone.stderr.includes("No such")) {
         throw new MethodError("unavailable", "the desktop container did not go away");
       }
     }
@@ -121,7 +121,9 @@ export async function removeDesktop(ctx: DesktopContext, bot: string): Promise<v
       ctx.dataDir,
       sessions.filter((session) => session.bot !== bot),
     );
+    return existing;
   });
+  await stopRemote(ctx, removed, true);
 }
 
 export async function stopIdleDesktops(ctx: DesktopContext): Promise<number> {
@@ -140,7 +142,8 @@ export async function stopIdleDesktops(ctx: DesktopContext): Promise<number> {
         next.push(session);
         continue;
       }
-      if (session.backend === "mac") {
+      if (isHostless(session)) {
+        await stopRemote(ctx, session, false);
         stopped += 1;
         next.push({ ...session, state: "stopped", takenOver: false });
         continue;
@@ -166,6 +169,15 @@ export function startDesktopIdleLoop(ctx: DesktopContext, intervalMs = 60_000): 
   return () => {
     clearInterval(timer);
   };
+}
+
+/**
+ * Tells the joined device to stop its side, after the sessions lock is released: the answer crosses the link.
+ * A device that is offline keeps its session until it is asked again.
+ */
+async function stopRemote(ctx: DesktopContext, record: DesktopRecord, remove: boolean): Promise<void> {
+  if (record.backend !== "remote" || record.device === null) return;
+  await ctx.remote?.stop(record.device, record.bot, remove).catch(() => undefined);
 }
 
 async function ensureVolume(ctx: DesktopContext, bot: string): Promise<string> {

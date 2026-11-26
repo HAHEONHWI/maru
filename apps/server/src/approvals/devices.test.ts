@@ -127,6 +127,19 @@ describe("device and agent commands from a bot", () => {
       callMethod(fixture.socketPath, "pin.clear", { scope: "bot", target: "bot-orch", key: randomUUID() }, undefined, env),
     ).rejects.toMatchObject({ code: "forbidden" });
   });
+
+  it("lets a bot run a command and find a file on a device", async () => {
+    const fixture = await serve();
+    await callMethod(fixture.socketPath, "bot.create", { id: "bot-other", name: "Other" });
+    const env = botEnv(fixture, "bot-other", await conversationOf(fixture, "bot-other"));
+    const { devices } = await callMethod(fixture.socketPath, "device.list", {});
+    const primary = devices.find((device) => device.kind === "primary")?.id ?? "";
+
+    const ran = await callMethod(fixture.socketPath, "device.exec", { device: primary, command: ["echo", "ok"] }, undefined, env);
+    expect(ran.stdout).toBe("ok\n");
+    await callMethod(fixture.socketPath, "device.find", { device: primary, glob: "~/maru-test-none" }, undefined, env);
+    expect(approvalCount(fixture)).toBe(0);
+  });
 });
 
 type Fixture = RunningDaemon & { readonly home: string };

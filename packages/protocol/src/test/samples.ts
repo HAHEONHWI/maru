@@ -1149,7 +1149,15 @@ export const METHOD_SAMPLES: MethodSamples = {
   "device.exec": {
     params: [
       { device: "dev-1", command: ["echo", "ok"] },
-      { device: "dev-1", command: ["gh", "secret", "set", "TEST_KEY"], cwd: "/tmp/work", timeout: 600, interactive: true },
+      {
+        device: "dev-1",
+        command: ["gh", "secret", "set", "TEST_KEY"],
+        cwd: "/work/test-box",
+        timeout: 600,
+        stdinFrom: "base64 -i ~/test.p12",
+        waitSeconds: 60,
+      },
+      { device: "dev-1", command: ["gh", "auth", "login"], interactive: true },
     ],
     result: [{ exitCode: 0, stdout: "ok\n", stderr: "" }],
   },
@@ -1774,6 +1782,14 @@ export const METHOD_SAMPLES: MethodSamples = {
         viewPath: null,
       },
     ],
+  },
+  "device.find": {
+    params: [{ device: "dev-1", glob: "~/Downloads/AuthKey_*.p8" }, { device: "dev-1", glob: "**/*.p12", limit: 10 }],
+    result: [{ paths: ["/work/test-box/AuthKey_TEST.p8"], truncated: false }],
+  },
+  "device.read": {
+    params: [{ device: "dev-1", path: "~/.config/test/config.toml" }, { device: "dev-1", path: "/work/test-box/notes.txt", maxBytes: 1024 }],
+    result: [{ text: "name = \"test\"\n", bytes: 14, truncated: false }],
   },
 };
 
