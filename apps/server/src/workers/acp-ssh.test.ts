@@ -39,6 +39,7 @@ if (command === "sh -s") {
 } else if (command.startsWith("kill ")) {
   appendFileSync(join(fake, "ssh-kill"), command + "\\n");
   const result = spawnSync("sh", ["-c", command], { env: remoteEnv });
+  appendFileSync(join(fake, "ssh-kill-done"), command + "\\n");
   process.exit(result.status ?? 1);
 } else {
   if (existsSync(join(fake, "ssh-down"))) {
@@ -288,15 +289,11 @@ describe("ACP Workers on an ssh device", () => {
     await callMethod(world.daemon.socketPath, "worker.stop", { id: "wrk-ssh", key: "k-stop-1" });
     const cancelled = await settled(world, "wrk-ssh", (worker) => worker.status === "cancelled", "the stop");
     expect(cancelled.capabilities).toEqual(["rerun"]);
-    await until(
-      () => ({
-        kill: existsSync(join(world.fakeDir, "ssh-kill")) ? readFileSync(join(world.fakeDir, "ssh-kill"), "utf8") : "",
-        gone: spawnSync("kill", ["-0", pid]).status !== 0,
-        windows: tmuxWindows(join(world.fakeDir, "tmux")),
-      }),
-      (state) => state.kill.includes(`kill -TERM -${pid}`) && state.kill.includes("kill-window") && state.gone && !state.windows.includes("acp-wrk-ssh"),
-      "the remote agent and its tmux window to exit",
-    );
+    const killed = existsSync(join(world.fakeDir, "ssh-kill-done")) ? readFileSync(join(world.fakeDir, "ssh-kill-done"), "utf8") : "";
+    expect(killed).toContain(`kill -TERM -${pid}`);
+    expect(killed).toContain("kill-window");
+    expect(spawnSync("kill", ["-0", pid]).status).not.toBe(0);
+    expect(tmuxWindows(join(world.fakeDir, "tmux"))).not.toContain("acp-wrk-ssh");
 
     const rerun = await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-ssh", key: "k-rerun-1" });
     expect(rerun).toMatchObject({ status: "running", progress: null, device: "dev-ssh", capabilities: LIVE });
