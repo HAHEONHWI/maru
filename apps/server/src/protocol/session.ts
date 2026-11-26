@@ -85,13 +85,15 @@ export class Session {
     deviceAsks(this.#services.db).receive(state.connection, value);
   }
 
-  closed(): void {
-    if (this.#state.kind === "live") {
-      dropDocumentConnection(this.#services.db, this.#state.subscriber);
-      this.#services.hub.remove(this.#state.subscriber);
-      deviceAsks(this.#services.db).detach(this.#state.connection);
-    }
+  /** Returns the device that was live on this connection, or null if hello never passed. */
+  closed(): string | null {
+    const state = this.#state;
     this.#state = { kind: "closed" };
+    if (state.kind !== "live") return null;
+    dropDocumentConnection(this.#services.db, state.subscriber);
+    this.#services.hub.remove(state.subscriber);
+    deviceAsks(this.#services.db).detach(state.connection);
+    return state.subscriber.device;
   }
 
   #hello(id: number, params: Params<"hello">, nonce: string): void {

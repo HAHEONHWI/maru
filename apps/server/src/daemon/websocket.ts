@@ -55,10 +55,16 @@ export function attachWebSocket(
     });
   });
   const unanswered = new WeakSet<WebSocket>();
+  /** Why this server ended a socket, for the `device-dropped` line. */
+  const ended = new WeakMap<WebSocket, string>();
+  const end = (socket: WebSocket, reason: string): void => {
+    ended.set(socket, reason);
+    socket.terminate();
+  };
   const pinger = setInterval(() => {
     for (const socket of sockets.clients) {
       if (unanswered.has(socket)) {
-        socket.terminate();
+        end(socket, `no pong within ${String(pingIntervalMs)} ms`);
         continue;
       }
       unanswered.add(socket);
@@ -77,6 +83,7 @@ export function attachWebSocket(
     if (closing !== undefined) return closing;
     clearInterval(pinger);
     for (const socket of [...sockets.clients]) {
+      ended.set(socket, "the server is stopping");
       socket.close(CLOSE_GOING_AWAY, "going away");
     }
     const protocolClosed = new Promise<void>((resolve, reject) => {
@@ -104,11 +111,15 @@ export function attachWebSocket(
         socket.send(text);
       },
       close: (code, reason) => {
+        ended.set(socket, reason);
         socket.close(code, reason);
       },
     });
-    socket.on("close", () => {
-      session.closed();
+    socket.on("close", (code, reason) => {
+      const device = session.closed();
+      if (device === null) return;
+      const why = ended.get(socket) ?? (reason.length > 0 ? reason.toString("utf8") : "the device closed the connection");
+      logger.write("info", "device-dropped", { device, code, reason: why });
     });
     socket.on("message", (data, isBinary) => {
       try {
@@ -120,7 +131,7 @@ export function attachWebSocket(
     });
   });
   const dropClients = (): void => {
-    for (const socket of [...sockets.clients]) socket.terminate();
+    for (const socket of [...sockets.clients]) end(socket, "the server dropped its clients");
   };
   return { close, dropClients };
 }
