@@ -186,11 +186,6 @@ export function describeUpdateStatus(status: UpdateStatus): string {
   }
 }
 
-export function updateReadyNotice(status: UpdateStatus): string | null {
-  if (status.kind !== 'ready') return null
-  return 'Restart to update'
-}
-
 export function restartWithActiveWorkMessage(): string {
   return 'Agent runs are still active. Restarting now can interrupt them. Restart anyway?'
 }

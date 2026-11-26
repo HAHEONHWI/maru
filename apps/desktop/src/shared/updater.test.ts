@@ -9,7 +9,6 @@ import {
   normalizeUpdateChannel,
   parseUpdaterSettings,
   restartWithActiveWorkMessage,
-  updateReadyNotice,
   UPDATER_DEFAULTS,
   updaterFlagsForChannel,
   updatesAllowed,
@@ -162,11 +161,9 @@ describe('update channel policy', () => {
 })
 
 describe('status copy', () => {
-  it('names a ready update for the quiet notice', () => {
+  it('names a ready update', () => {
     const ready: UpdateStatus = { kind: 'ready', version: '0.4.0' }
-    expect(updateReadyNotice(ready)).toBe('Restart to update')
     expect(describeUpdateStatus(ready)).toContain('0.4.0')
-    expect(updateReadyNotice({ kind: 'idle' })).toBeNull()
   })
 
   it('explains disabled builds', () => {
