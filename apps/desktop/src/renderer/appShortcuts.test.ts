@@ -88,6 +88,12 @@ describe('terminalDefersToApp', () => {
 
   it('defers pane close, palette, settings, and bot slots from the app registries', () => {
     expect(terminalDefersToApp(key({ key: 'w', code: 'KeyW', metaKey: true }), 'darwin')).toBe(true)
+    expect(
+      terminalDefersToApp(key({ key: 't', code: 'KeyT', metaKey: true, shiftKey: true }), 'darwin'),
+    ).toBe(true)
+    expect(
+      terminalDefersToApp(key({ key: 't', code: 'KeyT', ctrlKey: true, shiftKey: true }), 'linux'),
+    ).toBe(true)
     expect(terminalDefersToApp(key({ key: 'k', code: 'KeyK', metaKey: true }), 'darwin')).toBe(true)
     expect(terminalDefersToApp(key({ key: ',', code: 'Comma', metaKey: true }), 'darwin')).toBe(
       true,

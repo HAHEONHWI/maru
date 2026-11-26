@@ -26,6 +26,7 @@ describe('paletteActions registry', () => {
   it('registers builtin workspace, open, and settings actions', () => {
     const ids = listPaletteActions().map((action) => action.id)
     expect(ids).toContain('workspace:new-tab')
+    expect(ids).toContain('workspace:reopen-closed-tab')
     expect(ids).toContain('workspace:split-right')
     expect(ids).toContain('workspace:reset-layout')
     expect(ids).toContain('open:new-terminal')
@@ -54,6 +55,11 @@ describe('paletteActions registry', () => {
     const action = listPaletteActions().find((entry) => entry.id === 'workspace:new-tab')
     expect(action?.shortcut?.('darwin')).toBe('⌘T')
     expect(action?.shortcut?.('linux')).toBe('Ctrl+T')
+    const reopen = listPaletteActions().find((entry) => entry.id === 'workspace:reopen-closed-tab')
+    expect(reopen?.title).toBe('Reopen closed tab')
+    expect(reopen?.shortcut?.('darwin')).toBe('⌘⇧T')
+    expect(reopen?.shortcut?.('linux')).toBe('Ctrl+Shift+T')
+    expect(reopen?.disabled?.({ platform: 'linux' } as never)).toBe(true)
     action?.run?.({
       platform: 'linux',
       store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,

@@ -34,6 +34,7 @@ export function matchBrowserAppShortcut(
       if (code === 'BracketRight' || key === '}') return 'next-tab'
       if (key === 'd' || code === 'KeyD') return 'split-down'
       if (key === 'o' || code === 'KeyO') return 'pop-out'
+      if (key === 't' || code === 'KeyT') return 'reopen-closed-tab'
       if (key === 'Enter') return 'maximize'
       return null
     }
@@ -82,6 +83,7 @@ function simpleMac(key: string, code: string): BrowserAppShortcut | null {
 }
 
 function simpleNonMacShift(key: string, code: string): BrowserAppShortcut | null {
+  if (key === 't' || code === 'KeyT') return 'reopen-closed-tab'
   if (key === 'w' || code === 'KeyW') return 'close-pane'
   if (key === 'l' || code === 'KeyL') return 'address'
   if (key === 'r' || code === 'KeyR') return 'reload'

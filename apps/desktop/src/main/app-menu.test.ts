@@ -3,6 +3,7 @@ import {
   buildAppMenuTemplate,
   closeTabAccelerator,
   newTabAccelerator,
+  reopenClosedTabAccelerator,
   settingsAccelerator,
 } from './app-menu'
 
@@ -17,6 +18,10 @@ describe('app menu accelerators', () => {
     expect(closeTabAccelerator('darwin')).toBe('Cmd+W')
     expect(closeTabAccelerator('linux')).toBe('Ctrl+Shift+W')
     expect(closeTabAccelerator('win32')).toBe('Ctrl+Shift+W')
+  })
+
+  it('uses CmdOrCtrl+Shift+T for Reopen Closed Tab', () => {
+    expect(reopenClosedTabAccelerator()).toBe('CmdOrCtrl+Shift+T')
   })
 
   it('uses CmdOrCtrl+, for Settings', () => {
@@ -34,11 +39,13 @@ describe('buildAppMenuTemplate', () => {
     expect(file).toBeDefined()
     const submenu = Array.isArray(file?.submenu) ? file.submenu : []
     const labels = submenu.map((item) => ('label' in item ? item.label : null))
-    expect(labels).toEqual(['New Tab', 'Close Tab', null, 'Settings…'])
+    expect(labels).toEqual(['New Tab', 'Close Tab', 'Reopen Closed Tab', null, 'Settings…'])
     const newTab = submenu.find((item) => 'label' in item && item.label === 'New Tab')
     const closeTab = submenu.find((item) => 'label' in item && item.label === 'Close Tab')
     expect(newTab && 'accelerator' in newTab ? newTab.accelerator : null).toBe('CmdOrCtrl+T')
     expect(closeTab && 'accelerator' in closeTab ? closeTab.accelerator : null).toBe('Ctrl+Shift+W')
+    const reopen = submenu.find((item) => 'label' in item && item.label === 'Reopen Closed Tab')
+    expect(reopen && 'accelerator' in reopen ? reopen.accelerator : null).toBe('CmdOrCtrl+Shift+T')
   })
 
   it('includes the macOS app menu before File', () => {

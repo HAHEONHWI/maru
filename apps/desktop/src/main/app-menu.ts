@@ -19,6 +19,10 @@ export function closeTabAccelerator(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'Cmd+W' : 'Ctrl+Shift+W'
 }
 
+export function reopenClosedTabAccelerator(): string {
+  return 'CmdOrCtrl+Shift+T'
+}
+
 export function nextTabAccelerator(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'Cmd+Shift+]' : 'Ctrl+Tab'
 }
@@ -42,7 +46,7 @@ function sendMenuAction(
   browserWindow: unknown,
   getMainWindow: () => BrowserWindow | null,
 ): void {
-  if (action === 'new-tab' || action === 'settings') {
+  if (action === 'new-tab' || action === 'reopen-closed-tab' || action === 'settings') {
     const main = getMainWindow()
     if (!main || main.isDestroyed()) return
     if (!main.isFocused()) main.focus()
@@ -76,6 +80,12 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
       accelerator: closeTabAccelerator(platform),
       click: (_item, browserWindow) =>
         sendMenuAction('close-tab', browserWindow ?? undefined, getMainWindow),
+    },
+    {
+      label: 'Reopen Closed Tab',
+      accelerator: reopenClosedTabAccelerator(),
+      click: (_item, browserWindow) =>
+        sendMenuAction('reopen-closed-tab', browserWindow ?? undefined, getMainWindow),
     },
   ]
   if (platform !== 'darwin') fileSubmenu.push({ type: 'separator' }, settingsItem)

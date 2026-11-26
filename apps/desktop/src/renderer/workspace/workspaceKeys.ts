@@ -8,6 +8,7 @@ export type PaneKeyAction =
   | { readonly type: 'maximize' }
   | { readonly type: 'pop-out' }
   | { readonly type: 'close' }
+  | { readonly type: 'reopen-closed-tab' }
   | { readonly type: 'cycle-region' }
   | { readonly type: 'select-tab'; readonly position: number }
   | { readonly type: 'cycle-tab'; readonly delta: 1 | -1 }
@@ -99,9 +100,8 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
     const position = event.shiftKey ? null : tabPosition(event)
     if (position) return { type: 'select-tab', position }
 
-    if (event.code === 'KeyT' && !event.shiftKey) {
-      return { type: 'new-tab' }
-    }
+    if (event.code === 'KeyT' && event.shiftKey) return { type: 'reopen-closed-tab' }
+    if (event.code === 'KeyT') return { type: 'new-tab' }
     if (event.code === 'KeyD') {
       return event.shiftKey
         ? { type: 'split', direction: 'column' }
@@ -132,6 +132,7 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
 
   if (!event.ctrlKey || !event.shiftKey || event.metaKey) return null
 
+  if (event.code === 'KeyT' && !event.altKey) return { type: 'reopen-closed-tab' }
   if (event.code === 'KeyD') {
     return event.altKey
       ? { type: 'split', direction: 'column' }
@@ -158,6 +159,7 @@ export function paneShortcutLabels(platform: string): {
   maximize: string
   popOut: string
   close: string
+  reopenClosedTab: string
   cycleRegion: string
   selectTab: string
   nextTab: string
@@ -176,6 +178,7 @@ export function paneShortcutLabels(platform: string): {
       maximize: '⌘⇧↩',
       popOut: '⌘⇧O',
       close: '⌘W',
+      reopenClosedTab: '⌘⇧T',
       cycleRegion: 'F6',
     }
   }
@@ -191,6 +194,7 @@ export function paneShortcutLabels(platform: string): {
     maximize: 'Ctrl+Shift+Enter',
     popOut: 'Ctrl+Shift+O',
     close: 'Ctrl+Shift+W',
+    reopenClosedTab: 'Ctrl+Shift+T',
     cycleRegion: 'F6',
   }
 }
@@ -198,9 +202,9 @@ export function paneShortcutLabels(platform: string): {
 export function paneAriaKeyshortcuts(platform: string): string {
   const labels = paneShortcutLabels(platform)
   if (isMac(platform)) {
-    return 'Meta+T Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+Shift+O Meta+W Meta+1 Meta+Shift+BracketRight Meta+Shift+BracketLeft Control+Tab F6'
+    return 'Meta+T Meta+Shift+T Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+Shift+O Meta+W Meta+1 Meta+Shift+BracketRight Meta+Shift+BracketLeft Control+Tab F6'
   }
-  return `${labels.newTab} ${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.popOut} ${labels.close} Control+1 Control+Tab Control+Shift+Tab Control+PageDown Control+PageUp F6`
+  return `${labels.newTab} ${labels.reopenClosedTab} ${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.popOut} ${labels.close} Control+1 Control+Tab Control+Shift+Tab Control+PageDown Control+PageUp F6`
 }
 
 export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): PaneKeyAction | null {
@@ -233,6 +237,8 @@ export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): Pan
       return { type: 'pop-out' }
     case 'close-pane':
       return { type: 'close' }
+    case 'reopen-closed-tab':
+      return { type: 'reopen-closed-tab' }
     case 'next-tab':
       return { type: 'cycle-tab', delta: 1 }
     case 'previous-tab':
