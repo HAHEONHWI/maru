@@ -22,7 +22,7 @@ import {
 } from "../daemon/listen.js";
 import { createLogger, type Logger } from "../daemon/log.js";
 import { runEnvOf } from "../daemon/run-env.js";
-import { readLocalCapacity } from "../devices/capacity.js";
+import { readLocalCapacity, type CapacityReading } from "../devices/capacity.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -89,6 +89,8 @@ export interface JoinOptions {
   readonly retryMs?: number;
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
+  /** Reads this device's capacity for its reports. Tests pass fixed values. The default reads the operating system. */
+  readonly readCapacity?: (workers: number) => CapacityReading;
   readonly watchTimer?: WorkerWatchTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly deviceRequests?: DeviceRequestHandlers;
@@ -203,7 +205,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });
   const reporter = startCapacityReports({
-    read: () => readLocalCapacity(countDeviceWorkers(db)),
+    read: () => (options.readCapacity ?? readLocalCapacity)(countDeviceWorkers(db)),
     send: async (report) => {
       const frame = await link.call("device.report", report);
       if (!frame.ok) throw new Error(frame.error.message);

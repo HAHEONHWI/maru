@@ -27,7 +27,7 @@ import { ensureShippedSkills } from "../skills/skills.js";
 import { updateInstalledCatalogPlugins } from "../plugins/update.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
-import { startCapacitySweep } from "../devices/capacity.js";
+import { startCapacitySweep, type CapacityProbe } from "../devices/capacity.js";
 import { refreshSshAgents } from "../agents/ssh.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
@@ -156,6 +156,8 @@ export interface ServeOptions {
   readonly dialReach?: DialReach;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly workerWatchMs?: number;
+  /** Reads an ssh device's capacity. Tests pass fixed values. The default runs a script over ssh. */
+  readonly probeCapacity?: CapacityProbe;
   /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
   readonly deviceOf?: DeviceOf;
   /**
@@ -339,6 +341,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     uploads: createUploadStore(paths.root, now),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.deviceOf === undefined ? {} : { deviceOf: options.deviceOf }),
+    ...(options.probeCapacity === undefined ? {} : { probeCapacity: options.probeCapacity }),
     ...(options.importUploadLimitBytes === undefined ? {} : { importUploadLimitBytes: options.importUploadLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,

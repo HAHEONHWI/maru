@@ -10,6 +10,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { ACP_ENGINES, type AcpEngineName } from "../engines/acp-engines.js";
 import { FAKE_ACP_AGENT } from "../engines/acp-fake.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
+import { roomyProbe } from "../test/capacity.test-util.js";
 import { systemPath } from "../test/system-path.test-util.js";
 
 export const COPILOT_DEVICE_URL = "https://auth.example.com/login/device";
@@ -294,6 +295,7 @@ async function serve(
     env: {},
     stderr: (line) => logs.push(line),
     runEnv,
+    probeCapacity: roomyProbe,
     workerWatchMs: 100,
     loadPty: () => Promise.resolve(spawnPty),
     ready: (services) => {

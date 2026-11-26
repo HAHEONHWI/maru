@@ -11,6 +11,7 @@ import { startDaemon, type RunningDaemon, type ServeOptions } from "../daemon/se
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
+import { roomyProbe } from "./capacity.test-util.js";
 import { systemPath } from "./system-path.test-util.js";
 
 export const SSH_HOST = "test-box";
@@ -96,6 +97,7 @@ export async function bootPhase2World(options: Partial<ServeOptions> = {}): Prom
     env: {},
     stderr: () => undefined,
     runEnv,
+    probeCapacity: roomyProbe,
     workerWatchMs: 100,
     loadPty: () => Promise.resolve(recordingPty(ptySpawns)),
     ...options,

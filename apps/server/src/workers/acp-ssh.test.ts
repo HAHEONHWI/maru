@@ -299,7 +299,7 @@ describe("ACP Workers on an ssh device", () => {
     );
 
     const rerun = await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-ssh", key: "k-rerun-1" });
-    expect(rerun).toMatchObject({ status: "running", device: "dev-ssh", capabilities: LIVE });
+    expect(rerun).toMatchObject({ status: "running", progress: null, device: "dev-ssh", capabilities: LIVE });
     expect((await settled(world, "wrk-ssh", (worker) => worker.status === "done", "the rerun to end")).capabilities).toEqual(LIVE);
   }, 60_000);
 

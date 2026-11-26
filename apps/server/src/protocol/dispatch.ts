@@ -48,7 +48,7 @@ import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
-import { applyReport } from "../devices/capacity.js";
+import { applyReport, type CapacityProbe } from "../devices/capacity.js";
 import { addSshDevice, listDevices, readDevice, renameDevice, revokeDevice } from "../devices/devices.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
@@ -138,6 +138,8 @@ export interface Services {
   readonly log?: AccountLog;
   /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
   readonly deviceOf?: DeviceOf;
+  /** Reads an ssh device's capacity before placement. Tests pass fixed values. The default runs a script over ssh. */
+  readonly probeCapacity?: CapacityProbe;
   /** How `usage.list` runs the agent CLIs. Tests pass fakes. The default runs the installed CLIs. */
   readonly usage?: UsageDeps;
   /** How desktop lifecycle runs Docker. Tests pass a fake. The default spawns `docker`. */
