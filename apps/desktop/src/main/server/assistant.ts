@@ -156,6 +156,8 @@ export function toMessage(
                 binding: row.run.binding,
                 approval: row.run.approval,
                 outcome: row.run.outcome ?? null,
+                device: row.run.device ?? null,
+                exec: row.run.exec ?? null,
               },
             }
           : {}),

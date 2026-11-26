@@ -15,6 +15,7 @@ export interface StoredRunCard {
   readonly command: string;
   readonly binding: string;
   readonly outcome: RunOutcome | null;
+  readonly device: string | null;
 }
 
 export function readRunCard(db: DatabaseSync, approvalId: string): StoredRunCard | null {
@@ -25,7 +26,17 @@ export function readRunCard(db: DatabaseSync, approvalId: string): StoredRunCard
     command: found.card.command,
     binding: found.card.binding,
     outcome: found.card.outcome ?? null,
+    device: found.card.device ?? null,
   };
+}
+
+/** Records the terminal a device card's command runs in, so the card can show it. */
+export function markRunExec(db: DatabaseSync, approvalId: string, exec: string, now: string): void {
+  const found = findCard(db, approvalId);
+  if (found === null || found.card.outcome !== undefined) return;
+  const next = { ...found.data, run: { ...found.card, exec } };
+  db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify(next), found.messageId);
+  appendEvent(db, { type: "message", ref: found.messageId, createdAt: now });
 }
 
 /** Locks the card with an exit code. A card that already has an outcome stays as it is. */

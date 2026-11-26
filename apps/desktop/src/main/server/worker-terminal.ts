@@ -123,14 +123,18 @@ export function createServerWorkerTerminals(
 
   return {
     async attach(input, sink) {
-      const allowed = deps.canOpen({ agentId: input.agentId, workerId: input.workerId })
-      if (!allowed.ok) return allowed
+      if (!input.execId) {
+        const allowed = deps.canOpen({ agentId: input.agentId, workerId: input.workerId })
+        if (!allowed.ok) return allowed
+      }
       const base = deps.serverUrl()
       if (!base) return { ok: false, error: 'Maru Server is not paired.' }
       let opened: Result<'terminal.open'>
       try {
         opened = await deps.call('terminal.open', {
-          target: { kind: 'worker', id: input.workerId },
+          target: input.execId
+            ? { kind: 'exec', id: input.execId }
+            : { kind: 'worker', id: input.workerId },
           mode: input.mode,
         })
       } catch (error) {

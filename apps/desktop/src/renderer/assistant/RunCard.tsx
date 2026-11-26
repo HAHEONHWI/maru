@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { ApprovalDecision, ResolveResult } from '../../shared/approvals'
 import type { RunCard as RunCardData, Message } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
+import { ServerWorkerTerminal } from './ServerWorkerTerminal'
 import './run-card.css'
 
 const FAILURE: Record<Extract<ResolveResult, { ok: false }>['reason'], string> = {
@@ -14,16 +15,18 @@ function approvalsApi() {
   return (window as { maru?: Partial<MaruBridge> }).maru?.approvals
 }
 
-function stateOf(card: RunCardData): 'open' | 'ran' | 'failed' | 'dismissed' {
-  return card.outcome === null ? 'open' : card.outcome.by
+function stateOf(card: RunCardData): 'open' | 'running' | 'ran' | 'failed' | 'dismissed' {
+  if (card.outcome !== null) return card.outcome.by
+  return card.exec ? 'running' : 'open'
 }
 
 export function RunCard({ message, card }: { message: Message; card: RunCardData }) {
   const [sending, setSending] = useState<ApprovalDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
   const once = useRef(false)
-  const open = card.outcome === null
   const state = stateOf(card)
+  const open = state === 'open'
+  const running = state === 'running' && card.exec !== null
 
   const decide = (decision: ApprovalDecision) => {
     if (!open || once.current) return
@@ -65,8 +68,28 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
         {card.outcome?.by === 'dismissed' ? (
           <span className="run-card-state">Dismissed</span>
         ) : null}
+        {running ? <span className="run-card-state">Waiting for your answer</span> : null}
       </header>
       <pre className="run-card-command">{card.command}</pre>
+      {running && card.exec ? (
+        <div className="run-card-terminal">
+          <ServerWorkerTerminal
+            agentId={message.senderId ?? ''}
+            workerId={card.exec}
+            execId={card.exec}
+            label={`Terminal for ${card.reason}`}
+            screenLabel={`Terminal for ${card.command}`}
+            controlRequest="control"
+            onControlChange={() => undefined}
+            onError={setError}
+          />
+        </div>
+      ) : null}
+      {card.device && open ? (
+        <p className="run-card-note">
+          Opens in a terminal on your device. What you type there stays out of the chat.
+        </p>
+      ) : null}
       {open ? (
         <div className="run-card-actions">
           <button
@@ -84,7 +107,7 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
             disabled={sending !== null}
             onClick={() => decide('allow-once')}
           >
-            {sending === 'allow-once' ? 'Running…' : 'Run'}
+            {sending === 'allow-once' ? 'Running…' : card.device ? 'Run in terminal' : 'Run'}
           </button>
         </div>
       ) : null}

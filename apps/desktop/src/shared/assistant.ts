@@ -134,6 +134,10 @@ export type RunCard = {
   binding: string
   approval: string
   outcome: RunOutcome | null
+  /** The device a device card's command runs on, in a terminal the person types into. */
+  device: string | null
+  /** The terminal the command runs in while it runs (`terminal.open` target `exec`). */
+  exec: string | null
 }
 
 export type DraftState = 'pending' | 'allowed' | 'denied' | 'expired'

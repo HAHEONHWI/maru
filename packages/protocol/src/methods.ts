@@ -106,6 +106,7 @@ import {
   USAGE_AGENTS,
 } from "./model.js";
 import { DESKTOP_METHODS } from "./desktop-methods.js";
+import { execParams, execResult } from "./exec.js";
 import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
@@ -712,6 +713,10 @@ export const METHODS = {
     params: deviceReport,
     result: empty,
   },
+  "device.exec": {
+    params: execParams,
+    result: execResult,
+  },
   "pin.list": {
     params: object({}),
     result: object({ pins: array(pin) }),
@@ -767,6 +772,7 @@ export const METHODS = {
       target: tagged("kind", {
         run: object({ device: id, id }),
         worker: object({ id }),
+        exec: object({ id }),
       }),
       mode: oneOf(["watch", "control"]),
     }),

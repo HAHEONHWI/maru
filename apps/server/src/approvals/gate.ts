@@ -80,6 +80,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
     method === "bot.message" ||
     method === "message.react" ||
     method === "connector.propose" ||
+    method === "device.exec" ||
     BOT_READS.has(method) ||
     ROUTINE_METHODS.has(method) ||
     HOOK_METHODS.has(method) ||

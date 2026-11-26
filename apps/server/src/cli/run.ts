@@ -18,6 +18,7 @@ import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plu
 import { fetchStatus, formatStatus } from "./client.js";
 import { DESKTOP_USAGE, parseDesktopArgs, runDesktop, type DesktopArgs } from "./desktop.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
+import { runDeviceExec } from "./device-exec.js";
 import { AGENT_USAGE, parseAgentArgs, runAgent, type AgentArgs } from "./agent.js";
 import { parseTeamArgs, runTeam, TEAM_USAGE, type TeamArgs } from "./team.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
@@ -270,6 +271,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "status") return await statusCommand(dataDir);
     if (parsed.command === "doctor") return await doctorCommand(dataDir);
     if (parsed.command === "device") {
+      if (parsed.device.action === "exec") return await runDeviceExec(parsed.device, dataPaths(dataDir).socketPath, env);
       return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "agent") {

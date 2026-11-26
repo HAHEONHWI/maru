@@ -16,6 +16,8 @@ import {
 } from "../conversations/run-command.js";
 import { readRunCard, writeRunOutcome } from "../conversations/run-card.js";
 import { MethodError } from "../protocol/errors.js";
+import { requireExecDevice } from "../exec/device-exec.js";
+import { runCardOnDevice } from "../exec/run-card.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { writeAudit } from "./audit.js";
 import { APPROVAL_TTL_MS, TURN_TOKEN_ENV } from "./constants.js";
@@ -38,7 +40,9 @@ export function postRun(
   conversationId: string,
 ): Result<"conversation.post"> {
   if (params.run === undefined) throw new MethodError("invalid_params", "maru ask --run needs a command and a one-line reason");
-  const prepared = prepareOrThrow(params.run.command, params.run.reason);
+  const device = params.run.device;
+  if (device !== undefined) requireCardDevice(host, device);
+  const prepared = prepareOrThrow(params.run.command, params.run.reason, device);
   const approvalId = randomUUID();
   withTransaction(host.db, () => {
     const existing = host.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);
@@ -77,7 +81,13 @@ export function postRun(
         post: "reply",
         attachments: [],
         model: null,
-        run: { command: prepared.command, reason: prepared.reason, binding: prepared.binding, approval: approvalId },
+        run: {
+          command: prepared.command,
+          reason: prepared.reason,
+          binding: prepared.binding,
+          approval: approvalId,
+          ...(device === undefined ? {} : { device }),
+        },
       },
       createdAt: now,
       unread: true,
@@ -102,8 +112,8 @@ export function assertRunBinding(db: DatabaseSync, id: string): void {
   if (row === undefined || text(row, "kind") !== "run" || text(row, "status") !== "pending") return;
   const command = textOrNull(row, "detail") ?? "";
   const binding = textOrNull(row, "binding") ?? "";
-  if (binding !== runBindingOf(command)) throw new MethodError("invalid_params", CHANGED);
   const card = readRunCard(db, id);
+  if (binding !== runBindingOf(command, card?.device ?? undefined)) throw new MethodError("invalid_params", CHANGED);
   if (card === null || card.command !== command || card.binding !== binding) {
     throw new MethodError("invalid_params", CHANGED);
   }
@@ -112,7 +122,13 @@ export function assertRunBinding(db: DatabaseSync, id: string): void {
 /** Runs the bound command once, as the person, then posts the output and locks the card. */
 export async function finishRunApproval(host: RunHost, approval: RunApproval): Promise<void> {
   if (approval.conversation === null) return;
-  if (runBindingOf(approval.command) !== approval.binding) return;
+  const device = readRunCard(host.db, approval.id)?.device ?? null;
+  if (runBindingOf(approval.command, device ?? undefined) !== approval.binding) return;
+  if (device !== null) {
+    // The person answers in a terminal, which can take minutes: Run returns now, and the output posts later.
+    void runCardOnDevice(host, { id: approval.id, conversation: approval.conversation, command: approval.command }, device);
+    return;
+  }
   const executed = await execute(host, approval.command);
   const output = presentOutput(executed.stdout, executed.stderr);
   const now = host.now().toISOString();
@@ -147,11 +163,21 @@ async function execute(
   }
 }
 
-function prepareOrThrow(command: string, reason: string): ReturnType<typeof prepareRun> {
+function prepareOrThrow(command: string, reason: string, device?: string): ReturnType<typeof prepareRun> {
   try {
-    return prepareRun(command, reason);
+    return prepareRun(command, reason, device);
   } catch (error) {
     if (error instanceof RunCommandError) throw new MethodError("invalid_params", error.message);
+    throw error;
+  }
+}
+
+/** A card's device must exist and run commands now; Run checks it again. */
+function requireCardDevice(host: LoopHost, device: string): void {
+  try {
+    requireExecDevice(host.db, device);
+  } catch (error) {
+    if (error instanceof MethodError) throw new MethodError("invalid_params", error.message);
     throw error;
   }
 }

@@ -6,6 +6,12 @@ import type { ResolveResult } from '../../shared/approvals'
 import { RunCard } from './RunCard'
 import { buildTimeline } from './timeline'
 
+vi.mock('./ServerWorkerTerminal', () => ({
+  ServerWorkerTerminal: ({ execId, label }: { execId?: string; label: string }) => (
+    <section aria-label={label} data-exec={execId} />
+  ),
+}))
+
 const COMMAND = 'maru profile write --text "Likes tea"'
 const REASON = 'Save a preference'
 const now = Date.now()
@@ -33,6 +39,8 @@ const card = (outcome: RunCardData['outcome']): RunCardData => ({
   binding: 'a'.repeat(64),
   approval: 'appr-1',
   outcome,
+  device: null,
+  exec: null,
 })
 
 afterEach(() => {
@@ -128,6 +136,23 @@ describe('run card', () => {
     const article = renderCard({ by: 'dismissed' })
     expect(article.getAttribute('data-state')).toBe('dismissed')
     expect(screen.getByText('Dismissed')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('offers Run in terminal for a device card, and says typed input stays out of the chat', () => {
+    const device = { ...card(null), command: 'gh secret set TEST_KEY', device: 'dev-1' }
+    render(<RunCard message={message('run-2', 'assistant', '', 1)} card={device} />)
+    expect(screen.getByRole('button', { name: 'Run in terminal' })).toBeTruthy()
+    expect(screen.getByText(/stays out of the chat/)).toBeTruthy()
+  })
+
+  it('shows the terminal of a running device command, with no buttons', () => {
+    const live = { ...card(null), device: 'dev-1', exec: 'exec-1' }
+    render(<RunCard message={message('run-3', 'assistant', '', 1)} card={live} />)
+    const article = screen.getByRole('article', { name: REASON })
+    expect(article.getAttribute('data-state')).toBe('running')
+    expect(screen.getByText('Waiting for your answer')).toBeTruthy()
+    expect(article.querySelector('[data-exec="exec-1"]')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
