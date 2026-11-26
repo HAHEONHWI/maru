@@ -307,11 +307,11 @@ PRODUCT.md §4 invariant 6 asks for three states that never mix. Each one has on
 
 | State | Shown as | True when |
 | --- | --- | --- |
-| Saved on this device | "Saved on this Mac" (the device's name) | Every change of the document is in its pending log or its state file on disk |
-| Saved on server | "Saved on server" | The pending log is empty: the server acknowledged every change |
-| Backed up | "Backed up `<time>`" | `documents.update_seq` is at most `documentSeq` of the newest successful backup |
+| Saved on this device | **Saving…** (description: "Saved on this Mac", or "Saved on this computer") | Every change of the document is in its pending log or its state file on disk |
+| Saved on server | **Saved** (description: "Saved on server") | The pending log is empty: the server acknowledged every change |
+| Backed up | **Saved** (description: "Backed up `<time>`") | `documents.update_seq` is at most `documentSeq` of the newest successful backup |
 
-The document header shows the weakest state of the document. The artifact pane adds "Offline, N changes waiting" when it cannot reach the server, and "Not backed up since `<time>`" when the newest successful backup is over 48 hours old. The artifact list marks documents with pending changes.
+The pane header shows a quiet cloud mark for that weakest state. It reads **Saving…** while the document is only on this device, **Saved** when the server has every change (including after a backup), and **Offline** when the server cannot be reached. The sentences in the table stay in the mark's description, not as a line above the title. The page adds "Offline, N changes waiting" when it cannot reach the server, "Backups are on the same disk as the data" when the backup folder is on the same disk, and "Not backed up since `<time>`" when the newest successful backup is over 48 hours old. The artifact list marks documents with pending changes.
 
 ### 4. Backup, the move, and the event log
 
@@ -369,9 +369,11 @@ Visible strings in this pane use Artifact, Document, Collection, Page, and the s
 - A `maru://document/<id>` link shows the target's current title. Renaming the target does not change the address. The migration in §2.2 rewrites a stored address that still uses an old form from the mapping table. A click opens it as a tab, and a click with the platform's modifier key opens it in a new pane. An unresolved link has its own style and a click offers **Create document "`<title>`"**.
 - `[[` opens completion over titles and aliases from the cache, with **Create "`<text>`"** as the last item. Titles are compared as NFC.
 - Paste or drop of a file uploads it as media and inserts its link (§2.6). A pasted Markdown file becomes an attachment of the document. It does not become a second document. Only a bot's `maru send --file` does that (spec 0035).
-- Above the body, the title, then the properties, with **Add property**. The title field's placeholder is **Untitled**. A row of a collection shows the collection's schema.
-- Below the body, **Linked from N documents**, with a snippet per link and unresolved mentions of the title under it.
-- The header shows the save state (§3.7) and the newest revision line with **Undo** (§2.8).
+- The page is a centered column, about 760px wide, with comfortable padding. The title is a large borderless field. Its placeholder is **Untitled**. Properties are a compact muted row. **+ Add property** appears when the page is hovered or focused. A row of a collection shows the collection's schema.
+- The body uses the proportional UI font and a normal line height. Monospace is only inside code spans and code blocks.
+- When nothing links to the document, the backlinks section is hidden. Otherwise a quiet collapsible section after the content reads **Linked from N documents**, with a snippet per link. Unresolved mentions of the title sit under that list and do not change N. The heading keeps the word documents when N is 1.
+- The pane header shows the save mark (§3.7). The page shows the newest revision line with **Undo** (§2.8) and the backup warnings from §3.7.
+- The document menu and ⌘S (Ctrl+S on Linux and Windows) offer **Save as Markdown…**. The menu also offers **Copy as Markdown**. The file name is the title plus `.md`. Properties are YAML front matter and the body follows it. The document stays stored on the Maru server. Importing that file (§7.4) reads the file name as the title, the front matter as the properties, and the rest as the body.
 
 #### 5.3 Collections
 

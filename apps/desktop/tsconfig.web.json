@@ -15,7 +15,8 @@
     "src/renderer",
     "src/shared",
     "../../packages/maru-jobs/src/**/*.ts",
-    "../../packages/runner/src/model.ts"
+    "../../packages/runner/src/model.ts",
+    "../server/src/documents/import/page-file.ts"
   ],
   "exclude": ["src/renderer/**/*.server.test.tsx"]
 }

@@ -23,10 +23,12 @@ export function DocumentBacklinks({ documentId }: { documentId: string }) {
     }
   }, [documentId, snapshot.eventSeq, snapshot.offline])
 
+  if (answer.links.length === 0 && answer.mentions.length === 0) return null
+
   const sources = new Set(answer.links.map((link) => link.id))
   return (
-    <section className="documents-backlinks" aria-label="Backlinks">
-      <h2>Linked from {sources.size} documents</h2>
+    <details className="documents-backlinks" open>
+      <summary>Linked from {sources.size} documents</summary>
       <ul className="documents-list">
         {answer.links.map((link, index) => (
           <BacklinkRow key={`${link.id}:${index}:${link.snippet}`} link={link} />
@@ -39,7 +41,7 @@ export function DocumentBacklinks({ documentId }: { documentId: string }) {
           ))}
         </ul>
       ) : null}
-    </section>
+    </details>
   )
 }
 

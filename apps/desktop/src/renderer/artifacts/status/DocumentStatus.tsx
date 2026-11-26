@@ -48,13 +48,14 @@ export function DocumentStatus({ documentId }: { documentId: string }) {
     if (!result.ok) setDocumentAlert(result.message)
   }
 
+  if (header.lines.length === 0 && revision === null && !save?.trashedOn) return null
+
   return (
     <header
       className="document-status"
       aria-label="Document status"
       data-level={save?.level ?? 'server'}
     >
-      <p className="document-status-state">{header.state}</p>
       {header.lines.map((line) => (
         <p key={line}>{line}</p>
       ))}

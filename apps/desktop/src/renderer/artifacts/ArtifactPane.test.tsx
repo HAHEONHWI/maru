@@ -33,7 +33,7 @@ describe('ArtifactPaneContent', () => {
     render(<ArtifactPaneContent pane={createPane('artifact', 'doc:collection-tasks', 'col')} />)
     expect(await screen.findByText('Collection')).toBeTruthy()
     expect(screen.getByText('No views yet.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Add property' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '+ Add property' })).toBeNull()
   })
 
   it('says when a document is missing', () => {

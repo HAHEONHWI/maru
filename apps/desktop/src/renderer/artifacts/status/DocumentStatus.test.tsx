@@ -31,42 +31,31 @@ function bodyOf(bytes: Uint8Array): string {
 }
 
 describe('DocumentStatus', () => {
-  it('moves from this Mac to the server to a backup and does not skip back', async () => {
+  it('leaves a plain save off the page and keeps the offline line', async () => {
     const api = createDocumentsMemory()
     setDocumentsApi(api)
     api.seed([{ id: 'document-plan', title: 'Field report', body: 'River' }])
     api.show({
       id: 'document-plan',
-      level: 'device',
-      pending: 1,
+      level: 'server',
+      pending: 0,
       offline: false,
       backup: { at: null, documentSeq: 0 },
     })
     startCatalog(api)
     render(<DocumentStatus documentId="document-plan" />)
-    const header = await screen.findByLabelText('Document status')
-    expect(await screen.findByText('Saved on this Mac')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByLabelText('Document status')).toBeNull())
+    expect(screen.queryByText('Saved on server')).toBeNull()
 
     api.show({
       id: 'document-plan',
-      level: 'server',
-      pending: 0,
+      level: 'device',
+      pending: 2,
+      offline: true,
       backup: { at: null, documentSeq: 0 },
     })
-    expect((await screen.findByText('Saved on server')).textContent).toBe('Saved on server')
-    expect(header.textContent).not.toContain('Saved on this Mac')
-    expect(header.textContent).not.toContain('Backed up')
-
-    const recent = new Date(Date.now() - 60_000).toISOString()
-    api.show({
-      id: 'document-plan',
-      level: 'backed-up',
-      pending: 0,
-      backup: { at: recent, documentSeq: 9 },
-    })
-    await screen.findByText(/^Backed up /)
-    expect(header.textContent).not.toContain('Saved on server')
-    expect(header.textContent).not.toContain('Saved on this Mac')
+    expect(await screen.findByText('Offline, 2 changes waiting')).toBeTruthy()
+    expect(screen.queryByText('Saved on this Mac')).toBeNull()
   })
 
   it('keeps later typing when Undo restores an agent write', async () => {

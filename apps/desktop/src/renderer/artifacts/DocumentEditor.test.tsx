@@ -37,7 +37,7 @@ describe('DocumentEditor', () => {
     const after = screen.getAllByLabelText('Title') as HTMLInputElement[]
     expect(after[0]?.value).toBe('River documents')
     expect(after[1]?.value).toBe('River documents')
-    expect(screen.getAllByRole('button', { name: 'Add property' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: '+ Add property' })).toHaveLength(2)
   })
 
   it('shows a title typed before deferred effects in the other pane', async () => {
@@ -89,7 +89,7 @@ describe('DocumentEditor', () => {
     startCatalog(api)
     render(<DocumentEditor documentId="document-row" />)
     expect(await screen.findByLabelText('Status')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Add property' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '+ Add property' })).toBeNull()
   })
 
   it('edits every property type in the row header', async () => {

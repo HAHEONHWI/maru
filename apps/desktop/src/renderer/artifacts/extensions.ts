@@ -38,14 +38,14 @@ export function documentEditorExtensions(): Extension[] {
     EditorView.lineWrapping,
     EditorView.theme({
       '&': {
-        height: '100%',
+        height: 'auto',
         backgroundColor: 'transparent',
         color: 'var(--text-primary)',
       },
       '.cm-scroller': {
         overflow: 'auto',
-        fontFamily: 'var(--font-mono)',
-        lineHeight: '1.5',
+        fontFamily: 'var(--font-sans)',
+        lineHeight: 'var(--leading)',
       },
       '.cm-content': { caretColor: 'var(--text-primary)', padding: '8px 0' },
       '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text-primary)' },
