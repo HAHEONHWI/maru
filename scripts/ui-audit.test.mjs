@@ -99,6 +99,7 @@ test("every state has a unique id and a known scenario", () => {
         "work-steps",
         "wide",
         "update-ready",
+        "uuid-bots",
       ].includes(state.scenario),
       state.id,
     );
@@ -150,6 +151,10 @@ test("every state has a unique id and a known scenario", () => {
   const mention = STATES.find((state) => state.id === "group-mention");
   assert.equal(mention?.scenario, "default");
   assert.deepEqual(mention?.enter, ["group-mention"]);
+  const mentionUuid = STATES.find((state) => state.id === "mention-uuid");
+  assert.equal(mentionUuid?.scenario, "uuid-bots");
+  assert.deepEqual(mentionUuid?.enter, ["mention-uuid"]);
+  assert.equal(SCENARIOS["uuid-bots"]?.query?.fakeUuidBots, "1");
   const singleImg = STATES.find((state) => state.id === "chat-image-single");
   assert.equal(singleImg?.scenario, "default");
   assert.deepEqual(singleImg?.enter, ["bot-image", 4]);

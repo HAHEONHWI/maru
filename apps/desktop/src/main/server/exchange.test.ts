@@ -85,4 +85,28 @@ describe('bot exchange mapping', () => {
     expect(drawn.exchange).toBeUndefined()
     expect(drawn.provenance?.sourceSessionKey).toBe('agent:lead:main')
   })
+
+  it('uses the sender bot name when the header is a UUID', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const event: ServerMessage = {
+      kind: 'event',
+      id: 'm-uuid',
+      conversation: 'conv-main',
+      seq: 5,
+      turn: 'turn-3',
+      createdAt: at,
+      replaced: false,
+      type: 'bot-message',
+      text: `Message from ${uuid}\nSee the note.`,
+      exchange,
+    }
+    const mapped = toMessage(event)
+    if (mapped === null) throw new Error('event did not map')
+    const bots = [{ id: uuid, name: 'Field Notes' } as Bot]
+    const drawn = fromBot(mapped, event, bots)
+    expect(drawn.text).toBe('See the note.')
+    expect(drawn.senderName).toBe('Field Notes')
+    expect(drawn.provenance?.sourceSessionKey).toBe(`agent:${uuid}:main`)
+    expect(drawn.senderName).not.toContain(uuid)
+  })
 })

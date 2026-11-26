@@ -1,4 +1,5 @@
 import type { Message, MessageProvenance } from '../../shared/assistant'
+import { ANOTHER_BOT, isHumanSlug, readableBotName } from '../../shared/botDisplayName'
 import { readDirectGroupMarker, readDirectGroupName } from '../../shared/groupRouting'
 import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
 import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/sessionPreview'
@@ -112,6 +113,36 @@ function event(
   return { kind, label, rawText: message.text, ...extra }
 }
 
+/**
+ * Name after `Message from`. An appearance that only restates the id waits,
+ * so a header such as `Lead and you` is kept.
+ */
+export function messageFromName(input: {
+  senderName?: string | null
+  sourceAgentId?: string | null
+  appearanceName?: string | null
+}): string {
+  const appearanceName = readableBotName(input.appearanceName)
+  const headerName = readableBotName(input.senderName)
+  const sourceKey = (input.sourceAgentId ?? '').trim().toLocaleLowerCase()
+  const appearanceIsId = appearanceName !== null && appearanceName.toLocaleLowerCase() === sourceKey
+  const explicit =
+    headerName !== null &&
+    headerName !== ANOTHER_BOT &&
+    headerName.toLocaleLowerCase() !== sourceKey
+      ? headerName
+      : null
+  const slug =
+    input.sourceAgentId && isHumanSlug(input.sourceAgentId) ? input.sourceAgentId.trim() : null
+  return (
+    (appearanceName !== null && !appearanceIsId ? appearanceName : null) ??
+    explicit ??
+    appearanceName ??
+    slug ??
+    ANOTHER_BOT
+  )
+}
+
 function fromProvenance(message: Message): SystemEvent | null {
   const provenance = message.provenance
   if (!provenance) return null
@@ -132,8 +163,7 @@ function fromProvenance(message: Message): SystemEvent | null {
         sourceAgentId,
       })
     }
-    const named = message.senderName?.trim()
-    const name = named || sourceAgentId || 'another bot'
+    const name = messageFromName({ senderName: message.senderName, sourceAgentId })
     return event('inter-session', `Message from ${name}`, message, {
       sourceSessionKey,
       sourceAgentId,

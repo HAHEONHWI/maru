@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { botDisplayName } from '../../shared/botDisplayName'
 import { nfc } from '../../shared/nfc'
 import type {
   Attachment,
@@ -219,22 +220,23 @@ const BOT_MESSAGE = /^Message from ([^\n]+)\n([\s\S]*)$/
 export function fromBot(message: Message, row: ServerMessage, bots: readonly Bot[]): Message {
   if (row.kind !== 'event' || row.type !== 'bot-message') return message
   const match = BOT_MESSAGE.exec(row.text)
-  const name = match?.[1]?.trim() ?? ''
-  const sender = bots.find((bot) => bot.name === name || bot.id === name)
+  const header = match?.[1]?.trim() ?? ''
+  const sender = bots.find((bot) => bot.name === header || bot.id === header)
+  const resolved = botDisplayName(sender?.name, header)
   const forUser = row.forUser === true
   const base = forUser ? omitExchange(message) : message
   return {
     ...base,
     role: 'user',
     text: match?.[2] ?? row.text,
-    ...(forUser && name
+    ...(forUser
       ? {
-          senderName: `${name} and you`,
+          senderName: `${resolved} and you`,
           senderKind: 'bot' as const,
           senderIsOwner: false,
           handoffInbound: true,
         }
-      : {}),
+      : { senderName: resolved }),
     provenance: {
       kind: 'inter_session',
       sourceTool: 'bot.message',

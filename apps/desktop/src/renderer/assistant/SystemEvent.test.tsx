@@ -104,6 +104,71 @@ describe('SystemEvent', () => {
     expect(screen.queryByText('You')).toBeNull()
   })
 
+  it('shows the roster name for a UUID bot and never the id', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const { container } = renderEvent(
+      {
+        kind: 'inter-session',
+        label: `Message from ${uuid}`,
+        rawText: 'See the note.',
+        sourceAgentId: uuid,
+        sourceSessionKey: `agent:${uuid}:main`,
+      },
+      [
+        {
+          id: uuid,
+          name: 'Field Notes',
+          isDefault: false,
+          emoji: null,
+          title: null,
+          status: 'idle',
+          unread: 0,
+          activity: null,
+        },
+      ],
+    )
+    expect(screen.getByText('Message from Field Notes')).toBeTruthy()
+    expect(container.textContent).not.toContain(uuid)
+  })
+
+  it('says another bot when a UUID sender has no name', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const { container } = renderEvent({
+      kind: 'inter-session',
+      label: `Message from agent:${uuid}:main`,
+      rawText: 'See the note.',
+      sourceAgentId: uuid,
+      sourceSessionKey: `agent:${uuid}:main`,
+    })
+    expect(screen.getByText('Message from another bot')).toBeTruthy()
+    expect(container.textContent).not.toContain(uuid)
+  })
+
+  it('keeps an explicit sender such as Lead and you', () => {
+    renderEvent(
+      {
+        kind: 'inter-session',
+        label: 'Message from Lead and you',
+        rawText: 'Check the dock.',
+        sourceAgentId: 'lead',
+        sourceSessionKey: 'agent:lead:main',
+      },
+      [
+        {
+          id: 'lead',
+          name: 'Lead',
+          isDefault: false,
+          emoji: null,
+          title: null,
+          status: 'idle',
+          unread: 0,
+          activity: null,
+        },
+      ],
+    )
+    expect(screen.getByText('Message from Lead and you')).toBeTruthy()
+  })
+
   it('renders a 1:1 direct team opener as a small "from team <name>" label instead of raw preamble', () => {
     saveBotGroups([
       {

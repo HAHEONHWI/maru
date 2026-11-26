@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { botDisplayName, isHumanSlug } from '../../shared/botDisplayName'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import { AgentAvatar } from './Avatar'
 import { mentionOptionId } from './groupMentions'
@@ -39,8 +40,9 @@ export function MentionPicker({
     >
       {members.map((member, index) => {
         const selected = index === activeIndex
+        const visible = botDisplayName(member.displayName, member.name)
         const showId =
-          member.id.toLocaleLowerCase() !== member.displayName.trim().toLocaleLowerCase()
+          isHumanSlug(member.id) && member.id.toLocaleLowerCase() !== visible.toLocaleLowerCase()
         return (
           // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
           <div
@@ -54,8 +56,8 @@ export function MentionPicker({
             onPointerMove={() => onHover(index)}
             onClick={() => onSelect(member)}
           >
-            <AgentAvatar id={member.id} name={member.name} size="sm" />
-            <span className="mention-option-name">{member.displayName}</span>
+            <AgentAvatar id={member.id} name={visible} size="sm" />
+            <span className="mention-option-name">{visible}</span>
             {showId && <span className="mention-option-id">@{member.id}</span>}
           </div>
         )

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, MessageProvenance } from '../../shared/assistant'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
-import { readDirectGroupOrigin, readSystemEvent } from './sysEvents'
+import { messageFromName, readDirectGroupOrigin, readSystemEvent } from './sysEvents'
 import { buildTimeline } from './timeline'
 
 function userMessage(
   id: string,
   text: string,
-  extra: { provenance?: MessageProvenance; display?: boolean } = {},
+  extra: { provenance?: MessageProvenance; display?: boolean; senderName?: string } = {},
 ): Message {
   return {
     id,
@@ -98,6 +98,41 @@ describe('readSystemEvent', () => {
       sourceAgentId: 'research',
       sourceSessionKey: 'agent:research:main',
     })
+  })
+
+  it('uses the sender name for a UUID bot and never the id or session key', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const named = userMessage('inter-uuid', 'See the note.', {
+      senderName: 'Field Notes',
+      provenance: {
+        kind: 'inter_session',
+        sourceSessionKey: `agent:${uuid}:main`,
+        sourceTool: 'bot.message',
+      },
+    })
+    expect(readSystemEvent(named)?.label).toBe('Message from Field Notes')
+
+    const missing = userMessage('inter-missing', 'See the note.', {
+      provenance: {
+        kind: 'inter_session',
+        sourceSessionKey: `agent:${uuid}:main`,
+        sourceTool: 'bot.message',
+      },
+    })
+    expect(readSystemEvent(missing)?.label).toBe('Message from another bot')
+
+    const keyed = userMessage('inter-key', 'See the note.', {
+      senderName: `agent:${uuid}:main`,
+      provenance: {
+        kind: 'inter_session',
+        sourceSessionKey: `agent:${uuid}:main`,
+        sourceTool: 'bot.message',
+      },
+    })
+    expect(readSystemEvent(keyed)?.label).toBe('Message from another bot')
+    expect(messageFromName({ senderName: 'Lead and you', sourceAgentId: 'lead' })).toBe(
+      'Lead and you',
+    )
   })
 
   it('classifies inbound group sessions_send as from team <slug>', () => {

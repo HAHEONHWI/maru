@@ -244,6 +244,7 @@ export const STATES = [
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
   { id: "group-mention", scenario: "default", enter: ["group-mention"] },
+  { id: "mention-uuid", scenario: "uuid-bots", enter: ["mention-uuid"] },
   {
     id: "chat-image-single",
     scenario: "default",
@@ -631,6 +632,7 @@ export const STATES = [
 
 export const SCENARIOS = {
   default: { messages: 0 },
+  "uuid-bots": { messages: 0, query: { fakeUuidBots: "1" } },
   wide: { messages: 0, query: { fakeWide: "1" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
@@ -1529,6 +1531,45 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector(".mention-picker[role='listbox']"),
       "mention picker",
     ).then(() => true);
+  }
+  if (action === "mention-uuid") {
+    const setReactValue = (el, value) => {
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const frame = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    await frame();
+    const composer = await wait(
+      () => document.querySelector("textarea.composer-input"),
+      "composer",
+    );
+    composer.focus();
+    setReactValue(composer, "@");
+    await frame();
+    composer.setSelectionRange(1, 1);
+    composer.dispatchEvent(new Event("select", { bubbles: true }));
+    const picker = await wait(
+      () => document.querySelector(".mention-picker[role='listbox']"),
+      "mention picker",
+    );
+    const text = picker.textContent || "";
+    if (text.includes("f4b979ba")) throw new Error("picker shows a UUID");
+    if (!text.includes("Field Notes")) throw new Error("picker is missing Field Notes");
+    if (!text.includes("@brief")) throw new Error("picker is missing the slug id");
+    const overflowX = getComputedStyle(picker).overflowX;
+    if (overflowX !== "hidden" && overflowX !== "clip") {
+      throw new Error(`picker scrolls sideways (${overflowX})`);
+    }
+    return true;
   }
   if (action === "models-page") {
     chord(",", "Comma");

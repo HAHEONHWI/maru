@@ -1373,6 +1373,31 @@ export function importedChatHistory(): Message[] {
   ]
 }
 
+export const FAKE_UUID_BOT_ID = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+
+const uuidMentionBots: Agent[] = [
+  {
+    id: FAKE_UUID_BOT_ID,
+    name: 'Field Notes',
+    emoji: '📝',
+    title: null,
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'brief',
+    name: 'Morning brief',
+    emoji: '☀️',
+    title: null,
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
+]
+
 export type FakeAssistantOptions = {
   empty?: boolean
   longThread?: number
@@ -1382,11 +1407,17 @@ export type FakeAssistantOptions = {
   server?: MaruServerStatus
   workSteps?: boolean
   wideReply?: boolean
+  uuidBots?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const empty = options.empty === true
   const botList: Agent[] = empty ? [] : [...agents]
+  if (!empty && options.uuidBots === true) {
+    const chiefIndex = botList.findIndex((agent) => agent.id === 'chief')
+    const at = chiefIndex < 0 ? botList.length : chiefIndex + 1
+    botList.splice(at, 0, ...uuidMentionBots)
+  }
   let routineList: Routine[] = empty ? [] : [...routines]
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = !empty && options.groupThread === true

@@ -162,6 +162,7 @@ describe('Maru Server bot-to-bot', () => {
         id: 'bm-1',
         role: 'user',
         text: 'Check the deploy.',
+        senderName: 'Lead',
         provenance: {
           kind: 'inter_session',
           sourceTool: 'bot.message',
@@ -178,6 +179,7 @@ describe('Maru Server bot-to-bot', () => {
         message: {
           role: 'user',
           text: 'Deploy is green.',
+          senderName: 'Scout',
           provenance: { sourceSessionKey: 'agent:scout:main' },
         },
       }),

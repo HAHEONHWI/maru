@@ -2918,6 +2918,7 @@ button.context-chip:active {
   width: min(var(--menu-width), 100%);
   max-height: min(var(--menu-max-height), 45vh);
   padding: var(--space-1);
+  overflow-x: hidden;
   overflow-y: auto;
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
@@ -2927,8 +2928,11 @@ button.context-chip:active {
 .mention-option {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: var(--space-2);
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: var(--space-1-5) var(--space-2);
   border-radius: var(--radius-md);
   color: var(--text-primary);
@@ -2952,10 +2956,15 @@ button.context-chip:active {
 }
 
 .mention-option-id {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer-bar:focus-within {

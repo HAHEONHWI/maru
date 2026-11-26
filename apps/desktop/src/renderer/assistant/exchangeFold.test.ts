@@ -306,3 +306,53 @@ describe('selectTimeline exchange fold', () => {
     ])
   })
 })
+
+describe('UUID bot names', () => {
+  const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+
+  function folded(byId: ExchangeNames['byId']) {
+    const rowExchange = { id: 'ex-uuid', bots: [uuid, 'writing'] as const }
+    const inbound = message('e1', 'user', 'See the note.', 2_000, {
+      exchange: rowExchange,
+      provenance: {
+        kind: 'inter_session',
+        sourceTool: 'bot.message',
+        sourceSessionKey: `agent:${uuid}:main`,
+      },
+    })
+    const reply = message('a1', 'assistant', 'Noted.', 3_000, { exchange: rowExchange })
+    return foldExchanges(
+      [
+        {
+          kind: 'system-event',
+          key: 'e1',
+          message: inbound,
+          event: { kind: 'inter-session', label: `Message from ${uuid}`, rawText: inbound.text },
+        },
+        bubble(reply),
+      ],
+      { selfName: 'Writing', byId },
+    )
+  }
+
+  it('names the exchange from the bot record', () => {
+    const row = folded({ [uuid]: 'Field Notes', writing: 'Writing' }).find(
+      (item) => item.kind === 'exchange',
+    )
+    expect(row).toMatchObject({
+      label: 'Field Notes ↔ Writing',
+      parties: [
+        { id: uuid, name: 'Field Notes' },
+        { id: 'writing', name: 'Writing' },
+      ],
+    })
+    if (row?.kind !== 'exchange') throw new Error('no exchange row')
+    expect(row.lines.map((line) => line.sender)).toEqual(['Field Notes', 'Writing'])
+    expect(row.label.includes(uuid)).toBe(false)
+  })
+
+  it('says another bot when the record has no name', () => {
+    const row = folded({ writing: 'Writing' }).find((item) => item.kind === 'exchange')
+    expect(row).toMatchObject({ label: 'another bot ↔ Writing' })
+  })
+})

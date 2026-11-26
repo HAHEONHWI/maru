@@ -106,9 +106,49 @@ describe('formatMentionToken', () => {
       ])
     }
   })
+
+  it('inserts the display name for a UUID id and never the id', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const notes: GroupMemberName = { id: uuid, name: 'Field Notes', displayName: 'Field Notes' }
+    const roster = [...members, notes]
+    const token = formatMentionToken(notes, roster)
+    expect(token).toBe('@Field Notes')
+    expect(token).not.toContain(uuid)
+    expect(parseGroupMentions(`${token} please`, roster).map((mention) => mention.agentId)).toEqual(
+      [uuid],
+    )
+  })
+
+  it('keeps the display name when two UUID ids share it', () => {
+    const first = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const second = 'a1b2c3d4-4c21-4b6e-8a10-222222222222'
+    const colliding: GroupMemberName[] = [
+      { id: first, name: 'Helper', displayName: 'Helper' },
+      { id: second, name: 'Helper', displayName: 'Helper' },
+    ]
+    const left = colliding[0]
+    const right = colliding[1]
+    if (!left || !right) throw new Error('missing colliding members')
+    expect(formatMentionToken(left, colliding)).toBe('@Helper')
+    expect(formatMentionToken(right, colliding)).toBe('@Helper')
+    expect(formatMentionToken(left, colliding)).not.toContain(first)
+  })
 })
 
 describe('tokenizeGroupMentions', () => {
+  it('labels a UUID bot by its name', () => {
+    const uuid = 'f4b979ba-4c21-4b6e-8a10-111111111111'
+    const roster: GroupMemberName[] = [
+      ...members,
+      { id: uuid, name: 'Field Notes', displayName: uuid },
+    ]
+    expect(tokenizeGroupMentions('See @Field Notes today', roster)).toEqual([
+      { kind: 'text', text: 'See ' },
+      { kind: 'mention', text: '@Field Notes', agentId: uuid, displayName: 'Field Notes' },
+      { kind: 'text', text: ' today' },
+    ])
+  })
+
   it('highlights known group member mentions by displayName, name, or id', () => {
     expect(tokenizeGroupMentions('Ask @Scout, @Copy Desk, and @chief about it', members)).toEqual([
       { kind: 'text', text: 'Ask ' },
