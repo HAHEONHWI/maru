@@ -16,10 +16,15 @@ export const CONNECT_APP_CHIPS = [
 
 export type ConnectAppChip = (typeof CONNECT_APP_CHIPS)[number]['id']
 
-export type AppStore = {
+export type AppSection = {
   heading: string
   apps: readonly ServerCatalogPlugin[]
-  thisMac: readonly ServerCatalogPlugin[]
+}
+
+/** `heading` names the view when it is empty. `sections` holds only sections that list an app. */
+export type AppStore = {
+  heading: string
+  sections: readonly AppSection[]
 }
 
 const CATEGORY_LABEL: Record<ServerCatalogPlugin['category'], string> = {
@@ -72,28 +77,44 @@ export function visibleApps(
   chip: ConnectAppChip,
   query: string,
 ): AppStore {
-  const mac = thisMacPlugins(plugins, connectors)
-    .filter((plugin) => pluginMatchesQuery(plugin, query))
-    .sort(byTitle)
-  if (chip === 'this-mac') return { heading: 'This Mac', apps: [], thisMac: mac }
-  const searching = query.trim().length > 0
-  if (searching) {
-    const apps = plugins
-      .filter(
-        (plugin) =>
-          pluginMatchesQuery(plugin, query) && (chip === 'all' || plugin.category === chip),
-      )
-      .sort(byTitle)
-    return { heading: 'Results', apps, thisMac: [] }
+  if (chip === 'this-mac') {
+    const mac = thisMacPlugins(plugins, connectors)
+    return single(
+      'This Mac',
+      mac.filter((plugin) => pluginMatchesQuery(plugin, query)),
+    )
+  }
+  if (query.trim().length > 0) {
+    const apps = plugins.filter(
+      (plugin) => pluginMatchesQuery(plugin, query) && (chip === 'all' || plugin.category === chip),
+    )
+    return single('Results', apps)
   }
   if (chip === 'all') {
-    const apps = plugins
-      .filter((plugin) => plugin.recommended && plugin.category !== 'this-mac')
-      .sort(byTitle)
-    return { heading: 'Recommended for you', apps, thisMac: mac }
+    const catalog = plugins.filter((plugin) => plugin.category !== 'this-mac')
+    return store('All apps', [
+      { heading: 'Recommended for you', apps: catalog.filter((plugin) => plugin.recommended) },
+      { heading: 'All apps', apps: catalog.filter((plugin) => !plugin.recommended) },
+      { heading: 'This Mac', apps: thisMacPlugins(plugins, connectors) },
+    ])
   }
-  const apps = plugins.filter((plugin) => plugin.category === chip).sort(byTitle)
-  return { heading: categoryLabel(chip), apps, thisMac: [] }
+  return single(
+    categoryLabel(chip),
+    plugins.filter((plugin) => plugin.category === chip),
+  )
+}
+
+function single(heading: string, apps: readonly ServerCatalogPlugin[]): AppStore {
+  return store(heading, [{ heading, apps }])
+}
+
+function store(heading: string, sections: readonly AppSection[]): AppStore {
+  return {
+    heading,
+    sections: sections
+      .filter((section) => section.apps.length > 0)
+      .map((section) => ({ ...section, apps: [...section.apps].sort(byTitle) })),
+  }
 }
 
 export type IncludedItem = {

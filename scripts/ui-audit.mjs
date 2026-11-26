@@ -489,6 +489,12 @@ export const STATES = [
   { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
   { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
   {
+    id: "connect-apps-all-apps",
+    scenario: "server",
+    enter: ["connect-apps"],
+    reveal: '.connect-apps-section[aria-label="All apps"]',
+  },
+  {
     id: "connect-apps-empty",
     scenario: "server",
     enter: ["connect-apps", "empty"],

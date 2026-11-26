@@ -48,6 +48,14 @@ describe('Connect apps layout', () => {
     expect(screen.queryByRole('button', { name: 'Close' })?.textContent).toBe('')
   })
 
+  it('lists an app that is not recommended under All apps', async () => {
+    mount()
+    const all = await screen.findByRole('region', { name: 'All apps' })
+    expect(within(all).getByText('Flow')).toBeTruthy()
+    const recommended = screen.getByRole('region', { name: 'Recommended for you' })
+    expect(within(recommended).queryByText('Flow')).toBeNull()
+  })
+
   it('keeps an empty category message instead of collapsing', async () => {
     mount()
     await screen.findByRole('heading', { name: 'Connect apps' })

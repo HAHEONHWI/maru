@@ -262,30 +262,21 @@ function Store({
           <p className="connect-apps-empty">{CONNECT_APPS_EMPTY_MESSAGE}</p>
         </section>
       ) : (
-        <>
-          {store.apps.length > 0 ? (
-            <section className="connect-apps-section" aria-label={store.heading}>
-              <h3 className="connect-apps-heading">{store.heading}</h3>
-              <AppGrid
-                plugins={store.apps}
-                connectors={connectors}
-                onOpen={onOpen}
-                onConnect={onConnect}
-              />
-            </section>
-          ) : null}
-          {store.thisMac.length > 0 ? (
-            <section className="connect-apps-section" aria-label="This Mac">
-              <h3 className="connect-apps-heading">This Mac</h3>
-              <AppGrid
-                plugins={store.thisMac}
-                connectors={connectors}
-                onOpen={onOpen}
-                onConnect={onConnect}
-              />
-            </section>
-          ) : null}
-        </>
+        store.sections.map((section) => (
+          <section
+            key={section.heading}
+            className="connect-apps-section"
+            aria-label={section.heading}
+          >
+            <h3 className="connect-apps-heading">{section.heading}</h3>
+            <AppGrid
+              plugins={section.apps}
+              connectors={connectors}
+              onOpen={onOpen}
+              onConnect={onConnect}
+            />
+          </section>
+        ))
       )}
     </>
   )

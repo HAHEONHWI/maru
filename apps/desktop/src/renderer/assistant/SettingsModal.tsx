@@ -20,7 +20,6 @@ import {
 import type { SettingsSection } from './Sidebar'
 import { useAssistantState, usePortalContainer } from './context'
 import { revealSelectedTab } from './settingsTabStrip'
-import { ChatDefaults } from './ChatDefaults'
 import { ServerDefaults } from './ServerDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
@@ -237,7 +236,6 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
           <AccentPicker />
         </Row>
       </Group>
-      <ChatDefaults />
       <ServerDefaults />
       <DiscordPresenceSettings />
       <UpdateSettings />

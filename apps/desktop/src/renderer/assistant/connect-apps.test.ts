@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerCatalogPlugin, ServerConnector } from '../../shared/server-connectors'
-import { includedItems, pluginMatchesQuery, visibleApps } from './connect-apps'
+import { includedItems, pluginMatchesQuery, visibleApps, type AppStore } from './connect-apps'
 
 function plugin(id: string, change: Partial<ServerCatalogPlugin> = {}): ServerCatalogPlugin {
   const summary = change.summary ?? id
@@ -56,21 +56,37 @@ const localNotes: ServerConnector = {
   connections: [],
 }
 
+const flow = plugin('flow', { title: 'Flow', category: 'productivity' })
+const figma = plugin('figma', { title: 'Figma', category: 'design-media' })
+
+function shown(store: AppStore): [string, string[]][] {
+  return store.sections.map((section) => [section.heading, section.apps.map((item) => item.title)])
+}
+
 describe('connect apps store', () => {
+  it('lists every catalog app under All: recommended first, then the rest, then This Mac', () => {
+    const found = visibleApps([flow, gmail, reminders, figma, calendar], [localNotes], 'all', '')
+    expect(shown(found)).toEqual([
+      ['Recommended for you', ['Gmail', 'Google Calendar']],
+      ['All apps', ['Figma', 'Flow']],
+      ['This Mac', ['Notes', 'Reminders']],
+    ])
+  })
+
+  it('leaves out an empty All section', () => {
+    expect(shown(visibleApps([flow], [], 'all', ''))).toEqual([['All apps', ['Flow']]])
+  })
+
   it('matches a draft search to Gmail and not Google Calendar', () => {
     expect(pluginMatchesQuery(gmail, 'draft')).toBe(true)
     expect(pluginMatchesQuery(calendar, 'draft')).toBe(false)
     const found = visibleApps([gmail, calendar], [], 'all', 'draft')
-    expect(found.heading).toBe('Results')
-    expect(found.apps.map((item) => item.id)).toEqual(['gmail'])
-    expect(found.thisMac).toEqual([])
+    expect(shown(found)).toEqual([['Results', ['Gmail']]])
   })
 
   it('filters the Communication chip to Gmail', () => {
     const found = visibleApps([gmail, calendar], [], 'communication', '')
-    expect(found.heading).toBe('Communication')
-    expect(found.apps.map((item) => item.id)).toEqual(['gmail'])
-    expect(found.thisMac).toEqual([])
+    expect(shown(found)).toEqual([['Communication', ['Gmail']]])
   })
 
   it('lists Gmail once, with the connector icon, when the skill repeats the name', () => {
@@ -100,8 +116,6 @@ describe('connect apps store', () => {
 
   it('lists This Mac apps and local connectors', () => {
     const found = visibleApps([gmail, reminders], [localNotes], 'this-mac', '')
-    expect(found.heading).toBe('This Mac')
-    expect(found.apps).toEqual([])
-    expect(found.thisMac.map((item) => item.title)).toEqual(['Notes', 'Reminders'])
+    expect(shown(found)).toEqual([['This Mac', ['Notes', 'Reminders']]])
   })
 })
