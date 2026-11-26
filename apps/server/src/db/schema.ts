@@ -384,6 +384,12 @@ ALTER TABLE approvals_run RENAME TO approvals;
 CREATE INDEX approvals_pending ON approvals (expires_at) WHERE status = 'pending';
 `;
 
+/** Rows from before this column get their time from expires_at minus the ten-minute approval TTL. */
+const APPROVAL_CREATED_SQL = `
+ALTER TABLE approvals ADD COLUMN created_at TEXT;
+UPDATE approvals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at, '-600 seconds');
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -1309,6 +1315,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 38,
     name: "task_models",
     sql: "ALTER TABLE bots ADD COLUMN model_tier TEXT;\nALTER TABLE routines ADD COLUMN model_tier TEXT;",
+  },
+  {
+    version: 39,
+    name: "approval_created",
+    sql: APPROVAL_CREATED_SQL,
   },
 ];
 

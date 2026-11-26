@@ -112,8 +112,8 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
       input.db
         .prepare(
           `INSERT INTO approvals (
-            id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding, kind, preview
-          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, ?, ?, ?)`,
+            id, bot_id, conversation_id, tool, summary, detail, status, created_at, expires_at, decided_by, decided_at, binding, kind, preview
+          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL, NULL, ?, ?, ?)`,
         )
         .run(
           id,
@@ -122,6 +122,7 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
           clipTool(input.tool),
           clipSummary(input.summary),
           clipDetail(input.detail),
+          input.now,
           expiresAt,
           input.binding ?? null,
           kind,
@@ -327,6 +328,7 @@ function toApproval(row: Row): Approval {
     tool: clipTool(text(row, "tool")),
     summary: text(row, "summary"),
     detail: textOrNull(row, "detail") ?? "",
+    createdAt: text(row, "created_at"),
     expiresAt: text(row, "expires_at"),
     state,
     decidedBy,

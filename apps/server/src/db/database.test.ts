@@ -146,8 +146,9 @@ describe("migrate from an empty file", () => {
         { version: 36, name: "documents" },
         { version: 37, name: "document_conversation" },
         { version: 38, name: "task_models" },
+        { version: 39, name: "approval_created" },
       ]);
-      expect(SCHEMA_VERSION).toBe(38);
+      expect(SCHEMA_VERSION).toBe(39);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -358,6 +359,7 @@ describe("migrate from an empty file", () => {
         { version: 36, name: "documents" },
         { version: 37, name: "document_conversation" },
         { version: 38, name: "task_models" },
+        { version: 39, name: "approval_created" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -501,6 +503,7 @@ describe("migrate from an empty file", () => {
         { version: 36, name: "documents" },
         { version: 37, name: "document_conversation" },
         { version: 38, name: "task_models" },
+        { version: 39, name: "approval_created" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -1042,6 +1045,28 @@ describe("migrate from an empty file", () => {
         outside: "/opt/notes",
         prefix: "/home/test/.maru/plugins/notes-old",
         mine: "/home/test/.maru/plugins/notes",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("gives an approval from before created_at the time it was asked (migration 39)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 38),
+      );
+      const at = "2026-01-02T03:04:05.000Z";
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES ('bot-1', 'Bot', ?)").run(at);
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('conv-1', 'bot-1', 'main', ?)").run(at);
+      db.prepare(
+        "INSERT INTO approvals (id, bot_id, conversation_id, tool, summary, status, expires_at, decided_by, decided_at) VALUES ('ap-1', 'bot-1', 'conv-1', 'connector_call', 'Send', 'allow-once', '2026-01-02T03:14:05.250Z', 'device-1', ?)",
+      ).run(at);
+      migrate(db);
+      expect(db.prepare("SELECT created_at FROM approvals WHERE id = 'ap-1'").get()).toEqual({
+        created_at: "2026-01-02T03:04:05.250Z",
       });
     } finally {
       db.close();

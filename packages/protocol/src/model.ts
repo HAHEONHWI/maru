@@ -456,6 +456,7 @@ const approvalFields = {
   tool: label,
   summary: text,
   detail: text,
+  createdAt: timestamp,
   expiresAt: timestamp,
   state: oneOf(["pending", "allowed", "denied", "expired"]),
   decidedBy: nullable(id),
