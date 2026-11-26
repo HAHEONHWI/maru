@@ -13,7 +13,6 @@ import {
   updaterFlagsForChannel,
   updatesAllowed,
   versionMismatch,
-  versionMismatchText,
   type UpdateEligibility,
   type UpdateStatus,
 } from './updater'
@@ -181,10 +180,8 @@ describe('versionMismatch', () => {
   it('names the side that is behind', () => {
     const server = versionMismatch('0.3.0', '0.2.0')
     expect(server).toEqual({ behind: 'server', app: '0.3.0', server: '0.2.0' })
-    expect(server && versionMismatchText(server)).toBe('Maru Server is 0.2.0. This app is 0.3.0.')
     const app = versionMismatch('0.2.0', '0.3.0')
     expect(app?.behind).toBe('app')
-    expect(app && versionMismatchText(app)).toBe('This app is 0.2.0. Maru Server is 0.3.0.')
   })
 
   it('stays quiet when versions match or the server is unknown', () => {

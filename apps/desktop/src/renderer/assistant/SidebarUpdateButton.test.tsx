@@ -10,6 +10,7 @@ import { UiProvider } from './ui'
 function snapshot(
   status: UpdaterSnapshot['status'],
   gate: UpdaterSnapshot['gate'] = { kind: 'hidden' },
+  server: string | null = null,
 ): UpdaterSnapshot {
   return {
     status,
@@ -17,7 +18,7 @@ function snapshot(
     currentVersion: '0.1.0',
     allowed: true,
     gate,
-    server: null,
+    server,
   }
 }
 
@@ -153,6 +154,85 @@ describe('SidebarUpdateButton', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
     await waitFor(() => expect(check).toHaveBeenCalledOnce())
     expect((await screen.findByRole('alertdialog')).textContent).toContain('offline')
+  })
+
+  it('updates a server that is behind with one press', async () => {
+    let current = snapshot({ kind: 'not-available' }, undefined, '0.0.9')
+    const listeners = new Set<(value: UpdaterSnapshot) => void>()
+    const restartToUpdate = vi.fn()
+    const updateServer = vi.fn(async () => {
+      current = snapshot({ kind: 'not-available' }, undefined, '0.1.0')
+      for (const listener of listeners) listener(current)
+      return { ok: true as const }
+    })
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => current,
+        check: async () => current,
+        restartToUpdate,
+        updateServer,
+        onChange: (listener: (value: UpdaterSnapshot) => void) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Maru Server 0.1.0')
+    fireEvent.click(button)
+    await waitFor(() => expect(updateServer).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update' })).toBeNull())
+    expect(restartToUpdate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('shows why a server update failed on the button', async () => {
+    const updateServer = vi.fn(async () => ({
+      ok: false as const,
+      message: 'Maru Server did not update.',
+    }))
+    const behind = snapshot({ kind: 'not-available' }, undefined, '0.0.9')
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => behind,
+        check: async () => behind,
+        restartToUpdate: vi.fn(),
+        updateServer,
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    fireEvent.click(button)
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(
+      'Maru Server did not update.',
+    )
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('updates the app when the server is ahead', async () => {
+    const restart = vi.fn(async () => ({ ok: true as const }))
+    const check = vi.fn(async () =>
+      snapshot({ kind: 'ready', version: '0.2.0' }, undefined, '0.2.0'),
+    )
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => snapshot({ kind: 'not-available' }, undefined, '0.2.0'),
+        check,
+        restartToUpdate: restart,
+        updateServer: vi.fn(),
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+    fireEvent.click(button)
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce())
+    expect(check).toHaveBeenCalledOnce()
   })
 
   it('uses the audit query when fake mode asks for an update', async () => {

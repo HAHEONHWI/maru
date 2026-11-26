@@ -190,7 +190,7 @@ export function restartWithActiveWorkMessage(): string {
   return 'Agent runs are still active. Restarting now can interrupt them. Restart anyway?'
 }
 
-/** App and paired server on different releases, as the mismatch banner shows it. */
+/** App and paired server on different releases, as the sidebar update button offers it. */
 export type VersionMismatch = {
   readonly behind: 'server' | 'app'
   readonly app: string
@@ -202,11 +202,4 @@ export function versionMismatch(app: string, server: string | null): VersionMism
   const order = compareReleaseVersions(app, server)
   if (order === null || order === 0) return null
   return { behind: order > 0 ? 'server' : 'app', app, server }
-}
-
-export function versionMismatchText(mismatch: VersionMismatch): string {
-  if (mismatch.behind === 'server') {
-    return `Maru Server is ${mismatch.server}. This app is ${mismatch.app}.`
-  }
-  return `This app is ${mismatch.app}. Maru Server is ${mismatch.server}.`
 }

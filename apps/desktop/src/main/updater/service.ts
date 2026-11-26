@@ -15,6 +15,7 @@ import {
   UPDATER_DEFAULTS,
   updaterFlagsForChannel,
   updatesAllowed,
+  versionMismatch,
 } from '../../shared/updater'
 import { decideFeed, type SupportManifest } from './feed'
 import { realClock, updateServerTo, type JointClock, type ServerPeer } from './joint'
@@ -39,7 +40,10 @@ export type UpdaterService = {
   check(): Promise<UpdaterSnapshot>
   restartToUpdate(): Promise<UpdateRestart>
   updateServer(): Promise<UpdateRestart>
-  /** Reads the paired server's version again, for example after it reconnects. */
+  /**
+   * Reads the paired server's version again, for example after it reconnects.
+   * A server that is now ahead of the app starts an update check at once.
+   */
   refreshServer(): Promise<void>
   start(): () => void
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
@@ -179,16 +183,24 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     for (const listener of listeners) listener(view)
   }
 
-  async function refreshServer(): Promise<void> {
-    if (!deps.peer) return
+  /** True when the server's version changed. */
+  async function readServer(): Promise<boolean> {
+    if (!deps.peer) return false
     const next = await deps.peer.version().catch(() => null)
-    if (next === server) return
+    if (next === server) return false
     server = next
     notify()
+    return true
+  }
+
+  async function refreshServer(): Promise<void> {
+    const changed = await readServer()
+    if (!changed || !allowed || !settingsCache.autoCheck || checking) return
+    if (versionMismatch(deps.currentVersion, server)?.behind === 'app') void check()
   }
 
   async function check(): Promise<UpdaterSnapshot> {
-    if (deps.peer) await refreshServer()
+    if (deps.peer) await readServer()
     if (!allowed) return snapshot()
     await refreshSettings()
     await refreshGate()
@@ -222,7 +234,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     if (deps.peer) {
       publish({ kind: 'updating-server', version })
       const outcome = await updateServerTo(deps.peer, version, deps.clock ?? realClock)
-      await refreshServer()
+      await readServer()
       publish({ kind: 'ready', version })
       if (!outcome.ok)
         return { ok: false, message: `${outcome.message} The app was not restarted.` }
@@ -234,7 +246,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   async function updateServer(): Promise<UpdateRestart> {
     if (!deps.peer) return { ok: false, message: 'No Maru Server is paired.' }
     const outcome = await updateServerTo(deps.peer, deps.currentVersion, deps.clock ?? realClock)
-    await refreshServer()
+    await readServer()
     return outcome
   }
 

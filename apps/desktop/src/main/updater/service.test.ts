@@ -362,6 +362,21 @@ describe('joint update', () => {
     }
   })
 
+  it('checks at once when the server turns out to be ahead of the app', async () => {
+    for (const [version, checks] of [
+      ['0.4.0', 1],
+      ['0.2.0', 0],
+      ['0.3.0', 0],
+    ] as const) {
+      const { auto, service } = readyService(fakePeer(version))
+      const checkForUpdates = vi.spyOn(auto, 'checkForUpdates')
+      await service.refreshServer()
+      await vi.waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(checks))
+      await service.refreshServer()
+      expect(checkForUpdates).toHaveBeenCalledTimes(checks)
+    }
+  })
+
   it('brings a server that is behind to the app version', async () => {
     const peer = fakePeer('0.2.0')
     const service = createUpdaterService({
