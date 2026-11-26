@@ -9,6 +9,7 @@ import {
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import {
   contentDispositionInline,
+  decodeMediaName,
   helloSignedText,
   MEDIA_DEVICE_HEADER,
   MEDIA_EXPIRES_HEADER,
@@ -16,6 +17,7 @@ import {
   MEDIA_SIGNATURE_HEADER,
   MEDIA_URL_TTL_SECONDS,
   mediaSignedText,
+  nfc,
   pairRequest,
   parse,
   parseJson,
@@ -491,7 +493,7 @@ export class FakeMaruServer {
       return
     }
     if (method === 'PUT' && pathname === '/media') {
-      const name = String(request.headers[MEDIA_NAME_HEADER] ?? '').trim()
+      const name = nfc(decodeMediaName(String(request.headers[MEDIA_NAME_HEADER] ?? '')).trim())
       const type = String(request.headers['content-type'] ?? '')
         .split(';')[0]
         ?.trim()

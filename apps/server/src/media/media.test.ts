@@ -1,4 +1,5 @@
 import { createHash, sign } from "node:crypto";
+import { crc32 } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -457,7 +458,7 @@ describe("media on the server", () => {
   it("downloads a file whose name has Korean, spaces, or an emoji", async () => {
     const fixture = await serve();
     const device = await pairedDevice(fixture);
-    const names = ["노트-검색어-각도.md", "my file.md", "note 📄.md"];
+    const names = ["노트-검색어-각도.md", "my file.md", "note 📄.md", "発表ノート.md"];
     for (const [index, name] of names.entries()) {
       const body = Buffer.from(`body-${String(index)}`);
       const uploaded = await signedPut(
@@ -479,6 +480,40 @@ describe("media on the server", () => {
       expect(headerIsAscii(header)).toBe(true);
       expect(fileNameFromContentDisposition(header)).toBe(name);
     }
+  });
+
+  it("round-trips a notes pptx whose name has Korean, Japanese, an emoji, and spaces", async () => {
+    const name = "발표 ノート 📄.pptx";
+    const pptx = storedZip([
+      { path: "[Content_Types].xml", bytes: Buffer.from("<Types/>") },
+      { path: "ppt/presentation.xml", bytes: Buffer.from("<p:presentation/>") },
+      { path: "ppt/notesSlides/notesSlide1.xml", bytes: Buffer.from("<p:notes>speaker note</p:notes>") },
+    ]);
+    const fixture = await serve();
+    const device = await pairedDevice(fixture);
+    const uploaded = await signedPut(
+      fixture.daemon.port,
+      device.id,
+      device.key,
+      pptx,
+      encodeMediaName(name),
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
+    expect(uploaded.status).toBe(201);
+    const media = (await uploaded.json()) as { id: string; name: string };
+    expect(media.name).toBe(name);
+    expect(media.id).toBe(createHash("sha256").update(pptx).digest("hex"));
+    const got = await signedGet(fixture.daemon.port, device.id, device.key, media.id, false);
+    expect(got.status).toBe(200);
+    const bytes = Buffer.from(await got.arrayBuffer());
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(createHash("sha256").update(pptx).digest("hex"));
+    const header = got.headers.get("content-disposition") ?? "";
+    expect(headerIsAscii(header)).toBe(true);
+    expect(fileNameFromContentDisposition(header)).toBe(name);
+    expect(zipEntryNames(bytes)).toEqual(zipEntryNames(pptx));
+    expect(zipEntryNames(bytes).filter((entry) => entry.startsWith("ppt/notesSlides/"))).toEqual([
+      "ppt/notesSlides/notesSlide1.xml",
+    ]);
   });
 });
 
@@ -683,4 +718,109 @@ async function waitFor<T>(find: () => T | undefined): Promise<T> {
       setTimeout(resolve, 20);
     });
   }
+}
+
+const ZIP_LOCAL = 0x04034b50;
+const ZIP_CENTRAL = 0x02014b50;
+const ZIP_EOCD = 0x06054b50;
+const ZIP_UTF8 = 0x0800;
+const ZIP_VERSION = 20;
+/** 1980-01-01, so the fixture bytes do not depend on the clock. */
+const ZIP_DATE = 0x0021;
+
+/** A stored (uncompressed) zip. The test reads these names back after download. */
+function storedZip(files: readonly { path: string; bytes: Buffer }[]): Buffer {
+  const entries = files.map((file) => ({
+    name: Buffer.from(file.path),
+    bytes: file.bytes,
+    crc: crc32(file.bytes) >>> 0,
+  }));
+  let localSize = 0;
+  let centralSize = 0;
+  for (const entry of entries) {
+    localSize += 30 + entry.name.byteLength + entry.bytes.byteLength;
+    centralSize += 46 + entry.name.byteLength;
+  }
+  const out = Buffer.alloc(localSize + centralSize + 22);
+  let offset = 0;
+  const locals: number[] = [];
+  for (const entry of entries) {
+    locals.push(offset);
+    out.writeUInt32LE(ZIP_LOCAL, offset);
+    out.writeUInt16LE(ZIP_VERSION, offset + 4);
+    out.writeUInt16LE(ZIP_UTF8, offset + 6);
+    out.writeUInt16LE(0, offset + 8);
+    out.writeUInt16LE(0, offset + 10);
+    out.writeUInt16LE(ZIP_DATE, offset + 12);
+    out.writeUInt32LE(entry.crc, offset + 14);
+    out.writeUInt32LE(entry.bytes.byteLength, offset + 18);
+    out.writeUInt32LE(entry.bytes.byteLength, offset + 22);
+    out.writeUInt16LE(entry.name.byteLength, offset + 26);
+    out.writeUInt16LE(0, offset + 28);
+    entry.name.copy(out, offset + 30);
+    entry.bytes.copy(out, offset + 30 + entry.name.byteLength);
+    offset += 30 + entry.name.byteLength + entry.bytes.byteLength;
+  }
+  const centralStart = offset;
+  for (const [index, entry] of entries.entries()) {
+    out.writeUInt32LE(ZIP_CENTRAL, offset);
+    out.writeUInt16LE(ZIP_VERSION, offset + 4);
+    out.writeUInt16LE(ZIP_VERSION, offset + 6);
+    out.writeUInt16LE(ZIP_UTF8, offset + 8);
+    out.writeUInt16LE(0, offset + 10);
+    out.writeUInt16LE(0, offset + 12);
+    out.writeUInt16LE(ZIP_DATE, offset + 14);
+    out.writeUInt32LE(entry.crc, offset + 16);
+    out.writeUInt32LE(entry.bytes.byteLength, offset + 20);
+    out.writeUInt32LE(entry.bytes.byteLength, offset + 24);
+    out.writeUInt16LE(entry.name.byteLength, offset + 28);
+    out.writeUInt16LE(0, offset + 30);
+    out.writeUInt16LE(0, offset + 32);
+    out.writeUInt16LE(0, offset + 34);
+    out.writeUInt16LE(0, offset + 36);
+    out.writeUInt32LE(0, offset + 38);
+    out.writeUInt32LE(locals[index] ?? 0, offset + 42);
+    entry.name.copy(out, offset + 46);
+    offset += 46 + entry.name.byteLength;
+  }
+  const centralBytes = offset - centralStart;
+  out.writeUInt32LE(ZIP_EOCD, offset);
+  out.writeUInt16LE(0, offset + 4);
+  out.writeUInt16LE(0, offset + 6);
+  out.writeUInt16LE(entries.length, offset + 8);
+  out.writeUInt16LE(entries.length, offset + 10);
+  out.writeUInt32LE(centralBytes, offset + 12);
+  out.writeUInt32LE(centralStart, offset + 16);
+  out.writeUInt16LE(0, offset + 20);
+  return out;
+}
+
+/** Central-directory names of a stored zip, in archive order. */
+function zipEntryNames(bytes: Uint8Array): string[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  const scanFrom = Math.max(0, bytes.byteLength - 22 - 0xffff);
+  for (let index = bytes.byteLength - 22; index >= scanFrom; index -= 1) {
+    if (view.getUint32(index, true) === ZIP_EOCD) {
+      eocd = index;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("not a zip");
+  const count = view.getUint16(eocd + 10, true);
+  let offset = view.getUint32(eocd + 16, true);
+  const names: string[] = [];
+  const decoder = new TextDecoder();
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > bytes.byteLength || view.getUint32(offset, true) !== ZIP_CENTRAL) {
+      throw new Error("bad zip central directory");
+    }
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const start = offset + 46;
+    names.push(decoder.decode(bytes.subarray(start, start + nameLength)));
+    offset = start + nameLength + extraLength + commentLength;
+  }
+  return names;
 }

@@ -2,17 +2,24 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import {
+  encodeMediaName,
+  fileNameFromContentDisposition,
+  MEDIA_NAME_HEADER,
+  nfc,
+} from '@chaeyn/maru-protocol'
 import type { IpcMain } from 'electron'
 import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OutgoingFile } from '../../shared/assistant'
 import { LOCAL_FILE_CHANNELS, serverMediaRef } from '../../shared/local-files'
+import { zipStore } from '../artifactZip'
 import { readLocalImageBytes } from '../local-files/image-bytes'
 import { registerLocalFilesIpc } from '../local-files/ipc'
 import { createServerAssistant } from './assistant'
 import { connectMaruServer } from './client'
 import { FakeMaruServer } from './fake-server'
-import { createServerMedia, headerName, serverMediaUrl } from './media'
+import { createServerMedia, serverMediaUrl } from './media'
 
 const KEY = 'agent:scout:main'
 const CONVERSATION = 'scout-main'
@@ -35,7 +42,10 @@ async function tempDir() {
   return join(dir, 'cache')
 }
 
-async function setup() {
+async function setup(
+  fetchImpl: (url: string, init: RequestInit) => Promise<Response> = (url, init) =>
+    fetch(url, init),
+) {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   server.createBot('scout', 'Scout')
@@ -60,7 +70,7 @@ async function setup() {
       target: () => ({ url: server.url, device }),
       sign,
       headers: () => undefined,
-      fetch: (url, init) => fetch(url, init),
+      fetch: (url, init) => fetchImpl(url, init),
     })
   const media = makeMedia()
   let ids = 0
@@ -87,12 +97,119 @@ describe('serverMediaUrl', () => {
   })
 })
 
-describe('headerName', () => {
-  it('keeps printable ASCII names and replaces what a header cannot carry', () => {
-    expect(headerName(' report v2.pdf ')).toBe('report v2.pdf')
-    expect(headerName('café.png')).toBe('cafe.png')
-    expect(headerName('사진.png')).toBe('file.png')
-    expect(headerName('notes 사진.txt')).toBe('notes _.txt')
+const PPTX_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+
+function notesPptx(): Uint8Array {
+  const text = new TextEncoder()
+  return zipStore([
+    { path: '[Content_Types].xml', bytes: text.encode('<Types/>') },
+    { path: 'ppt/presentation.xml', bytes: text.encode('<p:presentation/>') },
+    {
+      path: 'ppt/notesSlides/notesSlide1.xml',
+      bytes: text.encode('<p:notes>speaker note</p:notes>'),
+    },
+  ])
+}
+
+function sentMediaName(init: RequestInit): string | undefined {
+  const headers = init.headers
+  if (typeof headers !== 'object' || headers === null) return undefined
+  const value = (headers as Record<string, unknown>)[MEDIA_NAME_HEADER]
+  return typeof value === 'string' ? value : undefined
+}
+
+/** Central-directory names of a stored zip, in archive order. */
+function zipEntryNames(bytes: Uint8Array): string[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let eocd = -1
+  const scanFrom = Math.max(0, bytes.byteLength - 22 - 0xffff)
+  for (let index = bytes.byteLength - 22; index >= scanFrom; index -= 1) {
+    if (view.getUint32(index, true) === 0x06054b50) {
+      eocd = index
+      break
+    }
+  }
+  if (eocd < 0) throw new Error('not a zip')
+  const count = view.getUint16(eocd + 10, true)
+  let offset = view.getUint32(eocd + 16, true)
+  const names: string[] = []
+  const decoder = new TextDecoder()
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > bytes.byteLength || view.getUint32(offset, true) !== 0x02014b50) {
+      throw new Error('bad zip central directory')
+    }
+    const nameLength = view.getUint16(offset + 28, true)
+    const extraLength = view.getUint16(offset + 30, true)
+    const commentLength = view.getUint16(offset + 32, true)
+    const start = offset + 46
+    names.push(decoder.decode(bytes.subarray(start, start + nameLength)))
+    offset = start + nameLength + extraLength + commentLength
+  }
+  return names
+}
+
+describe('Maru Server media: a non-ASCII file name round-trips', () => {
+  it('keeps Korean, Japanese, emoji, and spaced names from upload through download', async () => {
+    const seen: { method: string; name: string | undefined; disposition: string | null }[] = []
+    const h = await setup(async (url, init) => {
+      const response = await fetch(url, init)
+      seen.push({
+        method: init.method ?? 'GET',
+        name: sentMediaName(init),
+        disposition: response.headers.get('content-disposition'),
+      })
+      return response
+    })
+    const pptx = notesPptx()
+    const decomposed = '계획.png'.normalize('NFD')
+    const files: OutgoingFile[] = [
+      { name: '사진.png', mimeType: 'image/png', data: new Uint8Array([1, 2, 3]) },
+      { name: '写真.jpg', mimeType: 'image/jpeg', data: new Uint8Array([4, 5, 6]) },
+      { name: 'note 📄.md', mimeType: 'text/markdown', data: new Uint8Array([7, 8, 9]) },
+      { name: 'my file.md', mimeType: 'text/markdown', data: new Uint8Array([10, 11, 12]) },
+      { name: '발표 ノート 📄.pptx', mimeType: PPTX_TYPE, data: pptx },
+      { name: decomposed, mimeType: 'image/png', data: new Uint8Array([13, 14, 15]) },
+    ]
+    const stored = files.map((file) => nfc(file.name))
+
+    const result = await h.chat.send({ sessionKey: KEY, text: 'files', files })
+
+    expect(result).toMatchObject({ ok: true })
+    expect(h.sends().at(-1)?.params).toMatchObject({
+      attachments: stored.map((name) => ({ name })),
+    })
+    expect(h.server.messages(CONVERSATION).at(-1)).toMatchObject({
+      kind: 'user',
+      attachments: stored.map((name) => ({ name })),
+    })
+    expect(seen.filter((row) => row.method === 'PUT').map((row) => row.name)).toEqual(
+      files.map((file) => encodeMediaName(nfc(file.name))),
+    )
+
+    const fresh = h.makeMedia(await tempDir())
+    const downloaded: Uint8Array[] = []
+    for (const file of files) {
+      const resolved = await fresh.resolve(serverMediaRef(sha(file.data)))
+      expect(resolved.ok).toBe(true)
+      if (!resolved.ok) continue
+      const bytes = new Uint8Array(await readFile(resolved.path))
+      expect(sha(bytes)).toBe(sha(file.data))
+      expect(bytes).toEqual(file.data)
+      downloaded.push(bytes)
+    }
+    const dispositions = seen
+      .filter((row) => row.method === 'GET' && row.disposition)
+      .map((row) => row.disposition ?? '')
+    expect(dispositions.map((header) => fileNameFromContentDisposition(header))).toEqual(stored)
+    for (const header of dispositions) {
+      expect([...header].every((char) => char.charCodeAt(0) <= 0x7e)).toBe(true)
+    }
+    const saved = downloaded.find((bytes) => sha(bytes) === sha(pptx))
+    if (!saved) throw new Error('missing pptx')
+    expect(zipEntryNames(saved)).toEqual(zipEntryNames(pptx))
+    expect(zipEntryNames(saved).filter((name) => name.startsWith('ppt/notesSlides/'))).toEqual([
+      'ppt/notesSlides/notesSlide1.xml',
+    ])
   })
 })
 
