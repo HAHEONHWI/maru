@@ -21,6 +21,14 @@ describe('decideFeed', () => {
     })
   })
 
+  it('offers a stable release to a Beta of the same version without forcing it', () => {
+    expect(decideFeed('0.1.0-beta.7', manifest('0.1.0', '0.1.0-beta.1', 'Stable.'))).toEqual({
+      kind: 'optional',
+      latest: '0.1.0',
+      text: 'Stable.',
+    })
+  })
+
   it('stays hidden when the running version is current', () => {
     expect(decideFeed('0.1.2', manifest('0.1.2', '0.1.0'))).toEqual({ kind: 'hidden' })
   })
