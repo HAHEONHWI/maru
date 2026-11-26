@@ -2,15 +2,23 @@
 
 These SVGs identify a service in the desktop app. The path geometry is copied
 unmodified. Grey settings marks use `currentColor`, which the app paints with
-the `icon/secondary` token. Colour app marks keep the Simple Icons brand colour.
-No file loads an image from the network.
+the `icon/secondary` token. Colour app marks keep the published brand colours,
+on a light tile. No file loads an image from the network.
+
+## Official app marks
+
+- `apps/figma.svg` is Figma's full-colour icon from the brand asset pack linked on the Figma trademark guidelines (pack dated 2024-08-28). Path data is unmodified. The viewBox is cropped to the icon so the five shapes stay readable at 32px. Used only to identify Figma.
+- `apps/gmail.svg`, `apps/google-calendar.svg`, and `apps/google-drive.svg` are the public-domain traces of Google's published icons on Wikimedia Commons: `File:Gmail icon (2020).svg` (from Google's product lockup), `File:Google Calendar icon (2020).svg`, and `File:Google Drive icon (2020).svg`. Geometry unmodified.
+- `apps/slack.svg` is the public-domain `File:Slack icon 2019.svg` on Wikimedia Commons, taken from Slack's logo pack. Path data is unmodified. The file has width and height and no viewBox; the renderer adds `viewBox="0 0 127 127"` so the mark scales.
+- `apps/notion.svg` is the public-domain `File:Notion-logo.svg` on Wikimedia Commons, from Notion's published mark. Geometry unmodified.
+- GitHub and Cloudflare stay on Simple Icons. Those vendors do not license the logo file for redistribution.
 
 ## Simple Icons
 
 [Simple Icons](https://github.com/simple-icons/simple-icons) is CC0-1.0.
 
-- 16.38.1: Claude, Cursor, Google Gemini, GitHub Copilot, OpenRouter, Google, GitHub, Gmail, Google Calendar, Google Drive, Notion, Figma, and Cloudflare.
-- 15.22.0: OpenAI and Slack. Later Simple Icons releases dropped these two. The CC0 dedication on 15.22.0 still applies.
+- 16.38.1: Claude, Cursor, Google Gemini, GitHub Copilot, OpenRouter, Google, GitHub, and Cloudflare.
+- 15.22.0: OpenAI. Later Simple Icons releases dropped this icon. The CC0 dedication on 15.22.0 still applies.
 
 ## Lobe Icons
 

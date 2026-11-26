@@ -126,16 +126,21 @@
 
 .connect-apps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  /* 10 × 32px is the narrowest row that still fits the icon, one line, and the button.
+     Two of those fit the full dialog. The narrow audit window stays one column.
+     auto-fit drops the empty track, so one card spans the row. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-avatar-md) * 10)), 1fr));
   gap: var(--space-3);
 }
 
 .connect-app-card {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   min-width: 0;
+  min-height: calc(var(--size-button) + var(--space-3) * 2);
   padding: var(--space-3);
   border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-lg);
@@ -145,18 +150,12 @@
   grid-template-columns: 1fr;
 }
 
-[data-view='connected'] .connect-app-card {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
 .connect-app-open {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
   padding: 0;
   background: transparent;
@@ -164,16 +163,50 @@
   text-align: left;
 }
 
-[data-view='connected'] .connect-app-open {
-  width: auto;
-  flex: 1;
+.connect-app-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-0);
+  min-width: 0;
 }
 
-.connect-app-open span {
+.connect-app-name,
+.connect-app-line {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.connect-app-name {
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.connect-app-line {
+  min-height: calc(var(--text-sm) * var(--leading-tight));
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+.connect-app-connect,
+.connect-app-state {
+  flex: 0 0 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.connect-app-state {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.app-mark-slot {
+  display: contents;
 }
 
 .app-mark {
@@ -210,12 +243,13 @@
 
 .app-mark-logo {
   box-sizing: border-box;
-  padding: var(--space-1);
+  padding: 0;
   border-radius: var(--radius-md);
   background: var(--bg-luminous);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
 }
 
-.connect-apps-hero > .app-mark-logo {
+.connect-apps-hero .app-mark-logo {
   padding: 0;
 }
 

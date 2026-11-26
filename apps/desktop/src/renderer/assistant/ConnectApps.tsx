@@ -6,6 +6,7 @@ import type {
   ServerConnectorsApi,
 } from '../../shared/server-connectors'
 import { AppMark } from './app-marks'
+import { ConnectAppCard } from './connect-app-card'
 import {
   CONNECT_APP_CHIPS,
   capabilityText,
@@ -306,21 +307,13 @@ function AppGrid({
       {plugins.map((plugin) => {
         const connected = isPluginConnected(plugin, connectors)
         return (
-          <article key={plugin.id} className="connect-app-card">
-            <button type="button" className="connect-app-open" onClick={() => onOpen(plugin)}>
-              <AppMark id={plugin.icon} />
-              <span>{plugin.title}</span>
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              data-variant="primary"
-              disabled={connected}
-              onClick={() => onConnect(plugin)}
-            >
-              {connected ? '✓ Connected' : 'Connect'}
-            </button>
-          </article>
+          <ConnectAppCard
+            key={plugin.id}
+            plugin={plugin}
+            connected={connected}
+            onOpen={() => onOpen(plugin)}
+            onConnect={() => onConnect(plugin)}
+          />
         )
       })}
     </div>
@@ -426,13 +419,7 @@ function ConnectedList({
   return (
     <div className="connect-apps-grid">
       {plugins.map((plugin) => (
-        <article key={plugin.id} className="connect-app-card">
-          <button type="button" className="connect-app-open" onClick={() => onOpen(plugin)}>
-            <AppMark id={plugin.icon} />
-            <span>{plugin.title}</span>
-          </button>
-          <p className="connect-apps-description">✓ Connected</p>
-        </article>
+        <ConnectAppCard key={plugin.id} plugin={plugin} connected onOpen={() => onOpen(plugin)} />
       ))}
     </div>
   )

@@ -71,14 +71,20 @@ describe('vendored service marks', () => {
         'slack',
       ].sort(),
     )
-    expect(read('apps/gmail.svg')).toContain('fill="#EA4335"')
-    expect(read('apps/google-calendar.svg')).toContain('fill="#4285F4"')
-    expect(read('apps/google-drive.svg')).toContain('fill="#4285F4"')
-    expect(read('apps/slack.svg')).toContain('fill="#4A154B"')
-    expect(read('apps/figma.svg')).toContain('fill="#F24E1E"')
+    expect(read('apps/gmail.svg')).toContain('fill="#ea4335"')
+    expect(read('apps/gmail.svg')).toContain('fill="#4285f4"')
+    expect(read('apps/google-calendar.svg')).toContain('fill="#1A73E8"')
+    expect(read('apps/google-drive.svg')).toContain('fill="#0066da"')
+    expect(read('apps/google-drive.svg')).toContain('fill="#ffba00"')
+    expect(read('apps/slack.svg')).toContain('fill="#E01E5A"')
+    expect(read('apps/slack.svg')).toContain('fill="#36C5F0"')
+    expect(read('apps/figma.svg')).toContain('fill="#FF3737"')
+    expect(read('apps/figma.svg')).toContain('fill="#00B6FF"')
+    expect(read('apps/figma.svg')).toContain('M312 840C312 784.772')
     expect(read('apps/cloudflare.svg')).toContain('fill="#F38020"')
     expect(read('apps/github.svg')).toContain('fill="#181717"')
-    expect(read('apps/notion.svg')).toContain('fill="#000000"')
+    expect(read('apps/notion.svg')).toContain('fill="#000"')
+    expect(read('apps/notion.svg')).toContain('fill-rule="evenodd"')
     for (const name of names) {
       expect(read(`apps/${name}.svg`)).not.toMatch(/<(?:image|use)\b|xlink:href=|href="https?:/)
     }
@@ -92,8 +98,13 @@ describe('vendored service marks', () => {
 
     render(createElement(AppMark, { id: 'gmail' }))
     const app = document.querySelector('svg.app-mark-logo')
-    expect(app?.getAttribute('fill')).toBe('#EA4335')
-    expect(app?.querySelector('path')?.getAttribute('d')).toContain('M24 5.457')
+    expect(app?.getAttribute('fill')).toBeNull()
+    expect(app?.querySelector('path')?.getAttribute('fill')).toBe('#4285f4')
+    expect(app?.querySelector('path')?.getAttribute('d')).toContain('M58 108h14V74')
+    const fills = [...(app?.querySelectorAll('path') ?? [])].map((path) =>
+      path.getAttribute('fill'),
+    )
+    expect(fills).toEqual(['#4285f4', '#34a853', '#fbbc04', '#ea4335', '#c5221f'])
 
     render(createElement(AppMark, { id: 'notes' }))
     expect(document.querySelectorAll('svg.app-mark-logo')).toHaveLength(1)

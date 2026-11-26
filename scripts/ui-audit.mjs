@@ -1961,7 +1961,7 @@ export async function enterState(action, arg, mac) {
       const row = await wait(
         () =>
           [...document.querySelectorAll(".connect-app-open")].find(
-            (button) => button.textContent.trim() === "Gmail",
+            (button) => button.getAttribute("aria-label") === "Gmail",
           ),
         "Gmail",
       );

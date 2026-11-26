@@ -59,6 +59,25 @@ describe('Connect apps layout', () => {
     expect(css).toContain('width: var(--size-avatar-md)')
   })
 
+  it('puts the name, one description line, and Connect on one row', async () => {
+    mount()
+    const gmail = (await screen.findByText('Gmail')).closest('article')
+    if (!(gmail instanceof HTMLElement)) throw new Error('no Gmail card')
+    const open = within(gmail).getByRole('button', { name: 'Gmail' })
+    const connect = within(gmail).getByRole('button', { name: 'Connect' })
+    expect(open.contains(connect)).toBe(false)
+    expect(open.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(gmail.querySelector('.connect-app-line')?.textContent).toBe(
+      'Read mail and leave replies as drafts.',
+    )
+    const css = readFileSync(join(__dirname, 'connect-apps.css'), 'utf8')
+    expect(css).toContain('.connect-app-card {\n  display: flex;\n  flex-direction: row;')
+    expect(css).toContain('minmax(min(100%, calc(var(--size-avatar-md) * 10)), 1fr)')
+    expect(css).toContain(
+      "[data-view='connected'] .connect-apps-grid {\n  grid-template-columns: 1fr;",
+    )
+  })
+
   it('keeps the website on the accent link and the toast under the page', async () => {
     mount()
     const gmail = (await screen.findByText('Gmail')).closest('article')
