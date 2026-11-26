@@ -40,6 +40,12 @@ describe('matchPaneKey on macOS', () => {
     expect(matchPaneKey(key({ key: 'w', code: 'KeyW', metaKey: true }), 'darwin')).toEqual({
       type: 'close',
     })
+    expect(
+      matchPaneKey(key({ key: 't', code: 'KeyT', metaKey: true, shiftKey: true }), 'darwin'),
+    ).toEqual({ type: 'reopen-closed-tab' })
+    expect(
+      matchPaneKey(key({ key: 't', code: 'KeyT', ctrlKey: true, shiftKey: true }), 'darwin'),
+    ).toBeNull()
   })
 
   it('matches focus and move with option and arrows', () => {
@@ -92,6 +98,12 @@ describe('matchPaneKey on Linux', () => {
     expect(
       matchPaneKey(key({ key: 'w', code: 'KeyW', ctrlKey: true, shiftKey: true }), 'linux'),
     ).toEqual({ type: 'close' })
+    expect(
+      matchPaneKey(key({ key: 't', code: 'KeyT', ctrlKey: true, shiftKey: true }), 'linux'),
+    ).toEqual({ type: 'reopen-closed-tab' })
+    expect(
+      matchPaneKey(key({ key: 't', code: 'KeyT', metaKey: true, shiftKey: true }), 'linux'),
+    ).toBeNull()
   })
 
   it('leaves Ctrl+D and Ctrl+W for the shell', () => {
@@ -139,7 +151,9 @@ describe('paneShortcutLabels', () => {
     expect(paneShortcutLabels('darwin').splitRight).toBe('⌘D')
     expect(paneShortcutLabels('darwin').popOut).toBe('⌘⇧O')
     expect(paneShortcutLabels('linux').newTab).toBe('Ctrl+T')
+    expect(paneShortcutLabels('darwin').reopenClosedTab).toBe('⌘⇧T')
     expect(paneShortcutLabels('linux').close).toBe('Ctrl+Shift+W')
+    expect(paneShortcutLabels('linux').reopenClosedTab).toBe('Ctrl+Shift+T')
     expect(paneShortcutLabels('linux').popOut).toBe('Ctrl+Shift+O')
   })
 })
@@ -159,6 +173,9 @@ describe('paneActionFromBrowserShortcut', () => {
     expect(paneActionFromBrowserShortcut('maximize')).toEqual({ type: 'maximize' })
     expect(paneActionFromBrowserShortcut('pop-out')).toEqual({ type: 'pop-out' })
     expect(paneActionFromBrowserShortcut('close-pane')).toEqual({ type: 'close' })
+    expect(paneActionFromBrowserShortcut('reopen-closed-tab')).toEqual({
+      type: 'reopen-closed-tab',
+    })
     expect(paneActionFromBrowserShortcut('palette')).toBeNull()
   })
 })

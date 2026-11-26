@@ -151,7 +151,7 @@ For the human in M2. Agents cannot read or drive it, and nothing in it is sent t
 
 ### Keyboard while a page has focus
 
-- Main relays app shortcuts from the guest to the host window, so ⌘K, ⌘T, ⌘W, ⌘L, the pane keys, and ⌘1–⌘8 work while typing in a page. File → New Tab / Close Tab also register those accelerators on the application menu so a focused guest cannot swallow them. Other keys go to the page.
+- Main relays app shortcuts from the guest to the host window, so ⌘K, ⌘T, ⌘⇧T, ⌘W, ⌘L, the pane keys, and ⌘1–⌘8 work while typing in a page. File → New Tab, Close Tab, and Reopen Closed Tab also register those accelerators on the application menu so a focused guest cannot swallow them. Other keys go to the page.
 - During pane drag and separator drag, every guest stops taking pointer input, so the drag does not get stuck over a page.
 
 ### Keyboard while a terminal has focus
@@ -176,12 +176,14 @@ Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shi
 | Maximize or restore focused pane | ⌘⇧↩ | Ctrl+Shift+Enter |
 | Pop out / dock back focused pane | ⌘⇧O | Ctrl+Shift+O |
 | Close the current tab or focused pane (docks back in a popped-out window) | ⌘W | Ctrl+Shift+W |
+| Reopen the last closed tab | ⌘⇧T | Ctrl+Shift+T |
 | Browser: address, reload, back, forward | ⌘L, ⌘R, ⌘[, ⌘] | Ctrl+Shift+L / R / [ / ] |
 | Zoom in, out, reset: the focused pane, or the whole window when no pane has the focus | ⌘+, ⌘−, ⌘0 | Ctrl+Shift+= / − / 0 |
 | Focus sidebar / workspace / rail | F6 cycles regions | F6 |
 | Next window | ⌘\` (system) | system |
 
 - Tabs take ⌘1–⌘9 like a browser (⌘9 is the last tab), so bots moved from ⌘1–⌘8 to ⌘⌥1–⌘⌥8. On Linux and Windows Ctrl+Shift+[ / ] stay browser back and forward, so tab cycling uses Ctrl+Tab and Ctrl+PageDown / PageUp. Tab keys act on the group that holds the focused pane, or on the default group when focus is in a plain pane such as the chat. Window → Show Next Tab / Show Previous Tab register the cycling chords as menu accelerators, and a focused page relays the tab chords like the other pane keys.
+- Reopen closed tab (⌘⇧T, Ctrl+Shift+T on Linux and Windows) puts back the last closed terminal, document, artifact, or browser tab. The main window keeps the last 20 closes, newest first, with the tab group and the index in that group. A terminal whose session is still listed reattaches; otherwise Maru opens a new terminal in that folder. The stack is not written to the layout file. File → Reopen Closed Tab and the command palette use the same chord. From a popped-out pane the chord acts on the main window.
 - Each window has its own focused pane. The active window is the one the OS says is focused.
 - ⌘K opens the palette in the active window. Workspace actions act on that window's focused pane; split and move are disabled in a popped-out window. Opening a bot or chat always targets the main window and brings it forward.
 - Focus moves to the pane's main control: the composer for chat, the terminal for terminal and run, the page for a loaded browser pane, the address for an empty one.
@@ -219,7 +221,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 | --- | --- |
 | Bots | Each bot with avatar and its last message as a one-line preview, ⌘⌥1–⌘⌥8 |
 | Chats | Recent chats by title and bot |
-| Workspace | New tab, Next tab, Previous tab, Move tab to new pane, Move pane to tabs, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
+| Workspace | New tab, Next tab, Previous tab, Move tab to new pane, Move pane to tabs, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reopen closed tab, Reset layout |
 | Open | Workers (the current bot's worker column), New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane"), Open artifact… (lists artifacts when the server has `artifact.list`, spec [0035](0035-artifacts.md)) |
 | Settings | Settings sections, theme, clear browsing history |
 

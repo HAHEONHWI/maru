@@ -23,6 +23,7 @@ import {
   splitFocusedPane,
   toggleMaximizeFocused,
 } from './workspaceStore'
+import { reopenClosedTab } from './reopenClosedTab'
 
 function focusAfterAction(paneId: string | null): void {
   if (!paneId) return
@@ -90,6 +91,10 @@ function runPaneAction(action: PaneKeyAction): void {
       focusAfterAction(getWorkspaceState().focusedPaneId)
       return
     }
+    case 'reopen-closed-tab': {
+      void reopenClosedTab().then((paneId) => focusAfterAction(paneId))
+      return
+    }
     case 'cycle-region': {
       cycleWorkspaceRegion()
     }
@@ -98,6 +103,7 @@ function runPaneAction(action: PaneKeyAction): void {
 
 function actionFromAppMenu(action: AppMenuAction): PaneKeyAction | null {
   if (action === 'new-tab') return { type: 'new-tab' }
+  if (action === 'reopen-closed-tab') return { type: 'reopen-closed-tab' }
   if (action === 'close-tab') return { type: 'close' }
   if (action === 'next-tab') return { type: 'cycle-tab', delta: 1 }
   if (action === 'previous-tab') return { type: 'cycle-tab', delta: -1 }

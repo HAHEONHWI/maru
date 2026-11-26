@@ -108,7 +108,9 @@ describe('chat controls', () => {
     await act(async () => undefined)
 
     expect(screen.getByRole('button', { name: 'Model and effort: Model A · High' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Reset model and effort' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reset model and effort' })).toBeNull()
+    await open(/^Model and effort:/)
+    expect(screen.getByRole('menuitem', { name: 'Use default (Model A · Medium)' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Reasoning effort:/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
   })
@@ -117,7 +119,8 @@ describe('chat controls', () => {
     const api = setup()
     await act(async () => undefined)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset model and effort' }))
+    await open(/^Model and effort:/)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use default (Model A · Medium)' }))
     await act(async () => undefined)
 
     expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', {

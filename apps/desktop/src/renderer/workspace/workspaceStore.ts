@@ -8,6 +8,7 @@ import { normalizeAddress } from '../../shared/browser-address'
 import type { PaneDockTarget, PaneWindowsApi } from '../../shared/pane-windows'
 import { parseSessionKey, type SessionKey } from '../../shared/runs'
 import { destroyGuest, transferGuests } from '../browser/guestRegistry'
+import { recordClosedPane, resetClosedTabs } from './closedTabs'
 import {
   forgetArtifactName,
   resetArtifactTabNames,
@@ -216,6 +217,7 @@ export function resetWorkspaceState(): void {
   paneZooms = {}
   poppedOutEntries = []
   resetArtifactTabNames()
+  resetClosedTabs()
   state = defaultState()
   emit()
 }
@@ -390,7 +392,7 @@ export function openSessionInPane(key: SessionKey, opts?: { intoPaneId?: string 
   }
 
   const picker = opts?.intoPaneId ? findPane(state.tree, opts.intoPaneId) : null
-  if (picker?.kind === 'new') {
+  if (picker && (picker.kind === 'new' || (picker.kind === kind && picker.ref === null))) {
     const tree = updatePane(state.tree, picker.id, { kind, ref: key })
     setState({ ...state, tree, focusedPaneId: picker.id, maximizedPaneId: null })
     return
@@ -517,6 +519,7 @@ export function resetLayout(): void {
     if (paneKeepsGuest(pane)) destroyGuest(pane.id)
   }
   paneZooms = {}
+  resetClosedTabs()
   const tree = createDefaultLayout()
   setState({
     tree,
@@ -594,9 +597,39 @@ export function replacePaneSession(paneId: string, key: SessionKey): void {
   })
 }
 
+export function placeRestoredTab(
+  pane: PaneNode,
+  target: { readonly groupId: string; readonly index: number },
+): string {
+  if (findPane(state.tree, pane.id)) return pane.id
+  const group = findNode(state.tree, target.groupId)
+  if (group && isTabs(group)) {
+    setState({
+      ...state,
+      tree: addTab(state.tree, group.id, pane, target.index),
+      focusedPaneId: pane.id,
+      maximizedPaneId: null,
+    })
+    return pane.id
+  }
+  const created = findNode(state.tree, target.groupId)
+    ? createTabGroup([pane])
+    : createTabGroup([pane], pane.id, target.groupId)
+  const anchor = findPane(state.tree, state.focusedPaneId)?.id ?? listPanes(state.tree)[0]?.id
+  const tree = anchor ? splitPane(state.tree, anchor, 'row', created, 'after') : created
+  setState({
+    ...state,
+    tree,
+    focusedPaneId: pane.id,
+    maximizedPaneId: null,
+  })
+  return pane.id
+}
+
 export function closeWorkspacePane(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (pane?.kind === 'chat') return
+  if (pane) recordClosedPane(pane, findTabGroup(state.tree, pane.id))
   if (paneKeepsGuest(pane)) destroyGuest(paneId)
   forgetArtifactName(paneId)
   if (paneId in paneZooms) {

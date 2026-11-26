@@ -36,6 +36,7 @@ import type { PaneNode } from './splitTree'
 import { usePaneActivity } from './usePaneActivity'
 import { paneShortcutLabels } from './workspaceKeys'
 import { restoreSessionStatus } from './restoreSessionStatus'
+import { noteTerminalPlace } from './closedTabs'
 import {
   consumeCloseRequest,
   replacePaneSession,
@@ -357,6 +358,10 @@ function SessionPaneBody({
   const title = name
   const [lastCwd, setLastCwd] = useState('~')
   if (terminal?.cwd && terminal.cwd !== lastCwd) setLastCwd(terminal.cwd)
+  useEffect(() => {
+    if (!isTerm || !terminal?.cwd) return
+    noteTerminalPlace(sessionKey, { location: sessionRef.location, folder: terminal.cwd })
+  }, [isTerm, sessionKey, sessionRef.location, terminal?.cwd])
   const disconnected = Boolean(paneApi && !paneApi.interactive && paneApi.canReconnect)
   const shellEnded =
     isTerm &&

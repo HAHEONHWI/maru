@@ -23,6 +23,9 @@ describe('matchBrowserAppShortcut', () => {
     expect(matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', meta: true }), 'darwin')).toBe(
       'new-tab',
     )
+    expect(
+      matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', meta: true, shift: true }), 'darwin'),
+    ).toBe('reopen-closed-tab')
     expect(matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', meta: true }), 'darwin')).toBe(
       'address',
     )
@@ -62,6 +65,9 @@ describe('matchBrowserAppShortcut', () => {
     expect(matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', control: true }), 'linux')).toBe(
       'new-tab',
     )
+    expect(
+      matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', control: true, shift: true }), 'linux'),
+    ).toBe('reopen-closed-tab')
     expect(
       matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', control: true, shift: true }), 'linux'),
     ).toBe('address')

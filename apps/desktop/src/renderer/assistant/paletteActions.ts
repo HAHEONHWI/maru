@@ -26,6 +26,8 @@ import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
 import { documentShortcutLabel } from '../appShortcuts'
 import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
 import { focusPaneContent } from '../workspace/focusPaneContent'
+import { hasClosedTab } from '../workspace/closedTabs'
+import { reopenClosedTab } from '../workspace/reopenClosedTab'
 import { paneTabTitle } from '../workspace/paneLabel'
 import { botComputerStore } from './botComputerModel'
 import { selectCurrentAgent, type AssistantStore } from './store'
@@ -287,6 +289,18 @@ export function registerBuiltinPaletteActions(): void {
     shortcut: (platform) => labels(platform).close,
     disabled: () => focusedIsChat(),
     run: () => closeFocused(),
+  })
+  registerPaletteAction({
+    id: 'workspace:reopen-closed-tab',
+    group: 'workspace',
+    title: 'Reopen closed tab',
+    icon: 'retry',
+    keywords: ['reopen', 'closed', 'tab', 'undo'],
+    shortcut: (platform) => labels(platform).reopenClosedTab,
+    disabled: () => !hasClosedTab(),
+    run: () => {
+      void reopenClosedTab().then((id) => focusAfter(id))
+    },
   })
   registerPaletteAction({
     id: 'workspace:reset-layout',

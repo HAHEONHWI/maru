@@ -8,6 +8,7 @@ import {
   thinkingLabel,
   thinkingLevelsFor,
   type Availability,
+  type ControlsView,
   type ModelOption,
 } from '../../shared/session-settings'
 import { usePortalContainer } from './context'
@@ -65,6 +66,17 @@ function foldedModelItems(
       ...(option.group ? { group: option.group } : {}),
     }
   })
+}
+
+function defaultMenuLabel(view: ControlsView): string {
+  const levels = (
+    view.defaults.thinkingLevels.length
+      ? view.defaults.thinkingLevels
+      : thinkingLevelsFor(view, view.defaults.model)
+  ).map((level) => level.id)
+  const name = compactModelName(modelName(view, view.defaults.model))
+  const effort = thinkingLabel(shownEffort(null, view.defaults.thinkingLevel, levels))
+  return `Use default (${name} · ${effort})`
 }
 
 function gateFor(loaded: Loaded, saving = 'Saving…') {
@@ -140,31 +152,20 @@ export function ComposerOverride({
   const status = modelListStatus(loaded, () => reload(true))
   const availability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
-  const overridden = settings.model !== null || settings.thinkingLevel !== null
+  const defaultText = view ? defaultMenuLabel(view) : 'Use default'
   const [olderOpen, setOlderOpen] = useState<ReadonlySet<string>>(() => new Set())
   const models = foldedModelItems(view?.models ?? [], shownRef, olderOpen)
   const efforts: Item[] = levels.map((level) => ({
     id: level.id,
     label: thinkingLabel(level.id),
   }))
-  const rows = models.length + efforts.length + 2
+  const rows = models.length + efforts.length + 3
   const chip = (
     <>
       <span className="control-chip-text">{text}</span>
       <Icon name="chevronDown" size={12} />
     </>
   )
-  const reset = overridden ? (
-    <button
-      type="button"
-      className="composer-model-reset"
-      aria-label="Reset model and effort"
-      disabled={loaded.status === 'ready' && loaded.saving}
-      onClick={() => select({ model: null, thinkingLevel: null })}
-    >
-      Reset
-    </button>
-  ) : null
 
   if (!availability.ok) {
     return (
@@ -180,7 +181,6 @@ export function ComposerOverride({
             {chip}
           </button>
         </Hint>
-        {reset}
       </div>
     )
   }
@@ -210,6 +210,14 @@ export function ComposerOverride({
             collisionPadding={8}
             aria-label="Model and effort"
           >
+            <DropdownMenu.Item
+              className="menu-item"
+              disabled={loaded.status !== 'ready' || loaded.saving}
+              onSelect={() => select({ model: null, thinkingLevel: null })}
+            >
+              <span className="menu-item-title">{defaultText}</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.RadioGroup
               value={settings.model ?? DEFAULT_CHOICE}
               onValueChange={(id) => select({ model: id || null })}
@@ -286,7 +294,6 @@ export function ComposerOverride({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
-      {reset}
     </div>
   )
 }

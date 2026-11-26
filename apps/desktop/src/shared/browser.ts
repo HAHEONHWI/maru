@@ -32,6 +32,7 @@ export type BrowserAppShortcut =
   | 'palette'
   | 'settings'
   | 'new-tab'
+  | 'reopen-closed-tab'
   | 'close-pane'
   | 'address'
   | 'reload'
