@@ -239,6 +239,7 @@ export const sampleApproval: Approval = {
   tool: "shell",
   summary: "Delete a file outside the bot folder",
   detail: "rm /tmp/example.txt",
+  createdAt: at,
   expiresAt: at,
   state: "pending",
   decidedBy: null,

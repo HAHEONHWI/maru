@@ -701,6 +701,7 @@ export class FakeMaruServer {
       tool: input.tool,
       summary: input.summary,
       detail: input.detail ?? '',
+      createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
       state: 'pending',
       decidedBy: null,
@@ -717,6 +718,7 @@ export class FakeMaruServer {
     summary: string
     preview: DraftPreview
     conversation?: string
+    createdAt?: string
     expiresAt?: string
   }): Approval {
     const approval: Approval = {
@@ -727,6 +729,7 @@ export class FakeMaruServer {
       tool: 'connector_call',
       summary: input.summary,
       detail: '',
+      createdAt: input.createdAt ?? new Date().toISOString(),
       expiresAt: input.expiresAt ?? new Date(Date.now() + 10 * 60_000).toISOString(),
       state: 'pending',
       decidedBy: null,
@@ -756,6 +759,7 @@ export class FakeMaruServer {
       detail: input.command,
       command: input.command,
       binding: input.binding,
+      createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
       state: 'pending',
       decidedBy: null,
@@ -2406,7 +2410,7 @@ export class FakeMaruServer {
         return {
           ok: true,
           result: {
-            approvals: [...this.#approvals.values()].filter((item) => item.state === 'pending'),
+            approvals: [...this.#approvals.values()],
           },
         }
       case 'approval.resolve': {

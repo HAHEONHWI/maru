@@ -13,10 +13,15 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function setup() {
+async function start() {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   server.createBot('scout', 'Scout')
+  return server
+}
+
+async function setup(server?: FakeMaruServer) {
+  server ??= await start()
   const keys = testDevice()
   const device = server.addDevice(keys.publicKey)
   const pushes: AssistantPush[] = []
@@ -66,6 +71,45 @@ function userRows(server: FakeMaruServer, count: number) {
     })
   }
 }
+
+describe('Maru Server chat: draft cards', () => {
+  const preview = {
+    form: 'mapped' as const,
+    address: 'mail/school',
+    to: 'staff@example.com',
+    subject: 'Release checklist',
+    body: 'Attached.',
+    attachments: [],
+  }
+
+  it('keeps a decided draft where it was made after the app restarts, and puts a new one at the end', async () => {
+    const server = await start()
+    userRows(server, 2)
+    server.requestDraft({
+      id: 'old',
+      bot: 'scout',
+      summary: 'mail/school send_message',
+      preview,
+      createdAt: '2026-01-02T03:04:06.500Z',
+    })
+    server.decideApproval('old', 'allowed', 'device-1')
+
+    const before = await setup(server)
+    expect(ids((await before.chat.openSession(KEY)).messages)).toEqual(['m-1', 'draft:old', 'm-2'])
+
+    const after = await setup(server)
+    expect(ids((await after.chat.openSession(KEY)).messages)).toEqual(['m-1', 'draft:old', 'm-2'])
+
+    server.requestDraft({ id: 'new', bot: 'scout', summary: 'mail/school send_message', preview })
+    await until(() => after.messages().some((message) => message.id === 'draft:new'))
+    expect(ids((await after.chat.openSession(KEY)).messages)).toEqual([
+      'm-1',
+      'draft:old',
+      'm-2',
+      'draft:new',
+    ])
+  })
+})
 
 describe('Maru Server chat: history', () => {
   it('opens on the newest page and reads older pages with before', async () => {

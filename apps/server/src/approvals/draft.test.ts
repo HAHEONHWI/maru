@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { MethodName, PermissionMode, ResponseFrame, Result } from "@chaeyn/maru-protocol";
+import type { Approval, MethodName, PermissionMode, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import type { McpClient } from "../connectors/connectors.js";
@@ -10,6 +10,7 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
+import { APPROVAL_TTL_MS } from "./constants.js";
 import { setToolRunner, unavailableTool } from "../loop/engine.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
@@ -47,6 +48,7 @@ describe("draft cards", () => {
         }),
       );
       const card = await pendingDraft(world.client, seen);
+      expect(Date.parse(card.expiresAt) - Date.parse(card.createdAt)).toBe(APPROVAL_TTL_MS);
       expect(world.calls).toEqual([]);
       expect(card.preview).toEqual({
         form: "mapped",
@@ -262,7 +264,7 @@ async function setMode(client: TestClient, conversation: string, mode: Permissio
 async function pendingDraft(
   client: TestClient,
   seen: Set<string>,
-): Promise<{ id: string; preview: { form: string } }> {
+): Promise<Extract<Approval, { kind: "draft" }>> {
   const frame = await client.waitFor(
     (event) =>
       event.event === "approval" &&
@@ -272,7 +274,7 @@ async function pendingDraft(
   );
   if (frame.event !== "approval" || frame.data.kind !== "draft") throw new Error("missing draft");
   seen.add(frame.data.id);
-  return { id: frame.data.id, preview: frame.data.preview };
+  return frame.data;
 }
 
 async function pair(daemon: RunningDaemon, home: string, dataDir: string): Promise<{ id: string; key: TestKey }> {

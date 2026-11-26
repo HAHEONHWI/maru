@@ -10,6 +10,7 @@ function draft(summary: string, preview: DraftApproval['preview']): DraftApprova
     tool: 'connector_call',
     summary,
     detail: '{}',
+    createdAt: '2026-01-02T02:54:05.000Z',
     expiresAt: '2026-01-02T03:04:05.000Z',
     state: 'pending',
     decidedBy: null,

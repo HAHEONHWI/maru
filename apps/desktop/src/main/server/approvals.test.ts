@@ -70,6 +70,7 @@ describe('toApprovalRequest', () => {
     tool: 'shell',
     summary: 'npm test',
     detail: '',
+    createdAt: new Date(0).toISOString(),
     expiresAt: new Date(0).toISOString(),
     state: 'pending' as const,
     decidedBy: null,

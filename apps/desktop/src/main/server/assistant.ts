@@ -326,7 +326,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const cards = new Map<string, CardRow>()
   const handoffCards = new Map<string, Message>()
   const failedCards = new Set<string>()
-  const drafts = new Map<string, { approval: DraftApproval; at: number }>()
+  const drafts = new Map<string, DraftApproval>()
   const cardKey = (conversation: string, seq: number) => `${conversation}:${String(seq)}`
 
   const noteTurn = (turn: Turn) => {
@@ -532,9 +532,8 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
 
   const noteDraft = (approval: Approval): Message | null => {
     if (approval.kind !== 'draft' || approval.conversation === null) return null
-    const at = drafts.get(approval.id)?.at ?? Date.now()
-    drafts.set(approval.id, { approval, at })
-    return toDraftMessage(approval, at)
+    drafts.set(approval.id, approval)
+    return toDraftMessage(approval)
   }
 
   const applyApproval = (approval: Approval) => {
@@ -545,8 +544,8 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
 
   const withDrafts = (messages: Message[], conversationId: string): Message[] => {
     const cards = [...drafts.values()]
-      .filter((entry) => entry.approval.conversation === conversationId)
-      .map((entry) => toDraftMessage(entry.approval, entry.at))
+      .filter((approval) => approval.conversation === conversationId)
+      .map(toDraftMessage)
     const merged = [...messages]
     for (const card of cards.sort((a, b) => a.timestamp - b.timestamp)) {
       const at = merged.findIndex((message) => !message.draft && message.timestamp > card.timestamp)

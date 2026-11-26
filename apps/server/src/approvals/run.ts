@@ -57,8 +57,8 @@ export function postRun(
     host.db
       .prepare(
         `INSERT INTO approvals (
-          id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding, kind, preview
-        ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, ?, 'run', NULL)`,
+          id, bot_id, conversation_id, tool, summary, detail, status, created_at, expires_at, decided_by, decided_at, binding, kind, preview
+        ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL, NULL, ?, 'run', NULL)`,
       )
       .run(
         approvalId,
@@ -67,6 +67,7 @@ export function postRun(
         clipTool(prepared.command),
         prepared.reason,
         prepared.command,
+        now,
         expiresAt,
         prepared.binding,
       );
