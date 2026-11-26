@@ -274,6 +274,13 @@ server_copy_local_source() {
     || die "failed to copy ${MARU_SERVER_SOURCE}"
 }
 
+# The node-pty npm tarball ships the macOS prebuild spawn-helper without the execute bit, and
+# node-pty on macOS starts every pty through it. The desktop build fixes this in after-pack.cjs.
+server_fix_pty_helpers() {
+  find "${SERVER_SRC}" -type f -name spawn-helper -path '*/node_modules/node-pty/*' -exec chmod 0755 {} + \
+    || die "failed to make node-pty's spawn-helper executable"
+}
+
 server_build() {
   [ -f "${SERVER_SRC}/apps/server/package.json" ] \
     || die "${SERVER_LABEL} does not contain Maru Server (no apps/server). Pick a newer release with MARU_VERSION."
@@ -286,6 +293,7 @@ server_build() {
   info "dropping build-only dependencies"
   (cd "${SERVER_SRC}" && npm ci --workspace "${SERVER_WORKSPACE}" --omit=dev --no-audit --no-fund) \
     || die "npm ci --omit=dev failed"
+  server_fix_pty_helpers
   [ -f "${SERVER_SRC}/apps/server/dist/cli/bin.js" ] \
     || die "the build produced no apps/server/dist/cli/bin.js"
   "${SERVER_NODE}" "${SERVER_SRC}/apps/server/dist/cli/bin.js" --help >/dev/null \
