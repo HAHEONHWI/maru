@@ -1,8 +1,4 @@
 #!/bin/sh
-# Packs the committed tree of <commit> as <out-dir>/maru-server-<version>.tar.gz, under the top
-# folder maru-<version>-<commit>/. install.sh --server builds it (stable and Beta lines).
-# git archive takes only committed files, so nothing untracked or git-ignored (.env, keys) gets in.
-# Usage: pack-server-source.sh <version> <commit> <out-dir>
 set -eu
 
 VERSION="${1:-}"
@@ -25,7 +21,6 @@ if [ "${#COMMIT}" -ne 40 ]; then
   exit 2
 fi
 
-# A committed secret would be published to everyone, so refuse instead of packing it.
 secret="$(git ls-tree -r --name-only "${COMMIT}" \
   | grep -E '(^|/)(\.env($|\.)|id_(rsa|ed25519|ecdsa)($|\.))|\.(pem|key|p12|pfx)$' \
   | grep -vE '(^|/)\.env\.example$' || true)"

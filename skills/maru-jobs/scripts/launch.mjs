@@ -230,7 +230,6 @@ export async function runLaunch(options) {
       id,
       '-c',
       cwd,
-      // Hold the agent until pipe-pane is attached so its first lines reach the log.
       'sh',
       '-c',
       'read _ && exec "$0" "$@"',
@@ -365,12 +364,6 @@ export async function runLaunch(options) {
 
 const SUPERVISOR_ENV = ['PATH', 'HOME', 'MARU_JOBS_DIR', 'MARU_RUNS_ROOT', 'CLAUDE_CONFIG_DIR', 'TMUX_TMPDIR']
 
-/**
- * How to start the supervisor so it outlives whoever launched it. A detached
- * child still sits in the caller's cgroup and dies when that cgroup is
- * cleaned up, so with a systemd user manager it runs as its own transient
- * unit instead.
- */
 export function supervisorCommand(input) {
   const env = input.env ?? process.env
   const node = [process.execPath, fileURLToPath(import.meta.url), ...input.argv, '--wait']
@@ -395,7 +388,6 @@ async function startSupervisor(plan) {
     child.unref()
     return true
   }
-  // systemd-run returns once the unit is started.
   const code = await new Promise((resolve) => {
     child.once('error', () => resolve(-1))
     child.once('exit', resolve)

@@ -1,5 +1,3 @@
-// The server answers an iCloud connection on a Mac itself (spec 0049, This Mac). This bridge only
-// runs when that routing is missing, and then says so instead of reaching any network.
 const MESSAGE = "iCloud on this Mac runs on the Mac through Maru Server. Update Maru Server, or connect iCloud with an app-specific password.";
 
 function reply(message) {

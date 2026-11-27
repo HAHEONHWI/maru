@@ -1,6 +1,5 @@
 const TEXT_CAP = 80_000;
 
-/** Headers plus a text body and attachment names. Attachment bytes are dropped. */
 export function parseRfc822(raw) {
   const text = typeof raw === "string" ? raw : Buffer.from(raw).toString("latin1");
   const splitAt = text.indexOf("\r\n\r\n");

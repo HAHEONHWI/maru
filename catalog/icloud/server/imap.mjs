@@ -17,10 +17,6 @@ const FETCH_HEADERS = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])"
 const FETCH_BODY = "(UID FLAGS BODY.PEEK[])";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/**
- * Read-only IMAP. The only commands are LOGIN, LIST, EXAMINE, UID SEARCH,
- * UID FETCH with BODY.PEEK, and LOGOUT. SELECT and STORE never go on the wire.
- */
 export async function openLoggedIn(env) {
   const creds = credentials(env);
   const dest = endpoint(env);
@@ -41,7 +37,6 @@ export function credentials(env) {
   return { appleId, password };
 }
 
-/** The real host keeps certificate checks. Only a loopback port may override that, for a fake server. */
 export function endpoint(env) {
   const host = typeof env.ICLOUD_IMAP_HOST === "string" && env.ICLOUD_IMAP_HOST.length > 0
     ? env.ICLOUD_IMAP_HOST
@@ -224,9 +219,7 @@ class ImapSession {
   async logout() {
     try {
       await this.command(["LOGOUT"]);
-    } catch {
-      // The process is going away. A missing farewell is not a read.
-    }
+    } catch {} // oxlint-disable-line no-empty
     this.close();
   }
 
@@ -423,7 +416,6 @@ function parseList(line) {
 
 export function parseFetch(line) {
   if (!/^\* \d+ FETCH /.test(line)) return null;
-  // Attributes sit before the literal. A subject can contain the same words.
   const head = line.split("\r\n", 1)[0] ?? line;
   const uid = /(?:^|[\s(])UID (\d+)/.exec(head);
   const flags = /FLAGS \(([^)]*)\)/.exec(head);

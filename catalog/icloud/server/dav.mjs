@@ -19,10 +19,6 @@ const SERVICES = {
   carddav: { host: "contacts.icloud.com", env: "ICLOUD_CARDDAV_URL" },
 };
 
-/**
- * The real service keeps certificate checks and only talks to icloud.com hosts.
- * A loopback https URL may stand in for it, for a fake server in a test.
- */
 export function davEndpoint(env, service) {
   const spec = SERVICES[service];
   const raw = typeof env[spec.env] === "string" ? env[spec.env] : "";
@@ -49,7 +45,6 @@ export function davCredentials(env) {
   return { appleId, password };
 }
 
-/** Credentials go only to an icloud.com host over https, or back to the same loopback origin in a test. */
 export function allowedUrl(endpoint, url) {
   if (endpoint.loopback) return url.origin === endpoint.base.origin;
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return false;
@@ -63,7 +58,6 @@ export class DavClient {
     this.auth = `Basic ${Buffer.from(`${creds.appleId}:${creds.password}`, "utf8").toString("base64")}`;
   }
 
-  /** One request. Redirects are followed only to allowed hosts. The server's text is never put in an error. */
   async request(method, target, options = {}) {
     let url = target instanceof URL ? target : new URL(target, this.endpoint.base);
     for (let hop = 0; hop <= REDIRECTS; hop += 1) {
@@ -137,7 +131,6 @@ function send(method, url, auth, loopback, options) {
   });
 }
 
-/** Find the principal, then the home collection named by `homeProp` (calendar-home-set or addressbook-home-set). */
 export async function discoverHome(client, homeNs, homeLocal) {
   const root = await client.multistatus(
     "PROPFIND",
@@ -172,7 +165,6 @@ function hrefIn(responses, ns, local) {
   return null;
 }
 
-/** Each response with its href resolved and the props of every 2xx propstat. */
 export function parseMultistatus(text, base) {
   const root = parseXml(text);
   if (root.ns !== DAV_NS || root.local !== "multistatus") throw new Error(READ);
@@ -207,7 +199,6 @@ export function childrenOf(element, ns, local) {
   return element.children.filter((item) => item.ns === ns && item.local === local);
 }
 
-/** A small namespace-aware XML reader. It refuses DOCTYPE, so no entity can expand. */
 export function parseXml(text) {
   const stack = [];
   let root = null;

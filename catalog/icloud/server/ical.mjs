@@ -1,9 +1,5 @@
 const BAD = "iCloud returned an entry this client could not read.";
 
-/**
- * Content lines (RFC 5545 and RFC 6350): BEGIN/END blocks with properties.
- * A property keeps its raw value, so a block written back keeps what this client does not know.
- */
 export function parseComponents(text) {
   const root = { name: "", props: [], components: [] };
   const stack = [root];
@@ -94,7 +90,6 @@ function formatProp(prop) {
   return `${prop.name}${params}:${prop.value}`;
 }
 
-/** Lines are folded at 75 octets without splitting a UTF-8 character. */
 function fold(line) {
   if (Buffer.byteLength(line, "utf8") <= 75) return line;
   const parts = [];
@@ -148,7 +143,6 @@ export function escapeText(value) {
   return String(value).replace(/\r\n|\r/g, "\n").replace(/[\\;,]/g, (char) => `\\${char}`).replace(/\n/g, "\\n");
 }
 
-/** A DATE or DATE-TIME property as YYYY-MM-DD, or as an ISO instant in UTC. */
 export function readDate(prop) {
   if (prop === null) return undefined;
   const value = prop.value.trim();
@@ -187,10 +181,6 @@ function zonedToUtc(fields, timeZone) {
   return new Date(guess - offsetAt(first));
 }
 
-/**
- * A tool date: YYYY-MM-DD is a whole day; a date-time needs Z or an offset and is stored in UTC.
- * Returns the property parts and the instant, for range checks.
- */
 export function writeDate(input, field) {
   if (typeof input !== "string") throw new Error(`${field} must be YYYY-MM-DD or an ISO date-time with an offset`);
   if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {

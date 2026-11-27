@@ -1,27 +1,4 @@
 #!/bin/sh
-# Maru one-line installer: the desktop app (default) or Maru Server (--server).
-# Usage: curl -fsSL https://maru.chaeyn.com/install.sh | sh
-#        curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
-#
-# Env:
-#   MARU_VERSION         release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
-#   MARU_CHANNEL         stable (default), beta, nightly, or legacy dev — when MARU_VERSION=latest
-#                        stable/beta/nightly read desktop/0/<channel>; legacy dev reads desktop/dev
-#   MARU_INSTALL_DIR     override install directory
-#   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
-# Env (--server only; MARU_INSTALL_DIR is not used):
-#   MARU_CHANNEL         stable (default) or beta: builds the server source that the newest release of
-#                        that line published under MARU_RELEASES_BASE/0/latest/ or 0/beta/
-#   MARU_SERVER_DIR      server install directory (default: ${XDG_DATA_HOME:-~/.local/share}/maru-server)
-#   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
-#   MARU_SERVER_SOURCE   build from this local source directory instead of a release
-#   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
-#   MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as <dir>/app.previous (the server's own update rolls back to it)
-# Flags:
-#   --dry-run            print the plan; do not download or install
-#   --no-deps            skip host tool installs (tmux)
-#   --server             install Maru Server (built from the release source) instead of the desktop app
-#   --service            with --server: run "maru service install" after the install
 
 set -eu
 
@@ -166,7 +143,6 @@ server_check_node() {
   info "node=${SERVER_NODE} (${node_version}) npm=$(command -v npm)"
 }
 
-# node-pty has no Linux prebuild, so npm compiles it on the host.
 server_check_build_tools() {
   [ "${os}" = "Linux" ] || return 0
   missing=""
@@ -190,9 +166,6 @@ feed_field() {
   printf '%s\n' "${feed_json}" | sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1
 }
 
-# The support.json of a line names its newest version, the commit it was built from, and that
-# commit's source archive (published next to it by the desktop build) with its sha256.
-# A stable release also lands in the Beta feed, so the Beta line accepts a stable version.
 server_resolve_feed() {
   case "${MARU_CHANNEL}" in
     beta) feed_line="Beta" feed_dir="0/beta" ;;
@@ -274,8 +247,6 @@ server_copy_local_source() {
     || die "failed to copy ${MARU_SERVER_SOURCE}"
 }
 
-# The node-pty npm tarball ships the macOS prebuild spawn-helper without the execute bit, and
-# node-pty on macOS starts every pty through it. The desktop build fixes this in after-pack.cjs.
 server_fix_pty_helpers() {
   find "${SERVER_SRC}" -type f -name spawn-helper -path '*/node_modules/node-pty/*' -exec chmod 0755 {} + \
     || die "failed to make node-pty's spawn-helper executable"
@@ -322,8 +293,6 @@ server_write_launcher() {
   mv -f "${launcher_tmp}" "${SERVER_LAUNCHER}" || die "failed to install ${SERVER_LAUNCHER}"
 }
 
-# Keeps a copy of this installer beside the install, so a move of the main
-# device can send it over ssh to a computer that has no Maru yet (spec 0038).
 server_keep_installer() {
   for candidate in "${SERVER_APP}/scripts/install.sh" "$0"; do
     if [ -f "${candidate}" ] && grep -q 'Maru one-line installer' "${candidate}"; then
@@ -424,7 +393,6 @@ install_server() {
       stable | latest | beta) server_resolve_feed ;;
       *) die "Maru Server installs the stable or the Beta line; MARU_CHANNEL=${MARU_CHANNEL} is not supported with --server" ;;
     esac
-    # ssh-carry reads "release vX.Y.Z" back from the version file to pin the same release on another host.
     case "${SERVER_STAMP}" in
       *-*) SERVER_LABEL="beta ${SERVER_STAMP} (commit ${SERVER_COMMIT})" ;;
       *) SERVER_LABEL="release v${SERVER_STAMP}" ;;

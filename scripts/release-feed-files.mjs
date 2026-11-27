@@ -13,7 +13,6 @@ function add(names, seen, raw, label) {
   names.push(raw)
 }
 
-/** File names an electron-builder mac updater yml tells clients to download. */
 export function filesNamedByFeed(text) {
   const source = String(text).replace(/\r\n/g, '\n')
   const names = []

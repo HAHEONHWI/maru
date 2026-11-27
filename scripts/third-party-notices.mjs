@@ -25,7 +25,6 @@ const ALLOWED_LICENSES = new Set([
   "Zlib",
   "Unlicense",
   "Python-2.0",
-  // elkjs, required by Mermaid, is EPL-2.0 OR GPL-3.0-or-later. Ship the EPL choice.
   "EPL-2.0",
 ]);
 
@@ -231,7 +230,6 @@ function licenseChoices(raw) {
     .filter(Boolean);
 }
 
-/** Keep a license the allowlist already accepts. Otherwise take one allowed OR branch. */
 function chooseLicense(raw, licenseText) {
   if (ALLOWED_LICENSES.has(raw)) return raw;
   const tokens = raw.split(/\s+(?:OR|AND)\s+|\/|\s+/).filter(Boolean);

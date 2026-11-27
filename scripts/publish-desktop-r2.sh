@@ -8,7 +8,6 @@ if [ -z "${TAG}" ] || [ "${PLATFORM}" != "mac" ]; then
   printf 'usage: %s <tag> mac [latest|nightly|beta]\n' "$0" >&2
   exit 2
 fi
-# The installer asks for desktop/v<version>/, so a bare version from a channel build gets the same v.
 case "${TAG}" in
   v*) ;;
   *) TAG="v${TAG}" ;;
@@ -48,8 +47,6 @@ RELEASE_DIR="apps/desktop/release"
 STABLE_DIR="${RELEASE_DIR}/stable"
 VERSION_PREFIX="desktop/${TAG}"
 FEED_PREFIX="desktop/0/${CHANNEL}"
-# A stable release also publishes these files of the tagged commit to the bucket root, where the
-# install Worker (workers/install) serves them at https://maru.chaeyn.com/<name>.
 ROOT_FILES=(scripts/install.sh llms.txt)
 
 upload() {
@@ -60,8 +57,6 @@ upload() {
     return 0
   fi
   aws s3 cp "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
-  # A channel folder is overwritten by every build, and the CDN would keep serving the old installer
-  # next to the new checksum for hours. no-cache makes it ask the bucket each time.
   to_feed "${src}" "${FEED_PREFIX}" "${name}"
   printf '%s\n' "${name}" >> "${UPLOADED_NAMES}"
   printf '%s\n' "${src}" >> "${UPLOADED_PATHS}"
@@ -71,9 +66,6 @@ to_feed() {
   aws s3 cp "$1" "${BUCKET}/$2/$3" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
 }
 
-# A stable release also becomes the build of each Beta or Nightly feed that is older or empty, so
-# those apps update to it and install.sh --server on that line builds it. support.json and the
-# updater ymls go last, after the files they name. Each channel reads latest-mac.yml or <channel>-mac.yml.
 fall_through() {
   local channel="$1"
   local prefix="desktop/0/${channel}"
@@ -93,8 +85,6 @@ fall_through() {
   printf 'stable %s also published to %s/%s/\n' "${TAG}" "${BUCKET}" "${prefix}"
 }
 
-# electron-builder lists the zip and the versioned DMG under url: and path:.
-# The yml on the feed 404s unless each of those objects is uploaded too.
 feed_names() {
   node "${SCRIPT_DIR}/release-feed-files.mjs" "$1"
 }
@@ -126,7 +116,6 @@ ${names}
 EOF
 }
 
-# Text files at the bucket root. A short cache, so a new release reaches curl | sh within minutes.
 to_root() {
   aws s3 cp "$1" "${BUCKET}/$(basename "$1")" --endpoint-url "${ENDPOINT}" \
     --content-type "text/plain; charset=utf-8" --cache-control "public, max-age=300"
@@ -140,7 +129,6 @@ if [ "${CHANNEL}" = "latest" ]; then
       exit 1
     }
   done
-  # Before any upload, so an unreadable channel feed stops the publish instead of leaving it half done.
   FALL_THROUGH="$(node "${SCRIPT_DIR}/desktop-channel-version.mjs" behind "${TAG#v}")"
 fi
 
@@ -166,7 +154,6 @@ case "${PLATFORM}" in
       upload "${yml}"
     done
     if [ -f "${RELEASE_DIR}/support.json" ]; then
-      # support.json names the server source archive. Upload it first, so the feed never names a missing file.
       SERVER_ARCHIVE="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).serverArchive ?? "")' "${RELEASE_DIR}/support.json")"
       if [ -n "${SERVER_ARCHIVE}" ]; then
         test -f "${RELEASE_DIR}/${SERVER_ARCHIVE}"
@@ -190,7 +177,6 @@ for channel in ${FALL_THROUGH}; do
   fall_through "${channel}"
 done
 
-# Last, after every feed: Beta and Nightly never change what install.sh installs.
 if [ "${CHANNEL}" = "latest" ]; then
   for f in "${ROOT_FILES[@]}"; do
     to_root "${f}"

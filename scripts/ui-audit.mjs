@@ -1545,8 +1545,6 @@ export async function enterState(action, arg, mac) {
       if (arg === "idle") return !ring && !badge && !mark ? button : null;
       if (arg === "working") return !ring && !badge && !mark && (button.getAttribute("aria-label") || "").includes("Working") ? button : null;
       if (arg === "unread") return badge && !ring && !mark ? button : null;
-      // The demo chief is mid-turn (price check) and has a live computer session,
-      // so the mark can sit on the working ring.
       return mark ? button : null;
     }, `${arg} avatar`).then(() => true);
   }
@@ -1572,7 +1570,6 @@ export async function enterState(action, arg, mac) {
       "enabled send button",
     );
     send.click();
-    // The team's coordinator is still running, so the post waits in the queue.
     const sendNow = await wait(
       () =>
         [...document.querySelectorAll("button")].find(
@@ -3402,8 +3399,6 @@ function inspect() {
             one.el.closest(".attachment-thumb-actions")))
       )
         continue;
-      // The scroll button floats over the thread on purpose (#711). Still flag
-      // it when it covers a control outside the scroller, such as the composer.
       const overThread = (el) => el.closest("button.scroll-to-bottom");
       if (
         (overThread(one.el) && two.el.closest(".thread-scroll")) ||

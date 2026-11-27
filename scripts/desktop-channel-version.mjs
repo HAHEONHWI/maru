@@ -132,11 +132,6 @@ export async function computeChannelVersion({
   };
 }
 
-/**
- * The channel feeds a stable release also publishes to: each one that is empty or holds an
- * older version, so a Beta or Nightly app sees the stable release as its update. A feed that
- * is already ahead (the next minor's Beta) keeps its own build.
- */
 export async function feedsBehindStable(stable, fetchImpl = fetch) {
   const target = parseOrThrow(stable);
   if (target.channel !== "stable")

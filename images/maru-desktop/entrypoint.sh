@@ -1,5 +1,4 @@
 #!/bin/sh
-# Start the virtual desktop. The tool server stays in the foreground.
 set -eu
 export DISPLAY=:1
 export QT_ACCESSIBILITY=1

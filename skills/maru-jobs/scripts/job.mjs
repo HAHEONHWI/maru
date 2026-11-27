@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * maru-job CLI: start | update | finish | list | reconcile
- *
- * Usage:
- *   node job.mjs start --id <id> --title "…" --kind local-agent …
- *   node job.mjs update --id <id> [--status …] [--progress …]
- *   node job.mjs finish --id <id> --status done|failed|cancelled
- *   node job.mjs list [--status running] [--json]
- *   node job.mjs reconcile   finish tmux Workers whose window or agent is gone
- */
 
 import {
   JOB_KINDS,

@@ -15,9 +15,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Node loads fake-server.ts itself. The desktop bundler resolves an
-// extensionless import to a .ts file; Node looks up that exact path and
-// misses fake-notes.ts (and whatever it imports, such as ./bytes).
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (

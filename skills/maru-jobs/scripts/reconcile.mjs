@@ -23,7 +23,6 @@ export function listTmuxPanes() {
   )
   if (result.error) return null
   if (result.status === 0) return parsePanes(result.stdout)
-  // No server means every window is gone; any other failure says nothing.
   return /no server running|error connecting/i.test(result.stderr) ? new Map() : null
 }
 

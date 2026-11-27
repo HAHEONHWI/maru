@@ -182,10 +182,6 @@ function toolFrames(name, input) {
   ];
 }
 
-/**
- * A model endpoint that answers every turn with one line and keeps what it was sent.
- * A call queued with useTool or say is answered once with that tool call or text instead.
- */
 export async function startModel() {
   const requests = [];
   const queued = [];
@@ -369,10 +365,6 @@ function placeStages() {
   };
 }
 
-/**
- * Makes the test server look installed in the app's home folder, as the installer leaves it:
- * a maru command that talks to the test daemon, and its config.json with the daemon's port.
- */
 function installedServer(world, daemon) {
   const dataHome = path.join(world.appHome, ".local", "share");
   const serverDir = path.join(dataHome, "maru-server");

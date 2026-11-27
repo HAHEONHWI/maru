@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Frame budget for a 2,000-line document: scroll and type, no frame over 50 ms.
-// The first trip lets CodeMirror measure line heights. The counted trip is the next scroll and the keystroke.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";

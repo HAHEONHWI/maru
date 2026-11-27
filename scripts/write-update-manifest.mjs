@@ -25,10 +25,6 @@ export function manifestText(body) {
     .trim()
 }
 
-/**
- * `commit` is the source commit of the build. `server` is that commit's packed source,
- * published next to this file, so `install.sh --server` can build the same server.
- */
 export function buildSupportManifest({ latest, floor, body, commit, server }) {
   const override = floorFromReleaseBody(body)
   return {

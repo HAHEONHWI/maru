@@ -11,8 +11,6 @@ const skip = process.platform === 'win32' ? 'bash script' : false
 
 const TEXT = 'text/plain; charset=utf-8'
 
-// A fake repository checkout with a built mac release, a fake aws that logs each upload,
-// and a node wrapper that answers the channel lookup without the network.
 function makeBox({ install = true, llms = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'publish-r2-test-'))
   const repo = join(root, 'repo')
@@ -60,9 +58,7 @@ function run(box, args, env = {}) {
   let uploads = []
   try {
     uploads = readFileSync(box.log, 'utf8').trim().split('\n').filter(Boolean)
-  } catch {
-    // no upload happened
-  }
+  } catch {} // oxlint-disable-line no-empty
   return { ...result, uploads }
 }
 
@@ -83,7 +79,6 @@ test('a stable release publishes install.sh and llms.txt to the bucket root, las
       assert.ok(line.includes('--cache-control public, max-age=300'), line)
       assert.ok(line.includes('--endpoint-url https://test-account.r2.cloudflarestorage.com'), line)
     }
-    // After every feed file, including the Beta fall-through.
     assert.deepEqual(r.uploads.slice(-2), root)
     assert.ok(r.uploads.some((line) => dest(line) === 's3://maru-releases/desktop/0/latest/latest-mac.yml'))
     assert.ok(r.uploads.some((line) => dest(line) === 's3://maru-releases/desktop/0/beta/beta-mac.yml'))

@@ -19,7 +19,6 @@ mkdir -p "${EB_TMP}"
 echo "APP_BUILDER_TMP_DIR=${EB_TMP}" >> "${GITHUB_ENV}"
 echo "eb_tmp=${EB_TMP}" >> "${GITHUB_OUTPUT}"
 
-# Snapshot so cleanup can restore after electron-builder prepends a temp keychain.
 KEYCHAIN_SNAPSHOT="${RUNNER_TEMP}/keychain-list-before.txt"
 security list-keychains -d user > "${KEYCHAIN_SNAPSHOT}"
 echo "keychain_snapshot=${KEYCHAIN_SNAPSHOT}" >> "${GITHUB_OUTPUT}"

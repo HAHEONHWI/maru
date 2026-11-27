@@ -195,7 +195,6 @@ test('desktop dry-run accepts 0.1.0, v0.1.0, and latest on the new feed', { skip
     join(box.stubs, 'uname'),
     '#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; *) echo Darwin;; esac\n',
   )
-  // Nothing listens here. The dry-run probe fails closed and still prints the path.
   const base = 'http://127.0.0.1:1'
   for (const version of ['0.1.0', 'v0.1.0']) {
     const res = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: version, MARU_RELEASES_BASE: base })
@@ -222,8 +221,6 @@ function git(cwd, args) {
   return res.stdout.trim()
 }
 
-// Does what a desktop build does: pack a commit, write its support.json, and lay both out as the
-// releases host. `feed` is 0/latest for a stable release and 0/beta for a Beta build.
 function publishRelease(box, { version, feed = '0/beta', manifestCommit }) {
   const repo = join(box.root, 'release-repo')
   rmSync(repo, { recursive: true, force: true })
@@ -288,7 +285,6 @@ test('server install on the stable line builds the source on the releases host, 
   assert.equal(existsSync(join(app, '.env')), false)
   assert.deepEqual(readdirSync(box.serverDir).sort(), ['app', 'bin', 'install.sh', 'version'])
 
-  // What the joint update passes (installerEnv in apps/server/src/release/update.ts), with and without the v.
   for (const version of ['v0.1.0', '0.1.0']) {
     const joint = install(box, ['--server'], {
       ...env,
@@ -365,7 +361,6 @@ test('server install on the Beta line builds the source on the releases host and
   assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), `beta 0.1.0-beta.5 (commit ${commit})\n`)
   assert.equal(existsSync(join(app, '.env')), false)
 
-  // What the joint update passes (installerEnv in apps/server/src/release/update.ts).
   const joint = install(box, ['--server'], { ...env, MARU_VERSION: 'v0.1.0-beta.5', MARU_SERVER_KEEP_PREVIOUS: '1' })
   assert.equal(joint.status, 0, joint.stderr)
   assert.equal(existsSync(join(box.serverDir, 'app.previous')), true)

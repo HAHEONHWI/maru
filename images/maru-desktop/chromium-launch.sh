@@ -1,5 +1,4 @@
 #!/bin/sh
-# Launch Chromium with the accessibility flag this image requires.
 set -eu
 export ACCESSIBILITY_ENABLED=1
 browser=""
