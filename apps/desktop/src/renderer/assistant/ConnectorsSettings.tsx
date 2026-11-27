@@ -1,7 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { useId, useState, type FormEvent } from 'react'
-import { isGoogleAccountUrl, isGoogleWorkspaceUrl } from '../../shared/google-workspace'
+import {
+  googleMcpEnabled,
+  isGoogleAccountUrl,
+  isGoogleWorkspaceUrl,
+} from '../../shared/google-workspace'
 import { formatList, useT } from '../i18n'
 import {
   connectionAddress,
@@ -335,7 +339,8 @@ export function SignInForm({
     target.label === undefined &&
     connector.auth === 'oauth' &&
     isGoogleAccountUrl(connector.target)
-  const googleClient = connector.auth === 'oauth' && isGoogleWorkspaceUrl(connector.target)
+  const googleClient =
+    googleMcpEnabled() && connector.auth === 'oauth' && isGoogleWorkspaceUrl(connector.target)
   const [label, setLabel] = useState(
     existing?.label ??
       target.label ??

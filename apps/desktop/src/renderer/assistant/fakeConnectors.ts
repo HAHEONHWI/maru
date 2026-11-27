@@ -7,6 +7,7 @@ import type {
   ServerConnectorsSnapshot,
   ServerConnectorTool,
 } from '../../shared/server-connectors'
+import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-workspace'
 
 const AT = '2026-11-20T09:30:00.000Z'
 
@@ -118,6 +119,26 @@ function seed(): ServerConnector[] {
       enabled: true,
       keyFields: [],
       connections: [],
+    },
+    {
+      id: 'drive',
+      title: 'Google Drive',
+      plugin: 'google-drive',
+      transport: 'http',
+      target: 'https://google.maru.chaeyn.com/mcp/drive',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: [
+        connection('drive', 'school', {
+          isDefault: true,
+          account: 'school@example.com',
+          tools: [
+            tool('drive_search_files', 'read', 'Search Drive for files.'),
+            tool('drive_share_file', 'write', 'Share a file.'),
+          ],
+        }),
+      ],
     },
     {
       id: 'drive-mcp',
@@ -319,8 +340,12 @@ const FAKE_MAC_ACCESS =
   'On Test Mac: Calendar allowed, Reminders allowed, Contacts denied, Mail allowed. To allow Contacts, open System Settings → Privacy & Security → Contacts, and turn on Maru.'
 
 export function createFakeConnectors(): ServerConnectorsApi {
-  let connectors = seed()
-  let catalog = CATALOG.map((plugin) => ({ ...plugin }))
+  const shown = (id: string) => googleMcpEnabled() || !GOOGLE_MCP_CONNECTORS.has(id)
+  let connectors = seed().filter((connector) => shown(connector.id))
+  let catalog = CATALOG.map((plugin) => ({
+    ...plugin,
+    connectors: plugin.connectors.filter((connector) => shown(connector.id)),
+  }))
   const listeners = new Set<(snapshot: ServerConnectorsSnapshot) => void>()
   const snapshot = (): ServerConnectorsSnapshot => ({ state: 'ready', connectors })
   const emit = () => {

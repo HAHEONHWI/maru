@@ -11,6 +11,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, pageReady } from "./bench-desktop.mjs";
+import { GOOGLE_MCP_ENABLED } from "../packages/protocol/src/google-mcp.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -525,15 +526,19 @@ export const STATES = [
   {
     id: "connectors-google",
     scenario: "server",
-    enter: ["connectors", "google"],
+    enter: ["connectors", GOOGLE_MCP_ENABLED ? "google" : "google-gateway"],
     reveal: ".connector-signin",
   },
-  {
-    id: "connectors-google-own",
-    scenario: "server",
-    enter: ["connectors", "google-own"],
-    reveal: ".connector-signin",
-  },
+  ...(GOOGLE_MCP_ENABLED
+    ? [
+        {
+          id: "connectors-google-own",
+          scenario: "server",
+          enter: ["connectors", "google-own"],
+          reveal: ".connector-signin",
+        },
+      ]
+    : []),
   {
     id: "connectors-custom",
     scenario: "server",
@@ -563,21 +568,25 @@ export const STATES = [
   {
     id: "connect-apps-detail",
     scenario: "server",
-    enter: ["connect-apps", "detail"],
+    enter: ["connect-apps", GOOGLE_MCP_ENABLED ? "detail-google" : "detail"],
     reveal: ".connect-apps",
   },
-  {
-    id: "connect-apps-own-client",
-    scenario: "server",
-    enter: ["connect-apps", "own-client"],
-    reveal: ".connect-apps",
-  },
-  {
-    id: "connect-apps-needs-client",
-    scenario: "server",
-    enter: ["connect-apps", "needs-client"],
-    reveal: ".connect-apps",
-  },
+  ...(GOOGLE_MCP_ENABLED
+    ? [
+        {
+          id: "connect-apps-own-client",
+          scenario: "server",
+          enter: ["connect-apps", "own-client"],
+          reveal: ".connect-apps",
+        },
+        {
+          id: "connect-apps-needs-client",
+          scenario: "server",
+          enter: ["connect-apps", "needs-client"],
+          reveal: ".connect-apps",
+        },
+      ]
+    : []),
   {
     id: "connect-apps-icloud",
     scenario: "server",
@@ -2357,10 +2366,12 @@ export async function enterState(action, arg, mac) {
       row.click();
       await wait(() => document.querySelector("[data-view=detail]"), "app detail");
     };
-    if (["detail", "connecting", "error", "toast", "own-client", "needs-client"].includes(arg)) {
+    if (
+      ["detail", "detail-google", "connecting", "error", "toast", "own-client", "needs-client"].includes(arg)
+    ) {
       await openGmail();
     }
-    if (arg === "detail") {
+    if (arg === "detail-google") {
       await wait(() => document.querySelector(".connect-apps-way-note"), "unverified app note");
     }
     if (arg === "own-client") {
@@ -2473,6 +2484,10 @@ export async function enterState(action, arg, mac) {
         () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
         "client fields",
       );
+    }
+    if (arg === "google-gateway") {
+      await press("button[aria-label='Add Google Drive account']", "Add Google Drive account");
+      await wait(() => document.querySelector(".connector-signin"), "Google sign-in form");
     }
     if (arg === "google") {
       await press("button[aria-label='Add Google Drive (Google MCP) account']", "Add Google Drive (Google MCP) account");

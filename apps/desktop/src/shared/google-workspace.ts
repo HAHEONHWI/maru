@@ -3,11 +3,7 @@ const GOOGLE_WORKSPACE_MCP =
 
 const RETIRED_GATEWAY = /^https:\/\/google\.maru\.chaeyn\.com\/mcp\/(?:gmail|calendar|drive)\/?$/
 
-export const GOOGLE_MCP_CONNECTORS: ReadonlySet<string> = new Set([
-  'gmail-mcp',
-  'calendar-mcp',
-  'drive-mcp',
-])
+export { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '@chaeyn/maru-protocol'
 
 export const GOOGLE_PERSONAL_CLIENT_URL =
   'https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true'

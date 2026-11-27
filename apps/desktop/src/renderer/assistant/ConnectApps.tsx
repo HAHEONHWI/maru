@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useRef, useState } from 'react'
-import { GOOGLE_MCP_CONNECTORS } from '../../shared/google-workspace'
+import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-workspace'
 import type {
   ServerCatalogPlugin,
   ServerConnector,
@@ -42,7 +42,12 @@ const GOOGLE_CLIENT_ID = 'google-client-id'
 const GOOGLE_CLIENT_SECRET = 'google-client-secret'
 
 function googleClient(connector: { readonly id: string; readonly auth: string } | null): boolean {
-  return connector !== null && connector.auth === 'oauth' && GOOGLE_MCP_CONNECTORS.has(connector.id)
+  return (
+    googleMcpEnabled() &&
+    connector !== null &&
+    connector.auth === 'oauth' &&
+    GOOGLE_MCP_CONNECTORS.has(connector.id)
+  )
 }
 
 type CatalogState =
@@ -186,7 +191,10 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
     const result = await api.connect(input)
     if (ticket.current !== current) return
     if (!result.ok) {
-      const google = result.needsClient === true && GOOGLE_MCP_CONNECTORS.has(input.connector)
+      const google =
+        result.needsClient === true &&
+        googleMcpEnabled() &&
+        GOOGLE_MCP_CONNECTORS.has(input.connector)
       if (google) setOwnClient(true)
       setPhase('error')
       setError(google ? t('connectors.google.noDefault') : result.error)

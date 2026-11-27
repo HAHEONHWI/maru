@@ -30,6 +30,7 @@ vi.stubGlobal(
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
   cleanup()
+  vi.unstubAllEnvs()
   for (const step of cleanups.splice(0).reverse()) await step()
 })
 
@@ -196,6 +197,7 @@ async function click(element: HTMLElement) {
 
 describe('Connect apps dialog', () => {
   it('searches, filters, and connects Gmail', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
     const urls: string[] = []
     const clients: (string | undefined)[][] = []
     const server = await startServer()
@@ -255,6 +257,7 @@ describe('Connect apps dialog', () => {
   })
 
   it('connects Gmail with one click when the build has a Google client', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
     const clients: (string | undefined)[][] = []
     const server = await startServer()
     const api = apiOf(
@@ -286,6 +289,32 @@ describe('Connect apps dialog', () => {
     expect(clients).toEqual([[undefined, undefined]])
     expect(view.queryByLabelText('Client ID')).toBeNull()
     expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
+  })
+
+  it('connects Gmail through the gateway while the Google MCP switch is off', async () => {
+    const urls: string[] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        urls.push(input.serverUrl)
+        return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    const connect = await view.findByRole('button', { name: 'Connect Gmail' })
+    expect(view.queryByText(/Choose Advanced, then Go to Maru/)).toBeNull()
+    expect(view.queryByRole('switch', { name: 'Use my own Google client' })).toBeNull()
+    await click(connect)
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
+    })
+    expect(urls).toEqual(['https://gateway.example.com/mcp/gmail'])
+    expect(view.queryByRole('link', { name: 'Open Google Cloud console' })).toBeNull()
   })
 
   it('keeps a failed sign-in on the page with Retry', async () => {

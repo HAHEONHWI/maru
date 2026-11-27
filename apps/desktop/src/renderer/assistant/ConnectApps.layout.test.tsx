@@ -19,6 +19,7 @@ vi.stubGlobal(
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllEnvs()
 })
 
 function mount() {
@@ -86,7 +87,20 @@ describe('Connect apps layout', () => {
     )
   })
 
+  it('shows only the gateway Gmail sign-in while the Google MCP switch is off', async () => {
+    mount()
+    const gmail = (await screen.findByText('Gmail')).closest('article')
+    if (!(gmail instanceof HTMLElement)) throw new Error('no Gmail card')
+    fireEvent.click(within(gmail).getByRole('button', { name: 'Gmail' }))
+    expect(await screen.findByRole('button', { name: 'Connect Gmail' })).toBeTruthy()
+    expect(screen.queryByText(/Choose Advanced, then Go to Maru/)).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Use my own Google client' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open Google Cloud console' })).toBeNull()
+    expect(screen.queryByText(/Google MCP/)).toBeNull()
+  })
+
   it('keeps the website on the accent link and the toast under the page', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
     mount()
     const gmail = (await screen.findByText('Gmail')).closest('article')
     if (!(gmail instanceof HTMLElement)) throw new Error('no Gmail card')
