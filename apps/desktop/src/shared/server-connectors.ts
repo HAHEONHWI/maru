@@ -91,6 +91,12 @@ export type ServerCatalogResult =
 
 export type ServerFieldValue = { field: string; value: string }
 
+/**
+ * The Mac this app runs on, when the server can reach iCloud through it: a joined device, or the
+ * primary when the primary is this Mac (spec 0049, This Mac).
+ */
+export type ServerThisMac = { device: string; name: string }
+
 export type ServerConnectInput = {
   connector: string
   label: string
@@ -144,6 +150,7 @@ export const SERVER_CONNECTORS_CHANNELS = {
   updateConnection: 'server-connectors:update-connection',
   signOut: 'server-connectors:sign-out',
   test: 'server-connectors:test',
+  thisMac: 'server-connectors:this-mac',
   changed: 'server-connectors:changed',
 } as const
 
@@ -159,6 +166,7 @@ export type ServerConnectorsApi = {
   updateConnection(input: ServerConnectionUpdate): Promise<ServerConnectorResult>
   signOut(id: string): Promise<ServerConnectorResult>
   test(id: string): Promise<ServerConnectorResult>
+  thisMac(): Promise<ServerThisMac | null>
   onChange(listener: (snapshot: ServerConnectorsSnapshot) => void): () => void
 }
 

@@ -56,6 +56,7 @@ import { createServerSettingsService } from './server/settings'
 import { desktopChatGptSignIn, SIGN_IN_HOST_ID_FILE } from './server/chatgpt-signin'
 import { desktopConnectorSignIn } from './server/connector-signin'
 import { createServerConnectorsService } from './server/connectors'
+import { joinRecordDevice } from './server/this-mac'
 import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createTaskModelsService } from './server/task-models'
@@ -567,6 +568,11 @@ async function runApp(): Promise<void> {
       },
     }),
     log: (message) => log.warn('maru-server', message),
+    thisMac: {
+      platform: process.platform,
+      reach: () => maruServer.stored()?.reach ?? null,
+      joinedDevice: joinRecordDevice(process.env),
+    },
   })
   const stopServerConnectorsIpc = registerServerConnectorsIpc({
     ipc: ipcMain,

@@ -162,6 +162,7 @@ async function openPanel(server: FakeMaruServer, signIn: ConnectorSignIn = NO_SI
     updateConnection: (input) => service.updateConnection(input),
     signOut: (id) => service.signOut(id),
     test: (id) => service.test(id),
+    thisMac: () => service.thisMac(),
     onChange: (listener) => service.onChange(listener),
   }
   const api = {

@@ -193,4 +193,14 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
       { plan: null, limits: [], unknown: "Not signed in" },
     ],
   },
+  "icloud.access": {
+    params: [{ prompt: false }, { prompt: true }],
+    part: [{}],
+    result: [{ calendar: "granted", reminders: "granted", contacts: "denied", mail: "unknown" }],
+  },
+  "icloud.call": {
+    params: [{ tool: "icloud_calendar_list_calendars" }, { tool: "icloud_contacts_search", arguments: { query: "Test Person" } }],
+    part: [{}],
+    result: [{ ok: true, text: "{\"calendars\":[]}" }, { ok: false, text: "Contacts is not allowed for Maru on this Mac." }],
+  },
 };

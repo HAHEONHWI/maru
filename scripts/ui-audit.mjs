@@ -519,6 +519,24 @@ export const STATES = [
     reveal: ".connect-apps",
   },
   {
+    id: "connect-apps-icloud",
+    scenario: "server",
+    enter: ["connect-apps", "icloud"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-icloud-password",
+    scenario: "server",
+    enter: ["connect-apps", "icloud-password"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-icloud-allowed",
+    scenario: "server",
+    enter: ["connect-apps", "icloud-allowed"],
+    reveal: ".connect-apps",
+  },
+  {
     id: "connect-apps-connecting",
     scenario: "server",
     enter: ["connect-apps", "connecting"],
@@ -2144,6 +2162,37 @@ export async function enterState(action, arg, mac) {
     };
     if (arg === "detail" || arg === "connecting" || arg === "error" || arg === "toast") {
       await openGmail();
+    }
+    if (arg === "icloud" || arg === "icloud-password" || arg === "icloud-allowed") {
+      delete globalThis.__maruConnectPace;
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-app-open")].find(
+            (button) => button.getAttribute("aria-label") === "iCloud",
+          ),
+        "iCloud",
+      );
+      row.click();
+      await wait(() => document.querySelector("[aria-label='How to connect']"), "iCloud ways");
+    }
+    if (arg === "icloud-password") {
+      const password = await wait(
+        () =>
+          [...document.querySelectorAll("[role=radio]")].find(
+            (item) => item.textContent.trim() === "App-specific password",
+          ),
+        "App-specific password way",
+      );
+      password.click();
+      await wait(() => document.querySelector("input[aria-label='Apple ID email']"), "Apple ID field");
+    }
+    if (arg === "icloud-allowed") {
+      const allow = await wait(
+        () => document.querySelector("button[aria-label='Allow iCloud on Test Mac']"),
+        "Allow on this Mac",
+      );
+      allow.click();
+      await wait(() => document.querySelector(".connect-apps-access"), "Mac access report");
     }
     if (arg === "connecting") globalThis.__maruConnectPace = "hang";
     if (arg === "error") globalThis.__maruConnectPace = "fail";

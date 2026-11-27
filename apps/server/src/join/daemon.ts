@@ -65,6 +65,7 @@ import {
 import { acpRequestHandlers, closeJoinedAcp, settleRestartedAcpWorkers } from "./acp-requests.js";
 import { workerRequestHandlers } from "./worker-requests.js";
 import { deviceWorkHandlers } from "./work-requests.js";
+import { createMacICloud, icloudRequestHandlers } from "../icloud-mac/device.js";
 import { desktopRequestHandlers } from "./desktop-requests.js";
 import type { McpClient } from "../connectors/connectors.js";
 import type { CommandRunner } from "../desktop/runner.js";
@@ -103,6 +104,8 @@ export interface JoinOptions {
   readonly desktopMcp?: McpClient;
   /** This device's platform. Tests pass `darwin` for a fake Mac. */
   readonly platform?: NodeJS.Platform;
+  /** How this device runs osascript for iCloud on this Mac (spec 0049). Tests pass a fake. */
+  readonly icloudRun?: CommandRunner;
 }
 
 export interface JoinedDaemon extends DaemonStatus {
@@ -157,6 +160,12 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       ...(options.desktopMcp === undefined ? {} : { mcp: options.desktopMcp }),
       ...(options.platform === undefined ? {} : { platform: options.platform }),
     }),
+    ...icloudRequestHandlers(
+      createMacICloud({
+        ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }),
+        ...(options.platform === undefined ? {} : { platform: options.platform }),
+      }),
+    ),
     "primary.moved": async (params) => {
       if (params.address === null) {
         logger.write("info", "join-moved", { name: params.name });

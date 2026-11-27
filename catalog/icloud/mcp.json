@@ -3,6 +3,10 @@
     "icloud": {
       "command": "node",
       "args": ["server/icloud.mjs"]
+    },
+    "icloud-mac": {
+      "command": "node",
+      "args": ["server/mac.mjs"]
     }
   }
 }

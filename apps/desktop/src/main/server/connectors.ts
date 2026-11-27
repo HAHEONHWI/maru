@@ -24,8 +24,10 @@ import {
   type ServerConnectorsSnapshot,
   type ServerConnectorUpdate,
   type ServerCustomConnector,
+  type ServerThisMac,
 } from '../../shared/server-connectors'
 import type { ServerSettingsSource } from './settings'
+import { findThisMac, type ThisMacPlace } from './this-mac'
 
 export type ConnectorSignInInput = {
   serverUrl: string
@@ -52,6 +54,8 @@ export type ServerConnectorsService = {
   updateConnection(input: ServerConnectionUpdate): Promise<ServerConnectorResult>
   signOut(id: string): Promise<ServerConnectorResult>
   test(id: string): Promise<ServerConnectorResult>
+  /** This Mac, when the server can reach iCloud through it. Null elsewhere. */
+  thisMac(): Promise<ServerThisMac | null>
   onChange(listener: (snapshot: ServerConnectorsSnapshot) => void): () => void
   stop(): void
 }
@@ -61,6 +65,8 @@ export type ServerConnectorsServiceDeps = {
   signIn: ConnectorSignIn
   newId?: () => string
   log?: (message: string) => void
+  /** Where this app runs, to offer iCloud on this Mac. Absent in tests that do not need it. */
+  thisMac?: ThisMacPlace
 }
 
 function errorText(error: unknown): string {
@@ -489,6 +495,15 @@ export function createServerConnectorsService(
         return { ok: true, message: `Signed out ${current ? connectionAddress(current) : id}.` }
       }),
     test: (id) => attempt(() => test(id)),
+    async thisMac() {
+      if (deps.thisMac === undefined || !source.isConnected()) return null
+      try {
+        const { devices } = await source.call('device.list', {})
+        return await findThisMac(deps.thisMac, devices)
+      } catch {
+        return null
+      }
+    },
     onChange(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

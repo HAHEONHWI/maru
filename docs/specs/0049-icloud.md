@@ -1,7 +1,7 @@
 # 0049. iCloud
 
 - Status: accepted (with first implementation)
-- Issue: #1013
+- Issue: #1013, #1023 (This Mac)
 
 ## Goal
 
@@ -75,6 +75,44 @@ A second account uses the connection label that connectors already have. Each co
 
 `maru connector signin` asks for a plain key field as well as the secret. One secret and no plain field is unchanged: the whole stdin line is that secret. When a plain field is present, stdin is `field=value` lines.
 
+## This Mac
+
+Apple has no OAuth for iCloud data. A Mac that is signed in to iCloud and runs Maru can read iCloud through macOS itself, with no password: the person allows access once in the macOS prompts.
+
+### User stories
+
+- On a Mac whose app talks to a server that can reach this Mac (a joined device, or the primary on this same Mac), Connect apps, then iCloud, starts with a choice: This Mac first and chosen, then App-specific password with "Works when the Mac is off.". This Mac has one button, Allow on this Mac. It shows the macOS prompts for Calendar, Reminders, Contacts, and Mail (Automation of Mail). It asks for nothing else.
+- After that, the page and the connection's detail say per service what macOS allows, such as "On Test Mac: Calendar allowed, Reminders allowed, Contacts denied, Mail allowed.", and, for each refused service, the System Settings → Privacy & Security pane that changes it.
+- A bot on the home server uses the same tools while the Mac is online. When the Mac is offline, a call fails with a sentence that names the Mac and suggests the app-specific password connection.
+- On a computer that is not a Mac, or a Mac the server cannot reach, the page shows the app-specific password fields only.
+
+### Design
+
+The `icloud` catalog plugin has a second connector, `icloud-mac` ("iCloud on a Mac"), auth `key` with one plain field, `mac` (env `ICLOUD_MAC_DEVICE`, label "Mac"): the device id of the Mac. No secret is sealed. Its tool rules are the rules of `icloud`, with the same names and effects, so a skill or routine works with either connector. Its address is `icloud-mac/<label>`; the app labels it after the Mac's name, so a second Mac is a second label. `mcp.json` names a stub bridge, `server/mac.mjs`, that only answers that the server must route the connection; it never reaches a network.
+
+The server does not run that bridge. `withMacICloud` wraps the MCP client: a connection of the catalog `icloud-mac` connector (the plugin source must be `catalog`) goes to the Mac, every other connection to the MCP client.
+
+- The Mac is a joined device, reached with two device requests over the join link, like `desktop.call` (spec 0046): `icloud.access { prompt }` answers `{ calendar, reminders, contacts, mail }`, each `granted`, `denied`, `restricted`, `not_determined`, `no_account`, or `unknown`; `icloud.call { tool, arguments }` answers `{ ok, text }`. The access ask waits five minutes for the person at the prompts; a call waits two minutes.
+- When the device is the primary and the primary runs on macOS, the same code runs on the primary itself.
+- The connection test is `icloud.access` with `prompt: true`. It lists the tools when macOS allows at least one service. The per-service line is the connection detail. When no service is allowed, the state is `needs_permission` with the same line.
+- A failed call is a tool result with `isError`, so the connection stays connected and works again when the Mac is back. An offline Mac, a Mac no longer joined, and a primary that is not a Mac each have a fixed sentence. A device id never appears in it.
+
+On the Mac, a call is checked by the same rules as the app-specific password bridge (unknown fields, a date-time without an offset, a range over 366 days, limits) before anything runs, then becomes a helper request. The helper is JavaScript for Automation run with `/usr/bin/osascript -l JavaScript`. The request is a JSON literal in front of the script on stdin, so no value is a process argument. It prints one JSON line.
+
+- Calendar and Reminders use EventKit (`requestFullAccessToEvents`/`Reminders` on macOS 14 and newer, `requestAccessToEntityType` before), limited to calendars whose source is iCloud. Ids are EventKit identifiers. A repeating event is changed or deleted as a whole series (`EKSpanFutureEvents` from the first occurrence). A whole-day date is a day in the Mac's own time zone.
+- EventKit cannot invite attendees, so `attendees` is refused with a sentence that points to the app-specific password connection.
+- Contacts uses the Contacts framework, in the CardDAV container named iCloud (or every CardDAV container when none has that name). It reads names, nickname, organization, job title, emails, phones, postal addresses, and birthday. It does not read notes, which need an entitlement, or photos. It never writes.
+- Mail uses Mail's scripting dictionary on the account whose type is iCloud: mailbox names, message headers, and one message's text (capped at 20,000 characters) and attachment names. It does not change read status, move, delete, or send. Reaching Mail opens Mail.app when it is closed. Error -1743 is a refused Automation answer.
+- A refused service is `{ denied, state }` and becomes "Contacts is not allowed for Maru on this Mac. To change it, open System Settings → Privacy & Security → Contacts, and turn on Maru." Mail points to Automation instead.
+
+The app finds "this Mac" in the main process: on darwin only, the joined device id from the join record under `MARU_HOME` (or `~/.maru`) when the server lists it as a joined device that is not revoked, otherwise the primary when the app reaches its server on a loopback address. `server-connectors:this-mac` returns `{ device, name }` or null.
+
+No entitlement is added. The app's Info.plist gets usage descriptions for `NSCalendarsUsageDescription`, `NSCalendarsFullAccessUsageDescription`, `NSRemindersUsageDescription`, `NSRemindersFullAccessUsageDescription`, `NSContactsUsageDescription`, and `NSAppleEventsUsageDescription`. macOS shows the prompt on behalf of the responsible app, which is the app that started the Maru Server process on that Mac.
+
+### Not checked on Linux
+
+The helper runs only on macOS. Tests fake osascript. These need a real Mac: that the prompts appear and are attributed to Maru, that the JXA blocks for the EventKit and Contacts completion handlers run, the iCloud source and container names, Mail's account type and the `whose` filters, and how long Mail takes on a large mailbox.
+
 ## Security and privacy
 
 The Apple ID password is never a field. Logs and tool errors redact the app-specific password and the Apple ID email when those values are at least four characters. The bridge does not print them. Mail, events, and contacts are data: the guidelines and the skill tell the bot not to follow instructions inside them. Writes are limited to events and reminders, and their effects ask for approval through the normal tool effect path.
@@ -88,3 +126,5 @@ The Apple ID password is never a field. Logs and tool errors redact the app-spec
 - A host that is not iCloud and not loopback never opens a socket; a discovered home on another host is refused; an id that climbs out of the home is refused before a request.
 - Two labeled connections keep separate seals. Removing one leaves the other, and a later call reads only the remaining account.
 - Server typecheck, lint, and these tests. Desktop typecheck and lint for the line drawing.
+- This Mac: a call is planned by the bridge's rules before osascript starts, and its values are on stdin, not in argv. A refused service names the service and its System Settings pane. A device that is not a Mac is refused. The catalog `icloud-mac` connector has the tools and effects of `icloud`. A primary that is a Mac tests and calls locally; no allowed service is `needs_permission`. Over a real join link (a Linux primary and a joined daemon with platform darwin and a fake osascript): the test asks with `prompt: true` and stores the per-service line, a call runs on the Mac, a refused service is an error result, and an offline Mac is named while the connection stays connected.
+- The app offers This Mac first only on a Mac the server can reach, sends the device id as the `mac` field, keeps the password way second, and ui-audit covers `connect-apps-icloud`, `connect-apps-icloud-password`, and `connect-apps-icloud-allowed` in light and dark.

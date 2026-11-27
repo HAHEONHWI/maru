@@ -1,0 +1,82 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Device } from '@chaeyn/maru-protocol'
+import { afterEach, describe, expect, it } from 'vitest'
+import { findThisMac, joinRecordDevice, type ThisMacPlace } from './this-mac'
+
+const AT = '2026-11-02T03:04:05.000Z'
+const capacity = { cores: 8, load: 0, totalMemory: 1, freeMemory: 1, workers: 0, reportedAt: AT }
+const dirs: string[] = []
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+function device(id: string, kind: 'primary' | 'joined' | 'client', revoked = false): Device {
+  return {
+    id,
+    kind,
+    name: `${id}-name`,
+    pairedAt: AT,
+    lastSeenAt: AT,
+    revoked,
+    state: 'online',
+    capacity,
+  } as Device
+}
+
+function place(change: Partial<ThisMacPlace> = {}): ThisMacPlace {
+  return {
+    platform: 'darwin',
+    reach: () => ({ kind: 'address', url: 'https://server.example.com' }),
+    joinedDevice: async () => null,
+    ...change,
+  }
+}
+
+const DEVICES = [
+  device('dev-server', 'primary'),
+  device('dev-mac', 'joined'),
+  device('dev-app', 'client'),
+]
+
+describe('this Mac for iCloud', () => {
+  it('is the joined device recorded on this Mac', async () => {
+    expect(await findThisMac(place({ joinedDevice: async () => 'dev-mac' }), DEVICES)).toEqual({
+      device: 'dev-mac',
+      name: 'dev-mac-name',
+    })
+  })
+
+  it('is the primary when the app talks to a server on this Mac', async () => {
+    const local = place({ reach: () => ({ kind: 'address', url: 'http://127.0.0.1:7319' }) })
+    expect(await findThisMac(local, DEVICES)).toEqual({
+      device: 'dev-server',
+      name: 'dev-server-name',
+    })
+  })
+
+  it('is nothing off a Mac, for a remote server without a join here, or for a revoked device', async () => {
+    expect(
+      await findThisMac(place({ platform: 'linux', joinedDevice: async () => 'dev-mac' }), DEVICES),
+    ).toBeNull()
+    expect(await findThisMac(place(), DEVICES)).toBeNull()
+    const revoked = [device('dev-mac', 'joined', true)]
+    expect(await findThisMac(place({ joinedDevice: async () => 'dev-mac' }), revoked)).toBeNull()
+    expect(await findThisMac(place({ joinedDevice: async () => 'dev-app' }), DEVICES)).toBeNull()
+  })
+
+  it('reads the device id from the join record under MARU_HOME', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'maru-this-mac-'))
+    dirs.push(root)
+    expect(await joinRecordDevice({ MARU_HOME: root })()).toBeNull()
+    writeFileSync(
+      join(root, 'join.json'),
+      JSON.stringify({ primary: 'https://server.example.com', device: 'dev-mac' }),
+    )
+    expect(await joinRecordDevice({ MARU_HOME: root })()).toBe('dev-mac')
+    writeFileSync(join(root, 'join.json'), '{"device": "../bad"}')
+    expect(await joinRecordDevice({ MARU_HOME: root })()).toBeNull()
+  })
+})

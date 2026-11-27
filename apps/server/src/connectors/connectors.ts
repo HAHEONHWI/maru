@@ -82,7 +82,12 @@ export interface McpClient {
     readonly session?: string;
     readonly onAttempt?: () => void;
   }): Promise<
-    | { readonly ok: true; readonly tools: readonly McpToolList[] }
+    | {
+        readonly ok: true;
+        readonly tools: readonly McpToolList[];
+        /** A sentence for the connection detail, such as which services a Mac allows. */
+        readonly note?: string;
+      }
     | { readonly ok: false; readonly unavailable: true }
     | {
         readonly ok: false;
@@ -430,7 +435,10 @@ export async function testConnection(
   }
   const accepted = acceptTools(listed.tools, material.secrets, connector);
   if (!accepted.ok) return finishFailure(db, id, now, material.secrets, "failed", accepted.error);
-  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools, warning: accepted.warning });
+  const warning = [listed.note === undefined ? null : redact(listed.note, material.secrets), accepted.warning]
+    .filter((note) => note !== null)
+    .join(" ");
+  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools, warning: warning === "" ? null : warning });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
   if (stored.state !== "connected") return { outcome: "failed", error: connectionStateMessage(stored.state) };
   return { outcome: "ok", tools: stored.tools.length };
