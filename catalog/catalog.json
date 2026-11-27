@@ -85,6 +85,18 @@
       "recommended": true
     },
     {
+      "id": "icloud-mail",
+      "title": "iCloud Mail",
+      "summary": "iCloud Mail.",
+      "version": "1.0.0",
+      "icon": "icloud-mail",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://appleid.apple.com",
+      "description": "Read iCloud Mail over IMAP. The password is an app-specific password from https://appleid.apple.com, under Sign-In and Security, then App-Specific Passwords. Never type the Apple ID password.",
+      "recommended": false
+    },
+    {
       "id": "notion",
       "title": "Notion",
       "summary": "Notes and docs.",

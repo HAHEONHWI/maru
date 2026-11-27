@@ -1,6 +1,7 @@
 /** Line drawings for a connector that has no vendored logo. They are not a vendor logo. */
 export const APP_MARK_PATHS: Record<string, readonly string[]> = {
   gmail: ['M3.2 6.2h13.6v8.4H3.2z', 'M3.2 6.2 10 11.4 16.8 6.2'],
+  'icloud-mail': ['M3.4 7.4h13.2v8.2H3.4z', 'M3.4 7.4 10 12.2 16.6 7.4'],
   'google-calendar': ['M5 4.8h10v11H5z', 'M5 4.8h10v2.8H5z', 'M8 3.2v3', 'M12 3.2v3'],
   'google-drive': ['M10 3.4 16.8 16.2H3.2z'],
   notion: ['M6.2 3.2h6.2L15 6v10.8H6.2z', 'M12.4 3.2V6H15'],

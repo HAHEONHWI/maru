@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { unavailableMcpClient } from "../connectors/connectors.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { callMethod } from "./client.js";
 import { COMMANDS, parseArgs, run } from "./run.js";
 
 const CANARY = "synthetic-key-do-not-log-0123456789";
@@ -435,5 +436,37 @@ describe("maru commands", () => {
     const again = await cli(["connector", "ls"]);
     expect(again.stdout).not.toContain(CANARY);
     expect((await cli(["connector", "signout", "solo/work"])).stdout).toBe("signed out solo/work\n");
+
+    const email = "ada@example.com";
+    const appPassword = "synthetic-app-password";
+    expect((await cli([
+      "connector",
+      "add",
+      "mail",
+      "--title",
+      "Mail",
+      "--url",
+      "https://example.com/mcp",
+      "--auth",
+      "key",
+      "--field",
+      "apple-id:env:ICLOUD_APPLE_ID:plain",
+      "--field",
+      "app-password:env:ICLOUD_APP_PASSWORD:secret",
+    ])).exitCode).toBe(0);
+    const mail = await cli(
+      ["connector", "signin", "mail", "--label", "personal"],
+      `apple-id=${email}\napp-password=${appPassword}\n`,
+    );
+    expect(mail.exitCode).toBe(0);
+    expect(mail.stdout).toBe("signed in mail/personal\n");
+    expect(mail.stdout).not.toContain(appPassword);
+    expect(mail.stderr).not.toContain(appPassword);
+    const seal = await daemon.secrets.get("connection/mail-personal");
+    expect(seal).toContain(appPassword);
+    expect(seal).not.toContain(email);
+    const listedMail = await callMethod(daemon.socketPath, "connector.list", {});
+    const stored = listedMail.connectors.find((item) => item.id === "mail")?.connections.find((item) => item.label === "personal");
+    expect(stored?.settings).toEqual([{ field: "apple-id", value: email }]);
   });
 });

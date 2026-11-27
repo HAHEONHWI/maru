@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
 import {
   CONNECTOR_AUTHS,
   TOOL_EFFECTS,
@@ -634,6 +635,8 @@ async function findConnection(socketPath: string, connectorId: string, label: st
 
 async function readSecretFields(fields: readonly KeyField[], options: RunOptions): Promise<SettingValue[]> {
   const secret = fields.filter((field) => field.secret);
+  const plain = fields.filter((field) => !field.secret);
+  if (plain.length > 0) return readMixedFields(fields, options);
   const only = secret[0];
   if (secret.length === 0 || only === undefined) return [];
   if (secret.length === 1) {
@@ -646,6 +649,35 @@ async function readSecretFields(fields: readonly KeyField[], options: RunOptions
     return values;
   }
   return parseSecretLines(secret, text);
+}
+
+/** A key connector can take a plain field, such as an account email, beside the sealed secret. */
+async function readMixedFields(fields: readonly KeyField[], options: RunOptions): Promise<SettingValue[]> {
+  const text = options.stdinText !== undefined ? options.stdinText : process.stdin.isTTY ? undefined : await readStdin();
+  if (text === undefined) {
+    const values: SettingValue[] = [];
+    for (const field of fields) {
+      const value = field.secret ? await promptPassphrase(`${field.id}: `) : await promptVisible(`${field.id}: `);
+      values.push({ field: field.id, value: bounded(value) });
+    }
+    return values;
+  }
+  return parseSecretLines(fields, text);
+}
+
+async function promptVisible(prompt: string): Promise<string> {
+  const stdin = process.stdin;
+  if (!stdin.isTTY) throw new UsageError("a field needs a terminal, or field=value lines on stdin");
+  const lines = createInterface({ input: stdin, output: process.stdout, terminal: true });
+  try {
+    return await new Promise((resolve) => {
+      lines.question(prompt, (value) => {
+        resolve(value);
+      });
+    });
+  } finally {
+    lines.close();
+  }
 }
 
 async function readOne(options: RunOptions, fieldId: string): Promise<string> {
