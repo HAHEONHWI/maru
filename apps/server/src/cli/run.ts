@@ -19,7 +19,7 @@ import { fetchStatus, formatStatus } from "./client.js";
 import { DESKTOP_USAGE, parseDesktopArgs, runDesktop, type DesktopArgs } from "./desktop.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { runDeviceExec } from "./device-exec.js";
-import { AGENT_USAGE, parseAgentArgs, runAgent, type AgentArgs } from "./agent.js";
+import { AGENT_USAGE, parseAgentArgs, type AgentArgs } from "./agent-args.js";
 import { parseTeamArgs, runTeam, TEAM_USAGE, type TeamArgs } from "./team.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
@@ -276,6 +276,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "agent") {
+      const { runAgent } = await import("./agent.js");
       return { exitCode: 0, stdout: await runAgent(parsed.agent, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "team") {
