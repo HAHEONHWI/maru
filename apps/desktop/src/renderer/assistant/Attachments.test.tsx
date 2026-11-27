@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { artifactUrl } from '../../shared/artifacts'
-import { MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
+import { MESSAGE_IMAGE_MAX_EDGE } from '../../shared/local-files'
 import type { ArtifactVersions } from './artifactVersions'
 import { AttachmentList } from './Attachments'
 import { artifactOriginKey } from './artifactOrigins'
@@ -140,7 +140,7 @@ describe('AttachmentList', () => {
     expect(thumbnail).toHaveBeenCalledWith(sentServerImage.ref, 2048)
   })
 
-  it('keeps small 144px thumbnails for inline attachments', async () => {
+  it('asks main for a cover source three times the 2x thumbnail edge for inline attachments', async () => {
     const thumbnail = vi.fn(async () => ({
       ok: true as const,
       url: 'data:image/png;base64,iVBORw0KGgo=',
@@ -156,7 +156,7 @@ describe('AttachmentList', () => {
     expect(
       await screen.findByRole('img', { name: 'Screenshot 2026-11-18 at 7.33.20 PM.png' }),
     ).toBeTruthy()
-    expect(thumbnail).toHaveBeenCalledWith(sentServerImage.ref, THUMB_MAX_EDGE)
+    expect(thumbnail).toHaveBeenCalledWith(sentServerImage.ref, 432)
   })
 
   it('keeps a sent Maru Server image as a chip when main cannot read it', async () => {
