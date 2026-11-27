@@ -96,6 +96,7 @@ test("every state has a unique id and a known scenario", () => {
         "import-conflict",
         "usage-unknown",
         "usage-error",
+        "usage-seats",
         "work-steps",
         "wide",
         "update-ready",
