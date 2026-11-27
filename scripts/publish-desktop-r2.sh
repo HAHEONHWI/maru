@@ -48,6 +48,9 @@ RELEASE_DIR="apps/desktop/release"
 STABLE_DIR="${RELEASE_DIR}/stable"
 VERSION_PREFIX="desktop/${TAG}"
 FEED_PREFIX="desktop/0/${CHANNEL}"
+# A stable release also publishes these files of the tagged commit to the bucket root, where the
+# install Worker (workers/install) serves them at https://maru.chaeyn.com/<name>.
+ROOT_FILES=(scripts/install.sh llms.txt)
 
 upload() {
   local src="$1"
@@ -123,8 +126,20 @@ ${names}
 EOF
 }
 
+# Text files at the bucket root. A short cache, so a new release reaches curl | sh within minutes.
+to_root() {
+  aws s3 cp "$1" "${BUCKET}/$(basename "$1")" --endpoint-url "${ENDPOINT}" \
+    --content-type "text/plain; charset=utf-8" --cache-control "public, max-age=300"
+}
+
 FALL_THROUGH=""
 if [ "${CHANNEL}" = "latest" ]; then
+  for f in "${ROOT_FILES[@]}"; do
+    test -f "${f}" || {
+      printf 'stable release needs %s; run from the repository root\n' "${f}" >&2
+      exit 1
+    }
+  done
   # Before any upload, so an unreadable channel feed stops the publish instead of leaving it half done.
   FALL_THROUGH="$(node "${SCRIPT_DIR}/desktop-channel-version.mjs" behind "${TAG#v}")"
 fi
@@ -174,3 +189,11 @@ printf 'published %s artifacts to %s/{%s,0/%s}/\n' \
 for channel in ${FALL_THROUGH}; do
   fall_through "${channel}"
 done
+
+# Last, after every feed: Beta and Nightly never change what install.sh installs.
+if [ "${CHANNEL}" = "latest" ]; then
+  for f in "${ROOT_FILES[@]}"; do
+    to_root "${f}"
+  done
+  printf 'published %s to %s/\n' "${ROOT_FILES[*]}" "${BUCKET}"
+fi
