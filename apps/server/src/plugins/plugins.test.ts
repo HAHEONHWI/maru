@@ -315,6 +315,7 @@ describe("plugins", () => {
       "gmail",
       "google-calendar",
       "google-drive",
+      "icloud",
       "notion",
       "slack",
     ]);

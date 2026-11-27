@@ -85,6 +85,18 @@
       "recommended": true
     },
     {
+      "id": "icloud",
+      "title": "iCloud",
+      "summary": "iCloud Mail, Calendar, Reminders, and Contacts.",
+      "version": "1.0.0",
+      "icon": "icloud",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://appleid.apple.com",
+      "description": "Read iCloud Mail, read and change Calendar events and Reminders, and search Contacts, with one Apple ID email and one app-specific password from https://appleid.apple.com, under Sign-In and Security, then App-Specific Passwords. Never type the Apple ID password. iCloud Drive, Photos, and Notes have no public API that takes an app-specific password, so they are not included.",
+      "recommended": false
+    },
+    {
       "id": "notion",
       "title": "Notion",
       "summary": "Notes and docs.",
