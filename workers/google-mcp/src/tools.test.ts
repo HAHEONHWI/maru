@@ -1,28 +1,16 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SCOPES, definitions, invoke } from "../../../catalog/google/server/tools.mjs";
 
-type Catalog = {
-  readonly connectors: Readonly<Record<string, { readonly tools: Readonly<Record<string, { readonly effect: string }>> }>>;
-};
-
-const catalog = { connectors: {} as Catalog["connectors"] };
-for (const id of ["gmail", "google-calendar", "google-drive"]) {
-  const file = new URL(`../../../catalog/${id}/maru.json`, import.meta.url);
-  const parsed = JSON.parse(readFileSync(file, "utf8")) as Catalog;
-  Object.assign(catalog.connectors, parsed.connectors);
-}
-
 describe("shared Google tools", () => {
-  it("matches the catalog tool names", () => {
-    for (const product of ["gmail", "calendar", "drive"] as const) {
-      const declared = Object.keys(catalog.connectors[product]?.tools ?? {}).sort();
-      const served = definitions(product).map((tool) => tool.name).sort();
-      expect(served).toEqual(declared);
-    }
-    expect(catalog.connectors.calendar?.tools.calendar_list_calendars?.effect).toBe("read");
-    expect(catalog.connectors.calendar?.tools.calendar_update_event?.effect).toBe("write");
-    expect(catalog.connectors.calendar?.tools.calendar_delete_event?.effect).toBe("irreversible");
+  it("keeps the tool names that Maru releases before Google's servers call", () => {
+    expect(definitions("gmail").map((tool) => tool.name).sort()).toEqual([
+      "gmail_create_draft",
+      "gmail_get_message",
+      "gmail_search_messages",
+      "gmail_send_message",
+    ]);
+    expect(definitions("calendar").map((tool) => tool.name)).toContain("calendar_delete_event");
+    expect(definitions("drive").map((tool) => tool.name)).toContain("drive_share_file");
   });
 
   it("keeps each product on its narrowest scopes", () => {

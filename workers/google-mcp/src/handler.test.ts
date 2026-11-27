@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Product } from "../../../catalog/google/server/tools.mjs";
 import { refreshConnector, signInConnector, type ConnectorCredential } from "../../../packages/sign-in/src/mcp.js";
 import { handle } from "./handler.js";
+import { GOOGLE_RETIRED_AT_MS } from "./env.js";
 import { openAccess } from "./grants.js";
 import { startGateway, testEnv, TEST_GOOGLE, type GatewayHarness } from "./serve.test-util.js";
 
@@ -22,6 +23,31 @@ describe("gateway routes", () => {
     const token = await handle(new Request("https://google.maru.chaeyn.com/token", { method: "POST", body: "" }), env);
     expect(token.status).toBe(503);
     expect(await token.json()).toEqual({ error: "server_error", error_description: "the gateway is not configured" });
+  });
+
+  it("retires the Google routes on 2027-02-01 and keeps the client metadata document", async () => {
+    const before = testEnv({ now: () => Date.UTC(2027, 0, 31, 23, 59), retiredAt: GOOGLE_RETIRED_AT_MS });
+    const open = await handle(new Request("https://google.maru.chaeyn.com/.well-known/oauth-protected-resource/mcp/gmail"), before.env);
+    expect(open.status).toBe(200);
+    const { env } = testEnv({ now: () => Date.UTC(2027, 1, 1), retiredAt: GOOGLE_RETIRED_AT_MS });
+    const token = await handle(
+      new Request("https://google.maru.chaeyn.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "grant_type=refresh_token&refresh_token=synthetic&client_id=synthetic",
+      }),
+      env,
+    );
+    expect(token.status).toBe(400);
+    expect(await token.json()).toMatchObject({ error: "invalid_grant" });
+    for (const path of ["/mcp/gmail", "/authorize", "/register", "/.well-known/oauth-protected-resource/mcp/drive"]) {
+      const response = await handle(new Request(`https://google.maru.chaeyn.com${path}`), env);
+      expect(response.status, path).toBe(410);
+      expect(await response.text(), path).toContain("Google's own MCP servers");
+    }
+    const document = await handle(new Request("https://google.maru.chaeyn.com/oauth/client-metadata.json"), env);
+    expect(document.status).toBe(200);
+    expect((await handle(new Request("https://google.maru.chaeyn.com/privacy"), env)).status).toBe(200);
   });
 
   it("refuses a non-loopback registration and limits /register", async () => {

@@ -8,6 +8,7 @@ export const TXN_TTL_SECONDS = 600;
 export const REGISTER_LIMIT = 10;
 export const AUTHORIZE_LIMIT = 30;
 export const GOOGLE_SKEW_MS = 60_000;
+export const GOOGLE_RETIRED_AT_MS = Date.UTC(2027, 1, 1);
 
 export type GatewayEnv = {
   readonly issuer: string;
@@ -20,6 +21,7 @@ export type GatewayEnv = {
   readonly userInfoUrl: string;
   readonly fetch: typeof fetch;
   readonly now: () => number;
+  readonly retiredAt: number;
   readonly kv: Kv;
 };
 
@@ -48,6 +50,7 @@ export function gatewayEnv(bindings: Bindings, fetchImpl: typeof fetch): Gateway
     userInfoUrl: "https://www.googleapis.com/oauth2/v3/userinfo",
     fetch: fetchImpl,
     now: () => Date.now(),
+    retiredAt: GOOGLE_RETIRED_AT_MS,
     kv: bindKv(bindings.OAUTH_KV),
   };
 }
