@@ -6,7 +6,8 @@ import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS, normalizeGroupMembers } from '../
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
-import { createTeamOptimistic, GROUP_MEMBERS_HINT } from './groupMutations'
+import { createTeamOptimistic, groupMembersHint } from './groupMutations'
+import { useT } from '../i18n'
 
 type Props = {
   agents: readonly Agent[]
@@ -19,7 +20,7 @@ function MemberToggle({
   disabled,
   locked,
   onChange,
-  note = 'Coordinator',
+  note,
 }: {
   agent: Agent
   checked: boolean
@@ -28,6 +29,7 @@ function MemberToggle({
   onChange(next: boolean): void
   note?: string
 }) {
+  const t = useT()
   const appearance = useResolvedAppearance(agent.id, agent.name)
   return (
     <label className="group-member-row" data-locked={locked || undefined}>
@@ -41,13 +43,16 @@ function MemberToggle({
       <span className="group-member-meta">
         <span className="group-member-name">{appearance.displayName}</span>
         {agent.title && <span className="group-member-title">{agent.title}</span>}
-        {locked && <span className="group-member-note">{note}</span>}
+        {locked && (
+          <span className="group-member-note">{note ?? t('sidebar.team.coordinator')}</span>
+        )}
       </span>
     </label>
   )
 }
 
 export function NewGroupDialog({ agents: roster, onClose }: Props) {
+  const t = useT()
   const { store } = useAssistant()
   const container = usePortalContainer()
   const agents = useMemo(() => roster.filter((agent) => !agent.id.startsWith('pending:')), [roster])
@@ -61,7 +66,7 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
   const memberCount = selected.length
   const blocker =
     agents.length < MIN_GROUP_MEMBERS
-      ? `A team needs at least ${String(MIN_GROUP_MEMBERS)} bots. Create another bot first.`
+      ? t('sidebar.team.needsBots', { count: MIN_GROUP_MEMBERS })
       : null
   const canSubmit =
     !blocker &&
@@ -85,7 +90,7 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
     if (!canSubmit || !coordinator) return
     const draft = { name: name.trim(), coordinatorId: coordinator.id, memberIds: selected }
     if (!normalizeGroupMembers(draft.coordinatorId, draft.memberIds)) {
-      setError(GROUP_MEMBERS_HINT)
+      setError(groupMembersHint())
       return
     }
     onClose()
@@ -97,24 +102,23 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="memory-dialog group-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="memory-dialog-title">New team</Dialog.Title>
+            <Dialog.Title className="memory-dialog-title">{t('sidebar.newTeam')}</Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              The leader answers posts that name no bot. Pick {String(MIN_GROUP_MEMBERS)}–
-              {String(MAX_GROUP_MEMBERS)} bots total.
+              {t('sidebar.team.newDescription', { min: MIN_GROUP_MEMBERS, max: MAX_GROUP_MEMBERS })}
             </Dialog.Description>
             <label className="group-field">
-              <span className="group-field-label">Name</span>
+              <span className="group-field-label">{t('sidebar.team.name')}</span>
               <input
                 className="text-input"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="Research desk"
+                placeholder={t('sidebar.team.namePlaceholder')}
                 maxLength={80}
               />
             </label>
             <fieldset className="group-members">
               <legend className="group-field-label">
-                Members ({String(memberCount)}/{String(MAX_GROUP_MEMBERS)})
+                {t('sidebar.team.members', { count: memberCount, max: MAX_GROUP_MEMBERS })}
               </legend>
               {coordinator && (
                 <MemberToggle
@@ -123,7 +127,7 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
                   disabled={false}
                   locked
                   onChange={() => undefined}
-                  note="Leader"
+                  note={t('sidebar.team.leader')}
                 />
               )}
               {others.map((agent) => {
@@ -144,7 +148,7 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
             {selected.length > 1 && (
               <RadioGroup.Root
                 className="segmented"
-                aria-label="Team leader"
+                aria-label={t('sidebar.team.teamLeader')}
                 orientation="horizontal"
                 value={coordinator?.id ?? ''}
                 onValueChange={(value) => setLeaderId(value)}
@@ -169,7 +173,7 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
             <div className="memory-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="text-button">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -179,7 +183,7 @@ export function NewGroupDialog({ agents: roster, onClose }: Props) {
                 disabled={!canSubmit}
                 onClick={submit}
               >
-                Create team
+                {t('sidebar.team.create')}
               </button>
             </div>
           </Dialog.Content>

@@ -1,4 +1,5 @@
 import type { BotTemplateView } from './bot-templates'
+import { t } from './i18n'
 import type {
   ModelChainsView,
   NewBotModels,
@@ -320,12 +321,12 @@ export function isOwnerUserTurn(
 export function userBubbleName(
   message: Pick<Message, 'role' | 'senderIsOwner' | 'senderKind' | 'senderId' | 'senderName'>,
 ): string {
-  if (isOwnerUserTurn(message)) return 'You'
+  if (isOwnerUserTurn(message)) return t('sidebar.you')
   const name = message.senderName?.trim()
   if (name) return name
   const id = message.senderId?.trim()
   if (id) return id
-  return message.senderKind === 'bot' ? 'Bot' : 'Sender'
+  return message.senderKind === 'bot' ? t('sidebar.senderBot') : t('sidebar.sender')
 }
 
 const SILENT_OUTPUT_TOKENS = new Set(['NO_REPLY', 'HEARTBEAT_OK', 'ANNOUNCE_SKIP', 'REPLY_SKIP'])

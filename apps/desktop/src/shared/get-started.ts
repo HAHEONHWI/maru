@@ -1,4 +1,5 @@
 import { maruServerMovedText, type MaruServerStatus } from './connection'
+import { t } from './i18n'
 
 export const GET_STARTED_FLOW_VERSION = 1
 
@@ -77,26 +78,26 @@ export interface GetStartedInput {
 function serverDetail(status: MaruServerStatus): string {
   switch (status.kind) {
     case 'connected':
-      return 'Connected.'
+      return t('sidebar.getStarted.connected')
     case 'connecting':
-      return 'Connecting to Maru Server…'
+      return t('sidebar.getStarted.connecting')
     case 'reconnecting':
-      return `Reconnecting to Maru Server. ${status.reason}`
+      return t('sidebar.getStarted.reconnecting', { reason: status.reason })
     case 'refused':
       return status.reason
     case 'moved':
       return maruServerMovedText(status.moved)
     case 'off':
-      return 'The main device holds your bots and conversations and keeps working when this app is closed.'
+      return t('sidebar.getStarted.serverOff')
   }
 }
 
 function accountDetail(accounts: readonly GetStartedAccount[]): string {
   const ready = accounts.find((account) => account.tone === 'ok')
-  if (ready) return `${ready.label} is ready.`
+  if (ready) return t('sidebar.getStarted.accountReady', { label: ready.label })
   const first = accounts[0]
-  if (first) return `${first.label} is added. Finish signing in to use it.`
-  return 'Sign in with a subscription you already pay for, or add an API key.'
+  if (first) return t('sidebar.getStarted.accountAdded', { label: first.label })
+  return t('sidebar.getStarted.accountNone')
 }
 
 export function getStartedSteps(input: GetStartedInput): GetStartedStep[] {
@@ -106,17 +107,14 @@ export function getStartedSteps(input: GetStartedInput): GetStartedStep[] {
     bot: input.bots > 0,
   }
   const titles: Record<GetStartedStepId, string> = {
-    server: 'Choose where Maru lives',
-    account: 'Connect a model account',
-    bot: 'Create your first bot',
+    server: t('sidebar.getStarted.step.server'),
+    account: t('sidebar.getStarted.step.account'),
+    bot: t('sidebar.getStarted.step.bot'),
   }
   const details: Record<GetStartedStepId, string> = {
     server: serverDetail(input.server),
     account: accountDetail(input.accounts),
-    bot:
-      input.bots > 0
-        ? 'Your bot is ready. Pick it in the sidebar.'
-        : 'Start from a template, or from a blank bot.',
+    bot: input.bots > 0 ? t('sidebar.getStarted.botReady') : t('sidebar.getStarted.botNone'),
   }
   const current = GET_STARTED_STEP_IDS.find((id) => !done[id]) ?? null
   return GET_STARTED_STEP_IDS.map((id) => ({

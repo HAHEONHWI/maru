@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setCurrentLanguage } from '../../shared/i18n'
 import { resetBotGroupsCache, saveBotGroups } from './groups'
 import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
@@ -161,5 +162,24 @@ describe('TitleBar sidebar toggle', () => {
       </UiProvider>,
     )
     expect(screen.getByLabelText('Team, team')).toBeTruthy()
+  })
+})
+
+describe('TitleBar in Korean', () => {
+  afterEach(() => {
+    cleanup()
+    setCurrentLanguage('en', ['en-US'])
+  })
+
+  it('labels the toolbar controls in Korean', () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    render(
+      <UiProvider container={document.body}>
+        <TitleBar collapsed onToggleCollapsed={() => {}} onSearch={() => {}} onNewBot={() => {}} />
+      </UiProvider>,
+    )
+    expect(screen.getByRole('button', { name: '사이드바 펼치기' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '새 봇' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '검색 (⌘K)' })).toBeTruthy()
   })
 })

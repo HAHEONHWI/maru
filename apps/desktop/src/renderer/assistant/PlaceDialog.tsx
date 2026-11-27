@@ -16,33 +16,41 @@ import {
   startPlaceRun,
   type PlaceRun,
 } from './placeRun'
+import { t, useT, type MessageKey } from '../i18n'
 
 export type PlaceChoice = ServerPlace['kind']
 
-const TITLES: Record<PlaceChoice, string> = {
-  local: 'This computer',
-  ssh: 'Another computer over ssh',
-  address: 'A computer that already runs Maru',
+const TITLES: Record<PlaceChoice, MessageKey> = {
+  local: 'sidebar.getStarted.place.local',
+  ssh: 'sidebar.place.title.ssh',
+  address: 'sidebar.getStarted.place.address',
+}
+
+const STAGE_STATES: Record<PlaceRun['rows'][number]['state'], MessageKey> = {
+  waiting: 'sidebar.place.state.waiting',
+  running: 'sidebar.place.state.running',
+  done: 'sidebar.place.state.done',
+  failed: 'sidebar.place.state.failed',
 }
 
 function plan(place: ServerPlace): string[] {
   switch (place.kind) {
     case 'local':
       return [
-        'Check for Node 24 or newer, npm, tmux 3.2 or newer, and 1 GB free.',
-        'Install Maru Server in your home folder, without sudo, and start its user service.',
-        'Pair this app with it.',
+        t('sidebar.place.plan.localCheck'),
+        t('sidebar.place.plan.localInstall'),
+        t('sidebar.place.plan.localPair'),
       ]
     case 'ssh': {
-      const host = place.host || 'the host'
+      const host = place.host || t('sidebar.place.theHost')
       return [
-        `Check ${host} over ssh: Linux or macOS, Node 24 or newer, npm, tmux 3.2 or newer, 1 GB free.`,
-        `Install Maru Server on ${host} in your home folder and start its user service. A server that is already there is kept.`,
-        'Get a pairing code over ssh and pair this app through an ssh port forward.',
+        t('sidebar.place.plan.sshCheck', { host }),
+        t('sidebar.place.plan.sshInstall', { host }),
+        t('sidebar.place.plan.sshPair'),
       ]
     }
     case 'address':
-      return ['Check the address.', 'Pair this app with the code.']
+      return [t('sidebar.place.plan.addressCheck'), t('sidebar.place.plan.addressPair')]
   }
 }
 
@@ -53,6 +61,7 @@ function StageMark({ state }: { state: PlaceRun['rows'][number]['state'] }) {
 }
 
 function Stages({ run }: { run: PlaceRun }) {
+  const t = useT()
   return (
     <ol className="place-stages">
       {run.rows.map((row) => (
@@ -61,8 +70,8 @@ function Stages({ run }: { run: PlaceRun }) {
             <StageMark state={row.state} />
           </span>
           <span className="place-stage-label">
-            {STAGE_LABELS[row.stage]}
-            <span className="sr-only">, {row.state}</span>
+            {t(STAGE_LABELS[row.stage])}
+            <span className="sr-only">, {t(STAGE_STATES[row.state])}</span>
           </span>
           {row.line ? (
             <span className="place-stage-line" role={row.state === 'failed' ? 'alert' : undefined}>
@@ -84,18 +93,19 @@ function PlaceFields({
   place: ServerPlace
   onChange(place: ServerPlace): void
 }) {
+  const t = useT()
   const listId = useId()
   if (place.kind === 'ssh') {
     return (
       <label className="place-field">
-        <span>ssh host</span>
+        <span>{t('sidebar.place.sshHost')}</span>
         <input
           className="text-input"
-          aria-label="ssh host"
+          aria-label={t('sidebar.place.sshHost')}
           list={listId}
           spellCheck={false}
           autoComplete="off"
-          placeholder="An alias from your ssh config"
+          placeholder={t('sidebar.place.sshHostPlaceholder')}
           value={place.host}
           onChange={(event) => onChange({ kind: 'ssh', host: event.target.value })}
         />
@@ -111,10 +121,10 @@ function PlaceFields({
     return (
       <>
         <label className="place-field">
-          <span>Address</span>
+          <span>{t('sidebar.place.address')}</span>
           <input
             className="text-input"
-            aria-label="Maru Server address"
+            aria-label={t('sidebar.place.serverAddress')}
             spellCheck={false}
             autoComplete="off"
             placeholder="wss://maru.example.com"
@@ -123,16 +133,16 @@ function PlaceFields({
           />
         </label>
         <label className="place-field">
-          <span>Pairing code</span>
+          <span>{t('sidebar.place.pairingCode')}</span>
           <input
             className="text-input"
-            aria-label="Pairing code"
+            aria-label={t('sidebar.place.pairingCode')}
             spellCheck={false}
             autoComplete="off"
             value={place.code}
             onChange={(event) => onChange({ ...place, code: event.target.value })}
           />
-          <small>Run maru device pair there. The code works once, for ten minutes.</small>
+          <small>{t('sidebar.place.pairingHint')}</small>
         </label>
       </>
     )
@@ -161,6 +171,7 @@ type Props = {
 }
 
 export function PlaceDialog({ choice, api, onClose }: Props) {
+  const t = useT()
   const container = usePortalContainer()
   const titleId = useId()
   const [place, setPlace] = useState<ServerPlace>(() => initialPlace(choice))
@@ -221,12 +232,12 @@ export function PlaceDialog({ choice, api, onClose }: Props) {
           data-choice={choice}
         >
           <Dialog.Title className="runs-dialog-title" id={titleId}>
-            {TITLES[choice]}
+            {t(TITLES[choice])}
           </Dialog.Title>
           {run === null ? (
             <>
               <PlaceFields hosts={hosts} place={place} onChange={setPlace} />
-              <p className="runs-dialog-description">This app will:</p>
+              <p className="runs-dialog-description">{t('sidebar.place.planIntro')}</p>
               <ol className="place-plan">
                 {plan(trimmed(place)).map((step) => (
                   <li key={step}>{step}</li>
@@ -243,14 +254,14 @@ export function PlaceDialog({ choice, api, onClose }: Props) {
           ))}
           {run?.result === 'connected' ? (
             <p className="runs-dialog-description" role="status">
-              Connected. Your bots will live here.
+              {t('sidebar.place.connected')}
             </p>
           ) : null}
           <div className="runs-dialog-actions">
             {run === null ? (
               <>
                 <button type="button" className="runs-button" onClick={close}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -258,28 +269,30 @@ export function PlaceDialog({ choice, api, onClose }: Props) {
                   disabled={invalid !== null}
                   onClick={() => void go('check')}
                 >
-                  {choice === 'address' ? 'Pair' : 'Install and connect'}
+                  {choice === 'address'
+                    ? t('sidebar.place.pair')
+                    : t('sidebar.place.installAndConnect')}
                 </button>
               </>
             ) : running ? (
               <button type="button" className="runs-button" onClick={() => void api.cancelPlace()}>
-                Cancel
+                {t('common.cancel')}
               </button>
             ) : run.result === 'connected' ? (
               <button type="button" className="runs-button runs-button-primary" onClick={onClose}>
-                Done
+                {t('common.done')}
               </button>
             ) : (
               <>
                 <button type="button" className="runs-button" onClick={onClose}>
-                  Choose another place
+                  {t('sidebar.place.chooseAnother')}
                 </button>
                 <button
                   type="button"
                   className="runs-button runs-button-primary"
                   onClick={() => void go(retryFrom ?? 'check')}
                 >
-                  Try again
+                  {t('common.tryAgain')}
                 </button>
               </>
             )}

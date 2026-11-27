@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import type { Agent } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { useAssistant, usePortalContainer } from './context'
+import { useT } from '../i18n'
 
 type Props = {
   agent: Agent
@@ -9,6 +10,7 @@ type Props = {
 }
 
 export function DeleteAgentDialog({ agent, onClose }: Props) {
+  const t = useT()
   const { store } = useAssistant()
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const container = usePortalContainer()
@@ -24,15 +26,29 @@ export function DeleteAgentDialog({ agent, onClose }: Props) {
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="memory-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="memory-dialog-title">Delete {name}?</Dialog.Title>
+            <Dialog.Title className="memory-dialog-title">
+              {t('sidebar.deleteConfirm', { name })}
+            </Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              This removes <strong>{name}</strong> (<code>{agent.id}</code>) from Maru Server. Local
-              appearance and pin state for this bot are cleared. The default bot cannot be deleted.
+              {t('sidebar.deleteBot.description', {
+                name: '\u0000name\u0000',
+                id: '\u0000id\u0000',
+              })
+                .split('\u0000')
+                .map((part, index) =>
+                  index % 2 === 0 ? (
+                    part
+                  ) : part === 'name' ? (
+                    <strong key={index}>{name}</strong>
+                  ) : (
+                    <code key={index}>{agent.id}</code>
+                  ),
+                )}
             </Dialog.Description>
             <div className="memory-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="text-button">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -42,7 +58,7 @@ export function DeleteAgentDialog({ agent, onClose }: Props) {
                 disabled={agent.isDefault}
                 onClick={confirm}
               >
-                Delete bot
+                {t('sidebar.deleteBot')}
               </button>
             </div>
           </Dialog.Content>

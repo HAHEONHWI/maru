@@ -5,6 +5,7 @@ import {
   type UpdaterSnapshot,
 } from '../../shared/updater'
 import type { AssistantState } from './store'
+import { t } from '../i18n'
 
 export function assistantWorkRunning(state: AssistantState): boolean {
   return (
@@ -45,7 +46,7 @@ export async function installReadyUpdate(input: {
   if (!TERMINAL.has(snapshot.status.kind)) snapshot = await waitForTerminal(input)
   if (snapshot.status.kind === 'error') return { kind: 'failed', message: snapshot.status.message }
   if (snapshot.status.kind !== 'ready') {
-    return { kind: 'failed', message: 'The update is not ready yet.' }
+    return { kind: 'failed', message: t('sidebar.update.notReady') }
   }
   if (!input.confirmed) {
     const workspaceRunsRunning = await input.workspaceRunning().catch(() => false)

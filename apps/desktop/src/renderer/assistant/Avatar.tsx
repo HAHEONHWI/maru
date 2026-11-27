@@ -1,6 +1,7 @@
 import type { AvatarId, ResolvedAgentAppearance } from '../../shared/agent-appearance'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatarIcon } from './avatars'
+import { useT } from '../i18n'
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -35,10 +36,11 @@ export function AvatarPreview({
   return <Avatar appearance={{ avatarId, colorSlot, displayName: '' }} size={size} />
 }
 
-export function CountBadge({ count, label }: { count: number; label: string }) {
+export function CountBadge({ count }: { count: number }) {
+  const t = useT()
   if (count <= 0) return null
   return (
-    <span className="count-badge" aria-label={`${count} ${label}`}>
+    <span className="count-badge" aria-label={t('sidebar.unreadCount', { count })}>
       {count > 99 ? '99+' : count}
     </span>
   )

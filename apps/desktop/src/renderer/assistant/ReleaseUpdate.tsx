@@ -9,6 +9,7 @@ import type { AssistantState } from './store'
 import { useAssistantState, usePortalContainer } from './context'
 import './release-update.css'
 import { assistantWorkRunning, installReadyUpdate, releaseText } from './release-update'
+import { t, useT } from '../i18n'
 
 function shownGate(snapshot: { readonly gate?: UpdateGate } | null): UpdateGate {
   if (!snapshot?.gate) return { kind: 'hidden' }
@@ -74,7 +75,7 @@ function useReleaseInstall(state: AssistantState) {
           setBusy(false)
         }
       } catch (error) {
-        setProblem(error instanceof Error ? error.message : 'The update did not start.')
+        setProblem(error instanceof Error ? error.message : t('sidebar.update.didNotStart'))
         setBusy(false)
       }
     },
@@ -97,10 +98,11 @@ export function ForcedUpdateScreen({
   label: string
   onUpdate(): void
 }) {
+  const t = useT()
   return (
     <div className="forced-update" role="alertdialog" aria-labelledby="forced-update-title">
       <h2 id="forced-update-title" className="sr-only">
-        Update Maru
+        {t('sidebar.update.title')}
       </h2>
       <p className="forced-update-text">{text}</p>
       {problem ? <p className="forced-update-problem">{problem}</p> : null}
@@ -134,20 +136,23 @@ export function OptionalUpdateDialog({
   onLater(): void
   onRestart(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onLater()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="confirm-dialog" role="alertdialog">
-            <Dialog.Title className="confirm-dialog-title">Restart to update</Dialog.Title>
+            <Dialog.Title className="confirm-dialog-title">
+              {t('sidebar.update.restartToUpdate')}
+            </Dialog.Title>
             <Dialog.Description className="confirm-dialog-description">
               {warning ? restartWithActiveWorkMessage() : text}
             </Dialog.Description>
             {problem ? <p className="forced-update-problem">{problem}</p> : null}
             <div className="confirm-dialog-actions">
               <button type="button" className="text-button" disabled={busy} onClick={onLater}>
-                Later
+                {t('sidebar.update.later')}
               </button>
               <button
                 type="button"
@@ -156,7 +161,7 @@ export function OptionalUpdateDialog({
                 disabled={busy}
                 onClick={onRestart}
               >
-                {warning ? 'Restart anyway' : 'Restart to update'}
+                {warning ? t('sidebar.update.restartAnyway') : t('sidebar.update.restartToUpdate')}
               </button>
             </div>
           </Dialog.Content>
@@ -167,14 +172,15 @@ export function OptionalUpdateDialog({
 }
 
 function ForcedController({ text }: { text: string }) {
+  const t = useT()
   const state = useAssistantState()
   const install = useReleaseInstall(state)
   return (
     <ForcedUpdateScreen
-      text={releaseText(text, 'Update Maru to continue.')}
+      text={releaseText(text, t('sidebar.update.toContinue'))}
       problem={install.warning ? restartWithActiveWorkMessage() : install.problem}
       busy={install.busy}
-      label={install.warning ? 'Restart anyway' : 'Update'}
+      label={install.warning ? t('sidebar.update.restartAnyway') : t('sidebar.update.update')}
       onUpdate={() => void install.go(install.warning)}
     />
   )

@@ -45,6 +45,7 @@ import { paneAccessibleName, paneTabTitle } from '../workspace/paneLabel'
 import { useArtifactTabNames } from '../workspace/useArtifactTabNames'
 import { artifactTabNamesVersion } from '../workspace/artifactTabNames'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
+import { t, useT } from '../i18n'
 
 const MAX_SESSIONS_IDLE = 5
 const MAX_SESSIONS_MATCHED = 8
@@ -129,21 +130,23 @@ function matches(query: string, ...fields: string[]): boolean {
 
 function paneTitle(pane: PaneNode, agents: readonly Agent[]): string {
   if (pane.kind === 'chat') {
-    if (!pane.ref) return 'Chat'
+    if (!pane.ref) return t('sidebar.palette.chatPane')
     const sessionAgent = agents.find((agent) => pane.ref?.includes(`:${agent.id}:`))
     return sessionAgent
       ? agentAppearanceStore.resolve(sessionAgent.id, sessionAgent.name).displayName
-      : 'Chat'
+      : t('sidebar.palette.chatPane')
   }
   if (pane.kind === 'terminal')
-    return pane.ref ? (parseSessionKey(pane.ref)?.id ?? 'Terminal') : 'Terminal'
+    return pane.ref
+      ? (parseSessionKey(pane.ref)?.id ?? t('sidebar.palette.terminalPane'))
+      : t('sidebar.palette.terminalPane')
   if (pane.kind === 'run') {
     const id = pane.ref ? parseSessionKey(pane.ref)?.id : null
-    return id ? runName(id) : 'Run'
+    return id ? runName(id) : t('sidebar.palette.runPane')
   }
-  if (pane.kind === 'browser') return pane.ref ?? 'Browser'
+  if (pane.kind === 'browser') return pane.ref ?? t('sidebar.palette.browserPane')
   if (pane.kind === 'artifact') return paneTabTitle(pane)
-  return 'New pane'
+  return t('sidebar.palette.newPane')
 }
 
 function paneIcon(pane: PaneNode): IconName {
@@ -279,7 +282,7 @@ function buildRootSections(
             id: `subagent:${subagent.sessionKey}`,
             sessionKey: subagent.sessionKey,
             title: subagent.label,
-            detail: 'Subagent',
+            detail: t('sidebar.palette.subagent'),
             icon: 'subagents' as const,
           }))
 
@@ -290,7 +293,7 @@ function buildRootSections(
       urlItems.push({
         kind: 'open-url',
         id: `open-url:${normalized.url}`,
-        title: `Open ${normalized.url} in browser pane`,
+        title: t('sidebar.palette.openUrlIn', { url: normalized.url }),
         url: normalized.url,
         icon: 'globe',
       })
@@ -298,15 +301,15 @@ function buildRootSections(
   }
 
   return [
-    { label: 'Bots', items: agentItems },
-    { label: 'Chats', items: sessionItems },
-    { label: 'Documents', items: documentItems },
+    { label: t('sidebar.palette.section.bots'), items: agentItems },
+    { label: t('sidebar.palette.section.chats'), items: sessionItems },
+    { label: t('sidebar.palette.section.documents'), items: documentItems },
     {
-      label: 'Workspace',
+      label: t('sidebar.palette.section.workspace'),
       items: workspaceActions.map((action) => actionItem(action, platform, ctx)),
     },
     {
-      label: 'Open',
+      label: t('sidebar.palette.section.open'),
       items: [
         ...openActions.map((action) => actionItem(action, platform, ctx)),
         ...subagentItems,
@@ -314,7 +317,7 @@ function buildRootSections(
       ],
     },
     {
-      label: 'Settings',
+      label: t('sidebar.palette.section.settings'),
       items: settingsActions.map((action) => actionItem(action, platform, ctx)),
     },
   ].filter((section) => section.items.length > 0)
@@ -349,16 +352,18 @@ function buildNestedSections(
         }
       })
       .filter((item) => matches(query, item.title, item.detail, item.pane.kind))
-    return [{ label: 'Panes', items }].filter((section) => section.items.length > 0)
+    return [{ label: t('sidebar.palette.section.panes'), items }].filter(
+      (section) => section.items.length > 0,
+    )
   }
 
   if (nested === 'move-pane') {
     const moves: PaletteItem[] = (
       [
-        { direction: 'left' as const, title: 'Move left', shortcut: null },
-        { direction: 'right' as const, title: 'Move right', shortcut: null },
-        { direction: 'up' as const, title: 'Move up', shortcut: null },
-        { direction: 'down' as const, title: 'Move down', shortcut: null },
+        { direction: 'left' as const, title: t('sidebar.palette.moveLeft'), shortcut: null },
+        { direction: 'right' as const, title: t('sidebar.palette.moveRight'), shortcut: null },
+        { direction: 'up' as const, title: t('sidebar.moveUp'), shortcut: null },
+        { direction: 'down' as const, title: t('sidebar.moveDown'), shortcut: null },
       ] as const
     )
       .map((move) => ({
@@ -370,7 +375,9 @@ function buildNestedSections(
         icon: 'grip' as const,
       }))
       .filter((item) => matches(query, item.title, 'move', 'pane'))
-    return [{ label: 'Move', items: moves }].filter((section) => section.items.length > 0)
+    return [{ label: t('sidebar.palette.section.move'), items: moves }].filter(
+      (section) => section.items.length > 0,
+    )
   }
 
   if (nested === 'open-session') {
@@ -399,7 +406,9 @@ function buildNestedSections(
         icon: 'bolt' as const,
       })),
     ].filter((item) => matches(query, item.title, item.detail))
-    return [{ label: 'Terminals and runs', items }].filter((section) => section.items.length > 0)
+    return [{ label: t('sidebar.palette.section.runs'), items }].filter(
+      (section) => section.items.length > 0,
+    )
   }
 
   if (nested === 'open-url') {
@@ -409,12 +418,12 @@ function buildNestedSections(
     if (normalized.kind === 'refuse') return []
     return [
       {
-        label: 'Open URL',
+        label: t('sidebar.palette.section.openUrl'),
         items: [
           {
             kind: 'open-url',
             id: `open-url:${normalized.url}`,
-            title: `Open ${normalized.url} in browser pane`,
+            title: t('sidebar.palette.openUrlIn', { url: normalized.url }),
             url: normalized.url,
             icon: 'globe',
           },
@@ -494,6 +503,7 @@ type Props = {
 }
 
 export function CommandPalette({ onClose, onOpenSettings }: Props) {
+  const translate = useT()
   const { store, platform } = useAssistant()
   const documentsRevision = useDocumentsRevision()
   useArtifactTabNames()
@@ -541,7 +551,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
         choice,
         files,
       }))
-      return items.length > 0 ? [{ label: 'Artifacts', items }] : []
+      return items.length > 0
+        ? [{ label: translate('sidebar.palette.section.artifacts'), items }]
+        : []
     }
     if (mode.kind === 'nested') {
       return buildNestedSections(mode.nested, query, platform, agents, listing, artifactNames)
@@ -560,6 +572,7 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
     listing,
     state,
     ctx,
+    translate,
   ])
 
   const items = sections.flatMap((section) => section.items)
@@ -651,18 +664,18 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
   const placeholder =
     mode.kind === 'nested'
       ? mode.nested === 'open-url'
-        ? 'Type a URL…'
-        : `Filter ${mode.title.replace(/…$/, '')}…`
-      : 'Search bots, chats, actions…'
+        ? translate('sidebar.palette.typeUrl')
+        : translate('sidebar.palette.filter', { title: mode.title.replace(/…$/, '') })
+      : translate('sidebar.palette.searchPlaceholder')
 
-  const ariaLabel = mode.kind === 'nested' ? mode.title : 'Search bots, chats, actions'
+  const ariaLabel = mode.kind === 'nested' ? mode.title : translate('sidebar.palette.searchLabel')
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="top">
           <Dialog.Content className="palette" aria-describedby={undefined}>
-            <Dialog.Title className="sr-only">Command palette</Dialog.Title>
+            <Dialog.Title className="sr-only">{translate('sidebar.palette.title')}</Dialog.Title>
             <div className="palette-search">
               <Icon name="search" size={18} />
               <input
@@ -685,7 +698,9 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
             <div className="palette-list" id="palette-list" role="listbox" ref={list}>
               {sections.length === 0 && (
                 <p className="palette-empty">
-                  {query ? `No results for “${query}”.` : 'Nothing to show.'}
+                  {query
+                    ? translate('sidebar.palette.noResults', { query })
+                    : translate('sidebar.palette.nothing')}
                 </p>
               )}
               {sections.map((section) => (

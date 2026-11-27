@@ -1,3 +1,5 @@
+import type { MessageKey } from './i18n'
+
 export const AVATAR_IDS = [
   'ball',
   'cloud',
@@ -15,19 +17,19 @@ export const AVATAR_IDS = [
 
 export type AvatarId = (typeof AVATAR_IDS)[number]
 
-export const AVATAR_LABELS: Record<AvatarId, string> = {
-  ball: 'Ball',
-  cloud: 'Cloud',
-  square: 'Square',
-  star: 'Star',
-  cluster: 'Cluster',
-  bean: 'Bean',
-  flower: 'Flower',
-  teardrop: 'Teardrop',
-  capsule: 'Capsule',
-  pick: 'Pick',
-  gem: 'Gem',
-  splat: 'Splat',
+export const AVATAR_LABELS: Record<AvatarId, MessageKey> = {
+  ball: 'sidebar.avatar.ball',
+  cloud: 'sidebar.avatar.cloud',
+  square: 'sidebar.avatar.square',
+  star: 'sidebar.avatar.star',
+  cluster: 'sidebar.avatar.cluster',
+  bean: 'sidebar.avatar.bean',
+  flower: 'sidebar.avatar.flower',
+  teardrop: 'sidebar.avatar.teardrop',
+  capsule: 'sidebar.avatar.capsule',
+  pick: 'sidebar.avatar.pick',
+  gem: 'sidebar.avatar.gem',
+  splat: 'sidebar.avatar.splat',
 }
 
 const LEGACY_AVATAR_IDS: Readonly<Record<string, AvatarId>> = {

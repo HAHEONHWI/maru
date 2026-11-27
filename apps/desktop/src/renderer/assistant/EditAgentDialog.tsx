@@ -16,6 +16,7 @@ import type { Agent } from '../../shared/assistant'
 import { agentAppearanceStore } from './agentAppearance'
 import { AvatarPreview } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
+import { useT } from '../i18n'
 
 type Props = {
   agent: Agent
@@ -23,6 +24,7 @@ type Props = {
 }
 
 export function EditAgentDialog({ agent, onClose }: Props) {
+  const t = useT()
   const container = usePortalContainer()
   const { serverSettings = null } = useAssistant()
   const server = serverSettings
@@ -95,11 +97,11 @@ export function EditAgentDialog({ agent, onClose }: Props) {
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="edit-agent" aria-describedby={undefined}>
-            <Dialog.Title className="edit-agent-title">Edit agent</Dialog.Title>
+            <Dialog.Title className="edit-agent-title">{t('sidebar.editAgent')}</Dialog.Title>
             <div className="edit-agent-preview">
               <AvatarPreview avatarId={avatarId} colorSlot={colorSlot} size="xl" />
               <label className="edit-agent-field">
-                <span className="edit-agent-label">Display name</span>
+                <span className="edit-agent-label">{t('sidebar.displayName')}</span>
                 <input
                   className="edit-agent-input"
                   value={displayName}
@@ -110,8 +112,12 @@ export function EditAgentDialog({ agent, onClose }: Props) {
             </div>
 
             <fieldset className="edit-agent-fieldset">
-              <legend className="edit-agent-label">Avatar</legend>
-              <div className="edit-agent-avatars" role="radiogroup" aria-label="Avatar">
+              <legend className="edit-agent-label">{t('sidebar.avatar')}</legend>
+              <div
+                className="edit-agent-avatars"
+                role="radiogroup"
+                aria-label={t('sidebar.avatar')}
+              >
                 {AVATAR_IDS.map((id) => (
                   <button
                     key={id}
@@ -119,7 +125,7 @@ export function EditAgentDialog({ agent, onClose }: Props) {
                     className="edit-agent-avatar-choice"
                     role="radio"
                     aria-checked={avatarId === id}
-                    aria-label={AVATAR_LABELS[id]}
+                    aria-label={t(AVATAR_LABELS[id])}
                     data-selected={avatarId === id || undefined}
                     onClick={() => setAvatarId(id)}
                   >
@@ -130,8 +136,8 @@ export function EditAgentDialog({ agent, onClose }: Props) {
             </fieldset>
 
             <fieldset className="edit-agent-fieldset">
-              <legend className="edit-agent-label">Color</legend>
-              <div className="edit-agent-colors" role="radiogroup" aria-label="Color">
+              <legend className="edit-agent-label">{t('sidebar.color')}</legend>
+              <div className="edit-agent-colors" role="radiogroup" aria-label={t('sidebar.color')}>
                 {Array.from({ length: AVATAR_COLOR_COUNT }, (_, index) => {
                   const slot = index + 1
                   return (
@@ -141,7 +147,7 @@ export function EditAgentDialog({ agent, onClose }: Props) {
                       className="edit-agent-color-choice"
                       role="radio"
                       aria-checked={colorSlot === slot}
-                      aria-label={`Color ${slot}`}
+                      aria-label={t('sidebar.colorSlot', { slot })}
                       data-selected={colorSlot === slot || undefined}
                       style={{ background: avatarColor(slot).body }}
                       onClick={() => setColorSlot(slot)}
@@ -153,7 +159,7 @@ export function EditAgentDialog({ agent, onClose }: Props) {
 
             {error && (
               <p className="memory-dialog-description" data-tone="danger" role="alert">
-                Couldn’t save on Maru Server: {error}
+                {t('sidebar.saveOnServerFailed', { error })}
               </p>
             )}
 
@@ -164,12 +170,12 @@ export function EditAgentDialog({ agent, onClose }: Props) {
                 onClick={() => void reset()}
                 disabled={saving}
               >
-                Reset
+                {t('sidebar.reset')}
               </button>
               <span className="edit-agent-actions-spacer" />
               <Dialog.Close asChild>
                 <button type="button" className="text-button" disabled={saving}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -179,7 +185,7 @@ export function EditAgentDialog({ agent, onClose }: Props) {
                 onClick={() => void save()}
                 disabled={saving}
               >
-                Save
+                {t('common.save')}
               </button>
             </div>
           </Dialog.Content>

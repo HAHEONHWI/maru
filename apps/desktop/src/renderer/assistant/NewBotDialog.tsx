@@ -8,13 +8,14 @@ import {
   DISPLAY_NAME_MAX,
   type AvatarId,
 } from '../../shared/agent-appearance'
-import type { BotTemplateView } from '../../shared/bot-templates'
+import { botTemplateText, type BotTemplateView } from '../../shared/bot-templates'
 import { NO_NEW_BOT_MODELS, type NewBotModels } from '../../shared/model-chains'
 import { agentAppearanceStore } from './agentAppearance'
 import { AvatarPreview } from './Avatar'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant, usePortalContainer } from './context'
 import { IconButton } from './ui'
+import { useT } from '../i18n'
 
 type Props = {
   onClose(): void
@@ -26,6 +27,7 @@ function isDismissControl(target: EventTarget | null): boolean {
 }
 
 export function NewBotDialog({ onClose, initialTemplate }: Props) {
+  const t = useT()
   const { store } = useAssistant()
   const container = usePortalContainer()
   const nameRef = useRef<HTMLInputElement>(null)
@@ -64,7 +66,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
       const first = list.find((template) => template.id === initialTemplate)
       if (!first) return
       setTemplateId(first.id)
-      if (!nameTypedRef.current) setName(first.name)
+      if (!nameTypedRef.current) setName(botTemplateText(first).name)
     })
     return () => {
       live = false
@@ -76,7 +78,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
   const pickTemplate = (next: BotTemplateView | null) => {
     setTemplateId(next?.id ?? null)
     if (nameTypedRef.current) return
-    setName(next?.name ?? '')
+    setName(next ? botTemplateText(next).name : '')
   }
 
   const canSubmit = name.trim().length > 0 && !busy && !needsModel
@@ -121,10 +123,10 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
             }}
           >
             <header className="new-bot-header">
-              <Dialog.Title className="edit-agent-title">New bot</Dialog.Title>
+              <Dialog.Title className="edit-agent-title">{t('sidebar.newBot')}</Dialog.Title>
               <Dialog.Close asChild>
                 <IconButton
-                  label="Close"
+                  label={t('common.close')}
                   icon="close"
                   iconSize={16}
                   data-dismiss=""
@@ -144,13 +146,13 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                   <AvatarPreview avatarId={avatarId} colorSlot={colorSlot} size="xl" />
                 </div>
                 <label className="new-bot-name-field">
-                  <span className="sr-only">Name</span>
+                  <span className="sr-only">{t('sidebar.newBot.name')}</span>
                   <input
                     ref={nameRef}
                     className="edit-agent-input new-bot-name"
                     value={name}
                     maxLength={DISPLAY_NAME_MAX}
-                    placeholder="Name your bot"
+                    placeholder={t('sidebar.newBot.namePlaceholder')}
                     disabled={busy}
                     onChange={(event) => {
                       nameTypedRef.current = event.target.value !== ''
@@ -164,7 +166,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                     <fieldset
                       className="new-bot-templates"
                       role="radiogroup"
-                      aria-label="Start from"
+                      aria-label={t('sidebar.newBot.startFrom')}
                       disabled={busy}
                     >
                       <button
@@ -175,7 +177,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                         data-selected={template === null || undefined}
                         onClick={() => pickTemplate(null)}
                       >
-                        Blank
+                        {t('sidebar.newBot.blank')}
                       </button>
                       {templates.map((entry) => (
                         <button
@@ -187,26 +189,26 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                           data-selected={template?.id === entry.id || undefined}
                           onClick={() => pickTemplate(entry)}
                         >
-                          {entry.name}
+                          {botTemplateText(entry).name}
                         </button>
                       ))}
                     </fieldset>
                     <p className="new-bot-template-note">
                       {template
-                        ? template.description
-                        : 'Starts with no instructions. Add them later in the bot’s files.'}
+                        ? botTemplateText(template).description
+                        : t('sidebar.newBot.blankNote')}
                     </p>
                   </div>
                 ) : null}
 
                 {models.options.length > 0 ? (
                   <div className="new-bot-model">
-                    <span className="new-bot-model-label">Model</span>
+                    <span className="new-bot-model-label">{t('sidebar.newBot.model')}</span>
                     <ChoiceMenu
-                      name="Model for the new bot"
+                      name={t('sidebar.newBot.modelFor')}
                       text={
                         models.options.find((option) => option.ref === model)?.name ??
-                        'Pick a model'
+                        t('sidebar.newBot.pickModel')
                       }
                       tone={needsModel ? 'warning' : undefined}
                       availability={
@@ -214,7 +216,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                           ? { ok: true }
                           : {
                               ok: false,
-                              reason: 'No model account is ready. Check Settings → Account.',
+                              reason: t('sidebar.newBot.noModelAccount'),
                             }
                       }
                       items={models.options.map((option) => ({
@@ -237,7 +239,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                 <fieldset
                   className="new-bot-shapes"
                   role="radiogroup"
-                  aria-label="Avatar"
+                  aria-label={t('sidebar.avatar')}
                   disabled={busy}
                 >
                   {AVATAR_IDS.map((id) => (
@@ -247,7 +249,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                       className="new-bot-shape"
                       role="radio"
                       aria-checked={avatarId === id}
-                      aria-label={AVATAR_LABELS[id]}
+                      aria-label={t(AVATAR_LABELS[id])}
                       data-selected={avatarId === id || undefined}
                       onClick={() => setAvatarId(id)}
                     >
@@ -259,7 +261,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                 <fieldset
                   className="new-bot-colors"
                   role="radiogroup"
-                  aria-label="Color"
+                  aria-label={t('sidebar.color')}
                   disabled={busy}
                 >
                   {Array.from({ length: AVATAR_COLOR_COUNT }, (_, index) => {
@@ -271,7 +273,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                         className="new-bot-color"
                         role="radio"
                         aria-checked={colorSlot === slot}
-                        aria-label={`Color ${String(slot)}`}
+                        aria-label={t('sidebar.colorSlot', { slot })}
                         data-selected={colorSlot === slot || undefined}
                         style={{ background: avatarColor(slot).body }}
                         onClick={() => setColorSlot(slot)}
@@ -284,7 +286,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
               <div className="new-bot-actions">
                 <Dialog.Close asChild>
                   <button type="button" className="text-button" data-dismiss="" disabled={busy}>
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </Dialog.Close>
                 <button
@@ -293,7 +295,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
                   data-variant="primary"
                   disabled={!canSubmit}
                 >
-                  {busy ? 'Creating…' : 'Create'}
+                  {busy ? t('sidebar.newBot.creating') : t('common.create')}
                 </button>
               </div>
             </form>
