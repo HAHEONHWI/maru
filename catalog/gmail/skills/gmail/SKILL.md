@@ -9,6 +9,8 @@ Gmail has two connectors until 2027-02-01:
 - `gmail-mcp` calls Google's own MCP server, `https://gmailmcp.googleapis.com/mcp/v1self`, with one click through Maru's Google client, or with the person's own Google client (below). Prefer it when it is connected.
 - `gmail` calls Google's REST APIs through Maru's gateway, with the one-click sign-in of earlier releases. It keeps working until 2027-02-01. From that date Google's terms for AI tools do not let an agent call the REST APIs, the gateway answers `410`, and only `gmail-mcp` works.
 
+Maru lists `gmail-mcp` only once its Google MCP switch is on, planned for February 2027. Until then the Connectors lines show only `gmail`: use it, and do not ask the person to connect `gmail-mcp`.
+
 The default account of a connector is its first connection. Call it `gmail-mcp` or `gmail`. Another account is `gmail-mcp/<label>`, for example `gmail-mcp/school`. When a request says every Gmail account, list the Connectors lines and read each one, once per account: when the same account is on both connectors, read it through `gmail-mcp`.
 
 ## Tools on `gmail-mcp`
@@ -48,8 +50,8 @@ A personal-mode client serves only the account that created it. For a second Goo
 
 ## What Maru keeps
 
-Workspace data a tool returns is kept in the chat for at most 30 days, then removed. Signing out or removing this connection removes it at once. Google's own terms for AI tools set those limits.
+Once the switch is on, Workspace data a tool returns is kept in the chat for at most 30 days, then removed. Signing out or removing this connection removes it at once. Google's own terms for AI tools set those limits.
 
 ## Before 2027-02-01
 
-Connect `gmail-mcp` for every account that is on `gmail`, then sign the `gmail` connection out. Routines and skills that name `gmail/<label>` move to `gmail-mcp/<label>`; Google's tool names differ from the gateway's.
+Once `gmail-mcp` is listed, connect it for every account that is on `gmail`, then sign the `gmail` connection out. Routines and skills that name `gmail/<label>` move to `gmail-mcp/<label>`; Google's tool names differ from the gateway's.

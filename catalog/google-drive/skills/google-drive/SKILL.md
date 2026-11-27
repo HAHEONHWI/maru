@@ -9,6 +9,8 @@ Google Drive has two connectors until 2027-02-01:
 - `drive-mcp` calls Google's own MCP server, `https://drivemcp.googleapis.com/mcp/v1self`, with one click through Maru's Google client, or with the person's own Google client (below). Prefer it when it is connected.
 - `drive` calls Google's REST APIs through Maru's gateway, with the one-click sign-in of earlier releases. It keeps working until 2027-02-01. From that date Google's terms for AI tools do not let an agent call the REST APIs, the gateway answers `410`, and only `drive-mcp` works.
 
+Maru lists `drive-mcp` only once its Google MCP switch is on, planned for February 2027. Until then the Connectors lines show only `drive`: use it, and do not ask the person to connect `drive-mcp`.
+
 The default account of a connector is its first connection. Call it `drive-mcp` or `drive`. Another account is `drive-mcp/<label>`, for example `drive-mcp/school`. When a request says every Google Drive account, list the Connectors lines and read each one, once per account: when the same account is on both connectors, read it through `drive-mcp`.
 
 ## Tools on `drive-mcp`
@@ -46,8 +48,8 @@ A personal-mode client serves only the account that created it. For a second Goo
 
 ## What Maru keeps
 
-Workspace data a tool returns is kept in the chat for at most 30 days, then removed. Signing out or removing this connection removes it at once. Google's own terms for AI tools set those limits.
+Once the switch is on, Workspace data a tool returns is kept in the chat for at most 30 days, then removed. Signing out or removing this connection removes it at once. Google's own terms for AI tools set those limits.
 
 ## Before 2027-02-01
 
-Connect `drive-mcp` for every account that is on `drive`, then sign the `drive` connection out. Routines and skills that name `drive/<label>` move to `drive-mcp/<label>`; Google's tool names differ from the gateway's.
+Once `drive-mcp` is listed, connect it for every account that is on `drive`, then sign the `drive` connection out. Routines and skills that name `drive/<label>` move to `drive-mcp/<label>`; Google's tool names differ from the gateway's.
