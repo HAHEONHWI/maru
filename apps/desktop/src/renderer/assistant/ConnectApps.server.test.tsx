@@ -203,6 +203,7 @@ describe('Connect apps dialog', () => {
       await openClient(server, async (input) => {
         urls.push(input.serverUrl)
         clients.push([input.clientId, input.clientSecret])
+        if (input.clientId === undefined) return { ok: false, reason: 'needs_client' }
         return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
       }),
     )
@@ -224,12 +225,18 @@ describe('Connect apps dialog', () => {
     expect(view.queryByRole('button', { name: 'Google Calendar' })).toBeNull()
 
     await click(view.getByRole('button', { name: 'Gmail' }))
-    expect(await view.findByRole('link', { name: 'Open Google Cloud console' })).toBeTruthy()
+    expect(await view.findByText(/Choose Advanced, then Go to Maru/)).toBeTruthy()
+    expect(view.queryByLabelText('Client ID')).toBeNull()
     await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    expect((await view.findByRole('alert')).textContent).toBe(
+      'This build of Maru has no built-in Google client. Use your own Google client below.',
+    )
+    expect(await view.findByRole('link', { name: 'Open Google Cloud console' })).toBeTruthy()
+    expect(urls).toEqual([GMAIL_URL])
+    await click(view.getByRole('button', { name: 'Retry Gmail' }))
     expect((await view.findByRole('alert')).textContent).toBe(
       'Enter the client ID and client secret of your Google client.',
     )
-    expect(urls).toEqual([])
     fillGoogleClient(view)
     await click(view.getByRole('button', { name: 'Retry Gmail' }))
     await vi.waitFor(() => {
@@ -238,10 +245,47 @@ describe('Connect apps dialog', () => {
         label: 'primary',
       })
     })
-    expect(urls).toEqual([GMAIL_URL])
-    expect(clients).toEqual([['test-client.apps.googleusercontent.com', 'test-secret']])
+    expect(urls).toEqual([GMAIL_URL, GMAIL_URL])
+    expect(clients).toEqual([
+      [undefined, undefined],
+      ['test-client.apps.googleusercontent.com', 'test-secret'],
+    ])
     expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
     expect(view.getByRole('status').textContent).toContain('Added Gmail')
+  })
+
+  it('connects Gmail with one click when the build has a Google client', async () => {
+    const clients: (string | undefined)[][] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        clients.push([input.clientId, input.clientSecret])
+        return {
+          ok: true,
+          credential: {
+            ...CREDENTIAL,
+            clientId: 'maru-client.apps.googleusercontent.com',
+            resource: input.serverUrl,
+          },
+        }
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({
+        connector: 'gmail-mcp',
+        label: 'primary',
+      })
+    })
+    expect(clients).toEqual([[undefined, undefined]])
+    expect(view.queryByLabelText('Client ID')).toBeNull()
+    expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
   })
 
   it('keeps a failed sign-in on the page with Retry', async () => {
@@ -257,8 +301,6 @@ describe('Connect apps dialog', () => {
     )
     await view.findByRole('button', { name: 'Gmail' })
     await click(view.getByRole('button', { name: 'Gmail' }))
-    await view.findByLabelText('Client ID')
-    fillGoogleClient(view)
     await click(await view.findByRole('button', { name: 'Connect Gmail' }))
     expect((await view.findByRole('alert')).textContent).toContain('The window was closed.')
     expect(view.getByRole('button', { name: 'Retry Gmail' })).toBeTruthy()

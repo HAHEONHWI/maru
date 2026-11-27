@@ -7040,6 +7040,15 @@ p.subscription-add-note {
   text-align: start;
 }
 
+.connector-google-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border-secondary-translucent);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .connect-card-form .google-client-guide {
   padding: var(--space-3) 0;
 }

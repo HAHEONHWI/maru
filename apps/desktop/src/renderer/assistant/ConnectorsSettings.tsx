@@ -342,7 +342,7 @@ export function SignInForm({
       (googleNew || connector.connections.length > 0 ? '' : 'default'),
   )
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [ownApp, setOwnApp] = useState(googleClient || (target.ownApp ?? false))
+  const [ownApp, setOwnApp] = useState(target.ownApp ?? false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [busy, setBusy] = useState(false)
@@ -356,7 +356,7 @@ export function SignInForm({
     labelOk &&
     !missingKey &&
     (!ownApp || clientId.trim() !== '') &&
-    (!googleClient || clientSecret.trim() !== '')
+    (!googleClient || !ownApp || clientSecret.trim() !== '')
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -391,7 +391,11 @@ export function SignInForm({
       return
     }
     if (result.needsClient) setOwnApp(true)
-    setNotice(resultNotice(result))
+    setNotice(
+      result.needsClient && googleClient
+        ? { tone: 'error', text: t('connectors.google.noDefault') }
+        : resultNotice(result),
+    )
   }
 
   const cancel = () => {
@@ -451,27 +455,34 @@ export function SignInForm({
             </div>
           </div>
         ))}
-      {googleClient && <GoogleClientGuide />}
+      {googleClient && !ownApp && (
+        <p className="connector-google-note">{t('connectors.google.unverified')}</p>
+      )}
       {connector.auth === 'oauth' && (
         <>
-          {!googleClient && (
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <span className="settings-row-label">{t('connectors.ownApp')}</span>
-                <span className="settings-row-description">{t('connectors.ownAppHint')}</span>
-              </div>
-              <div className="settings-row-control">
-                <Switch.Root
-                  className="switch"
-                  checked={ownApp}
-                  onCheckedChange={setOwnApp}
-                  aria-label={t('connectors.ownApp')}
-                >
-                  <Switch.Thumb className="switch-thumb" />
-                </Switch.Root>
-              </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-label">
+                {googleClient ? t('connectors.google.ownClient') : t('connectors.ownApp')}
+              </span>
+              <span className="settings-row-description">
+                {googleClient ? t('connectors.google.ownClientHint') : t('connectors.ownAppHint')}
+              </span>
             </div>
-          )}
+            <div className="settings-row-control">
+              <Switch.Root
+                className="switch"
+                checked={ownApp}
+                onCheckedChange={setOwnApp}
+                aria-label={
+                  googleClient ? t('connectors.google.ownClient') : t('connectors.ownApp')
+                }
+              >
+                <Switch.Thumb className="switch-thumb" />
+              </Switch.Root>
+            </div>
+          </div>
+          {ownApp && googleClient && <GoogleClientGuide />}
           {ownApp && (
             <>
               <div className="settings-row">

@@ -437,6 +437,9 @@ export function createFakeConnectors(): ServerConnectorsApi {
       const pace = (globalThis as { __maruConnectPace?: string }).__maruConnectPace
       if (pace === 'hang') return new Promise<ServerConnectorResult>(() => undefined)
       if (pace === 'fail') return { ok: false, error: 'Sign-in did not finish.' }
+      if (pace === 'needs-client' && input.clientId === undefined) {
+        return { ok: false, needsClient: true, error: 'Gmail needs your own app.' }
+      }
       catalog = catalog.map((plugin) =>
         plugin.id === input.plugin ? { ...plugin, installed: true } : plugin,
       )

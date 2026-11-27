@@ -93,16 +93,12 @@ describe('Connect apps layout', () => {
     fireEvent.click(within(gmail).getByRole('button', { name: 'Gmail' }))
     const link = await screen.findByRole('link', { name: 'https://mail.google.com' })
     expect(link.className).toContain('connect-apps-link')
-    expect(screen.getByRole('link', { name: 'Open Google Cloud console' })).toBeTruthy()
+    expect(screen.getByText(/Choose Advanced, then Go to Maru/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: 'Use my own Google client' }))
+    expect(await screen.findByRole('link', { name: 'Open Google Cloud console' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: 'Use my own Google client' }))
+    expect(screen.queryByLabelText('Client ID')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Connect Gmail' }))
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Enter the client ID and client secret of your Google client.',
-    )
-    fireEvent.change(screen.getByLabelText('Client ID'), {
-      target: { value: 'test-client.apps.googleusercontent.com' },
-    })
-    fireEvent.change(screen.getByLabelText('Client secret'), { target: { value: 'test-secret' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Retry Gmail' }))
     const toast = await screen.findByRole('status')
     expect(toast.textContent).toBe('Added Gmail')
     const view = document.querySelector('[data-view]')
