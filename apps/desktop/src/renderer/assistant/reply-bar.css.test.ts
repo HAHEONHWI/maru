@@ -30,15 +30,14 @@ function hasLeftBorder(body: string): boolean {
 }
 
 describe('choice card spacing', () => {
-  it('halves the horizontal insets with token spacing and keeps the vertical rhythm', () => {
+  it('pads the card evenly and centers each option key', () => {
     const card = blockBody(choiceCss, '.choice-card')
-    expect(card).toContain('padding-block: var(--space-4)')
-    expect(card).toContain('padding-inline: var(--space-2)')
+    expect(card).toContain('padding: var(--space-4)')
     expect(card).not.toContain('--space-5')
 
     const option = blockBody(choiceCss, '.choice-card-option')
-    expect(option).toContain('padding-block: var(--space-2)')
-    expect(option).toContain('padding-inline: var(--space-1-5) var(--space-3)')
+    expect(option).toContain('padding: var(--space-2) var(--space-3)')
+    expect(option).toContain('align-items: center')
   })
 })
 
