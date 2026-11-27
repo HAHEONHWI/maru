@@ -53,7 +53,7 @@ import { connectionLines } from "../tools/connector.js";
 import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
-import { composeSystem, contextFor, withSummary } from "./context.js";
+import { composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary } from "./context.js";
 import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
 import {
@@ -173,7 +173,12 @@ class TurnEnded extends Error {
 type RoutineFinisher = (
   db: DatabaseSync,
   nowIso: string,
-  end: { readonly turnId: string; readonly outcome: "done" | "error" | "quiet"; readonly card: string | null },
+  end: {
+    readonly turnId: string;
+    readonly outcome: "done" | "error" | "quiet";
+    readonly card: string | null;
+    readonly answer?: string;
+  },
 ) => void;
 
 let routineFinisher: RoutineFinisher = () => undefined;
@@ -678,12 +683,14 @@ async function collect(
   }
   const compaction = readCompaction(host.db, active.conversationId);
   const base = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
-  const system = last ? [base, STEP_LIMIT_NOTE].filter((part) => part.length > 0).join("\n\n") : base;
+  const replayPrompt =
+    active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
+  const system = [base, replayPrompt ? ROUTINE_DELIVERY_NOTE : "", last ? STEP_LIMIT_NOTE : ""]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
   const storedRows = listStoredMessages(host.db, active.conversationId);
   const throughSeq = compaction.throughSeq;
   const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);
-  const replayPrompt =
-    active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
   const newest = rows.at(-1);
   if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
@@ -1120,23 +1127,37 @@ function writeEndRow(
   }
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
+    const answer = options.answer?.text ?? "";
+    const delivered = lastSentRow(db, turnId);
+    if (delivered !== null) {
+      writeTurnNotice(db, conversationId, delivered, now);
+      flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
+      routineFinisher(db, now, { turnId, outcome: "done", card: delivered, answer });
+      return;
+    }
     const messageId = options.answer?.messageId ?? randomUUID();
     const routineName = routineNameOf(db, routineId);
     const stored = insertMessage(db, {
       id: messageId,
       conversationId,
-      kind: "card",
+      kind: "assistant",
       authorBotId: botId,
       turnId,
-      text: options.answer?.text ?? "",
-      data: { routine: routineId, ...(routineName === null ? {} : { routineName }) },
+      text: answer,
+      data: {
+        post: "reply",
+        attachments: [],
+        model: options.entry ?? null,
+        ...(routineId === null ? {} : { routine: routineId }),
+        ...(routineName === null ? {} : { routineName }),
+      },
       createdAt: now,
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
     flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
-    routineFinisher(db, now, { turnId, outcome: "done", card: stored.id });
+    routineFinisher(db, now, { turnId, outcome: "done", card: stored.id, answer });
     return;
   }
   if (options.state === "done") {
@@ -1436,6 +1457,18 @@ function requireConversation(db: DatabaseSync, id: string): { readonly botId: st
 function botOf(db: DatabaseSync, conversationId: string): string | null {
   const row = db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(conversationId);
   return row === undefined ? null : text(row, "bot_id");
+}
+
+function lastSentRow(db: DatabaseSync, turnId: string): string | null {
+  const row = db
+    .prepare(
+      `SELECT id FROM messages
+       WHERE turn_id = ? AND replaced_by IS NULL
+         AND (kind = 'file' OR (kind = 'progress' AND json_extract(data, '$.send') = 1))
+       ORDER BY seq DESC LIMIT 1`,
+    )
+    .get(turnId);
+  return row === undefined ? null : text(row, "id");
 }
 
 function routineNameOf(db: DatabaseSync, routineId: string | null): string | null {

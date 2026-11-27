@@ -193,7 +193,7 @@ describe("hook deliveries", () => {
     expect(world.logs).toEqual([]);
   });
 
-  it("runs the bot with the instruction and the quoted event, and leaves a card", async () => {
+  it("runs the bot with the instruction and the quoted event, and leaves one bot message", async () => {
     const world = boot({ stream: () => answer("Looks fine") });
     const hook = await added(world, githubParams("hook-1"));
     const body = pullRequest(7);
@@ -214,10 +214,10 @@ describe("hook deliveries", () => {
     expect(prompt).toContain("> event: pull_request.opened\n> repository: octo-org/demo\n> number: 7\n> title: Add a retry");
     expect(prompt).not.toContain(hook.secret);
 
-    const card = world.db.prepare("SELECT text, data FROM messages WHERE kind = 'card'").get();
+    const card = world.db.prepare("SELECT text, data FROM messages WHERE kind = 'assistant' AND json_extract(data, '$.routine') IS NOT NULL").get();
     if (card === undefined) throw new Error("no card");
     expect(text(card, "text")).toBe("Looks fine");
-    expect(JSON.parse(text(card, "data"))).toEqual({ routine: "hook-1", routineName: "Pull requests" });
+    expect(JSON.parse(text(card, "data"))).toMatchObject({ post: "reply", routine: "hook-1", routineName: "Pull requests" });
     expect(runs(world.db)).toEqual([{ event: "pull_request.opened", delivery: "d-1", status: "done", event_text: "" }]);
     expect(readHook(world.db, "hook-1")).toMatchObject({ deliveries: 1, dropped: 0, lastDeliveryAt: NOW, lastRun: { at: NOW, result: "ok" } });
     expect(world.logs).toEqual([{ event: "hook.delivery", fields: { hook: "hook-1", name: "pull_request.opened", result: "queued" } }]);
@@ -297,7 +297,7 @@ describe("hook deliveries", () => {
     held.release();
     await until(() => runs(world.db).every((run) => run.status === "done"), "the queued run did not finish");
     expect(count(world.db, "SELECT count(*) AS n FROM turns")).toBe(2);
-    expect(count(world.db, "SELECT count(*) AS n FROM messages WHERE kind = 'card'")).toBe(2);
+    expect(count(world.db, "SELECT count(*) AS n FROM messages WHERE kind = 'assistant' AND json_extract(data, '$.routine') IS NOT NULL")).toBe(2);
     expect(world.requests.map((request) => firstText(request).includes("> number: 2"))).toEqual([false, true]);
     expect((await send(3)).status).toBe(202);
     await until(() => runs(world.db).length === 3 && runs(world.db).every((run) => run.status === "done"), "the redelivery did not run");

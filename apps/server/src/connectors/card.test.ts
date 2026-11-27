@@ -116,7 +116,7 @@ describe("connect card", () => {
     expect(connectRows(await readMessages(world.client, world.conversation))).toHaveLength(1);
   });
 
-  it("puts a routine card above its connect card and does not continue", async () => {
+  it("puts a routine message above its connect card and does not continue", async () => {
     const scripts = [connectorCall(), reply("morning")];
     let services: Services | undefined;
     const world = await boot(() => scripts.shift() ?? reply("continued"), (value) => {
@@ -132,7 +132,7 @@ describe("connect card", () => {
     });
     await untilDone(world.db, started.turn);
     const messages = await readMessages(world.client, world.conversation);
-    const cardAt = messages.findIndex((message) => message.kind === "card");
+    const cardAt = messages.findIndex((message) => message.kind === "assistant" && message.routine !== undefined);
     const connectAt = messages.findIndex((message) => message.kind === "connect");
     expect(cardAt).toBeGreaterThanOrEqual(0);
     expect(connectAt).toBe(cardAt + 1);

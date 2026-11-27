@@ -13,6 +13,7 @@ import { PairingCodes } from "../devices/pairing.js";
 import { createTicketStore } from "../terminal/tickets.js";
 import { idleMoveLock } from "../primary/lock.test-util.js";
 import { sendConversation, type LoopHost } from "../loop/engine.js";
+import { ROUTINE_DELIVERY_NOTE } from "../loop/context.js";
 import { Hub } from "../protocol/hub.js";
 import { renderEvent } from "../protocol/events.js";
 import {
@@ -31,6 +32,9 @@ import { createRoutine, deleteRoutine, listRoutinesFor } from "./routines.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const HOUR = 3_600_000;
+const ROUTINE_MESSAGES =
+  "SELECT count(*) AS n FROM messages WHERE kind = 'assistant' AND json_extract(data, '$.routine') IS NOT NULL";
+const SHOWN_ROWS = "SELECT count(*) AS n FROM messages WHERE kind IN ('assistant', 'card', 'progress', 'file')";
 const dbs: DatabaseSync[] = [];
 const stops: Array<() => void> = [];
 const gates: { release: () => void }[] = [];
@@ -67,10 +71,11 @@ describe("routine scheduler", () => {
     stops.push(again);
     timer.tick();
     expect(countOf(db, "SELECT count(*) AS n FROM turns WHERE trigger = 'routine'")).toBe(1);
-    expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'card'")).toBe(1);
+    expect(countOf(db, ROUTINE_MESSAGES)).toBe(1);
     expect(unreadOf(db, conversationId)).toBe(1);
-    const card = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
+    const card = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant");
     expect(card?.message.seq).toBe(newestSeq(db, conversationId));
+    expect(card?.message.kind === "assistant" ? card.message.routine : undefined).toBe("routine-due");
     const run = db.prepare("SELECT id, status, card_message_id FROM routine_runs").get();
     if (run === undefined) throw new Error("no run");
     expect(text(run, "status")).toBe("done");
@@ -133,7 +138,7 @@ describe("routine scheduler", () => {
     const stored = db.prepare("SELECT next_run_at FROM routines WHERE id = 'routine-1'").get();
     if (stored === undefined) throw new Error("missing routine");
     expect(textOrNull(stored, "next_run_at")).toBeNull();
-    expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'card'")).toBe(1);
+    expect(countOf(db, ROUTINE_MESSAGES)).toBe(1);
     expect(unreadOf(db, conversationId)).toBe(1);
   });
 
@@ -155,7 +160,7 @@ describe("routine scheduler", () => {
     expect(textOrNull(routineRow(db, "routine-soon"), "last_run_at")).toBe(NOW);
     expect(skippedCard(db, "routine-old")).toBeNull();
     expect(skippedCard(db, "routine-hour")).toBeNull();
-    expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'card'")).toBe(1);
+    expect(countOf(db, ROUTINE_MESSAGES)).toBe(1);
     expect(unreadOf(db, conversationId)).toBe(1);
     expect(countOf(db, "SELECT count(*) AS n FROM turns WHERE trigger = 'routine'")).toBe(1);
   });
@@ -208,7 +213,7 @@ describe("routine scheduler", () => {
     await settle(db, second.turn);
   });
 
-  it("sends the card as assistant text on the next user turn", async () => {
+  it("sends the routine message as assistant text on the next user turn", async () => {
     const db = open();
     const { conversationId } = seed(db);
     insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
@@ -233,6 +238,81 @@ describe("routine scheduler", () => {
       request.messages.some((message) => message.role === "user" && message.text === "what about that"),
     );
     expect(follow?.messages.some((message) => message.role === "assistant" && message.text === "Nothing due")).toBe(true);
+  });
+
+  it("shows only the maru send post of a routine that also wrote a final answer", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
+    const host = hostAt(
+      db,
+      mutableClock(Date.parse(NOW)),
+      providerOf({
+        wire: "messages",
+        stream: async function* () {
+          const turnId = routineTurn(db);
+          await postConversation(
+            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
+            { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
+            { id: "send-1", text: "Two meetings today", key: "send-key", post: "message", conversation: conversationId },
+          );
+          yield* answer("Wrote state.json and filtered 3 items");
+        },
+      }),
+    );
+    const before = unreadOf(db, conversationId);
+    stops.push(startScheduler(host, fakeLater().later));
+    await settle(db, routineTurn(db));
+    expect(countOf(db, SHOWN_ROWS)).toBe(1);
+    const shown = listStoredMessages(db, conversationId).filter((row) => row.message.kind === "assistant");
+    expect(shown.map((row) => row.message.kind === "assistant" ? row.message.text : "")).toEqual(["Two meetings today"]);
+    expect(unreadOf(db, conversationId)).toBe(before + 1);
+    const run = db.prepare("SELECT status, card_message_id, answer FROM routine_runs").get();
+    if (run === undefined) throw new Error("no run");
+    expect(text(run, "status")).toBe("done");
+    expect(text(run, "card_message_id")).toBe("send-1");
+    expect(text(run, "answer")).toBe("Wrote state.json and filtered 3 items");
+    const notices = db.prepare("SELECT ref FROM events WHERE type = 'notice'").all();
+    expect(notices.map((row) => text(row, "ref"))).toEqual(["send-1"]);
+  });
+
+  it("shows the final answer once as a bot message when the routine posted nothing", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const systems: string[] = [];
+    insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
+    const host = hostAt(
+      db,
+      mutableClock(Date.parse(NOW)),
+      providerOf({
+        wire: "messages",
+        stream: async function* (request) {
+          systems.push(request.system ?? "");
+          const turnId = routineTurn(db);
+          await postConversation(
+            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
+            { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
+            { id: "progress-1", text: "Reading mail", key: "progress-key", post: "progress", conversation: conversationId },
+          );
+          yield* answer("Two meetings today");
+        },
+      }),
+    );
+    stops.push(startScheduler(host, fakeLater().later));
+    await settle(db, routineTurn(db));
+    expect(countOf(db, ROUTINE_MESSAGES)).toBe(1);
+    expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'card'")).toBe(0);
+    const delivered = listStoredMessages(db, conversationId).find(
+      (row) => row.message.kind === "assistant" && row.message.post === "reply",
+    );
+    if (delivered?.message.kind !== "assistant") throw new Error("no delivered message");
+    expect(delivered.message.text).toBe("Two meetings today");
+    expect(delivered.message.routine).toBe("routine-due");
+    const run = db.prepare("SELECT card_message_id, answer FROM routine_runs").get();
+    if (run === undefined) throw new Error("no run");
+    expect(text(run, "card_message_id")).toBe(delivered.message.id);
+    expect(text(run, "answer")).toBe("Two meetings today");
+    expect(systems[0]).toContain(ROUTINE_DELIVERY_NOTE);
   });
 
   it("keeps only the run record for a quiet routine", async () => {
@@ -262,6 +342,7 @@ describe("routine scheduler", () => {
     expect(runStatus(db, "routine-due")).toBe("quiet");
     expect(skippedCard(db, "routine-due")).toBeNull();
     expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'card'")).toBe(0);
+    expect(countOf(db, ROUTINE_MESSAGES)).toBe(0);
     expect(countOf(db, "SELECT count(*) AS n FROM events WHERE type = 'notice'")).toBe(0);
     expect(unreadOf(db, conversationId)).toBe(before);
   });
@@ -295,7 +376,7 @@ describe("routine scheduler", () => {
     expect(skippedCard(db, "routine-due")).not.toBeNull();
   });
 
-  it("keeps the routine name on a card after the routine is deleted", async () => {
+  it("keeps the routine name on its message after the routine is deleted", async () => {
     const db = open();
     const { conversationId } = seed(db);
     insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
@@ -306,14 +387,13 @@ describe("routine scheduler", () => {
     );
     stops.push(startScheduler(host, fakeLater().later));
     await settle(db, routineTurn(db));
-    const written = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
-    expect(written?.message.kind === "card" ? written.message.routineName : undefined).toBe("routine-due");
+    const written = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant");
+    expect(written?.message.kind === "assistant" ? written.message.routineName : undefined).toBe("routine-due");
     expect(listRoutinesFor(db, { kind: "local" }, undefined).routines[0]?.lastRun?.result).toBe("ok");
     deleteRoutine(db, { kind: "local" }, { id: "routine-due", key: "key-delete" }, new Date(NOW));
     expect(db.prepare("SELECT id FROM routines WHERE id = ?").get("routine-due")).toBeUndefined();
-    const kept = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
-    expect(kept?.message.kind === "card" ? kept.message.routineName : undefined).toBe("routine-due");
-    expect(kept?.message.kind === "card" ? kept.message.error : undefined).toBeUndefined();
+    const kept = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant");
+    expect(kept?.message.kind === "assistant" ? kept.message.routineName : undefined).toBe("routine-due");
   });
 
   it("expires an approval the routine cannot get and still ends the turn", async () => {

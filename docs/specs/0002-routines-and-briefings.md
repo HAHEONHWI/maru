@@ -84,8 +84,8 @@ The weekday morning briefing is written briefly in this order. Other variants on
 
 | Item | Behavior |
 |---|---|
-| Scheduler turn | A routine run is a turn that starts without a user row. Only one card remains, and the scheduler prompt does not become a message. There is no text to hide and no heartbeat (spec 0027 §2.3, §2.5). |
-| One run | One card: the time, the routine name (the `routineName` stored on the card), and the bot's output (Markdown). It appears in the bot's main conversation in time order and can be collapsed. A failed run is an error card carrying `error { code, message }` (spec 0027 §2.4). |
+| Scheduler turn | A routine run is a turn that starts without a user row. Only its one delivery remains, and the scheduler prompt does not become a message. There is no text to hide and no heartbeat (spec 0027 §2.3, §2.5). |
+| One run | One delivery: either the run's `maru send` rows, or one bot message with the bot's output (Markdown) and a small label with the routine name (the `routineName` stored on the row). It appears in the bot's main conversation in time order, in the same bubble as `maru send` posts. A failed run is an error card carrying `error { code, message }` (spec 0027 §2.4). |
 | Session and palette preview | A conversation's `preview` is the first line of the latest row that is not a step and not replaced. A routine card becomes that row, and a quiet run writes no row (spec 0027 §2.4). |
 | Quiet run | When the bot ends with `maru send --quiet`, nothing is shown in the conversation. |
 | Follow-up questions | The user answers with the ordinary composer below the card. The card has no separate action such as "Ask about this". A person's follow-up stays as a bubble in the main conversation. |
@@ -118,7 +118,8 @@ The protocol has no `routine.enable` and no separate `routine.patch` method. On/
 | Alert on mail arrival | A 30-minute routine for now. Hooks exist (spec [0033](0033-bot-hooks.md)): a sender that can post a signed request to `/hooks/<id>` starts a run at once, but no mail provider is wired to one yet. |
 | New collaboration-tool posts | Same as above. A routine on fixed slots polls. |
 | Ending quietly | `maru send --quiet`. It leaves neither a row nor a `notice`. |
-| Delivering the result | The final text of the run becomes one `card` row in the bot's `main` conversation. There are no chat channels (spec 0027 §1 item 67). |
+| Delivering the result | One delivery per run. When the run posted at least one `maru send` row (text or `--file`; `--progress` and `--quiet` do not count), those rows are the delivery: the final text is not shown and is kept only in the run record (`routine_runs.answer`), and the run's `card_message_id` points to the last of those rows. A run that posted nothing turns its final text into one `assistant` row in the bot's `main` conversation, carrying `routine` and `routineName`. It renders as a normal bot message with a small routine label. There are no chat channels (spec 0027 §1 item 67). |
+| What the bot is told | The system text of a routine or hook turn says that its final answer is shown exactly as written unless it already posted with `maru send`, and that internal bookkeeping (files written, paths, filter reasons) never goes in it. |
 | Failure alert | An error card (`error { code, message }`) and a `notice` |
 | Shared rules | The bot's instruction file (spec 0027 §2.2, §3) |
 | On/off, schedule, and run-now from the panel and Settings | `routine.update` / `routine.run` |
@@ -154,7 +155,7 @@ It contains no data and no account information. A Maru Server bot reads the skil
 - flow tasks are read by the agent with the flow MCP tools, not by the script. This needs the `flow` connector from the built-in catalog (`catalog/flow/`). The connector holds the OAuth grant (spec 0027 §1 item 69, spec 0028).
 - When one source fails the others keep running, and the failed source is reported as a "source that could not be read".
 - An alert routine records every item it judged with `seen.mjs mark`, and ends with `maru send --quiet` when there is nothing to report. A briefing also records the mail and flow ids it reported, so the same item does not come back as an alert.
-- Delivery: the final text of the run becomes a card in the bot's `main` conversation, and a `notice` raises a macOS notification. There is no Briefings inbox (spec 0027 §2.5).
+- Delivery: the run's `maru send` rows, or else its final text as one bot message with a routine label, in the bot's `main` conversation, and a `notice` raises a macOS notification. There is no Briefings inbox (spec 0027 §2.5).
 - Tests: `npm run test:skills` (`node:test`, synthetic data only).
 
 These are suggested routine definitions. A person or the coordinator bot creates them with `maru routine add`.

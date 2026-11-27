@@ -66,9 +66,9 @@ export async function postConversation(
       authorBotId: caller.botId,
       turnId: caller.turnId,
       text: body,
-      data: file === null ? {} : { name: file.name, size: file.size, attachments: [file] },
+      data: file !== null ? { name: file.name, size: file.size, attachments: [file] } : params.post === "message" ? { send: true } : {},
       createdAt: now,
-      unread: params.post === "file",
+      unread: params.post !== "progress",
     });
     appendEvent(services.db, { type: "message", ref: params.id, createdAt: now });
     return params.id;

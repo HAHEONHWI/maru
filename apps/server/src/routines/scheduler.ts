@@ -58,6 +58,7 @@ interface RoutineEnd {
   readonly routineId?: string;
   readonly outcome: "done" | "error" | "quiet";
   readonly card: string | null;
+  readonly answer?: string;
 }
 
 const sessions = new WeakMap<DatabaseSync, Session>();
@@ -158,8 +159,10 @@ function finishRoutineTurn(db: DatabaseSync, nowIso: string, end: RoutineEnd): v
     if (row === undefined) return;
     const runId = text(row, "id");
     const updated = db
-      .prepare("UPDATE routine_runs SET status = ?, card_message_id = ?, ended_at = ? WHERE id = ? AND status = 'running'")
-      .run(end.outcome, end.card, nowIso, runId);
+      .prepare(
+        "UPDATE routine_runs SET status = ?, card_message_id = ?, answer = ?, ended_at = ? WHERE id = ? AND status = 'running'",
+      )
+      .run(end.outcome, end.card, end.answer ?? null, nowIso, runId);
     if (Number(updated.changes) === 0) return;
     appendEvent(db, { type: "routine.run", ref: runId, createdAt: nowIso });
     appendEvent(db, { type: "routine", ref: routineId, createdAt: nowIso });

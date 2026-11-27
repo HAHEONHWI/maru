@@ -369,8 +369,10 @@ describe("turn engine", () => {
     await settle(db, first.turn);
     await settle(db, second.turn);
     expect(texts(db, conversationId)).toEqual(["one", "two", "Nothing due", "first", "second"]);
-    const card = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
-    expect(card?.message.kind === "card" ? card.message.routine : null).toBe("routine-1");
+    const card = listStoredMessages(db, conversationId).find(
+      (row) => row.message.kind === "assistant" && row.message.routine !== undefined,
+    );
+    expect(card?.message.kind === "assistant" ? card.message.routine : null).toBe("routine-1");
   });
 
   it("keeps a queued user message at the seq and createdAt of its send", async () => {

@@ -27,7 +27,7 @@ export interface TurnSources {
 export const MARU_COMMANDS_TEXT = [
   "A bot runs maru through the shell tool. The per-turn token is in the environment. Do not print it.",
   "",
-  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user. --quiet ends a routine run, a check-in, or a follow-up that has nothing to say, with no reply.",
+  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user. --progress posts a passing status line. --quiet ends a routine run, a check-in, or a follow-up that has nothing to say, with no reply.",
   "To show the user something they can click, write one self-contained .html file (markup, styles, scripts, and data in the one file) and send it with maru send --file. A folder that contains index.html can be sent the same way: the other files in that folder are scripts and data, and the page fetches them by their path. It opens beside the chat as a page. It may load scripts and fonts only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com, code.jquery.com, and Google Fonts, and has no other network access. A .md or .markdown file is stored as a document the person edits. Sending the same file name again in that conversation revises that document.",
   "A page may call window.maru.sendPrompt(text) to put plain text, at most 4000 characters, into the user's composer. The call does not send. It works only after the user has clicked or typed in the page, at most once a second, and it rejects when the page was not opened from an open conversation. A browser pane has no such function.",
   "When the user must pick one of a few options, do not write a numbered list. Run maru ask --option <label>[=<description>] --option … <question> with 2 to 6 options (labels up to 80 characters). It shows a card the user answers with one tap and ends your turn. The answer arrives as the user's next message.",
@@ -48,6 +48,14 @@ export const MARU_COMMANDS_TEXT = [
   "",
   "Skills are listed by name. Read one with the read tool as skill:<name>.",
 ].join("\n");
+
+export const ROUTINE_DELIVERY_NOTE = [
+  "This turn is a routine or hook run. The person sees one message from it.",
+  "If you post with maru send (text or --file), those posts are the delivery and your final answer is kept in the run record only.",
+  "If you post nothing, your final answer is shown to the person exactly as written, as a normal message.",
+  "Write it for the person. Never put internal bookkeeping in it: files you wrote, paths, state you saved, or why items were filtered out.",
+  "When there is nothing worth telling, run maru send --quiet instead.",
+].join(" ");
 
 export function instructionsSection(text: string): ContextSection {
   return headed("instructions", "Instructions", text);

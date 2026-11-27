@@ -326,7 +326,7 @@ export const message = tagged("kind", {
       attachments: array(attachment, { max: 20 }),
       model: nullable(chainEntry),
     },
-    { choice, exchange, run: runCard },
+    { choice, exchange, run: runCard, routine: id, routineName: label },
   ),
   step: object(
     {

@@ -246,6 +246,7 @@ function toMessage(row: Row): Message {
         model: modelOf(data["model"]),
         ...withChoice(kind === "assistant" ? choiceOf(data["choice"]) : null),
         ...withRun(kind === "assistant" ? runOf(data["run"]) : null),
+        ...withRoutine(kind === "assistant" ? data : {}),
       };
       break;
     case "step": {
@@ -417,6 +418,13 @@ function withChoice(card: Choice | null): { readonly choice?: Choice } {
 
 function withRun(card: RunCard | null): { readonly run?: RunCard } {
   return card === null ? {} : { run: card };
+}
+
+function withRoutine(data: Readonly<Record<string, unknown>>): { routine?: string; routineName?: string } {
+  const routine = stringOrNull(data["routine"]);
+  if (routine === null) return {};
+  const routineName = stringOrNull(data["routineName"]);
+  return routineName === null ? { routine } : { routine, routineName };
 }
 
 function postOf(value: unknown): "reply" | "progress" | "file" {
