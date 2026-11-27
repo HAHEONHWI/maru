@@ -461,6 +461,24 @@ describe("model lists", () => {
     });
     expect(failed.builtIn).toBe(true);
     expect(failed.models.map((model) => model.id)).toEqual(["gpt-6.2-sol", "gpt-6.1-sol"]);
+    const hidden = await responsesProvider.models(plan, {
+      fetch: asFetch(() =>
+        sseResponse(JSON.stringify({ models: [{ slug: "gpt-hidden", visibility: "hidden" }] }), 200, {
+          "content-type": "application/json",
+        }),
+      ),
+    });
+    expect(hidden.builtIn).toBe(true);
+    expect(hidden.models.map((model) => model.id)).toEqual(["gpt-6.2-sol", "gpt-6.1-sol"]);
+    const dataShape = await responsesProvider.models(plan, {
+      fetch: asFetch(() =>
+        sseResponse(JSON.stringify({ object: "list", data: [{ id: "gpt-data-shape" }] }), 200, {
+          "content-type": "application/json",
+        }),
+      ),
+    });
+    expect(dataShape.builtIn).toBe(false);
+    expect(dataShape.models.map((model) => model.id)).toEqual(["gpt-data-shape"]);
   });
 
   it("lists chat-completions models from one page", async () => {

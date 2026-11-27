@@ -48,21 +48,38 @@ export async function listPlanModels(account: HttpAccount, fetchImpl: FetchLike 
     if (!response.ok) return { models: PLAN_BUILTIN, builtIn: true };
     const text = redactSecret(await response.text(), account.apiKey);
     const body = JSON.parse(text) as unknown;
-    if (!isPlainObject(body) || !Array.isArray(body.models)) return { models: PLAN_BUILTIN, builtIn: true };
-    const models: ModelInfo[] = [];
-    for (const item of body.models) {
-      if (!isPlainObject(item) || item.visibility !== "list") continue;
-      const slug = item.slug;
-      if (typeof slug !== "string" || slug.length < 1 || slug.length > 200) continue;
-      const display = item.display_name;
-      const shown = typeof display === "string" ? redactSecret(display, account.apiKey) : "";
-      const label = shown.length >= 1 && shown.length <= 200 ? shown : null;
-      models.push({ id: slug, label, efforts: [], contextWindow: null, images: true });
-    }
+    if (!isPlainObject(body)) return { models: PLAN_BUILTIN, builtIn: true };
+    const models = Array.isArray(body.models) ? planEntries(body.models, account.apiKey) : Array.isArray(body.data) ? dataEntries(body.data) : [];
+    if (models.length === 0) return { models: PLAN_BUILTIN, builtIn: true };
     return { models, builtIn: false };
   } catch {
     return { models: PLAN_BUILTIN, builtIn: true };
   }
+}
+
+function planEntries(items: readonly unknown[], token: string): ModelInfo[] {
+  const models: ModelInfo[] = [];
+  for (const item of items) {
+    if (!isPlainObject(item) || item.visibility !== "list") continue;
+    const slug = item.slug;
+    if (typeof slug !== "string" || slug.length < 1 || slug.length > 200) continue;
+    const display = item.display_name;
+    const shown = typeof display === "string" ? redactSecret(display, token) : "";
+    const label = shown.length >= 1 && shown.length <= 200 ? shown : null;
+    models.push({ id: slug, label, efforts: [], contextWindow: null, images: true });
+  }
+  return models;
+}
+
+function dataEntries(items: readonly unknown[]): ModelInfo[] {
+  const models: ModelInfo[] = [];
+  for (const item of items) {
+    if (!isPlainObject(item)) continue;
+    const id = item.id;
+    if (typeof id !== "string" || id.length < 1 || id.length > 200) continue;
+    models.push({ id, label: null, efforts: [], contextWindow: null, images: true });
+  }
+  return models;
 }
 
 export const responsesProvider: Provider = {

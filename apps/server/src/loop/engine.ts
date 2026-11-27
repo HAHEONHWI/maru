@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry, Params, Result } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
-import { providerAccountFor } from "../accounts/accounts.js";
+import { providerAccountFor, renewRejectedChatGpt } from "../accounts/accounts.js";
 import { recordAccountUsage } from "../accounts/usage.js";
 import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
@@ -35,6 +35,7 @@ import type { Hub } from "../protocol/hub.js";
 import { runAgentTool, type ToolBudget } from "../providers/agent/turn.js";
 import {
   Cancelled,
+  isHttpAccount,
   type AgentToolCall,
   type AgentToolResult,
   type ContentBlock,
@@ -550,7 +551,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
       endTurn(host, turnId, { state: "error", message: "this bot has no model", entry: null, label: null });
       return;
     }
-    const steps = { n: 0 };
+    const steps: TurnSteps = { n: 0, renewed: new Set() };
     const outcome = await walkChain(entries, {
       signal,
       wait: (ms, waitSignal) => (host.wait ?? delay)(ms, waitSignal),
@@ -598,9 +599,32 @@ async function pursue(
   active: ActiveTurn,
   entry: ChainEntry,
   turnSignal: AbortSignal,
-  steps: { n: number },
+  steps: TurnSteps,
   lines: readonly string[],
 ): Promise<CallResult> {
+  const result = await pursueOnce(host, active, entry, turnSignal, steps, lines);
+  if (result.kind !== "failed" || result.failure.failure !== "auth" || result.rejected === undefined) return result;
+  if (steps.renewed.has(entry.account)) return result;
+  steps.renewed.add(entry.account);
+  const renewed = await renewRejectedChatGpt(host.db, host.secrets, entry.account, result.rejected, { fetch: host.fetch, now: host.now() });
+  if (!renewed) return result;
+  return { kind: "failed", failure: { ...result.failure, action: "retry", retryAfterSeconds: 0 } };
+}
+
+type TurnSteps = { n: number; readonly renewed: Set<string> };
+
+type PursueResult =
+  | Exclude<CallResult, { readonly kind: "failed" }>
+  | { readonly kind: "failed"; readonly failure: FailureClass; readonly rejected?: string };
+
+async function pursueOnce(
+  host: LoopHost,
+  active: ActiveTurn,
+  entry: ChainEntry,
+  turnSignal: AbortSignal,
+  steps: TurnSteps,
+  lines: readonly string[],
+): Promise<PursueResult> {
   if (steps.n >= STEP_LIMIT) {
     return {
       kind: "failed",
@@ -621,10 +645,12 @@ async function pursue(
   };
   turnSignal.addEventListener("abort", onAbort);
   let provider: Provider | undefined;
+  let planToken: string | undefined;
   try {
     if (isAborted(turnSignal)) return { kind: "cancelled" };
-    const loaded = await (host.loadProvider ?? providerAccountFor)(host.db, host.secrets, entry.account);
+    const loaded = await (host.loadProvider ?? defaultLoader(host))(host.db, host.secrets, entry.account);
     provider = loaded.provider;
+    planToken = isHttpAccount(loaded.account) && loaded.account.plan === true ? loaded.account.apiKey : undefined;
     if (isAborted(turnSignal)) return { kind: "cancelled" };
     if (!stillRunning(host.db, active.id)) return { kind: "ended" };
     const read = await collect(host, bound, loaded.provider, loaded.account, turnSignal, attempt, last, lines);
@@ -638,7 +664,7 @@ async function pursue(
     if (isFailureStop(collected.done.stop)) {
       const failure = loaded.provider.classify(collected.done);
       if (failure.failure === "cancelled") return { kind: "cancelled" };
-      return { kind: "failed", failure };
+      return planFailure(failure, planToken);
     }
     if (!last && collected.calls.length > 0) {
       await runTools(host, bound, collected, turnSignal, loaded.account.wire, (request) =>
@@ -659,10 +685,19 @@ async function pursue(
     }
     const failure = provider === undefined ? plainFailure(error) : provider.classify(error);
     if (failure.failure === "cancelled") return { kind: "cancelled" };
-    return { kind: "failed", failure };
+    return planFailure(failure, planToken);
   } finally {
     turnSignal.removeEventListener("abort", onAbort);
   }
+}
+
+function planFailure(failure: FailureClass, planToken: string | undefined): PursueResult {
+  if (planToken === undefined || failure.failure !== "auth") return { kind: "failed", failure };
+  return { kind: "failed", failure, rejected: planToken };
+}
+
+function defaultLoader(host: LoopHost): ProviderSource {
+  return (db, secrets, accountId) => providerAccountFor(db, secrets, accountId, { fetch: host.fetch, now: host.now() });
 }
 
 async function collect(
