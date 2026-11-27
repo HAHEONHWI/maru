@@ -320,9 +320,17 @@
   font-size: var(--text-sm);
 }
 
+/* Scrolled into view, the detail stops at the body's top padding, where its sticky header sits. */
 .usage-detail {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  scroll-margin-top: var(--space-3);
+}
+
+@media (max-width: 760px) {
+  .usage-detail {
+    scroll-margin-top: var(--space-6);
+  }
 }
