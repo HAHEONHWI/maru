@@ -128,26 +128,26 @@ The protocol has no `routine.enable` and no separate `routine.patch` method. On/
 ### maru-brief skill (first implementation)
 
 The first implementation of the briefing is the `maru-brief` skill. It is not built in: it ships as the optional plugin [`plugins/maru-brief/`](../../plugins/maru-brief/skills/maru-brief/SKILL.md), installed with `maru plugin install --folder plugins/maru-brief`. A briefing routine is an ordinary routine, so this plugin is one possible setup, not the only one.
-The plugin needs the `gog` Google CLI for Google Calendar and Gmail. iCloud Calendar and flow tasks are optional sources. The plugin's skill text and its output are currently in Korean.
+The plugin needs Google's Workspace CLI `gwscli` for Google Calendar and Gmail (spec [0046](0046-google-mcp-gateway.md); the `gog` CLI before #1058). iCloud Calendar and flow tasks are optional sources. The plugin's skill text and its output are currently in Korean.
 It contains no data and no account information. A Maru Server bot reads the skill and runs it.
 
 | File (under `skills/maru-brief/` in the plugin) | What it does |
 |---|---|
 | `SKILL.md` | Briefing and alert procedure, output format, safety rules |
 | `scripts/collect.mjs` | Collects the sources in `brief`/`alerts` mode and prints JSON. Each source is `{ name, ok, items \| error }` |
-| `scripts/gog.mjs` | Reads Google Calendar and Gmail. Always called as `gog --readonly --gmail-no-send` |
+| `scripts/gwscli.mjs` | Reads Google Calendar and Gmail. Runs only `gwscli gmail search_threads` and `gwscli calendar list_events` |
 | `scripts/caldav.mjs` | iCloud Calendar CalDAV client (no dependencies; recurring events use server-side `expand`) |
 | `scripts/seen.mjs` | `filter` / `mark` on the deduplication file (one `id=note` per line) |
 | `brief.example.json` | Example settings (fake accounts) |
 
 ### Split between reading (briefing) and sending (approval) (#157)
 
-**Reading** mail and calendars and **sending** mail use different skills, gog flags, and approval paths.
+**Reading** mail and calendars and **sending** mail use different skills, `gwscli` commands, and approval paths.
 
-| Path | Plugin | gog | Approval | What it does |
+| Path | Plugin | gwscli | Approval | What it does |
 |---|---|---|---|---|
-| Briefings and alerts | [`maru-brief`](../../plugins/maru-brief/skills/maru-brief/SKILL.md) | Always `--readonly --gmail-no-send` | Not needed (read only) | Looks up schedule and mail, summarizes, alerts |
-| Sending during a conversation | [`maru-mail-send`](../../plugins/maru-mail-send/skills/maru-mail-send/SKILL.md) | The flags above are forbidden when sending | Server approval (`approval.resolve`) → Allow once for **that draft JSON** in Maru Approvals | Submits a draft with account, recipients, subject, body, and attachments, then sends only that approved draft |
+| Briefings and alerts | [`maru-brief`](../../plugins/maru-brief/skills/maru-brief/SKILL.md) | Only `gmail search_threads` and `calendar list_events` | Not needed (read only) | Looks up schedule and mail, summarizes, alerts |
+| Sending during a conversation | [`maru-mail-send`](../../plugins/maru-mail-send/skills/maru-mail-send/SKILL.md) | `gmail send_message`, after `auth status` names the draft's account | Server approval (`approval.resolve`) → Allow once for **that draft JSON** in Maru Approvals | Submits a draft with account, recipients, subject, body, and attachments, then sends only that approved draft |
 
 - Briefing routines and the `maru-brief` scripts do not send, reply, or change labels. They do not call `send.mjs`.
 - When a send draft changes, its fingerprint changes and a new approval is needed. The audit log keeps only the time, account, recipients, and subject (no body). See spec [0003](0003-approvals-and-safety.md) for details.

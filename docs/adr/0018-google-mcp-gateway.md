@@ -1,6 +1,6 @@
 # 0018. Maru hosts the Google MCP gateway
 
-- Status: accepted
+- Status: superseded by [0019](0019-google-workspace-mcp.md)
 - Date: 2026-11-25
 
 ## Context

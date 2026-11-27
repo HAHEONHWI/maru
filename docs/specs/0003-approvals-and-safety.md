@@ -66,13 +66,13 @@ Secrets are kept out of the model's view.
 
 The read-only path of the briefing and the sending path during a conversation are separate. See spec [0002](0002-routines-and-briefings.md) for the split table. Both skills ship as optional plugins (`plugins/maru-brief/`, `plugins/maru-mail-send/`), not built in.
 
-- **Reading:** `maru-brief` → `gog --readonly --gmail-no-send`. No sending or replying.
+- **Reading:** `maru-brief` → `gwscli gmail search_threads` and `gwscli calendar list_events` only. No sending or replying.
 - **Sending:** the skill [`maru-mail-send`](../../plugins/maru-mail-send/skills/maru-mail-send/SKILL.md). The bot builds a draft (`account`, `to`/`cc`/`bcc`, `subject`, `body`, `attachments`), and `send.mjs --draft-json '…'` raises a server approval. Because the message goes to other people, it asks even in Full access (spec 0027 §2.6).
 - The Maru Approvals UI shows **the whole draft JSON of that command**. The send runs only after the user chooses Approve once. On deny, expiry, or cancel, nothing is sent.
 - With two or more accounts, the user picks or confirms the sending account. That value goes into the draft's `account`.
 - Editing the draft changes its fingerprint and requires a **new approval**. An earlier approval is not reused.
 - After sending (or after a failure), the audit log records the time, account, recipients, subject, fingerprint, and result. The body is not included. The bot reports success or the **exact error text** to the user.
-- The panel's Approvals treats `gog … send` / `maru-mail-send` / `send.mjs --draft-json` as a destructive action and asks once more before Approve.
+- The panel's Approvals treats `gwscli gmail send_message` / `reply` / `forward`, `gwscli calendar respond_to_event`, `gog … send` / `maru-mail-send` / `send.mjs --draft-json` as a destructive action and asks once more before Approve.
 
 ### Secret isolation
 
