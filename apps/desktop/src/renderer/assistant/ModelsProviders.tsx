@@ -20,7 +20,10 @@ import {
   type RowMeter,
 } from '../../shared/provider-rows'
 import {
+  actionErrorText,
   isAgentStorageEngine,
+  noticeText,
+  type SignInNotice,
   type SubscriptionAccountGroup,
   type SubscriptionActionResult,
   type SubscriptionsApi,
@@ -54,12 +57,13 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
 
   const groups = snapshot.accounts.filter(shownInModels)
   const names = providerRowNames(groups)
+  const failed = unlistedChatGptFailures(snapshot)
   return (
     <section className="settings-group" aria-label={t('models.providers.title')}>
       <h4 className="settings-group-title">{t('models.providers.title')}</h4>
       <div className="settings-card models-providers">
         {loading ? <p className="models-status">{t('models.providers.loading')}</p> : null}
-        {!loading && groups.length === 0 ? (
+        {!loading && groups.length === 0 && failed.length === 0 ? (
           <p className="models-status">{t('models.providers.empty')}</p>
         ) : null}
         <ul>
@@ -82,6 +86,13 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
               />
             )
           })}
+          {failed.map((notice) => (
+            <ChatGptFailureRow
+              key={`${notice.serverId}:${notice.accountId}`}
+              notice={notice}
+              api={subscriptions}
+            />
+          ))}
           <li className="models-connect-row">
             <button
               type="button"
@@ -134,6 +145,9 @@ function ProviderRow({
     meter.kind === 'ring' && !meter.empty ? usageRingFor(group.key, meter.used, fresh) : null
   const shown = fraction !== null && fraction > 0 ? fraction : null
   const label = meterLabel(group.statusLabel, meter, shown)
+  const failure = pending
+    ? undefined
+    : group.devices.find((device) => device.notice?.tone === 'error')?.notice
   return (
     <li className="models-row" data-provider={providerKey} data-meter={meter.kind}>
       <ProviderMark id={providerMarkId(providerKey.replace(/^api:/, ''))} />
@@ -148,6 +162,63 @@ function ProviderRow({
       <RowMenu group={group} title={title} api={api} onUsage={onToggleUsage} />
       {usageOpen ? <UsageList group={group} title={title} /> : null}
       {pending ? <SignInStrip device={pending} api={api} /> : null}
+      {failure ? (
+        <p className="models-notice" role="alert">
+          {failure.text}
+        </p>
+      ) : null}
+    </li>
+  )
+}
+
+function unlistedChatGptFailures(snapshot: SubscriptionsSnapshot): SignInNotice[] {
+  return snapshot.notices.filter(
+    (notice) =>
+      notice.tone === 'error' &&
+      notice.reason !== undefined &&
+      notice.reason !== 'cancelled' &&
+      !snapshot.signingIn.some(
+        (entry) => entry.serverId === notice.serverId && entry.accountId === notice.accountId,
+      ) &&
+      !snapshot.entries.some(
+        (entry) => entry.serverId === notice.serverId && entry.account.id === notice.accountId,
+      ),
+  )
+}
+
+function ChatGptFailureRow({ notice, api }: { notice: SignInNotice; api: SubscriptionsApi }) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  return (
+    <li className="models-row" data-provider="chatgpt" data-meter="failed">
+      <ProviderMark id={providerMarkId('chatgpt')} />
+      <div>
+        <div className="models-name">{t('models.chatgpt.failed.title')}</div>
+        <div className="models-kind">{t('models.kind.chatgptSubscription')}</div>
+      </div>
+      <span className="models-meter" />
+      <span className="models-status" />
+      <button
+        type="button"
+        className="text-button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          void api
+            .add({
+              serverId: notice.serverId,
+              kind: 'chatgpt',
+              id: notice.accountId,
+              label: derivedAccountLabel('chatgpt'),
+            })
+            .finally(() => setBusy(false))
+        }}
+      >
+        {t('models.signInAgain')}
+      </button>
+      <p className="models-notice" role="alert">
+        {noticeText(notice)}
+      </p>
     </li>
   )
 }
@@ -276,6 +347,14 @@ function ConnectPanel({
   const keys = items.filter((item) => item.group === 'api')
   const needsBaseUrl = form === 'custom' || (form !== null && form.needsBaseUrl)
 
+  function showFailure(result: Extract<SubscriptionActionResult, { ok: false }>) {
+    if (result.reason !== undefined && result.reason !== 'cancelled') {
+      onClose()
+      return
+    }
+    setError(actionErrorText(result))
+  }
+
   async function pick(item: ConnectItem) {
     setError(null)
     if (item.kind === 'api-key') {
@@ -298,7 +377,7 @@ function ConnectPanel({
     )
     if (idle) {
       const signed = await api.signIn(deviceActionInput(idle))
-      if (!signed.ok) setError(signed.error)
+      if (!signed.ok) showFailure(signed)
       return
     }
     const provider = item.kind === 'chatgpt' ? 'chatgpt' : (item.engine ?? 'account')
@@ -306,7 +385,7 @@ function ConnectPanel({
     const label = derivedAccountLabel(provider)
     if (item.kind === 'chatgpt') {
       const added = await api.add({ serverId: server.serverId, kind: 'chatgpt', id, label })
-      if (!added.ok) setError(added.error)
+      if (!added.ok) showFailure(added)
       return
     }
     if (!item.engine) return

@@ -169,6 +169,23 @@ export const models = defineMessages(
     'models.providers.empty': 'No providers yet.',
     'models.providers.connect': '+ Connect',
     'models.providers.actions': '{name} actions',
+    'models.chatgpt.failed.cancelled': 'Sign-in cancelled.',
+    'models.chatgpt.failed.timeout': 'The sign-in timed out. Select Sign in to try again.',
+    'models.chatgpt.failed.declined': 'The sign-in was declined in the browser.',
+    'models.chatgpt.failed.planNotShared':
+      'Plan sharing was not granted. Sign in again and allow Maru to use your plan, or add an API key.',
+    'models.chatgpt.failed.callback': 'ChatGPT sent the browser back without a sign-in code.',
+    'models.chatgpt.failed.client':
+      'ChatGPT did not return a usable app registration. Sign in again.',
+    'models.chatgpt.failed.tokenRequest': 'ChatGPT refused to finish the sign-in.',
+    'models.chatgpt.failed.tokenResponse':
+      'ChatGPT finished the sign-in but sent an answer Maru could not use.',
+    'models.chatgpt.failed.idToken': 'Maru could not check the sign-in proof from ChatGPT.',
+    'models.chatgpt.failed.issuer': 'Maru could not reach the ChatGPT sign-in service.',
+    'models.chatgpt.failed.save': 'Signed in to ChatGPT, but Maru Server did not save the account.',
+    'models.chatgpt.failed.unknown': 'ChatGPT sign-in failed.',
+    'models.chatgpt.failed.withDetail': '{reason} Details: {detail}',
+    'models.chatgpt.failed.title': 'ChatGPT sign-in failed',
     'models.signInAgain': 'Sign in again',
     'models.signIn': 'Sign in',
     'models.signOut': 'Sign out',
@@ -462,6 +479,24 @@ export const models = defineMessages(
     'models.providers.empty': '아직 제공자가 없어요.',
     'models.providers.connect': '+ 연결',
     'models.providers.actions': '{name} 작업',
+    'models.chatgpt.failed.cancelled': '로그인을 취소했어요.',
+    'models.chatgpt.failed.timeout': '로그인 시간이 지났어요. 로그인을 눌러 다시 시도하세요.',
+    'models.chatgpt.failed.declined': '브라우저에서 로그인을 거절했어요.',
+    'models.chatgpt.failed.planNotShared':
+      '요금제 공유를 허용하지 않았어요. 다시 로그인해 Maru가 요금제를 쓰도록 허용하거나 API 키를 추가하세요.',
+    'models.chatgpt.failed.callback': 'ChatGPT가 로그인 코드 없이 브라우저를 돌려보냈어요.',
+    'models.chatgpt.failed.client':
+      'ChatGPT가 쓸 수 있는 앱 등록을 돌려주지 않았어요. 다시 로그인하세요.',
+    'models.chatgpt.failed.tokenRequest': 'ChatGPT가 로그인 마무리를 거부했어요.',
+    'models.chatgpt.failed.tokenResponse':
+      'ChatGPT가 로그인을 마쳤지만 Maru가 쓸 수 없는 응답을 보냈어요.',
+    'models.chatgpt.failed.idToken': 'ChatGPT가 보낸 로그인 증명을 확인하지 못했어요.',
+    'models.chatgpt.failed.issuer': 'ChatGPT 로그인 서비스에 연결하지 못했어요.',
+    'models.chatgpt.failed.save':
+      'ChatGPT에는 로그인했지만 Maru Server가 계정을 저장하지 못했어요.',
+    'models.chatgpt.failed.unknown': 'ChatGPT 로그인에 실패했어요.',
+    'models.chatgpt.failed.withDetail': '{reason} 자세히: {detail}',
+    'models.chatgpt.failed.title': 'ChatGPT 로그인 실패',
     'models.signInAgain': '다시 로그인',
     'models.signIn': '로그인',
     'models.signOut': '로그아웃',

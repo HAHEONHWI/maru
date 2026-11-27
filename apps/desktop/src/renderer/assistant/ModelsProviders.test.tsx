@@ -191,6 +191,38 @@ describe('Models providers', () => {
     expect(add.mock.calls[0]?.[0]).toMatchObject({ kind: 'chatgpt', label: 'ChatGPT' })
   })
 
+  it('shows why a ChatGPT sign-in failed on its own row and offers to sign in again', async () => {
+    const api = createFakeSubscriptions({ set: 'codex-only', signIn: 'chatgpt-failed' })
+    const add = vi.spyOn(api, 'add')
+    await mount(api)
+    await screen.findByText('Claude')
+    fireEvent.click(screen.getByRole('button', { name: '+ Connect' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      'ChatGPT refused to finish the sign-in. Details: HTTP 400 · invalid_grant · the code was already used · the token request was rejected',
+    )
+    expect(screen.queryByRole('dialog', { name: 'Connect a provider' })).toBeNull()
+    const failed = row('ChatGPT sign-in failed')
+    expect(failed.dataset.meter).toBe('failed')
+    expect(within(failed).getByText('ChatGPT subscription')).toBeTruthy()
+    fireEvent.click(within(failed).getByRole('button', { name: 'Sign in again' }))
+    await vi.waitFor(() => expect(add).toHaveBeenCalledTimes(2))
+    expect(add.mock.calls[1]?.[0]).toEqual(add.mock.calls[0]?.[0])
+  })
+
+  it('shows a ChatGPT sign-in failure under the account row', async () => {
+    await mount(createFakeSubscriptions({ signIn: 'chatgpt-failed' }))
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.map((alert) => alert.textContent)).toContain(
+      'Maru could not check the sign-in proof from ChatGPT. Details: the ID token audience is not valid',
+    )
+    const listed = alerts.find((alert) => alert.textContent?.includes('sign-in proof'))
+    expect(
+      listed?.closest('li')?.querySelector('.models-row, [aria-label="ChatGPT actions"]'),
+    ).toBeTruthy()
+  })
+
   it('searches the connect list and asks an API provider for a key only', async () => {
     await mount()
     await screen.findByRole('button', { name: '+ Connect' })

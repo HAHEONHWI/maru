@@ -9,6 +9,7 @@ import {
   providerSubtitleOf,
   signInRowView,
   subscriptionEngineSpec,
+  actionErrorText,
   type HttpProvider,
   type SubscriptionAccountGroup,
   type SubscriptionActionInput,
@@ -630,7 +631,9 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
     try {
       const result = await action()
       if (!result.ok) {
-        if (!result.onRow) setFeedback({ tone: 'error', text: result.error })
+        const shownOnRow =
+          result.onRow === true || (result.reason !== undefined && result.reason !== 'cancelled')
+        if (!shownOnRow) setFeedback({ tone: 'error', text: actionErrorText(result) })
         return
       }
       if (result.message) setFeedback({ tone: 'ok', text: result.message })
@@ -754,7 +757,7 @@ function AddSubscriptionCard({
         })
         setPendingId(null)
         if (!result.ok) {
-          setFeedback({ tone: 'error', text: result.error })
+          setFeedback({ tone: 'error', text: actionErrorText(result) })
           return
         }
         setLabel('')
