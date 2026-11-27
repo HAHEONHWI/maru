@@ -97,6 +97,7 @@ export function serverIndex(
   roster: ServerRoster,
   server: MaruServerStatus = { kind: 'off' },
   routines: readonly Routine[] = [],
+  dataId?: string,
 ): ServerIndex {
   const known = new Set(roster.bots.map((bot) => bot.id))
   const teams = serverTeams(roster)
@@ -108,6 +109,7 @@ export function serverIndex(
         (routine) => routine.agentId !== null && known.has(routine.agentId),
       ),
       ...(server.kind === 'off' ? {} : { serverPaired: true, server }),
+      ...(server.kind !== 'off' && dataId ? { serverDataId: dataId } : {}),
       ...(teams.length > 0 ? { serverTeams: teams } : {}),
     },
     unread: serverUnreadTotal(roster),

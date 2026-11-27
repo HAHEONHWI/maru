@@ -171,6 +171,8 @@ export type AssistantIndex = {
   serverPaired?: boolean
   serverTeams?: ServerTeam[]
   server?: MaruServerStatus
+  /** The paired server's data id from its hello; absent when the server sends none. */
+  serverDataId?: string
 }
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'

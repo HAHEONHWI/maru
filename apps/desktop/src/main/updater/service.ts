@@ -64,6 +64,8 @@ export type UpdaterServiceDeps = {
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   log?: (message: string, error?: unknown) => void
+  /** Runs right before the app quits to install, so window state such as the open chat is on disk. */
+  beforeRestart?: () => Promise<void>
 }
 
 type UpdateInfoLike = { version?: string }
@@ -239,6 +241,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       if (!outcome.ok)
         return { ok: false, message: `${outcome.message} The app was not restarted.` }
     }
+    await deps.beforeRestart?.().catch((error: unknown) => {
+      log('Could not save window state before restarting', error)
+    })
     instance.quitAndInstall(false, true)
     return { ok: true }
   }

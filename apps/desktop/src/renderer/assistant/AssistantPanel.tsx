@@ -32,6 +32,7 @@ import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
+import { createLastChatStore } from './lastChat'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
@@ -290,6 +291,14 @@ type AppProps = {
   workspaceLayout?: WorkspaceLayoutApi | null
 }
 
+function windowStorage(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
 export function AssistantApp({
   api,
   platform,
@@ -304,7 +313,7 @@ export function AssistantApp({
   workspaceLayout = null,
 }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
-    store: createAssistantStore(api),
+    store: createAssistantStore(api, undefined, createLastChatStore(windowStorage())),
     platform,
     versions,
     hasApprovals,

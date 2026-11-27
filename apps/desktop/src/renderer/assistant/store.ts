@@ -49,6 +49,7 @@ import { showToast } from './toasts'
 import {
   followServerTeams,
   getBotGroup,
+  loadBotGroups,
   getBotGroupBySessionKey,
   subscribeBotGroups,
 } from './groups'
@@ -114,6 +115,7 @@ import {
   type OptimisticOverlay,
 } from './optimisticOverlay'
 import { clearPinnedAgent, isPinned, pinAgent } from './pinnedAgents'
+import { lastChatSelect, restoreReadiness, type LastChat, type LastChatStore } from './lastChat'
 
 export type UnreadMark =
   | { kind: 'none' }
@@ -1227,6 +1229,17 @@ async function toOutgoing(file: File): Promise<OutgoingFile> {
   }
 }
 
+function lastChatOf(state: AssistantState): LastChat | null {
+  const view = state.view
+  if (!view) return null
+  const dataId = state.index.serverDataId ?? null
+  if (view.kind === 'group') return { dataId, target: { kind: 'group', groupId: view.groupId } }
+  if (view.agentId.startsWith('pending:')) return null
+  const session = view.session
+  const sessionKey = session?.kind === 'existing' ? session.key : mainSessionKey(view.agentId)
+  return { dataId, target: { kind: 'agent', agentId: view.agentId, sessionKey } }
+}
+
 function subscribedKey(state: AssistantState): string | null {
   const session = state.view?.session
   return session?.kind === 'existing' ? session.key : null
@@ -1235,8 +1248,11 @@ function subscribedKey(state: AssistantState): string | null {
 export function createAssistantStore(
   api: AssistantApi,
   localReactions: LocalReactionStore = createLocalReactionStore(browserStorage()),
+  lastChat: LastChatStore | null = null,
 ): AssistantStore {
   let state = initialState
+  let restoring = lastChat ? lastChat.read() : null
+  let restoreSettled = !lastChat
   let localIds = 0
   const listeners = new Set<() => void>()
 
@@ -1459,11 +1475,35 @@ export function createAssistantStore(
     )
   }
 
+  /** Reopens the last chat once the roster is ready, unless the person already picked one. */
+  function settleRestore(event: StoreEvent): void {
+    if (restoreSettled) return
+    const picked =
+      event.type === 'select-agent' ||
+      event.type === 'select-group' ||
+      event.type === 'select-session' ||
+      event.type === 'open-session'
+    const readiness = picked ? 'skip' : restoreReadiness(state.index)
+    if (readiness === 'wait') return
+    restoreSettled = true
+    const select =
+      readiness === 'ready' && restoring
+        ? lastChatSelect(restoring, selectIndex(state), loadBotGroups())
+        : null
+    restoring = null
+    if (select) state = applyPush(state, select)
+  }
+
   function dispatch(event: StoreEvent): void {
     const previous = state
     state = applyPush(state, event)
     if (state === previous) return
     if (state.index !== previous.index) followServerTeams(state.index.serverTeams ?? [])
+    settleRestore(event)
+    if (restoreSettled && lastChat && state.view !== previous.view) {
+      const chat = lastChatOf(state)
+      if (chat) lastChat.write(chat)
+    }
     for (const listener of listeners) listener()
     const prevKey = subscribedKey(previous)
     const nextKey = subscribedKey(state)
