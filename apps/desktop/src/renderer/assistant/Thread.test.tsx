@@ -837,6 +837,31 @@ describe('Thread stick-to-bottom', () => {
   })
 })
 
+describe('Thread scroll-to-bottom bar', () => {
+  it('keeps the bar mounted so a button that appears behind an open modal stays hidden', () => {
+    const items = [
+      bubble('u1', 'user', 'Please save that and link it from the weekly page.'),
+      bubble('a1', 'assistant', 'Done.'),
+    ]
+    const { box } = renderThread(items)
+    const bar = box.parentElement?.querySelector('.scroll-to-bottom-bar')
+    expect(bar).toBeInstanceOf(HTMLElement)
+    expect(screen.queryByRole('button', { name: 'Scroll to bottom' })).toBeNull()
+
+    // A modal hides the nodes next to its own branch once, when it opens.
+    bar?.setAttribute('aria-hidden', 'true')
+    box._clientHeight = 148
+    box._scrollHeight = 1800
+    fireEvent.wheel(box, { deltaY: -120 })
+    box._scrollTop = 0
+    fireEvent.scroll(box)
+
+    const button = document.querySelector('button.scroll-to-bottom')
+    expect(button).toBeInstanceOf(HTMLElement)
+    expect(button?.closest('[aria-hidden="true"]')).toBe(bar)
+  })
+})
+
 describe('Thread scroll-to-bottom distance', () => {
   function scrollUp(box: ScrollBox, px: number) {
     const bottom = box.scrollHeight - box.clientHeight
