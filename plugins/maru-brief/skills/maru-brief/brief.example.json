@@ -1,9 +1,5 @@
 {
   "timezone": "Asia/Seoul",
-  "google": [
-    { "label": "업무", "account": "work@example.com" },
-    { "label": "개인", "account": "me@example.com" }
-  ],
   "icloud": { "envFile": "~/.config/maru/icloud.env", "calendars": [] },
   "mail": {
     "briefQuery": "is:unread newer_than:1d -category:promotions -category:social -category:forums",
