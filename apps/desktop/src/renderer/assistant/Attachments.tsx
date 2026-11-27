@@ -14,7 +14,7 @@ import {
   isRemoteMedia,
   MESSAGE_IMAGE_MAX_EDGE,
   parseServerMediaRef,
-  THUMB_MAX_EDGE,
+  PREVIEW_MAX_EDGE,
 } from '../../shared/local-files'
 import { openDocumentTab } from '../artifacts/commands'
 import { openArtifactVersion, openUrlInPane } from '../workspace/workspaceStore'
@@ -24,6 +24,9 @@ import type { ArtifactVersion } from './artifactVersions'
 import {
   downscaleImageUrl,
   fileKindIcon,
+  THUMB_COVER_SOURCE_FACTOR,
+  THUMB_DISPLAY_EDGE,
+  thumbSourceEdge,
   fileKindOf,
   isPreviewable,
   localPathOf,
@@ -268,7 +271,9 @@ function ImageThumb({
   }
   const sourceKey = preview?.src ?? null
   const resolveKey = `${sourceKey ?? ''}|${localPath ?? ''}`
-  const maxEdge = actions ? MESSAGE_IMAGE_MAX_EDGE : THUMB_MAX_EDGE
+  const edge = actions ? MESSAGE_IMAGE_MAX_EDGE : thumbSourceEdge(THUMB_DISPLAY_EDGE[size])
+  const fit = actions ? 'contain' : 'cover'
+  const requestEdge = actions ? edge : Math.min(PREVIEW_MAX_EDGE, edge * THUMB_COVER_SOURCE_FACTOR)
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
   const [displaySrc, setDisplaySrc] = useState<string | null>(() => sourceKey)
   const [localFailed, setLocalFailed] = useState(false)
@@ -295,7 +300,7 @@ function ImageThumb({
     const run = async () => {
       let source = sourceKey
       if (!source && localPath && window.maru?.localFiles) {
-        const result = await window.maru.localFiles.thumbnail(localPath, maxEdge)
+        const result = await window.maru.localFiles.thumbnail(localPath, requestEdge)
         if (cancelled) return
         if (!result.ok) {
           setDisplaySrc(null)
@@ -311,7 +316,7 @@ function ImageThumb({
         }
         return
       }
-      const scaled = await downscaleImageUrl(source, maxEdge)
+      const scaled = await downscaleImageUrl(source, edge, fit)
       if (cancelled) {
         if (scaled !== source && scaled.startsWith('blob:')) URL.revokeObjectURL(scaled)
         return
@@ -328,7 +333,7 @@ function ImageThumb({
       cancelled = true
       if (created) URL.revokeObjectURL(created)
     }
-  }, [sourceKey, localPath, attachmentIndex, maxEdge, setResolved])
+  }, [sourceKey, localPath, attachmentIndex, edge, fit, requestEdge, setResolved])
 
   if (loadFailed || unresolved || localFailed) {
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />

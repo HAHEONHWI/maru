@@ -228,6 +228,12 @@ export const STATES = [
     hover: ".composer-row button[aria-label='Attach files']",
   },
   {
+    id: "composer-images",
+    scenario: "default",
+    enter: ["composer-images", 4],
+    reveal: ".composer .attachment-thumb",
+  },
+  {
     id: "group-thread",
     scenario: "group",
     enter: ["group", "button[aria-label='Design review, 3 bots']"],
@@ -1566,6 +1572,62 @@ export async function enterState(action, arg, mac) {
       if (arg === "unread") return badge && !ring && !mark ? button : null;
       return mark ? button : null;
     }, `${arg} avatar`).then(() => true);
+  }
+  if (action === "composer-images") {
+    const composer = await wait(
+      () => document.querySelector("textarea.composer-input"),
+      "composer",
+    );
+    const files = [];
+    for (let index = 0; index < arg; index += 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 2400;
+      canvas.height = 1350;
+      const context = canvas.getContext("2d");
+      context.fillStyle = `hsl(${String(200 + index * 12)} 30% 94%)`;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.strokeStyle = "rgba(30, 40, 60, 0.35)";
+      context.lineWidth = 3;
+      for (let x = 0; x < canvas.width; x += 60) {
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x, canvas.height);
+        context.stroke();
+      }
+      context.fillStyle = "#1d2433";
+      context.font = "bold 520px sans-serif";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(`v${String(index + 1)}`, canvas.width / 2, canvas.height / 2);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      files.push(new File([blob], `layout-v${String(index + 1)}.png`, { type: "image/png" }));
+    }
+    const transfer = new DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    composer.focus();
+    composer.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }),
+    );
+    const images = await wait(() => {
+      const found = [...document.querySelectorAll(".composer .attachment-thumb-image")];
+      return found.length === arg &&
+        found.every((img) => img.complete && img.naturalWidth > 0 && img.src.startsWith("blob:"))
+        ? found
+        : null;
+    }, "composer image previews");
+    const ratio = Math.max(1, window.devicePixelRatio || 1);
+    for (const img of images) {
+      const box = img.getBoundingClientRect();
+      const need = 2 * Math.max(box.width, box.height);
+      const short = Math.min(img.naturalWidth, img.naturalHeight);
+      if (short < need * ratio - 1) {
+        throw new Error(
+          `composer preview ${img.alt} is ${String(img.naturalWidth)}x${String(img.naturalHeight)} for a ${String(box.width)}px box`,
+        );
+      }
+    }
+    composer.blur();
+    return true;
   }
   if (action === "sent-mention") {
     await enterState("group", arg, mac);
@@ -3425,9 +3487,9 @@ function inspect() {
         thumbOne &&
         thumbOne === two.el.closest(".attachment-thumb") &&
         ((one.el.classList.contains("attachment-thumb-button") &&
-          two.el.closest(".attachment-thumb-actions")) ||
+          two.el.closest(".attachment-thumb-actions, .attachment-thumb-remove")) ||
           (two.el.classList.contains("attachment-thumb-button") &&
-            one.el.closest(".attachment-thumb-actions")))
+            one.el.closest(".attachment-thumb-actions, .attachment-thumb-remove")))
       )
         continue;
       const overThread = (el) => el.closest("button.scroll-to-bottom");

@@ -1,7 +1,12 @@
 import type { AttachmentInfo } from '../../shared/assistant'
 import { nfc } from '../../shared/nfc'
 import { isHttpUrl } from '../../shared/browser'
-import { isRemoteMedia, parseLocalFilePath, THUMB_MAX_EDGE } from '../../shared/local-files'
+import {
+  isRemoteMedia,
+  parseLocalFilePath,
+  PREVIEW_MAX_EDGE,
+  THUMB_MAX_EDGE,
+} from '../../shared/local-files'
 import type { IconName } from './icons'
 
 export type PreviewImage = {
@@ -220,9 +225,38 @@ export function revokePending(pending: PendingFile): void {
   if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl)
 }
 
+export type ImageFit = 'contain' | 'cover'
+
+export const THUMB_DISPLAY_EDGE = { sm: 56, md: 72 } as const
+
+export const THUMB_COVER_SOURCE_FACTOR = 3
+
+export function thumbSourceEdge(displayEdge: number, pixelRatio?: number): number {
+  const raw = pixelRatio ?? (typeof window === 'undefined' ? 1 : window.devicePixelRatio)
+  const ratio = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : 1
+  return Math.min(PREVIEW_MAX_EDGE, Math.ceil(displayEdge * 2 * Math.max(1, ratio)))
+}
+
+export function scaledSize(
+  width: number,
+  height: number,
+  edge: number,
+  fit: ImageFit,
+): { width: number; height: number } | null {
+  if (width <= 0 || height <= 0) return null
+  const reference = fit === 'cover' ? Math.min(width, height) : Math.max(width, height)
+  if (reference <= edge) return null
+  const scale = Math.min(edge / reference, PREVIEW_MAX_EDGE / Math.max(width, height))
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  }
+}
+
 export async function downscaleImageUrl(
   src: string,
-  maxEdge: number = THUMB_MAX_EDGE,
+  edge: number = THUMB_MAX_EDGE,
+  fit: ImageFit = 'contain',
 ): Promise<string> {
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return src
 
@@ -230,27 +264,33 @@ export async function downscaleImageUrl(
     const response = await fetch(src)
     const blob = await response.blob()
     const bitmap = await createImageBitmap(blob)
+    let resized: ImageBitmap | null = null
     try {
-      const longest = Math.max(bitmap.width, bitmap.height)
-      if (longest <= maxEdge) return src
+      const size = scaledSize(bitmap.width, bitmap.height, edge, fit)
+      if (!size) return src
 
-      const scale = maxEdge / longest
-      const width = Math.max(1, Math.round(bitmap.width * scale))
-      const height = Math.max(1, Math.round(bitmap.height * scale))
+      resized = await createImageBitmap(bitmap, {
+        resizeWidth: size.width,
+        resizeHeight: size.height,
+        resizeQuality: 'high',
+      })
       const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
+      canvas.width = size.width
+      canvas.height = size.height
       const context = canvas.getContext('2d')
       if (!context) return src
-      context.drawImage(bitmap, 0, 0, width, height)
+      context.imageSmoothingEnabled = true
+      context.imageSmoothingQuality = 'high'
+      context.drawImage(resized, 0, 0, size.width, size.height)
 
       const type =
         blob.type.startsWith('image/') && blob.type !== 'image/svg+xml' ? blob.type : 'image/png'
-      const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85))
+      const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92))
       if (!out) return src
       return URL.createObjectURL(out)
     } finally {
       bitmap.close()
+      resized?.close()
     }
   } catch {
     return src
