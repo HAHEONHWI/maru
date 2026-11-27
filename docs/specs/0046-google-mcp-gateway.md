@@ -1,12 +1,12 @@
 # 0046. Google Workspace MCP
 
 - Status: accepted
-- Date: 2026-11-27 (first version 2026-11-25, as the Google MCP gateway)
+- Date: 2026-11-28 (first version 2026-11-25, as the Google MCP gateway; reworked 2026-11-27 and 2026-11-28 after the owner's live test)
 - Issues: #847, #1012, #1058
 
 ## Goal
 
-Gmail, Google Calendar, and Google Drive connect from the catalog straight to Google's own remote Workspace MCP servers. Maru does not call Google's REST APIs for an agent, keeps data it gets from Workspace for at most 30 days, and deletes it when the person disconnects. Several Google accounts per connector keep working (#1012). Maru's gateway (`workers/google-mcp`) is retired.
+Gmail, Google Calendar, and Google Drive connect from the catalog straight to Google's own remote Workspace MCP servers. Until 2027-02-01 the existing connections through Maru's gateway (`workers/google-mcp`, over Google's REST APIs) keep working beside them, so nobody is signed out by the update. From 2027-02-01 the gateway's Google routes are retired and Maru no longer calls Google's REST APIs for an agent. Maru keeps data it gets from Workspace for at most 30 days and deletes it when the person disconnects. Several Google accounts per connector keep working (#1012).
 
 ## Why
 
@@ -26,9 +26,9 @@ Maru uses the `/mcp/v1self` path of each server. On `/mcp/v1`, Google asks the p
 
 | Connector | URL | Scopes Maru asks for (under `https://www.googleapis.com/auth/`), plus `openid` and `email` |
 | --- | --- | --- |
-| `gmail` | `https://gmailmcp.googleapis.com/mcp/v1self` | `gmail.readonly`, `gmail.compose`, `gmail.modify` |
-| `calendar` | `https://calendarmcp.googleapis.com/mcp/v1self` | `calendar.calendarlist.readonly`, `calendar.events.freebusy`, `calendar.events.readonly`, `calendar.events` |
-| `drive` | `https://drivemcp.googleapis.com/mcp/v1self` | `drive.readonly`, `drive.file` |
+| `gmail-mcp` | `https://gmailmcp.googleapis.com/mcp/v1self` | `gmail.readonly`, `gmail.compose`, `gmail.modify` |
+| `calendar-mcp` | `https://calendarmcp.googleapis.com/mcp/v1self` | `calendar.calendarlist.readonly`, `calendar.events.freebusy`, `calendar.events.readonly`, `calendar.events` |
+| `drive-mcp` | `https://drivemcp.googleapis.com/mcp/v1self` | `drive.readonly`, `drive.file` |
 
 The sign-in module (`packages/sign-in/src/google.ts`) also knows Docs, Sheets, Slides, Chat, Tasks, and People (`docsmcp`, `sheetsmcp`, `slidesmcp`, `chatmcp`, `tasksmcp`, and `people.googleapis.com`) with the scopes Google lists, so a catalog plugin for them needs only its `maru.json`, `mcp.json`, and skill. They are not in the catalog yet.
 
@@ -49,37 +49,49 @@ So each Google account signs in with the person's own OAuth client, typed into S
 
 ## Several accounts
 
-Add account signs in again with the same form. `prompt=select_account` lets the person pick the other account. A blank label becomes the part of the email before `@` (spec [0028](0028-connectors.md) §4.4). A bot calls `gmail/school`, `calendar/school`, or `drive/school`.
+Add account signs in again with the same form. `prompt=select_account` lets the person pick the other account. A blank label becomes the part of the email before `@` (spec [0028](0028-connectors.md) §4.4). A bot calls `gmail-mcp/school`, `calendar-mcp/school`, or `drive-mcp/school`.
 
 ## Tools and effects
 
-The catalog lists Google's tool names as the servers publish them. The three plugins are version `2.0.0`.
+The catalog lists Google's tool names as the servers publish them on the `-mcp` connectors. The three plugins are version `1.1.0`.
 
 | Connector | Read | Write | Send | Irreversible | Hidden |
 | --- | --- | --- | --- | --- | --- |
-| `gmail` | `search_threads`, `get_thread`, `get_message`, `list_drafts`, `get_draft`, `list_labels`, `list_filters` | `create_draft`, `update_draft`, label, spam, and untrash tools, `create_label`, `update_label` | none | `trash_thread`, `trash_message` | `create_filter` (needs `gmail.settings.basic`, which Maru does not ask for) |
-| `calendar` | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` | `respond_to_event` (draft card: to `eventId`, body `responseStatus`) | none | none |
-| `drive` | `search_files`, `list_recent_files`, `get_file_metadata`, `get_file_permissions`, `get_shared_drive_metadata`, `list_file_revisions`, `read_file_content`, `download_file_content` | `create_file`, `copy_file`, `update_file` | none | `trash_file` | none |
+| `gmail-mcp` | `search_threads`, `get_thread`, `get_message`, `list_drafts`, `get_draft`, `list_labels`, `list_filters` | `create_draft`, `update_draft`, label, spam, and untrash tools, `create_label`, `update_label` | none | `trash_thread`, `trash_message` | `create_filter` (needs `gmail.settings.basic`, which Maru does not ask for) |
+| `calendar-mcp` | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` | `respond_to_event` (draft card: to `eventId`, body `responseStatus`) | none | none |
+| `drive-mcp` | `search_files`, `list_recent_files`, `get_file_metadata`, `get_file_permissions`, `get_shared_drive_metadata`, `list_file_revisions`, `read_file_content`, `download_file_content` | `create_file`, `copy_file`, `update_file` | none | `trash_file` | none |
 
-Sending mail, replying, forwarding, deleting an event, requesting access, and sharing are only on `/mcp/v1`. Mail therefore stops as a Gmail draft the person sends in Gmail. When Maru's MCP client supports form elicitation, a later change can move to `/mcp/v1` and map those tools to draft cards.
+"Irreversible" means Maru asks before the call: the trash tools move to the trash, which the person can undo in Gmail or Drive, and nothing deletes permanently from these endpoints. Sending mail, replying, forwarding, deleting an event, requesting access, and sharing are only on `/mcp/v1`. Mail therefore stops as a Gmail draft the person sends in Gmail. When Maru's MCP client supports form elicitation, a later change can move to `/mcp/v1` and map those tools to draft cards.
 
-## Moving from the gateway
+## Two connectors until 2027-02-01
 
-- The three catalog plugins move to `2.0.0`, so the in-place catalog update of spec [0028](0028-connectors.md) §3 points each connector at Google's URL on the next daemon start. Connection ids, labels, notes, defaults, tool rules a person changed, and the enabled flag stay.
-- A sealed OAuth credential whose `resource` is on another origin than the connector's new URL no longer fits. An unlocked secret store deletes it and the connection becomes `needs_auth` (a disabled one stays disabled). A locked store updates the rows and removes the seal on a later unlocked start. The person signs in again with their own client. This rule is general: any catalog connector that moves to another host signs out.
-- The old `google` plugin split (spec [0028](0028-connectors.md) §3) now lands on Google's URLs too.
-- The gateway keeps answering Maru releases from before this change until 2027-02-01. From then its Google routes (`/register`, `/authorize`, `/token`, `/callback`, `/mcp/*`, and both well-known documents) answer `410`, and `/token` answers `invalid_grant`, so an old release shows `needs_auth` instead of retrying. The owner then removes the Google code from the Worker. `/oauth/client-metadata.json`, `/privacy`, and `/` stay, because Notion and other servers read Maru's client metadata document there.
-- The `stdio` bridge `catalog/google/server/google.mjs`, which called the REST APIs with the person's own client, is removed. `catalog/google/server/tools.mjs` stays only for the gateway until its Google code is removed.
+- Each Google plugin has two connectors. `gmail`, `calendar`, and `drive` stay on the gateway (`https://google.maru.chaeyn.com/mcp/<product>`) with the gateway's tool names (`gmail_search_messages`, `calendar_list_events`, `drive_search_files`, ...), exactly as on releases before this change. `gmail-mcp`, `calendar-mcp`, and `drive-mcp` are new, on Google's servers above. Both are listed in Settings and both are callable by a bot.
+- The plugins move to `1.1.0`, so the in-place catalog update of spec [0028](0028-connectors.md) §3 inserts the `-mcp` connectors on the next daemon start. Gateway connections, their sealed credentials, ids, labels, notes, defaults, and tool rules are not touched; nobody becomes `needs_auth`. The old `google` plugin split (spec [0028](0028-connectors.md) §3) lands the gateway connectors and adds the `-mcp` connectors beside them.
+- Connect apps connects a Google plugin through its `-mcp` connector. Settings can still add a gateway account until the cut-over.
+- Skills prefer the `-mcp` connection of an account when it is connected, otherwise the gateway connection.
+- The `stdio` bridge `catalog/google/server/google.mjs` stays for a custom client until the cut-over, like the gateway.
+
+### The cut-over on 2027-02-01
+
+- From 2027-02-01 the gateway's Google routes (`/register`, `/authorize`, `/token`, `/callback`, `/mcp/*`, and both well-known documents) answer `410`, and `/token` answers `invalid_grant`. A gateway connection then turns `needs_auth` on its next refresh and its tools stop working. `/oauth/client-metadata.json`, `/privacy`, and `/` stay, because Notion and other servers read Maru's client metadata document there.
+- What the person does before that date: for every Google account on `gmail`, `calendar`, or `drive`, create a personal-mode agentic client (Owner steps 1) and add the account to `gmail-mcp`, `calendar-mcp`, and `drive-mcp`; move routines and prompts that name `gmail/<label>` to `gmail-mcp/<label>` (the tool names differ); then sign the gateway connections out.
+- What the owner does after that date: deploy the Worker once so the retired routes answer `410`, then remove the gateway connectors, `catalog/google/server/google.mjs`, `tools.mjs`, and the Worker's Google code in one pull request.
 
 ## Local agent paths
 
-Agents in a terminal use Google's Workspace CLI `gwscli` instead of a REST client:
-
-- `maru-brief` runs only `gwscli gmail search_threads` and `gwscli calendar list_events`, refuses any other command, and turns telemetry off. `gwscli` signs in one Google account, so the brief reads one account. `MARU_GWSCLI_BIN` points to another binary.
-- `maru-mail-send` checks that `gwscli auth status` names the draft's account, then runs `gwscli gmail send_message` with the approved draft. It answers the CLI's own confirmation with `ALLOW_ONCE` for that one call, because the person approved that exact draft in Maru. Attachments travel as base64 and are capped at 1 MB in all; a larger file goes as a Drive link in the body.
+- `maru-brief` reads Gmail and Google Calendar through Maru's connections, not through a CLI: the agent calls `connector_call` on `gmail-mcp/<label>` (`search_threads`) and `calendar-mcp/<label>` (`list_events`), or on the gateway connection when the account has no `-mcp` connection. `collect.mjs` prints the tool and the arguments for both connectors and no longer runs `gwscli`. Reason: `gwscli` asks a person before it shows mail from an outside sender ("agents may not answer"), so an unattended brief waited 90 s and timed out.
+- `maru-mail-send` is the only skill that runs `gwscli`. Every `gwscli` call runs with stdin closed (`stdio: ignore`). If `gwscli` prints a question (`ALLOW_ONCE`, `[y/n]`, a line ending in `allow ...?`), the run is killed at once and fails with that question in the error. Nothing is answered for the person.
+- Before it sends, `maru-mail-send` reads the signed-in account from `gwscli people get_user_profile` (Google's People tool returns the caller's name and email; `gwscli auth status` has no email). When that call fails or names no single email, the send is refused (fail closed). A draft from another account is refused. Then it runs `gwscli gmail send_message` with the approved draft. Attachments travel as base64 and are capped at 1 MB in all; a larger file goes as a Drive link in the body.
 - The command classifier treats `gwscli gmail send_message`, `reply`, `forward`, and `gwscli calendar respond_to_event` as `send`, and the desktop's Approvals marks them destructive. `gog` keeps its rules for setups that still have it.
 
-The owner installs `gwscli`, creates a personal-mode Desktop client with the agent setting, runs `gwscli auth setup`, then `gwscli auth login gmail calendar --bundle=readonly` for the brief, and `gwscli auth login gmail send_message` for sending, in a terminal with a browser.
+The owner installs `gwscli`, creates a personal-mode Desktop client with the agent setting, runs `gwscli auth setup`, then `gwscli auth login gmail send_message people get_user_profile` in a terminal with a browser. Whether `gwscli gmail send_message` asks a question after Maru's approval is not known yet; if it does, the send fails with that question and the person sends the draft from Gmail.
+
+## Readable mail bodies
+
+A Gmail body reaches the bot as plain text on both paths, so a styled HTML mail does not fill the result with markup.
+
+- **Gateway** (`catalog/google/server/tools.mjs`, served by the Worker): `gmail_get_message` returns `id`, `threadId`, `subject`, `from`, `to`, `cc`, `date`, `body`, and `attachments` (name, size, type), and no other header. The body is decoded from base64url with the part's declared charset (UTF-8 when none). The `text/plain` part wins; otherwise the HTML parts become text: `head`, `style`, `script`, and comments are dropped, tags removed, entities decoded, block elements and table rows become line breaks, and white space is collapsed. A body longer than 20,000 characters is cut, and `bodyCut` says how many characters remain and which `offset` to pass to read on. The Worker must be deployed again for this to reach the gateway.
+- **Google MCP and older gateway answers** (`apps/server/src/connectors/google-mail.ts`): for a connector whose URL is a Google Workspace MCP server or the gateway, Maru normalises the tool result before the bot sees it. In a Gmail message object, `htmlBody` is turned into text in `plaintextBody` (when Google gave no plain text) and dropped, a `raw` MIME message (the `RAW` format) is parsed into subject, sender, to, cc, date, body, and attachments (multipart, base64 and quoted-printable, declared charsets, encoded-word headers), and a raw Gmail API message (an older gateway) gets the gateway's shape. The body is cut at 20,000 characters with `bodyCut`. Google's default `PLAIN_TEXT` format already returns plain text and passes unchanged.
 
 ## Data from Workspace
 
@@ -121,23 +133,32 @@ This change builds the per-customer path. A shared project is worth it only once
 The repository ships no Google client id, client secret, or account id.
 
 1. Create a personal-mode client: open the Google Cloud console as the Google account to connect, go to `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true`, keep Desktop app and "Use this client for an AI-powered agent", create it, and copy the client ID and secret.
-2. In Maru, Settings, Connectors, Gmail, Add account: paste both, sign in, and check that the account's email shows and the tool list loads (25 tools on Gmail, 8 on Calendar, 12 on Drive on 2026-11-27). Repeat for Calendar and Drive with the same client.
-3. Live checks that the fakes cannot prove: Google accepts the loopback path `/oauth/callback` on a Desktop client, accepts the `resource` parameter, and refreshes after an hour; a read call and `create_draft` work; a second Google account with its own client lands on its own label; signing out removes that account's tool results from the chat.
-4. Install `gwscli`, run the setup of [Local agent paths](#local-agent-paths), and run `node plugins/maru-brief/skills/maru-brief/scripts/collect.mjs brief` and a `maru-mail-send --preview`. Check that the flags Maru passes (`--startTime`, `--query`, JSON lists for `--to`) are the ones `gwscli <service> <action> --help` lists.
-5. Leave the gateway deployed until 2027-02-01. After that date, deploy the Worker once so the retired routes answer `410`, then remove its Google code in a pull request.
+2. In Maru, Settings, Connectors, Gmail (Google MCP), Add account: paste both, sign in, and check that the account's email shows and the tool list loads. Repeat for Calendar and Drive with the same client. The gateway connection of the same account stays connected beside it.
+3. Install `gwscli`, run `gwscli auth setup` and `gwscli auth login gmail send_message people get_user_profile`, then `node plugins/maru-mail-send/skills/maru-mail-send/scripts/send.mjs --accounts` (prints the account) and a `--preview`.
+4. Before 2027-02-01, move every gateway account to the `-mcp` connectors as in [The cut-over](#the-cut-over-on-2027-02-01). After that date, deploy the Worker once, then remove the gateway code.
+
+### Verified live by the owner (2026-11-27)
+
+With a real agentic personal-mode client: Google accepted the loopback path `/oauth/callback` and the `resource` parameter, issued a refresh token, and the ID token had the `email` claim; the tool lists had 25 (Gmail), 8 (Calendar), and 12 (Drive) tools; read calls answered 200; a refresh worked. Expiry after one hour was not seen yet.
+
+### Still open
+
+- On a real Mac: whether opening the body of a mail from an outside sender through the Google MCP tool asks for an approval, as `gwscli` does.
+- Whether `gwscli gmail send_message` asks a question after Maru's approval (it then fails at once, see [Local agent paths](#local-agent-paths)).
+- The refresh after an hour, a second Google account with its own client, and sign-out removing that account's tool results.
 
 ## Test plan
 
 Tests use fakes and never call Google:
 
 - Sign-in (`packages/sign-in/src/mcp.test.ts`): a fake Google with Google's metadata shapes (an authorization server listed with a trailing slash, no registration) returns `needs_client` without a client; with a typed client the authorize URL has `access_type=offline`, `prompt=select_account consent`, S256, the resource, and the connector's scopes; the account comes from the ID token; a refresh keeps Google's refresh token.
-- Catalog and update (`apps/server/src/plugins/*.test.ts`): the shipped Google plugins point at `/mcp/v1self`; a seal for another host is dropped, also after a locked start; the `google` split lands on Google's URLs.
+- Catalog and update (`apps/server/src/plugins/*.test.ts`): each Google plugin ships the gateway connector and the `-mcp` connector; an update from `1.0.0` keeps a gateway connection connected with its seal and adds the `-mcp` connector; the `google` split lands on the gateway and adds the `-mcp` connectors.
+- Readable mail (`workers/google-mcp/src/message.test.ts`, `apps/server/src/connectors/google-mail.test.ts`): a styled HTML mail with many font spans, a base64url multipart message with an attachment, a non-UTF-8 charset (EUC-KR, plain and quoted-printable), a raw MIME message, and a body longer than the limit, with the offset that reads the rest.
 - Data (`apps/server/src/connectors/workspace-data.test.ts`, `apps/server/src/daily/daily.test.ts`): results older than the window are removed and newer or other services' results stay; sign-out removes one account's results; removing the connector removes all.
 - Gateway (`workers/google-mcp`): the Google routes answer before 2027-02-01 and are retired from that date; the client metadata document stays.
-- Desktop: Settings and Connect apps show the Google client guide, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google` and `connect-apps-detail`.
-- Skills: `maru-brief` runs only read commands with local day bounds; `maru-mail-send` sends JSON lists and refuses another account.
-- A live sign-in against Google is the owner step above.
+- Desktop: Settings and Connect apps show the Google client guide for the `-mcp` connectors, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google` and `connect-apps-detail`.
+- Skills: `maru-brief` runs no `gwscli` and prints the MCP and gateway calls; `maru-mail-send` runs `gwscli` with stdin closed, fails at once against a fake `gwscli` that asks a question, and refuses to send when `people get_user_profile` names no email or another account.
 
 ## Non-goals
 
-This change does not create a Google Cloud project, register a shared client, deploy or remove the gateway, add Docs, Sheets, Slides, Chat, Tasks, or People to the catalog, or add MCP form elicitation to Maru's client.
+This change does not create a Google Cloud project, register a shared client, deploy or remove the gateway, sign out gateway connections, add Docs, Sheets, Slides, Chat, Tasks, or People to the catalog, or add MCP form elicitation to Maru's client.

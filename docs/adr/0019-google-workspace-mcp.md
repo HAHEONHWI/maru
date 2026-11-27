@@ -12,9 +12,9 @@ Google's authorization server offers neither dynamic client registration nor a c
 
 ## Decision
 
-1. **The catalog connectors call Google's servers** (`gmailmcp`, `calendarmcp`, and `drivemcp` `.googleapis.com`, path `/mcp/v1self`) with MCP OAuth. Each Google account signs in with the person's own Desktop OAuth client in personal mode, created with "Use this client for an AI-powered agent". Settings and Connect apps guide that setup. Maru ships no Google client.
-2. **The gateway is retired.** Its Google routes answer older Maru releases until 2027-02-01 and are refused from then. The Worker keeps serving Maru's client metadata document.
-3. **Local agents use `gwscli`.** The briefing and mail-send skills call Google's Workspace CLI. The `stdio` bridge over the REST APIs is removed.
+1. **New catalog connectors call Google's servers** (`gmailmcp`, `calendarmcp`, and `drivemcp` `.googleapis.com`, path `/mcp/v1self`) with MCP OAuth, as `gmail-mcp`, `calendar-mcp`, and `drive-mcp`. Each Google account signs in with the person's own Desktop OAuth client in personal mode, created with "Use this client for an AI-powered agent". Settings and Connect apps guide that setup. Maru ships no Google client.
+2. **The gateway stays until 2027-02-01, then retires.** The gateway connectors `gmail`, `calendar`, and `drive` stay beside the new ones, with their connections signed in, until 2027-02-01. From then the gateway's Google routes are refused. The Worker keeps serving Maru's client metadata document.
+3. **Local agents read through Maru's connections and send through `gwscli`.** The briefing skill reads mail and calendars with `connector_call`, because `gwscli` waits for a person before it shows mail from an outside sender. Only the mail-send skill runs Google's Workspace CLI, with no input, and it fails at once when the CLI asks a question. The `stdio` bridge over the REST APIs goes with the gateway.
 4. **Workspace data is short-lived.** A tool result from a Google connector is removed from the chat after at most 30 days, and at once when the account signs out or is removed.
 
 The design is spec [0046](../specs/0046-google-mcp-gateway.md).
@@ -22,6 +22,6 @@ The design is spec [0046](../specs/0046-google-mcp-gateway.md).
 ## Consequences
 
 - Connecting a Google account takes a few minutes in the Google Cloud console the first time, per account. It needs no app review.
-- Existing gateway connections sign out on the update and need the person's own client.
+- Existing gateway connections stay signed in until 2027-02-01. Before then each account is added again to the `-mcp` connectors with the person's own client.
 - Sending mail, deleting events, and sharing files are not available until Maru's MCP client supports form elicitation. Mail stops as a Gmail draft.
 - A future Maru Cloud has to choose between one shared project (review, billing) and one project per customer (this setup). Spec 0046 compares them.
