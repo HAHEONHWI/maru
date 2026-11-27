@@ -6,6 +6,7 @@ import { IconButton } from '../assistant/ui'
 import { KIND_ICON } from './paneLabel'
 import type { PaneKind } from './splitTree'
 import { POPOUT_DRAG_TYPE } from './tabDrag'
+import { useT } from '../i18n'
 
 export type PaneMoveAction = {
   readonly id: string
@@ -56,11 +57,16 @@ export function PaneHeader({
   onMaximize,
   onClose,
 }: Props) {
-  const maximizeLabel = maximized ? 'Restore pane' : 'Maximize pane'
-  const maximizeHint = maximizeShortcut ? `${maximizeLabel} (${maximizeShortcut})` : maximizeLabel
-  const closeHint = closeShortcut ? `Close pane (${closeShortcut})` : 'Close pane'
-  const popOutHint = popOutShortcut ? `Pop out (${popOutShortcut})` : 'Pop out'
-  const dockHint = popOutShortcut ? `Dock back (${popOutShortcut})` : 'Dock back'
+  const t = useT()
+  const withShortcut = (label: string, shortcut?: string) =>
+    shortcut ? `${label} (${shortcut})` : label
+  const maximizeHint = withShortcut(
+    maximized ? t('workspace.header.restore') : t('workspace.header.maximize'),
+    maximizeShortcut,
+  )
+  const closeHint = withShortcut(t('workspace.header.close'), closeShortcut)
+  const popOutHint = withShortcut(t('workspace.header.popOut'), popOutShortcut)
+  const dockHint = withShortcut(t('workspace.header.dockBack'), popOutShortcut)
 
   const actions = (
     <span className="pane-header-actions">
@@ -70,7 +76,7 @@ export function PaneHeader({
           <DropdownMenu.Trigger asChild>
             <IconButton
               className="pane-header-button"
-              label="Move pane"
+              label={t('workspace.header.move')}
               icon="panelRight"
               iconSize={14}
               size="sm"
@@ -164,7 +170,7 @@ export function PaneHeader({
           <span
             className="pane-header-grip"
             draggable
-            title="Drag onto a tab strip to dock as a tab"
+            title={t('workspace.header.grip')}
             onDragStart={onGripDragStart}
           >
             <Icon name={KIND_ICON[kind]} size={14} />

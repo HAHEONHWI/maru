@@ -3,6 +3,7 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useId, useState } from 'react'
 import type { Routine } from '../../shared/assistant'
 import { routineEditorFor } from '../../shared/routine-schedule'
+import { useT } from '../i18n'
 import { useAssistant, usePortalContainer } from './context'
 import { ScheduleFields } from './ScheduleEditor'
 import {
@@ -25,6 +26,7 @@ type Props = {
 }
 
 export function RoutineDialog({ agentId, routine, onClose }: Props) {
+  const t = useT()
   const { store } = useAssistant()
   const container = usePortalContainer()
   const nameId = useId()
@@ -56,8 +58,8 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
   const save = () => {
     const trimmedName = name.trim()
     const trimmedPrompt = prompt.trim()
-    if (!trimmedName) return setError('Give the routine a name.')
-    if (!trimmedPrompt) return setError('Write what the bot should do on each run.')
+    if (!trimmedName) return setError(t('work.routine.error.name'))
+    if (!trimmedPrompt) return setError(t('work.routine.error.prompt'))
     const built = buildScheduleInput(editor, draft, Date.now())
     if (!built.ok) return setError(built.error)
     setSaving(true)
@@ -83,14 +85,14 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
         <Dialog.Overlay className="scrim" data-align="center" />
         <Dialog.Content className="schedule-editor-dialog routine-dialog">
           <Dialog.Title className="schedule-editor-dialog-title">
-            {routine ? `Edit ${routine.name}` : 'New routine'}
+            {routine ? t('work.routine.edit', { name: routine.name }) : t('work.routine.new')}
           </Dialog.Title>
           <Dialog.Description className="schedule-editor-dialog-description">
-            The bot runs the prompt on this schedule and posts a card in its chat.
+            {t('work.routine.description')}
           </Dialog.Description>
           <div className="routine-dialog-fields">
             <label className="edit-agent-field" htmlFor={nameId}>
-              <span className="edit-agent-label">Name</span>
+              <span className="edit-agent-label">{t('work.routine.name')}</span>
               <input
                 id={nameId}
                 className="edit-agent-input"
@@ -101,7 +103,7 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
               />
             </label>
             <label className="edit-agent-field" htmlFor={promptId}>
-              <span className="edit-agent-label">Prompt</span>
+              <span className="edit-agent-label">{t('work.routine.prompt')}</span>
               <textarea
                 id={promptId}
                 className="edit-agent-input routine-dialog-prompt"
@@ -114,7 +116,7 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
             {!routine && (
               <RadioGroup.Root
                 className="segmented"
-                aria-label="Schedule kind"
+                aria-label={t('work.routine.scheduleKind')}
                 orientation="horizontal"
                 value={kind}
                 disabled={saving}
@@ -125,7 +127,7 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
               >
                 {ROUTINE_KINDS.map((candidate) => (
                   <RadioGroup.Item key={candidate.id} value={candidate.id} className="segment">
-                    {candidate.label}
+                    {t(candidate.labelKey)}
                   </RadioGroup.Item>
                 ))}
               </RadioGroup.Root>
@@ -147,14 +149,16 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
           )}
           {confirmDelete ? (
             <div className="schedule-editor-dialog-actions">
-              <p className="routine-dialog-confirm">Delete {routine?.name}? Its past cards stay.</p>
+              <p className="routine-dialog-confirm">
+                {t('work.routine.confirmDelete', { name: routine?.name ?? '' })}
+              </p>
               <button
                 type="button"
                 className="text-button"
                 disabled={saving}
                 onClick={() => setConfirmDelete(false)}
               >
-                Keep
+                {t('work.routine.keep')}
               </button>
               <button
                 type="button"
@@ -163,7 +167,7 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
                 disabled={saving}
                 onClick={remove}
               >
-                Delete routine
+                {t('work.routine.delete')}
               </button>
             </div>
           ) : (
@@ -176,12 +180,12 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
                   disabled={saving}
                   onClick={() => setConfirmDelete(true)}
                 >
-                  Delete
+                  {t('common.delete')}
                 </button>
               )}
               <Dialog.Close asChild>
                 <button type="button" className="text-button" disabled={saving}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -191,7 +195,11 @@ export function RoutineDialog({ agentId, routine, onClose }: Props) {
                 disabled={saving}
                 onClick={save}
               >
-                {saving ? 'Saving…' : routine ? 'Save' : 'Create routine'}
+                {saving
+                  ? t('common.saving')
+                  : routine
+                    ? t('common.save')
+                    : t('work.routine.create')}
               </button>
             </div>
           )}

@@ -12,8 +12,8 @@ import {
 import { requestOpenSettings } from '../assistant/settingsNav'
 import { Hint } from '../assistant/ui'
 import { lastTerminalPlace, openNewTerminal, type TerminalPlace } from './newTerminal'
-
-const FOLDER_HINT = 'Enter a folder that starts with / or ~.'
+import { locationDisplayLabel } from './format'
+import { t, useT } from '../i18n'
 
 type Submit = { kind: 'idle' } | { kind: 'busy' } | { kind: 'failed'; reason: string }
 
@@ -63,7 +63,7 @@ function useDestination(initial?: LocationId): [Destination, (location: Location
           location,
           tmux: false,
           engines: { 'claude-code': false, cursor: false },
-          problem: 'Maru could not check what it can run.',
+          problem: t('runs.capabilityCheckFailed'),
         }),
     )
     return () => {
@@ -95,11 +95,12 @@ function LocationPicker({
   value: LocationId
   onChange: (location: LocationId) => void
 }) {
+  const t = useT()
   const labelId = useId()
   return (
     <div className="runs-field">
       <span id={labelId} className="runs-field-label">
-        Location
+        {t('runs.launch.location')}
       </span>
       <RadioGroup.Root
         className="segmented runs-segmented"
@@ -112,9 +113,9 @@ function LocationPicker({
         }}
       >
         {locations.map((location) => (
-          <Hint key={location.id} label={location.label}>
+          <Hint key={location.id} label={locationDisplayLabel(location.id, location.label)}>
             <RadioGroup.Item value={location.id} className="segment">
-              {location.label}
+              {locationDisplayLabel(location.id, location.label)}
             </RadioGroup.Item>
           </Hint>
         ))}
@@ -132,11 +133,12 @@ function FolderField({
   recents: readonly string[]
   onChange: (folder: string) => void
 }) {
+  const t = useT()
   const id = useId()
   return (
     <div className="runs-field">
       <label htmlFor={id} className="runs-field-label">
-        Folder
+        {t('runs.launch.folder')}
       </label>
       <input
         id={id}
@@ -147,7 +149,7 @@ function FolderField({
         onChange={(event) => onChange(event.target.value)}
       />
       {recents.length > 0 && (
-        <div className="runs-chips" role="group" aria-label="Recent folders">
+        <div className="runs-chips" role="group" aria-label={t('runs.launch.recentFolders')}>
           {recents.map((folder) => (
             <button
               key={folder}
@@ -166,6 +168,7 @@ function FolderField({
 }
 
 function SetupCheckLink({ onOpen }: { onOpen?: () => void }) {
+  const t = useT()
   return (
     <button
       type="button"
@@ -175,7 +178,7 @@ function SetupCheckLink({ onOpen }: { onOpen?: () => void }) {
         requestOpenSettings('setup')
       }}
     >
-      Open Setup check
+      {t('runs.launch.openSetupCheck')}
     </button>
   )
 }
@@ -213,6 +216,7 @@ function DialogActions({
   disabled: boolean
   submit: Submit
 }) {
+  const t = useT()
   return (
     <>
       {submit.kind === 'failed' && (
@@ -223,7 +227,7 @@ function DialogActions({
       <div className="runs-dialog-actions">
         <Dialog.Close asChild>
           <button type="button" className="runs-button">
-            Cancel
+            {t('common.cancel')}
           </button>
         </Dialog.Close>
         <button
@@ -239,9 +243,10 @@ function DialogActions({
 }
 
 function DestinationPending({ destination }: { destination: Destination }) {
+  const t = useT()
   return (
     <p className="runs-note" role="status">
-      {destination.kind === 'failed' ? 'Could not read the workspaces.' : 'Loading…'}
+      {destination.kind === 'failed' ? t('runs.launch.readFailed') : t('common.loading')}
     </p>
   )
 }
@@ -255,6 +260,7 @@ function TerminalPlaceForm({
   close: () => void
   onSubmit: (place: TerminalPlace) => Promise<{ ok: true } | { ok: false; reason: string }>
 }) {
+  const t = useT()
   const [destination, setLocation] = useDestination(initial.location)
   const [folder, setFolder] = useState(initial.folder)
   const [submit, setSubmit] = useState<Submit>({ kind: 'idle' })
@@ -264,7 +270,7 @@ function TerminalPlaceForm({
   async function open(event: FormEvent) {
     event.preventDefault()
     const path = parseAbsolutePath(folder)
-    if (!path) return setSubmit({ kind: 'failed', reason: FOLDER_HINT })
+    if (!path) return setSubmit({ kind: 'failed', reason: t('runs.folderHint') })
     setSubmit({ kind: 'busy' })
     const result = await onSubmit({ location, folder: path })
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
@@ -280,17 +286,17 @@ function TerminalPlaceForm({
           `${label}: ${capabilities.problem}`
         ) : capabilities && !capabilities.tmux ? (
           <>
-            tmux is not installed on {label}. This terminal ends when Maru quits.{' '}
-            <SetupCheckLink onOpen={close} />
+            {t('runs.launch.noTmux', { location: label })} <SetupCheckLink onOpen={close} />
           </>
         ) : null}
       </p>
-      <DialogActions submitLabel="Open" disabled={false} submit={submit} />
+      <DialogActions submitLabel={t('common.open')} disabled={false} submit={submit} />
     </form>
   )
 }
 
 export function NewTerminalButton() {
+  const t = useT()
   const [failure, setFailure] = useState<string | null>(null)
   return (
     <>
@@ -304,7 +310,7 @@ export function NewTerminalButton() {
           })
         }}
       >
-        New terminal
+        {t('runs.newTerminal')}
       </button>
       {failure && (
         <span className="runs-terminal-failure" role="alert">
@@ -324,8 +330,9 @@ export function TerminalPlaceDialog({
   onOpenChange: (open: boolean) => void
   onSubmit: (place: TerminalPlace) => Promise<{ ok: true } | { ok: false; reason: string }>
 }) {
+  const t = useT()
   return (
-    <LaunchDialog title="Terminal location" open={open} onOpenChange={onOpenChange}>
+    <LaunchDialog title={t('runs.launch.title')} open={open} onOpenChange={onOpenChange}>
       {(close) => (
         <TerminalPlaceForm initial={lastTerminalPlace()} close={close} onSubmit={onSubmit} />
       )}

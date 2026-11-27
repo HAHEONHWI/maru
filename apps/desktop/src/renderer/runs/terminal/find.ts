@@ -1,3 +1,5 @@
+import { t } from '../../i18n'
+
 export interface FindMatch {
   readonly line: number
   readonly column: number
@@ -47,13 +49,14 @@ export function findStatus(
     return { label: '', announcement: '' }
   }
   if (count === 0) {
-    return { label: 'No matches', announcement: 'No matches' }
+    const none = t('runs.find.none')
+    return { label: none, announcement: none }
   }
-  const n = activeIndex < 0 ? 1 : activeIndex + 1
-  const label = `${n} of ${count}`
+  const current = activeIndex < 0 ? 1 : activeIndex + 1
   return {
-    label,
-    announcement: count === 1 ? '1 match' : `Match ${n} of ${count}`,
+    label: t('runs.find.position', { current, total: count }),
+    announcement:
+      count === 1 ? t('runs.find.oneMatch') : t('runs.find.announce', { current, total: count }),
   }
 }
 

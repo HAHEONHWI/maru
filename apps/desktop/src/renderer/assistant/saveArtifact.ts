@@ -1,4 +1,5 @@
 import { serverMediaRef } from '../../shared/local-files'
+import { t } from '../i18n'
 
 const NAME_MAX = 80
 
@@ -27,7 +28,7 @@ export async function saveArtifactDownload(
   if (folder?.ok) return { ok: true }
   if (folder && !folder.ok && 'error' in folder) return { ok: false, error: folder.error }
   const saved = await window.maru?.localFiles?.save(serverMediaRef(mediaId), fileName)
-  if (!saved) return { ok: false, error: 'The app is not available.' }
+  if (!saved) return { ok: false, error: t('composer.appUnavailable') }
   if (!saved.ok) return { ok: false, error: saved.error }
   return { ok: true }
 }

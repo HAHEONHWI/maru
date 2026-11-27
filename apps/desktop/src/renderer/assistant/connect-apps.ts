@@ -5,16 +5,17 @@ import type {
   ServerConnectorAuth,
   ServerThisMac,
 } from '../../shared/server-connectors'
+import { t, type MessageKey } from '../i18n'
 
 export const CONNECT_APP_CHIPS = [
-  { id: 'all', label: 'All' },
-  { id: 'this-mac', label: 'This Mac' },
-  { id: 'productivity', label: 'Productivity' },
-  { id: 'communication', label: 'Communication' },
-  { id: 'design-media', label: 'Design & media' },
-  { id: 'developer', label: 'Developer tools' },
-  { id: 'more', label: 'More' },
-] as const
+  { id: 'all', label: 'connectors.apps.chip.all' },
+  { id: 'this-mac', label: 'connectors.apps.chip.thisMac' },
+  { id: 'productivity', label: 'connectors.apps.chip.productivity' },
+  { id: 'communication', label: 'connectors.apps.chip.communication' },
+  { id: 'design-media', label: 'connectors.apps.chip.designMedia' },
+  { id: 'developer', label: 'connectors.apps.chip.developer' },
+  { id: 'more', label: 'connectors.apps.chip.more' },
+] as const satisfies readonly { id: string; label: MessageKey }[]
 
 export type ConnectAppChip = (typeof CONNECT_APP_CHIPS)[number]['id']
 
@@ -28,25 +29,26 @@ export type AppStore = {
   sections: readonly AppSection[]
 }
 
-const CATEGORY_LABEL: Record<ServerCatalogPlugin['category'], string> = {
-  productivity: 'Productivity',
-  communication: 'Communication',
-  'design-media': 'Design & media',
-  developer: 'Developer tools',
-  more: 'More',
-  'this-mac': 'This Mac',
+const CATEGORY_LABEL: Record<ServerCatalogPlugin['category'], MessageKey> = {
+  productivity: 'connectors.apps.chip.productivity',
+  communication: 'connectors.apps.chip.communication',
+  'design-media': 'connectors.apps.chip.designMedia',
+  developer: 'connectors.apps.chip.developer',
+  more: 'connectors.apps.chip.more',
+  'this-mac': 'connectors.apps.chip.thisMac',
 }
 
 export function categoryLabel(category: string): string {
-  if (category in CATEGORY_LABEL) return CATEGORY_LABEL[category as ServerCatalogPlugin['category']]
-  return 'More'
+  if (category in CATEGORY_LABEL)
+    return t(CATEGORY_LABEL[category as ServerCatalogPlugin['category']])
+  return t('connectors.apps.chip.more')
 }
 
 export function capabilityText(auth: ServerConnectorAuth): string {
-  if (auth === 'oauth') return 'Sign in with the service'
-  if (auth === 'key') return 'A key you paste'
-  if (auth === 'local') return 'Stays on this computer'
-  return 'No sign-in'
+  if (auth === 'oauth') return t('connectors.apps.capability.oauth')
+  if (auth === 'key') return t('connectors.apps.capability.key')
+  if (auth === 'local') return t('connectors.apps.capability.local')
+  return t('connectors.apps.capability.none')
 }
 
 export function pluginMatchesQuery(plugin: ServerCatalogPlugin, query: string): boolean {
@@ -81,7 +83,7 @@ export function visibleApps(
   if (chip === 'this-mac') {
     const mac = thisMacPlugins(plugins, connectors)
     return single(
-      'This Mac',
+      t('connectors.apps.chip.thisMac'),
       mac.filter((plugin) => pluginMatchesQuery(plugin, query)),
     )
   }
@@ -89,14 +91,20 @@ export function visibleApps(
     const apps = plugins.filter(
       (plugin) => pluginMatchesQuery(plugin, query) && (chip === 'all' || plugin.category === chip),
     )
-    return single('Results', apps)
+    return single(t('connectors.apps.results'), apps)
   }
   if (chip === 'all') {
     const catalog = plugins.filter((plugin) => plugin.category !== 'this-mac')
-    return store('All apps', [
-      { heading: 'Recommended for you', apps: catalog.filter((plugin) => plugin.recommended) },
-      { heading: 'All apps', apps: catalog.filter((plugin) => !plugin.recommended) },
-      { heading: 'This Mac', apps: thisMacPlugins(plugins, connectors) },
+    return store(t('connectors.apps.allApps'), [
+      {
+        heading: t('connectors.apps.recommended'),
+        apps: catalog.filter((plugin) => plugin.recommended),
+      },
+      {
+        heading: t('connectors.apps.allApps'),
+        apps: catalog.filter((plugin) => !plugin.recommended),
+      },
+      { heading: t('connectors.apps.chip.thisMac'), apps: thisMacPlugins(plugins, connectors) },
     ])
   }
   return single(

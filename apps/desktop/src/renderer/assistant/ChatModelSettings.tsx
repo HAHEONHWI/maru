@@ -9,6 +9,8 @@ import {
   type ControlsView,
 } from '../../shared/session-settings'
 import type { TaskModelsApi, TaskModelsSnapshot } from '../../shared/task-models'
+import { t as translate } from '../../shared/i18n'
+import { useT } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { Group, Row } from './ui'
@@ -74,6 +76,7 @@ export function ChatModelSettings({
   taskModels?: TaskModelsApi | null
   serverSettings?: ServerSettingsApi | null
 } = {}) {
+  const t = useT()
   const assistant = useAssistant()
   const { store } = assistant
   const tasks = taskModels === undefined ? (window.maru?.taskModels ?? null) : taskModels
@@ -116,7 +119,7 @@ export function ChatModelSettings({
         setLoaded(
           first
             ? { status: 'ready', view: first, saving: false }
-            : { status: 'failed', error: 'Couldn’t load models.' },
+            : { status: 'failed', error: translate('models.couldNotLoadModels') },
         )
         const nextBots: Record<string, Draft> = {}
         listed.chains.forEach((chain, index) => {
@@ -143,7 +146,7 @@ export function ChatModelSettings({
   const locked: Availability = readOnly
     ? { ok: false, reason: readOnly }
     : saving
-      ? { ok: false, reason: 'Saving…' }
+      ? { ok: false, reason: t('common.saving') }
       : { ok: true }
   const status = modelListStatus(loaded, () => undefined)
 
@@ -199,9 +202,9 @@ export function ChatModelSettings({
 
   return (
     <div className="chat-model-settings">
-      <Group title="Chat model">
+      <Group title={t('models.chat.title')}>
         {chains === null ? (
-          <p className="settings-empty">Loading models…</p>
+          <p className="settings-empty">{t('models.loadingModels')}</p>
         ) : chainError ? (
           <p className="settings-empty" role="alert">
             {chainError}
@@ -209,12 +212,12 @@ export function ChatModelSettings({
         ) : (
           <>
             <Row
-              label="Account default"
-              description="New chats use this model and effort unless a bot sets its own."
+              label={t('models.chat.accountDefault')}
+              description={t('models.chat.accountDefaultDescription')}
             >
               <div className="chat-model-split">
                 <ChoiceMenu
-                  name="Account default model"
+                  name={t('models.chat.accountDefaultModel')}
                   text={modelText(models, account.model)}
                   availability={locked}
                   status={status}
@@ -229,7 +232,7 @@ export function ChatModelSettings({
                   onSelect={(id) => void saveAccount({ ...account, model: id || null })}
                 />
                 <ChoiceMenu
-                  name="Account default effort"
+                  name={t('models.chat.accountDefaultEffort')}
                   text={thinkingLabel(account.effort)}
                   availability={locked}
                   items={effortChoices(models, account.model)}
@@ -249,12 +252,14 @@ export function ChatModelSettings({
                 <Row
                   key={chain.agentId}
                   label={chain.name}
-                  description="Used for new chats with this bot. Fallbacks stay in the chain."
+                  description={t('models.chat.botDescription')}
                 >
                   <div className="chat-model-split">
                     <ChoiceMenu
-                      name={`${chain.name} model`}
-                      text={draft.model ? modelText(models, draft.model) : 'Choose a model'}
+                      name={t('models.chat.botModel', { name: chain.name })}
+                      text={
+                        draft.model ? modelText(models, draft.model) : t('models.chat.chooseModel')
+                      }
                       availability={locked}
                       status={status}
                       items={(models?.models ?? []).map((option) => ({
@@ -270,7 +275,7 @@ export function ChatModelSettings({
                       }
                     />
                     <ChoiceMenu
-                      name={`${chain.name} effort`}
+                      name={t('models.chat.botEffort', { name: chain.name })}
                       text={thinkingLabel(draft.effort)}
                       availability={locked}
                       items={effortChoices(models, draft.model)}

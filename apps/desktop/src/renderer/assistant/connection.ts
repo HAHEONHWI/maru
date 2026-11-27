@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { AssistantIndex } from '../../shared/assistant'
 import {
+  MARU_SERVER_PORT,
   maruServerMovedText,
   type MaruServerApi,
+  type MaruServerReach,
   type MaruServerStatus,
   type MaruServerView,
 } from '../../shared/connection'
+import { t } from '../i18n'
 
 export type Tone = 'ok' | 'pending' | 'error'
 
@@ -19,15 +22,17 @@ export type Summary = {
 export function maruServerSummary(status: MaruServerStatus): Summary {
   switch (status.kind) {
     case 'off':
-      return { tone: 'pending', text: 'Off' }
+      return { tone: 'pending', text: t('system.connection.off') }
     case 'connecting':
-      return { tone: 'pending', text: 'Connecting…' }
+      return { tone: 'pending', text: t('system.connection.connecting') }
     case 'connected':
-      return { tone: 'ok', text: 'Connected' }
+      return { tone: 'ok', text: t('system.connection.connected') }
     case 'reconnecting':
       return {
         tone: 'pending',
-        text: `Reconnecting in ${String(Math.max(1, Math.round(status.retryInMs / 1000)))} s`,
+        text: t('system.connection.reconnectingIn', {
+          seconds: Math.max(1, Math.round(status.retryInMs / 1000)),
+        }),
         detail: status.reason,
       }
     case 'refused':
@@ -35,6 +40,13 @@ export function maruServerSummary(status: MaruServerStatus): Summary {
     case 'moved':
       return { tone: 'error', text: maruServerMovedText(status.moved) }
   }
+}
+
+export function reachLabel(reach: MaruServerReach): string {
+  if (reach.kind === 'address') return reach.url
+  return reach.port === MARU_SERVER_PORT
+    ? t('system.connection.sshTo', { host: reach.host })
+    : t('system.connection.sshToPort', { host: reach.host, port: String(reach.port) })
 }
 
 export type BotConnection = { connected: boolean; status: MaruServerStatus }
@@ -55,18 +67,18 @@ export function serverOfflineSummary(status: MaruServerStatus): Summary | null {
     case 'connected':
       return null
     case 'off':
-      return { tone: 'error', text: 'Maru Server is not paired on this device.' }
+      return { tone: 'error', text: t('system.connection.notPaired') }
     case 'connecting':
-      return { tone: 'pending', text: 'Connecting to Maru Server…' }
+      return { tone: 'pending', text: t('system.connection.connectingServer') }
     case 'reconnecting':
       return {
         tone: 'pending',
-        text: 'Maru Server is offline. Reconnecting…',
+        text: t('system.connection.offlineReconnecting'),
         detail: status.reason,
       }
     case 'refused':
       if (status.code === 'version_mismatch') return { tone: 'error', text: status.reason }
-      return { tone: 'error', text: 'Maru Server refused this device.', detail: status.reason }
+      return { tone: 'error', text: t('system.connection.refused'), detail: status.reason }
     case 'moved':
       return { tone: 'error', text: maruServerMovedText(status.moved) }
   }

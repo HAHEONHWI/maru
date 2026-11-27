@@ -11,6 +11,7 @@ import {
 import { artifactZipName, saveArtifactDownload } from '../assistant/saveArtifact'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
+import { t as translate, useT } from '../i18n'
 import './ArtifactControls.css'
 
 export type ArtifactControlsProps = {
@@ -55,12 +56,13 @@ async function copyText(text: string): Promise<void> {
     return
   } catch {
     const bridge = window.maru?.clipboard
-    if (!bridge) throw new Error('The clipboard is not available.')
+    if (!bridge) throw new Error(translate('browser.clipboardUnavailable'))
     await bridge.writeText(text)
   }
 }
 
 export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsProps) {
+  const t = useT()
   const mediaIdOfUrl = artifactMediaId(url)
   const mode = modeOf(url)
   const [status, setStatus] = useState<{ kind: 'copied' | 'error'; text: string } | null>(null)
@@ -89,10 +91,10 @@ export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsPro
     setStatus(null)
     try {
       const result = await window.maru?.artifacts.readText(mediaId)
-      if (!result) throw new Error('The app is not available.')
+      if (!result) throw new Error(t('browser.appUnavailable'))
       if (!result.ok) throw new Error(result.error)
       await copyText(result.text)
-      setStatus({ kind: 'copied', text: 'Copied' })
+      setStatus({ kind: 'copied', text: t('common.copied') })
       if (timer.current !== null) window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => setStatus(null), COPIED_MS)
     } catch (error) {
@@ -132,25 +134,25 @@ export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsPro
           {status.text}
         </span>
       )}
-      <div className="artifact-controls-switch" role="group" aria-label="Artifact view">
-        <Hint label="Preview">
+      <div className="artifact-controls-switch" role="group" aria-label={t('browser.artifactView')}>
+        <Hint label={t('browser.preview')}>
           <button
             type="button"
             className="icon-button"
             data-size="sm"
-            aria-label="Preview"
+            aria-label={t('browser.preview')}
             aria-pressed={mode === 'preview'}
             onClick={() => switchTo('preview')}
           >
             <Icon name="eye" size={16} />
           </button>
         </Hint>
-        <Hint label="Source">
+        <Hint label={t('browser.source')}>
           <button
             type="button"
             className="icon-button"
             data-size="sm"
-            aria-label="Source"
+            aria-label={t('browser.source')}
             aria-pressed={mode === 'source'}
             onClick={() => switchTo('source')}
           >
@@ -158,24 +160,24 @@ export function ArtifactControls({ url, title, onNavigate }: ArtifactControlsPro
           </button>
         </Hint>
       </div>
-      <Hint label={status?.kind === 'copied' ? 'Copied' : 'Copy source'}>
+      <Hint label={status?.kind === 'copied' ? t('common.copied') : t('browser.copySource')}>
         <button
           type="button"
           className="icon-button"
           data-size="sm"
-          aria-label="Copy source"
+          aria-label={t('browser.copySource')}
           disabled={busy}
           onClick={() => void copy()}
         >
           <Icon name={status?.kind === 'copied' ? 'check' : 'copy'} size={16} />
         </button>
       </Hint>
-      <Hint label="Save…">
+      <Hint label={t('browser.save')}>
         <button
           type="button"
           className="icon-button"
           data-size="sm"
-          aria-label="Save…"
+          aria-label={t('browser.save')}
           disabled={busy}
           onClick={() => void save()}
         >

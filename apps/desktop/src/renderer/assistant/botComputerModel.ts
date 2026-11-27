@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import type { Agent, Message, Run, RunStep } from '../../shared/assistant'
+import { t, type MessageKey } from '../i18n'
 import { liveJobCards } from './jobEvents'
 
 export type ToolComputerKind = 'browser' | 'desktop' | 'terminal'
@@ -58,10 +59,10 @@ const TOOL_KINDS: readonly [RegExp, ToolComputerKind][] = [
   [/^(?:exec|bash|process|terminal|shell)(?:[_.:].*)?$/i, 'terminal'],
 ]
 
-const WHERE: Record<ToolComputerKind, string> = {
-  browser: 'Browser',
-  desktop: 'Node screen',
-  terminal: 'This computer',
+const WHERE: Record<ToolComputerKind, MessageKey> = {
+  browser: 'work.computer.kind.browser',
+  desktop: 'work.computer.where.desktop',
+  terminal: 'work.computer.where.terminal',
 }
 
 const ACTIVITY_KINDS: readonly [RegExp, ToolComputerKind][] = [
@@ -161,7 +162,7 @@ export function resolveBotComputer(input: {
       live: true,
       kind,
       what: agent.activity,
-      where: WHERE[kind],
+      where: t(WHERE[kind]),
       startedAt: step?.step.startedAt ?? Date.now(),
       url: firstUrl(agent.activity),
       imageUrl,
@@ -182,7 +183,7 @@ function toolComputer(
     live,
     kind,
     what: step.title,
-    where: kind === 'browser' && url ? new URL(url).host : WHERE[kind],
+    where: kind === 'browser' && url ? new URL(url).host : t(WHERE[kind]),
     startedAt: step.startedAt || run.startedAt,
     url,
     imageUrl,

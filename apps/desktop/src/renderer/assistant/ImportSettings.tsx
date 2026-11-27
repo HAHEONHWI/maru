@@ -11,14 +11,13 @@ import {
 import { Markdown } from './Markdown'
 import { Group, Row } from './ui'
 import './import-settings.css'
+import { useT } from '../i18n'
 
 const SOURCES: { id: ImportSourceId; label: string }[] = [
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
   { id: 'grok-bot', label: 'Grok Bot' },
 ]
-
-const CONFLICT = 'An import is already running'
 
 type BotOption = { id: string; name: string }
 
@@ -31,6 +30,7 @@ export function ImportSettings({
   bots: readonly BotOption[]
   devices: ServerDevicesSnapshot
 }) {
+  const t = useT()
   const [source, setSource] = useState<ImportSourceId>('claude-code')
   const [bot, setBot] = useState('')
   const [placeId, setPlaceId] = useState('')
@@ -45,7 +45,8 @@ export function ImportSettings({
   const [running, setRunning] = useState(false)
   const [skillNote, setSkillNote] = useState<string | null>(null)
 
-  if (devices.state === 'loading') return <p className="settings-lede">Loading devices…</p>
+  if (devices.state === 'loading')
+    return <p className="settings-lede">{t('system.import.loadingDevices')}</p>
   if (devices.state === 'failed') {
     return (
       <p className="import-alert" role="alert">
@@ -54,16 +55,18 @@ export function ImportSettings({
     )
   }
   if (devices.state !== 'ready') {
-    return <p className="settings-lede">Reconnect to the server to import.</p>
+    return <p className="settings-lede">{t('system.import.reconnect')}</p>
   }
 
-  const places = importPlaces(devices.devices)
+  const places = importPlaces(devices.devices).map((place) =>
+    place.id === IMPORT_COMPUTER ? { ...place, label: t('system.thisComputer') } : place,
+  )
   const selectedPlace = places.some((place) => place.id === placeId)
     ? placeId
     : (places[0]?.id ?? '')
   const needsBot = importNeedsBot(source)
   const blocked = running || places.length === 0 || (needsBot && bot === '')
-  const botTitle = needsBot && bot === '' ? 'Choose a bot' : undefined
+  const botTitle = needsBot && bot === '' ? t('system.import.chooseBot') : undefined
 
   const submit = (dryRun: boolean): void => {
     const place = places.find((item) => item.id === selectedPlace)
@@ -122,20 +125,17 @@ export function ImportSettings({
         if (!('cancelled' in result)) setError(result.error)
         return
       }
-      setSkillNote(`Saved ${importPathLabel(result.path)}`)
+      setSkillNote(t('system.import.saved', { name: importPathLabel(result.path) }))
     })
   }
 
   return (
     <div className="import-settings">
-      <p className="settings-lede">
-        Bring sessions and notes in from Claude Code, Codex, or Grok Bot. Check plans the import.
-        Import writes it.
-      </p>
-      <Group title="Source">
-        <Row label="Source" description="Which tool the files came from.">
+      <p className="settings-lede">{t('system.import.lede')}</p>
+      <Group title={t('system.import.source')}>
+        <Row label={t('system.import.source')} description={t('system.import.sourceDescription')}>
           <select
-            aria-label="Source"
+            aria-label={t('system.import.source')}
             className="text-input import-field"
             value={source}
             disabled={running}
@@ -152,15 +152,15 @@ export function ImportSettings({
           </select>
         </Row>
         {needsBot && (
-          <Row label="Bot" description="Workers from these sessions belong to this bot.">
+          <Row label={t('system.import.bot')} description={t('system.import.botDescription')}>
             <select
-              aria-label="Bot"
+              aria-label={t('system.import.bot')}
               className="text-input import-field"
               value={bot}
               disabled={running}
               onChange={(event) => setBot(event.target.value)}
             >
-              <option value="">Choose a bot</option>
+              <option value="">{t('system.import.chooseBot')}</option>
               {bots.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -169,9 +169,9 @@ export function ImportSettings({
             </select>
           </Row>
         )}
-        <Row label="Place" description="A device Maru Server can read, or this computer.">
+        <Row label={t('system.import.place')} description={t('system.import.placeDescription')}>
           <select
-            aria-label="Place"
+            aria-label={t('system.import.place')}
             className="text-input import-field"
             value={selectedPlace}
             disabled={running || places.length === 0}
@@ -187,8 +187,8 @@ export function ImportSettings({
         {source === 'grok-bot' && (
           <>
             <Row
-              label="Data folder"
-              description="Optional. Leave empty to use the Grok Bot folder."
+              label={t('system.import.dataFolder')}
+              description={t('system.import.dataFolderDescription')}
             >
               <button
                 type="button"
@@ -196,43 +196,54 @@ export function ImportSettings({
                 disabled={running}
                 onClick={() => pick('data')}
               >
-                {dataPath === null ? 'Choose a folder' : importPathLabel(dataPath)}
+                {dataPath === null ? t('system.import.chooseFolder') : importPathLabel(dataPath)}
               </button>
             </Row>
-            <Row label="Export folder" description="Optional folder of grok-bot-export files.">
+            <Row
+              label={t('system.import.exportFolder')}
+              description={t('system.import.exportFolderDescription')}
+            >
               <button
                 type="button"
                 className="text-button import-pick"
                 disabled={running}
                 onClick={() => pick('export')}
               >
-                {exportPath === null ? 'Choose a folder' : importPathLabel(exportPath)}
+                {exportPath === null
+                  ? t('system.import.chooseFolder')
+                  : importPathLabel(exportPath)}
               </button>
             </Row>
-            <Row label="Bundle" description="A zip written by the export skill.">
+            <Row
+              label={t('system.import.bundle')}
+              description={t('system.import.bundleDescription')}
+            >
               <button
                 type="button"
                 className="text-button import-pick"
-                aria-label="Bundle zip"
+                aria-label={t('system.import.bundleZip')}
                 disabled={running}
                 onClick={() => pick('bundle')}
               >
-                {bundlePath === null ? 'Choose a zip' : importPathLabel(bundlePath)}
+                {bundlePath === null ? t('system.import.chooseZip') : importPathLabel(bundlePath)}
               </button>
             </Row>
           </>
         )}
       </Group>
       {source === 'grok-bot' && (
-        <Group title="Export skill">
-          <Row label="Export skill" description='In Grok Bot, ask "Export my bots for Maru".'>
+        <Group title={t('system.import.exportSkill')}>
+          <Row
+            label={t('system.import.exportSkill')}
+            description={t('system.import.exportSkillDescription')}
+          >
             <button
               type="button"
               className="text-button import-skill"
               disabled={running}
               onClick={saveSkill}
             >
-              Save the export skill
+              {t('system.import.saveSkill')}
             </button>
           </Row>
           {skillNote !== null && (
@@ -250,7 +261,7 @@ export function ImportSettings({
           title={botTitle}
           onClick={() => submit(true)}
         >
-          Check
+          {t('system.move.check')}
         </button>
         <button
           type="button"
@@ -260,7 +271,7 @@ export function ImportSettings({
           title={botTitle}
           onClick={() => submit(false)}
         >
-          Import
+          {t('system.import.import')}
         </button>
       </div>
       {progress !== null && (
@@ -270,7 +281,7 @@ export function ImportSettings({
       )}
       {conflict && (
         <p className="import-alert" role="alert">
-          {CONFLICT}
+          {t('system.import.conflict')}
         </p>
       )}
       {error !== null && (
@@ -280,11 +291,11 @@ export function ImportSettings({
       )}
       {done && (
         <p className="import-done" role="status">
-          Imported.
+          {t('system.import.imported')}
         </p>
       )}
       {report !== null && (
-        <section aria-label="Report" className="import-report">
+        <section aria-label={t('system.import.report')} className="import-report">
           <Markdown text={report} />
         </section>
       )}

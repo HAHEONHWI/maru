@@ -16,6 +16,8 @@ body {
 
 html:lang(ko) body {
   letter-spacing: calc(var(--tracking-body) + var(--tracking-hangul-extra));
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 :where(code, kbd, pre, samp),

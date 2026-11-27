@@ -49,11 +49,13 @@ import {
   type ViewDef,
 } from './model'
 import { isRecord, readArray, readMap } from './yjson'
+import { useT } from '../../i18n'
 import './collections.css'
 
 type Panel = 'filter' | 'sort' | 'columns' | 'schema' | 'view'
 
 export function CollectionView({ documentId }: { documentId: string }) {
+  const t = useT()
   const api = getDocumentsApi()
   const [handle, setHandle] = useState<DocumentHandle | null>(null)
   useEffect(() => {
@@ -67,11 +69,12 @@ export function CollectionView({ documentId }: { documentId: string }) {
       releaseDocument(documentId)
     }
   }, [api, documentId])
-  if (!handle) return <p className="documents-empty">Opening document…</p>
+  if (!handle) return <p className="documents-empty">{t('artifacts.editor.opening')}</p>
   return <CollectionBody documentId={documentId} handle={handle} />
 }
 
 function CollectionBody({ documentId, handle }: { documentId: string; handle: DocumentHandle }) {
+  const t = useT()
   const snapshot = useDocumentsSnapshot()
   const alert = useDocumentAlert()
   const record = snapshot.documents.find((document) => document.id === documentId) ?? null
@@ -102,7 +105,7 @@ function CollectionBody({ documentId, handle }: { documentId: string; handle: Do
   }
   return (
     <div className="collection-view" data-view={active?.type ?? 'empty'}>
-      <p className="collection-kind">Collection</p>
+      <p className="collection-kind">{t('artifacts.collection')}</p>
       <TitleField documentId={documentId} doc={handle.doc} />
       {alert ? (
         <p className="documents-alert" role="alert">
@@ -112,7 +115,7 @@ function CollectionBody({ documentId, handle }: { documentId: string; handle: Do
       <div className="collection-toolbar">
         {active ? (
           <Tabs.Root value={active.id} onValueChange={setChosen}>
-            <Tabs.List className="collection-tabs" aria-label="Views">
+            <Tabs.List className="collection-tabs" aria-label={t('artifacts.collection.views')}>
               {views.map((view) => (
                 <Tabs.Trigger key={view.id} className="collection-tab" value={view.id}>
                   {view.name}
@@ -122,22 +125,22 @@ function CollectionBody({ documentId, handle }: { documentId: string; handle: Do
           </Tabs.Root>
         ) : null}
         <button type="button" aria-expanded={panel === 'view'} onClick={() => toggle('view')}>
-          Add view
+          {t('artifacts.collection.addView')}
         </button>
         <button type="button" onClick={createRow} disabled={!active || adding}>
-          New
+          {t('artifacts.collection.new')}
         </button>
         <button type="button" aria-expanded={panel === 'filter'} onClick={() => toggle('filter')}>
-          Filter
+          {t('artifacts.collection.filter')}
         </button>
         <button type="button" aria-expanded={panel === 'sort'} onClick={() => toggle('sort')}>
-          Sort
+          {t('artifacts.collection.sort')}
         </button>
         <button type="button" aria-expanded={panel === 'columns'} onClick={() => toggle('columns')}>
-          Columns
+          {t('artifacts.collection.columns')}
         </button>
         <button type="button" aria-expanded={panel === 'schema'} onClick={() => toggle('schema')}>
-          Schema
+          {t('artifacts.collection.schema')}
         </button>
       </div>
       {panel === 'view' ? (
@@ -183,8 +186,10 @@ function CollectionBody({ documentId, handle }: { documentId: string; handle: Do
           }
         />
       ) : null}
-      {!active ? <p className="documents-empty">No views yet.</p> : null}
-      {active && rows.length === 0 ? <p className="documents-empty">No rows yet.</p> : null}
+      {!active ? <p className="documents-empty">{t('artifacts.collection.noViews')}</p> : null}
+      {active && rows.length === 0 ? (
+        <p className="documents-empty">{t('artifacts.collection.noRows')}</p>
+      ) : null}
       {active?.type === 'table' ? (
         <TableView rows={rows} properties={columns} onCommit={commitRow} onOpen={openDocumentTab} />
       ) : null}
@@ -205,6 +210,7 @@ function CollectionBody({ documentId, handle }: { documentId: string; handle: Do
 }
 
 function TitleField({ documentId, doc }: { documentId: string; doc: Y.Doc }) {
+  const t = useT()
   const title = doc.getText('title')
   const value = useYText(title)
   useEffect(() => {
@@ -213,9 +219,9 @@ function TitleField({ documentId, doc }: { documentId: string; doc: Y.Doc }) {
   return (
     <input
       className="documents-title"
-      aria-label="Title"
+      aria-label={t('artifacts.editor.title')}
       value={value}
-      placeholder="Untitled"
+      placeholder={t('artifacts.untitled')}
       onChange={(event) => replaceText(doc, title, titleFieldText(event.target.value))}
     />
   )
@@ -232,6 +238,7 @@ function TableView({
   onCommit: (rowId: string, key: string, value: unknown) => void
   onOpen: (id: string) => void
 }) {
+  const t = useT()
   const [scrollTop, setScrollTop] = useState(0)
   const [viewport, setViewport] = useState(800)
   const observer = useRef<ResizeObserver | null>(null)
@@ -254,7 +261,7 @@ function TableView({
     if (node.clientHeight > 0) setViewport(node.clientHeight)
   }
   return (
-    <div className="collection-table" role="table" aria-label="Collection table">
+    <div className="collection-table" role="table" aria-label={t('artifacts.collection.table')}>
       <div
         className="collection-scroll"
         data-testid="collection-scroll"
@@ -262,7 +269,7 @@ function TableView({
         onScroll={onScroll}
       >
         <div className="collection-head" role="row" style={{ gridTemplateColumns: template }}>
-          <div role="columnheader">Title</div>
+          <div role="columnheader">{t('artifacts.editor.title')}</div>
           {properties.map((property) => (
             <div key={property.id} role="columnheader">
               {property.name}
@@ -281,14 +288,17 @@ function TableView({
               >
                 <div role="cell">
                   <button type="button" className="collection-open" onClick={() => onOpen(row.id)}>
-                    {row.title.trim() || 'Untitled'}
+                    {row.title.trim() || t('artifacts.untitled')}
                   </button>
                 </div>
                 {properties.map((property) => (
                   <div key={property.id} role="cell" className="collection-cell">
                     <CachedPropertyCell
                       property={property}
-                      label={`${property.name} of ${row.title.trim() || 'Untitled'}`}
+                      label={t('artifacts.collection.cellLabel', {
+                        property: property.name,
+                        title: row.title.trim() || t('artifacts.untitled'),
+                      })}
                       value={cellValue(property, row)}
                       updated={row.updated}
                       onCommit={(next) => onCommit(row.id, property.id, next)}
@@ -317,8 +327,9 @@ function BoardView({
   onCommit: (rowId: string, key: string, value: unknown) => void
   onOpen: (id: string) => void
 }) {
+  const t = useT()
   if (!group || group.type !== 'select') {
-    return <p className="documents-empty">This board needs a select property.</p>
+    return <p className="documents-empty">{t('artifacts.collection.boardNeedsSelect')}</p>
   }
   const columns = boardColumns(group, rows)
   const drop = (event: DragEvent<HTMLElement>, value: string | null) => {
@@ -351,7 +362,7 @@ function BoardView({
               onDragEnd={() => setDragging(null)}
             >
               <button type="button" className="collection-open" onClick={() => onOpen(row.id)}>
-                {row.title.trim() || 'Untitled'}
+                {row.title.trim() || t('artifacts.untitled')}
               </button>
               {properties.map((property) => {
                 const text = displayText(property, cellValue(property, row), row.updated)
@@ -379,12 +390,13 @@ function ListView({
   properties: readonly PropertyDef[]
   onOpen: (id: string) => void
 }) {
+  const t = useT()
   return (
     <ul className="collection-list">
       {rows.map((row) => (
         <li key={row.id} className="collection-list-row">
           <button type="button" className="collection-open" onClick={() => onOpen(row.id)}>
-            {row.title.trim() || 'Untitled'}
+            {row.title.trim() || t('artifacts.untitled')}
           </button>
           {properties.map((property) => {
             const text = displayText(property, cellValue(property, row), row.updated)

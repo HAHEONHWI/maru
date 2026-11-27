@@ -4,8 +4,7 @@ import { Decoration, WidgetType } from '@codemirror/view'
 import type { Mermaid } from 'mermaid'
 import { rangeIsSource } from './source'
 import type { RichRange } from './frontMatter'
-
-const DIAGRAM_ERROR = 'This diagram could not be drawn.'
+import { t } from '../../i18n'
 
 let mermaidPromise: Promise<Mermaid> | null = null
 let diagramSerial = 0
@@ -67,7 +66,7 @@ function sandboxedFrame(svg: string): HTMLIFrameElement {
   const frame = document.createElement('iframe')
   frame.className = 'cm-md-diagram-frame'
   frame.setAttribute('sandbox', '')
-  frame.title = 'Diagram'
+  frame.title = t('artifacts.diagram.title')
   frame.setAttribute('tabindex', '-1')
   const size = diagramFrameSize(svg)
   frame.style.height = `${size.height}px`
@@ -90,7 +89,7 @@ class DiagramWidget extends WidgetType {
     host.className = 'cm-md-diagram'
     const pending = document.createElement('p')
     pending.className = 'cm-md-diagram-pending'
-    pending.textContent = 'Drawing diagram…'
+    pending.textContent = t('artifacts.diagram.drawing')
     host.append(pending)
     const id = `mdDiagram${(diagramSerial += 1)}`
     void loadMermaid()
@@ -128,7 +127,7 @@ function diagramError(): HTMLElement {
   const note = document.createElement('p')
   note.className = 'cm-md-diagram-error'
   note.setAttribute('role', 'alert')
-  note.textContent = DIAGRAM_ERROR
+  note.textContent = t('artifacts.diagram.error')
   return note
 }
 

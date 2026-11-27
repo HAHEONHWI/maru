@@ -5,11 +5,9 @@ import { Decoration, WidgetType } from '@codemirror/view'
 import { parseDocument } from 'yaml'
 import { rangeIsSource } from './source'
 import { blockText, takeLines } from './readBlock'
+import { t } from '../../i18n'
 
 const FENCE = /^---[ \t]*$/
-
-export const INVALID_FRONT_MATTER = 'This front matter is not valid YAML.'
-export const FRONT_MATTER_SHAPE = 'Front matter must be a set of properties.'
 
 export type FrontMatterRow = { readonly key: string; readonly value: string }
 
@@ -60,13 +58,13 @@ export function readFrontMatter(body: string): FrontMatterValue {
   try {
     parsed = parseDocument(body)
   } catch {
-    return { ok: false, message: INVALID_FRONT_MATTER }
+    return { ok: false, message: t('artifacts.frontMatter.invalid') }
   }
-  if (parsed.errors.length > 0) return { ok: false, message: INVALID_FRONT_MATTER }
+  if (parsed.errors.length > 0) return { ok: false, message: t('artifacts.frontMatter.invalid') }
   const value = parsed.toJS() as unknown
   if (value === null || value === undefined) return { ok: true, rows: [] }
   if (typeof value !== 'object' || Array.isArray(value)) {
-    return { ok: false, message: FRONT_MATTER_SHAPE }
+    return { ok: false, message: t('artifacts.frontMatter.shape') }
   }
   const rows = Object.entries(value as Record<string, unknown>).map(([key, item]) => ({
     key,
@@ -111,7 +109,7 @@ class FrontMatterWidget extends WidgetType {
     const group = document.createElement('div')
     group.className = 'cm-md-frontmatter documents-properties'
     group.setAttribute('role', 'group')
-    group.setAttribute('aria-label', 'Properties')
+    group.setAttribute('aria-label', t('artifacts.frontMatter.properties'))
     for (const row of this.rows) {
       const line = document.createElement('div')
       line.className = 'documents-property'

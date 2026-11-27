@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view'
 import { setDocumentAlert } from '../commands'
 import { getDocumentsApi } from '../client'
 import { refreshDocumentPreview, rememberMediaPreview } from './pendingPreview'
+import { t } from '../../i18n'
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|svg|avif)$/i
 
@@ -32,7 +33,7 @@ export async function insertDroppedFiles(view: EditorView, files: readonly File[
       id = await getDocumentsApi().stageMedia(file.name, file.type, bytes)
     } catch (error) {
       setDocumentAlert(
-        error instanceof Error && error.message ? error.message : 'A file is at most 100 MB.',
+        error instanceof Error && error.message ? error.message : t('artifacts.fileTooLarge'),
       )
       continue
     }

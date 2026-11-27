@@ -31,6 +31,7 @@ import { reopenClosedTab } from '../workspace/reopenClosedTab'
 import { paneTabTitle } from '../workspace/paneLabel'
 import { botComputerStore } from './botComputerModel'
 import { selectCurrentAgent, type AssistantStore } from './store'
+import { t } from '../i18n'
 
 export type PaletteActionGroup = 'workspace' | 'open' | 'settings'
 
@@ -141,7 +142,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:new-tab',
     group: 'workspace',
-    title: 'New tab',
+    get title() {
+      return t('sidebar.palette.newTab')
+    },
     icon: 'plus',
     keywords: ['tab', 'pane', 'picker', 'new'],
     shortcut: (platform) => labels(platform).newTab,
@@ -150,7 +153,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:next-tab',
     group: 'workspace',
-    title: 'Next tab',
+    get title() {
+      return t('sidebar.palette.nextTab')
+    },
     icon: 'chevronRight',
     keywords: ['tab', 'switch', 'next'],
     shortcut: (platform) => labels(platform).nextTab,
@@ -160,7 +165,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:previous-tab',
     group: 'workspace',
-    title: 'Previous tab',
+    get title() {
+      return t('sidebar.palette.previousTab')
+    },
     icon: 'chevronLeft',
     keywords: ['tab', 'switch', 'previous'],
     shortcut: (platform) => labels(platform).previousTab,
@@ -170,7 +177,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:move-to-pane',
     group: 'workspace',
-    title: 'Move tab to new pane',
+    get title() {
+      return t('sidebar.palette.moveTabToPane')
+    },
     icon: 'panelRight',
     keywords: ['tab', 'detach', 'split', 'pane'],
     disabled: () => {
@@ -186,7 +195,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:move-to-tabs',
     group: 'workspace',
-    title: 'Move pane to tabs',
+    get title() {
+      return t('sidebar.palette.movePaneToTabs')
+    },
     icon: 'plus',
     keywords: ['tab', 'merge', 'pane'],
     disabled: () => {
@@ -202,7 +213,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:split-right',
     group: 'workspace',
-    title: 'Split right',
+    get title() {
+      return t('sidebar.palette.splitRight')
+    },
     icon: 'panelRight',
     keywords: ['split', 'pane'],
     shortcut: (platform) => labels(platform).splitRight,
@@ -211,7 +224,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:split-down',
     group: 'workspace',
-    title: 'Split down',
+    get title() {
+      return t('sidebar.palette.splitDown')
+    },
     icon: 'chevronDown',
     keywords: ['split', 'pane'],
     shortcut: (platform) => labels(platform).splitDown,
@@ -220,7 +235,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:focus-pane',
     group: 'workspace',
-    title: 'Focus pane…',
+    get title() {
+      return t('sidebar.palette.focusPane')
+    },
     icon: 'eye',
     keywords: ['focus', 'pane', 'jump'],
     nested: 'focus-pane',
@@ -228,7 +245,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:move-pane',
     group: 'workspace',
-    title: 'Move pane…',
+    get title() {
+      return t('sidebar.palette.movePane')
+    },
     icon: 'grip',
     keywords: ['move', 'swap', 'pane'],
     nested: 'move-pane',
@@ -237,7 +256,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:maximize',
     group: 'workspace',
-    title: 'Maximize pane',
+    get title() {
+      return t('sidebar.palette.maximizePane')
+    },
     icon: 'maximize',
     keywords: ['maximize', 'restore', 'pane'],
     shortcut: (platform) => labels(platform).maximize,
@@ -250,7 +271,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:pop-out',
     group: 'workspace',
-    title: 'Pop out pane',
+    get title() {
+      return t('sidebar.palette.popOutPane')
+    },
     icon: 'share',
     keywords: ['pop', 'out', 'window'],
     shortcut: (platform) => labels(platform).popOut,
@@ -261,11 +284,11 @@ export function registerBuiltinPaletteActions(): void {
       if (!pane) return
       const title =
         pane.kind === 'chat'
-          ? 'Chat'
+          ? t('sidebar.palette.chatPane')
           : pane.kind === 'artifact'
             ? paneTabTitle(pane)
             : pane.kind === 'browser'
-              ? (pane.ref ?? 'Browser')
+              ? (pane.ref ?? t('sidebar.palette.browserPane'))
               : (pane.ref ?? pane.kind)
       requestPopOut(pane.id, title)
     },
@@ -273,7 +296,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:dock-back',
     group: 'workspace',
-    title: 'Dock back pane',
+    get title() {
+      return t('sidebar.palette.dockBackPane')
+    },
     icon: 'inbox',
     keywords: ['dock', 'pop', 'window'],
     shortcut: (platform) => labels(platform).popOut,
@@ -283,7 +308,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:close',
     group: 'workspace',
-    title: 'Close pane',
+    get title() {
+      return t('sidebar.palette.closePane')
+    },
     icon: 'close',
     keywords: ['close', 'pane'],
     shortcut: (platform) => labels(platform).close,
@@ -293,7 +320,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:reopen-closed-tab',
     group: 'workspace',
-    title: 'Reopen closed tab',
+    get title() {
+      return t('sidebar.palette.reopenClosedTab')
+    },
     icon: 'retry',
     keywords: ['reopen', 'closed', 'tab', 'undo'],
     shortcut: (platform) => labels(platform).reopenClosedTab,
@@ -305,7 +334,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'workspace:reset-layout',
     group: 'workspace',
-    title: 'Reset layout',
+    get title() {
+      return t('sidebar.palette.resetLayout')
+    },
     icon: 'retry',
     keywords: ['reset', 'layout', 'default'],
     run: () => {
@@ -317,7 +348,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:workers',
     group: 'open',
-    title: 'Workers',
+    get title() {
+      return t('sidebar.palette.workers')
+    },
     icon: 'bolt',
     keywords: ['worker', 'subagent', 'jobs'],
     disabled: (ctx) => selectCurrentAgent(ctx.store.getState()) === null,
@@ -330,7 +363,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:new-terminal',
     group: 'open',
-    title: 'New terminal',
+    get title() {
+      return t('sidebar.palette.newTerminal')
+    },
     icon: 'terminal',
     keywords: ['shell', 'tmux'],
     run: () => {
@@ -340,7 +375,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:session',
     group: 'open',
-    title: 'Open run in pane…',
+    get title() {
+      return t('sidebar.palette.openRun')
+    },
     icon: 'terminal',
     keywords: ['terminal', 'run', 'open', 'focus'],
     nested: 'open-session',
@@ -348,7 +385,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:url',
     group: 'open',
-    title: 'Open URL in pane…',
+    get title() {
+      return t('sidebar.palette.openUrl')
+    },
     icon: 'globe',
     keywords: ['browser', 'url', 'http', 'https', 'web'],
     nested: 'open-url',
@@ -356,7 +395,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:artifact',
     group: 'open',
-    title: 'Open artifact…',
+    get title() {
+      return t('sidebar.palette.openArtifact')
+    },
     icon: 'file',
     keywords: ['artifact', 'page', 'html', 'markdown', 'svg', 'file'],
     nested: 'open-artifact',
@@ -366,21 +407,27 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:general',
     group: 'settings',
-    title: 'Settings',
+    get title() {
+      return t('sidebar.palette.settings')
+    },
     icon: 'settings',
     run: (ctx) => ctx.openSettings('general'),
   })
   registerPaletteAction({
     id: 'settings:connection',
     group: 'settings',
-    title: 'Maru Server connection',
+    get title() {
+      return t('sidebar.palette.serverConnection')
+    },
     icon: 'globe',
     run: (ctx) => ctx.openSettings('connection'),
   })
   registerPaletteAction({
     id: 'settings:account',
     group: 'settings',
-    title: 'Account settings',
+    get title() {
+      return t('sidebar.palette.accountSettings')
+    },
     icon: 'bolt',
     keywords: ['models', 'provider', 'api key', 'oauth', 'subscription', 'tools', 'skills'],
     run: (ctx) => ctx.openSettings('account'),
@@ -388,7 +435,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:memory',
     group: 'settings',
-    title: 'Memory',
+    get title() {
+      return t('sidebar.palette.memory')
+    },
     icon: 'file',
     keywords: ['profile', 'facts', 'episodic', 'artifacts', 'history'],
     run: (ctx) => ctx.openSettings('memory'),
@@ -396,14 +445,18 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:workspaces',
     group: 'settings',
-    title: 'Workspaces settings',
+    get title() {
+      return t('sidebar.palette.workspacesSettings')
+    },
     icon: 'terminal',
     run: (ctx) => ctx.openSettings('workspaces'),
   })
   registerPaletteAction({
     id: 'settings:setup',
     group: 'settings',
-    title: 'Setup check',
+    get title() {
+      return t('sidebar.palette.setupCheck')
+    },
     icon: 'shield',
     keywords: ['tmux', 'tools', 'deps', 'install'],
     run: (ctx) => ctx.openSettings('setup'),
@@ -411,14 +464,18 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:usage',
     group: 'settings',
-    title: 'Usage',
+    get title() {
+      return t('sidebar.palette.usage')
+    },
     icon: 'usage',
     run: (ctx) => ctx.openSettings('usage'),
   })
   registerPaletteAction({
     id: 'settings:theme-system',
     group: 'settings',
-    title: 'Theme: System',
+    get title() {
+      return t('sidebar.palette.themeSystem')
+    },
     icon: 'settings',
     keywords: ['appearance', 'theme'],
     run: () => setTheme('system'),
@@ -426,7 +483,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:theme-light',
     group: 'settings',
-    title: 'Theme: Light',
+    get title() {
+      return t('sidebar.palette.themeLight')
+    },
     icon: 'settings',
     keywords: ['appearance', 'theme'],
     run: () => setTheme('light'),
@@ -434,7 +493,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:theme-dark',
     group: 'settings',
-    title: 'Theme: Dark',
+    get title() {
+      return t('sidebar.palette.themeDark')
+    },
     icon: 'settings',
     keywords: ['appearance', 'theme'],
     run: () => setTheme('dark'),
@@ -442,7 +503,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:material-solid',
     group: 'settings',
-    title: 'Transparency: Solid',
+    get title() {
+      return t('sidebar.palette.materialSolid')
+    },
     icon: 'settings',
     keywords: ['appearance', 'transparency', 'opaque'],
     run: () => setMaterial('solid'),
@@ -450,7 +513,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:material-transparent',
     group: 'settings',
-    title: 'Transparency: Transparent',
+    get title() {
+      return t('sidebar.palette.materialTransparent')
+    },
     icon: 'settings',
     keywords: ['appearance', 'transparency', 'glass'],
     run: () => setMaterial('transparent'),
@@ -458,7 +523,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:new-document',
     group: 'open',
-    title: 'New document',
+    get title() {
+      return t('sidebar.palette.newDocument')
+    },
     icon: 'fileText',
     keywords: ['document', 'page', 'create'],
     shortcut: (platform) => documentShortcutLabel('new-document', platform),
@@ -469,7 +536,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:search-documents',
     group: 'open',
-    title: 'Search documents',
+    get title() {
+      return t('sidebar.palette.searchDocuments')
+    },
     icon: 'search',
     keywords: ['document', 'find', 'filter'],
     shortcut: (platform) => documentShortcutLabel('search-documents', platform),
@@ -478,7 +547,9 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:clear-browsing-history',
     group: 'settings',
-    title: 'Clear browsing history',
+    get title() {
+      return t('sidebar.palette.clearHistory')
+    },
     icon: 'close',
     keywords: ['browser', 'history', 'clear'],
     disabled: (ctx) => !ctx.browserHistoryClear,

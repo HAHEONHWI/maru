@@ -1,5 +1,6 @@
 import type { Run } from '../../shared/assistant'
 import { useAssistantState } from './context'
+import { t } from '../i18n'
 
 export function botHasRunningTurn(
   runs: Iterable<Pick<Run, 'agentId' | 'state'>>,
@@ -21,6 +22,6 @@ export function botPresence(
   working: boolean,
 ): string | null {
   if (agent.activity) return agent.activity
-  if (working) return 'Working'
+  if (working) return t('sidebar.working')
   return null
 }

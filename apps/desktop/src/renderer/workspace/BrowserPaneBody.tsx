@@ -15,6 +15,7 @@ import { useClosePane, useDockBack, usePaneWindowMode } from './paneWindowContex
 import type { PaneNode } from './splitTree'
 import { usePaneActivity } from './usePaneActivity'
 import { paneShortcutLabels } from './workspaceKeys'
+import { useT } from '../i18n'
 import {
   getPaneZoom,
   openUrlInPane,
@@ -50,6 +51,7 @@ export function BrowserPaneBody({
   concealed?: boolean
   pointerPassthrough: boolean
 }) {
+  const t = useT()
   const { poppedOut } = usePaneWindowMode()
   const closePane = useClosePane(pane.id)
   const dockBack = useDockBack()
@@ -142,7 +144,9 @@ export function BrowserPaneBody({
 
   const pageUrl = resolvePaneUrl(pane.ref)
   const artifactFile = fileUrlFromRef(pane.ref) !== null
-  const pageTitle = isArtifactUrl(pageUrl) ? 'Page' : pageUrl || 'Browser'
+  const pageTitle = isArtifactUrl(pageUrl)
+    ? t('workspace.page')
+    : pageUrl || t('workspace.kind.browser')
   const canFillComposer = useSyncExternalStore(
     subscribeAskFix,
     () => askFixKey(pageUrl || null) !== null,
@@ -172,7 +176,7 @@ export function BrowserPaneBody({
       data-in-tabs={chrome.inTabs || undefined}
       data-activity={activity}
       data-concealed={concealed || undefined}
-      aria-label={artifactFile ? 'Artifact' : 'Browser'}
+      aria-label={artifactFile ? t('workspace.kind.artifact') : t('workspace.kind.browser')}
       aria-hidden={concealed || undefined}
     >
       {chrome.inTabs ? (
@@ -214,9 +218,7 @@ export function BrowserPaneBody({
         onUrlChange={onUrlChange}
         onGuestReady={setGuestId}
         onAskFix={onAskFix}
-        askFixUnavailableReason={
-          canFillComposer ? null : 'Open a conversation to ask the bot about this page.'
-        }
+        askFixUnavailableReason={canFillComposer ? null : t('workspace.browser.askUnavailable')}
         onPagePrompt={(text) => {
           const key = askFixKey(pageUrl || null)
           return key !== null && composerFill.fill(key, text)

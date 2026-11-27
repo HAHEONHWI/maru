@@ -5,6 +5,7 @@ import { Icon } from './icons'
 import { formatTime } from './timeline'
 import type { ExchangeItem, ExchangeParty } from './exchangeFold'
 import './exchange-row.css'
+import { useT } from '../i18n'
 
 function usePartyName(party: ExchangeParty | undefined): string {
   const appearance = useResolvedAppearance(party?.id ?? '', party?.name ?? '')
@@ -15,6 +16,7 @@ function usePartyName(party: ExchangeParty | undefined): string {
 }
 
 export function ExchangeRow({ item }: { item: ExchangeItem }) {
+  useT()
   const [open, setOpen] = useState(false)
   const [left, right] = item.parties
   const leftName = usePartyName(left)

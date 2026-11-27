@@ -9,6 +9,7 @@ import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
 import { selectCurrentAgent, type AssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
 import { IconButton } from './ui'
+import { useT } from '../i18n'
 
 function ContextChip({
   state,
@@ -19,6 +20,7 @@ function ContextChip({
   agent: Agent | null
   onOpen?: () => void
 }) {
+  const t = useT()
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const view = state.view
@@ -26,19 +28,23 @@ function ContextChip({
 
   if (view.kind === 'group') {
     const group = getBotGroup(view.groupId)
-    const name = group?.name ?? 'Team'
+    const name = group?.name ?? t('sidebar.titlebar.team')
     return (
-      <div className="context-chip" data-static="true" aria-label={`${name}, team`}>
+      <div
+        className="context-chip"
+        data-static="true"
+        aria-label={t('sidebar.titlebar.teamLabel', { name })}
+      >
         <span className="context-chip-name">{name}</span>
         <span className="context-chip-sep" aria-hidden="true">
           ·
         </span>
-        <span className="context-chip-session">Team</span>
+        <span className="context-chip-session">{t('sidebar.titlebar.team')}</span>
       </div>
     )
   }
 
-  const agentName = agent ? appearance.displayName : 'Agent'
+  const agentName = agent ? appearance.displayName : t('sidebar.titlebar.agent')
   const subtitle = agent?.activity ?? null
   const body = (
     <>
@@ -89,10 +95,11 @@ export function TitleBar({
   onNewBot,
   onOpenBotInfo,
 }: Props) {
+  const t = useT()
   const { platform } = useAssistant()
   const state = useAssistantState()
   const agent = useMemo(() => selectCurrentAgent(state), [state])
-  const searchLabel = `Search (${shortcutLabel(platform, 'K')})`
+  const searchLabel = t('sidebar.titlebar.search', { shortcut: shortcutLabel(platform, 'K') })
   const handleNewBot = onNewBot ?? (() => undefined)
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
@@ -102,16 +109,16 @@ export function TitleBar({
       className="titlebar"
       data-theme={resolvedTheme}
       data-material={appearance.material}
-      aria-label="Toolbar"
+      aria-label={t('sidebar.titlebar.toolbar')}
     >
       <div className="titlebar-section titlebar-start">
         <IconButton
-          label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          label={collapsed ? t('sidebar.expandSidebar') : t('sidebar.collapseSidebar')}
           icon="sidebar"
           onClick={onToggleCollapsed}
         />
         <IconButton label={searchLabel} icon="search" onClick={onSearch} />
-        <IconButton label="New bot" icon="plus" onClick={handleNewBot} />
+        <IconButton label={t('sidebar.newBot')} icon="plus" onClick={handleNewBot} />
       </div>
       <div className="titlebar-section titlebar-center">
         <ContextChip

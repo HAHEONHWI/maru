@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export type NotificationSettings = {
   readonly enabled: boolean
   readonly sound: boolean
@@ -29,19 +31,16 @@ export interface NotificationsApi {
 const SWITCHES = ['enabled', 'sound', 'preview'] as const
 
 export function parseNotificationSettings(raw: unknown): NotificationSettings | string {
-  if (typeof raw !== 'object' || raw === null) return 'Notification settings are missing.'
+  if (typeof raw !== 'object' || raw === null) return t('notifications.error.missing')
   const value = raw as Record<string, unknown>
   for (const key of SWITCHES) {
     if (value[key] !== undefined && typeof value[key] !== 'boolean') {
-      return `Notification setting "${key}" must be on or off.`
+      return t('notifications.error.switch', { key })
     }
   }
-  const mutedAgents = parseStringList(value.mutedAgents, 'Muted bots must be a list of bot ids.')
+  const mutedAgents = parseStringList(value.mutedAgents, () => t('notifications.error.mutedBots'))
   if (typeof mutedAgents === 'string') return mutedAgents
-  const mutedGroups = parseStringList(
-    value.mutedGroups,
-    'Muted teams must be a list of session keys.',
-  )
+  const mutedGroups = parseStringList(value.mutedGroups, () => t('notifications.error.mutedTeams'))
   if (typeof mutedGroups === 'string') return mutedGroups
   return {
     enabled: (value.enabled as boolean | undefined) ?? NOTIFICATION_DEFAULTS.enabled,
@@ -52,13 +51,13 @@ export function parseNotificationSettings(raw: unknown): NotificationSettings | 
   }
 }
 
-function parseStringList(value: unknown, label: string): readonly string[] | string {
+function parseStringList(value: unknown, label: () => string): readonly string[] | string {
   const list = value ?? []
   if (
     !Array.isArray(list) ||
     !list.every((id): id is string => typeof id === 'string' && id !== '')
   ) {
-    return label
+    return label()
   }
   return [...new Set(list)]
 }

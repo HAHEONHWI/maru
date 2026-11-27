@@ -9,6 +9,7 @@ import { openDocumentTab } from './commands'
 import { loadArtifactPage } from './listClient'
 import { openListedArtifact } from './openArtifact'
 import { useArtifactListSupport } from './useArtifactList'
+import { useT } from '../i18n'
 
 type MenuList = {
   readonly choices: readonly ArtifactChoice[]
@@ -26,6 +27,7 @@ export function ChatArtifactsMenu({
   onOpenChange?: (open: boolean) => void
   trigger?: boolean
 }) {
+  const t = useT()
   const support = useArtifactListSupport()
   const [uncontrolled, setUncontrolled] = useState(false)
   const [loaded, setLoaded] = useState<{ key: string; list: MenuList } | null>(null)
@@ -71,7 +73,7 @@ export function ChatArtifactsMenu({
         <Dialog.Trigger asChild>
           <IconButton
             className="pane-header-button"
-            label="Artifacts"
+            label={t('artifacts.menu.title')}
             icon="file"
             iconSize={14}
             size="sm"
@@ -81,9 +83,9 @@ export function ChatArtifactsMenu({
       <Dialog.Portal>
         <Dialog.Overlay className="runs-dialog-overlay" />
         <Dialog.Content className="pane-library-dialog" aria-describedby={undefined}>
-          <Dialog.Title className="pane-library-title">Artifacts</Dialog.Title>
+          <Dialog.Title className="pane-library-title">{t('artifacts.menu.title')}</Dialog.Title>
           {list === null ? null : list.choices.length === 0 ? (
-            <p className="rail-empty">No artifacts in this chat.</p>
+            <p className="rail-empty">{t('artifacts.menu.empty')}</p>
           ) : (
             <ul className="library-list artifact-list">
               {list.choices.map((choice) => (

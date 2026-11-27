@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { botDisplayName, isHumanSlug } from '../../shared/botDisplayName'
 import type { GroupMemberName } from '../../shared/groupRouting'
+import { useT } from '../i18n'
 import { AgentAvatar } from './Avatar'
 import { mentionOptionId } from './groupMentions'
 
@@ -17,6 +18,7 @@ export function MentionPicker({
   onHover(index: number): void
   onSelect(member: GroupMemberName): void
 }) {
+  const t = useT()
   const listRef = useRef<HTMLDivElement>(null)
   const activeMember = members[activeIndex]
 
@@ -36,7 +38,7 @@ export function MentionPicker({
       id={id}
       className="mention-picker"
       role="listbox"
-      aria-label="Mention a team member"
+      aria-label={t('composer.mentionMember')}
     >
       {members.map((member, index) => {
         const selected = index === activeIndex

@@ -7,6 +7,7 @@ import {
   type TerminalDropInput,
 } from '../../../shared/terminal-drop'
 import { textFromPasteEvent } from './clipboardActions'
+import { t } from '../../i18n'
 
 export type PasteFile = File
 
@@ -99,7 +100,7 @@ export async function filesToDropInput(
   }
   const reasons = [
     tooBig.length > 0 ? overLimitReason(tooBig) : '',
-    overflow.length > 0 ? `Drop up to ${String(TERMINAL_DROP_MAX_FILES)} files at once.` : '',
+    overflow.length > 0 ? t('runs.drop.tooMany', { count: TERMINAL_DROP_MAX_FILES }) : '',
   ].filter((reason) => reason !== '')
   return {
     input: { paths, files: loose },

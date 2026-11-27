@@ -129,7 +129,11 @@ describe('SettingsModal', () => {
     }))
     await renderSettings()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'System' }))
+    fireEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Theme' })).getByRole('radio', {
+        name: 'System',
+      }),
+    )
     expect(root.dataset['theme']).toBe('light')
     vi.unstubAllGlobals()
   })

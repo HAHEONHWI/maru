@@ -1,12 +1,14 @@
+import { t } from '../i18n'
+
 export type ExportMessage = {
   readonly role: string
   readonly text: string
 }
 
 function heading(role: string): string {
-  if (role === 'user') return 'You'
-  if (role === 'assistant') return 'Assistant'
-  return 'System'
+  if (role === 'user') return t('chat.export.you')
+  if (role === 'assistant') return t('chat.message.assistant')
+  return t('chat.export.system')
 }
 
 export function conversationMarkdown(messages: readonly ExportMessage[]): string {

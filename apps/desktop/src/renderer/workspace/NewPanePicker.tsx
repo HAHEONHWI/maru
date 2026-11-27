@@ -3,16 +3,27 @@ import { Icon, type IconName } from '../assistant/icons'
 import { openNewDocumentInPane } from '../artifacts/newDocumentPane'
 import { openNewTerminal } from '../runs/newTerminal'
 import { closeWorkspacePane, fillNewPaneAsBrowser } from './workspaceStore'
+import { useT, type MessageKey } from '../i18n'
 
 const OPTIONS: ReadonlyArray<{
   id: 'terminal' | 'url' | 'document'
-  label: string
-  hint: string
+  label: MessageKey
+  hint: MessageKey
   icon: IconName
 }> = [
-  { id: 'terminal', label: 'New terminal', hint: 'Open a shell', icon: 'terminal' },
-  { id: 'url', label: 'Open URL', hint: 'Browse in a pane', icon: 'globe' },
-  { id: 'document', label: 'New document', hint: 'Write a page', icon: 'fileText' },
+  {
+    id: 'terminal',
+    label: 'runs.newTerminal',
+    hint: 'workspace.picker.terminalHint',
+    icon: 'terminal',
+  },
+  { id: 'url', label: 'workspace.picker.url', hint: 'workspace.picker.urlHint', icon: 'globe' },
+  {
+    id: 'document',
+    label: 'workspace.picker.document',
+    hint: 'workspace.picker.documentHint',
+    icon: 'fileText',
+  },
 ]
 
 function focusSiblingOption(current: HTMLButtonElement, key: string): void {
@@ -46,6 +57,7 @@ function insidePickerFlow(target: EventTarget | null, pane: Element | null): boo
 }
 
 export function NewPanePicker({ paneId }: { paneId: string }) {
+  const t = useT()
   const root = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -105,7 +117,7 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
 
   return (
     <div ref={root} className="pane-empty pane-new-picker" aria-busy={busy || undefined}>
-      <ul className="pane-new-list" aria-label="New pane">
+      <ul className="pane-new-list" aria-label={t('workspace.kind.new')}>
         {OPTIONS.map((option) => (
           <li key={option.id}>
             <button
@@ -119,8 +131,8 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
                 <Icon name={option.icon} size={18} />
               </span>
               <span className="pane-new-option-text">
-                <span className="pane-new-option-label">{option.label}</span>
-                <span className="pane-new-option-hint">{option.hint}</span>
+                <span className="pane-new-option-label">{t(option.label)}</span>
+                <span className="pane-new-option-hint">{t(option.hint)}</span>
               </span>
             </button>
           </li>
@@ -132,7 +144,7 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
         </p>
       )}
       <button type="button" className="pane-new-dismiss" onClick={() => closeWorkspacePane(paneId)}>
-        Close
+        {t('common.close')}
       </button>
     </div>
   )

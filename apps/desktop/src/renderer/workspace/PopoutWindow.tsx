@@ -5,6 +5,7 @@ import { PaneBody, PaneWindowProvider } from './PaneBodies'
 import { focusPaneContent } from './focusPaneContent'
 import { matchPaneKey, paneAriaKeyshortcuts, isShortcutBlockedTarget } from './workspaceKeys'
 import { requestDockBack } from './workspaceStore'
+import { useT, type MessageKey } from '../i18n'
 import './workspace.css'
 
 function BindPopoutChat({ pane }: { pane: PaneNode }) {
@@ -24,22 +25,23 @@ export function PopoutWindow({
   windowId: string
   onOpenConnection(): void
 }) {
+  const t = useT()
   const [pane, setPane] = useState<PaneNode | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<MessageKey | null>(null)
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const api = window.maru?.workspaceLayout
       if (!api) {
-        setError('Workspace layout is unavailable.')
+        setError('workspace.popout.unavailable')
         return
       }
       const { document: layout } = await api.get()
       if (cancelled) return
       const entry = layout.poppedOut.find((item) => item.id === windowId)
       if (!entry) {
-        setError('This pane window is no longer open.')
+        setError('workspace.popout.gone')
         return
       }
       setPane(entry.pane)
@@ -81,7 +83,7 @@ export function PopoutWindow({
   if (error) {
     return (
       <div className="workspace workspace-popout" role="alert">
-        <p className="rail-empty">{error}</p>
+        <p className="rail-empty">{t(error)}</p>
       </div>
     )
   }
@@ -96,7 +98,7 @@ export function PopoutWindow({
       <div
         className="workspace workspace-popout"
         role="group"
-        aria-label="Popped-out pane"
+        aria-label={t('workspace.popout.label')}
         aria-keyshortcuts={paneAriaKeyshortcuts(window.maru?.platform ?? 'linux')}
         data-pane-count={1}
       >

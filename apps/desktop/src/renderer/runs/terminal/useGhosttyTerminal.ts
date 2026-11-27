@@ -15,6 +15,7 @@ import {
 } from './find'
 import { installTerminalHttpLinks, type TerminalLinkMenuRequest } from './httpLinkProvider'
 import { showToast } from '../../assistant/toasts'
+import { t } from '../../i18n'
 import { copyTerminalSelection, pasteTerminalText } from './clipboardActions'
 import { classifyPaste, filesToDropInput } from './dropPaste'
 import { terminalDefersToApp } from '../../appShortcuts'
@@ -34,7 +35,6 @@ function runtimePlatform(): string {
 const ANNOUNCE_DELAY_MS = 500
 const SCROLL_FLUSH_MS = 50
 const FIT_RETRY_MS = 60
-const NO_OUTPUT_NOTICE = '\x1b[2m(No terminal output was recorded.)\x1b[0m'
 const HIDE_CURSOR = '\x1b[?25l'
 
 function terminalOptions(appearance: TerminalAppearance, activity: PaneActivity) {
@@ -220,7 +220,7 @@ export function useGhosttyTerminal(
       }
       if (result.kind === 'log') {
         term.options.disableStdin = true
-        term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
+        term.write((result.text || `\x1b[2m${t('runs.noOutput')}\x1b[0m`) + HIDE_CURSOR)
         term.attachCustomKeyEventHandler((event) => {
           if (keyAction(event, mac) === 'find') {
             setFindOpen(true)
@@ -265,7 +265,7 @@ export function useGhosttyTerminal(
         load: () => Promise<{ input: TerminalDropInput; reason: string | null }>,
       ) => {
         pendingDrops += 1
-        if (!disposed) setDropStatus('Uploading…')
+        if (!disposed) setDropStatus(t('runs.drop.uploading'))
         void load()
           .then(async ({ input, reason }) => {
             if (reason) showToast(reason)
@@ -280,7 +280,7 @@ export function useGhosttyTerminal(
             pasteTerminalText(term, result.text)
           })
           .catch(() => {
-            if (!disposed) showToast('Could not place the file.')
+            if (!disposed) showToast(t('runs.drop.placeFailed'))
           })
           .finally(() => {
             pendingDrops -= 1

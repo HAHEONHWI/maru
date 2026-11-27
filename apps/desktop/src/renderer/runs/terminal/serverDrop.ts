@@ -5,8 +5,7 @@ import type {
   TerminalDropResult,
   TerminalDropTarget,
 } from '../../../shared/terminal-drop'
-
-const UNREACHABLE = 'Could not upload the file to the server.'
+import { t } from '../../i18n'
 
 function loopbackUrl(url: string): boolean {
   try {
@@ -22,9 +21,11 @@ export function serverDropTarget(
 ): TerminalDropTarget | { readonly error: string } {
   if (!reach) return { kind: 'here' }
   if (reach.kind === 'ssh') {
-    return isSshHost(reach.host) ? { kind: 'ssh', host: reach.host } : { error: UNREACHABLE }
+    return isSshHost(reach.host)
+      ? { kind: 'ssh', host: reach.host }
+      : { error: t('runs.drop.uploadFailed') }
   }
-  return loopbackUrl(reach.url) ? { kind: 'here' } : { error: UNREACHABLE }
+  return loopbackUrl(reach.url) ? { kind: 'here' } : { error: t('runs.drop.uploadFailed') }
 }
 
 export async function placeOnServer(
@@ -39,7 +40,7 @@ export async function placeOnServer(
     if ('error' in target) return { ok: false, reason: target.error }
     return await io.place(target, input)
   } catch {
-    return { ok: false, reason: 'Could not place the file.' }
+    return { ok: false, reason: t('runs.drop.placeFailed') }
   }
 }
 
@@ -48,6 +49,6 @@ export function placeServerTerminalDrop(input: TerminalDropInput): Promise<Termi
     reach: async () => (await window.maru?.connection.maruServer.get())?.reach ?? null,
     place: (target, drop) =>
       window.maru?.runs.placeFiles(target, drop) ??
-      Promise.resolve({ ok: false, reason: 'Could not place the file.' }),
+      Promise.resolve({ ok: false, reason: t('runs.drop.placeFailed') }),
   })
 }

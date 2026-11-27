@@ -18,6 +18,7 @@ import { selectAgents, selectRecentSubagents, selectSessionTimeline } from './st
 import { SubagentList } from './Subagents'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
+import { t as translate, useT, type MessageKey } from '../i18n'
 import { WorkerDeviceChip, WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
 import { workerStopButton, type WorkerStopButton } from './workerStop'
@@ -35,26 +36,27 @@ import {
 } from './workerView'
 import './workers.css'
 
-const WORKED: Record<WorkerView['status'], string> = {
-  queued: 'Working for',
-  running: 'Working for',
-  waiting: 'Working for',
-  blocked: 'Working for',
-  stale: 'Worked for',
-  done: 'Worked for',
-  failed: 'Failed after',
-  cancelled: 'Stopped after',
+const WORKED: Record<WorkerView['status'], MessageKey> = {
+  queued: 'work.pane.workingFor',
+  running: 'work.pane.workingFor',
+  waiting: 'work.pane.workingFor',
+  blocked: 'work.pane.workingFor',
+  stale: 'work.pane.workedFor',
+  done: 'work.pane.workedFor',
+  failed: 'work.pane.failedAfter',
+  cancelled: 'work.pane.stoppedAfter',
 }
 
 function workedLine(worker: WorkerView, now: number): string {
-  const verb = worker.stale ? 'Worked for' : WORKED[worker.status]
-  return `${verb} ${formatDuration(workerElapsedMs(worker, now))}`
+  const key = worker.stale ? 'work.pane.workedFor' : WORKED[worker.status]
+  return translate(key, { duration: formatDuration(workerElapsedMs(worker, now)) })
 }
 
 function CloseButton() {
+  const t = useT()
   return (
     <IconButton
-      label="Close Workers"
+      label={t('work.pane.close')}
       icon="close"
       iconSize={16}
       size="sm"
@@ -82,6 +84,7 @@ function WorkerMenu({
   onServerControl(control: RunControl): void
   onNotice(notice: Notice | null): void
 }) {
+  const t = useT()
   const { workers: api } = useAssistant()
   const container = usePortalContainer()
   const can = (cap: WorkerView['capabilities'][number]) => worker.capabilities.includes(cap)
@@ -112,7 +115,10 @@ function WorkerMenu({
     }
     onNotice({
       tone: 'info',
-      text: `Attach on ${result.where.label}: tmux attach -t ${result.attach.target}`,
+      text: t('work.pane.attachOn', {
+        where: result.where.label,
+        target: result.attach.target,
+      }),
     })
   }
   const release = async () => {
@@ -126,7 +132,11 @@ function WorkerMenu({
   }
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="icon-button" data-size="sm" aria-label="Worker actions">
+      <DropdownMenu.Trigger
+        className="icon-button"
+        data-size="sm"
+        aria-label={t('work.pane.actions')}
+      >
         <Icon name="more" size={16} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
@@ -134,13 +144,13 @@ function WorkerMenu({
           {api && can('takeControl') ? (
             <DropdownMenu.Item className="menu-item" onSelect={() => void takeControl()}>
               <Icon name="terminal" />
-              Take control
+              {t('work.pane.takeControl')}
             </DropdownMenu.Item>
           ) : null}
           {api && can('release') ? (
             <DropdownMenu.Item className="menu-item" onSelect={() => void release()}>
               <Icon name="restore" />
-              Release
+              {t('work.pane.release')}
             </DropdownMenu.Item>
           ) : null}
           {api && can('rerun') ? (
@@ -149,14 +159,14 @@ function WorkerMenu({
               onSelect={() => void run(() => api.rerun(target))}
             >
               <Icon name="retry" />
-              Re-run
+              {t('work.pane.rerun')}
             </DropdownMenu.Item>
           ) : null}
           {can('open') && url ? (
             <DropdownMenu.Item className="menu-item" asChild>
               <a href={url} target="_blank" rel="noreferrer">
                 <Icon name="globe" />
-                Open link
+                {t('work.pane.openLink')}
               </a>
             </DropdownMenu.Item>
           ) : null}
@@ -167,12 +177,12 @@ function WorkerMenu({
             }
           >
             <Icon name="maximize" />
-            Full screen
+            {t('work.computer.fullScreen')}
           </DropdownMenu.Item>
           {stopButton === 'stop' ? (
             <DropdownMenu.Item className="menu-item" data-variant="danger" onSelect={onStop}>
               <Icon name="stop" />
-              Stop
+              {t('work.pane.stop')}
             </DropdownMenu.Item>
           ) : null}
         </DropdownMenu.Content>
@@ -182,6 +192,7 @@ function WorkerMenu({
 }
 
 function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) {
+  const t = useT()
   const links = [worker.links?.prUrl, worker.links?.url].filter((link): link is string =>
     Boolean(link),
   )
@@ -189,7 +200,7 @@ function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) 
     <div
       className="thread worker-transcript"
       role="log"
-      aria-label={`${worker.title} conversation`}
+      aria-label={t('work.conversation', { name: worker.title })}
     >
       <div className="message" data-role="user">
         <div className="bubble">
@@ -201,7 +212,8 @@ function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) 
         <pre className="worker-transcript-output">{worker.output}</pre>
       ) : (
         <p className="worker-transcript-note">
-          {worker.progress ?? (isLiveWorker(worker) ? 'Working…' : workerStatusLabel(worker))}
+          {worker.progress ??
+            (isLiveWorker(worker) ? t('work.working') : workerStatusLabel(worker))}
         </p>
       )}
       {links.length > 0 ? (
@@ -223,13 +235,14 @@ function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) 
 }
 
 function TurnTranscript({ worker }: { worker: WorkerView }) {
+  const t = useT()
   const items = useMemo(() => withWorkerDraft(workerTimeline(worker), worker), [worker])
-  return <Thread items={items} label={`${worker.title} conversation`} />
+  return <Thread items={items} label={t('work.conversation', { name: worker.title })} />
 }
 
-const VIEW_LABELS: Record<WorkerViewMode, string> = {
-  conversation: 'Conversation',
-  terminal: 'Terminal',
+const VIEW_LABELS: Record<WorkerViewMode, MessageKey> = {
+  conversation: 'work.pane.view.conversation',
+  terminal: 'work.pane.view.terminal',
 }
 
 function ViewToggle({
@@ -241,10 +254,11 @@ function ViewToggle({
   terminal: boolean
   hintId: string | undefined
 }) {
+  const t = useT()
   return (
     <RadioGroup.Root
       className="segmented worker-view-toggle"
-      aria-label="Worker view"
+      aria-label={t('work.pane.viewLabel')}
       orientation="horizontal"
       value={view}
       onValueChange={(value) => {
@@ -261,7 +275,7 @@ function ViewToggle({
             disabled={disabled}
             aria-describedby={disabled ? hintId : undefined}
           >
-            {VIEW_LABELS[mode]}
+            {t(VIEW_LABELS[mode])}
           </RadioGroup.Item>
         )
       })}
@@ -270,12 +284,13 @@ function ViewToggle({
 }
 
 function TerminalHint({ worker, id }: { worker: WorkerView; id: string }) {
+  const t = useT()
   if (!worker.attach || worker.serverTerminal) return null
   return (
     <div className="worker-pane-hint-group">
       <p className="worker-pane-hint" id={id}>
-        Add {worker.where.label} as a location in Settings → Workspaces to watch this terminal, or
-        run <code>tmux attach -t {worker.attach.target}</code> there.
+        {t('work.pane.terminalHintBefore', { where: worker.where.label })}{' '}
+        <code>tmux attach -t {worker.attach.target}</code> {t('work.pane.terminalHintAfter')}
       </p>
     </div>
   )
@@ -290,6 +305,7 @@ function SessionTranscript({
   sessionKey: string
   now: number
 }) {
+  const t = useT()
   const { store } = useAssistant()
   const state = useAssistantState()
   useEffect(() => store.loadTranscript(sessionKey), [store, sessionKey, worker.updatedAt])
@@ -299,12 +315,18 @@ function SessionTranscript({
     [state, sessionKey, now],
   )
   if (transcript?.status === 'ready' && items.length > 0) {
-    return <Thread key={sessionKey} items={items} label={`${worker.title} conversation`} />
+    return (
+      <Thread
+        key={sessionKey}
+        items={items}
+        label={t('work.conversation', { name: worker.title })}
+      />
+    )
   }
   if (transcript?.status === 'ready' || transcript?.status === 'failed') {
     return <RecordTranscript worker={worker} now={now} />
   }
-  return <p className="worker-pane-empty">Loading…</p>
+  return <p className="worker-pane-empty">{t('common.loading')}</p>
 }
 
 function AttachedWorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string }) {
@@ -331,6 +353,7 @@ function WorkerDetailView({
   agentId: string
   runKey: SessionKey | null
 }) {
+  const t = useT()
   const { workers: api } = useAssistant()
   const now = useNow(isLiveWorker(worker), 1000)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -366,7 +389,7 @@ function WorkerDetailView({
     <>
       <header className="worker-pane-bar">
         <IconButton
-          label="Back to Workers"
+          label={t('work.pane.back')}
           icon="chevronLeft"
           iconSize={16}
           size="sm"
@@ -401,8 +424,8 @@ function WorkerDetailView({
           <ServerWorkerTerminal
             agentId={agentId}
             workerId={worker.id}
-            label={`Terminal for ${worker.title}`}
-            screenLabel={`Terminal for Worker ${worker.title}`}
+            label={t('work.pane.terminalFor', { title: worker.title })}
+            screenLabel={t('work.pane.terminalForWorker', { title: worker.title })}
             controlRequest={serverControl}
             onControlChange={setServerControl}
             onError={(error) => setNotice(error ? { tone: 'error', text: error } : null)}
@@ -411,8 +434,8 @@ function WorkerDetailView({
           <SessionTerminal
             sessionKey={runKey}
             kind="run"
-            label={`Terminal for ${worker.title}`}
-            screenLabel={`Terminal for Worker ${worker.title}`}
+            label={t('work.pane.terminalFor', { title: worker.title })}
+            screenLabel={t('work.pane.terminalForWorker', { title: worker.title })}
           />
         ) : sessionKey ? (
           <SessionTranscript worker={worker} sessionKey={sessionKey} now={now} />
@@ -433,11 +456,11 @@ function WorkerDetailView({
           <Composer
             key={worker.id}
             draftKey={`worker:${agentId}:${worker.id}`}
-            placeholder="Send follow-up to worker"
+            placeholder={t('work.pane.followUp')}
             compact
             running={stopButton !== 'hidden'}
             stopping={stopButton === 'stopping'}
-            runningSendLabel="Send"
+            runningSendLabel={t('work.send')}
             disabled={false}
             onSend={(text) => {
               setNotice(null)
@@ -456,21 +479,27 @@ function WorkerDetailView({
 const RECENT_SUBAGENTS = 6
 
 function RecentSubagents({ agentId }: { agentId: string }) {
+  const t = useT()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
   if (subagents.length === 0) return null
   return (
-    <section className="worker-pane-subagents" aria-label="Subagents">
-      <h3 className="worker-section-title">Subagents</h3>
-      <SubagentList subagents={subagents} now={now} label="Recent subagents" />
+    <section className="worker-pane-subagents" aria-label={t('work.pane.subagents')}>
+      <h3 className="worker-section-title">{t('work.pane.subagents')}</h3>
+      <SubagentList subagents={subagents} now={now} label={t('work.pane.recentSubagents')} />
     </section>
   )
 }
 
-const SECTION_TITLES: Record<keyof WorkerSections, string> = {
-  running: 'Running',
-  finished: 'Finished',
+const SECTION_TITLES: Record<keyof WorkerSections, MessageKey> = {
+  running: 'work.status.running',
+  finished: 'work.pane.finished',
+}
+
+const SECTION_LABELS: Record<keyof WorkerSections, MessageKey> = {
+  running: 'work.pane.runningWorkers',
+  finished: 'work.pane.finishedWorkers',
 }
 
 function WorkerSectionList({
@@ -480,22 +509,19 @@ function WorkerSectionList({
   agentId: string
   workers: readonly WorkerView[]
 }) {
+  const t = useT()
   const now = useNow(true, 60_000)
   const sections = workerSections(workers, now)
   const shown = (['running', 'finished'] as const).filter((key) => sections[key].length > 0)
   if (shown.length === 0) {
-    return <p className="worker-pane-empty">Workers this bot starts show up here.</p>
+    return <p className="worker-pane-empty">{t('work.pane.empty')}</p>
   }
   return shown.map((key) => (
     <section key={key} className="worker-section" aria-labelledby={`worker-section-${key}`}>
       <h3 id={`worker-section-${key}`} className="worker-section-title">
-        {SECTION_TITLES[key]}
+        {t(SECTION_TITLES[key])}
       </h3>
-      <WorkerList
-        agentId={agentId}
-        workers={sections[key]}
-        label={`${SECTION_TITLES[key]} Workers`}
-      />
+      <WorkerList agentId={agentId} workers={sections[key]} label={t(SECTION_LABELS[key])} />
     </section>
   ))
 }
@@ -509,6 +535,7 @@ export function WorkerPane({
   workers: readonly WorkerView[]
   workerId: string | null
 }) {
+  const t = useT()
   const { workers: api } = useAssistant()
   const state = useAssistantState()
   const [starting, setStarting] = useState(false)
@@ -516,16 +543,16 @@ export function WorkerPane({
     selectAgents(state).find((candidate) => candidate.id === agentId)?.name ?? agentId
   const worker = workers.find((candidate) => candidate.id === workerId)
   return (
-    <aside className="worker-pane" aria-label="Workers">
+    <aside className="worker-pane" aria-label={t('work.workers')}>
       {worker ? (
         <WorkerDetail key={worker.id} worker={worker} agentId={agentId} />
       ) : (
         <>
           <header className="worker-pane-bar">
-            <h2 className="worker-pane-tab">Workers</h2>
+            <h2 className="worker-pane-tab">{t('work.workers')}</h2>
             {api?.start ? (
               <IconButton
-                label="New Worker"
+                label={t('work.newWorker')}
                 icon="plus"
                 iconSize={16}
                 size="sm"

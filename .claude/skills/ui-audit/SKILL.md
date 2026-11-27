@@ -12,9 +12,10 @@ judge. You judge the rest by looking at the images.
 ## 1. Run the sweep
 
 ```bash
-npm run ui:audit                      # builds, then 16 states x 3 sizes x 2 themes
+npm run ui:audit                      # builds, then every state x 3 sizes x 2 themes x 2 languages
 npm run ui:audit -- --skip-build      # reuse apps/desktop/out
 npm run ui:audit -- --only chat,new-bot --sizes min
+npm run ui:audit -- --langs ko        # Korean only (English is the default name)
 npm run ui:audit -- --list            # what states and sizes exist
 ```
 
@@ -31,7 +32,10 @@ Output in `.ui-audit/latest/` (gitignored, never commit it: the main process
 can show real terminal names and paths in the shots):
 
 - `shots/<scenario>__<state>__<size>__<theme>.png`
+- `shots/<scenario>__<state>__<size>__<theme>__ko.png` for Korean
 - `report.md` and `report.json`: machine findings per shot
+- `untranslated.md`: English text left in Korean shots; names and fake
+  server data are expected there, anything else skipped the i18n layer
 
 On macOS the sweep opens Electron windows. If Electron aborts with a codesign
 or `task_name_for_pid` error, the agent sandbox blocked it: ask the maintainer
@@ -63,6 +67,9 @@ Check each shot for:
 5. Missing states: empty lists with no message, loading that never resolves,
    error text without a next action.
 6. Consistency with DESIGN.md: the component spec there is the source of truth.
+7. Language: compare each Korean shot with its English twin. Labels must not
+   wrap a button onto two lines or lose their ellipsis, and no English UI text
+   may remain (see `untranslated.md`).
 
 ## 3. Report
 

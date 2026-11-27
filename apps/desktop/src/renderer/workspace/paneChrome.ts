@@ -4,6 +4,7 @@ import { usePaneWindowMode } from './paneWindowContext'
 import { findTabGroup, listTabGroups, type PaneNode } from './splitTree'
 import { startTabDrag } from './tabDrag'
 import { detachTab, mergePaneIntoTabs, requestDockBack, useWorkspaceState } from './workspaceStore'
+import { useT } from '../i18n'
 
 const slots = new Map<string, HTMLElement>()
 const listeners = new Set<() => void>()
@@ -49,6 +50,7 @@ export type PaneChrome = {
 }
 
 export function usePaneChrome(pane: PaneNode, title: string): PaneChrome {
+  const t = useT()
   const { tree } = useWorkspaceState()
   const { poppedOut, windowId } = usePaneWindowMode()
   const group = poppedOut ? null : findTabGroup(tree, pane.id)
@@ -63,7 +65,7 @@ export function usePaneChrome(pane: PaneNode, title: string): PaneChrome {
           ? [
               {
                 id: 'tabs',
-                label: 'Move to tabs',
+                label: t('workspace.tab.moveToTabs'),
                 onSelect: () => requestDockBack(windowId, 'tabs'),
               },
             ]
@@ -79,10 +81,14 @@ export function usePaneChrome(pane: PaneNode, title: string): PaneChrome {
         pane.kind === 'new'
           ? []
           : [
-              { id: 'pane', label: 'Move to new pane', onSelect: () => detachTab(pane.id) },
+              {
+                id: 'pane',
+                label: t('workspace.tab.moveToPane'),
+                onSelect: () => detachTab(pane.id),
+              },
               {
                 id: 'window',
-                label: 'Move to window',
+                label: t('workspace.tab.moveToWindow'),
                 onSelect: () => detachTab(pane.id, { kind: 'window', title }),
               },
             ],
@@ -93,7 +99,11 @@ export function usePaneChrome(pane: PaneNode, title: string): PaneChrome {
     inTabs: false,
     slot: null,
     moveActions: [
-      { id: 'tabs', label: 'Move to tabs', onSelect: () => mergePaneIntoTabs(pane.id) },
+      {
+        id: 'tabs',
+        label: t('workspace.tab.moveToTabs'),
+        onSelect: () => mergePaneIntoTabs(pane.id),
+      },
     ],
     onTitlePointerDown:
       listTabGroups(tree).length > 0

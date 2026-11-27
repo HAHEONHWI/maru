@@ -1,4 +1,5 @@
 import type { TurnLoadingAssessment } from '../../shared/memory'
+import { t } from '../i18n'
 import type { LocalSystemEvent } from './conversationFeed'
 import { memorySpeakUpEvent, type MemorySpeakUpCase } from './sysEvents'
 
@@ -43,15 +44,13 @@ export function speakUpForBudget(
     agentId,
     'budget',
     detail,
-    assessment.exceedsBudget
-      ? 'Memory loading is over budget'
-      : 'Memory loading is near the budget',
+    assessment.exceedsBudget ? t('memory.speakUp.overBudget') : t('memory.speakUp.nearBudget'),
     assessment.warnings.join(' ') ||
-      `Per-turn loading is at ${Math.round(assessment.ratio * 100)}% of budget.`,
+      t('memory.speakUp.loadingRatio', { percent: Math.round(assessment.ratio * 100) }),
     [
-      { id: 'move-episodic', label: 'Move oldest to episodic' },
-      { id: 'open-memory', label: 'Open Memory' },
-      { id: 'dismiss', label: 'Dismiss' },
+      { id: 'move-episodic', label: t('memory.speakUp.moveEpisodic') },
+      { id: 'open-memory', label: t('memory.speakUp.openMemory') },
+      { id: 'dismiss', label: t('memory.speakUp.dismiss') },
     ],
     at,
   )
@@ -66,12 +65,12 @@ export function speakUpForCleanupAsk(
     agentId,
     'cleanup-approval',
     reason.slice(0, 80),
-    'Cleanup needs your OK',
+    t('memory.speakUp.cleanupAsk'),
     reason,
     [
-      { id: 'review-cleanup', label: 'Review cleanup' },
-      { id: 'allow-once', label: 'Allow once' },
-      { id: 'dismiss', label: 'Dismiss' },
+      { id: 'review-cleanup', label: t('memory.speakUp.reviewCleanup') },
+      { id: 'allow-once', label: t('memory.speakUp.allowOnce') },
+      { id: 'dismiss', label: t('memory.speakUp.dismiss') },
     ],
     at,
   )
@@ -86,12 +85,12 @@ export function speakUpForContradiction(
     agentId,
     'contradiction',
     summary.slice(0, 80),
-    'New fact may replace an existing one',
+    t('memory.speakUp.contradiction'),
     summary,
     [
-      { id: 'replace', label: 'Replace' },
-      { id: 'keep-both', label: 'Keep both' },
-      { id: 'dismiss', label: 'Dismiss' },
+      { id: 'replace', label: t('memory.speakUp.replace') },
+      { id: 'keep-both', label: t('memory.speakUp.keepBoth') },
+      { id: 'dismiss', label: t('memory.speakUp.dismiss') },
     ],
     at,
   )
@@ -106,11 +105,11 @@ export function speakUpForUnsaved(
     agentId,
     'unsaved',
     summary.slice(0, 80),
-    'Save this to Facts?',
+    t('memory.speakUp.unsaved'),
     summary,
     [
-      { id: 'save-facts', label: 'Save to Facts' },
-      { id: 'dismiss', label: 'Dismiss' },
+      { id: 'save-facts', label: t('memory.speakUp.saveFacts') },
+      { id: 'dismiss', label: t('memory.speakUp.dismiss') },
     ],
     at,
   )
@@ -125,11 +124,11 @@ export function speakUpForSitePath(
     agentId,
     'site-path',
     path,
-    'New working path on a site',
-    `Save site memory for ${path}?`,
+    t('memory.speakUp.sitePath'),
+    t('memory.speakUp.sitePathText', { path }),
     [
-      { id: 'save-site', label: 'Save site memory' },
-      { id: 'dismiss', label: 'Dismiss' },
+      { id: 'save-site', label: t('memory.speakUp.saveSite') },
+      { id: 'dismiss', label: t('memory.speakUp.dismiss') },
     ],
     at,
   )

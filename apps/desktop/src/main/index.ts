@@ -93,6 +93,8 @@ import {
   type PaneWindowManager,
 } from './pane-windows'
 import { installAppMenu } from './app-menu'
+import { createLanguageService } from './language'
+import { LANGUAGE_CHANNEL, parseLanguagePreference } from '../shared/i18n/ipc'
 import { applyWindowMaterial, clampWindowBounds, mainWindowOptions } from './window'
 import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
 import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
@@ -778,9 +780,20 @@ async function runApp(): Promise<void> {
           : 'disabled'
     log.info('updater', detail)
   }
-  installAppMenu({
-    platform: process.platform,
-    getMainWindow: () => mainWindow,
+  const installMenu = () =>
+    installAppMenu({
+      platform: process.platform,
+      getMainWindow: () => mainWindow,
+    })
+  const language = createLanguageService({
+    file: join(userData, 'language.json'),
+    systemLanguages: () => app.getPreferredSystemLanguages(),
+    onChange: installMenu,
+  })
+  installMenu()
+  ipcMain.handle(LANGUAGE_CHANNEL, (_event, preference: unknown) => {
+    const next = parseLanguagePreference(preference)
+    if (next && next !== language.preference()) language.set(next)
   })
   ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (_event, material: unknown, theme: unknown) => {
     if (!isWindowMaterial(material) || !isResolvedTheme(theme)) return

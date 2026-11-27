@@ -7,6 +7,7 @@ import { formatFullDate } from './thread-context'
 import { formatTime, type Work } from './timeline'
 import { Hint } from './ui'
 import { WorkTrace } from './WorkTrace'
+import { useT } from '../i18n'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
@@ -24,6 +25,7 @@ function cardWork(run: BriefingRun): Work | null {
 }
 
 export function BriefingCard({ run }: { run: BriefingRun }) {
+  const t = useT()
   const [open, setOpen] = useState(true)
   const { output } = run
   const full = formatFullDate(run.at)
@@ -35,14 +37,22 @@ export function BriefingCard({ run }: { run: BriefingRun }) {
         className="briefing-card"
         data-message-id={run.id}
         data-state={run.error ? 'error' : undefined}
-        aria-label={`${run.routineName}${run.error ? ' failed' : ''}, ${full}`}
+        aria-label={
+          run.error
+            ? t('chat.briefing.failedLabel', { name: run.routineName, date: full })
+            : t('chat.briefing.label', { name: run.routineName, date: full })
+        }
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- matches MessageBubble articles
         tabIndex={0}
       >
         <header className="briefing-card-head">
           <Collapsible.Trigger
             className="briefing-card-toggle"
-            aria-label={open ? `Collapse ${run.routineName}` : `Expand ${run.routineName}`}
+            aria-label={
+              open
+                ? t('chat.briefing.collapse', { name: run.routineName })
+                : t('chat.briefing.expand', { name: run.routineName })
+            }
           >
             <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
           </Collapsible.Trigger>
@@ -52,19 +62,19 @@ export function BriefingCard({ run }: { run: BriefingRun }) {
             </time>
           </Hint>
           <span className="briefing-card-routine">{run.routineName}</span>
-          {run.error && <span className="briefing-card-failed">Failed</span>}
+          {run.error && <span className="briefing-card-failed">{t('chat.briefing.failed')}</span>}
         </header>
         <Collapsible.Content className="briefing-card-body">
           {work && <WorkTrace work={work} />}
           {run.error ? (
-            <p className="briefing-card-error">{output.text || 'The routine run failed.'}</p>
+            <p className="briefing-card-error">{output.text || t('chat.briefing.runFailed')}</p>
           ) : (
             <Suspense fallback={<p className="plain-text">{output.text}</p>}>
               <Markdown text={output.text} />
             </Suspense>
           )}
           {output.attachments.length > 0 && (
-            <AttachmentList attachments={output.attachments} label="Attachments" />
+            <AttachmentList attachments={output.attachments} label={t('chat.attachments')} />
           )}
         </Collapsible.Content>
       </article>

@@ -7,11 +7,12 @@ import {
 } from '../../shared/server-settings'
 import { DEFAULT_CHOICE, thinkingLabel, type Availability } from '../../shared/session-settings'
 import { serverLocations } from '../../shared/server-devices'
-import { serverLocationLabel, SERVER_LOCATION_AUTOMATIC } from '../runs/format'
+import { serverLocationAutomaticLabel, serverLocationLabel } from '../runs/format'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { Group, Row } from './ui'
 import { useServerDevices } from './useServerDevices'
+import { t, useT } from '../i18n'
 
 function useServerSettings(api: ServerSettingsApi | null): ServerSettingsSnapshot {
   const [snapshot, setSnapshot] = useState<ServerSettingsSnapshot>({ state: 'off' })
@@ -32,17 +33,18 @@ function availabilityOf(snapshot: ServerSettingsSnapshot, saving: boolean): Avai
   switch (snapshot.state) {
     case 'loading':
     case 'off':
-      return { ok: false, reason: 'Loading the defaults from Maru Server…' }
+      return { ok: false, reason: t('system.defaults.loading') }
     case 'offline':
-      return { ok: false, reason: 'Maru Server is not connected. Reconnect to change defaults.' }
+      return { ok: false, reason: t('system.defaults.offline') }
     case 'failed':
       return { ok: false, reason: snapshot.error }
     case 'ready':
-      return saving ? { ok: false, reason: 'Saving…' } : { ok: true }
+      return saving ? { ok: false, reason: t('common.saving') } : { ok: true }
   }
 }
 
 export function ServerDefaults() {
+  const t = useT()
   const { serverSettings = null } = useAssistant()
   const snapshot = useServerSettings(serverSettings)
   const devices = useServerDevices()
@@ -67,19 +69,24 @@ export function ServerDefaults() {
   }
 
   return (
-    <Group title="Maru Server bots">
-      <Row
-        label="Reasoning effort"
-        description="How long a server bot thinks when it sets no effort."
-      >
+    <Group title={t('system.defaults.title')}>
+      <Row label={t('system.defaults.effort')} description={t('system.defaults.effortDescription')}>
         <ChoiceMenu
-          name="Server default reasoning effort"
+          name={t('system.defaults.effortName')}
           text={
-            defaults ? (defaults.effort ? thinkingLabel(defaults.effort) : 'Default') : 'Loading…'
+            defaults
+              ? defaults.effort
+                ? thinkingLabel(defaults.effort)
+                : t('system.defaults.default')
+              : t('common.loading')
           }
           availability={availability}
           items={[
-            { id: DEFAULT_CHOICE, label: 'Default', detail: 'Each model’s own default' },
+            {
+              id: DEFAULT_CHOICE,
+              label: t('system.defaults.default'),
+              detail: t('system.defaults.defaultDetail'),
+            },
             ...SERVER_EFFORTS.map((effort) => ({ id: effort, label: thinkingLabel(effort) })),
           ]}
           value={defaults ? (defaults.effort ?? DEFAULT_CHOICE) : ''}
@@ -90,24 +97,27 @@ export function ServerDefaults() {
       </Row>
       {devices.state !== 'off' && (
         <Row
-          label="Default location"
-          description="Where a server bot’s new Workers and terminals run when it names no device."
+          label={t('system.defaults.location')}
+          description={t('system.defaults.locationDescription')}
         >
           <ChoiceMenu
-            name="Server default location"
+            name={t('system.defaults.locationName')}
             icon="computer"
-            text={defaults ? serverLocationLabel(locations, defaults.device) : 'Loading…'}
+            text={defaults ? serverLocationLabel(locations, defaults.device) : t('common.loading')}
             availability={availability}
             items={[
               {
                 id: DEFAULT_CHOICE,
-                label: SERVER_LOCATION_AUTOMATIC,
-                detail: 'Maru Server picks a device',
+                label: serverLocationAutomaticLabel(),
+                detail: t('system.defaults.automaticDetail'),
               },
               ...locations.map((location) => ({
                 id: location.device,
                 label: location.label,
-                detail: location.kind === 'primary' ? 'Primary' : 'SSH device',
+                detail:
+                  location.kind === 'primary'
+                    ? t('system.devices.kind.primary')
+                    : t('system.defaults.sshDevice'),
               })),
             ]}
             value={defaults ? (defaults.device ?? DEFAULT_CHOICE) : ''}
@@ -120,7 +130,7 @@ export function ServerDefaults() {
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />
-          Couldn’t save: {error}
+          {t('system.defaults.couldntSave', { error })}
         </p>
       )}
     </Group>

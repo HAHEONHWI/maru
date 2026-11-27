@@ -1,5 +1,6 @@
 import * as Switch from '@radix-ui/react-switch'
 import type { Agent } from '../../shared/assistant'
+import { useT } from '../i18n'
 import { useResolvedAppearance } from './agentAppearance'
 import { useAssistantState } from './context'
 import {
@@ -43,18 +44,15 @@ function BotMuteRow({
   muted: boolean
   disabled: boolean
 }) {
+  const t = useT()
   const name = useResolvedAppearance(agent.id, agent.name).displayName
   return (
     <Row
       label={name}
-      description={
-        muted
-          ? 'No notifications. Its unread badge still counts.'
-          : 'Notifies about its replies and Workers.'
-      }
+      description={muted ? t('notifications.mutedHint') : t('notifications.unmutedHint')}
     >
       <Toggle
-        label={`Mute ${name}`}
+        label={t('notifications.muteName', { name })}
         checked={muted}
         disabled={disabled}
         onChange={(next) => void setAgentMuted(agent.id, next)}
@@ -64,6 +62,7 @@ function BotMuteRow({
 }
 
 export function NotificationsSettings() {
+  const t = useT()
   const settings = useNotificationSettings()
   const agents = selectAgents(useAssistantState())
   const off = !settings.enabled
@@ -72,43 +71,34 @@ export function NotificationsSettings() {
 
   return (
     <>
-      <Group title="Notifications">
-        <Row
-          label="Show notifications"
-          description="When a bot finishes a reply, a Worker finishes or fails, or a bot needs your input. The chat you are looking at stays quiet."
-        >
+      <Group title={t('notifications.title')}>
+        <Row label={t('notifications.show')} description={t('notifications.showHint')}>
           <Toggle
-            label="Show notifications"
+            label={t('notifications.show')}
             checked={settings.enabled}
             onChange={(enabled) => save({ enabled })}
           />
         </Row>
-        <Row
-          label="Play a sound"
-          description="The system notification sound. Focus and Do Not Disturb still apply."
-        >
+        <Row label={t('notifications.sound')} description={t('notifications.soundHint')}>
           <Toggle
-            label="Play a sound"
+            label={t('notifications.sound')}
             checked={settings.sound}
             disabled={off}
             onChange={(sound) => save({ sound })}
           />
         </Row>
-        <Row
-          label="Show message preview"
-          description="The first line of the reply. Off shows only “New message”."
-        >
+        <Row label={t('notifications.preview')} description={t('notifications.previewHint')}>
           <Toggle
-            label="Show message preview"
+            label={t('notifications.preview')}
             checked={settings.preview}
             disabled={off}
             onChange={(preview) => save({ preview })}
           />
         </Row>
       </Group>
-      <Group title="Mute bots">
+      <Group title={t('notifications.muteBots')}>
         {agents.length === 0 ? (
-          <p className="settings-empty">No bots yet. Connect to Maru Server first.</p>
+          <p className="settings-empty">{t('notifications.noBots')}</p>
         ) : (
           agents.map((agent) => (
             <BotMuteRow

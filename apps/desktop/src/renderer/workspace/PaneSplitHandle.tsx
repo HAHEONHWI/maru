@@ -1,4 +1,5 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useT } from '../i18n'
 
 type Props = {
   orientation: 'horizontal' | 'vertical'
@@ -21,6 +22,7 @@ export function PaneSplitHandle({
   onReset,
   onDragChange,
 }: Props) {
+  const t = useT()
   const originRef = useRef({ pointer: 0, parentSize: 1, sizes: sizes as number[] })
   const frameRef = useRef(0)
   const pendingRef = useRef<number[] | null>(null)
@@ -68,7 +70,7 @@ export function PaneSplitHandle({
       role="separator"
       aria-label={label}
       aria-orientation={orientation}
-      aria-valuetext={`Between panes ${index + 1} and ${index + 2}`}
+      aria-valuetext={t('workspace.split.between', { first: index + 1, second: index + 2 })}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- ARIA splitter
       tabIndex={0}
       onPointerDown={(event) => {

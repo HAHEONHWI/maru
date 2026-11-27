@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import {
   SUBSCRIPTION_ENGINE_LIST,
   extractAccountEmail,
@@ -65,11 +66,12 @@ export type ConnectItem = {
 }
 
 export function shortProviderName(provider: string): string {
-  return SHORT_NAMES[provider] ?? 'Account'
+  if (provider === 'openai-compatible') return t('models.provider.openaiCompatible')
+  return SHORT_NAMES[provider] ?? t('models.provider.account')
 }
 
 export function derivedAccountLabel(provider: string): string {
-  return shortProviderName(provider)
+  return SHORT_NAMES[provider] ?? 'Account'
 }
 
 export function providerRowNames(groups: readonly SubscriptionAccountGroup[]): ProviderRowName[] {
@@ -81,7 +83,7 @@ export function providerRowNames(groups: readonly SubscriptionAccountGroup[]): P
     const title = shortProviderName(nameKeyOf(group))
     const qualifier = (counts.get(providerKey) ?? 0) > 1 ? qualifierOf(group, title) : null
     const kind: ProviderKind = group.kind === 'api-key' ? 'api-key' : 'subscription'
-    const kindLabel = kind === 'api-key' ? 'API key' : 'Subscription'
+    const kindLabel = t(kind === 'api-key' ? 'models.kind.apiKey' : 'models.kind.subscription')
     return {
       providerKey,
       title,
@@ -185,7 +187,7 @@ function subscriptionItems(): ConnectItem[] {
     items.push({
       id: spec.id,
       group: 'subscription',
-      label: shortProviderName(spec.id),
+      label: derivedAccountLabel(spec.id),
       kind: 'subscription',
       engine: spec.id,
       needsBaseUrl: false,
@@ -208,7 +210,7 @@ export const CONNECT_ITEMS: readonly ConnectItem[] = [
   ...API_PROVIDERS.map((item): ConnectItem => ({
     id: item.id,
     group: 'api',
-    label: shortProviderName(item.id),
+    label: derivedAccountLabel(item.id),
     kind: 'api-key',
     provider: item.id,
     needsBaseUrl: item.needsBaseUrl,
@@ -218,7 +220,13 @@ export const CONNECT_ITEMS: readonly ConnectItem[] = [
 export function filterConnectItems(items: readonly ConnectItem[], query: string): ConnectItem[] {
   const needle = query.trim().toLowerCase()
   if (!needle) return [...items]
-  return items.filter((item) => item.label.toLowerCase().includes(needle))
+  return items.filter(
+    (item) =>
+      item.label.toLowerCase().includes(needle) ||
+      shortProviderName(item.provider ?? item.engine ?? item.id)
+        .toLowerCase()
+        .includes(needle),
+  )
 }
 
 export function sameConnectProvider(group: SubscriptionAccountGroup, item: ConnectItem): boolean {

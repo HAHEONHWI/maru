@@ -14,6 +14,7 @@ import { RoutineRow } from './RoutineRow'
 import { selectRoutines } from './store'
 import type { SettingsSection } from './Sidebar'
 import { IconButton } from './ui'
+import { useT } from '../i18n'
 import './bot-computer.css'
 
 const WORK_TYPES: readonly { type: MemoryType; label: string }[] = [
@@ -65,10 +66,12 @@ function useWorkFiles(agentId: string): WorkFiles {
 }
 
 function WorkFilesSection({ agentId }: { agentId: string }) {
+  const t = useT()
   const files = useWorkFiles(agentId)
-  if (files.status === 'loading') return <p className="bot-info-note">Loading files…</p>
+  if (files.status === 'loading')
+    return <p className="bot-info-note">{t('sidebar.info.loadingFiles')}</p>
   if (files.status === 'unavailable') {
-    return <p className="bot-info-note">Work files need the desktop app.</p>
+    return <p className="bot-info-note">{t('sidebar.info.workFilesNeedDesktop')}</p>
   }
   return (
     <ul className="bot-info-folders">
@@ -83,7 +86,7 @@ function WorkFilesSection({ agentId }: { agentId: string }) {
             </ul>
           ) : (
             <span className="bot-info-note">
-              {folder.gap ? 'This folder cannot be listed.' : 'Empty'}
+              {folder.gap ? t('sidebar.info.folderUnlisted') : t('sidebar.info.empty')}
             </span>
           )}
         </li>
@@ -110,6 +113,7 @@ export function BotInfo({
   onClose(): void
   onOpenSettings(section: SettingsSection, memoryAgentId?: string): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const state = useAssistantState()
   const now = useNow(true, 30_000)
@@ -131,9 +135,9 @@ export function BotInfo({
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="modal bot-info" aria-describedby={undefined}>
             <header className="modal-header">
-              <Dialog.Title className="modal-title">Bot info</Dialog.Title>
+              <Dialog.Title className="modal-title">{t('sidebar.botInfo')}</Dialog.Title>
               <Dialog.Close asChild>
-                <IconButton label="Close bot info" icon="close" iconSize={16} />
+                <IconButton label={t('sidebar.info.close')} icon="close" iconSize={16} />
               </Dialog.Close>
             </header>
             <div className="bot-info-body">
@@ -146,31 +150,29 @@ export function BotInfo({
                   {agent.title ? <span className="bot-info-title">{agent.title}</span> : null}
                 </div>
                 <button type="button" className="link-button" onClick={() => setEditing(true)}>
-                  Edit
+                  {t('common.edit')}
                 </button>
               </div>
               <div className="bot-info-pin">
-                <span>Pinned in the roster</span>
+                <span>{t('sidebar.info.pinned')}</span>
                 <Switch.Root
                   className="switch"
                   checked={pinned}
                   onCheckedChange={(next) => (next ? pinAgent(agent.id) : unpinAgent(agent.id))}
-                  aria-label="Pinned in the roster"
+                  aria-label={t('sidebar.info.pinned')}
                 >
                   <Switch.Thumb className="switch-thumb" />
                 </Switch.Root>
               </div>
 
-              <Section title="Memory">
-                <p className="bot-info-note">
-                  Profile, notes, and journals belong to this bot only.
-                </p>
+              <Section title={t('sidebar.info.memory')}>
+                <p className="bot-info-note">{t('sidebar.info.memoryNote')}</p>
                 <button type="button" className="link-button" onClick={openMemory}>
-                  Open memory
+                  {t('sidebar.info.openMemory')}
                 </button>
               </Section>
 
-              <Section title="Routines">
+              <Section title={t('sidebar.info.routines')}>
                 {routines.length > 0 ? (
                   <ul className="rail-list">
                     {routines.map((routine) => (
@@ -178,22 +180,22 @@ export function BotInfo({
                     ))}
                   </ul>
                 ) : (
-                  <p className="bot-info-note">No routines for this bot.</p>
+                  <p className="bot-info-note">{t('sidebar.info.noRoutines')}</p>
                 )}
                 <button type="button" className="link-button" onClick={() => setCreating(true)}>
-                  New routine
+                  {t('sidebar.info.newRoutine')}
                 </button>
                 {creating && (
                   <RoutineDialog agentId={agent.id} onClose={() => setCreating(false)} />
                 )}
               </Section>
 
-              <Section title="Work files">
+              <Section title={t('sidebar.info.workFiles')}>
                 <WorkFilesSection agentId={agent.id} />
               </Section>
 
-              <Section title="Skills and tools">
-                <p className="bot-info-note">Shared across all bots on this account.</p>
+              <Section title={t('sidebar.info.skills')}>
+                <p className="bot-info-note">{t('sidebar.info.skillsNote')}</p>
                 <button
                   type="button"
                   className="link-button"
@@ -202,7 +204,7 @@ export function BotInfo({
                     onOpenSettings('account')
                   }}
                 >
-                  Open account settings
+                  {t('sidebar.info.openAccountSettings')}
                 </button>
               </Section>
             </div>

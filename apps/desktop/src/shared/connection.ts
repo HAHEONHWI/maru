@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export interface ConnectionApi {
   readonly maruServer: MaruServerApi
 }
@@ -22,7 +24,7 @@ export function isoDay(at: string): string {
 }
 
 export function maruServerMovedText(moved: MaruServerMoved): string {
-  return `Maru moved to ${moved.name} on ${isoDay(moved.at)}.`
+  return t('system.connection.movedTo', { name: moved.name, day: isoDay(moved.at) })
 }
 
 export const MARU_SERVER_PORT = 8787
@@ -57,23 +59,23 @@ export function maruServerUrlError(url: string): string | null {
   try {
     parsed = new URL(url)
   } catch {
-    return 'Enter a full address, such as wss://maru.example.com.'
+    return t('system.connection.urlFull')
   }
   if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
-    return 'The Maru Server address must start with ws:// or wss://.'
+    return t('system.connection.urlScheme')
   }
   return null
 }
 
 export function sshHostError(host: string): string | null {
-  if (host === '') return 'Enter an ssh host or an alias from your ssh config.'
-  return /^\w[\w.@:-]*$/.test(host) ? null : 'An ssh host has letters, digits, and . _ - @ : only.'
+  if (host === '') return t('system.connection.sshHostEmpty')
+  return /^\w[\w.@:-]*$/.test(host) ? null : t('system.connection.sshHostChars')
 }
 
 export function serverPortError(port: number): string | null {
   return Number.isInteger(port) && port >= 1 && port <= 65535
     ? null
-    : 'The port is a number from 1 to 65535.'
+    : t('system.connection.portRange')
 }
 
 export function maruServerReachError(reach: MaruServerReach): string | null {

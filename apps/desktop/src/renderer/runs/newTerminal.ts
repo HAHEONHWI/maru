@@ -9,6 +9,7 @@ import { openSessionInPane } from '../workspace/workspaceStore'
 import { preloadGhosttyModule } from './terminal/ghosttyModule'
 import { beginTerminalOpen, bindTerminalOpen } from './terminal/terminalOpenTiming'
 import { sessionOpened } from './useRuns'
+import { t } from '../i18n'
 
 export type TerminalPlace = { readonly location: LocationId; readonly folder: string }
 
@@ -46,12 +47,12 @@ export async function openNewTerminal(
   void preloadGhosttyModule()
   const place = opts.place ?? lastTerminalPlace()
   const folder = parseAbsolutePath(place.folder)
-  if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
+  if (!folder) return { ok: false, reason: t('runs.folderHint') }
   trace.mark('ipcStart')
   const ipcStart = trace.marks.ipcStart ?? 0
   const result = await window.maru.runs
     .openTerminal({ location: place.location, folder })
-    .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+    .catch(() => ({ ok: false as const, reason: t('runs.openTerminalFailed') }))
   trace.mark('ipcReturn')
   if (!result.ok) return result
   trace.set('shellDone', ipcStart + result.shellMs)

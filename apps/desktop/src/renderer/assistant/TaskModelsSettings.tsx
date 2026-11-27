@@ -8,7 +8,6 @@ import {
 } from '@chaeyn/maru-protocol'
 import {
   parseTaskMenuId,
-  TASK_MODEL_WARNING,
   TASK_ROWS,
   taskMenuId,
   type TaskModelChoice,
@@ -17,6 +16,8 @@ import {
 } from '../../shared/task-models'
 import { foldModelMenu, toggleGroup } from '../../shared/model-fold'
 import { thinkingLabel, type Availability } from '../../shared/session-settings'
+import { t } from '../../shared/i18n'
+import { useT } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
@@ -73,7 +74,7 @@ function foldedChoiceItems(
     if (row.kind === 'older') {
       return {
         id: `older:${row.group}`,
-        label: 'Older models',
+        label: t('models.olderModels'),
         group: row.group,
         older: { group: row.group, open: row.open },
       }
@@ -85,7 +86,7 @@ function foldedChoiceItems(
       detail: choice.accountLabel,
       group: choice.accountLabel,
       tooltip: choice.model,
-      ...(choice.isNew ? { badge: 'New' } : {}),
+      ...(choice.isNew ? { badge: t('models.newBadge') } : {}),
     }
   })
 }
@@ -94,13 +95,13 @@ function availabilityOf(snapshot: TaskModelsSnapshot, saving: boolean): Availabi
   switch (snapshot.state) {
     case 'loading':
     case 'off':
-      return { ok: false, reason: 'Loading task models…' }
+      return { ok: false, reason: t('models.task.loading') }
     case 'offline':
-      return { ok: false, reason: 'Maru Server is not connected. Reconnect to change task models.' }
+      return { ok: false, reason: t('models.task.offline') }
     case 'failed':
       return { ok: false, reason: snapshot.error }
     case 'ready':
-      return saving ? { ok: false, reason: 'Saving…' } : { ok: true }
+      return saving ? { ok: false, reason: t('common.saving') } : { ok: true }
   }
 }
 
@@ -116,7 +117,7 @@ function choiceFor(
 }
 
 function modelText(choices: readonly TaskModelChoice[], entry: ChainEntry | null): string {
-  if (!entry) return 'No model'
+  if (!entry) return t('models.task.noModel')
   return choiceFor(choices, entry)?.name ?? entry.model
 }
 
@@ -125,6 +126,7 @@ function sameEntry(left: ChainEntry, right: ChainEntry): boolean {
 }
 
 export function TaskModelsSettings({ api }: { api?: TaskModelsApi | null } = {}) {
+  const t = useT()
   const resolved = api === undefined ? (window.maru?.taskModels ?? null) : api
   const loaded = useTaskModels(resolved)
   const snapshot = resolved ? loaded : { state: 'off' as const }
@@ -154,10 +156,10 @@ export function TaskModelsSettings({ api }: { api?: TaskModelsApi | null } = {})
   }
 
   return (
-    <Group title="Task models">
+    <Group title={t('models.task.title')}>
       {snapshot.state === 'loading' || !view ? (
         <p className="settings-empty">
-          {snapshot.state === 'failed' ? snapshot.error : 'Loading task models…'}
+          {snapshot.state === 'failed' ? snapshot.error : t('models.task.loading')}
         </p>
       ) : (
         <>
@@ -187,7 +189,7 @@ export function TaskModelsSettings({ api }: { api?: TaskModelsApi | null } = {})
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />
-          Couldn’t save: {error}
+          {t('models.couldNotSave', { error })}
         </p>
       )}
     </Group>
@@ -213,6 +215,7 @@ function TaskModelBlock({
   availability: Availability
   onUpdate(patch: TaskPatch): void
 }) {
+  const t = useT()
   const selected = choiceFor(choices, tier.model)
   const missing = tier.model !== null && !accounts.includes(tier.model.account)
   const older = useOlderGroups()
@@ -250,7 +253,7 @@ function TaskModelBlock({
       {tier.change && <p className="task-model-change">{tier.change}</p>}
       {missing && (
         <p className="task-model-warning" role="status">
-          {TASK_MODEL_WARNING}
+          {t('models.task.warning')}
         </p>
       )}
     </div>
@@ -272,8 +275,9 @@ function TaskOptionsMenu({
   availability: Availability
   onUpdate(patch: TaskPatch): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
-  const label = `${title} options`
+  const label = t('models.task.options', { title })
   if (!availability.ok) {
     return (
       <button type="button" className="icon-button" data-size="sm" aria-label={label} disabled>
@@ -296,10 +300,12 @@ function TaskOptionsMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content className="menu menu-scroll" side="bottom" align="end" sideOffset={6}>
-          <DropdownMenu.Label className="menu-group-label">Effort</DropdownMenu.Label>
+          <DropdownMenu.Label className="menu-group-label">
+            {t('models.task.effort')}
+          </DropdownMenu.Label>
           {efforts.length === 0 ? (
             <DropdownMenu.Label className="menu-status">
-              This model has no effort.
+              {t('models.task.noEffort')}
             </DropdownMenu.Label>
           ) : (
             <DropdownMenu.RadioGroup
@@ -309,7 +315,7 @@ function TaskOptionsMenu({
               }
             >
               <DropdownMenu.RadioItem value={NO_EFFORT} className="menu-item">
-                None
+                {t('models.task.effortNone')}
               </DropdownMenu.RadioItem>
               {efforts.map((effort) => (
                 <DropdownMenu.RadioItem key={effort} value={effort} className="menu-item">
@@ -318,9 +324,13 @@ function TaskOptionsMenu({
               ))}
             </DropdownMenu.RadioGroup>
           )}
-          <DropdownMenu.Label className="menu-group-label">Fallbacks</DropdownMenu.Label>
+          <DropdownMenu.Label className="menu-group-label">
+            {t('models.task.fallbacks')}
+          </DropdownMenu.Label>
           {tier.chain.length === 0 && addable.length === 0 ? (
-            <DropdownMenu.Label className="menu-status">No fallbacks.</DropdownMenu.Label>
+            <DropdownMenu.Label className="menu-status">
+              {t('models.task.noFallbacks')}
+            </DropdownMenu.Label>
           ) : null}
           {tier.chain.map((entry) => (
             <DropdownMenu.Item
@@ -333,12 +343,12 @@ function TaskOptionsMenu({
                 })
               }
             >
-              Remove {modelText(choices, entry)}
+              {t('models.task.removeModel', { name: modelText(choices, entry) })}
             </DropdownMenu.Item>
           ))}
           {tier.chain.length >= MAX_FALLBACKS ? (
             <DropdownMenu.Label className="menu-status">
-              Use at most {MAX_FALLBACKS} fallbacks.
+              {t('models.task.maxFallbacks', { count: MAX_FALLBACKS })}
             </DropdownMenu.Label>
           ) : (
             addable.map((choice) => (
@@ -352,7 +362,7 @@ function TaskOptionsMenu({
                   })
                 }
               >
-                Add {choice.name}
+                {t('models.task.addModel', { name: choice.name })}
               </DropdownMenu.Item>
             ))
           )}
@@ -364,7 +374,7 @@ function TaskOptionsMenu({
                 onUpdate({ tier: 'default', followChat: checked === true })
               }
             >
-              Use the last model chosen in a chat
+              {t('models.task.followChat')}
             </DropdownMenu.CheckboxItem>
           )}
           <DropdownMenu.Separator className="menu-separator" />
@@ -372,7 +382,7 @@ function TaskOptionsMenu({
             className="menu-item"
             onSelect={() => onUpdate({ tier: tierName, reset: true })}
           >
-            Reset to automatic
+            {t('models.task.reset')}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -391,13 +401,14 @@ function ImageModelRow({
   availability: Availability
   onSelect(image: ChainEntry): void
 }) {
+  const t = useT()
   const selected = choiceFor(choices, image)
   const older = useOlderGroups()
   return (
     <div className="task-model-block">
-      <Row label="Image generation model" description="The model that draws images.">
+      <Row label={t('models.task.image')} description={t('models.task.imageDescription')}>
         <ChoiceMenu
-          name="Image generation model"
+          name={t('models.task.image')}
           {...(selected ? { icon: selected.icon } : {})}
           text={modelText(choices, image)}
           availability={availability}

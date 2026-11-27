@@ -7,6 +7,7 @@ import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
 import { deleteGroupOptimistic, updateGroupOptimistic } from './groupMutations'
+import { useT } from '../i18n'
 
 type Mode = 'edit' | 'delete'
 
@@ -32,6 +33,7 @@ function MemberToggle({
   locked: boolean
   onChange(next: boolean): void
 }) {
+  const t = useT()
   const appearance = useResolvedAppearance(agent.id, agent.name)
   return (
     <label className="group-member-row" data-locked={locked || undefined}>
@@ -45,13 +47,14 @@ function MemberToggle({
       <span className="group-member-meta">
         <span className="group-member-name">{appearance.displayName}</span>
         {agent.title && <span className="group-member-title">{agent.title}</span>}
-        {locked && <span className="group-member-note">Coordinator</span>}
+        {locked && <span className="group-member-note">{t('sidebar.team.coordinator')}</span>}
       </span>
     </label>
   )
 }
 
 export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onDeleted }: Props) {
+  const t = useT()
   const { store } = useAssistant()
   const container = usePortalContainer()
   const [name, setName] = useState(group.name)
@@ -85,7 +88,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
   const save = () => {
     if (!canSave) return
     if (!normalizeGroupMembers(group.coordinatorId, selected)) {
-      setError(`Keep ${String(MIN_GROUP_MEMBERS)}–${String(MAX_GROUP_MEMBERS)} members.`)
+      setError(t('sidebar.team.keepMembers', { min: MIN_GROUP_MEMBERS, max: MAX_GROUP_MEMBERS }))
       return
     }
     setBusy(true)
@@ -110,10 +113,11 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
         <Dialog.Portal container={container}>
           <Dialog.Overlay className="scrim" data-align="center">
             <Dialog.Content className="memory-dialog" aria-describedby={undefined}>
-              <Dialog.Title className="memory-dialog-title">Delete {group.name}?</Dialog.Title>
+              <Dialog.Title className="memory-dialog-title">
+                {t('sidebar.deleteConfirm', { name: group.name })}
+              </Dialog.Title>
               <Dialog.Description className="memory-dialog-description">
-                This removes the team session on the server and clears Maru&apos;s member list. Each
-                bot keeps its own conversation and memory.
+                {t('sidebar.team.deleteDescription')}
               </Dialog.Description>
               {error && (
                 <p className="memory-dialog-description" data-tone="danger" role="alert">
@@ -123,7 +127,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
               <div className="memory-dialog-actions">
                 <Dialog.Close asChild>
                   <button type="button" className="text-button">
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </Dialog.Close>
                 <button
@@ -132,7 +136,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
                   data-variant="danger"
                   onClick={confirmDelete}
                 >
-                  Delete team
+                  {t('sidebar.deleteTeam')}
                 </button>
               </div>
             </Dialog.Content>
@@ -147,12 +151,12 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="memory-dialog group-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="memory-dialog-title">Edit team</Dialog.Title>
+            <Dialog.Title className="memory-dialog-title">{t('sidebar.editTeam')}</Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              Rename the room or change members. The coordinator stays in the team.
+              {t('sidebar.team.editDescription')}
             </Dialog.Description>
             <label className="group-field">
-              <span className="group-field-label">Name</span>
+              <span className="group-field-label">{t('sidebar.team.name')}</span>
               <input
                 className="text-input"
                 value={name}
@@ -162,7 +166,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
             </label>
             <fieldset className="group-members" disabled={busy}>
               <legend className="group-field-label">
-                Members ({String(memberCount)}/{String(MAX_GROUP_MEMBERS)})
+                {t('sidebar.team.members', { count: memberCount, max: MAX_GROUP_MEMBERS })}
               </legend>
               {coordinator && (
                 <MemberToggle
@@ -196,11 +200,11 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
             <div className="memory-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="text-button" disabled={busy}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button type="button" className="text-button" disabled={!canSave} onClick={save}>
-                Save
+                {t('common.save')}
               </button>
             </div>
           </Dialog.Content>

@@ -3,6 +3,7 @@ import { colorSlot, formatDuration } from './format'
 import type { IconName } from './icons'
 import { presentStep } from './stepLabel'
 import type { Work } from './timeline'
+import { t, type MessageKey } from '../i18n'
 
 const SPAWN_TOOL = 'sessions_spawn'
 
@@ -50,39 +51,37 @@ export function currentLiveStep(work: Work): LiveStepSummary | null {
   return null
 }
 
-const HEADERS: Record<RunState, (duration: string) => string> = {
-  running: (duration) => `Working for ${duration}`,
-  done: (duration) => `Worked for ${duration}`,
-  error: (duration) => `Failed after ${duration}`,
-  aborted: (duration) => `Stopped after ${duration}`,
+const HEADERS: Record<RunState, MessageKey> = {
+  running: 'chat.work.workingFor',
+  done: 'chat.work.workedFor',
+  error: 'chat.work.failedAfter',
+  aborted: 'chat.work.stoppedAfter',
 }
 
-const UNTIMED_HEADERS: Record<RunState, string> = {
-  running: 'Working',
-  done: 'Worked',
-  error: 'Failed',
-  aborted: 'Stopped',
+const UNTIMED_HEADERS: Record<RunState, MessageKey> = {
+  running: 'chat.thread.working',
+  done: 'chat.work.worked',
+  error: 'chat.briefing.failed',
+  aborted: 'chat.work.stopped',
 }
 
 export function workLabel(work: Work, now: number): string {
-  if (work.untimed) return UNTIMED_HEADERS[work.state]
-  return HEADERS[work.state](formatDuration((work.endedAt ?? now) - work.startedAt))
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`
+  if (work.untimed) return t(UNTIMED_HEADERS[work.state])
+  return t(HEADERS[work.state], {
+    duration: formatDuration((work.endedAt ?? now) - work.startedAt),
+  })
 }
 
 export function subagentCountLabel(count: number): string {
-  return plural(count, 'subagent')
+  return t('chat.work.subagents', { count })
 }
 
 export function subagentGroupLabel(subagents: Subagent[]): string {
   const total = subagents.length
   const running = subagents.filter((subagent) => subagent.state === 'running').length
   if (running === 0) return subagentCountLabel(total)
-  if (running === total) return `Running ${subagentCountLabel(total)}`
-  return `Running ${running} of ${subagentCountLabel(total)}`
+  if (running === total) return t('chat.work.runningAll', { count: total })
+  return t('chat.work.runningSome', { running, count: total })
 }
 
 export function subagentElapsed(subagent: Subagent, now: number): string {

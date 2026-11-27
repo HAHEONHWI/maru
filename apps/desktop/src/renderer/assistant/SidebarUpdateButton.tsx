@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { UpdaterSnapshot } from '../../shared/updater'
 import { useAssistantState } from './context'
 import { Icon } from './icons'
+import { t, useT } from '../i18n'
 import { OptionalUpdateDialog } from './ReleaseUpdate'
 import { assistantWorkRunning, installReadyUpdate } from './release-update'
 import {
@@ -54,6 +55,7 @@ async function workspaceRunning(): Promise<boolean> {
 }
 
 export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide }) {
+  const translate = useT()
   const fake = fakeUpdate()
   const update = useOfferedUpdate(fake)
   const state = useAssistantState()
@@ -104,7 +106,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
         }
       } catch (error) {
         setWarning(false)
-        setProblem(error instanceof Error ? error.message : 'The update did not start.')
+        setProblem(error instanceof Error ? error.message : t('sidebar.update.didNotStart'))
         setDialog(true)
         setBusy(false)
       }
@@ -120,7 +122,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
         <button
           type="button"
           className="sidebar-footer-update"
-          aria-label="Update"
+          aria-label={translate('sidebar.update.update')}
           aria-busy={busy}
           disabled={busy}
           onClick={() => void go(false)}
@@ -134,7 +136,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
       </Hint>
       {dialog ? (
         <OptionalUpdateDialog
-          text={problem ?? 'A newer version of Maru is ready.'}
+          text={problem ?? translate('sidebar.update.newerReady')}
           open
           busy={busy}
           warning={warning}

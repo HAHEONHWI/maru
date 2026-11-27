@@ -6,6 +6,7 @@ import {
   type SessionSettings,
   type SettingsPatch,
 } from '../../shared/session-settings'
+import { t } from '../i18n'
 import type { BotConnection } from './connection'
 import { useAssistant, useAssistantSelector } from './context'
 
@@ -18,11 +19,15 @@ export type MenuStatus = { tone: 'error' | 'notice'; text: string; onRetry?: () 
 
 export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus | null {
   if (loaded.status === 'failed') {
-    return { tone: 'error', text: `Couldn’t load models. ${loaded.error}`, onRetry }
+    return { tone: 'error', text: t('composer.modelsLoadFailed', { error: loaded.error }), onRetry }
   }
   if (loaded.status !== 'ready') return null
   if (loaded.view.modelsError) {
-    return { tone: 'error', text: `Couldn’t load models. ${loaded.view.modelsError}`, onRetry }
+    return {
+      tone: 'error',
+      text: t('composer.modelsLoadFailed', { error: loaded.view.modelsError }),
+      onRetry,
+    }
   }
   if (loaded.view.modelsNotice) return { tone: 'notice', text: loaded.view.modelsNotice, onRetry }
   return null
@@ -121,11 +126,11 @@ export function useChatControls(
     store.patchSession(sessionKey, patch).then(
       (result) => {
         setLoaded({ status: 'ready', view: result.ok ? result.view : previous, saving: false })
-        if (!result.ok) setError(`Could not change this chat: ${result.error}`)
+        if (!result.ok) setError(t('composer.chatChangeFailed', { error: result.error }))
       },
       (failure: unknown) => {
         setLoaded({ status: 'ready', view: previous, saving: false })
-        setError(`Could not change this chat: ${errorText(failure)}`)
+        setError(t('composer.chatChangeFailed', { error: errorText(failure) }))
       },
     )
   }

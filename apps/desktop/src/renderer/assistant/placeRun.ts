@@ -1,3 +1,4 @@
+import type { MessageKey } from '../i18n'
 import {
   placeStages,
   type PlaceEvent,
@@ -20,11 +21,11 @@ export interface PlaceRun {
   readonly result: 'running' | 'connected' | 'failed' | 'cancelled'
 }
 
-export const STAGE_LABELS: Record<PlaceStage, string> = {
-  check: 'Check',
-  install: 'Install',
-  start: 'Start',
-  connect: 'Connect',
+export const STAGE_LABELS: Record<PlaceStage, MessageKey> = {
+  check: 'sidebar.place.stage.check',
+  install: 'sidebar.place.stage.install',
+  start: 'sidebar.place.stage.start',
+  connect: 'sidebar.place.stage.connect',
 }
 
 export function startPlaceRun(

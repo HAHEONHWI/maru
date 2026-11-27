@@ -63,6 +63,7 @@ import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
 import { currentLiveStep, visibleSteps } from './work'
 import { WorkBody, WorkTrace } from './WorkTrace'
+import { t, useT } from '../i18n'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
 
@@ -71,13 +72,14 @@ const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.M
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
 
 function StreamingRun({ run }: { run: Run }) {
+  const t = useT()
   const { mentionMembers, mentionTeams } = useContext(ThreadContext)
   const marks = mentionMembers.length > 0 || mentionTeams.length > 0
   return (
     <div className="message" data-role="assistant">
       <p className="run-progress">
         <span className="spinner" aria-hidden="true" />
-        {run.progress ?? 'Thinking…'}
+        {run.progress ?? t('chat.thread.thinking')}
       </p>
       {run.draft && (
         <div className="bubble" data-streaming="true">
@@ -105,19 +107,20 @@ function TeamActivityRow({
   progress?: string | null
   writing?: boolean
 }) {
+  const t = useT()
   const agents = useAssistantSelector((state) => state.index.agents)
   const agent = agents.find((candidate) => candidate.id === agentId)
   const appearance = useResolvedAppearance(agentId, agent?.name ?? agentId)
   const name = appearance.displayName || agentId
   const [expanded, setExpanded] = useState(false)
   const liveStep = work ? currentLiveStep(work) : null
-  const stepLabel = liveStep?.label.trim() || 'Working'
-  const accessibleName = `${name}: ${stepLabel}`
+  const stepLabel = liveStep?.label.trim() || t('chat.thread.working')
+  const accessibleName = t('chat.thread.activity', { name, step: stepLabel })
   const steps = work ? visibleSteps(work) : []
   const hasWorkBody = Boolean(work && (steps.length > 0 || work.subagents.length > 0))
   const hasSubagents = Boolean(work && work.subagents.length > 0)
   const now = useNow(expanded && hasSubagents, 1000)
-  const thinkingText = progress?.trim() || 'Thinking…'
+  const thinkingText = progress?.trim() || t('chat.thread.thinking')
   const showThinking =
     !hasWorkBody ||
     (Boolean(progress?.trim()) &&
@@ -159,16 +162,22 @@ function TeamActivityRow({
 }
 
 function failureTitle(failure: RunFailure, exhausted: boolean): string {
-  if (exhausted) return 'Every model in the chain failed'
-  return failure.model ? `${failure.model} failed to answer` : 'The model failed to answer'
+  if (exhausted) return t('chat.runError.exhausted')
+  return failure.model
+    ? t('chat.runError.modelFailed', { model: failure.model })
+    : t('chat.runError.failed')
 }
 
 function attemptOutcome(attempt: RunAttempt): string {
-  if (attempt.outcome === 'answered') return 'Answered'
-  return attempt.error ?? (attempt.outcome === 'skipped' ? 'Skipped' : 'Failed')
+  if (attempt.outcome === 'answered') return t('chat.runError.answered')
+  return (
+    attempt.error ??
+    (attempt.outcome === 'skipped' ? t('chat.runError.skipped') : t('chat.briefing.failed'))
+  )
 }
 
 function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }) {
+  const t = useT()
   const { actions } = useContext(ThreadContext)
   const retryFailed = retry ? actions?.retryFailed : undefined
   const changeModel = retry && failure.turnId ? actions?.changeModel : undefined
@@ -181,7 +190,7 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
       <div className="run-error-text">
         <p className="run-error-title">{failureTitle(failure, exhausted)}</p>
         {attempts.length > 0 ? (
-          <ol className="run-error-attempts" aria-label="Models tried">
+          <ol className="run-error-attempts" aria-label={t('chat.runError.modelsTried')}>
             {attempts.map((attempt, index) => (
               <li key={`${attempt.account}/${attempt.model}/${String(index)}`}>
                 <span className="run-error-model">
@@ -199,12 +208,12 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
         <div className="run-error-actions">
           {retryFailed && (
             <button type="button" className="text-button" onClick={() => retryFailed(failure)}>
-              Retry
+              {t('common.retry')}
             </button>
           )}
           {changeModel && (
             <button type="button" className="text-button" onClick={changeModel}>
-              Change model
+              {t('chat.runError.changeModel')}
             </button>
           )}
         </div>
@@ -222,13 +231,19 @@ const Item = memo(function Item({
   active: boolean
   onActivate(id: string): void
 }) {
+  const t = useT()
   switch (item.kind) {
     case 'day-stamp':
       return <div className="day-stamp">{item.label}</div>
     case 'new-divider':
       return (
-        <div className="new-divider" role="separator" aria-label="New messages" data-divider="new">
-          <span>New</span>
+        <div
+          className="new-divider"
+          role="separator"
+          aria-label={t('chat.thread.newMessages')}
+          data-divider="new"
+        >
+          <span>{t('chat.thread.new')}</span>
         </div>
       )
     case 'system-line':
@@ -238,7 +253,7 @@ const Item = memo(function Item({
     case 'no-reply':
       return (
         <p className="no-reply-line" data-message-id={item.message.id}>
-          No reply
+          {t('chat.thread.noReply')}
         </p>
       )
     case 'bubble':
@@ -322,10 +337,6 @@ function incomingIds(items: ThreadItem[]): string[] {
   })
 }
 
-function newMessagesLabel(count: number): string {
-  return count === 1 ? 'New message' : `${count} new messages`
-}
-
 type ScrollCue = {
   label: string
   count: number | null
@@ -333,12 +344,16 @@ type ScrollCue = {
 }
 
 function scrollCue(unseen: number, hasNew: boolean, typing: boolean): ScrollCue {
-  if (typing) return { label: 'Scroll to bottom', count: null, dot: hasNew }
+  if (typing) return { label: t('chat.thread.scrollToBottom'), count: null, dot: hasNew }
   if (unseen > 0) {
-    return { label: `Scroll to bottom, ${newMessagesLabel(unseen)}`, count: unseen, dot: false }
+    return {
+      label: t('chat.thread.scrollToBottomCount', { count: unseen }),
+      count: unseen,
+      dot: false,
+    }
   }
-  if (hasNew) return { label: 'Scroll to bottom, new messages', count: null, dot: true }
-  return { label: 'Scroll to bottom', count: null, dot: false }
+  if (hasNew) return { label: t('chat.thread.scrollToBottomNew'), count: null, dot: true }
+  return { label: t('chat.thread.scrollToBottom'), count: null, dot: false }
 }
 
 function prefersReducedMotion(): boolean {
@@ -520,6 +535,7 @@ export function Thread({
   onLoadOlder?(): void
   visible?: boolean
 }) {
+  useT()
   const items = useStable(latestItems, reuseItems)
   const itemsRef = useRef<ThreadItem[]>(items)
   const scroller = useRef<HTMLDivElement>(null)
@@ -676,7 +692,7 @@ export function Thread({
           `[data-message-id="${CSS.escape(id)}"]`,
         )
         if (!element) {
-          setAnnouncement('The quoted message is not in the loaded history.')
+          setAnnouncement(t('chat.thread.quoteNotLoaded'))
           return
         }
         applyStick({ type: 'user-scroll-away' })
@@ -1062,11 +1078,11 @@ export function Thread({
             {fromKey === null && older === 'loading' && (
               <p className="history-older">
                 <span className="spinner" aria-hidden="true" />
-                Loading older messages
+                {t('chat.thread.loadingOlder')}
               </p>
             )}
             {fromKey === null && older === 'start' && (
-              <p className="history-start">Start of conversation</p>
+              <p className="history-start">{t('chat.thread.historyStart')}</p>
             )}
             {rows.map((item) => (
               <Item

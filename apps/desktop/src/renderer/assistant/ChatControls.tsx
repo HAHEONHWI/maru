@@ -1,6 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Fragment } from 'react'
 import type { Availability } from '../../shared/session-settings'
+import { useT } from '../i18n'
 import { ComposerOverride } from './ComposerOverride'
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
@@ -54,6 +55,7 @@ export function ChoiceMenu({
   onSelect(id: string): void
   onToggleOlder?(group: string): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const label = `${name}: ${text}`
   const rows =
@@ -117,7 +119,7 @@ export function ChoiceMenu({
                     }}
                   >
                     <Icon name={item.older.open ? 'chevronDown' : 'chevronRight'} size={14} />
-                    <span className="menu-item-title">Older models</span>
+                    <span className="menu-item-title">{t('composer.olderModels')}</span>
                   </DropdownMenu.Item>
                 ) : (
                   <DropdownMenu.RadioItem
@@ -165,7 +167,7 @@ export function ChoiceMenu({
               {status.onRetry && (
                 <DropdownMenu.Item className="menu-item" onSelect={status.onRetry}>
                   <Icon name="retry" size={14} />
-                  <span className="menu-item-title">Retry</span>
+                  <span className="menu-item-title">{t('common.retry')}</span>
                 </DropdownMenu.Item>
               )}
             </>

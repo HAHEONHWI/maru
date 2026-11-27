@@ -6,32 +6,33 @@ import {
 } from '@chaeyn/maru-jobs'
 import type { RunStep } from '../../shared/assistant'
 import type { RunsListing } from '../../shared/runs'
+import { t, type MessageKey } from '../i18n'
 import { isRoutineWorker } from './jobEvents'
 import type { ThreadItem } from './Thread'
 import type { Work } from './timeline'
 
 const CLOCK_SKEW_MS = 5_000
 
-const STATUS_LABELS: Record<WorkerStatus, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  waiting: 'Waiting',
-  blocked: 'Blocked',
-  done: 'Done',
-  failed: 'Failed',
-  cancelled: 'Stopped',
-  stale: 'No recent update',
+const STATUS_LABELS: Record<WorkerStatus, MessageKey> = {
+  queued: 'work.status.queued',
+  running: 'work.status.running',
+  waiting: 'work.status.waiting',
+  blocked: 'work.status.blocked',
+  done: 'work.status.done',
+  failed: 'work.status.failed',
+  cancelled: 'work.status.cancelled',
+  stale: 'work.status.stale',
 }
 
-const KIND_LABELS: Record<WorkerView['kind'], string> = {
-  terminal: 'Terminal',
-  subagent: 'Subagent',
-  'local-agent': 'Local agent',
-  'cloud-agent': 'Cloud agent',
-  ci: 'CI',
-  pr: 'PR',
-  cron: 'Routine',
-  other: 'Worker',
+const KIND_LABELS: Record<WorkerView['kind'], MessageKey> = {
+  terminal: 'work.kind.terminal',
+  subagent: 'work.kind.subagent',
+  'local-agent': 'work.kind.localAgent',
+  'cloud-agent': 'work.kind.cloudAgent',
+  ci: 'work.kind.ci',
+  pr: 'work.kind.pr',
+  cron: 'work.kind.cron',
+  other: 'work.kind.other',
 }
 
 const ENGINE_NAMES: Record<string, string> = {
@@ -47,7 +48,11 @@ export function isLiveWorker(worker: WorkerView): boolean {
 }
 
 export function workerStatusLabel(worker: WorkerView): string {
-  return STATUS_LABELS[worker.stale ? 'stale' : worker.status]
+  return t(STATUS_LABELS[worker.stale ? 'stale' : worker.status])
+}
+
+export function workerKindLabel(kind: WorkerView['kind']): string {
+  return t(KIND_LABELS[kind])
 }
 
 export const FINISHED_WORKER_TTL_MS = 3 * 24 * 60 * 60 * 1000
@@ -110,10 +115,6 @@ export function workerDock(
   return { kind: 'hidden' }
 }
 
-export function workerCountLabel(count: number): string {
-  return `${count} Worker${count === 1 ? '' : 's'}`
-}
-
 export function workerEngineLabel(worker: WorkerView, model: string | null = null): string {
   const engine =
     worker.control?.kind === 'provider'
@@ -122,22 +123,22 @@ export function workerEngineLabel(worker: WorkerView, model: string | null = nul
         : 'GitHub'
       : worker.engine
         ? (ENGINE_NAMES[worker.engine] ?? worker.engine)
-        : KIND_LABELS[worker.kind]
+        : workerKindLabel(worker.kind)
   return model ? `${engine} · ${model}` : engine
 }
 
-const TOOL_VERBS: Record<string, string> = {
-  Read: 'Reading',
-  Edit: 'Editing',
-  MultiEdit: 'Editing',
-  NotebookEdit: 'Editing',
-  Write: 'Writing',
-  Grep: 'Searching',
-  Glob: 'Finding',
-  WebFetch: 'Fetching',
-  WebSearch: 'Searching',
-  Task: 'Delegating',
-  Agent: 'Delegating',
+const TOOL_VERBS: Record<string, MessageKey> = {
+  Read: 'work.step.reading',
+  Edit: 'work.step.editing',
+  MultiEdit: 'work.step.editing',
+  NotebookEdit: 'work.step.editing',
+  Write: 'work.step.writing',
+  Grep: 'work.step.searching',
+  Glob: 'work.step.finding',
+  WebFetch: 'work.step.fetching',
+  WebSearch: 'work.step.searching',
+  Task: 'work.step.delegating',
+  Agent: 'work.step.delegating',
 }
 
 function stepLine(turn: Extract<WorkerTurn, { kind: 'tool' }>, live: boolean): string {
@@ -145,9 +146,11 @@ function stepLine(turn: Extract<WorkerTurn, { kind: 'tool' }>, live: boolean): s
     ? turn.title.slice(turn.tool.length + 1).trim()
     : ''
   if (!live || !detail) return turn.title
-  if (turn.tool === 'Bash') return /^\p{Lu}/u.test(detail) ? detail : `Running ${detail}`
-  const verb = TOOL_VERBS[turn.tool]
-  return verb ? `${verb} ${detail}` : turn.title
+  if (turn.tool === 'Bash') {
+    return /^\p{Lu}/u.test(detail) ? detail : t('work.step.running', { detail })
+  }
+  const verb = Object.hasOwn(TOOL_VERBS, turn.tool) ? TOOL_VERBS[turn.tool] : undefined
+  return verb ? t(verb, { detail }) : turn.title
 }
 
 const GLYPH_PREFIX = /^[\p{So}\u23bf*·•>❯|\s]+/u
@@ -197,7 +200,7 @@ function workerStartStep(worker: WorkerView): RunStep {
   return {
     id: `worker-start:${worker.id}`,
     tool: 'worker',
-    title: `Started Worker: ${worker.title}`,
+    title: t('work.workerStarted', { title: worker.title }),
     status: 'done',
     startedAt: at,
     endedAt: at,

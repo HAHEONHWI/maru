@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { usePortalContainer } from '../assistant/context'
+import { useT } from '../i18n'
 import { copyLink, openLinkInAside, openLinkInBrowserPane } from './openLink'
 import { useAsideLabel } from './useAsideLabel'
 
@@ -14,6 +15,7 @@ type LinkMenuProps = {
 }
 
 export function LinkMenu({ url, open, anchor, onOpenChange, asideLabel }: LinkMenuProps) {
+  const t = useT()
   const container = usePortalContainer()
   const defaultAside = useAsideLabel()
   const aside = asideLabel ?? defaultAside
@@ -30,7 +32,7 @@ export function LinkMenu({ url, open, anchor, onOpenChange, asideLabel }: LinkMe
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
           <DropdownMenu.Item className="menu-item" onSelect={() => openLinkInBrowserPane(url)}>
-            Open in browser pane
+            {t('browser.openInBrowserPane')}
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => openLinkInAside(url)}>
             {aside}
@@ -41,7 +43,7 @@ export function LinkMenu({ url, open, anchor, onOpenChange, asideLabel }: LinkMe
               void copyLink(url)
             }}
           >
-            Copy link
+            {t('browser.copyLink')}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

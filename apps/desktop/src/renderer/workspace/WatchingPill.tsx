@@ -7,6 +7,7 @@ import {
   watchingPillLabels,
   type WatchingPillDensity,
 } from './watchingPillChrome'
+import { useT } from '../i18n'
 
 export function WatchingPill({
   control,
@@ -17,6 +18,7 @@ export function WatchingPill({
   request: (next: RunControl) => Promise<RunControl>
   onChange: (control: RunControl) => void
 }) {
+  useT()
   const rootRef = useRef<HTMLDivElement>(null)
   const [density, setDensity] = useState<WatchingPillDensity>('full')
   const [pending, setPending] = useState(false)

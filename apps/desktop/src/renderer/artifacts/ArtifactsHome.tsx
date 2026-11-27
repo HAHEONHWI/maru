@@ -24,9 +24,11 @@ import {
   trashDocument,
   useDocumentAlert,
 } from './commands'
+import { useT } from '../i18n'
 import './artifacts.css'
 
 export function ArtifactsHome() {
+  const t = useT()
   const snapshot = useDocumentsSnapshot()
   const alert = useDocumentAlert()
   const [query, setQuery] = useState('')
@@ -43,8 +45,8 @@ export function ArtifactsHome() {
     <div className="documents-home">
       <input
         className="documents-search"
-        aria-label="Filter documents"
-        placeholder="Filter documents"
+        aria-label={t('artifacts.home.filter')}
+        placeholder={t('artifacts.home.filter')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => openFirstResult(event, search)}
@@ -55,15 +57,20 @@ export function ArtifactsHome() {
         </p>
       ) : null}
       <QuarantineList />
-      {!live && !needle ? <p className="documents-empty">No documents yet.</p> : null}
+      {!live && !needle ? (
+        <p className="documents-empty">{t('artifacts.home.noDocuments')}</p>
+      ) : null}
       {searching ? (
         <SearchResults state={search} />
       ) : (
         <>
-          <section className="documents-section documents-recent" aria-label="Recent">
-            <h2>Recent</h2>
+          <section
+            className="documents-section documents-recent"
+            aria-label={t('artifacts.home.recent')}
+          >
+            <h2>{t('artifacts.home.recent')}</h2>
             {recentDocuments(documents).length === 0 ? (
-              <p className="documents-empty">Nothing recent.</p>
+              <p className="documents-empty">{t('artifacts.home.nothingRecent')}</p>
             ) : null}
             <ul className="documents-list">
               {recentDocuments(documents).map((document) => (
@@ -73,15 +80,20 @@ export function ArtifactsHome() {
                     className="documents-open"
                     onClick={(event) => openFromClick(event, document.id)}
                   >
-                    {labelOf(document)}
+                    {labelOf(document) || t('artifacts.untitled')}
                   </button>
                 </li>
               ))}
             </ul>
           </section>
-          <section className="documents-section documents-inbox" aria-label="Inbox">
-            <h2>Inbox</h2>
-            {inboxChildren.length === 0 ? <p className="documents-empty">Inbox is empty.</p> : null}
+          <section
+            className="documents-section documents-inbox"
+            aria-label={t('artifacts.home.inbox')}
+          >
+            <h2>{t('artifacts.home.inbox')}</h2>
+            {inboxChildren.length === 0 ? (
+              <p className="documents-empty">{t('artifacts.home.inboxEmpty')}</p>
+            ) : null}
             <ul className="documents-list">
               {inboxChildren.map((node) => (
                 <li key={node.document.id}>
@@ -92,13 +104,13 @@ export function ArtifactsHome() {
           </section>
           <section
             className="documents-section"
-            aria-label="Documents"
+            aria-label={t('artifacts.home.documents')}
             onDragOver={allowDocumentDrop}
             onDrop={(event) => dropOnto(event, null)}
           >
-            <h2>Documents</h2>
+            <h2>{t('artifacts.home.documents')}</h2>
             {tree.length === 0 && live ? (
-              <p className="documents-empty">No documents yet.</p>
+              <p className="documents-empty">{t('artifacts.home.noDocuments')}</p>
             ) : null}
             <TreeRows nodes={tree} depth={0} />
           </section>
@@ -106,7 +118,7 @@ export function ArtifactsHome() {
       )}
       <section
         className="documents-section documents-trash"
-        aria-label="Trash"
+        aria-label={t('artifacts.home.trash')}
         onDragOver={allowDocumentDrop}
         onDrop={(event) => {
           const id = droppedId(event)
@@ -115,20 +127,22 @@ export function ArtifactsHome() {
           void trashDocument(id)
         }}
       >
-        <h2>Trash</h2>
+        <h2>{t('artifacts.home.trash')}</h2>
         {trashedDocuments(documents).length === 0 ? (
-          <p className="documents-empty">Trash is empty.</p>
+          <p className="documents-empty">{t('artifacts.home.trashEmpty')}</p>
         ) : null}
         <ul className="documents-list">
           {trashedDocuments(documents).map((document) => (
             <li key={document.id} className="documents-row">
-              <span className="documents-row-title">{labelOf(document)}</span>
+              <span className="documents-row-title">
+                {labelOf(document) || t('artifacts.untitled')}
+              </span>
               <button
                 type="button"
                 className="documents-restore"
                 onClick={() => void restoreDocument(document.id)}
               >
-                Restore
+                {t('artifacts.home.restore')}
               </button>
             </li>
           ))}
@@ -140,6 +154,7 @@ export function ArtifactsHome() {
 }
 
 function FilesSection({ query }: { query: string }) {
+  const t = useT()
   const support = useArtifactListSupport()
   const files = useArtifactPaletteItems(support === 'yes')
   if (support !== 'yes') return null
@@ -147,10 +162,10 @@ function FilesSection({ query }: { query: string }) {
     (entry) => query === '' || nfc(entry.name).toLowerCase().includes(query),
   )
   return (
-    <section className="documents-section documents-files" aria-label="Files">
-      <h2>Files</h2>
+    <section className="documents-section documents-files" aria-label={t('artifacts.home.files')}>
+      <h2>{t('artifacts.home.files')}</h2>
       {files === null ? null : shown.length === 0 ? (
-        <p className="documents-empty">No files yet.</p>
+        <p className="documents-empty">{t('artifacts.home.noFiles')}</p>
       ) : (
         <ul className="documents-list">
           {shown.map((entry) => (
@@ -189,6 +204,7 @@ function TreeRows({ nodes, depth }: { nodes: readonly DocumentTreeNode[]; depth:
 }
 
 function DocumentRow({ document, depth }: { document: DocumentRecord; depth: number }) {
+  const t = useT()
   const snapshot = useDocumentsSnapshot()
   const waiting = snapshot.saves.some((save) => save.id === document.id && save.pending > 0)
   return (
@@ -214,13 +230,15 @@ function DocumentRow({ document, depth }: { document: DocumentRecord; depth: num
         className="documents-open"
         onClick={(event) => openFromClick(event, document.id)}
       >
-        {labelOf(document)}
+        {labelOf(document) || t('artifacts.untitled')}
       </button>
-      {waiting ? <span className="documents-pending">Waiting</span> : null}
+      {waiting ? <span className="documents-pending">{t('artifacts.home.waiting')}</span> : null}
       <button
         type="button"
         className="documents-icon-button"
-        aria-label={`Move ${labelOf(document)} to trash`}
+        aria-label={t('artifacts.home.moveToTrash', {
+          title: labelOf(document) || t('artifacts.untitled'),
+        })}
         onClick={() => void trashDocument(document.id)}
       >
         <Icon name="trash" size={14} />
@@ -245,7 +263,7 @@ function openFromClick(event: MouseEvent, id: string): void {
 }
 
 function labelOf(document: DocumentRecord): string {
-  return document.title.trim() || 'Untitled'
+  return document.title.trim()
 }
 
 function hasDocumentDrag(transfer: DataTransfer): boolean {

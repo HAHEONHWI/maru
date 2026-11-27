@@ -14,7 +14,7 @@ import { Conversation } from '../assistant/Conversation'
 import { useAssistant, useAssistantState } from '../assistant/context'
 import { selectCurrentAgent } from '../assistant/store'
 import { IconButton } from '../assistant/ui'
-import { locationLabel, STATE_LABEL } from '../runs/format'
+import { locationLabel, runStateLabel } from '../runs/format'
 import { remoteCwd, remoteLabel, useRemoteShell } from '../runs/remoteShell'
 import { LocationBadge } from '../runs/TerminalsSection'
 import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
@@ -49,6 +49,7 @@ import {
   usePaneZoom,
 } from './workspaceStore'
 import { TerminalZoomContext } from '../runs/terminal/zoomContext'
+import { useT } from '../i18n'
 
 export { PaneWindowProvider } from './paneWindowContext'
 
@@ -65,6 +66,7 @@ export function CloseTerminalDialog({
   onConfirm: () => Promise<void>
   onCloseAnyway: () => void
 }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
@@ -80,7 +82,7 @@ export function CloseTerminalDialog({
       await onConfirm()
       onOpenChange(false)
     } catch {
-      setFailure('Could not close the terminal.')
+      setFailure(t('runs.closeTerminalFailed'))
     } finally {
       setBusy(false)
     }
@@ -97,9 +99,11 @@ export function CloseTerminalDialog({
             closeButtonRef.current?.focus()
           }}
         >
-          <Dialog.Title className="runs-dialog-title">Close {name}?</Dialog.Title>
+          <Dialog.Title className="runs-dialog-title">
+            {t('runs.close.title', { name })}
+          </Dialog.Title>
           <Dialog.Description className="runs-dialog-description">
-            Maru ends the shell and anything still running in it.
+            {t('runs.close.description')}
           </Dialog.Description>
           {failure && (
             <p className="runs-terminal-failure" role="alert">
@@ -109,7 +113,7 @@ export function CloseTerminalDialog({
           <div className="runs-dialog-actions">
             <Dialog.Close asChild>
               <button type="button" className="runs-button" disabled={busy}>
-                Cancel
+                {t('common.cancel')}
               </button>
             </Dialog.Close>
             {failure ? (
@@ -122,7 +126,7 @@ export function CloseTerminalDialog({
                   onCloseAnyway()
                 }}
               >
-                Close anyway
+                {t('runs.close.anyway')}
               </button>
             ) : (
               <button
@@ -132,7 +136,7 @@ export function CloseTerminalDialog({
                 disabled={busy}
                 onClick={() => void confirm()}
               >
-                {busy ? 'Closing…' : 'Close terminal'}
+                {busy ? t('runs.close.closing') : t('runs.close.confirm')}
               </button>
             )}
           </div>
@@ -242,6 +246,7 @@ function ChatPaneBody({
   onNewBot?(): void
   onOpenAccount?(): void
 }) {
+  const t = useT()
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
@@ -251,7 +256,7 @@ function ChatPaneBody({
       : null
   const sessionTitle =
     rawSessionTitle && rawSessionTitle.toLowerCase() !== 'main' ? rawSessionTitle : null
-  const title = appearance.displayName || sessionTitle || 'Chat'
+  const title = appearance.displayName || sessionTitle || t('workspace.kind.chat')
   const secondary = sessionTitle && sessionTitle !== title ? sessionTitle : undefined
   const closePane = useClosePane(pane.id)
 
@@ -284,12 +289,13 @@ function SessionPaneMenu({
   api: SessionPaneApi | null
   onChangePlace?: () => void
 }) {
+  const t = useT()
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <IconButton
           className="pane-header-button"
-          label="More terminal options"
+          label={t('runs.menu.more')}
           icon="more"
           iconSize={14}
           size="sm"
@@ -299,7 +305,7 @@ function SessionPaneMenu({
         <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
           {onChangePlace ? (
             <DropdownMenu.Item className="menu-item" onSelect={onChangePlace}>
-              Change location or folder…
+              {t('runs.menu.changePlace')}
             </DropdownMenu.Item>
           ) : null}
           <DropdownMenu.CheckboxItem
@@ -308,7 +314,7 @@ function SessionPaneMenu({
             disabled={!api}
             onCheckedChange={(on) => api?.setScreenReader(on)}
           >
-            Screen reader mode
+            {t('runs.menu.screenReader')}
           </DropdownMenu.CheckboxItem>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -331,6 +337,7 @@ function SessionPaneBody({
   sessionKey: SessionKey
   sessionRef: SessionRef
 }) {
+  const t = useT()
   const { listing } = useRuns()
   const [paneApi, setPaneApi] = useState<SessionPaneApi | null>(null)
   const [placeOpen, setPlaceOpen] = useState(false)
@@ -376,10 +383,10 @@ function SessionPaneBody({
       <LocationBadge label={remoteLabel(location, remote)} />
       {paneApi ? (
         <span className="pane-header-state" role="status">
-          {shellEnded ? 'Shell ended' : paneApi.status}
+          {shellEnded ? t('runs.shellEnded') : paneApi.status}
         </span>
       ) : null}
-      {!isTerm && run && <span className="pane-header-state">{STATE_LABEL[run.state]}</span>}
+      {!isTerm && run && <span className="pane-header-state">{runStateLabel(run.state)}</span>}
       {isTerm && cwd ? <span className="pane-header-cwd">{cwd}</span> : null}
     </>
   )
@@ -404,7 +411,7 @@ function SessionPaneBody({
     setRestartFailure(null)
     const result = await window.maru.runs
       .openTerminal({ location: sessionRef.location, folder: lastCwd })
-      .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+      .catch(() => ({ ok: false as const, reason: t('runs.openTerminalFailed') }))
     setRestarting(false)
     if (!result.ok) {
       setRestartFailure(result.reason)
@@ -446,27 +453,27 @@ function SessionPaneBody({
                 disabled={restarting}
                 onClick={() => void restartShell()}
               >
-                {restarting ? 'Restarting…' : 'Restart shell'}
+                {restarting ? t('runs.restarting') : t('runs.restartShell')}
               </button>
             ) : paneApi?.canReconnect ? (
               <button type="button" className="runs-button" onClick={paneApi.reconnect}>
-                Reconnect
+                {t('runs.reconnect')}
               </button>
             ) : null}
             {!isTerm && paneApi?.interactive && run?.state === 'running' ? (
               <ConfirmAction
-                label="Stop"
-                busyLabel="Stopping…"
-                title={`Stop ${name}?`}
-                description="Maru sends Ctrl-C to the run. If it is still running 5 seconds later, Maru closes its tmux window. The run is marked as stopped."
-                confirmLabel="Stop run"
-                failureReason="Could not stop the run."
+                label={t('runs.stop.label')}
+                busyLabel={t('runs.stop.busy')}
+                title={t('runs.stop.title', { name })}
+                description={t('runs.stop.description')}
+                confirmLabel={t('runs.stop.confirm')}
+                failureReason={t('runs.stop.failed')}
                 run={() => window.maru.runs.stop(sessionKey)}
               />
             ) : null}
             <IconButton
               className="pane-header-button"
-              label="Find"
+              label={t('runs.find')}
               icon="search"
               iconSize={14}
               size="sm"
@@ -490,8 +497,8 @@ function SessionPaneBody({
             sessionKey={sessionKey}
             kind="term"
             activity={activity}
-            label={`Terminal ${name}`}
-            screenLabel={`Shell in terminal ${name}`}
+            label={t('runs.terminalLabel', { name })}
+            screenLabel={t('runs.terminalScreen', { name })}
             onPaneApi={onPaneApi}
           />
         ) : (
@@ -499,8 +506,8 @@ function SessionPaneBody({
             sessionKey={sessionKey}
             kind="run"
             activity={activity}
-            label={`Run ${name}`}
-            screenLabel={`Terminal for run ${name}`}
+            label={t('runs.runLabel', { name })}
+            screenLabel={t('runs.runScreen', { name })}
             onPaneApi={onPaneApi}
           />
         )}
@@ -546,15 +553,17 @@ function NewPaneBody({
   maximized: boolean
   concealed?: boolean
 }) {
+  const t = useT()
   const closePane = useClosePane(pane.id)
+  const title = t('workspace.kind.new')
   return (
     <PaneShell
       pane={pane}
       focused={focused}
       maximized={maximized}
       concealed={concealed}
-      title="New pane"
-      accessibleName={paneAccessibleName('new', 'New pane')}
+      title={title}
+      accessibleName={paneAccessibleName('new', title)}
       onClose={closePane}
     >
       <NewPanePicker paneId={pane.id} />
@@ -579,6 +588,7 @@ function ReconnectingSessionPane({
   label: string
   problem: string
 }) {
+  const t = useT()
   const isTerm = sessionRef.kind === 'term'
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
   const closePane = useClosePane(pane.id)
@@ -594,7 +604,7 @@ function ReconnectingSessionPane({
       onClose={closePane}
     >
       <div className="pane-empty pane-reconnecting" role="status">
-        <p className="rail-empty">Reconnecting to {label}</p>
+        <p className="rail-empty">{t('runs.reconnectingTo', { location: label })}</p>
         <p className="pane-restore-detail">{problem}</p>
       </div>
     </PaneShell>
@@ -616,6 +626,7 @@ function UnavailableSessionPane({
   sessionRef: SessionRef
   folder: string
 }) {
+  const t = useT()
   const { listing } = useRuns()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -623,16 +634,14 @@ function UnavailableSessionPane({
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
   const location = locationLabel(listing?.locations, sessionRef.location)
   const closePane = useClosePane(pane.id)
-  const message = isTerm
-    ? 'This terminal ended when Maru quit.'
-    : 'This run is no longer available.'
+  const message = isTerm ? t('runs.terminalEnded') : t('runs.runUnavailable')
 
   async function openNewTerminal() {
     setBusy(true)
     setFailure(null)
     const result = await window.maru.runs
       .openTerminal({ location: sessionRef.location, folder })
-      .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+      .catch(() => ({ ok: false as const, reason: t('runs.openTerminalFailed') }))
     setBusy(false)
     if (!result.ok) {
       setFailure(result.reason)
@@ -663,7 +672,7 @@ function UnavailableSessionPane({
               disabled={busy}
               onClick={() => void openNewTerminal()}
             >
-              {busy ? 'Opening…' : 'New terminal'}
+              {busy ? t('runs.opening') : t('runs.newTerminal')}
             </button>
           </div>
         )}
@@ -827,6 +836,7 @@ function ArtifactPaneBody({
   maximized: boolean
   concealed?: boolean
 }) {
+  useT()
   const title = useArtifactPaneTitle(pane)
   const snapshot = useDocumentsSnapshot()
   const closePane = useClosePane(pane.id)

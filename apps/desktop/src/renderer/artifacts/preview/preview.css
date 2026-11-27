@@ -68,8 +68,8 @@
 }
 
 .cm-md-task {
-  width: 0.9em;
-  height: 0.9em;
+  width: max(0.9em, 16px);
+  height: max(0.9em, 16px);
   margin: 0 0.4em 0 0;
   vertical-align: middle;
   accent-color: var(--accent);

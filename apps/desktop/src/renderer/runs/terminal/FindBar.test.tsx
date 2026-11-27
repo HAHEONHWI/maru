@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setCurrentLanguage } from '../../../shared/i18n'
+import { findStatus } from './find'
 import { FindBar } from './FindBar'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setCurrentLanguage('en', ['en-US'])
+})
 
 describe('FindBar', () => {
   it('keeps typing in the find field and Enter / Shift+Enter move matches', () => {
@@ -34,5 +39,22 @@ describe('FindBar', () => {
     expect(onPrevious).toHaveBeenCalledTimes(1)
     fireEvent.keyDown(input, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows Korean labels and match status when the language is Korean', () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    render(
+      <FindBar
+        query="err"
+        status={findStatus(2, 0, 'err').label}
+        onQueryChange={vi.fn()}
+        onNext={vi.fn()}
+        onPrevious={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('searchbox', { name: '터미널에서 찾기' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '다음 결과' })).toBeTruthy()
+    expect(screen.getByText('1/2')).toBeTruthy()
   })
 })

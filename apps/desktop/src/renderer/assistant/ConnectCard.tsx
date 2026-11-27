@@ -6,6 +6,7 @@ import type {
   ServerConnectorsApi,
   ServerConnectorsSnapshot,
 } from '../../shared/server-connectors'
+import { t as translate, useT, type MessageKey } from '../i18n'
 import { StatusLine } from './connectorStatus'
 import { resultNotice, type Notice } from './connectorView'
 import { SignInForm, type SignInTarget } from './ConnectorsSettings'
@@ -18,10 +19,10 @@ type Step =
   | { kind: 'choose'; connectors: readonly ServerConnector[] }
   | { kind: 'form'; connector: ServerConnector; target: SignInTarget }
 
-const REASON: Record<ConnectCardData['reason'], string> = {
-  install: 'Install',
-  'sign-in': 'Sign in',
-  permission: 'Permission',
+const REASON: Record<ConnectCardData['reason'], MessageKey> = {
+  install: 'connectors.install',
+  'sign-in': 'connectors.signIn',
+  permission: 'connectors.card.permission',
 }
 
 function listed(snapshot: ServerConnectorsSnapshot): readonly ServerConnector[] {
@@ -31,7 +32,7 @@ function listed(snapshot: ServerConnectorsSnapshot): readonly ServerConnector[] 
 }
 
 function addressOf(card: ConnectCardData): string {
-  const name = card.connector ?? card.plugin ?? 'connector'
+  const name = card.connector ?? card.plugin ?? translate('connectors.card.fallbackAddress')
   return card.label ? `${name}/${card.label}` : name
 }
 
@@ -46,15 +47,15 @@ function connectionOf(
 
 function lede(card: ConnectCardData, connection: ServerConnection | undefined): string {
   if (card.reason === 'install') {
-    return 'This needs a plugin that is not installed. Connect installs it and signs in on this computer.'
+    return translate('connectors.card.ledeInstall')
   }
   if (card.reason === 'permission') {
     const missing = connection?.detail ?? connection?.lastError
     return missing
-      ? `Signed in, but the service refused: ${missing}. Sign in again to allow it.`
-      : 'Signed in, but the service refused a permission. Sign in again to allow it.'
+      ? translate('connectors.card.ledeRefused', { missing })
+      : translate('connectors.card.ledeRefusedPermission')
   }
-  return 'Sign in on this computer. The credential goes to Maru Server and never to a bot.'
+  return translate('connectors.card.ledeSignIn')
 }
 
 function labelFor(card: ConnectCardData, connector: ServerConnector): string | null {
@@ -65,6 +66,7 @@ function labelFor(card: ConnectCardData, connector: ServerConnector): string | n
 }
 
 export function ConnectCard({ message, card }: { message: Message; card: ConnectCardData }) {
+  const t = useT()
   const api = useServerConnectorsApi()
   const snapshot = useServerConnectors(api)
   const connectors = listed(snapshot)
@@ -72,7 +74,8 @@ export function ConnectCard({ message, card }: { message: Message; card: Connect
     ? connectors.find((item) => item.id === card.connector)
     : connectors.find((item) => item.plugin !== null && item.plugin === card.plugin)
   const connection = connectionOf(card, connector)
-  const title = connector?.title ?? card.connector ?? card.plugin ?? 'Connector'
+  const title =
+    connector?.title ?? card.connector ?? card.plugin ?? t('connectors.card.fallbackTitle')
   const address = addressOf(card)
 
   if (card.connected) {
@@ -81,13 +84,13 @@ export function ConnectCard({ message, card }: { message: Message; card: Connect
         className="connect-card"
         data-message-id={message.id}
         data-state="connected"
-        aria-label={`${title} connected`}
+        aria-label={t('connectors.card.connectedName', { name: title })}
       >
         <header className="connect-card-head">
           <span className="connect-card-icon" data-tone="ok" aria-hidden="true">
             <Icon name="check" size={14} />
           </span>
-          <span className="connect-card-title">Connected</span>
+          <span className="connect-card-title">{t('connectors.state.connected')}</span>
           <span className="connect-card-address">{address}</span>
         </header>
       </article>
@@ -99,23 +102,23 @@ export function ConnectCard({ message, card }: { message: Message; card: Connect
       className="connect-card"
       data-message-id={message.id}
       data-reason={card.reason}
-      aria-label={message.text || `Connect ${title}`}
+      aria-label={message.text || t('connectors.card.connectName', { name: title })}
     >
       <header className="connect-card-head">
         <span className="connect-card-icon" aria-hidden="true">
           <Icon name={card.reason === 'permission' ? 'shield' : 'bolt'} size={14} />
         </span>
-        <span className="connect-card-title">{message.text || `Connect ${title}`}</span>
-        <span className="connect-card-reason">{REASON[card.reason]}</span>
+        <span className="connect-card-title">
+          {message.text || t('connectors.card.connectName', { name: title })}
+        </span>
+        <span className="connect-card-reason">{t(REASON[card.reason])}</span>
       </header>
       <p className="connect-card-lede">{lede(card, connection)}</p>
       <span className="connect-card-address">{address}</span>
       {api && snapshot.state !== 'off' ? (
         <ConnectFlow api={api} card={card} connectors={connectors} title={title} />
       ) : (
-        <StatusLine
-          notice={{ tone: 'muted', text: 'Pair this app with Maru Server to connect.' }}
-        />
+        <StatusLine notice={{ tone: 'muted', text: t('connectors.card.pairFirst') }} />
       )}
     </article>
   )
@@ -132,6 +135,7 @@ function ConnectFlow({
   connectors: readonly ServerConnector[]
   title: string
 }) {
+  const t = useT()
   const [step, setStep] = useState<Step>({ kind: 'idle' })
   const [notice, setNotice] = useState<Notice | null>(null)
 
@@ -144,7 +148,7 @@ function ConnectFlow({
         : list.filter((item) => item.plugin !== null && item.plugin === card.plugin)
     const found = match(connectors)
     if (found.length > 0 || card.plugin === null) return found
-    setStep({ kind: 'busy', text: `Installing ${card.plugin}…` })
+    setStep({ kind: 'busy', text: t('connectors.installingName', { name: card.plugin }) })
     const installed = await api.install(card.plugin)
     if (!installed.ok) {
       setStep({ kind: 'idle' })
@@ -171,8 +175,8 @@ function ConnectFlow({
       kind: 'busy',
       text:
         target.auth === 'oauth'
-          ? `Finish signing in to ${target.title} in your browser…`
-          : `Connecting ${target.id}/${label}…`,
+          ? t('connectors.finishSignIn', { name: target.title })
+          : t('connectors.card.connectingAddress', { address: `${target.id}/${label}` }),
     })
     const result = await api.connect({
       connector: target.id,
@@ -199,7 +203,10 @@ function ConnectFlow({
     const [only] = found
     if (!only) {
       setStep({ kind: 'idle' })
-      setNotice({ tone: 'error', text: `${addressOf(card)} is not on Maru Server.` })
+      setNotice({
+        tone: 'error',
+        text: t('connectors.card.notOnServer', { address: addressOf(card) }),
+      })
       return
     }
     if (found.length > 1) {
@@ -237,7 +244,7 @@ function ConnectFlow({
         <div
           className="connect-card-actions"
           role="group"
-          aria-label={`Choose a ${title} connector`}
+          aria-label={t('connectors.card.chooseConnector', { name: title })}
         >
           {step.connectors.map((item) => (
             <button
@@ -250,14 +257,14 @@ function ConnectFlow({
             </button>
           ))}
           <button type="button" className="text-button" onClick={() => setStep({ kind: 'idle' })}>
-            Cancel
+            {t('common.cancel')}
           </button>
         </div>
       ) : (
         <div className="connect-card-actions">
           {step.kind === 'busy' && (
             <button type="button" className="text-button" onClick={cancel}>
-              Cancel
+              {t('common.cancel')}
             </button>
           )}
           <button
@@ -267,7 +274,7 @@ function ConnectFlow({
             disabled={step.kind === 'busy'}
             onClick={() => void start()}
           >
-            {step.kind === 'busy' ? 'Connecting…' : 'Connect'}
+            {step.kind === 'busy' ? t('connectors.connecting') : t('common.connect')}
           </button>
         </div>
       )}

@@ -1,10 +1,11 @@
 import type { ApprovalRequest } from '../../shared/approvals'
+import { useT, type MessageKey } from '../i18n'
 import { formatCountdown } from './countdown'
 import { useDecision } from './useDecision'
 
-const TARGET_LABEL: Record<ApprovalRequest['kind'], string> = {
-  exec: 'Directory',
-  plugin: 'Tool',
+const TARGET_LABEL: Record<ApprovalRequest['kind'], MessageKey> = {
+  exec: 'approvals.target.exec',
+  plugin: 'approvals.target.plugin',
 }
 
 interface ApprovalCardProps {
@@ -14,6 +15,7 @@ interface ApprovalCardProps {
 }
 
 export function ApprovalCard({ request, now, canResolve }: ApprovalCardProps) {
+  const t = useT()
   const { sending, confirming, error, destructive, decide } = useDecision(request)
   const expired = request.expiresAtMs !== null && request.expiresAtMs <= now
   const disabled = sending || expired || !canResolve
@@ -22,7 +24,7 @@ export function ApprovalCard({ request, now, canResolve }: ApprovalCardProps) {
     <li className="approval-card" data-destructive={destructive || undefined}>
       <header className="approval-header">
         <span>
-          <span className="approval-agent">{request.agentId ?? 'Unknown agent'}</span>
+          <span className="approval-agent">{request.agentId ?? t('approvals.unknownAgent')}</span>
           {request.sessionKey && <span className="approval-session"> {request.sessionKey}</span>}
         </span>
         {request.expiresAtMs !== null && (
@@ -36,7 +38,7 @@ export function ApprovalCard({ request, now, canResolve }: ApprovalCardProps) {
       <dl className="approval-meta">
         {request.target && (
           <>
-            <dt>{TARGET_LABEL[request.kind]}</dt>
+            <dt>{t(TARGET_LABEL[request.kind])}</dt>
             <dd>
               <code>{request.target}</code>
             </dd>
@@ -44,20 +46,18 @@ export function ApprovalCard({ request, now, canResolve }: ApprovalCardProps) {
         )}
         {request.severity && (
           <>
-            <dt>Severity</dt>
+            <dt>{t('approvals.severity')}</dt>
             <dd>{request.severity}</dd>
           </>
         )}
       </dl>
-      {destructive && (
-        <p className="approval-warning">This looks destructive. Check it before approving.</p>
-      )}
+      {destructive && <p className="approval-warning">{t('approvals.destructive')}</p>}
       <div className="approval-buttons">
         <button type="button" disabled={disabled} onClick={() => void decide('allow-once')}>
-          {confirming ? 'Approve anyway?' : 'Approve once'}
+          {confirming ? t('approvals.approveAnyway') : t('approvals.approveOnce')}
         </button>
         <button type="button" disabled={disabled} onClick={() => void decide('deny')}>
-          Deny
+          {t('approvals.deny')}
         </button>
       </div>
       {error && (

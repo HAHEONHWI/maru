@@ -12,8 +12,10 @@ import {
 import { StatusMark, SubagentDot, SubagentList } from './Subagents'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
+import { useT } from '../i18n'
 
 function ChildView({ subagent }: { subagent: Subagent }) {
+  const t = useT()
   const { store } = useAssistant()
   const state = useAssistantState()
   const key = subagent.sessionKey
@@ -26,21 +28,25 @@ function ChildView({ subagent }: { subagent: Subagent }) {
   if (transcript?.status === 'ready') {
     body =
       items.length > 0 ? (
-        <Thread key={key} items={items} label={`${subagent.label} conversation`} />
+        <Thread key={key} items={items} label={t('work.conversation', { name: subagent.label })} />
       ) : (
-        <p className="rail-empty child-note">No messages yet.</p>
+        <p className="rail-empty child-note">{t('work.subagents.noMessages')}</p>
       )
   } else if (transcript?.status === 'failed') {
-    body = <p className="rail-empty child-note">Couldn’t load this subagent. {transcript.error}</p>
+    body = (
+      <p className="rail-empty child-note">
+        {t('work.subagents.loadFailed', { error: transcript.error })}
+      </p>
+    )
   } else {
-    body = <p className="rail-empty child-note">Loading…</p>
+    body = <p className="rail-empty child-note">{t('common.loading')}</p>
   }
 
   return (
     <div className="child-view">
       <header className="child-header">
         <IconButton
-          label="Back to subagents"
+          label={t('work.subagents.back')}
           icon="chevronLeft"
           size="sm"
           onClick={() => store.dispatch({ type: 'select-subagent', sessionKey: null })}
@@ -53,7 +59,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
       <div className="child-composer">
         <Composer
           key={key}
-          placeholder="Send follow-up with subagent."
+          placeholder={t('work.subagents.followUp')}
           compact
           running={running}
           disabled={state.index.server?.kind !== 'connected'}
@@ -66,6 +72,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
 }
 
 export function SubagentsPanel() {
+  const t = useT()
   const state = useAssistantState()
   const subagents = selectSubagents(state, openSessionKey(state))
   const open = selectOpenSubagent(state)
@@ -77,9 +84,9 @@ export function SubagentsPanel() {
   return (
     <div className="rail-scroll">
       {subagents.length === 0 ? (
-        <p className="rail-empty">Subagents this chat starts show up here.</p>
+        <p className="rail-empty">{t('work.subagents.empty')}</p>
       ) : (
-        <SubagentList subagents={subagents} now={now} label="Subagents in this chat" />
+        <SubagentList subagents={subagents} now={now} label={t('work.subagents.inChat')} />
       )}
     </div>
   )

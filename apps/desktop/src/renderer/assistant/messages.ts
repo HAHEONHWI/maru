@@ -6,18 +6,20 @@ import {
 } from '../../shared/assistant'
 import { isSchedulerUserTurn } from './briefingFeed'
 import { readSystemEvent } from './sysEvents'
+import { t, type MessageKey } from '../i18n'
 
-export const REACTIONS = [
-  { emoji: '👍', name: 'Thumbs up' },
-  { emoji: '👎', name: 'Thumbs down' },
-  { emoji: '❤️', name: 'Heart' },
-  { emoji: '😂', name: 'Laughing' },
-  { emoji: '🎉', name: 'Party' },
-  { emoji: '🙏', name: 'Thanks' },
-] as const
+export const REACTIONS: readonly { emoji: string; name: MessageKey }[] = [
+  { emoji: '👍', name: 'chat.reaction.thumbsUp' },
+  { emoji: '👎', name: 'chat.reaction.thumbsDown' },
+  { emoji: '❤️', name: 'chat.reaction.heart' },
+  { emoji: '😂', name: 'chat.reaction.laughing' },
+  { emoji: '🎉', name: 'chat.reaction.party' },
+  { emoji: '🙏', name: 'chat.reaction.thanks' },
+]
 
 export function reactionName(emoji: string): string {
-  return REACTIONS.find((reaction) => reaction.emoji === emoji)?.name ?? emoji
+  const reaction = REACTIONS.find((candidate) => candidate.emoji === emoji)
+  return reaction ? t(reaction.name) : emoji
 }
 
 const EXCERPT_LENGTH = 140

@@ -3,9 +3,11 @@ import { documentMarkdown } from '../../../shared/document-markdown'
 import type { DocumentsApi, QuarantinedDocument } from '../../../shared/documents'
 import { useDocumentsSnapshot } from '../catalog'
 import { getDocumentsApi } from '../client'
+import { useT } from '../../i18n'
 import './status.css'
 
 export function QuarantineList() {
+  const t = useT()
   const api = getDocumentsApi()
   const snapshot = useDocumentsSnapshot()
   const [rows, setRows] = useState<readonly QuarantinedDocument[]>([])
@@ -22,8 +24,11 @@ export function QuarantineList() {
 
   if (rows.length === 0) return null
   return (
-    <section className="documents-section documents-quarantine" aria-label="Not saved on server">
-      <h2>Not saved on server</h2>
+    <section
+      className="documents-section documents-quarantine"
+      aria-label={t('artifacts.quarantine.title')}
+    >
+      <h2>{t('artifacts.quarantine.title')}</h2>
       <ul className="documents-list">
         {rows.map((row) => (
           <QuarantineRow key={`${row.dataId}:${row.id}`} api={api} row={row} />
@@ -34,6 +39,7 @@ export function QuarantineList() {
 }
 
 function QuarantineRow({ api, row }: { api: DocumentsApi; row: QuarantinedDocument }) {
+  const t = useT()
   const [title, setTitle] = useState(row.id)
 
   useEffect(() => {
@@ -58,7 +64,7 @@ function QuarantineRow({ api, row }: { api: DocumentsApi; row: QuarantinedDocume
     <li className="documents-row">
       <span className="documents-row-title">{title}</span>
       <button type="button" className="documents-restore" onClick={() => void exportMarkdown()}>
-        Export as Markdown
+        {t('artifacts.quarantine.export')}
       </button>
     </li>
   )

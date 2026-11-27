@@ -4,6 +4,7 @@ import {
   type MaruServerApi,
   type MaruServerMoved,
 } from '../../shared/connection'
+import { useT } from '../i18n'
 
 export function MovedBanner({
   moved,
@@ -14,6 +15,7 @@ export function MovedBanner({
   api: MaruServerApi | null
   onChooseReach(): void
 }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const address = moved.address
@@ -37,14 +39,14 @@ export function MovedBanner({
           type="button"
           className="link-button connection-link"
           disabled={busy}
-          title={`Check ${address} and connect to it`}
+          title={t('sidebar.moved.switchTitle', { address })}
           onClick={() => void switchTo(address)}
         >
-          {busy ? 'Checking…' : 'Switch'}
+          {busy ? t('sidebar.moved.checking') : t('sidebar.moved.switch')}
         </button>
       ) : (
         <button type="button" className="link-button connection-link" onClick={onChooseReach}>
-          Choose how to reach it
+          {t('sidebar.moved.chooseReach')}
         </button>
       )}
     </div>

@@ -1,3 +1,5 @@
+import { t, type MessageKey } from './i18n'
+
 export const PERMISSION_MODES = ['read-only', 'guarded', 'workspace', 'full'] as const
 
 export type PermissionMode = (typeof PERMISSION_MODES)[number]
@@ -6,24 +8,34 @@ export function isPermissionMode(value: unknown): value is PermissionMode {
   return (PERMISSION_MODES as readonly unknown[]).includes(value)
 }
 
-export const PERMISSION_COPY: Record<PermissionMode, { label: string; description: string }> = {
-  'read-only': {
-    label: 'Read only',
-    description: 'Reads files in the workspace. Cannot change files or run commands.',
-  },
-  guarded: {
-    label: 'Ask first',
-    description: 'Works in the workspace and asks you before commands outside the allowlist.',
-  },
-  workspace: {
-    label: 'Auto review',
-    description:
-      'Works in the workspace. A reviewer model checks commands and asks you when unsure.',
-  },
-  full: {
-    label: 'Full access',
-    description: 'Any file, any command, and no approvals.',
-  },
+function permissionCopy(
+  label: MessageKey,
+  description: MessageKey,
+): { readonly label: string; readonly description: string } {
+  return {
+    get label() {
+      return t(label)
+    },
+    get description() {
+      return t(description)
+    },
+  }
+}
+
+export const PERMISSION_COPY: Record<
+  PermissionMode,
+  { readonly label: string; readonly description: string }
+> = {
+  'read-only': permissionCopy(
+    'models.permission.readOnly',
+    'models.permission.readOnlyDescription',
+  ),
+  guarded: permissionCopy('models.permission.guarded', 'models.permission.guardedDescription'),
+  workspace: permissionCopy(
+    'models.permission.workspace',
+    'models.permission.workspaceDescription',
+  ),
+  full: permissionCopy('models.permission.full', 'models.permission.fullDescription'),
 }
 
 export const DEFAULT_CHOICE = ''
@@ -79,10 +91,21 @@ export const FALLBACK_THINKING_LEVELS: Choice[] = ['off', 'low', 'medium', 'high
   (id) => ({ id, label: id }),
 )
 
-const THINKING_LABELS: Partial<Record<string, string>> = { xhigh: 'Extra high' }
+const THINKING_LABELS: Partial<Record<string, MessageKey>> = {
+  off: 'models.thinking.off',
+  none: 'models.thinking.none',
+  auto: 'models.thinking.auto',
+  minimal: 'models.thinking.minimal',
+  low: 'models.thinking.low',
+  medium: 'models.thinking.medium',
+  high: 'models.thinking.high',
+  xhigh: 'models.thinking.xhigh',
+  max: 'models.thinking.max',
+}
 
 export function thinkingLabel(id: string): string {
-  return THINKING_LABELS[id] ?? id.charAt(0).toUpperCase() + id.slice(1)
+  const key = Object.hasOwn(THINKING_LABELS, id) ? THINKING_LABELS[id] : undefined
+  return key ? t(key) : id.charAt(0).toUpperCase() + id.slice(1)
 }
 
 export function thinkingLevelsFor(view: ControlsView, model: string | null): Choice[] {
@@ -93,7 +116,7 @@ export function thinkingLevelsFor(view: ControlsView, model: string | null): Cho
 }
 
 export function modelName(view: ControlsView, ref: string | null): string {
-  if (!ref) return 'Default model'
+  if (!ref) return t('models.defaultModel')
   const option = view.models.find((candidate) => candidate.ref === ref)
   if (!option) return ref.slice(ref.indexOf('/') + 1)
   return option.short ?? option.name
@@ -116,8 +139,10 @@ export function permissionItems(
   return [
     {
       id: DEFAULT_CHOICE,
-      label: agentDefault ? `Default (${PERMISSION_COPY[agentDefault].label})` : 'Default',
-      detail: `Follows the agent’s setting on ${host}.`,
+      label: agentDefault
+        ? t('models.permission.defaultWith', { mode: PERMISSION_COPY[agentDefault].label })
+        : t('models.permission.default'),
+      detail: t('models.permission.defaultDetail', { host }),
     },
     ...PERMISSION_MODES.map((mode) => ({
       id: mode,
@@ -138,7 +163,7 @@ export type ControlAccess = {
 export function controlAccess(connected: boolean): ControlAccess {
   const state: Availability = connected
     ? { ok: true }
-    : { ok: false, reason: 'Connect to Maru Server to change this.' }
+    : { ok: false, reason: t('models.connectToChange') }
   return { model: state, thinking: state, permission: state, fullAccess: state }
 }
 

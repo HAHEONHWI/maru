@@ -11,6 +11,7 @@ import {
   type MemoryHistoryEntry,
   type MemorySettingsTab,
 } from '../../shared/memory-prefs'
+import { useT } from '../i18n'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import {
   appendMemoryHistory,
@@ -29,10 +30,6 @@ const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.M
 
 const TYPE_TABS = MEMORY_TYPE_TABS.filter((tab) => tab.id !== 'history')
 
-function itemCount(count: number): string {
-  return count === 1 ? '1 item' : `${count} items`
-}
-
 function downloadText(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -44,7 +41,7 @@ function downloadText(filename: string, content: string): void {
 }
 
 function ConfirmDelete({
-  label,
+  title,
   path,
   confirmWord,
   extraCodeAck,
@@ -52,7 +49,7 @@ function ConfirmDelete({
   onCancel,
   onConfirm,
 }: {
-  label: string
+  title: string
   path?: string
   confirmWord: string
   extraCodeAck?: boolean
@@ -60,23 +57,24 @@ function ConfirmDelete({
   onCancel(): void
   onConfirm(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const [typed, setTyped] = useState('')
   const [codeAck, setCodeAck] = useState(false)
   const ready =
     typed.trim().toLowerCase() === confirmWord.toLowerCase() && (!extraCodeAck || codeAck)
+  const [typeBefore, typeAfter] = t('memory.confirm.type').split('{word}')
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onCancel()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="confirm-dialog memory-confirm-dialog">
-            <Dialog.Title className="confirm-dialog-title memory-dialog-name">
-              Delete {label}?
-            </Dialog.Title>
+            <Dialog.Title className="confirm-dialog-title memory-dialog-name">{title}</Dialog.Title>
             {path && <code className="memory-confirm-path">{path}</code>}
             <Dialog.Description className="confirm-dialog-description">
-              Type <strong className="memory-dialog-name">{confirmWord}</strong> to confirm. This
-              deletes the files on Maru Server. The shared profile is cleared instead.
+              {typeBefore}
+              <strong className="memory-dialog-name">{confirmWord}</strong>
+              {typeAfter}
             </Dialog.Description>
             {extraCodeAck && (
               <label className="memory-confirm-check">
@@ -85,12 +83,12 @@ function ConfirmDelete({
                   checked={codeAck}
                   onChange={(event) => setCodeAck(event.target.checked)}
                 />
-                <span>I understand this clears code artifacts for this bot.</span>
+                <span>{t('memory.confirm.codeAck')}</span>
               </label>
             )}
             <input
               className="text-input memory-confirm-input"
-              aria-label={`Type ${confirmWord} to confirm`}
+              aria-label={t('memory.confirm.typeLabel', { word: confirmWord })}
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               autoComplete="off"
@@ -98,7 +96,7 @@ function ConfirmDelete({
             />
             <div className="confirm-dialog-actions">
               <button type="button" className="text-button" onClick={onCancel} disabled={busy}>
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -107,7 +105,7 @@ function ConfirmDelete({
                 disabled={!ready || busy}
                 onClick={onConfirm}
               >
-                Delete
+                {t('common.delete')}
               </button>
             </div>
           </Dialog.Content>
@@ -132,6 +130,7 @@ function ItemEditor({
   onClose(): void
   onSaved(file: MemoryFile): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const [content, setContent] = useState(file.content)
   const [mode, setMode] = useState<'edit' | 'preview'>('preview')
@@ -165,19 +164,19 @@ function ItemEditor({
         previousHash,
       })
       onSaved(result.file)
-      setStatus({ text: 'Saved.', failed: false })
+      setStatus({ text: t('memory.saved'), failed: false })
       return
     }
     if (result.code === 'conflict') {
       onSaved(result.file)
       setContent(result.file.content)
       setStatus({
-        text: 'Changed on Maru Server. Reloaded the latest copy.',
+        text: t('memory.conflictReloaded'),
         failed: true,
       })
       return
     }
-    setStatus({ text: `Not saved: ${result.reason}`, failed: true })
+    setStatus({ text: t('memory.notSaved', { reason: result.reason }), failed: true })
   }
 
   return (
@@ -189,7 +188,7 @@ function ItemEditor({
               <Dialog.Title className="memory-dialog-title memory-dialog-name">
                 {file.name}
               </Dialog.Title>
-              <div className="filter-chips" role="group" aria-label="View mode">
+              <div className="filter-chips" role="group" aria-label={t('memory.viewMode')}>
                 <button
                   type="button"
                   className="filter-chip"
@@ -197,7 +196,7 @@ function ItemEditor({
                   disabled={!canWrite}
                   onClick={() => setMode('edit')}
                 >
-                  Edit
+                  {t('common.edit')}
                 </button>
                 <button
                   type="button"
@@ -205,22 +204,22 @@ function ItemEditor({
                   aria-pressed={mode === 'preview'}
                   onClick={() => setMode('preview')}
                 >
-                  Preview
+                  {t('memory.preview')}
                 </button>
               </div>
             </header>
             {mode === 'edit' ? (
               <textarea
                 className="memory-editor"
-                aria-label={`Edit ${file.name}`}
+                aria-label={t('memory.editName', { name: file.name })}
                 value={content}
                 onChange={(event) => setContent(event.target.value)}
                 spellCheck={false}
               />
             ) : (
               <div className="memory-preview">
-                <Suspense fallback={<p className="runs-note">Loading preview…</p>}>
-                  <Markdown text={content || '_Empty._'} />
+                <Suspense fallback={<p className="runs-note">{t('memory.loadingPreview')}</p>}>
+                  <Markdown text={content || `_${t('memory.empty')}_`} />
                 </Suspense>
               </div>
             )}
@@ -231,7 +230,7 @@ function ItemEditor({
             )}
             <div className="memory-dialog-actions">
               <button type="button" className="text-button" onClick={onClose}>
-                Close
+                {t('common.close')}
               </button>
               {canWrite && (
                 <button
@@ -241,7 +240,7 @@ function ItemEditor({
                   disabled={!dirty || busy}
                   onClick={() => void save()}
                 >
-                  Save
+                  {t('common.save')}
                 </button>
               )}
             </div>
@@ -265,6 +264,7 @@ function TypePanel({
   canWrite: boolean
   writeReason: string | null
 }) {
+  const t = useT()
   const [listed, setListed] = useState<MemoryTypeList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<MemoryFile | null>(null)
@@ -322,7 +322,7 @@ function TypePanel({
       chunks.push(`# ${item.name}\n\n${file.content}\n`)
     }
     downloadText(`${agentId}-${type}.md`, chunks.join('\n---\n\n'))
-    setStatus('Exported.')
+    setStatus(t('memory.exported'))
   }
 
   const clearItem = async (name: string) => {
@@ -334,7 +334,7 @@ function TypePanel({
     const previous = listed
     setConfirm(null)
     setPendingName(null)
-    setStatus(`Clearing ${name}…`)
+    setStatus(t('memory.clearingName', { name }))
     if (listed) {
       setListed({
         ...listed,
@@ -346,7 +346,7 @@ function TypePanel({
       })
     }
     const ok = await runOptimisticMutation({
-      failureLabel: `Couldn't clear ${name}`,
+      failureLabel: t('memory.clearFailed', { name }),
       apply() {
         return previous
       },
@@ -383,16 +383,16 @@ function TypePanel({
       previousContent: current.content,
       previousHash: current.hash,
     })
-    setStatus(`Cleared ${name}.`)
+    setStatus(t('memory.clearedName', { name }))
   }
 
   const clearAll = () => {
     const previous = listed
     setConfirm(null)
-    setStatus('Clearing…')
+    setStatus(t('memory.clearing'))
     if (listed) setListed({ ...listed, items: [], totalBytes: 0 })
     void runOptimisticMutation({
-      failureLabel: `Couldn't clear ${type}`,
+      failureLabel: t('memory.clearFailed', { name: type }),
       apply() {
         return previous
       },
@@ -416,7 +416,7 @@ function TypePanel({
           action: 'clear',
           source: 'user',
         })
-        setStatus(`Cleared ${result.cleared.length} file(s).`)
+        setStatus(t('memory.clearedFiles', { count: result.cleared.length }))
         return { ok: true as const }
       },
     }).then((ok) => {
@@ -427,30 +427,33 @@ function TypePanel({
   const onRetention = (value: string) => {
     if (!isEpisodicRetention(value)) return
     setEpisodicRetention(agentId, value)
-    setStatus(`Episodic retention set to ${value}.`)
+    setStatus(
+      value === 'never'
+        ? t('memory.retentionSetNever')
+        : t('memory.retentionSetDays', { days: value }),
+    )
   }
 
   const tabMeta = TYPE_TABS.find((tab) => tab.id === type)
-  const label = tabMeta?.label ?? type
+  const label = tabMeta ? t(tabMeta.label) : type
 
   return (
     <div className="memory-settings-panel">
       {type === 'episodic' && (
-        <Group title="Retention">
-          <Row
-            label="Episodic retention"
-            description="Applied by background cleanup after dreaming has had a chance to promote keepers."
-          >
+        <Group title={t('memory.retention')}>
+          <Row label={t('memory.episodicRetention')} description={t('memory.retentionHint')}>
             <RadioGroup.Root
               className="segmented"
               value={prefs.episodicRetention}
               onValueChange={onRetention}
-              aria-label="Episodic retention"
+              aria-label={t('memory.episodicRetention')}
               orientation="horizontal"
             >
               {(['never', '30', '90'] as EpisodicRetention[]).map((value) => (
                 <RadioGroup.Item key={value} value={value} className="segment">
-                  {value === 'never' ? 'Never' : `${value} days`}
+                  {value === 'never'
+                    ? t('memory.retentionNever')
+                    : t('memory.retentionDays', { count: Number(value) })}
                 </RadioGroup.Item>
               ))}
             </RadioGroup.Root>
@@ -459,23 +462,25 @@ function TypePanel({
       )}
 
       {(type === 'artifacts-logs' || type === 'artifacts-cache') && (
-        <Group title="Cleanup thresholds">
+        <Group title={t('memory.cleanupThresholds')}>
           <p className="settings-card-note memory-settings-thresholds">
-            Cache: drop unused after {prefs.cleanup.cacheUnusedDays} days or above{' '}
-            {formatBytes(prefs.cleanup.cacheMaxBytes)}. Logs: keep {prefs.cleanup.logsKeepDays}{' '}
-            days, max {formatBytes(prefs.cleanup.logsMaxBytes)}. Editable thresholds ship with the
-            cleanup scheduler (part 4).
+            {t('memory.thresholdsNote', {
+              cacheDays: prefs.cleanup.cacheUnusedDays,
+              cacheMax: formatBytes(prefs.cleanup.cacheMaxBytes),
+              logsDays: prefs.cleanup.logsKeepDays,
+              logsMax: formatBytes(prefs.cleanup.logsMaxBytes),
+            })}
           </p>
         </Group>
       )}
 
-      <section className="settings-group" aria-label={`${label} files`}>
+      <section className="settings-group" aria-label={t('memory.filesOf', { label })}>
         <h4 className="settings-group-title">{label}</h4>
         <div className="settings-card">
           <div className="settings-row memory-settings-summary">
             <div className="settings-row-text">
               <span className="settings-row-label">
-                {listed ? itemCount(presentCount) : 'Loading…'}
+                {listed ? t('memory.itemCount', { count: presentCount }) : t('common.loading')}
               </span>
               <span className="settings-row-description">
                 {listed ? formatBytes(listed.totalBytes) : '—'}
@@ -483,7 +488,7 @@ function TypePanel({
             </div>
             <div className="settings-row-actions">
               <button type="button" className="text-button" onClick={() => void reload()}>
-                Refresh
+                {t('common.refresh')}
               </button>
               <button
                 type="button"
@@ -491,7 +496,7 @@ function TypePanel({
                 disabled={presentCount === 0}
                 onClick={() => void exportAll()}
               >
-                Export
+                {t('memory.export')}
               </button>
               {canWrite && (
                 <button
@@ -501,15 +506,13 @@ function TypePanel({
                   disabled={presentCount === 0}
                   onClick={() => setConfirm('all')}
                 >
-                  Delete all
+                  {t('memory.deleteAll')}
                 </button>
               )}
             </div>
           </div>
           {!canWrite && writeReason && <p className="settings-card-note">{writeReason}</p>}
-          {type === 'profile' && (
-            <p className="settings-card-note">Every Maru Server bot reads this one profile.</p>
-          )}
+          {type === 'profile' && <p className="settings-card-note">{t('memory.sharedProfile')}</p>}
           {error && (
             <p className="settings-card-note" role="alert">
               {error}
@@ -534,7 +537,7 @@ function TypePanel({
                       className="text-button"
                       onClick={() => void openItem(item.name)}
                     >
-                      View
+                      {t('memory.view')}
                     </button>
                     {canWrite && !item.missing && (
                       <button
@@ -546,7 +549,7 @@ function TypePanel({
                           setConfirm('item')
                         }}
                       >
-                        Delete
+                        {t('common.delete')}
                       </button>
                     )}
                   </div>
@@ -554,7 +557,7 @@ function TypePanel({
               ))}
               {listed.items.length === 0 && (
                 <li className="settings-row memory-settings-empty">
-                  {listed.gap ? 'Maru Server cannot list these files.' : 'No files yet.'}
+                  {listed.gap ? t('memory.cannotList') : t('memory.noFiles')}
                 </li>
               )}
             </ul>
@@ -577,7 +580,7 @@ function TypePanel({
       )}
       {confirm === 'item' && pendingName && (
         <ConfirmDelete
-          label="this file"
+          title={t('memory.confirm.deleteFile')}
           path={pendingName}
           confirmWord={pendingName.split('/').pop() ?? pendingName}
           extraCodeAck={type === 'artifacts-code'}
@@ -591,7 +594,7 @@ function TypePanel({
       )}
       {confirm === 'all' && (
         <ConfirmDelete
-          label={`all ${label}`}
+          title={t('memory.confirm.deleteAll', { label })}
           confirmWord={label}
           extraCodeAck={type === 'artifacts-code'}
           busy={busy}
@@ -612,6 +615,7 @@ function HistoryPanel({
   agentId: string
   canWrite: boolean
 }) {
+  const t = useT()
   const [entries, setEntries] = useState(() => loadMemoryHistory(agentId))
   const [status, setStatus] = useState<string | null>(null)
 
@@ -619,7 +623,7 @@ function HistoryPanel({
 
   const undo = async (entry: MemoryHistoryEntry) => {
     if (!canWrite || entry.previousContent === undefined) {
-      setStatus('Nothing to undo for this entry.')
+      setStatus(t('memory.nothingToUndo'))
       return
     }
     const current = await api.read(agentId, entry.name)
@@ -634,7 +638,7 @@ function HistoryPanel({
       expectedHash: current.missing ? null : current.hash,
     })
     if (!result.ok) {
-      setStatus(result.code === 'conflict' ? 'Conflict on undo.' : result.reason)
+      setStatus(result.code === 'conflict' ? t('memory.undoConflict') : result.reason)
       return
     }
     appendMemoryHistory({
@@ -650,14 +654,14 @@ function HistoryPanel({
     })
     removeMemoryHistoryEntry(agentId, entry.id)
     refreshHistory()
-    setStatus(`Restored ${entry.name}.`)
+    setStatus(t('memory.restored', { name: entry.name }))
   }
 
   return (
     <div className="memory-settings-panel">
-      <section className="settings-group" aria-label="History">
-        <h4 className="settings-group-title">History</h4>
-        <p className="settings-lede">Maru records edits and clears made from this Settings page.</p>
+      <section className="settings-group" aria-label={t('memory.tab.history')}>
+        <h4 className="settings-group-title">{t('memory.tab.history')}</h4>
+        <p className="settings-lede">{t('memory.historyLede')}</p>
         <div className="settings-card">
           {status && (
             <p className="settings-card-note memory-settings-status" role="status">
@@ -682,16 +686,14 @@ function HistoryPanel({
                         className="text-button"
                         onClick={() => void undo(entry)}
                       >
-                        Undo
+                        {t('memory.undo')}
                       </button>
                     </div>
                   )}
               </li>
             ))}
             {entries.length === 0 && (
-              <li className="settings-row memory-settings-empty">
-                No local history for this bot yet.
-              </li>
+              <li className="settings-row memory-settings-empty">{t('memory.noHistory')}</li>
             )}
           </ul>
         </div>
@@ -701,6 +703,7 @@ function HistoryPanel({
 }
 
 export function MemorySettings({ initialAgentId }: { initialAgentId?: string | undefined } = {}) {
+  const t = useT()
   const { memory } = useAssistant()
   const state = useAssistantState()
   const agents = state.index.agents
@@ -740,24 +743,25 @@ export function MemorySettings({ initialAgentId }: { initialAgentId?: string | u
   )
 
   if (!memory) {
-    return (
-      <p className="settings-row-description">
-        Memory settings need the desktop app connected to Maru Server.
-      </p>
-    )
+    return <p className="settings-row-description">{t('memory.needsServer')}</p>
   }
 
   if (agents.length === 0 || !selectedAgentId) {
-    return <p className="settings-row-description">No bots yet. Connect to Maru Server first.</p>
+    return <p className="settings-row-description">{t('memory.noBots')}</p>
   }
 
+  const tabLabel = MEMORY_TYPE_TABS.find((candidate) => candidate.id === tab)?.label
+
   return (
-    <section className="memory-settings" aria-label="Memory">
-      <Group title="Show">
-        <Row label="Bot" description="Memory files live in the bot folder on Maru Server.">
+    <section className="memory-settings" aria-label={t('memory.title')}>
+      <Group title={t('memory.show')}>
+        <Row label={t('memory.bot')} description={t('memory.botHint')}>
           <ChoiceMenu
-            name="Bot"
-            text={agentOptions.find((agent) => agent.id === selectedAgentId)?.label ?? 'Pick a bot'}
+            name={t('memory.bot')}
+            text={
+              agentOptions.find((agent) => agent.id === selectedAgentId)?.label ??
+              t('memory.pickBot')
+            }
             availability={{ ok: true }}
             items={agentOptions}
             value={selectedAgentId}
@@ -766,14 +770,14 @@ export function MemorySettings({ initialAgentId }: { initialAgentId?: string | u
             onSelect={setAgentId}
           />
         </Row>
-        <Row label="Type" description="Which memory or artifact files to show.">
+        <Row label={t('memory.type')} description={t('memory.typeHint')}>
           <ChoiceMenu
-            name="Memory type"
-            text={MEMORY_TYPE_TABS.find((candidate) => candidate.id === tab)?.label ?? tab}
+            name={t('memory.memoryType')}
+            text={tabLabel ? t(tabLabel) : tab}
             availability={{ ok: true }}
             items={MEMORY_TYPE_TABS.map((candidate) => ({
               id: candidate.id,
-              label: candidate.label,
+              label: t(candidate.label),
             }))}
             value={tab}
             align="end"

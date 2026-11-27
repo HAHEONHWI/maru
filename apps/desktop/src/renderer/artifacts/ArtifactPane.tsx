@@ -4,19 +4,21 @@ import { useDocumentsSnapshot } from './catalog'
 import { CollectionView } from './collections/CollectionView'
 import { DocumentEditor } from './DocumentEditor'
 import { ArtifactsHome } from './ArtifactsHome'
+import { useT } from '../i18n'
 import './artifacts.css'
 
 export function ArtifactPaneContent({ pane }: { pane: PaneNode }) {
+  const t = useT()
   const snapshot = useDocumentsSnapshot()
   const branch = artifactPaneBranch(pane)
   if (branch === 'list') return <ArtifactsHome />
   if (branch === 'document') {
     const documentId = documentIdFromRef(pane.ref)
-    if (!documentId) return <p className="documents-empty">This document is missing.</p>
+    if (!documentId) return <p className="documents-empty">{t('artifacts.documentMissing')}</p>
     const record = snapshot.documents.find((document) => document.id === documentId)
     if (record?.kind === 'collection') return <CollectionView documentId={documentId} />
     return <DocumentEditor documentId={documentId} />
   }
   if (branch === 'file') return null
-  return <p className="documents-empty">This document is missing.</p>
+  return <p className="documents-empty">{t('artifacts.documentMissing')}</p>
 }

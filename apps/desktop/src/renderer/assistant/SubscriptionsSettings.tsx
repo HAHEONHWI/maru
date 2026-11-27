@@ -20,6 +20,7 @@ import {
   type SubscriptionsApi,
 } from '../../shared/subscriptions'
 import { writeClipboardText } from '../clipboard'
+import { t, useT, type MessageKey } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { formatUsageWindow } from './format'
@@ -33,17 +34,21 @@ type AddKind = 'api-key' | 'chatgpt' | SubscriptionEngine
 type Feedback = { tone: 'ok' | 'error'; text: string }
 
 function addKindLabel(kind: AddKind): string {
-  if (kind === 'api-key') return 'API key'
-  if (kind === 'chatgpt') return 'ChatGPT subscription'
+  if (kind === 'api-key') return t('models.kind.apiKey')
+  if (kind === 'chatgpt') return t('models.kind.chatgptSubscription')
   return subscriptionEngineSpec(kind).addLabel
 }
 
-const ADD_KIND_ITEMS: { id: AddKind; label: string }[] = [
-  { id: 'api-key', label: 'API key' },
-  { id: 'claude', label: subscriptionEngineSpec('claude').addLabel },
-  { id: 'chatgpt', label: 'ChatGPT subscription' },
-  ...AGENT_ENGINE_SPECS.map((spec) => ({ id: spec.id, label: spec.addLabel })),
+const ADD_KINDS: readonly AddKind[] = [
+  'api-key',
+  'claude',
+  'chatgpt',
+  ...AGENT_ENGINE_SPECS.map((spec) => spec.id),
 ]
+
+function addKindItems(): { id: AddKind; label: string }[] {
+  return ADD_KINDS.map((id) => ({ id, label: addKindLabel(id) }))
+}
 
 function isAddKind(value: string): value is AddKind {
   return value === 'api-key' || value === 'chatgpt' || isSubscriptionEngine(value)
@@ -58,6 +63,7 @@ function isSigningIn(
 }
 
 function FeedbackLine({ feedback }: { feedback: Feedback }) {
+  useT()
   return (
     <div className="subscription-feedback">
       <p className="status-line" data-tone={feedback.tone} role="status">
@@ -77,6 +83,10 @@ const HTTP_PROVIDER_OPTIONS: readonly { id: HttpProvider; label: string }[] = [
   { id: 'openai-compatible', label: 'OpenAI-compatible' },
 ]
 
+function httpProviderLabel(item: { id: HttpProvider; label: string }): string {
+  return item.id === 'openai-compatible' ? t('models.provider.openaiCompatible') : item.label
+}
+
 function statusLineTone(tone: SubscriptionRingTone): 'ok' | 'pending' | 'muted' {
   if (tone === 'ok') return 'ok'
   if (tone === 'warn') return 'pending'
@@ -93,10 +103,10 @@ function slugAccountId(prefix: string, label: string): string {
   return cleaned ? `${prefix}-${cleaned}` : `${prefix}-${Date.now().toString(36)}`
 }
 
-const ACTION_LABEL: Record<Exclude<SubscriptionDeviceState['action'], null>, string> = {
-  'sign-in': 'Sign in',
-  'sign-out': 'Sign out',
-  remove: 'Remove',
+const ACTION_LABEL: Record<Exclude<SubscriptionDeviceState['action'], null>, MessageKey> = {
+  'sign-in': 'models.signIn',
+  'sign-out': 'models.signOut',
+  remove: 'common.remove',
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -131,14 +141,16 @@ function planText(device: SubscriptionDeviceState, view: SignInRowView | null, n
       device.signIn?.phase?.phase === 'on-device' ? null : (device.signIn?.startedAt ?? null)
     return startedAt === null ? view.text : `${view.text} ${formatElapsed(now - startedAt)}`
   }
-  if (device.planShared === true) return 'Plan shared'
+  if (device.planShared === true) return t('models.subs.planShared')
   return null
 }
 
 function retryText(device: SubscriptionDeviceState, now: number): string | null {
   if (device.signingIn || device.skipUntil === null) return null
   const at = Date.parse(device.skipUntil)
-  return Number.isFinite(at) && at > now ? `Tries again ${formatStamp(at, now)}` : null
+  return Number.isFinite(at) && at > now
+    ? t('models.subs.triesAgain', { time: formatStamp(at, now) })
+    : null
 }
 
 function SignInPanel({
@@ -154,6 +166,7 @@ function SignInPanel({
   onCheck(): Promise<SubscriptionActionResult>
   onUseApiKey?(): void
 }) {
+  const t = useT()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState<'url' | 'code' | null>(null)
@@ -176,7 +189,7 @@ function SignInPanel({
   const copyField = async (kind: 'url' | 'code', value: string) => {
     const ok = await copyText(value)
     if (!ok) {
-      setFeedback({ tone: 'error', text: 'Could not copy to the clipboard.' })
+      setFeedback({ tone: 'error', text: t('models.subs.copyFailed') })
       return
     }
     if (copyTimer.current !== null) clearTimeout(copyTimer.current)
@@ -191,7 +204,7 @@ function SignInPanel({
       const result = await action()
       setFeedback(
         result.ok
-          ? { tone: 'ok', text: result.message ?? 'Done.' }
+          ? { tone: 'ok', text: result.message ?? t('models.subs.done') }
           : { tone: 'error', text: result.error },
       )
       return result.ok
@@ -205,46 +218,46 @@ function SignInPanel({
       {view.panel === 'device-code' && verificationUrl ? (
         <>
           <span className="subscription-device-hint">
-            {view.code
-              ? 'Open the sign-in page and enter this code. Maru finishes when the browser is done.'
-              : 'Open this link and finish signing in. Maru finishes when the browser is done.'}
+            {view.code ? t('models.subs.deviceCodeHint') : t('models.subs.deviceLinkHint')}
           </span>
           <div className="subscription-device-field">
-            <span className="subscription-device-field-label">Verification URL</span>
+            <span className="subscription-device-field-label">
+              {t('models.subs.verificationUrl')}
+            </span>
             <div className="subscription-device-field-value">
               <code
                 className="subscription-device-url"
-                aria-label={`Verification URL for ${device.deviceName}`}
+                aria-label={t('models.subs.verificationUrlFor', { device: device.deviceName })}
               >
                 {verificationUrl}
               </code>
               <button
                 type="button"
                 className="text-button"
-                aria-label={`Copy verification URL for ${device.deviceName}`}
+                aria-label={t('models.subs.copyVerificationUrlFor', { device: device.deviceName })}
                 onClick={() => void copyField('url', verificationUrl)}
               >
-                {copied === 'url' ? 'Copied' : 'Copy'}
+                {copied === 'url' ? t('common.copied') : t('common.copy')}
               </button>
             </div>
           </div>
           {view.code && (
             <div className="subscription-device-field">
-              <span className="subscription-device-field-label">Code</span>
+              <span className="subscription-device-field-label">{t('models.subs.code')}</span>
               <div className="subscription-device-field-value">
                 <code
                   className="subscription-user-code"
-                  aria-label={`Code for ${device.deviceName}`}
+                  aria-label={t('models.subs.codeFor', { device: device.deviceName })}
                 >
                   {view.code}
                 </code>
                 <button
                   type="button"
                   className="text-button"
-                  aria-label={`Copy code for ${device.deviceName}`}
+                  aria-label={t('models.subs.copyCodeFor', { device: device.deviceName })}
                   onClick={() => void copyField('code', view.code ?? '')}
                 >
-                  {copied === 'code' ? 'Copied' : 'Copy'}
+                  {copied === 'code' ? t('common.copied') : t('common.copy')}
                 </button>
               </div>
             </div>
@@ -253,25 +266,26 @@ function SignInPanel({
       ) : view.panel === 'on-device' ? (
         <>
           <span className="subscription-device-hint">
-            {view.message ?? `Sign in to ${engineLabel} on ${device.deviceName}.`}
+            {view.message ??
+              t('models.subs.signInOn', { engine: engineLabel, device: device.deviceName })}
           </span>
           {view.code && (
             <div className="subscription-device-field">
-              <span className="subscription-device-field-label">Command</span>
+              <span className="subscription-device-field-label">{t('models.subs.command')}</span>
               <div className="subscription-device-field-value">
                 <code
                   className="subscription-device-url"
-                  aria-label={`Sign-in command for ${device.deviceName}`}
+                  aria-label={t('models.subs.commandFor', { device: device.deviceName })}
                 >
                   {view.code}
                 </code>
                 <button
                   type="button"
                   className="text-button"
-                  aria-label={`Copy sign-in command for ${device.deviceName}`}
+                  aria-label={t('models.subs.copyCommandFor', { device: device.deviceName })}
                   onClick={() => void copyField('code', view.code ?? '')}
                 >
-                  {copied === 'code' ? 'Copied' : 'Copy'}
+                  {copied === 'code' ? t('common.copied') : t('common.copy')}
                 </button>
               </div>
             </div>
@@ -279,8 +293,7 @@ function SignInPanel({
         </>
       ) : (
         <span className="subscription-device-hint">
-          {spec?.codePaste?.hint ??
-            `Sign in to ${engineLabel} in your browser, then paste the code it shows.`}
+          {spec?.codePaste?.hint ?? t('models.subs.pasteCodeHint', { engine: engineLabel })}
         </span>
       )}
       {view.panel === 'code' && (
@@ -295,8 +308,8 @@ function SignInPanel({
         >
           <input
             className="text-input"
-            aria-label={`Sign-in code for ${device.deviceName}`}
-            placeholder={spec?.codePaste?.placeholder ?? 'Paste the code'}
+            aria-label={t('models.signInCodeFor', { device: device.deviceName })}
+            placeholder={spec?.codePaste?.placeholder ?? t('models.engine.pasteCode')}
             autoComplete="off"
             spellCheck={false}
             value={code}
@@ -304,29 +317,31 @@ function SignInPanel({
             onChange={(event) => setCode(event.target.value)}
           />
           <button type="submit" className="text-button" disabled={busy || code.trim() === ''}>
-            Submit code
+            {t('models.subs.submitCode')}
           </button>
         </form>
       )}
       <div className="inline-controls">
         {verificationUrl && (
           <a className="link-button" href={verificationUrl} target="_blank" rel="noreferrer">
-            {view.panel === 'device-code' ? 'Open browser' : 'Open sign-in page'}
+            {view.panel === 'device-code'
+              ? t('models.subs.openBrowser')
+              : t('models.subs.openSignInPage')}
           </a>
         )}
         {view.panel === 'code' && verificationUrl && (
           <button
             type="button"
             className="text-button"
-            aria-label={`Copy sign-in URL for ${device.deviceName}`}
+            aria-label={t('models.subs.copySignInUrlFor', { device: device.deviceName })}
             onClick={() => void copyField('url', verificationUrl)}
           >
-            {copied === 'url' ? 'Copied' : 'Copy'}
+            {copied === 'url' ? t('common.copied') : t('common.copy')}
           </button>
         )}
         {view.panel === 'on-device' && device.canUseApiKey && onUseApiKey && (
           <button type="button" className="text-button" disabled={busy} onClick={onUseApiKey}>
-            Use an API key
+            {t('models.subs.useApiKey')}
           </button>
         )}
         {reportsStatus && (
@@ -336,7 +351,7 @@ function SignInPanel({
             disabled={busy}
             onClick={() => void run(onCheck)}
           >
-            Check again
+            {t('models.subs.checkAgain')}
           </button>
         )}
       </div>
@@ -354,6 +369,7 @@ function ApiKeyPanel({
   onSubmitKey(apiKey: string): Promise<SubscriptionActionResult>
   onClose(): void
 }) {
+  const t = useT()
   const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
@@ -361,8 +377,8 @@ function ApiKeyPanel({
   const spec = device.engine ? subscriptionEngineSpec(device.engine) : null
   const hint =
     spec?.apiKey?.hint.replace('{device}', device.deviceName) ??
-    `Paste an API key for ${device.deviceName}. Sent directly to the server and never stored by Maru.`
-  const placeholder = spec?.apiKey?.placeholder ?? 'Paste API key'
+    t('models.subs.keyHint', { device: device.deviceName })
+  const placeholder = spec?.apiKey?.placeholder ?? t('models.engine.pasteApiKey')
 
   const submit = async (value: string) => {
     setBusy(true)
@@ -401,7 +417,7 @@ function ApiKeyPanel({
           ref={inputRef}
           className="text-input"
           type="password"
-          aria-label={`API key for ${device.deviceName}`}
+          aria-label={t('models.subs.apiKeyFor', { device: device.deviceName })}
           placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
@@ -410,10 +426,10 @@ function ApiKeyPanel({
           onChange={(event) => setApiKey(event.target.value)}
         />
         <button type="submit" className="text-button" disabled={busy || apiKey.trim() === ''}>
-          {busy ? 'Signing in…' : 'Submit key'}
+          {busy ? t('models.status.signingIn') : t('models.subs.submitKey')}
         </button>
         <button type="button" className="text-button" disabled={busy} onClick={onClose}>
-          Cancel
+          {t('common.cancel')}
         </button>
       </form>
       {feedback && (
@@ -431,7 +447,7 @@ function ApiKeyPanel({
                   inputRef.current?.focus()
                 }}
               >
-                Retry
+                {t('common.retry')}
               </button>
             )}
           </p>
@@ -462,6 +478,7 @@ function DeviceRow({
   onSubmitKey(apiKey: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
 }) {
+  const t = useT()
   const [keyOpen, setKeyOpen] = useState(false)
   const view = device.signingIn ? signInRowView(device.signIn?.phase ?? null) : null
   const now = useNow(
@@ -492,7 +509,10 @@ function DeviceRow({
           {retry && <span className="subscription-device-error">· {retry}</span>}
         </span>
         {usageWindows.length > 0 && (
-          <ul className="subscription-usage-list" aria-label={`Usage on ${device.deviceName}`}>
+          <ul
+            className="subscription-usage-list"
+            aria-label={t('models.usage.onDevice', { device: device.deviceName })}
+          >
             {usageWindows.map((window) => (
               <li key={window.id} className="subscription-usage-row">
                 <span className="subscription-usage-label">{window.label}</span>
@@ -502,9 +522,7 @@ function DeviceRow({
           </ul>
         )}
         {device.planShared === false && !device.signingIn && (
-          <span className="subscription-device-hint">
-            Sign in again and allow Maru to use your plan, or add an API key.
-          </span>
+          <span className="subscription-device-hint">{t('models.subs.planNotShared')}</span>
         )}
       </div>
       <div className="inline-controls">
@@ -514,20 +532,20 @@ function DeviceRow({
             href={device.usageUrl}
             target="_blank"
             rel="noreferrer"
-            aria-label={`Usage on ChatGPT for ${device.deviceName}`}
+            aria-label={t('models.usage.chatgptOnDevice', { device: device.deviceName })}
           >
-            Usage
+            {t('models.usage')}
           </a>
         )}
         {device.signingIn ? (
           <button type="button" className="text-button" onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </button>
         ) : (
           <>
             {device.canTest && (
               <button type="button" className="text-button" disabled={busy} onClick={onTest}>
-                Test
+                {t('models.subs.test')}
               </button>
             )}
             {device.canUseApiKey && !showKeyPanel && (
@@ -537,7 +555,7 @@ function DeviceRow({
                 disabled={busy}
                 onClick={() => setKeyOpen(true)}
               >
-                Use an API key
+                {t('models.subs.useApiKey')}
               </button>
             )}
             {device.action !== null && (
@@ -551,7 +569,7 @@ function DeviceRow({
                   else onSignOut()
                 }}
               >
-                {ACTION_LABEL[device.action]}
+                {t(ACTION_LABEL[device.action])}
               </button>
             )}
           </>
@@ -591,7 +609,7 @@ function DeviceRow({
               disabled={busy}
               onClick={device.notice.retry === 'sign-in' ? onSignIn : onTest}
             >
-              Retry
+              {t('common.retry')}
             </button>
           )}
         </p>
@@ -601,6 +619,7 @@ function DeviceRow({
 }
 
 function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: SubscriptionsApi }) {
+  const t = useT()
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const usage = formatUsagePercent(group.usage)
@@ -643,7 +662,9 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
             <div className="settings-row-label">{group.label}</div>
             <div className="settings-row-description">
               {providerSubtitleOf(group.provider, group.providerLabel)}
-              {group.devices.length > 1 ? ` · ${String(group.devices.length)} devices` : ''}
+              {group.devices.length > 1
+                ? ` · ${t('models.subs.devices', { count: group.devices.length })}`
+                : ''}
             </div>
           </div>
         </div>
@@ -652,7 +673,11 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
           {usage ? `${group.statusLabel} · ${usage}` : group.statusLabel}
         </p>
       </div>
-      <div className="subscription-device-list" role="list" aria-label={`${group.label} devices`}>
+      <div
+        className="subscription-device-list"
+        role="list"
+        aria-label={t('models.subs.devicesOf', { name: group.label })}
+      >
         {group.devices.map((device) => {
           const rowKey = `${device.serverId}:${device.engine ?? 'account'}:${device.accountId}`
           const agentEngine = isAgentStorageEngine(device.engine) ? device.engine : undefined
@@ -696,6 +721,7 @@ function AddSubscriptionCard({
   initialKind: AddKind
   onDone(): void
 }) {
+  const t = useT()
   const [serverId, setServerId] = useState(servers[0]?.serverId ?? '')
   const [kind, setKind] = useState<AddKind>(initialKind)
   const [provider, setProvider] = useState<HttpProvider>('anthropic')
@@ -709,6 +735,8 @@ function AddSubscriptionCard({
   const targetServer = servers.find((server) => server.serverId === serverId) ?? servers[0]
   const resolvedServerId = targetServer?.serverId ?? ''
   const waiting = isSigningIn(signingIn, resolvedServerId, pendingId)
+  const providerOption = HTTP_PROVIDER_OPTIONS.find((item) => item.id === provider)
+  const providerText = providerOption ? httpProviderLabel(providerOption) : provider
 
   const submit = async () => {
     if (!resolvedServerId) return
@@ -776,12 +804,12 @@ function AddSubscriptionCard({
   }
 
   return (
-    <Group title="Add subscription">
+    <Group title={t('models.subs.add')}>
       {servers.length > 1 && (
-        <Row label="Device" description="Which connected Maru Server will store this account.">
+        <Row label={t('models.subs.device')} description={t('models.subs.deviceDescription')}>
           <ChoiceMenu
-            name="Device"
-            text={targetServer?.deviceName ?? 'Select device'}
+            name={t('models.subs.device')}
+            text={targetServer?.deviceName ?? t('models.subs.selectDevice')}
             availability={{ ok: true }}
             items={servers.map((server) => ({ id: server.serverId, label: server.deviceName }))}
             value={resolvedServerId}
@@ -791,14 +819,14 @@ function AddSubscriptionCard({
           />
         </Row>
       )}
-      <Row label="Kind" description="Choose a subscription or API key.">
+      <Row label={t('models.subs.kind')} description={t('models.subs.kindDescription')}>
         <ChoiceMenu
-          name="Subscription kind"
+          name={t('models.subs.kindName')}
           text={addKindLabel(kind)}
           availability={
-            busy ? { ok: false, reason: 'Finish or cancel the sign-in first.' } : { ok: true }
+            busy ? { ok: false, reason: t('models.subs.finishSignInFirst') } : { ok: true }
           }
-          items={ADD_KIND_ITEMS}
+          items={addKindItems()}
           value={kind}
           align="end"
           side="bottom"
@@ -808,16 +836,14 @@ function AddSubscriptionCard({
         />
       </Row>
       <Row
-        label="Label"
+        label={t('models.subs.label')}
         description={
-          kind === 'chatgpt'
-            ? 'Shown in the sidebar rail and Settings. Use the ChatGPT account email to group it across devices.'
-            : 'Shown in the sidebar rail and Settings. Use an account email to group across devices.'
+          kind === 'chatgpt' ? t('models.subs.labelChatgpt') : t('models.subs.labelOther')
         }
       >
         <input
           className="text-input"
-          aria-label="Subscription label"
+          aria-label={t('models.subs.labelName')}
           autoComplete="off"
           spellCheck={false}
           disabled={busy}
@@ -826,7 +852,7 @@ function AddSubscriptionCard({
               ? subscriptionEngineSpec(kind).addPlaceholder
               : kind === 'chatgpt'
                 ? 'ChatGPT Plus'
-                : 'Anthropic backup'
+                : t('models.subs.anthropicBackup')
           }
           value={label}
           onChange={(event) => setLabel(event.target.value)}
@@ -834,27 +860,30 @@ function AddSubscriptionCard({
       </Row>
       {kind === 'chatgpt' && (
         <p className="settings-row-description subscription-add-note">
-          Sign in with ChatGPT opens your browser on this computer. When you allow Maru to use your
-          plan, the sign-in moves to {targetServer?.deviceName ?? 'your Maru Server'} and nothing is
-          kept on this computer.
+          {t('models.subs.chatgptNote', {
+            device: targetServer?.deviceName ?? t('models.subs.yourServer'),
+          })}
         </p>
       )}
       {isSubscriptionEngine(kind) && (
         <p className="settings-row-description subscription-add-note">
           {subscriptionEngineSpec(kind).addNote.replace(
             '{device}',
-            targetServer?.deviceName ?? 'your Maru Server',
+            targetServer?.deviceName ?? t('models.subs.yourServer'),
           )}
         </p>
       )}
       {kind === 'api-key' && (
         <>
-          <Row label="Provider" description="Model provider for this API key.">
+          <Row label={t('models.subs.provider')} description={t('models.subs.providerDescription')}>
             <ChoiceMenu
-              name="API key provider"
-              text={HTTP_PROVIDER_OPTIONS.find((item) => item.id === provider)?.label ?? provider}
+              name={t('models.subs.providerName')}
+              text={providerText}
               availability={{ ok: true }}
-              items={HTTP_PROVIDER_OPTIONS.map((item) => ({ id: item.id, label: item.label }))}
+              items={HTTP_PROVIDER_OPTIONS.map((item) => ({
+                id: item.id,
+                label: httpProviderLabel(item),
+              }))}
               value={provider}
               align="end"
               side="bottom"
@@ -864,14 +893,11 @@ function AddSubscriptionCard({
               }}
             />
           </Row>
-          <Row
-            label="API key"
-            description="Sent directly to the server's sealed store. Never shown again."
-          >
+          <Row label={t('models.kind.apiKey')} description={t('models.subs.apiKeyDescription')}>
             <input
               className="text-input"
               type="password"
-              aria-label="Subscription API key"
+              aria-label={t('models.subs.apiKeyName')}
               autoComplete="off"
               spellCheck={false}
               value={apiKey}
@@ -879,10 +905,10 @@ function AddSubscriptionCard({
             />
           </Row>
           {provider === 'openai-compatible' && (
-            <Row label="Base URL" description="Endpoint URL for this OpenAI-compatible key.">
+            <Row label={t('models.baseUrl')} description={t('models.subs.baseUrlDescription')}>
               <input
                 className="text-input"
-                aria-label="Subscription base URL"
+                aria-label={t('models.subs.baseUrlName')}
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="https://api.example.com/v1"
@@ -898,14 +924,14 @@ function AddSubscriptionCard({
           <>
             <p className="status-line" data-tone="pending" role="status">
               <span className="status-line-dot" aria-hidden="true" />
-              Waiting for the browser…
+              {t('models.signIn.waitingForBrowser')}
             </p>
             <button
               type="button"
               className="text-button"
               onClick={() => void api.cancel({ serverId: resolvedServerId, accountId: pendingId })}
             >
-              Cancel sign-in
+              {t('models.subs.cancelSignIn')}
             </button>
           </>
         ) : (
@@ -917,10 +943,14 @@ function AddSubscriptionCard({
               disabled={busy || (kind === 'api-key' && apiKey.trim() === '')}
               onClick={() => void submit()}
             >
-              {kind === 'chatgpt' ? 'Sign in with ChatGPT' : busy ? 'Saving…' : 'Save'}
+              {kind === 'chatgpt'
+                ? t('models.subs.signInChatgpt')
+                : busy
+                  ? t('common.saving')
+                  : t('common.save')}
             </button>
             <button type="button" className="text-button" disabled={busy} onClick={onDone}>
-              Cancel
+              {t('common.cancel')}
             </button>
           </>
         )}
@@ -931,6 +961,7 @@ function AddSubscriptionCard({
 }
 
 export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(): void }) {
+  const t = useT()
   const { subscriptions: api } = useAssistant()
   const { snapshot, loading } = useSubscriptions()
   const [adding, setAdding] = useState<AddKind | null>(null)
@@ -943,7 +974,7 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
     <section className="settings-group" aria-labelledby="subscriptions-settings-title">
       <div className="subscriptions-settings-header">
         <h4 className="settings-group-title" id="subscriptions-settings-title">
-          Subscriptions
+          {t('models.subs.title')}
         </h4>
         {connectedServers.length > 0 && (
           <button
@@ -951,14 +982,11 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
             className="text-button"
             onClick={() => setAdding((open) => (open ? null : 'api-key'))}
           >
-            {adding ? 'Close' : 'Add subscription'}
+            {adding ? t('common.close') : t('models.subs.add')}
           </button>
         )}
       </div>
-      <p className="settings-lede">
-        Connected subscriptions across your Maru Servers, grouped by account. Tokens and keys stay
-        on the server.
-      </p>
+      <p className="settings-lede">{t('models.subs.lede')}</p>
       {adding && connectedServers.length > 0 && (
         <AddSubscriptionCard
           key={adding}
@@ -971,14 +999,14 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
       )}
       {loading && snapshot.accounts.length === 0 ? (
         <div className="settings-card">
-          <p className="settings-empty">Loading subscriptions…</p>
+          <p className="settings-empty">{t('models.subs.loading')}</p>
         </div>
       ) : snapshot.accounts.length === 0 ? (
         <div className="settings-card subscription-empty-card">
           <p className="settings-empty">
             {connectedServers.length > 0
-              ? 'No connected subscriptions yet. Add an API key or sign in to a subscription.'
-              : 'No connected subscriptions yet. Pair a Maru Server in Connection settings to view your subscriptions.'}
+              ? t('models.subs.emptyConnected')
+              : t('models.subs.emptyNoServer')}
           </p>
           <div className="subscription-empty-actions">
             {connectedServers.length > 0 ? (
@@ -988,7 +1016,7 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
                 data-variant="primary"
                 onClick={() => setAdding('api-key')}
               >
-                Add subscription
+                {t('models.subs.add')}
               </button>
             ) : (
               onOpenConnection && (
@@ -998,7 +1026,7 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
                   data-variant="primary"
                   onClick={onOpenConnection}
                 >
-                  Open Connection settings
+                  {t('models.openConnectionSettings')}
                 </button>
               )
             )}
@@ -1011,14 +1039,10 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
           ))}
           {needsBackupAccount(snapshot.accounts) && (
             <div className="settings-card subscription-advice" role="note">
-              <p className="settings-row-description">
-                Add a second account behind each subscription, such as an API key, so a bot keeps
-                answering when a plan reaches its limit or its sign-in ends. Then add it as a
-                fallback in Model fallbacks.
-              </p>
+              <p className="settings-row-description">{t('models.subs.backupAdvice')}</p>
               {connectedServers.length > 0 && (
                 <button type="button" className="text-button" onClick={() => setAdding('api-key')}>
-                  Add an API key
+                  {t('models.subs.addApiKey')}
                 </button>
               )}
             </div>

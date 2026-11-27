@@ -11,31 +11,39 @@ import { TerminalScreen } from './terminal/TerminalScreen'
 import type { TerminalSession } from './terminal/transport'
 import { terminalOpenFor } from './terminal/terminalOpenTiming'
 import { useGhosttyTerminal } from './terminal/useGhosttyTerminal'
+import { t, useT, type MessageKey } from '../i18n'
 
-const QUICK_KEYS = [
+const QUICK_KEYS: ReadonlyArray<{
+  readonly label: string
+  readonly name: string
+  readonly nameKey?: MessageKey
+  readonly data: string
+}> = [
   { label: 'Enter', name: 'Enter', data: '\r' },
   { label: 'Esc', name: 'Escape', data: '\x1b' },
-  { label: '↑', name: 'Up arrow', data: '\x1b[A' },
-  { label: '↓', name: 'Down arrow', data: '\x1b[B' },
+  { label: '↑', name: 'Up arrow', nameKey: 'runs.key.up', data: '\x1b[A' },
+  { label: '↓', name: 'Down arrow', nameKey: 'runs.key.down', data: '\x1b[B' },
   { label: 'Tab', name: 'Tab', data: '\t' },
   { label: '⇧Tab', name: 'Shift+Tab', data: BACK_TAB },
   { label: 'Ctrl-C', name: 'Ctrl+C', data: '\x03' },
-] as const
+]
 
-const LIVE_LABEL: Record<SessionKind, Record<RunControl, string>> = {
-  run: { watching: 'Live · watching', control: 'Live · you have control' },
-  term: { watching: 'Live · read-only', control: 'Live' },
+const LIVE_LABEL: Record<SessionKind, Record<RunControl, MessageKey>> = {
+  run: { watching: 'runs.session.runWatching', control: 'runs.session.runControl' },
+  term: { watching: 'runs.session.termWatching', control: 'runs.session.termControl' },
 }
 
 function sessionLabel(session: TerminalSession, kind: SessionKind, control: RunControl): string {
   switch (session.kind) {
     case 'connecting':
-      return 'Connecting…'
+      return t('runs.session.connecting')
     case 'live':
-      if (session.status === 'connected') return LIVE_LABEL[kind][control]
-      return session.status === 'reconnecting' ? 'Reconnecting…' : 'Disconnected'
+      if (session.status === 'connected') return t(LIVE_LABEL[kind][control])
+      return session.status === 'reconnecting'
+        ? t('runs.session.reconnecting')
+        : t('runs.session.disconnected')
     case 'log':
-      return 'Ended · read-only log'
+      return t('runs.session.log')
     case 'error':
       return session.reason
   }
@@ -58,14 +66,15 @@ function useCoarsePointer(): boolean {
 }
 
 function QuickKeys({ onKey }: { onKey: (data: string) => void }) {
+  const t = useT()
   return (
-    <div className="runs-quick-keys" role="group" aria-label="Quick keys">
+    <div className="runs-quick-keys" role="group" aria-label={t('runs.quickKeys')}>
       {QUICK_KEYS.map((key) => (
         <button
           key={key.name}
           type="button"
           className="runs-button runs-key"
-          aria-label={`Send ${key.name}`}
+          aria-label={t('runs.sendKey', { key: key.nameKey ? t(key.nameKey) : key.name })}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => onKey(key.data)}
         >
@@ -93,6 +102,7 @@ export function ConfirmAction({
   failureReason: string
   run: () => Promise<StopResult>
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -128,7 +138,7 @@ export function ConfirmAction({
             <div className="runs-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="runs-button">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -178,6 +188,7 @@ export function SessionTerminal({
   activity?: PaneActivity
   onPaneApi?: (api: SessionPaneApi | null) => void
 }) {
+  useT()
   const [control, setControl] = useState<RunControl>('watching')
   const transport = useMemo(() => {
     const bridge = sessionTransport(sessionKey)

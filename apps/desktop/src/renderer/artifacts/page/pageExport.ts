@@ -5,6 +5,7 @@ import { yToJson } from '../collections/yjson'
 import { getDocumentsApi } from '../client'
 import { setDocumentAlert } from '../commands'
 import { releaseDocument, retainDocument } from '../documents'
+import { t } from '../../i18n'
 
 export type PageExportMode = 'save' | 'copy'
 
@@ -46,7 +47,7 @@ export async function exportOpenPage(documentId: string, mode: PageExportMode): 
     }
     return await api.exportMarkdown(file.fileName, file.markdown)
   } catch (error) {
-    setDocumentAlert(error instanceof Error ? error.message : 'Could not export this document.')
+    setDocumentAlert(error instanceof Error ? error.message : t('artifacts.exportFailed'))
     return false
   } finally {
     releaseDocument(documentId)

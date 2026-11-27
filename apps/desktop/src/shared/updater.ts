@@ -1,4 +1,5 @@
 import { compareReleaseVersions } from '@chaeyn/maru-protocol'
+import { t } from './i18n'
 
 export const UPDATER_CHANNELS = {
   get: 'updater:get',
@@ -148,39 +149,39 @@ export function parseUpdaterSettings(raw: unknown): UpdaterSettings | string {
 export function describeDisabledReason(reason: UpdaterDisableReason): string {
   switch (reason) {
     case 'dev':
-      return 'This development build does not check for updates.'
+      return t('system.updates.disabled.dev')
     case 'unsigned':
-      return 'This unsigned build does not check for updates.'
+      return t('system.updates.disabled.unsigned')
     case 'unsupported':
-      return 'Automatic updates are only available for the signed macOS install.'
+      return t('system.updates.disabled.unsupported')
   }
 }
 
 export function describeUpdateStatus(status: UpdateStatus): string {
   switch (status.kind) {
     case 'idle':
-      return 'No update check yet.'
+      return t('system.updates.status.idle')
     case 'disabled':
       return describeDisabledReason(status.reason)
     case 'checking':
-      return 'Checking for updates…'
+      return t('system.updates.status.checking')
     case 'available':
-      return `Version ${status.version} is available. Downloading…`
+      return t('system.updates.status.available', { version: status.version })
     case 'not-available':
-      return 'You are up to date.'
+      return t('system.updates.status.upToDate')
     case 'downloading':
-      return `Downloading update… ${Math.round(status.percent)}%`
+      return t('system.updates.status.downloading', { percent: Math.round(status.percent) })
     case 'ready':
-      return `Version ${status.version} is ready. Restart to update.`
+      return t('system.updates.status.ready', { version: status.version })
     case 'updating-server':
-      return `Updating Maru Server to ${status.version}…`
+      return t('system.updates.status.updatingServer', { version: status.version })
     case 'error':
       return status.message
   }
 }
 
 export function restartWithActiveWorkMessage(): string {
-  return 'Agent runs are still active. Restarting now can interrupt them. Restart anyway?'
+  return t('system.updates.restartActive')
 }
 
 export type VersionMismatch = {

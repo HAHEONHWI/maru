@@ -3,10 +3,14 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruServerReach, MaruServerView } from '../../shared/connection'
+import { setCurrentLanguage } from '../../shared/i18n'
 import { AssistantApp } from './AssistantPanel'
 import { ConnectionSettings } from './ConnectionSettings'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setCurrentLanguage('en', ['en-US'])
+})
 
 const URL = 'wss://maru.example.com'
 const ADDRESS: MaruServerReach = { kind: 'address', url: URL }
@@ -236,5 +240,12 @@ describe('Connection settings', () => {
     render(<ConnectionSettings api={null} />)
     expect(screen.getByText('Browser preview')).toBeTruthy()
     expectNoLegacyRows()
+  })
+
+  it('shows the pairing form in Korean', async () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    render(<ConnectionSettings api={{ maruServer: maruServerApi() }} />)
+    expect(await screen.findByRole('textbox', { name: '페어링 코드' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '페어링' })).toBeTruthy()
   })
 })

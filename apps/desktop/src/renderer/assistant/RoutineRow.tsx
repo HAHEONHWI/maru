@@ -4,17 +4,19 @@ import { useState } from 'react'
 import type { Routine } from '../../shared/assistant'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { formatNextRun } from './format'
+import { useT, type MessageKey } from '../i18n'
 import { Icon } from './icons'
 import { RoutineDialog } from './RoutineDialog'
 import { selectRoutinePending } from './store'
 
-const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, string> = {
-  ok: 'Last run ok',
-  error: 'Last run failed',
-  skipped: 'Last run skipped',
+const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, MessageKey> = {
+  ok: 'work.routine.lastOk',
+  error: 'work.routine.lastError',
+  skipped: 'work.routine.lastSkipped',
 }
 
 export function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
+  const t = useT()
   const { store } = useAssistant()
   const state = useAssistantState()
   const container = usePortalContainer()
@@ -52,8 +54,12 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
     })
   }
 
-  const nextLabel = routine.enabled ? formatNextRun(routine.nextRunAt, now) : 'Paused'
-  const statusLabel = routine.lastStatus ? LAST_STATUS_LABELS[routine.lastStatus] : 'No runs yet'
+  const nextLabel = routine.enabled
+    ? formatNextRun(routine.nextRunAt, now)
+    : t('work.routine.paused')
+  const statusLabel = routine.lastStatus
+    ? t(LAST_STATUS_LABELS[routine.lastStatus])
+    : t('work.routine.noRuns')
 
   return (
     <li
@@ -77,13 +83,13 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
           <button
             type="button"
             className="routine-run-button"
-            aria-label={`Edit ${routine.name}`}
+            aria-label={t('work.routine.edit', { name: routine.name })}
             onClick={() => {
               setError(null)
               setEditOpen(true)
             }}
           >
-            Edit
+            {t('common.edit')}
           </button>
           {editOpen && routine.agentId && (
             <RoutineDialog
@@ -97,24 +103,24 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
               <button
                 type="button"
                 className="routine-run-button"
-                aria-label={`Run ${routine.name} now`}
+                aria-label={t('work.routine.runNowLabel', { name: routine.name })}
               >
-                Run now
+                {t('work.routine.runNow')}
               </button>
             </Dialog.Trigger>
             <Dialog.Portal container={container}>
               <Dialog.Overlay className="scrim" data-align="center" />
               <Dialog.Content className="routine-run-dialog">
                 <Dialog.Title className="routine-run-dialog-title">
-                  Run {routine.name} now?
+                  {t('work.routine.runNowTitle', { name: routine.name })}
                 </Dialog.Title>
                 <Dialog.Description className="routine-run-dialog-description">
-                  Maru asks the Maru Server to start this routine now. Its card lands in the chat.
+                  {t('work.routine.runNowDescription')}
                 </Dialog.Description>
                 <div className="routine-run-dialog-actions">
                   <Dialog.Close asChild>
                     <button type="button" className="text-button">
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                   </Dialog.Close>
                   <button
@@ -123,7 +129,7 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
                     data-variant="primary"
                     onClick={runNow}
                   >
-                    Run now
+                    {t('work.routine.runNow')}
                   </button>
                 </div>
               </Dialog.Content>
@@ -134,7 +140,7 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
             checked={enabled}
             disabled={pending}
             onCheckedChange={toggle}
-            aria-label={`${routine.name} enabled`}
+            aria-label={t('work.routine.enabled', { name: routine.name })}
           >
             <Switch.Thumb className="switch-thumb" />
           </Switch.Root>

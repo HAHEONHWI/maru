@@ -4,11 +4,12 @@ import type { RunCard as RunCardData, Message } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import { ServerWorkerTerminal } from './ServerWorkerTerminal'
 import './run-card.css'
+import { useT, type MessageKey } from '../i18n'
 
-const FAILURE: Record<Extract<ResolveResult, { ok: false }>['reason'], string> = {
-  'not-pending': 'This command is no longer waiting.',
-  'already-resolved': 'Another client already answered this card.',
-  failed: 'Could not run the command.',
+const FAILURE: Record<Extract<ResolveResult, { ok: false }>['reason'], MessageKey> = {
+  'not-pending': 'chat.run.failure.notPending',
+  'already-resolved': 'chat.run.failure.alreadyResolved',
+  failed: 'chat.run.failure.failed',
 }
 
 function approvalsApi() {
@@ -21,6 +22,7 @@ function stateOf(card: RunCardData): 'open' | 'running' | 'ran' | 'failed' | 'di
 }
 
 export function RunCard({ message, card }: { message: Message; card: RunCardData }) {
+  const t = useT()
   const [sending, setSending] = useState<ApprovalDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
   const once = useRef(false)
@@ -32,7 +34,7 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
     if (!open || once.current) return
     const api = approvalsApi()
     if (!api) {
-      setError('Approvals are not available in this window.')
+      setError(t('chat.draft.unavailable'))
       return
     }
     once.current = true
@@ -44,12 +46,12 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
         if (result.ok) return
         once.current = false
         setSending(null)
-        setError(result.message ?? FAILURE[result.reason])
+        setError(result.message ?? t(FAILURE[result.reason]))
       })
       .catch((cause: unknown) => {
         once.current = false
         setSending(null)
-        setError(cause instanceof Error ? cause.message : FAILURE.failed)
+        setError(cause instanceof Error ? cause.message : t(FAILURE.failed))
       })
   }
 
@@ -63,12 +65,14 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
       <header className="run-card-head">
         <span className="run-card-title">{card.reason}</span>
         {card.outcome?.by === 'ran' || card.outcome?.by === 'failed' ? (
-          <span className="run-card-state">Exit {card.outcome.exitCode}</span>
+          <span className="run-card-state">
+            {t('chat.run.exit', { code: card.outcome.exitCode })}
+          </span>
         ) : null}
         {card.outcome?.by === 'dismissed' ? (
-          <span className="run-card-state">Dismissed</span>
+          <span className="run-card-state">{t('chat.run.dismissed')}</span>
         ) : null}
-        {running ? <span className="run-card-state">Waiting for your answer</span> : null}
+        {running ? <span className="run-card-state">{t('chat.run.waiting')}</span> : null}
       </header>
       <pre className="run-card-command">{card.command}</pre>
       {running && card.exec ? (
@@ -77,19 +81,15 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
             agentId={message.senderId ?? ''}
             workerId={card.exec}
             execId={card.exec}
-            label={`Terminal for ${card.reason}`}
-            screenLabel={`Terminal for ${card.command}`}
+            label={t('chat.run.terminalFor', { name: card.reason })}
+            screenLabel={t('chat.run.terminalFor', { name: card.command })}
             controlRequest="control"
             onControlChange={() => undefined}
             onError={setError}
           />
         </div>
       ) : null}
-      {card.device && open ? (
-        <p className="run-card-note">
-          Opens in a terminal on your device. What you type there stays out of the chat.
-        </p>
-      ) : null}
+      {card.device && open ? <p className="run-card-note">{t('chat.run.deviceNote')}</p> : null}
       {open ? (
         <div className="run-card-actions">
           <button
@@ -98,7 +98,7 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
             disabled={sending !== null}
             onClick={() => decide('deny')}
           >
-            {sending === 'deny' ? 'Dismissing…' : 'Dismiss'}
+            {sending === 'deny' ? t('chat.run.dismissing') : t('chat.run.dismiss')}
           </button>
           <button
             type="button"
@@ -107,7 +107,11 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
             disabled={sending !== null}
             onClick={() => decide('allow-once')}
           >
-            {sending === 'allow-once' ? 'Running…' : card.device ? 'Run in terminal' : 'Run'}
+            {sending === 'allow-once'
+              ? t('chat.run.running')
+              : card.device
+                ? t('chat.run.runInTerminal')
+                : t('chat.run.run')}
           </button>
         </div>
       ) : null}

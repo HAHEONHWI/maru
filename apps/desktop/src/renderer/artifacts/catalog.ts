@@ -3,6 +3,7 @@ import type { DocumentRecord } from '@chaeyn/maru-protocol'
 import type { DocumentsApi, DocumentsSnapshot } from '../../shared/documents'
 import { artifactPaneBranch, documentIdFromRef } from '../../shared/artifact-ref'
 import { firstLine } from '../../shared/document-tree'
+import { t, useT } from '../i18n'
 
 const EMPTY: DocumentsSnapshot = {
   dataId: null,
@@ -52,12 +53,12 @@ export function documentRawTitle(id: string): string {
 }
 
 export function documentTabTitle(id: string | null): string {
-  if (!id) return 'Untitled'
+  if (!id) return t('artifacts.untitled')
   const live = liveTitles.get(id)
   if (live !== undefined && live.trim() !== '') return live
   const row = snapshot.documents.find((document) => document.id === id)
   if (row && row.title.trim() !== '') return row.title
-  return 'Untitled'
+  return t('artifacts.untitled')
 }
 
 export function listDocuments(): readonly DocumentRecord[] {
@@ -87,12 +88,13 @@ export function useDocumentsRevision(): number {
 }
 
 export function useArtifactPaneTitle(pane: { kind: string; ref: string | null }): string {
+  useT()
   useDocumentsRevision()
   const branch = artifactPaneBranch(pane)
-  if (branch === 'list') return 'Artifacts'
+  if (branch === 'list') return t('artifacts.menu.title')
   if (branch === 'document') return documentTabTitle(documentIdFromRef(pane.ref))
-  if (branch === 'file') return 'Page'
-  return 'Document'
+  if (branch === 'file') return t('artifacts.page')
+  return t('artifacts.document')
 }
 
 export function startCatalog(api: DocumentsApi): () => void {

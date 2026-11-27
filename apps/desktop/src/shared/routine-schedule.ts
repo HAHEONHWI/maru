@@ -1,3 +1,5 @@
+import { formatDateTime, t, type MessageKey } from './i18n'
+
 export type ClockTime = { hour: number; minute: number }
 
 export type RoutineScheduleDraft = {
@@ -16,11 +18,11 @@ function localTimeZone(): string {
 
 export const DEFAULT_ROUTINE_TZ = localTimeZone()
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const DAYS = [0, 1, 2, 3, 4, 5, 6] as const
 
-export const WEEKDAY_CHIPS: { day: number; label: string }[] = DAY_NAMES.map((label, day) => ({
+export const WEEKDAY_CHIPS: { day: number; labelKey: MessageKey }[] = DAYS.map((day) => ({
   day,
-  label,
+  labelKey: `work.schedule.day.${day}`,
 }))
 
 function parseDowToken(token: string): number | null {
@@ -137,24 +139,21 @@ export type BuildCronResult =
   { ok: true; expr: string; tz: string; schedule: string } | { ok: false; error: string }
 
 function formatClock(hour: number, minute: number): string {
-  const suffix = hour >= 12 ? 'PM' : 'AM'
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12
-  const minutes = String(minute).padStart(2, '0')
-  return String(hour12) + ':' + minutes + ' ' + suffix
+  return formatDateTime(Date.UTC(2000, 0, 1, hour, minute), {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  }).replace(/[\u202f\u00a0]/g, ' ')
 }
 
 function describeDays(days: number[]): string | null {
   const key = [...days].sort((a, b) => a - b).join(',')
-  if (key === '1,2,3,4,5') return 'Weekdays'
-  if (key === '0,6') return 'Weekends'
-  if (days.length === 7) return 'Every day'
+  if (key === '1,2,3,4,5') return t('work.schedule.weekdays')
+  if (key === '0,6') return t('work.schedule.weekends')
+  if (days.length === 7) return t('work.schedule.everyDay')
   if (days.length === 0) return null
-  const labels = days.map((day) => {
-    const name = DAY_NAMES[day]
-    return name ? `${name}s` : null
-  })
-  if (labels.some((label) => label === null)) return null
-  return labels.join(', ')
+  if (days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) return null
+  return days.map((day) => t(`work.schedule.days.${day}` as MessageKey)).join(', ')
 }
 
 function formatDowField(days: number[]): string {
@@ -182,12 +181,10 @@ function formatDowField(days: number[]): string {
 }
 
 export function humanSchedule(days: number[], times: ClockTime[], tz: string): string {
-  const when = describeDays(days) ?? 'Custom days'
+  const when = describeDays(days) ?? t('work.schedule.customDays')
   const clocks = times.map((time) => formatClock(time.hour, time.minute))
-  const at =
-    clocks.length === 1 ? `at ${clocks[0]}` : clocks.length === 0 ? '' : `at ${clocks.join(', ')}`
-  const base = when === 'Every day' ? `Every day ${at}`.trim() : `${when} ${at}`.trim()
-  return `${base} (${tz})`
+  if (clocks.length === 0) return t('work.schedule.daysOnly', { days: when, tz })
+  return t('work.schedule.daysAt', { days: when, times: clocks.join(', '), tz })
 }
 
 export function buildCronFromDraft(draft: {
@@ -197,7 +194,7 @@ export function buildCronFromDraft(draft: {
 }): BuildCronResult {
   const tz = draft.tz && draft.tz !== '' ? draft.tz : DEFAULT_ROUTINE_TZ
   const days = [...new Set(draft.days.filter((day) => day >= 0 && day <= 6))].sort((a, b) => a - b)
-  if (days.length === 0) return { ok: false, error: 'Pick at least one day of the week.' }
+  if (days.length === 0) return { ok: false, error: t('work.schedule.error.pickDayOfWeek') }
 
   const times = uniqueTimes(
     draft.times.filter(
@@ -210,7 +207,7 @@ export function buildCronFromDraft(draft: {
         time.minute <= 59,
     ),
   )
-  if (times.length === 0) return { ok: false, error: 'Add at least one time.' }
+  if (times.length === 0) return { ok: false, error: t('work.schedule.error.addTime') }
 
   const hours = [...new Set(times.map((time) => time.hour))].sort((a, b) => a - b)
   const minutes = [...new Set(times.map((time) => time.minute))].sort((a, b) => a - b)
@@ -218,8 +215,7 @@ export function buildCronFromDraft(draft: {
   if (times.length !== rectangle) {
     return {
       ok: false,
-      error:
-        'Multiple times must share the same minutes (e.g. 9:00 and 12:00) or the same hour, or cover every hour×minute pair.',
+      error: t('work.schedule.error.grid'),
     }
   }
 
@@ -255,11 +251,11 @@ export function parseTimeInput(value: string): ClockTime | null {
 export function buildWeeklyDraft(
   draft: RoutineScheduleDraft,
 ): { ok: true; schedule: string } | { ok: false; error: string } {
-  if (draft.days.length === 0) return { ok: false, error: 'Pick at least one day.' }
-  if (draft.times.length === 0) return { ok: false, error: 'Add at least one time.' }
+  if (draft.days.length === 0) return { ok: false, error: t('work.schedule.error.pickDay') }
+  if (draft.times.length === 0) return { ok: false, error: t('work.schedule.error.addTime') }
   const times = uniqueTimes(draft.times)
   if (times.length !== draft.times.length)
-    return { ok: false, error: 'Each time can be listed once.' }
+    return { ok: false, error: t('work.schedule.error.duplicateTime') }
   return { ok: true, schedule: humanSchedule(draft.days, times, draft.tz) }
 }
 
@@ -308,7 +304,7 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
   if (routine.system) {
     return {
       kind: 'readonly',
-      reason: 'System job. Maru cannot change its schedule.',
+      reason: t('work.schedule.readonly.system'),
     }
   }
   if (routine.weekly) return { kind: 'weekly' }
@@ -318,8 +314,8 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
     return {
       kind: 'readonly',
       reason: routine.cronExpr
-        ? `Custom cron expression (${routine.cronExpr}). Maru cannot edit this schedule.`
-        : 'This cron job has no expression Maru can read.',
+        ? t('work.schedule.readonly.customCron', { expr: routine.cronExpr })
+        : t('work.schedule.readonly.noCron'),
     }
   }
   if (kind === 'every') {
@@ -327,37 +323,33 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
     if (interval) return { kind: 'interval', ...interval }
     return {
       kind: 'readonly',
-      reason: 'This interval is shorter than a minute or uneven. Maru cannot edit this schedule.',
+      reason: t('work.schedule.readonly.interval'),
     }
   }
   if (kind === 'at') return { kind: 'once', atMs: routine.atMs ?? null }
   return {
     kind: 'readonly',
-    reason: 'This routine runs on a trigger, not a clock. Maru cannot edit this schedule.',
+    reason: t('work.schedule.readonly.trigger'),
   }
 }
 
 export function describeEvery(everyMs: number): string {
   if (everyMs % HOUR_MS === 0) {
-    const hours = everyMs / HOUR_MS
-    return hours === 1 ? 'Every hour' : `Every ${hours} hours`
+    return t('work.schedule.everyHours', { count: everyMs / HOUR_MS })
   }
   if (everyMs % MINUTE_MS === 0) {
-    const minutes = everyMs / MINUTE_MS
-    return minutes === 1 ? 'Every minute' : `Every ${minutes} minutes`
+    return t('work.schedule.everyMinutes', { count: everyMs / MINUTE_MS })
   }
   if (everyMs % 1000 === 0) {
-    const seconds = everyMs / 1000
-    return seconds === 1 ? 'Every second' : `Every ${seconds} seconds`
+    return t('work.schedule.everySeconds', { count: everyMs / 1000 })
   }
-  return `Every ${everyMs} ms`
+  return t('work.schedule.everyMs', { count: everyMs })
 }
 
 export function describeOnce(atMs: number): string {
-  return `Once at ${new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(atMs)}`
+  return t('work.schedule.onceAt', {
+    time: formatDateTime(atMs, { dateStyle: 'medium', timeStyle: 'short' }),
+  })
 }
 
 const INTERVAL_MAX_MS = 7 * 24 * HOUR_MS
@@ -367,16 +359,17 @@ export type BuildScheduleResult<T> =
 
 export function buildInterval(amount: number, unit: IntervalUnit): BuildScheduleResult<number> {
   if (!Number.isInteger(amount) || amount < 1) {
-    return { ok: false, error: 'Enter a whole number of minutes or hours, 1 or more.' }
+    return { ok: false, error: t('work.schedule.error.wholeNumber') }
   }
   const everyMs = amount * INTERVAL_UNIT_MS[unit]
-  if (everyMs > INTERVAL_MAX_MS) return { ok: false, error: 'Pick an interval of a week or less.' }
+  if (everyMs > INTERVAL_MAX_MS) return { ok: false, error: t('work.schedule.error.maxWeek') }
   return { ok: true, value: everyMs, schedule: describeEvery(everyMs) }
 }
 
 export function buildOnce(atMs: number | null, now: number): BuildScheduleResult<number> {
-  if (atMs === null || !Number.isFinite(atMs)) return { ok: false, error: 'Pick a date and time.' }
-  if (atMs <= now) return { ok: false, error: 'Pick a time in the future.' }
+  if (atMs === null || !Number.isFinite(atMs))
+    return { ok: false, error: t('work.schedule.error.pickDateTime') }
+  if (atMs <= now) return { ok: false, error: t('work.schedule.error.future') }
   return { ok: true, value: atMs, schedule: describeOnce(atMs) }
 }
 

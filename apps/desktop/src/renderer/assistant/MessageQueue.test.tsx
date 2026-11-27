@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setCurrentLanguage } from '../../shared/i18n'
 import { MessageQueue } from './MessageQueue'
 import { createMessageQueueStore } from './messageQueueModel'
 import { UiProvider } from './ui'
@@ -215,5 +216,17 @@ describe('MessageQueue', () => {
       { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
     )
     expect(container.querySelector('[data-testid="message-queue"]')).toBeNull()
+  })
+
+  describe('in Korean', () => {
+    beforeEach(() => setCurrentLanguage('ko', ['ko-KR']))
+    afterEach(() => setCurrentLanguage('en', ['en-US']))
+
+    it('shows the queue in Korean', () => {
+      renderQueue()
+      expect(screen.getByText('2개 대기 중')).toBeTruthy()
+      expect(screen.getAllByRole('button', { name: '지금 보내기' })).toHaveLength(2)
+      expect(screen.getByRole('listbox', { name: '메시지 대기열' })).toBeTruthy()
+    })
   })
 })

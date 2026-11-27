@@ -54,6 +54,7 @@ import {
 import { selectAgentPending, selectAgents } from './store'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
+import { t as translate, useT, type T } from '../i18n'
 import { useJobSubtitles } from './useJobSubtitles'
 
 export type SettingsSection =
@@ -86,17 +87,19 @@ type Props = {
   onResizeDragChange(dragging: boolean): void
 }
 
-function deleteDisabledReason(agent: Agent, serverConnected: boolean): string | null {
-  if (agent.isDefault) return 'The default bot cannot be deleted.'
-  if (!serverConnected) return 'Connect to Maru Server to delete a bot.'
+function deleteDisabledReason(agent: Agent, serverConnected: boolean, t: T): string | null {
+  if (agent.isDefault) return t('sidebar.deleteDefaultBot')
+  if (!serverConnected) return t('sidebar.deleteNeedsServer')
   return null
 }
 
 function botLabel(name: string, agent: Agent, working: boolean): string {
-  const unread = agent.unread ? `, ${agent.unread} unread` : ''
   const action = botPresence(agent, working)
-  const title = agent.title ? `, ${agent.title}` : ''
-  return `${name}${title}${action ? `, ${action}` : ''}${unread}`
+  const parts = [name]
+  if (agent.title) parts.push(agent.title)
+  if (action) parts.push(action)
+  if (agent.unread) parts.push(translate('sidebar.unreadCount', { count: agent.unread }))
+  return parts.join(', ')
 }
 
 function railTooltip(
@@ -221,6 +224,7 @@ function GroupRow({
   onEdit(): void
   onDelete(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
@@ -229,7 +233,7 @@ function GroupRow({
     .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
     .join(', ')
   const compact = layout === 'rail'
-  const botCount = group.memberIds.length === 1 ? '1 bot' : `${String(group.memberIds.length)} bots`
+  const botCount = t('sidebar.botCount', { count: group.memberIds.length })
   const hintLabel = compact
     ? memberNames
       ? `${group.name} · ${memberNames}`
@@ -282,20 +286,20 @@ function GroupRow({
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
             <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
-              Open
+              {t('common.open')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
-              Edit team
+              {t('sidebar.editTeam')}
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => void setGroupMuted(group.sessionKey, !muted)}
             >
-              {muted ? 'Unmute notifications' : 'Mute notifications'}
+              {muted ? t('sidebar.unmuteNotifications') : t('sidebar.muteNotifications')}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item className="menu-item" data-tone="danger" onSelect={onDelete}>
-              Delete team
+              {t('sidebar.deleteTeam')}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -335,10 +339,11 @@ function BotMenu({
   gridCell?: boolean
   children: ReactElement
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
-  const deleteReason = deleteDisabledReason(agent, serverConnected)
+  const deleteReason = deleteDisabledReason(agent, serverConnected, t)
   const muted = useNotificationSettings().mutedAgents.includes(agent.id)
 
   return (
@@ -370,7 +375,7 @@ function BotMenu({
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
             <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
-              Open
+              {t('common.open')}
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
@@ -383,19 +388,19 @@ function BotMenu({
                 pinAgent(agent.id)
               }}
             >
-              {pinned ? 'Unpin' : 'Pin'}
+              {pinned ? t('sidebar.unpin') : t('sidebar.pin')}
             </DropdownMenu.Item>
             {onMoveUp && onMoveDown && (
               <>
                 <DropdownMenu.Item className="menu-item" disabled={!canMoveUp} onSelect={onMoveUp}>
-                  Move up
+                  {t('sidebar.moveUp')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   className="menu-item"
                   disabled={!canMoveDown}
                   onSelect={onMoveDown}
                 >
-                  Move down
+                  {t('sidebar.moveDown')}
                 </DropdownMenu.Item>
               </>
             )}
@@ -410,19 +415,19 @@ function BotMenu({
                 hideAgent(agent.id)
               }}
             >
-              {hidden ? 'Show in roster' : 'Hide bot'}
+              {hidden ? t('sidebar.showInRoster') : t('sidebar.hideBot')}
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => void setAgentMuted(agent.id, !muted)}
             >
-              {muted ? 'Unmute notifications' : 'Mute notifications'}
+              {muted ? t('sidebar.unmuteNotifications') : t('sidebar.muteNotifications')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onInfo}>
-              Bot info
+              {t('sidebar.botInfo')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
-              Edit agent
+              {t('sidebar.editAgent')}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item
@@ -432,7 +437,7 @@ function BotMenu({
               title={deleteReason ?? undefined}
               onSelect={onDelete}
             >
-              Delete bot
+              {t('sidebar.deleteBot')}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -464,6 +469,7 @@ function PinnedTile({
   onInfo(): void
   onDelete(): void
 }) {
+  useT()
   const state = useAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
@@ -518,7 +524,7 @@ function PinnedTile({
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'xl'} />
             <BotComputerMark agent={agent} />
-            <CountBadge count={badgeCount} label="unread" />
+            <CountBadge count={badgeCount} />
           </span>
           {!rail && <span className="agent-tile-name">{appearance.displayName}</span>}
         </button>
@@ -554,6 +560,7 @@ function UnpinnedRow({
   onInfo(): void
   onDelete(): void
 }) {
+  useT()
   const state = useAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
@@ -603,7 +610,7 @@ function UnpinnedRow({
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
             <BotComputerMark agent={agent} />
-            <CountBadge count={badgeCount} label="unread" />
+            <CountBadge count={badgeCount} />
           </span>
           {!rail && (
             <span className="bot-row-text">
@@ -640,6 +647,7 @@ function HiddenRow({
   onInfo(): void
   onDelete(): void
 }) {
+  useT()
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
   const working = useBotWorking(agent.id)
@@ -669,7 +677,7 @@ function HiddenRow({
           <span className="bot-row-avatar">
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
             <BotComputerMark agent={agent} />
-            <CountBadge count={badgeCount} label="unread" />
+            <CountBadge count={badgeCount} />
           </span>
           <span className="bot-row-text">
             <span className="bot-row-name">{appearance.displayName}</span>
@@ -690,16 +698,17 @@ function UserChip({
   onOpenSettings(section: SettingsSection): void
   onConnectApps(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const compact = layout === 'rail'
   return (
     <div className="user-chip-row">
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className="user-chip" aria-label="Account menu">
+        <DropdownMenu.Trigger className="user-chip" aria-label={t('sidebar.accountMenu')}>
           <span className="avatar" data-size="sm" data-glyph="initial" data-variant="user">
-            Y
+            {t('sidebar.youInitial')}
           </span>
-          {!compact && <span className="user-chip-name">You</span>}
+          {!compact && <span className="user-chip-name">{t('sidebar.you')}</span>}
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content
@@ -708,26 +717,31 @@ function UserChip({
             side="top"
             align="start"
             sideOffset={6}
-            aria-label="Account"
+            aria-label={t('sidebar.account')}
           >
             <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('usage')}>
               <Icon name="usage" />
-              Usage
+              {t('sidebar.usage')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('connection')}>
               <Icon name="globe" />
-              Connection
+              {t('sidebar.connection')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('general')}>
               <Icon name="settings" />
-              Settings
+              {t('sidebar.settings')}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       {!compact && (
         <>
-          <IconButton label="Connect apps" icon="apps" hintSide="top" onClick={onConnectApps} />
+          <IconButton
+            label={t('sidebar.connectApps')}
+            icon="apps"
+            hintSide="top"
+            onClick={onConnectApps}
+          />
           <SidebarUpdateButton hintSide="top" />
         </>
       )}
@@ -749,6 +763,7 @@ export function Sidebar({
   onCollapseToRail,
   onResizeDragChange,
 }: Props) {
+  const t = useT()
   const handleNewBot = onNewBot ?? (() => undefined)
   const { store } = useAssistant()
   const state = useAssistantState()
@@ -925,9 +940,9 @@ export function Sidebar({
       data-theme={resolvedTheme}
       data-material={appearance.material}
       style={appearance.material === 'solid' ? { backgroundColor: sidebarBg } : undefined}
-      aria-label="Bot roster"
+      aria-label={t('sidebar.botRoster')}
     >
-      <nav className="sidebar-scroll" aria-label="Bots">
+      <nav className="sidebar-scroll" aria-label={t('sidebar.bots')}>
         {pinned.length > 0 && (
           <div
             className={layout === 'rail' ? 'bot-rail-stack' : 'agent-grid'}
@@ -937,7 +952,7 @@ export function Sidebar({
                 ? undefined
                 : ({ '--agent-grid-cols': String(columns) } as CSSProperties)
             }
-            aria-label="Pinned bots"
+            aria-label={t('sidebar.pinnedBots')}
           >
             {pinned.map((agent, index) => (
               <PinnedTile
@@ -962,7 +977,10 @@ export function Sidebar({
         )}
 
         {unpinned.length > 0 && (
-          <ul className={layout === 'rail' ? 'bot-rail-stack' : 'bot-list'} aria-label="Bots">
+          <ul
+            className={layout === 'rail' ? 'bot-rail-stack' : 'bot-list'}
+            aria-label={t('sidebar.bots')}
+          >
             {unpinned.map((agent, index) => (
               <li key={agent.id}>
                 <UnpinnedRow
@@ -984,7 +1002,7 @@ export function Sidebar({
         )}
 
         {layout !== 'rail' && hidden.length > 0 && (
-          <div className="hidden-bots" role="group" aria-label="Hidden bots">
+          <div className="hidden-bots" role="group" aria-label={t('sidebar.hiddenBotsLabel')}>
             <button
               type="button"
               className="hidden-bots-toggle"
@@ -992,10 +1010,10 @@ export function Sidebar({
               onClick={() => setHiddenOpen((open) => !open)}
             >
               <Icon name={hiddenOpen ? 'chevronDown' : 'chevronRight'} size={14} />
-              <span>Hidden bots {String(hidden.length)}</span>
+              <span>{t('sidebar.hiddenBots', { count: hidden.length })}</span>
             </button>
             {hiddenOpen && (
-              <ul className="bot-list" aria-label="Hidden bots list">
+              <ul className="bot-list" aria-label={t('sidebar.hiddenBotsList')}>
                 {hidden.map((agent) => (
                   <li key={agent.id}>
                     <HiddenRow
@@ -1022,7 +1040,7 @@ export function Sidebar({
             {(pinned.length > 0 || unpinned.length > 0) && (
               <div className="bot-rail-divider" role="separator" />
             )}
-            <ul className="bot-rail-stack" aria-label="Hidden bots">
+            <ul className="bot-rail-stack" aria-label={t('sidebar.hiddenBotsLabel')}>
               {hidden.map((agent) => (
                 <li key={agent.id}>
                   <UnpinnedRow
@@ -1045,23 +1063,23 @@ export function Sidebar({
         )}
 
         {layout !== 'rail' && (
-          <div className="groups-section" role="group" aria-label="Teams">
+          <div className="groups-section" role="group" aria-label={t('sidebar.teams')}>
             <div className="groups-header">
-              <span className="groups-heading">Teams</span>
-              <Hint label="New team" side="right">
+              <span className="groups-heading">{t('sidebar.teams')}</span>
+              <Hint label={t('sidebar.newTeam')} side="right">
                 <button
                   type="button"
                   className="groups-new"
-                  aria-label="New team"
+                  aria-label={t('sidebar.newTeam')}
                   onClick={() => setCreatingGroup(true)}
                 >
                   <Icon name="compose" size={14} />
-                  <span>New team</span>
+                  <span>{t('sidebar.newTeam')}</span>
                 </button>
               </Hint>
             </div>
             {groups.length > 0 && (
-              <ul className="group-list" aria-label="Teams">
+              <ul className="group-list" aria-label={t('sidebar.teams')}>
                 {groups.map((group) => (
                   <li key={group.id}>
                     <GroupRow
@@ -1093,7 +1111,7 @@ export function Sidebar({
             {(pinned.length > 0 || unpinned.length > 0 || hidden.length > 0) && (
               <div className="bot-rail-divider" role="separator" />
             )}
-            <ul className="bot-rail-stack" aria-label="Teams">
+            <ul className="bot-rail-stack" aria-label={t('sidebar.teams')}>
               {groups.map((group) => (
                 <li key={group.id}>
                   <GroupRow
@@ -1124,20 +1142,25 @@ export function Sidebar({
         {layout === 'rail' ? (
           <div className="sidebar-rail-actions">
             <IconButton
-              label="Expand sidebar"
+              label={t('sidebar.expandSidebar')}
               icon="sidebar"
               hintSide="right"
               onClick={onToggleCollapsed}
             />
-            <IconButton label="New bot" icon="plus" hintSide="right" onClick={handleNewBot} />
             <IconButton
-              label="New team"
+              label={t('sidebar.newBot')}
+              icon="plus"
+              hintSide="right"
+              onClick={handleNewBot}
+            />
+            <IconButton
+              label={t('sidebar.newTeam')}
               icon="compose"
               hintSide="right"
               onClick={() => setCreatingGroup(true)}
             />
             <IconButton
-              label="Connect apps"
+              label={t('sidebar.connectApps')}
               icon="apps"
               hintSide="right"
               onClick={() => setConnectAppsOpen(true)}
@@ -1187,7 +1210,7 @@ export function Sidebar({
         />
       )}
       <PanelResizeHandle
-        label="Resize sidebar"
+        label={t('sidebar.resizeSidebar')}
         edge="end"
         value={layout === 'rail' ? SIDEBAR_RAIL_WIDTH : width}
         min={widthMin}

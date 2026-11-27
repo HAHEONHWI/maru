@@ -7,6 +7,7 @@ import { TerminalScreen } from '../runs/terminal/TerminalScreen'
 import type { TerminalTransport } from '../runs/terminal/transport'
 import { useGhosttyTerminal } from '../runs/terminal/useGhosttyTerminal'
 import { WatchingPill } from '../workspace/WatchingPill'
+import { t } from '../i18n'
 import { useAssistant } from './context'
 
 function toMode(control: RunControl): WorkerTerminalMode {
@@ -65,7 +66,7 @@ export function ServerWorkerTerminal({
       rows: number,
     ): Promise<{ ok: true } | { ok: false; error: string }> => {
       if (!api?.terminalAttach || !api.onTerminalData || !api.onTerminalStatus) {
-        return { ok: false, error: 'Server Worker terminal is unavailable.' }
+        return { ok: false, error: t('work.terminal.unavailable') }
       }
       sizeRef.current = { cols, rows }
       const result = await api.terminalAttach({

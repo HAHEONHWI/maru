@@ -9,6 +9,7 @@ import {
   renderMarkdown,
   selectMatrix,
   shotName,
+  untranslatedSummary,
 } from "./ui-audit.mjs";
 
 test("parseArgs keeps the defaults and reads lists", () => {
@@ -173,7 +174,7 @@ test("every state has a unique id and a known scenario", () => {
     assert.deepEqual(state?.enter, ["avatar-roster", kind], id);
   }
   const mention = STATES.find((state) => state.id === "group-mention");
-  assert.equal(mention?.scenario, "default");
+  assert.equal(mention?.scenario, "group");
   assert.deepEqual(mention?.enter, ["group-mention"]);
   const mentionUuid = STATES.find((state) => state.id === "mention-uuid");
   assert.equal(mentionUuid?.scenario, "uuid-bots");
@@ -288,14 +289,14 @@ test("group-live waits for the group activity row instead of data-streaming", as
   };
   const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? "Chief of Staff: Search shared notes" : null,
-    textContent: "Search shared notes",
+      name === "aria-label" ? 'Chief of Staff: Searching memory for "shared notes decision"' : null,
+    textContent: 'Searching memory for "shared notes decision"',
     querySelector: () => null,
   };
   const thread = {
     get textContent() {
       return activityReady
-        ? "What did we decide about the shared notes? Search shared notes"
+        ? 'What did we decide about the shared notes? Searching memory for "shared notes decision"'
         : "What did we decide about the shared notes?";
     },
     querySelectorAll: (selector) =>
@@ -322,7 +323,7 @@ test("group-live waits for the group activity row instead of data-streaming", as
 test("group-live-reply waits for a dots-only activity row while the bot writes", async () => {
   let clicked = false;
   let dots = 0;
-  let label = "Read launch brief";
+  let label = 'Searching memory for "launch brief"';
   const button = {
     getAttribute: (name) => (name === "aria-label" ? "Studio, 2 bots" : null),
     click: () => {
@@ -337,7 +338,7 @@ test("group-live-reply waits for a dots-only activity row while the bot writes",
   };
   const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? "Writing: Read launch brief" : null,
+      name === "aria-label" ? 'Writing: Searching memory for "launch brief"' : null,
     get textContent() {
       return label;
     },
@@ -563,4 +564,33 @@ test("renderMarkdown lists findings by kind and every shot", () => {
   assert.match(markdown, /default__chat__min__dark\.png/);
   assert.match(markdown, /div\.a\/b: too wide/);
   assert.match(markdown, /No machine findings\./);
+});
+
+test("the sweep runs both languages and names Korean shots apart", () => {
+  const all = selectMatrix(parseArgs([]));
+  assert.deepEqual(all.langs, ["en", "ko"]);
+  const ko = selectMatrix(parseArgs(["--langs", "ko"]));
+  assert.deepEqual(ko.langs, ["ko"]);
+  assert.throws(
+    () => selectMatrix(parseArgs(["--langs", "fr"])),
+    /unknown language: fr/,
+  );
+  assert.equal(
+    shotName("default", "chat", "min", "dark"),
+    "default__chat__min__dark.png",
+  );
+  assert.equal(
+    shotName("default", "chat", "min", "dark", "ko"),
+    "default__chat__min__dark__ko.png",
+  );
+});
+
+test("untranslatedSummary counts English text left in Korean shots", () => {
+  assert.equal(untranslatedSummary([{ state: "chat", untranslated: [] }]), "");
+  const summary = untranslatedSummary([
+    { state: "chat", untranslated: ["Send"] },
+    { state: "palette", untranslated: ["Send", "title=Close"] },
+  ]);
+  assert.match(summary, /\| Send \| 2 \| chat, palette \|/);
+  assert.match(summary, /\| title=Close \| 1 \| palette \|/);
 });

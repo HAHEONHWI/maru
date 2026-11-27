@@ -1,5 +1,6 @@
 import type { ListedArtifact } from '../../shared/artifactList'
 import { nfc } from '../../shared/nfc'
+import { t } from '../i18n'
 
 export type ChoiceDocument = {
   readonly id: string
@@ -81,10 +82,12 @@ function documentRow(
   titleOf: ((document: ChoiceDocument) => string) | undefined,
 ): Built {
   const title = displayTitle(titleOf ? titleOf(document) : document.title)
-  const kind = document.kind === 'collection' ? 'Collection' : 'Document'
+  const kind = document.kind === 'collection' ? t('artifacts.collection') : t('artifacts.document')
   const conversation = conversationLabel(document.conversation, files)
   const date = document.updated.slice(0, 10)
-  const detail = conversation ? `${kind} · ${conversation} · ${date}` : `${kind} · ${date}`
+  const detail = conversation
+    ? t('artifacts.choice.detailInChat', { kind, conversation, date })
+    : t('artifacts.choice.detail', { kind, date })
   const name = document.name ? nfc(document.name) : ''
   return {
     choice: {
@@ -101,7 +104,7 @@ function documentRow(
 
 function displayTitle(value: string): string {
   const title = nfc(value).trim()
-  return title === '' ? 'Untitled' : title
+  return title === '' ? t('artifacts.untitled') : title
 }
 
 function conversationLabel(

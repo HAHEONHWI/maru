@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export type ModelChain = {
   agentId: string
   name: string
@@ -48,23 +50,23 @@ export function parseSaveModelChainInput(
   raw: unknown,
 ): { ok: true; input: SaveModelChainInput } | { ok: false; error: string } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, error: 'Invalid model chain' }
+    return { ok: false, error: t('models.chain.invalid') }
   }
   const { agentId, primary, fallbacks, effort } = raw as Record<string, unknown>
   if (typeof agentId !== 'string' || agentId.trim() === '') {
-    return { ok: false, error: 'Pick a bot' }
+    return { ok: false, error: t('models.chain.pickBot') }
   }
-  if (!isModelRef(primary)) return { ok: false, error: 'Pick a primary model' }
+  if (!isModelRef(primary)) return { ok: false, error: t('models.chain.pickPrimary') }
   const parsedEffort = parseEffort(effort)
   if (!parsedEffort.ok) return parsedEffort
   if (!Array.isArray(fallbacks) || !fallbacks.every(isModelRef)) {
-    return { ok: false, error: 'Each fallback must be a provider/model reference' }
+    return { ok: false, error: t('models.chain.fallbackRef') }
   }
   if (fallbacks.length > MAX_FALLBACKS) {
-    return { ok: false, error: `Use at most ${MAX_FALLBACKS} fallbacks` }
+    return { ok: false, error: t('models.chain.maxFallbacks', { count: MAX_FALLBACKS }) }
   }
   if (new Set(fallbacks).size !== fallbacks.length || fallbacks.includes(primary)) {
-    return { ok: false, error: 'Each model can appear in the chain only once' }
+    return { ok: false, error: t('models.chain.duplicate') }
   }
   return {
     ok: true,
@@ -85,5 +87,5 @@ function parseEffort(
   if (typeof effort === 'string' && effort.length > 0 && effort.length <= 32) {
     return { ok: true, effort }
   }
-  return { ok: false, error: 'Pick an effort' }
+  return { ok: false, error: t('models.chain.pickEffort') }
 }

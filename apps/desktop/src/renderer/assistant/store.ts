@@ -66,6 +66,7 @@ import type {
   SettingsPatch,
 } from '../../shared/session-settings'
 import { PERMISSION_COPY } from '../../shared/session-settings'
+import { t } from '../i18n'
 import { isImageFile, mimeTypeOfFile } from './attachmentModel'
 import { lastPrompt, promptFor, quoteMarkdown, truncateAt } from './messages'
 import {
@@ -843,7 +844,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
           event.reactions,
           previous,
           localEmojis(previous),
-          'Saved on this device only.',
+          t('chat.reaction.savedLocally'),
         ),
       })
     }
@@ -1159,11 +1160,18 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   )
 }
 
-const NO_TEAMS: TeamResult = { ok: false, error: 'Maru Server teams need the desktop app.' }
+const NO_TEAMS: TeamResult = {
+  ok: false,
+  get error() {
+    return t('chat.store.teamsNeedDesktop')
+  },
+}
 
 const NO_ROUTINES: RoutineActionResult = {
   ok: false,
-  error: 'Maru Server routines need the desktop app.',
+  get error() {
+    return t('chat.store.routinesNeedDesktop')
+  },
 }
 
 export type AssistantStore = {
@@ -1267,7 +1275,7 @@ export function createAssistantStore(
             summaries[id] ?? [],
             previous[id] ?? [],
             local[id] ?? [],
-            'Saved on this device only.',
+            t('chat.reaction.savedLocally'),
           )
           if (views.length) reactions[id] = views
         }
@@ -1596,7 +1604,7 @@ export function createAssistantStore(
       api.snapshot().then(
         ({ index, runs, subagents }) =>
           dispatch({ type: 'snapshot', index: pushedIndex ? state.index : index, runs, subagents }),
-        (error: unknown) => showToast(`Couldn’t load your bots: ${errorText(error)}`),
+        (error: unknown) => showToast(t('chat.store.loadBotsFailed', { error: errorText(error) })),
       )
       return () => {
         unsubscribe()
@@ -1702,7 +1710,7 @@ export function createAssistantStore(
       const result = await api
         .retryTurn(sessionKey, turnId)
         .catch((error: unknown): SendResult => ({ ok: false, error: errorText(error) }))
-      if (!result.ok) showToast(`Couldn’t retry: ${result.error}`)
+      if (!result.ok) showToast(t('chat.store.retryFailed', { error: result.error }))
     },
     async react(messageId, emoji) {
       const sessionKey = openSessionKey(state)
@@ -1711,10 +1719,9 @@ export function createAssistantStore(
       const { views, remove } = toggleReaction(current, emoji)
       dispatch({ type: 'reactions-set', sessionKey, messageId, views })
       const wasLocal = current.some((view) => view.emoji === emoji && view.localOnly !== null)
-      const refuser = 'Maru Server'
       let reason: string | null = null
       if (wasLocal || !isServerMessageId(messageId)) {
-        reason = wasLocal ? 'Saved on this device only.' : LOCAL_ONLY_REASON
+        reason = wasLocal ? t('chat.reaction.savedLocally') : t(LOCAL_ONLY_REASON)
       } else {
         try {
           const result = await api.react({ sessionKey, messageId, emoji, remove })
@@ -1725,14 +1732,14 @@ export function createAssistantStore(
               result.reactions,
               latest,
               local,
-              'Saved on this device only.',
+              t('chat.reaction.savedLocally'),
             )
             dispatch({ type: 'reactions-set', sessionKey, messageId, views: merged })
             return
           }
-          reason = `${refuser} didn’t take it: ${result.error}`
+          reason = t('chat.reaction.serverRefused', { error: result.error })
         } catch (error) {
-          reason = `${refuser} didn’t take it: ${errorText(error)}`
+          reason = t('chat.reaction.serverRefused', { error: errorText(error) })
         }
         if (remove) {
           dispatch({ type: 'reactions-set', sessionKey, messageId, views: current })
@@ -1750,9 +1757,9 @@ export function createAssistantStore(
     },
     async setRoutineEnabled(id, enabled) {
       const snapshot = state.optimistic
-      let error = "Couldn't update routine"
+      let error = t('chat.store.updateRoutineFailed')
       const ok = await runOptimisticMutation({
-        failureLabel: "Couldn't update routine",
+        failureLabel: t('chat.store.updateRoutineFailed'),
         apply() {
           dispatch({
             type: 'optimistic',
@@ -1777,9 +1784,11 @@ export function createAssistantStore(
     },
     async runRoutine(id) {
       const routine = selectIndex(state).routines.find((row) => row.id === id)
-      let error = "Couldn't run routine"
+      let error = t('chat.store.runRoutineFailed')
       const ok = await runOptimisticMutation({
-        failureLabel: routine ? `Couldn't run ${routine.name}` : "Couldn't run routine",
+        failureLabel: routine
+          ? t('chat.store.runNamedFailed', { name: routine.name })
+          : t('chat.store.runRoutineFailed'),
         apply() {
           return null
         },
@@ -1816,7 +1825,7 @@ export function createAssistantStore(
     async createAgent(input) {
       const create = api.createAgent
       if (!create) {
-        return { ok: false as const, error: 'Creating bots is unavailable.' }
+        return { ok: false as const, error: t('chat.store.createUnavailable') }
       }
       const name = input.name.trim()
       const serverId = state.index.serverPaired ? crypto.randomUUID() : null
@@ -1824,9 +1833,12 @@ export function createAssistantStore(
       const placeholder = makePlaceholderAgent(placeholderId, name, input.title ?? null)
       const snapshot = state.optimistic
       let createdId: string | null = null
-      let error = `Couldn't create ${name || 'bot'}`
+      const createFailed = name
+        ? t('chat.store.createNamedFailed', { name })
+        : t('chat.store.createBotFailed')
+      let error = createFailed
       const ok = await runOptimisticMutation({
-        failureLabel: `Couldn't create ${name || 'bot'}`,
+        failureLabel: createFailed,
         apply() {
           dispatch({
             type: 'optimistic',
@@ -1878,9 +1890,9 @@ export function createAssistantStore(
         order: previousOrder,
         appearance,
       }
-      let error = `Couldn't delete ${name}`
+      let error = t('chat.store.deleteFailed', { name })
       const ok = await runOptimisticMutation({
-        failureLabel: `Couldn't delete ${name}`,
+        failureLabel: t('chat.store.deleteFailed', { name }),
         apply() {
           clearPinnedAgent(agentId)
           clearHiddenAgent(agentId)
@@ -1913,11 +1925,11 @@ export function createAssistantStore(
     modelChains: () =>
       api.modelChains
         ? api.modelChains()
-        : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
+        : Promise.resolve({ ok: false, error: t('chat.store.modelFallbacksNeedDesktop') } as const),
     saveModelChain: (input) =>
       api.saveModelChain
         ? api.saveModelChain(input)
-        : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
+        : Promise.resolve({ ok: false, error: t('chat.store.modelFallbacksNeedDesktop') } as const),
   }
   return store
 }
@@ -1928,27 +1940,31 @@ function settingsPatchNotice(
 ): { agentId: string; label: string; rawText: string } | null {
   const parts: string[] = []
   if (patch.model !== undefined) {
-    parts.push(patch.model ? `Model set to ${patch.model}` : 'Model reset to agent default')
+    parts.push(
+      patch.model
+        ? t('chat.settings.modelSet', { model: patch.model })
+        : t('chat.settings.modelReset'),
+    )
   }
   if (patch.thinkingLevel !== undefined) {
     parts.push(
       patch.thinkingLevel
-        ? `Reasoning set to ${patch.thinkingLevel}`
-        : 'Reasoning reset to agent default',
+        ? t('chat.settings.reasoningSet', { level: patch.thinkingLevel })
+        : t('chat.settings.reasoningReset'),
     )
   }
   if (patch.permissionMode !== undefined) {
     const mode = patch.permissionMode
     parts.push(
       mode
-        ? `Permission set to ${PERMISSION_COPY[mode].label}`
-        : 'Permission reset to agent default',
+        ? t('chat.settings.permissionSet', { mode: PERMISSION_COPY[mode].label })
+        : t('chat.settings.permissionReset'),
     )
   }
   if (parts.length === 0) return null
   return {
     agentId,
-    label: `Settings changed · ${parts[0] ?? 'Updated'}`,
+    label: t('chat.settings.changed', { change: parts[0] ?? t('chat.settings.updated') }),
     rawText: parts.join('. '),
   }
 }

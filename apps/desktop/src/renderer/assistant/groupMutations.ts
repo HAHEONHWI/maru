@@ -8,11 +8,14 @@ import { isServerTeam, teamSessionKey } from '../../shared/teams'
 import { deleteBotGroup, getBotGroup, updateBotGroup, type CreateBotGroupInput } from './groups'
 import { runOptimisticMutation } from './optimisticMutation'
 import type { AssistantStore } from './store'
+import { t } from '../i18n'
 
 export type GroupStore = Pick<AssistantStore, 'getState' | 'dispatch'> &
   Partial<Pick<AssistantStore, 'createTeam' | 'updateTeam' | 'deleteTeam'>>
 
-const NO_TEAMS = { ok: false as const, error: 'Maru Server teams need the desktop app.' }
+function noTeams() {
+  return { ok: false as const, error: t('sidebar.team.needsDesktop') }
+}
 
 export function createTeamOptimistic(
   store: GroupStore,
@@ -22,14 +25,14 @@ export function createTeamOptimistic(
   const name = draft.name.trim()
   const memberIds = normalizeGroupMembers(draft.coordinatorId, draft.memberIds)
   return runOptimisticMutation<null>({
-    failureLabel: `Couldn't create team ${name}`,
+    failureLabel: t('sidebar.team.createFailed', { name }),
     apply: () => null,
     rollback: () => undefined,
     async commit() {
-      if (!memberIds || !name) return { ok: false, error: GROUP_MEMBERS_HINT }
+      if (!memberIds || !name) return { ok: false, error: groupMembersHint() }
       const result =
         (await store.createTeam?.({ id, name, coordinatorId: draft.coordinatorId, memberIds })) ??
-        NO_TEAMS
+        noTeams()
       if (!result.ok) return result
       store.dispatch({
         type: 'select-group',
@@ -42,7 +45,9 @@ export function createTeamOptimistic(
   })
 }
 
-export const GROUP_MEMBERS_HINT = `Pick ${String(MIN_GROUP_MEMBERS)}–${String(MAX_GROUP_MEMBERS)} bots including the coordinator.`
+export function groupMembersHint(): string {
+  return t('sidebar.team.membersHint', { min: MIN_GROUP_MEMBERS, max: MAX_GROUP_MEMBERS })
+}
 
 export function updateGroupOptimistic(
   store: GroupStore,
@@ -54,18 +59,18 @@ export function updateGroupOptimistic(
   if (before && isServerTeam(before)) {
     const memberIds = normalizeGroupMembers(before.coordinatorId, patch.memberIds)
     return runOptimisticMutation<null>({
-      failureLabel: `Couldn't save ${before.name}`,
+      failureLabel: t('sidebar.team.saveFailed', { name: before.name }),
       apply: () => null,
       rollback: () => undefined,
       async commit() {
-        if (!memberIds || !name) return { ok: false, error: GROUP_MEMBERS_HINT }
+        if (!memberIds || !name) return { ok: false, error: groupMembersHint() }
         return (
           (await store.updateTeam?.({
             id: before.id,
             name,
             coordinatorId: before.coordinatorId,
             memberIds,
-          })) ?? NO_TEAMS
+          })) ?? noTeams()
         )
       },
     })
@@ -80,13 +85,13 @@ export function deleteGroupOptimistic(
 ): Promise<boolean> {
   if (isServerTeam(group)) {
     return runOptimisticMutation<null>({
-      failureLabel: `Couldn't delete ${group.name}`,
+      failureLabel: t('sidebar.team.deleteFailed', { name: group.name }),
       apply() {
         onRemoved?.()
         return null
       },
       rollback: () => undefined,
-      commit: async () => (await store.deleteTeam?.(group.id)) ?? NO_TEAMS,
+      commit: async () => (await store.deleteTeam?.(group.id)) ?? noTeams(),
     })
   }
   deleteBotGroup(group.id)

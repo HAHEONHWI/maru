@@ -14,7 +14,8 @@ import { runOptimisticMutation } from './optimisticMutation'
 import { StartWorkerDialog } from './StartWorkerDialog'
 import { useJobs } from './useJobs'
 import { WorkerDeviceChip } from './WorkerRows'
-import { isLiveWorker } from './workerView'
+import { isLiveWorker, workerKindLabel } from './workerView'
+import { useT, type MessageKey } from '../i18n'
 import { selectCurrentAgent, type AssistantState } from './store'
 
 type StatusFilter = 'all' | JobStatus
@@ -31,6 +32,18 @@ const STATUS_FILTERS: StatusFilter[] = [
   'cancelled',
 ]
 
+const FILTER_LABELS: Record<StatusFilter, MessageKey> = {
+  all: 'work.filter.all',
+  running: 'work.filter.running',
+  waiting: 'work.filter.waiting',
+  blocked: 'work.filter.blocked',
+  queued: 'work.filter.queued',
+  stale: 'work.filter.stale',
+  done: 'work.filter.done',
+  failed: 'work.filter.failed',
+  cancelled: 'work.filter.cancelled',
+}
+
 function openInPane(key: SessionKey): void {
   openSessionInPane(key)
 }
@@ -44,6 +57,7 @@ function JobRow({
   now: number
   onDismiss(jobId: string): void
 }) {
+  const t = useT()
   const start = Date.parse(job.startedAt)
   const elapsed = Number.isFinite(start) ? formatDuration(Math.max(0, now - start)) : null
   return (
@@ -67,13 +81,13 @@ function JobRow({
           )}
           <span>
             {job.stale || job.status === 'stale'
-              ? 'unknown/stale'
+              ? t('work.jobs.unknownStale')
               : job.stopRequested && isLiveWorker(job)
-                ? 'stopping'
-                : job.status}
+                ? t('work.jobs.stopping')
+                : t(FILTER_LABELS[job.status])}
           </span>
           <span aria-hidden="true">·</span>
-          <span>{job.kind}</span>
+          <span>{workerKindLabel(job.kind)}</span>
           {job.progress && (
             <>
               <span aria-hidden="true">·</span>
@@ -85,14 +99,14 @@ function JobRow({
         <span className="job-row-actions">
           {job.links?.url && (
             <a className="link-button" href={job.links.url} target="_blank" rel="noreferrer">
-              Open
+              {t('common.open')}
             </a>
           )}
           {(job.seen === undefined
             ? job.stale || job.status === 'stale'
             : !job.seen && !isLiveWorker(job)) && (
             <button type="button" className="link-button" onClick={() => onDismiss(job.id)}>
-              Dismiss
+              {t('work.dismiss')}
             </button>
           )}
         </span>
@@ -110,6 +124,7 @@ export function JobsPanel({
   agentId: string | null
   now: number
 }) {
+  const t = useT()
   const { workers: api } = useAssistant()
   const agent = selectCurrentAgent(state)
   const link = botConnection(state.index)
@@ -134,7 +149,7 @@ export function JobsPanel({
   }, [gaps])
 
   if (!window.maru?.runs && !api) {
-    return <p className="runs-note">Workers need the desktop app.</p>
+    return <p className="runs-note">{t('work.jobs.needsDesktop')}</p>
   }
 
   return (
@@ -147,7 +162,7 @@ export function JobsPanel({
             disabled={Boolean(serverNote)}
             onClick={() => setStarting(true)}
           >
-            New Worker
+            {t('work.newWorker')}
           </button>
         ) : null}
         {window.maru?.runs && <NewTerminalButton />}
@@ -156,9 +171,9 @@ export function JobsPanel({
       <section className="rail-card" aria-labelledby="rail-jobs">
         <h3 className="rail-card-title" id="rail-jobs">
           <Icon name="bolt" size={14} />
-          Workers{agent ? ` · ${agent.name}` : ''}
+          {agent ? t('work.jobs.titleWithBot', { name: agent.name }) : t('work.workers')}
         </h3>
-        <div className="job-filters" role="toolbar" aria-label="Filter workers by status">
+        <div className="job-filters" role="toolbar" aria-label={t('work.jobs.filterLabel')}>
           {STATUS_FILTERS.map((value) => (
             <button
               key={value}
@@ -167,13 +182,13 @@ export function JobsPanel({
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
             >
-              {value}
+              {t(FILTER_LABELS[value])}
             </button>
           ))}
         </div>
         {hasRoutines && (
           <div className="job-routines-toggle">
-            <label htmlFor="jobs-show-routines">Show routine runs</label>
+            <label htmlFor="jobs-show-routines">{t('work.jobs.showRoutines')}</label>
             <Switch.Root
               id="jobs-show-routines"
               className="switch"
@@ -189,7 +204,7 @@ export function JobsPanel({
             {serverNote.text}
           </p>
         ) : jobs.length === 0 ? (
-          <p className="runs-note">No Workers yet.</p>
+          <p className="runs-note">{t('work.jobs.empty')}</p>
         ) : (
           <ul className="rail-list">
             {jobs.map((job) => (
@@ -200,7 +215,7 @@ export function JobsPanel({
                 onDismiss={(jobId) => {
                   if (!agentId || !api) return
                   void runOptimisticMutation({
-                    failureLabel: "Couldn't dismiss worker",
+                    failureLabel: t('work.jobs.dismissFailed'),
                     apply() {
                       return jobId
                     },

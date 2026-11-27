@@ -3,6 +3,7 @@ import {
   type ServerConnectionState,
   type ServerConnectorResult,
 } from '../../shared/server-connectors'
+import { formatDateTime, t } from '../i18n'
 
 export type Notice = { tone: 'ok' | 'pending' | 'error' | 'muted'; text: string }
 
@@ -24,28 +25,30 @@ function checkedAt(value: string | null): string | null {
   const at = new Date(value)
   return Number.isNaN(at.getTime())
     ? null
-    : at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    : formatDateTime(at, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export function connectionSummary(connection: ServerConnection): string {
   switch (connection.state) {
     case 'connected': {
-      const count = `${String(connection.tools.length)} ${connection.tools.length === 1 ? 'tool' : 'tools'}`
+      const count = t('connectors.summary.tools', { count: connection.tools.length })
       const when = checkedAt(connection.toolsFetchedAt)
-      const summary = when ? `${count} · checked ${when}` : count
+      const summary = when ? t('connectors.summary.checked', { tools: count, when }) : count
       return connection.detail ? `${summary} · ${connection.detail}` : summary
     }
     case 'loading':
-      return 'Connecting and listing tools…'
+      return t('connectors.summary.loading')
     case 'needs_auth':
-      return connection.detail ?? 'Sign in to use this account.'
+      return connection.detail ?? t('connectors.summary.needsAuth')
     case 'needs_permission': {
       const missing = connection.detail ?? connection.lastError
-      return missing ? `Missing permission: ${missing}` : 'The service refused a permission.'
+      return missing
+        ? t('connectors.summary.missingPermission', { missing })
+        : t('connectors.summary.refusedPermission')
     }
     case 'error':
-      return connection.lastError ?? connection.detail ?? 'The service could not be reached.'
+      return connection.lastError ?? connection.detail ?? t('connectors.summary.unreachable')
     case 'disabled':
-      return 'Hidden from bots while the connector is off.'
+      return t('connectors.summary.disabled')
   }
 }

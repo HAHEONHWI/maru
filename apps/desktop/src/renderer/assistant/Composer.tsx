@@ -25,6 +25,7 @@ import {
 import { Icon } from './icons'
 import { MentionText } from './MentionText'
 import { MentionPicker } from './MentionPicker'
+import { useT } from '../i18n'
 import { IconButton } from './ui'
 
 export type ComposerHandle = {
@@ -65,7 +66,7 @@ export function Composer({
   compact = false,
   running,
   stopping = false,
-  runningSendLabel = 'Queue message',
+  runningSendLabel,
   disabled,
   leading,
   trailing,
@@ -78,6 +79,7 @@ export function Composer({
   draftKey = null,
   mentionMembers,
 }: Props) {
+  const t = useT()
   const mentionListId = useId()
   const storedDraft = () => (draftKey ? composerDrafts.get(draftKey) : '')
   const [text, setLocalText] = useState(storedDraft)
@@ -187,7 +189,11 @@ export function Composer({
     const accepted = incoming.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
     setError(
       tooLarge.length
-        ? `${tooLarge.map((file) => file.name).join(', ')} ${tooLarge.length > 1 ? 'are' : 'is'} over the ${MAX_LABEL} limit.`
+        ? t('composer.tooLarge', {
+            count: tooLarge.length,
+            names: tooLarge.map((file) => file.name).join(', '),
+            limit: MAX_LABEL,
+          })
         : null,
     )
     if (accepted.length) setPending((current) => [...current, ...accepted.map(toPendingFile)])
@@ -364,25 +370,25 @@ export function Composer({
             role="status"
             aria-label={
               intent.kind === 'reply'
-                ? `Replying to ${intent.sender}`
-                : 'Editing your message. Sending replaces it and the replies after it.'
+                ? t('composer.replyingTo', { name: intent.sender })
+                : t('composer.editingMessage')
             }
           >
             {intent.kind === 'reply' ? (
               <span className="composer-context-text">
-                <span className="composer-context-label">Replying to {intent.sender}</span>
+                <span className="composer-context-label">
+                  {t('composer.replyingTo', { name: intent.sender })}
+                </span>
                 <span className="composer-context-quote">{intent.quote}</span>
               </span>
             ) : (
               <>
                 <Icon name="edit" size={12} />
-                <span className="composer-context-text">
-                  Editing your message. Sending replaces it and the replies after it.
-                </span>
+                <span className="composer-context-text">{t('composer.editingMessage')}</span>
               </>
             )}
             <IconButton
-              label={intent.kind === 'reply' ? 'Cancel reply (Esc)' : 'Cancel edit (Esc)'}
+              label={intent.kind === 'reply' ? t('composer.cancelReply') : t('composer.cancelEdit')}
               icon="close"
               iconSize={12}
               size="sm"
@@ -393,7 +399,7 @@ export function Composer({
         {pending.length > 0 && (
           <AttachmentList
             attachments={attachments}
-            label="Files to send"
+            label={t('composer.filesToSend')}
             size="sm"
             removable
             onRemove={(index) =>
@@ -440,7 +446,11 @@ export function Composer({
           />
         </div>
         <div className="composer-row">
-          <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
+          <IconButton
+            label={t('composer.attachFiles')}
+            icon="plus"
+            onClick={() => picker.current?.click()}
+          />
           <input
             ref={picker}
             type="file"
@@ -455,13 +465,13 @@ export function Composer({
           {leading}
           <span className="composer-row-spacer" />
           {trailing}
-          {!compact && <IconButton label="Voice input (coming soon)" icon="mic" disabled />}
+          {!compact && <IconButton label={t('composer.voiceInput')} icon="mic" disabled />}
           {running && (
             <IconButton
               className="send-button"
               data-variant="stop"
               data-state={stopping ? 'stopping' : undefined}
-              label={stopping ? 'Stopping…' : 'Stop'}
+              label={stopping ? t('composer.stopping') : t('composer.stop')}
               icon="stop"
               iconSize={16}
               disabled={stopping}
@@ -472,7 +482,11 @@ export function Composer({
             type="submit"
             className="send-button"
             label={
-              running ? runningSendLabel : intent?.kind === 'edit' ? 'Send edited message' : 'Send'
+              running
+                ? (runningSendLabel ?? t('composer.queueMessage'))
+                : intent?.kind === 'edit'
+                  ? t('composer.sendEdited')
+                  : t('composer.send')
             }
             icon="arrowUp"
             iconSize={16}

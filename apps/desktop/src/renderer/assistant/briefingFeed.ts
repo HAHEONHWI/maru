@@ -6,6 +6,7 @@ import {
 } from '../../shared/assistant'
 import { isSchedulerProvenance, isSchedulerUserTurn } from './sysEvents'
 import type { TimelineEntry } from './timeline'
+import { t } from '../i18n'
 
 export { isSchedulerProvenance, isSchedulerUserTurn }
 
@@ -51,9 +52,9 @@ export function routineNameForWake(
     if (byId?.name) return byId.name
   }
   const tool = message.provenance?.sourceTool?.toLowerCase()
-  if (tool === 'heartbeat') return 'Heartbeat'
+  if (tool === 'heartbeat') return t('chat.routine.heartbeat')
   if (sessionTitle?.trim()) return sessionTitle.trim()
-  return 'Scheduled run'
+  return t('chat.routine.scheduledRun')
 }
 
 export function routineRuns(input: {

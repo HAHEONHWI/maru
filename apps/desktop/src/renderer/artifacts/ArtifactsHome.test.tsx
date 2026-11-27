@@ -12,9 +12,11 @@ import { setDocumentsApi } from './client'
 import { ArtifactsHome } from './ArtifactsHome'
 import { resetDocumentDocuments } from './documents'
 import { installArtifactListSource, resetArtifactListClient } from './listClient'
+import { setCurrentLanguage } from '../../shared/i18n'
 
 afterEach(() => {
   cleanup()
+  setCurrentLanguage('en', ['en-US'])
   setDocumentsApi(null)
   resetCatalog()
   resetDocumentDocuments()
@@ -39,6 +41,18 @@ function drag(id: string): DataTransfer {
 }
 
 describe('ArtifactsHome', () => {
+  it('shows the sections in Korean', async () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    const api = createDocumentsMemory()
+    setDocumentsApi(api)
+    api.seed([{ id: 'document-plan', title: '', position: 'a0' }])
+    startCatalog(api)
+    render(<ArtifactsHome />)
+    expect(await screen.findByRole('heading', { name: '휴지통' })).toBeTruthy()
+    expect(screen.getByPlaceholderText('문서 필터')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '제목 없음' }).length).toBeGreaterThan(0)
+  })
+
   it('shows the server refusal when a document is dropped onto its child', async () => {
     const api = createDocumentsMemory()
     setDocumentsApi(api)

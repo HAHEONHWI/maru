@@ -3,8 +3,8 @@ import { fillNewPaneAsDocument } from '../workspace/workspaceStore'
 import { listDocuments } from './catalog'
 import { getDocumentsApi } from './client'
 import { newDocumentId, openDocumentTab, setDocumentAlert } from './commands'
+import { t } from '../i18n'
 
-const CREATE_FAILED = 'The document could not be created.'
 const TITLE_FOCUS_FRAMES = 12
 
 function focusDocumentTitle(paneId: string): void {
@@ -45,8 +45,9 @@ export async function openNewDocumentInPane(
       return { ok: false, reason: result.message }
     }
   } catch {
-    setDocumentAlert(CREATE_FAILED)
-    return { ok: false, reason: CREATE_FAILED }
+    const reason = t('artifacts.createFailed')
+    setDocumentAlert(reason)
+    return { ok: false, reason }
   }
   setDocumentAlert(null)
   if (!fillNewPaneAsDocument(paneId, id)) openDocumentTab(id)

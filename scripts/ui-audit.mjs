@@ -22,13 +22,14 @@ export const SIZES = [
 
 export const THEMES = ["light", "dark"];
 
+export const LANGS = ["en", "ko"];
+
 const SETTINGS_TABS = [
   "General",
   "Notifications",
   "Connection",
   "Models",
   "Memory",
-  "Briefings",
   "Workspaces",
   "Setup check",
   "Cleanup",
@@ -271,7 +272,7 @@ export const STATES = [
   },
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
-  { id: "group-mention", scenario: "default", enter: ["group-mention"] },
+  { id: "group-mention", scenario: "group", enter: ["group-mention"] },
   {
     id: "sent-mention",
     scenario: "group",
@@ -815,6 +816,7 @@ export function parseArgs(argv) {
     only: null,
     sizes: null,
     themes: null,
+    langs: null,
     out: path.join(root, ".ui-audit", "latest"),
     baseline: null,
     list: false,
@@ -833,6 +835,7 @@ export function parseArgs(argv) {
     else if (arg === "--only") options.only = csv(argv[++at], arg);
     else if (arg === "--sizes") options.sizes = csv(argv[++at], arg);
     else if (arg === "--themes") options.themes = csv(argv[++at], arg);
+    else if (arg === "--langs") options.langs = csv(argv[++at], arg);
     else if (arg === "--out") options.out = path.resolve(argv[++at] ?? "");
     else if (arg === "--baseline")
       options.baseline = path.resolve(argv[++at] ?? "");
@@ -854,11 +857,21 @@ export function selectMatrix(options) {
     states: pick(STATES, options.only, "id", "state"),
     sizes: pick(SIZES, options.sizes, "id", "size"),
     themes: pick(THEMES, options.themes, null, "theme"),
+    langs: pick(LANGS, options.langs, null, "language"),
   };
 }
 
-export function shotName(scenario, state, size, theme) {
-  return `${scenario}__${state}__${size}__${theme}.png`;
+export function shotName(scenario, state, size, theme, lang = "en") {
+  const suffix = lang === "en" ? "" : `__${lang}`;
+  return `${scenario}__${state}__${size}__${theme}${suffix}.png`;
+}
+
+export function setLanguage(lang) {
+  localStorage.setItem("maru.language", lang);
+  window.dispatchEvent(
+    new StorageEvent("storage", { key: "maru.language", newValue: lang }),
+  );
+  return document.documentElement.lang;
 }
 
 const PAGE_INIT = `
@@ -1111,9 +1124,17 @@ export async function enterState(action, arg, mac) {
       "a field in the chat pane",
     );
     field.focus();
-    chord("=", "Equal");
-    chord("=", "Equal");
-    chord("=", "Equal");
+    for (let step = 0; step < 3; step += 1)
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "=",
+          code: "Equal",
+          bubbles: true,
+          metaKey: mac,
+          ctrlKey: !mac,
+          shiftKey: !mac,
+        }),
+      );
     return wait(
       () =>
         [...document.querySelectorAll(".workspace-pane-body")].some(
@@ -1123,9 +1144,7 @@ export async function enterState(action, arg, mac) {
     );
   }
   if (action === "terminal-maximized") {
-    [...document.querySelectorAll("button")]
-      .find((button) => button.textContent.trim() === "New terminal")
-      ?.click();
+    await enterState("terminal-tab", undefined, mac);
     const maximize = await wait(
       () =>
         document.querySelector(
@@ -1319,8 +1338,8 @@ export async function enterState(action, arg, mac) {
     const writing = action === "group-live-reply";
     const team = writing ? "Studio, 2 bots" : "Desk, 2 bots";
     const name = writing
-      ? "Writing: Read launch brief"
-      : "Chief of Staff: Search shared notes";
+      ? 'Writing: Searching memory for "launch brief"'
+      : 'Chief of Staff: Searching memory for "shared notes decision"';
     const prompt = writing
       ? "Draft the launch note from the brief."
       : "What did we decide about the shared notes?";
@@ -1345,7 +1364,7 @@ export async function enterState(action, arg, mac) {
           return writing
             ? dots === 3 && label === ""
             : dots === 0 &&
-                label.includes("Search shared notes") &&
+                label.includes("shared notes decision") &&
                 !label.includes("is typing");
         });
         return activity && text.includes(prompt) ? true : null;
@@ -1602,49 +1621,20 @@ export async function enterState(action, arg, mac) {
       else el.value = value;
       el.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    const existingGroup = () =>
-      [...document.querySelectorAll(".sidebar button")].find((button) =>
-        (button.getAttribute("aria-label") || "").startsWith("Launch,"),
-      );
-    let groupButton = existingGroup();
-    if (groupButton) {
-      groupButton.click();
-    } else {
-      const newGroup = await wait(
-        () => document.querySelector("button[aria-label='New team']"),
-        "New team button",
-      );
-      newGroup.click();
-      const dialog = await wait(
-        () => document.querySelector("[role='dialog']"),
-        "New team dialog",
-      );
-      const nameInput = await wait(
-        () => dialog.querySelector("input[type='text'], input:not([type])"),
-        "team name input",
-      );
-      setReactValue(nameInput, "Launch");
-      for (const label of ["Research", "Writing", "Study"]) {
-        const checkbox = [
-          ...dialog.querySelectorAll("input[type='checkbox']"),
-        ].find((input) =>
-          (input.closest("label")?.textContent || "").includes(label),
-        );
-        if (checkbox && !checkbox.checked) checkbox.click();
-      }
-      const submit = [...dialog.querySelectorAll("button")].find(
-        (button) => button.textContent.trim() === "Create team",
-      );
-      if (!submit) throw new Error("missing Create team button");
-      submit.click();
-      await wait(
-        () => document.querySelector("[role='dialog']") == null,
-        "New team dialog closed",
-      );
-    }
+    const groupButton = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Design review,"),
+        ),
+      "Design review team",
+    );
+    groupButton.click();
     await wait(
-      () => (document.querySelector(".titlebar")?.textContent || "").includes("Launch"),
-      "Launch team open",
+      () =>
+        (document.querySelector(".titlebar")?.textContent || "").includes(
+          "Design review",
+        ),
+      "Design review team open",
     );
     const frame = () =>
       new Promise((resolve) =>
@@ -1821,7 +1811,13 @@ export async function enterState(action, arg, mac) {
         "Claude Sonnet 5.5",
       );
       item.click();
-      await wait(() => document.querySelector(".composer-model-reset"), "reset model");
+      await wait(
+        () =>
+          [...document.querySelectorAll(".composer-row .control-chip")].some((chip) =>
+            (chip.textContent || "").includes("Sonnet"),
+          ),
+        "overridden model chip",
+      );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
@@ -1897,7 +1893,12 @@ export async function enterState(action, arg, mac) {
         "finished work",
       );
       toggle.click();
-      await wait(() => document.querySelector(".step-list .step"), "open steps");
+      await wait(() => {
+        const work = document.querySelector(".work[data-run='done']");
+        if (work?.dataset.state === "closed")
+          work.querySelector(".work-toggle")?.click();
+        return document.querySelector(".step-list .step");
+      }, "open steps");
       const row = document.querySelector(".step-list .step-row");
       if (row instanceof HTMLElement && row.getAttribute("aria-expanded") !== "true" && !row.disabled) {
         row.click();
@@ -2939,7 +2940,7 @@ export async function enterState(action, arg, mac) {
         },
       ]);
       await hook.openDocument("document-plan");
-      await wait(() => textHas("Linked from 1 documents"), "backlinks");
+      await wait(() => textHas("Linked from 1 document"), "backlinks");
     } else if (arg === "search-results") {
       hook.seed([
         { id: "document-other", title: "Other", body: "padding" },
@@ -3210,6 +3211,36 @@ export async function enterState(action, arg, mac) {
     ).then(() => true);
   }
   throw new Error(`unknown state action ${action}`);
+}
+
+export function untranslated() {
+  const skip =
+    "[data-message-id], .markdown, .cm-content, .cm-line, pre, code, kbd, textarea, input, [contenteditable='true'], .xterm, .ghostty, [data-untranslated]";
+  const english = (text) =>
+    /[A-Za-z]{3,}/.test(text) && !/[\uac00-\ud7a3]/.test(text);
+  const seen = new Set();
+  const visible = (el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none";
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = (node.textContent || "").trim().replace(/\s+/g, " ");
+    const el = node.parentElement;
+    if (!text || !el || el.closest(skip) || !visible(el)) continue;
+    if (english(text)) seen.add(text.slice(0, 60));
+  }
+  for (const el of document.querySelectorAll("[aria-label], [title], [placeholder]")) {
+    if (el.closest(skip) && !el.matches("textarea, input")) continue;
+    if (!visible(el)) continue;
+    for (const name of ["aria-label", "title", "placeholder"]) {
+      const value = (el.getAttribute(name) || "").trim();
+      if (value && english(value)) seen.add(`${name}=${value.slice(0, 60)}`);
+    }
+  }
+  return [...seen].slice(0, 80);
 }
 
 function settle() {
@@ -3500,12 +3531,17 @@ function emptyPageReady() {
 }
 
 async function reload(cdp, empty = false) {
+  await cdp.evaluate(() => {
+    localStorage.removeItem("maru.last-chat");
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("maru.composerDrafts.")) localStorage.removeItem(key);
+  });
   await cdp.send("Page.reload", { ignoreCache: false });
   await sleep(150);
   await cdp.evaluate(empty ? emptyPageReady : pageReady);
 }
 
-async function runScenario(name, states, sizes, themes, options, mac) {
+async function runScenario(name, states, sizes, themes, langs, options, mac) {
   const results = [];
   const scenario = SCENARIOS[name];
   const app = await launch({
@@ -3521,7 +3557,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
     await cdp.send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-motion", value: "reduce" }],
     });
-    for (const theme of themes) {
+    for (const theme of themes) for (const lang of langs) {
       await cdp.evaluate((value) => {
         const saved = JSON.parse(
           localStorage.getItem("maru.appearance") || "{}",
@@ -3533,6 +3569,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
       }, theme);
       for (const state of states) {
         await setSize(cdp, sizes[sizes.length - 1]);
+        await cdp.evaluate(setLanguage, "en");
         await reload(cdp, Boolean(scenario.empty));
         await cdp.evaluate(inspect);
         let enterError = null;
@@ -3591,7 +3628,13 @@ async function runScenario(name, states, sizes, themes, options, mac) {
               await cdp.evaluate(settle);
             }
           }
+          if (lang !== "en") {
+            await cdp.evaluate(setLanguage, lang);
+            await cdp.evaluate(settle);
+          }
           const findings = await cdp.evaluate(inspect);
+          const leftover =
+            lang === "en" ? [] : await cdp.evaluate(untranslated);
           if (enterError)
             findings.unshift({
               kind: "state-not-reached",
@@ -3601,7 +3644,8 @@ async function runScenario(name, states, sizes, themes, options, mac) {
           const { data } = await cdp.send("Page.captureScreenshot", {
             format: "png",
           });
-          const file = shotName(name, state.id, size.id, theme);
+          const file = shotName(name, state.id, size.id, theme, lang);
+          if (lang !== "en") await cdp.evaluate(setLanguage, "en");
           const png = Buffer.from(data, "base64");
           writeFileSync(path.join(options.out, "shots", file), png);
           const hash = createHash("sha256").update(png).digest("hex");
@@ -3622,8 +3666,10 @@ async function runScenario(name, states, sizes, themes, options, mac) {
             size: size.id,
             viewport: `${size.width}x${size.height}`,
             theme,
+            lang,
             change,
             findings,
+            untranslated: leftover,
           });
           process.stdout.write(
             `${findings.length ? "!" : "."} ${file}${findings.length ? `  (${findings.length})` : ""}\n`,
@@ -3675,9 +3721,9 @@ export function renderMarkdown(results, options) {
   lines.push("## Shots", "");
   for (const result of results) {
     lines.push(
-      `### ${result.scenario} / ${result.state} / ${result.viewport} / ${result.theme} (${result.change})`,
+      `### ${result.scenario} / ${result.state} / ${result.viewport} / ${result.theme} / ${result.lang ?? "en"} (${result.change})`,
       "",
-      `![${result.state} ${result.viewport} ${result.theme}](${result.shot})`,
+      `![${result.state} ${result.viewport} ${result.theme} ${result.lang ?? "en"}](${result.shot})`,
       "",
     );
     if (!result.findings.length) lines.push("No machine findings.", "");
@@ -3688,6 +3734,32 @@ export function renderMarkdown(results, options) {
     if (result.findings.length) lines.push("");
   }
   return lines.join("\n");
+}
+
+export function untranslatedSummary(results) {
+  const counts = new Map();
+  for (const result of results)
+    for (const text of result.untranslated ?? []) {
+      const entry = counts.get(text) ?? { count: 0, states: new Set() };
+      entry.count += 1;
+      entry.states.add(result.state);
+      counts.set(text, entry);
+    }
+  if (!counts.size) return "";
+  const lines = [
+    "# English text left in translated shots",
+    "",
+    "Candidates only: names, data from the fake server, and product names are",
+    "expected here. Anything else is a string that skipped the i18n layer.",
+    "",
+    "| text | shots | states |",
+    "| --- | --- | --- |",
+  ];
+  for (const [text, entry] of [...counts].sort((a, b) => b[1].count - a[1].count))
+    lines.push(
+      `| ${text.replace(/\|/g, "/")} | ${entry.count} | ${[...entry.states].slice(0, 4).join(", ")} |`,
+    );
+  return `${lines.join("\n")}\n`;
 }
 
 function needsXvfb() {
@@ -3701,14 +3773,17 @@ function needsXvfb() {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const { states, sizes, themes } = selectMatrix(options);
+  const { states, sizes, themes, langs } = selectMatrix(options);
   if (options.list) {
     console.log(`states: ${states.map((s) => s.id).join(", ")}`);
     console.log(
       `sizes:  ${sizes.map((s) => `${s.id} (${s.width}x${s.height})`).join(", ")}`,
     );
     console.log(`themes: ${themes.join(", ")}`);
-    console.log(`shots:  ${states.length * sizes.length * themes.length}`);
+    console.log(`langs:  ${langs.join(", ")}`);
+    console.log(
+      `shots:  ${states.length * sizes.length * themes.length * langs.length}`,
+    );
     return;
   }
   if (needsXvfb()) {
@@ -3744,7 +3819,15 @@ async function main() {
     const mine = states.filter((state) => state.scenario === scenario);
     if (mine.length)
       results.push(
-        ...(await runScenario(scenario, mine, sizes, themes, options, mac)),
+        ...(await runScenario(
+          scenario,
+          mine,
+          sizes,
+          themes,
+          langs,
+          options,
+          mac,
+        )),
       );
   }
   writeFileSync(
@@ -3755,6 +3838,9 @@ async function main() {
     path.join(options.out, "report.md"),
     renderMarkdown(results, options),
   );
+  const leftovers = untranslatedSummary(results);
+  if (leftovers)
+    writeFileSync(path.join(options.out, "untranslated.md"), leftovers);
   const flagged = results.filter((result) => result.findings.length).length;
   console.log(
     `\n${results.length} shots, ${flagged} with findings -> ${path.relative(root, path.join(options.out, "report.md"))}`,

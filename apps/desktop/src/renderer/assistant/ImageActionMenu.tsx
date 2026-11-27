@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { PreviewImage } from './attachmentModel'
+import { useT } from '../i18n'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
 import { openImageTarget, previewOpenTarget, revealLocalImage, saveImageAs } from './imageActions'
@@ -20,6 +21,7 @@ export function ImageActionMenu({
   anchor: MenuAnchor | null
   onOpenInPane?: (() => void) | null
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const openTarget = previewOpenTarget(image)
   const canReveal = Boolean(image.localPath)
@@ -44,11 +46,13 @@ export function ImageActionMenu({
         <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
           <DropdownMenu.Item className="menu-item" onSelect={() => copy(image)}>
             <Icon name={copied ? 'check' : 'copy'} />
-            <span className="menu-item-title">{copied ? 'Copied' : 'Copy image'}</span>
+            <span className="menu-item-title">
+              {copied ? t('common.copied') : t('composer.image.copy')}
+            </span>
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => saveImageAs(image)}>
             <Icon name="download" />
-            <span className="menu-item-title">Save image as…</span>
+            <span className="menu-item-title">{t('composer.image.saveAs')}</span>
           </DropdownMenu.Item>
           {onOpenInPane && (
             <DropdownMenu.Item
@@ -59,7 +63,7 @@ export function ImageActionMenu({
               }}
             >
               <Icon name="globe" />
-              <span className="menu-item-title">Open drawing</span>
+              <span className="menu-item-title">{t('composer.image.openDrawing')}</span>
             </DropdownMenu.Item>
           )}
           {openTarget && (
@@ -70,7 +74,7 @@ export function ImageActionMenu({
               }}
             >
               <Icon name={openTarget.kind === 'http' ? 'globe' : 'file'} />
-              <span className="menu-item-title">Open in default app</span>
+              <span className="menu-item-title">{t('composer.image.openInDefaultApp')}</span>
             </DropdownMenu.Item>
           )}
           {canReveal && (
@@ -81,7 +85,7 @@ export function ImageActionMenu({
               }}
             >
               <Icon name="folder" />
-              <span className="menu-item-title">Reveal file</span>
+              <span className="menu-item-title">{t('composer.image.reveal')}</span>
             </DropdownMenu.Item>
           )}
         </DropdownMenu.Content>

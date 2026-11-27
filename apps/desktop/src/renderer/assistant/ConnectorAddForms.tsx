@@ -8,13 +8,14 @@ import {
   type ServerConnectorsApi,
   type ServerCustomConnector,
 } from '../../shared/server-connectors'
+import { useT, type MessageKey } from '../i18n'
 import { StatusLine } from './connectorStatus'
 import { resultNotice, type Notice } from './connectorView'
 
-const AUTHS: { id: Exclude<ServerConnectorAuth, 'local'>; label: string }[] = [
-  { id: 'oauth', label: 'Sign-in' },
-  { id: 'key', label: 'Key' },
-  { id: 'none', label: 'None' },
+const AUTHS: { id: Exclude<ServerConnectorAuth, 'local'>; label: MessageKey }[] = [
+  { id: 'oauth', label: 'connectors.auth.oauth' },
+  { id: 'key', label: 'connectors.auth.key' },
+  { id: 'none', label: 'connectors.auth.none' },
 ]
 
 function splitCommand(line: string): string[] {
@@ -34,6 +35,7 @@ function Catalog({
   refresh: number
   installed: readonly ServerConnector[]
 }) {
+  const t = useT()
   const [query, setQuery] = useState('')
   const [plugins, setPlugins] = useState<readonly ServerCatalogPlugin[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -61,7 +63,7 @@ function Catalog({
 
   const install = async (plugin: ServerCatalogPlugin) => {
     setBusy(plugin.id)
-    setNotice({ tone: 'pending', text: `Installing ${plugin.title}…` })
+    setNotice({ tone: 'pending', text: t('connectors.installingName', { name: plugin.title }) })
     const result = await api.install(plugin.id)
     setBusy(null)
     setNotice(resultNotice(result))
@@ -69,19 +71,20 @@ function Catalog({
 
   let list
   if (error !== null)
-    list = <StatusLine notice={{ tone: 'error', text: `Couldn’t load the catalog: ${error}` }} />
-  else if (plugins === null) list = <p className="settings-empty">Loading the catalog…</p>
+    list = <StatusLine notice={{ tone: 'error', text: t('connectors.catalogFailed', { error }) }} />
+  else if (plugins === null)
+    list = <p className="settings-empty">{t('connectors.catalogLoading')}</p>
   else if (plugins.length === 0)
     list = (
       <p className="settings-empty">
         {query.trim()
-          ? `Nothing in the catalog matches “${query.trim()}”.`
-          : 'The catalog is empty.'}
+          ? t('connectors.catalogNoMatch', { query: query.trim() })
+          : t('connectors.catalogEmpty')}
       </p>
     )
   else
     list = (
-      <ul className="connector-catalog" aria-label="Catalog">
+      <ul className="connector-catalog" aria-label={t('connectors.catalog')}>
         {plugins.map((plugin) => (
           <li key={plugin.id} className="settings-row connector-catalog-item">
             <div className="settings-row-text">
@@ -90,16 +93,16 @@ function Catalog({
             </div>
             <div className="settings-row-control">
               {plugin.installed ? (
-                <span className="devices-badge">Installed</span>
+                <span className="devices-badge">{t('connectors.installed')}</span>
               ) : (
                 <button
                   type="button"
                   className="text-button"
-                  aria-label={`Install ${plugin.title}`}
+                  aria-label={t('connectors.installFor', { name: plugin.title })}
                   disabled={disabled || busy !== null}
                   onClick={() => void install(plugin)}
                 >
-                  {busy === plugin.id ? 'Installing…' : 'Install'}
+                  {busy === plugin.id ? t('connectors.installing') : t('connectors.install')}
                 </button>
               )}
             </div>
@@ -111,18 +114,15 @@ function Catalog({
   return (
     <section className="settings-group" aria-labelledby={`${searchId}-title`}>
       <h4 className="settings-group-title" id={`${searchId}-title`}>
-        Catalog
+        {t('connectors.catalog')}
       </h4>
       <div className="settings-card">
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor={searchId}>
-              Search
+              {t('common.search')}
             </label>
-            <span className="settings-row-description">
-              Plugins reviewed in the Maru repository. Installing one runs nothing until an account
-              is added.
-            </span>
+            <span className="settings-row-description">{t('connectors.catalogHint')}</span>
           </div>
           <div className="settings-row-control">
             <input
@@ -131,7 +131,7 @@ function Catalog({
               type="search"
               autoComplete="off"
               spellCheck={false}
-              placeholder="mail, notes, design"
+              placeholder={t('connectors.catalogPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -145,6 +145,7 @@ function Catalog({
 }
 
 function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled: boolean }) {
+  const t = useT()
   const [id, setId] = useState('')
   const [title, setTitle] = useState('')
   const [transport, setTransport] = useState<'http' | 'stdio'>('http')
@@ -204,15 +205,15 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
   return (
     <section className="settings-group" aria-labelledby={`${ids.id}-title`}>
       <h4 className="settings-group-title" id={`${ids.id}-title`}>
-        Add a custom connector
+        {t('connectors.custom.title')}
       </h4>
       <form className="settings-card" onSubmit={(event) => void submit(event)}>
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor={ids.title}>
-              Name
+              {t('connectors.custom.name')}
             </label>
-            <span className="settings-row-description">Shown here and to bots.</span>
+            <span className="settings-row-description">{t('connectors.custom.nameHint')}</span>
           </div>
           <div className="settings-row-control">
             <input
@@ -220,7 +221,7 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
               className="text-input"
               autoComplete="off"
               maxLength={200}
-              placeholder="Team wiki"
+              placeholder={t('connectors.custom.namePlaceholder')}
               value={title}
               onChange={(event) => {
                 const next = event.target.value
@@ -233,11 +234,9 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor={ids.id}>
-              ID
+              {t('connectors.custom.id')}
             </label>
-            <span className="settings-row-description">
-              How bots address it, as in wiki/work. Lowercase letters, digits, and hyphens.
-            </span>
+            <span className="settings-row-description">{t('connectors.custom.idHint')}</span>
           </div>
           <div className="settings-row-control">
             <input
@@ -255,15 +254,13 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
         </div>
         <div className="settings-row">
           <div className="settings-row-text">
-            <span className="settings-row-label">Runs as</span>
-            <span className="settings-row-description">
-              A remote MCP server, or a local command Maru Server starts on the server host.
-            </span>
+            <span className="settings-row-label">{t('connectors.custom.runsAs')}</span>
+            <span className="settings-row-description">{t('connectors.custom.runsAsHint')}</span>
           </div>
           <div className="settings-row-control">
             <RadioGroup.Root
               className="segmented"
-              aria-label="Runs as"
+              aria-label={t('connectors.custom.runsAs')}
               orientation="horizontal"
               value={transport}
               onValueChange={(value) => {
@@ -271,10 +268,10 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
               }}
             >
               <RadioGroup.Item value="http" className="segment">
-                Remote URL
+                {t('connectors.custom.remoteUrl')}
               </RadioGroup.Item>
               <RadioGroup.Item value="stdio" className="segment">
-                Local command
+                {t('connectors.custom.localCommand')}
               </RadioGroup.Item>
             </RadioGroup.Root>
           </div>
@@ -282,12 +279,12 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor={ids.address}>
-              {transport === 'http' ? 'URL' : 'Command'}
+              {transport === 'http' ? t('connectors.custom.url') : t('connectors.custom.command')}
             </label>
             <span className="settings-row-description">
               {transport === 'http'
-                ? 'An https address, or http on localhost.'
-                : 'Runs as you on the server host with no sandbox. Check it before adding it.'}
+                ? t('connectors.custom.urlHint')
+                : t('connectors.custom.commandHint')}
             </span>
           </div>
           <div className="settings-row-control">
@@ -307,15 +304,13 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
         </div>
         <div className="settings-row">
           <div className="settings-row-text">
-            <span className="settings-row-label">Sign-in</span>
-            <span className="settings-row-description">
-              How an account proves who it is. Each account is added after the connector.
-            </span>
+            <span className="settings-row-label">{t('connectors.auth.oauth')}</span>
+            <span className="settings-row-description">{t('connectors.custom.authHint')}</span>
           </div>
           <div className="settings-row-control">
             <RadioGroup.Root
               className="segmented"
-              aria-label="Sign-in"
+              aria-label={t('connectors.auth.oauth')}
               orientation="horizontal"
               value={auth}
               onValueChange={(value) => {
@@ -325,7 +320,7 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
             >
               {AUTHS.map((item) => (
                 <RadioGroup.Item key={item.id} value={item.id} className="segment">
-                  {item.label}
+                  {t(item.label)}
                 </RadioGroup.Item>
               ))}
             </RadioGroup.Root>
@@ -335,11 +330,9 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
           <div className="settings-row">
             <div className="settings-row-text">
               <label className="settings-row-label" htmlFor={ids.header}>
-                {transport === 'http' ? 'Header' : 'Environment variable'}
+                {transport === 'http' ? t('connectors.custom.header') : t('connectors.custom.env')}
               </label>
-              <span className="settings-row-description">
-                Where the key goes. The key itself is typed when an account is added.
-              </span>
+              <span className="settings-row-description">{t('connectors.custom.headerHint')}</span>
             </div>
             <div className="settings-row-control">
               <input
@@ -360,7 +353,7 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
             data-variant="primary"
             disabled={disabled || busy || !ready}
           >
-            {busy ? 'Adding…' : 'Add connector'}
+            {busy ? t('connectors.custom.adding') : t('connectors.custom.add')}
           </button>
         </div>
         {notice && <StatusLine notice={notice} />}

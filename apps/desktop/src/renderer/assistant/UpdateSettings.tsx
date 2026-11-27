@@ -11,25 +11,27 @@ import {
   type UpdaterSnapshot,
 } from '../../shared/updater'
 import { Group, Row } from './ui'
+import { t, useT, type MessageKey } from '../i18n'
 
-const CHANNELS: { id: UpdateChannel; label: string }[] = [
-  { id: 'stable', label: 'Stable' },
-  { id: 'beta', label: 'Beta' },
-  { id: 'nightly', label: 'Nightly' },
+const CHANNELS: { id: UpdateChannel; label: MessageKey }[] = [
+  { id: 'stable', label: 'system.updates.channel.stable' },
+  { id: 'beta', label: 'system.updates.channel.beta' },
+  { id: 'nightly', label: 'system.updates.channel.nightly' },
 ]
 
 function channelDescription(channel: UpdateChannel): string {
   switch (channel) {
     case 'nightly':
-      return 'Follows signed builds from main on the public Nightly feed.'
+      return t('system.updates.channelDescription.nightly')
     case 'beta':
-      return 'Follows Beta builds. Switching to Stable waits for the next tagged release.'
+      return t('system.updates.channelDescription.beta')
     case 'stable':
-      return 'Follows tagged releases. Switching back from Beta or Nightly waits for the next stable release.'
+      return t('system.updates.channelDescription.stable')
   }
 }
 
 export function UpdateSettings() {
+  const t = useT()
   const [snapshot, setSnapshot] = useState<UpdaterSnapshot | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -76,9 +78,9 @@ export function UpdateSettings() {
 
   if (!window.maru?.updater) {
     return (
-      <Group title="Updates">
-        <Row label="Desktop updates" description="Needs the packaged desktop app.">
-          <span className="settings-value">Unavailable in the browser preview</span>
+      <Group title={t('system.updates.title')}>
+        <Row label={t('system.updates.desktop')} description={t('system.updates.needsPackaged')}>
+          <span className="settings-value">{t('system.updates.unavailable')}</span>
         </Row>
       </Group>
     )
@@ -86,8 +88,8 @@ export function UpdateSettings() {
 
   if (!snapshot) {
     return (
-      <Group title="Updates">
-        <p className="settings-value">Loading…</p>
+      <Group title={t('system.updates.title')}>
+        <p className="settings-value">{t('common.loading')}</p>
       </Group>
     )
   }
@@ -98,27 +100,30 @@ export function UpdateSettings() {
   const betaBuild = isBetaBuild(snapshot.currentVersion)
 
   return (
-    <Group title="Updates">
+    <Group title={t('system.updates.title')}>
       {nightlyBuild ? (
         <Row
-          label="Build"
-          description="This install came from the Nightly feed (main), not a tagged release."
+          label={t('system.updates.build')}
+          description={t('system.updates.nightlyBuildDescription')}
         >
-          <span className="settings-value">Nightly build</span>
+          <span className="settings-value">{t('system.updates.nightlyBuild')}</span>
         </Row>
       ) : null}
       {betaBuild ? (
         <Row
-          label="Build"
-          description="This install came from the Beta feed, not a tagged release."
+          label={t('system.updates.build')}
+          description={t('system.updates.betaBuildDescription')}
         >
-          <span className="settings-value">Beta build</span>
+          <span className="settings-value">{t('system.updates.betaBuild')}</span>
         </Row>
       ) : null}
-      <Row label="Channel" description={channelDescription(snapshot.settings.channel)}>
+      <Row
+        label={t('system.updates.channel')}
+        description={channelDescription(snapshot.settings.channel)}
+      >
         <RadioGroup.Root
           className="segmented"
-          aria-label="Update channel"
+          aria-label={t('system.updates.channelAria')}
           orientation="horizontal"
           value={snapshot.settings.channel}
           onValueChange={(value) => {
@@ -132,31 +137,28 @@ export function UpdateSettings() {
               className="segment"
               disabled={disabled}
             >
-              {channel.label}
+              {t(channel.label)}
             </RadioGroup.Item>
           ))}
         </RadioGroup.Root>
       </Row>
-      <Row
-        label="Check automatically"
-        description="Look for a newer build on the public release host on launch and every few hours."
-      >
+      <Row label={t('system.updates.auto')} description={t('system.updates.autoDescription')}>
         <Switch.Root
           className="switch"
           checked={snapshot.settings.autoCheck}
           disabled={disabled}
           onCheckedChange={(autoCheck) => void save({ autoCheck })}
-          aria-label="Check for updates automatically"
+          aria-label={t('system.updates.autoAria')}
         >
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </Row>
       <Row
-        label="Manual check"
+        label={t('system.updates.manual')}
         description={
           disabled
             ? statusText
-            : `Installed version ${snapshot.currentVersion}. Uses releases.maru.chaeyn.com.`
+            : t('system.updates.installedVersion', { version: snapshot.currentVersion })
         }
       >
         <div className="update-settings-actions">
@@ -166,10 +168,10 @@ export function UpdateSettings() {
             disabled={busy || disabled}
             onClick={() => void check()}
           >
-            Check for updates
+            {t('system.updates.check')}
           </button>
           <p className="status-line" role="status">
-            {busy ? 'Checking for updates…' : statusText}
+            {busy ? t('system.updates.status.checking') : statusText}
           </p>
         </div>
       </Row>

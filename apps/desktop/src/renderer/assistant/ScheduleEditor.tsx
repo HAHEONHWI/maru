@@ -13,6 +13,7 @@ import {
 } from '../../shared/routine-schedule'
 import { useAssistant, usePortalContainer } from './context'
 import { Icon } from './icons'
+import { useT, type MessageKey } from '../i18n'
 
 function toggleDay(days: number[], day: number): number[] {
   return days.includes(day)
@@ -96,13 +97,14 @@ function TimeField({
   disabled?: boolean
   onChange(time: ClockTime): void
 }) {
+  const t = useT()
   return (
     <div className="time-field" role="group" aria-label={label}>
       <Icon name="clock" size={14} />
       <TimePart
         value={time.hour}
         max={23}
-        label={`${label} hour`}
+        label={t('work.schedule.hour', { label })}
         disabled={disabled}
         onChange={(hour) => onChange({ ...time, hour })}
       />
@@ -112,7 +114,7 @@ function TimeField({
       <TimePart
         value={time.minute}
         max={59}
-        label={`${label} minute`}
+        label={t('work.schedule.minute', { label })}
         disabled={disabled}
         onChange={(minute) => onChange({ ...time, minute })}
       />
@@ -131,6 +133,7 @@ function WeeklyFields({
   disabled?: boolean
   onChange(draft: RoutineScheduleDraft): void
 }) {
+  const t = useT()
   const setTime = (index: number, next: ClockTime) => {
     onChange({ ...draft, times: draft.times.map((time, i) => (i === index ? next : time)) })
   }
@@ -148,7 +151,7 @@ function WeeklyFields({
 
   return (
     <div className="schedule-editor">
-      <div className="schedule-day-chips" role="group" aria-label="Days of the week">
+      <div className="schedule-day-chips" role="group" aria-label={t('work.schedule.daysOfWeek')}>
         {WEEKDAY_CHIPS.map((chip) => {
           const pressed = draft.days.includes(chip.day)
           return (
@@ -160,7 +163,7 @@ function WeeklyFields({
               disabled={disabled}
               onClick={() => onChange({ ...draft, days: toggleDay(draft.days, chip.day) })}
             >
-              {chip.label}
+              {t(chip.labelKey)}
             </button>
           )
         })}
@@ -170,7 +173,11 @@ function WeeklyFields({
           <li key={index} className="schedule-time-row">
             <TimeField
               time={time}
-              label={draft.times.length > 1 ? `Time ${index + 1}` : 'Time'}
+              label={
+                draft.times.length > 1
+                  ? t('work.schedule.timeNumber', { number: index + 1 })
+                  : t('work.schedule.time')
+              }
               disabled={disabled}
               onChange={(next) => setTime(index, next)}
             />
@@ -178,7 +185,7 @@ function WeeklyFields({
               <button
                 type="button"
                 className="schedule-time-remove"
-                aria-label={`Remove time ${index + 1}`}
+                aria-label={t('work.schedule.removeTime', { number: index + 1 })}
                 disabled={disabled}
                 onClick={() => removeTime(index)}
               >
@@ -190,17 +197,17 @@ function WeeklyFields({
       </ul>
       {allowMultiple && (
         <button type="button" className="schedule-add-time" disabled={disabled} onClick={addTime}>
-          Add time
+          {t('work.schedule.addTimeButton')}
         </button>
       )}
-      <p className="schedule-tz">Timezone {draft.tz}</p>
+      <p className="schedule-tz">{t('work.schedule.timezone', { tz: draft.tz })}</p>
     </div>
   )
 }
 
-const UNITS: { id: IntervalUnit; label: string }[] = [
-  { id: 'minutes', label: 'Minutes' },
-  { id: 'hours', label: 'Hours' },
+const UNITS: { id: IntervalUnit; labelKey: MessageKey }[] = [
+  { id: 'minutes', labelKey: 'work.schedule.unit.minutes' },
+  { id: 'hours', labelKey: 'work.schedule.unit.hours' },
 ]
 
 function IntervalFields({
@@ -214,12 +221,13 @@ function IntervalFields({
   disabled?: boolean
   onChange(next: { amount: string; unit: IntervalUnit }): void
 }) {
+  const t = useT()
   const id = useId()
   return (
     <div className="schedule-editor">
       <div className="schedule-interval">
         <label className="schedule-field-label" htmlFor={id}>
-          Every
+          {t('work.schedule.every')}
         </label>
         <input
           id={id}
@@ -233,7 +241,7 @@ function IntervalFields({
         />
         <RadioGroup.Root
           className="segmented"
-          aria-label="Interval unit"
+          aria-label={t('work.schedule.intervalUnit')}
           orientation="horizontal"
           value={unit}
           disabled={disabled}
@@ -244,7 +252,7 @@ function IntervalFields({
         >
           {UNITS.map((candidate) => (
             <RadioGroup.Item key={candidate.id} value={candidate.id} className="segment">
-              {candidate.label}
+              {t(candidate.labelKey)}
             </RadioGroup.Item>
           ))}
         </RadioGroup.Root>
@@ -262,12 +270,13 @@ function OnceFields({
   disabled?: boolean
   onChange(value: string): void
 }) {
+  const t = useT()
   const id = useId()
   return (
     <div className="schedule-editor">
       <div className="schedule-interval">
         <label className="schedule-field-label" htmlFor={id}>
-          Runs once at
+          {t('work.schedule.runsOnceAt')}
         </label>
         <input
           id={id}
@@ -278,7 +287,7 @@ function OnceFields({
           onChange={(event) => onChange(event.target.value)}
         />
       </div>
-      <p className="schedule-tz">In this computer's time zone.</p>
+      <p className="schedule-tz">{t('work.schedule.localTimeZone')}</p>
     </div>
   )
 }
@@ -326,11 +335,11 @@ export function ScheduleFields({
   }
 }
 
-const DIALOG_HINT: Record<RoutineEditor['kind'], string> = {
-  weekly: 'Pick the days and times. Maru saves a cron expression.',
-  interval: 'Pick how often it repeats.',
-  once: 'Pick when it runs.',
-  readonly: 'This schedule is not editable here.',
+const DIALOG_HINT: Record<RoutineEditor['kind'], MessageKey> = {
+  weekly: 'work.schedule.hint.weekly',
+  interval: 'work.schedule.hint.interval',
+  once: 'work.schedule.hint.once',
+  readonly: 'work.schedule.hint.readonly',
 }
 
 type DialogProps = {
@@ -348,6 +357,7 @@ export function ScheduleEditorDialog({
   onSaved,
   onError,
 }: DialogProps) {
+  const t = useT()
   const { store } = useAssistant()
   const container = usePortalContainer()
   const editor = routineEditorFor(routine)
@@ -389,12 +399,12 @@ export function ScheduleEditorDialog({
         <Dialog.Overlay className="scrim" data-align="center" />
         <Dialog.Content className="schedule-editor-dialog">
           <Dialog.Title className="schedule-editor-dialog-title">
-            Edit schedule · {routine.name}
+            {t('work.schedule.editTitle', { name: routine.name })}
           </Dialog.Title>
           <Dialog.Description className="schedule-editor-dialog-description">
             {editor.kind === 'weekly'
-              ? `Pick the days and times in ${draft.weekly.tz}.`
-              : DIALOG_HINT[editor.kind]}
+              ? t('work.schedule.hint.weeklyIn', { tz: draft.weekly.tz })
+              : t(DIALOG_HINT[editor.kind])}
           </Dialog.Description>
           <ScheduleFields editor={editor} draft={draft} disabled={saving} onChange={setDraft} />
           {localError && (
@@ -405,7 +415,7 @@ export function ScheduleEditorDialog({
           <div className="schedule-editor-dialog-actions">
             <Dialog.Close asChild>
               <button type="button" className="text-button" disabled={saving}>
-                {editor.kind === 'readonly' ? 'Close' : 'Cancel'}
+                {editor.kind === 'readonly' ? t('common.close') : t('common.cancel')}
               </button>
             </Dialog.Close>
             {editor.kind !== 'readonly' && (
@@ -416,7 +426,7 @@ export function ScheduleEditorDialog({
                 disabled={saving}
                 onClick={save}
               >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('common.saving') : t('common.save')}
               </button>
             )}
           </div>
@@ -433,6 +443,7 @@ export function ScheduleEditorInline({
   routine: Routine
   onError?(error: string): void
 }) {
+  const t = useT()
   const { store } = useAssistant()
   const editor = routineEditorFor(routine)
   const [draft, setDraft] = useState(() => initialDraft(routine, editor))
@@ -489,7 +500,7 @@ export function ScheduleEditorInline({
             disabled={saving}
             onClick={save}
           >
-            {saving ? 'Saving…' : 'Save schedule'}
+            {saving ? t('common.saving') : t('work.schedule.save')}
           </button>
         </div>
       )}

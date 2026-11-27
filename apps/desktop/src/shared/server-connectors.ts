@@ -1,3 +1,5 @@
+import type { MessageKey } from './i18n'
+
 export const SERVER_CONNECTION_STATES = [
   'loading',
   'connected',
@@ -176,11 +178,20 @@ export const CONNECTION_STATE_LABEL: Record<ServerConnectionState, string> = {
   disabled: 'Turned off',
 }
 
-export const TOOL_EFFECT_LABEL: Record<ServerToolEffect, string> = {
-  read: 'Read',
-  write: 'Write',
-  send: 'Send',
-  irreversible: 'Irreversible',
+export const CONNECTION_STATE_KEY: Record<ServerConnectionState, MessageKey> = {
+  loading: 'connectors.state.loading',
+  connected: 'connectors.state.connected',
+  needs_auth: 'connectors.state.needsAuth',
+  needs_permission: 'connectors.state.needsPermission',
+  error: 'connectors.state.error',
+  disabled: 'connectors.state.disabled',
+}
+
+export const TOOL_EFFECT_LABEL: Record<ServerToolEffect, MessageKey> = {
+  read: 'connectors.effect.read',
+  write: 'connectors.effect.write',
+  send: 'connectors.effect.send',
+  irreversible: 'connectors.effect.irreversible',
 }
 
 export function isSlug(value: unknown): value is string {

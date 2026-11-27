@@ -1,10 +1,21 @@
 import { MARU_SERVER_PORT, type MaruServerReach } from '../../shared/connection'
+import { t } from '../i18n'
 
 type ReachKind = MaruServerReach['kind']
 
-export const REACH_KINDS: readonly { id: ReachKind; label: string }[] = [
-  { id: 'address', label: 'At an address' },
-  { id: 'ssh', label: 'Over ssh' },
+export const REACH_KINDS: readonly { readonly id: ReachKind; readonly label: string }[] = [
+  {
+    id: 'address',
+    get label() {
+      return t('composer.reach.address')
+    },
+  },
+  {
+    id: 'ssh',
+    get label() {
+      return t('composer.reach.ssh')
+    },
+  },
 ]
 
 export type ReachDraft = { kind: ReachKind; url: string; host: string; port: string }
