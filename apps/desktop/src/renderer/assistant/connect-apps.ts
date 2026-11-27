@@ -23,7 +23,6 @@ export type AppSection = {
   apps: readonly ServerCatalogPlugin[]
 }
 
-/** `heading` names the view when it is empty. `sections` holds only sections that list an app. */
 export type AppStore = {
   heading: string
   sections: readonly AppSection[]
@@ -125,10 +124,6 @@ export type IncludedItem = {
   readonly icon: string
 }
 
-/**
- * One row per connector or skill. The same name in another case is one row, and the connector title wins.
- * The This Mac connector is a way to connect the same app, not something more it includes.
- */
 export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedItem[] {
   const seen = new Set<string>()
   const items: IncludedItem[] = []
@@ -221,14 +216,12 @@ function byTitle(left: ServerCatalogPlugin, right: ServerCatalogPlugin): number 
   return left.title < right.title ? -1 : left.title > right.title ? 1 : 0
 }
 
-/** The catalog connector that reaches iCloud through macOS on a Mac (spec 0049, This Mac). */
 export const MAC_CONNECTOR = 'icloud-mac'
 
 export type ConnectWay = 'mac' | 'password'
 
 type CatalogConnector = ServerCatalogPlugin['connectors'][number]
 
-/** The This Mac way of an app, offered only when this app runs on a Mac the server can reach. */
 export function macConnector(
   plugin: ServerCatalogPlugin,
   thisMac: ServerThisMac | null,
@@ -237,12 +230,10 @@ export function macConnector(
   return plugin.connectors.find((connector) => connector.id === MAC_CONNECTOR) ?? null
 }
 
-/** The connector an app connects with when This Mac is not the way. */
 export function passwordConnector(plugin: ServerCatalogPlugin): CatalogConnector | null {
   return plugin.connectors.find((connector) => connector.id !== MAC_CONNECTOR) ?? null
 }
 
-/** A connection label from the Mac's name, so a second Mac is a second label. */
 export function macLabel(name: string): string {
   const slug = name
     .toLowerCase()

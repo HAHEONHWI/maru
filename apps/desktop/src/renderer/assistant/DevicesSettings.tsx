@@ -402,7 +402,6 @@ function oldMainWarning(ask: OldMainAsk, current: string): string {
     : `The copy of the main device on ${name} is deleted. After that you cannot go back to ${name}.`
 }
 
-/** Go back or Delete copy. The app runs the command when it can reach the old main device. */
 function OldMainDialog({
   ask,
   current,

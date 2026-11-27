@@ -7,10 +7,6 @@ export type AppMenuDeps = {
   readonly getMainWindow: () => BrowserWindow | null
 }
 
-/**
- * Accelerators shown in the File menu and registered with the OS so they
- * still fire while a browser guest (webview) has focus (#191).
- */
 export function newTabAccelerator(_platform: NodeJS.Platform): string {
   return 'CmdOrCtrl+T'
 }

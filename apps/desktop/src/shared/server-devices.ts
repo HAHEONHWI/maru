@@ -17,15 +17,12 @@ export type ServerDevice = {
   self: boolean
 }
 
-/** A joined device that is online, or an ssh device, can become the main device (spec 0038). */
 export function canBecomeMain(device: ServerDevice): boolean {
   return device.kind === 'ssh' || (device.kind === 'joined' && device.online)
 }
 
-/** The old main device after a move this app made, while its copy is kept (spec 0038, Go back). */
 export type MainDeviceHandover = { device: string; name: string; at: string; keepUntil: string }
 
-/** How this app reaches the main device, and the move the server reports. */
 export type MainDeviceView = {
   reach: MaruServerReach | null
   previous: MaruServerReach | null
@@ -46,7 +43,6 @@ export type MainDeviceCheckInput = { target: string; reach: MaruServerReach }
 
 export type MainDeviceMoveInput = MainDeviceCheckInput & { withoutSecrets: boolean }
 
-/** What the Confirm step compares between the source and the new main device. */
 export type MainDeviceTally = {
   bots: readonly { id: string; name: string }[]
   conversations: number
@@ -57,13 +53,11 @@ export type MainDeviceTally = {
 export type MainDeviceOutcome<T extends object = object> =
   ({ ok: true } & T) | { ok: false; error: string }
 
-/** Go back or Delete copy: run by the app, or a command the person runs on the old main device. */
 export type OldMainResult =
   | { state: 'done' }
   | { state: 'manual'; command: string }
   | { state: 'failed'; error: string; command: string | null }
 
-/** Where the app can run a command on the old main device: this computer, its ssh host, or nowhere. */
 export type OldMainWay = { kind: 'local' } | { kind: 'ssh'; host: string } | { kind: 'manual' }
 
 export function oldMainWay(previous: MaruServerReach | null): OldMainWay {
@@ -81,7 +75,6 @@ export type OldMainAction = keyof typeof OLD_MAIN_COMMANDS
 
 export const KEEP_DAYS = 7
 
-/** The handover a finished move leaves; the server's `keepUntil`, or seven days after the hand-over. */
 export function handoverOf(
   move: Pick<Move, 'handedOverAt' | 'keepUntil'> | null,
   source: { id: string; name: string },
@@ -146,10 +139,8 @@ export type ServerDevicesApi = {
   revoke(id: string): Promise<ServerDeviceResult>
   check(input: MainDeviceCheckInput): Promise<MainDeviceOutcome<{ check: MainDeviceCheck }>>
   move(input: MainDeviceMoveInput): Promise<MainDeviceOutcome<{ move: Move }>>
-  /** Switches this app to the new main device with the same device key, after the hand-over. */
   reconnect(input: { move: string; reach: MaruServerReach }): Promise<MainDeviceOutcome>
   tally(): Promise<MainDeviceOutcome<{ tally: MainDeviceTally }>>
-  /** Sends an ordinary message to a bot's main conversation and waits for its reply. */
   test(bot: string): Promise<MainDeviceOutcome<{ reply: string }>>
   oldMain(action: OldMainAction): Promise<OldMainResult>
   onChange(listener: (snapshot: ServerDevicesSnapshot) => void): () => void

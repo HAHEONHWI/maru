@@ -11,11 +11,9 @@ export type StageState = 'waiting' | 'running' | 'done' | 'failed'
 export interface StageRow {
   readonly stage: PlaceStage
   readonly state: StageState
-  /** The last line the stage printed, or the reason it failed. */
   readonly line: string | null
 }
 
-/** One pass of the dialog over the stages of a place. */
 export interface PlaceRun {
   readonly rows: readonly StageRow[]
   readonly notes: readonly string[]
@@ -29,7 +27,6 @@ export const STAGE_LABELS: Record<PlaceStage, string> = {
   connect: 'Connect',
 }
 
-/** Starts a run at `from`; the stages before it keep their done state from the last run. */
 export function startPlaceRun(
   place: ServerPlace,
   from: PlaceStage,

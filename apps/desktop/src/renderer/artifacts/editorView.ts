@@ -37,7 +37,6 @@ export function mountDocumentEditor(
   return view
 }
 
-/** Types into the open document the way a person would, so `[[` completion opens. */
 export function insertActiveDocumentText(text: string): void {
   const view = active
   if (!view) return

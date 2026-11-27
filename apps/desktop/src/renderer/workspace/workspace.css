@@ -101,7 +101,6 @@
   height: auto;
 }
 
-/* A tab group fills the workspace as a whole, so the tab strip with Restore pane stays above its pane. */
 .workspace[data-maximized] .workspace-tabs[data-maximized] .workspace-slot[data-maximized] {
   position: relative;
   inset: auto;
@@ -114,11 +113,6 @@
   content-visibility: hidden;
 }
 
-/*
- * Narrower than the tree's minimums a split cannot give every leaf --pane-min-width, so tracks would
- * paint over each other (#835). The focused pane takes the whole workspace instead, as when
- * maximized, and the rest stay in the tree.
- */
 .workspace[data-too-small] {
   position: relative;
   overflow: hidden;
@@ -139,7 +133,6 @@
   height: auto;
 }
 
-/* As when maximized, a tab group fills as a whole so its strip stays above the pane. */
 .workspace[data-too-small] .workspace-tabs[data-focused] .workspace-slot[data-focused] {
   position: relative;
   inset: auto;
@@ -152,7 +145,6 @@
   content-visibility: hidden;
 }
 
-/* No split is on screen to resize, so the splitters leave the tab order with it. */
 .workspace[data-too-small] .pane-split-handle {
   display: none;
 }
@@ -242,10 +234,6 @@
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
-  /* A percentage max-width on the tab does not resolve while the list's width is
-     still this button's intrinsic width, so a long title stretches the list and
-     leaves a gap before New tab. This length does resolve: the tab maximum,
-     minus the close button that sits outside this button. */
   max-width: calc(var(--tab-max-width) - var(--size-badge) - var(--space-1) - var(--space-0));
   height: 100%;
   padding: 0 var(--space-0) 0 var(--space-2);
@@ -559,7 +547,6 @@
 }
 
 .pane-header-button {
-  /* Centre the icon: an inline svg sits on the text baseline, a little above the middle of the button. */
   display: inline-grid;
   place-items: center;
   width: var(--size-control-sm);

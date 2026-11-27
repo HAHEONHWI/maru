@@ -149,9 +149,6 @@ export function useGhosttyTerminal(
     const cleanups: (() => void)[] = []
 
     void (async () => {
-      // One instance per terminal. ghostty-web 0.4.0 stalls a shared instance
-      // on the next resize after a terminal that held wide or emoji cells is
-      // freed. The module itself is compiled once (ghosttyModule.ts).
       const [{ FitAddon, Terminal }, ghostty] = await Promise.all([
         import('ghostty-web'),
         loadGhosttyInstance(),
@@ -168,8 +165,6 @@ export function useGhosttyTerminal(
       const platform = runtimePlatform()
       const mac = platform === 'darwin'
       const previous = document.activeElement
-      // The grid (and its cursor) is on screen before attach, so a slow login
-      // shell does not leave the pane blank.
       term.open(container)
       if (trace) {
         const paintFrame = requestAnimationFrame(() => {
@@ -260,15 +255,11 @@ export function useGhosttyTerminal(
           case 'copy':
             return copyTerminalSelection(term, (text) => transport.copy(text))
           case 'paste':
-            // Let the paste event through. preventDefault here would drop file and
-            // image data that clipboard text cannot carry.
             return false
           case null:
             return terminalDefersToApp(event, platform)
         }
       })
-      // Edit menu Paste and OS context-menu Paste deliver a paste event. ghostty's
-      // InputHandler path skips bracketed paste; capture and use term.paste instead.
       let pendingDrops = 0
       const placeInput = (
         load: () => Promise<{ input: TerminalDropInput; reason: string | null }>,
@@ -469,11 +460,6 @@ export function useGhosttyTerminal(
   }
 }
 
-/**
- * FitAddon.observeResize drops a resize that lands in the 50 ms after a fit,
- * which left the grid taller than its box once the toolbar wrapped. Fitting
- * again after that window catches the final layout.
- */
 function observeFit(
   element: HTMLElement,
   fit: FitAddon,

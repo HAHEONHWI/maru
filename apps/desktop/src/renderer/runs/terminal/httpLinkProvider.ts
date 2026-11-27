@@ -36,11 +36,6 @@ function rowText(term: Terminal, y: number): string | undefined {
   return text
 }
 
-/**
- * The engine reports soft wraps only for on-screen rows (ghostty-web 0.4.0 says
- * `isWrapped: false` for scrollback), so there a full previous row stands in for
- * the wrap flag.
- */
 function continuesPrevious(term: Terminal, y: number): boolean {
   if (y <= 0) return false
   const line = term.buffer.active.getLine(y)
@@ -146,10 +141,6 @@ export type TerminalLinkMenuRequest = {
   readonly y: number
 }
 
-/**
- * ghostty's stock link providers open links with window.open. ghostty-web 0.4.0
- * does not expose OSC 8 targets, so there is no OSC 8 provider.
- */
 export function installTerminalHttpLinks(
   term: Terminal,
   mac: boolean,

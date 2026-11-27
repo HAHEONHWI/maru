@@ -31,7 +31,6 @@ export type ServerApprovalsService = {
 
 export type ServerApprovalsServiceDeps = {
   source: ServerApprovalsSource
-  /** The session key of a conversation, so a request shows in the conversation it waits in. */
   sessionKeyOf?: (conversationId: string) => string | null
   notify?: (request: ApprovalRequest) => void
   newId?: () => string
@@ -92,7 +91,6 @@ export function createServerApprovalsService(
   }
 
   const apply = (approval: Approval, announce: boolean) => {
-    // A run card is answered from the transcript, like a draft, and never joins the ask dock.
     if (approval.kind === 'draft' || approval.kind === 'run') {
       if (approval.state === 'pending') drafts.add(approval.id)
       else drafts.delete(approval.id)

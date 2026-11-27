@@ -35,7 +35,6 @@ export function AvatarPreview({
   return <Avatar appearance={{ avatarId, colorSlot, displayName: '' }} size={size} />
 }
 
-/** Pulsing ring shown only while this bot has a running turn. */
 export function CountBadge({ count, label }: { count: number; label: string }) {
   if (count <= 0) return null
   return (

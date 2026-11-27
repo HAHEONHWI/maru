@@ -50,9 +50,7 @@ function saveAll(queues: StoredQueues): void {
       return
     }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(queues))
-  } catch {
-    // Private mode / quota: keep the in-memory queue for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function withoutSession(all: StoredQueues, sessionKey: string): StoredQueues {

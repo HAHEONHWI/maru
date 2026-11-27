@@ -1,5 +1,3 @@
-/** Settings → Import. The renderer never calls `import.run` itself. */
-
 export const IMPORT_SOURCES = ['claude-code', 'codex', 'grok-bot'] as const
 
 export type ImportSourceId = (typeof IMPORT_SOURCES)[number]
@@ -51,7 +49,6 @@ export function importNeedsBot(source: ImportSourceId): boolean {
 
 export type ImportPlaceOption = { id: string; label: string }
 
-/** Readable devices, then This computer when this app's machine is not one of them. */
 export function importPlaces(
   devices: readonly { id: string; kind: string; name: string; self: boolean }[],
 ): ImportPlaceOption[] {
@@ -124,7 +121,6 @@ function parsePlace(value: unknown): ImportPlace | null {
   return { kind: 'device', id: record.id }
 }
 
-/** `null` when absent, `undefined` when the value is not a path. */
 function parsePath(value: unknown): string | null | undefined {
   if (value === null) return null
   if (typeof value !== 'string') return undefined

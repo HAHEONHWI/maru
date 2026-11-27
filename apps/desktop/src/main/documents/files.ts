@@ -11,7 +11,6 @@ async function writeAll(handle: FileHandle, bytes: Uint8Array): Promise<void> {
   }
 }
 
-/** Directory entries survive a crash only after the directory itself is synced. */
 export async function syncDirectory(dir: string): Promise<void> {
   const handle = await open(dir, 'r').catch(() => null)
   if (handle === null) return
@@ -22,11 +21,6 @@ export async function syncDirectory(dir: string): Promise<void> {
   }
 }
 
-/**
- * Write `bytes` to a temporary file in the same directory, fsync it, then rename it over `path`.
- * `beforeRename` runs after the temp file is durable and before the rename. A throw there leaves
- * the previous file in place, which is what a killed process looks like.
- */
 export async function writeAtomic(
   path: string,
   bytes: Uint8Array,

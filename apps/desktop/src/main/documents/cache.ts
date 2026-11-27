@@ -16,7 +16,6 @@ import { syncDirectory, writeAtomic } from './files'
 import { appendPendingLog, encodePendingLog, readPendingLog, removePendingLog } from './pending-log'
 import * as Y from 'yjs'
 
-/** The on-disk cache. A directory left at `notes` from an older app is renamed. */
 export function documentsCacheRoot(userData: string): string {
   const root = join(userData, 'documents')
   const previous = join(userData, 'notes')
@@ -65,7 +64,6 @@ export type DocumentsCache = {
   stateVector(id: string): Promise<Uint8Array>
   encoded(id: string): Promise<Uint8Array | null>
   readPending(id: string): Promise<Uint8Array[]>
-  /** The server diff for the first `count` pending updates, plus the folded document. */
   preparePush(
     id: string,
     stateVector: Uint8Array | undefined,
@@ -75,7 +73,6 @@ export type DocumentsCache = {
   writeState(id: string, state: Uint8Array): Promise<void>
   rewritePending(id: string, count: number): Promise<void>
   ack(id: string, bytes: Uint8Array, count: number): Promise<void>
-  /** The seq the server returned for a push, so a stale row cannot look backed up. */
   setAckSeq(id: string, seq: number): Promise<void>
   setBackup(backup: DocumentsBackup): Promise<void>
   setApplied(id: string, seq: number): Promise<void>
@@ -693,7 +690,6 @@ function parseDocument(value: unknown): DocumentRecord | null {
   }
 }
 
-/** Keep a link column only when the cache wrote it, so an older cache still loads. */
 function linkedText(
   row: Record<string, unknown>,
   key: 'conversation' | 'name',

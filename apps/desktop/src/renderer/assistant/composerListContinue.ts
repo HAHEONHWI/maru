@@ -79,10 +79,6 @@ export function continueComposerList(
   }
 }
 
-/**
- * Apply a list edit through the browser undo stack when possible (`insertText` / `delete`).
- * Falls back to a direct value write for environments without `execCommand` (e.g. jsdom).
- */
 export function applyComposerTextEdit(element: HTMLTextAreaElement, edit: ComposerListEdit): void {
   element.focus()
   element.setSelectionRange(edit.start, edit.end)

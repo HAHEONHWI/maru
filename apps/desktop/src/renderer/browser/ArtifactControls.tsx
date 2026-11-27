@@ -49,10 +49,6 @@ function artifactSaveName(title: string, view: string): string {
   return `${cleaned || 'page'}.${SAVE_EXTENSIONS[view] ?? 'html'}`
 }
 
-/**
- * The app's permission handler denies the renderer's clipboard, so the main-process bridge is the
- * path that keeps Copy working; the web API is tried first for platforms that allow it.
- */
 async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)

@@ -7,7 +7,6 @@ import type {
   ServerDevicesSnapshot,
 } from '../../shared/server-devices'
 
-/** Fake Settings → Devices for the UI audit: the list, a blocked check, a move that stops at a step. */
 export type FakeDevicesMode =
   'ready' | 'blocked' | 'moving' | 'reconnect-failed' | 'moved' | 'moved-far'
 

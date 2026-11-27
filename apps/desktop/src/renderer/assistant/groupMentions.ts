@@ -25,7 +25,6 @@ export type MentionSegment =
   | {
       kind: 'mention'
       text: string
-      /** The bot id, or the team id when `target` is `'team'`. */
       agentId: string
       displayName: string
       target: MentionTargetKind
@@ -144,8 +143,6 @@ function buildSpellings(
       }
     }
   }
-  // Teams have generated ids, so only their names count. Bots come first, so a bot wins a
-  // tie with a team of the same name (the sort below is stable).
   for (const team of teams) {
     const spelling = team.displayName.trim() || team.name.trim()
     if (!spelling) continue

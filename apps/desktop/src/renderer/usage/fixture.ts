@@ -11,7 +11,6 @@ export type UsageLoad =
   | { readonly ok: true; readonly list: UsageListView }
   | { readonly ok: false; readonly reason: string }
 
-/** Synthetic preview for fake mode and tests. Not a reading from a signed-in account. */
 export function previewUsage(now: number): UsageListView {
   const checkedAt = new Date(now).toISOString()
   const soon = iso(now, 3 * HOUR + 22 * 60 * 1000)
@@ -71,7 +70,6 @@ export function previewUsage(now: number): UsageListView {
   }
 }
 
-/** The same preview, with one agent that has no usage source. */
 export function unknownPreview(now: number): UsageListView {
   const base = previewUsage(now)
   return {
@@ -84,10 +82,6 @@ export function unknownPreview(now: number): UsageListView {
   }
 }
 
-/**
- * Claude on three devices, each with its own account: the home server, an ssh GPU box, and a
- * joined Mac that is offline and shows its last reading. Codex is one account on two devices.
- */
 export function seatsPreview(now: number): UsageListView {
   const base = previewUsage(now)
   const checkedAt = base.checkedAt

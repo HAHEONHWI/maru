@@ -9,10 +9,6 @@ export type AttachDocumentsDeps = {
   upload: (file: OutgoingFile) => Promise<ServerMediaUpload>
 }
 
-/**
- * Follow the server connection. A connected view syncs; every other view stops pushes
- * until the next hello, so an offline edit cannot reach the server ahead of document.sync.
- */
 export function attachDocuments(deps: AttachDocumentsDeps): DocumentsSync {
   const sync = createDocumentsSync({
     root: deps.root,

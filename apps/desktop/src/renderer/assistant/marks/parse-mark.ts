@@ -10,7 +10,6 @@ const FILL = /fill="([^"]+)"/
 const FILL_RULE = /fill-rule="(evenodd|nonzero)"/
 const PATH = /\bd="([^"]+)"/g
 
-/** Reads a vendored mark. The file keeps the published geometry. */
 export function parseMark(svg: string): ParsedMark {
   const viewBox = VIEW_BOX.exec(svg)?.[1]
   const fill = FILL.exec(svg)?.[1]

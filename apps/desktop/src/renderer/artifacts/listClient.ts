@@ -11,7 +11,6 @@ const MEDIA_DIAGRAM = 'b'.repeat(64)
 const MEDIA_NOTES = 'c'.repeat(64)
 const MEDIA_KOREAN = 'd'.repeat(64)
 
-/** Sample rows for the fake preview. The audit photographs these; they are not a server. */
 export const PREVIEW_ARTIFACTS: readonly ListedArtifact[] = [
   {
     media: MEDIA_REPORT,
@@ -173,7 +172,6 @@ function watchConnection(): void {
   })
 }
 
-/** Probe once. A missing method stays hidden. A dropped link is not logged and is not retried on a timer. */
 export function ensureArtifactListSupport(): void {
   watchConnection()
   if (isPreview() && override === null) {
@@ -199,7 +197,6 @@ export function ensureArtifactListSupport(): void {
 
 export type LoadedArtifactPage = {
   artifacts: ListedArtifact[]
-  /** Set when the query named a session and that session is a conversation. */
   conversationId?: string
 }
 

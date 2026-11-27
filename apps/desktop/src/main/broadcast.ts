@@ -15,9 +15,7 @@ export function broadcastToWindows(
         return
       }
     }
-  } catch {
-    // Unit tests stub electron without BrowserWindow.
-  }
+  } catch {} // oxlint-disable-line no-empty
   if (!fallback) return
   const destroyed = typeof fallback.isDestroyed === 'function' ? fallback.isDestroyed() : false
   if (!destroyed) fallback.send(channel, ...args)

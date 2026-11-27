@@ -57,11 +57,6 @@ export function findStatus(
   }
 }
 
-/**
- * Terminal.viewportY is lines scrolled up from the bottom (0 = live edge,
- * scrollbackLength = top). Absolute buffer line 0 is the oldest scrollback.
- * scrollToLine's JSDoc has this backwards; the implementation matches here.
- */
 export function viewportYForLine(scrollbackLength: number, line: number): number {
   return Math.max(0, Math.min(scrollbackLength, scrollbackLength - line))
 }

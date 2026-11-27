@@ -17,7 +17,6 @@ import { linkTargetsField } from './targets'
 
 const OPEN = /\[\[[^[\]\n]{0,200}$/
 
-/** `[[` completion over cached titles and aliases. Create is the last item. */
 export function linkCompletionSource(context: CompletionContext): CompletionResult | null {
   const match = context.matchBefore(OPEN)
   if (!match || match.text.length < 2) return null
@@ -82,7 +81,6 @@ function includesFolded(value: string, query: string): boolean {
   return nfc(value).toLowerCase().includes(query.toLowerCase())
 }
 
-/** Inserts an id link now and creates the page in the background. */
 export function insertCreatedDocument(title: string): string {
   const id = newDocumentId()
   const label = title.trim() === '' ? 'Untitled' : title

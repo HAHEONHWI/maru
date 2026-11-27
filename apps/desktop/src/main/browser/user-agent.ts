@@ -1,13 +1,3 @@
-/**
- * Chrome-consistent identity for the browser pane partition.
- *
- * Sign-in and Gmail reject Electron's default signals: an Electron/app token in
- * the UA, Sec-CH-UA brands that omit "Google Chrome", navigator.userAgentData
- * that disagrees with those headers, navigator.webdriver, and a hollow
- * window.chrome. Builders here keep the UA string, client-hint headers, and
- * main-world JS on the same Chrome version so the pane looks coherent.
- */
-
 export type ChromeBrand = {
   brand: string
   version: string

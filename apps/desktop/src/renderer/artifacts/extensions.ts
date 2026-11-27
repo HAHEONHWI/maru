@@ -11,10 +11,6 @@ import { mathMarkdown } from './preview/math'
 
 const registered: Extension[] = []
 
-/**
- * Later document features (preview, links, collections) add CodeMirror extensions here.
- * yCollab stays on the editor that owns the Y.Text, not in this list.
- */
 export function registerDocumentEditorExtension(extension: Extension): () => void {
   registered.push(extension)
   return () => {

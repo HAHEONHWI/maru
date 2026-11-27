@@ -19,7 +19,6 @@ export type FrontMatterValue =
 
 export type RichRange = { from: number; to: number; deco: Decoration }
 
-/** A leading `---` block. `to` is the end of the closing fence line. */
 export function frontMatterSpan(text: string): { from: number; to: number; body: string } | null {
   const firstBreak = text.indexOf('\n')
   if (firstBreak < 0) return null
@@ -56,7 +55,6 @@ function cell(value: unknown): string {
   return ''
 }
 
-/** Parse the YAML between the fences. A bad document returns an error and never throws. */
 export function readFrontMatter(body: string): FrontMatterValue {
   let parsed: ReturnType<typeof parseDocument>
   try {

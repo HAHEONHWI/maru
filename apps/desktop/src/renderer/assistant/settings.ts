@@ -62,9 +62,7 @@ function loadAppearance(): Appearance {
 function saveAppearance(appearance: Appearance): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance))
-  } catch {
-    // Storage can be unavailable (private mode, quota); the choice still applies for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function prefersDark(): boolean {
@@ -203,9 +201,7 @@ export const chatDefaultsStore = {
     chatDefaults = next
     try {
       window.localStorage.setItem(CHAT_DEFAULTS_KEY, JSON.stringify(next))
-    } catch {
-      // Storage can be unavailable; the choice still applies until the app closes.
-    }
+    } catch {} // oxlint-disable-line no-empty
     for (const listener of chatDefaultsListeners) listener()
   },
   subscribe(listener: () => void): () => void {

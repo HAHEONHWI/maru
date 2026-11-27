@@ -13,7 +13,6 @@ export type TerminalOpenMark = (typeof TERMINAL_OPEN_MARKS)[number]
 
 export type TerminalOpenMarks = Partial<Record<TerminalOpenMark, number>>
 
-/** Milliseconds from the key press. Missing marks are left out. */
 export function formatTerminalOpen(key: string, marks: TerminalOpenMarks): string {
   const origin = marks.keyPress
   const parts = TERMINAL_OPEN_MARKS.flatMap((name) => {

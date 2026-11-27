@@ -6,7 +6,6 @@ export type DocumentMarkdown = {
   readonly fileName: string
 }
 
-/** Title and body of a cached Yjs document, as one Markdown file. */
 export function documentMarkdown(bytes: Uint8Array): DocumentMarkdown {
   const doc = new Y.Doc()
   try {

@@ -1,4 +1,3 @@
-/** Line drawings for a connector that has no vendored logo. They are not a vendor logo. */
 export const APP_MARK_PATHS: Record<string, readonly string[]> = {
   gmail: ['M3.2 6.2h13.6v8.4H3.2z', 'M3.2 6.2 10 11.4 16.8 6.2'],
   icloud: ['M6 14.8h8.4a3 3 0 0 0 .4-6 4.4 4.4 0 0 0-8.5-.9A3.5 3.5 0 0 0 6 14.8z'],

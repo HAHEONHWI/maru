@@ -13,10 +13,6 @@ export type ZoomTarget =
 
 const WINDOW_ZOOM_KEY = 'maru.window-zoom'
 
-/**
- * What a zoom key changes: the pane that holds the focus, or the whole window when the focus is in no pane.
- * A browser pane, and a file artifact pane, zoom their own page, so their keys are left to them.
- */
 export function zoomTarget(focus: Element | null): ZoomTarget {
   if (!focus || focus.closest('[role="dialog"], [role="alertdialog"]')) return { kind: 'window' }
   const paneId = focus.closest<HTMLElement>('.workspace-slot[data-pane-id]')?.dataset['paneId']
@@ -32,7 +28,6 @@ export function steppedZoom(current: number, step: ZoomStep): number {
   return clampBrowserZoom(current + (step === 'in' ? BROWSER_ZOOM_STEP : -BROWSER_ZOOM_STEP))
 }
 
-/** True when the key was used. False for a browser pane, which handles it itself. */
 export function applyZoom(step: ZoomStep, focus: Element | null): boolean {
   const target = zoomTarget(focus)
   if (target.kind === 'browser') return false
@@ -52,7 +47,6 @@ export function applyZoom(step: ZoomStep, focus: Element | null): boolean {
   return true
 }
 
-/** Puts the window back at the size it was left at. */
 export function restoreWindowZoom(): void {
   const api = window.maru?.zoom
   if (!api) return

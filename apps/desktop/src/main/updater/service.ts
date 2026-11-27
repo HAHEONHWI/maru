@@ -40,10 +40,6 @@ export type UpdaterService = {
   check(): Promise<UpdaterSnapshot>
   restartToUpdate(): Promise<UpdateRestart>
   updateServer(): Promise<UpdateRestart>
-  /**
-   * Reads the paired server's version again, for example after it reconnects.
-   * A server that is now ahead of the app starts an update check at once.
-   */
   refreshServer(): Promise<void>
   start(): () => void
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
@@ -54,17 +50,13 @@ export type UpdaterServiceDeps = {
   currentVersion: string
   settings: UpdaterSettingsStore
   createAutoUpdater: () => AutoUpdaterLike
-  /** Reads `support.json` for the feed. Omitted in tests so they never touch the network. */
   readManifest?: (feedUrl: string) => Promise<SupportManifest | null>
-  /** The paired server. Absent when the app has no server wiring (tests that do not need it). */
   peer?: ServerPeer
   clock?: JointClock
-  /** Calls `listener` when the computer wakes from sleep. */
   onResume?: (listener: () => void) => () => void
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   log?: (message: string, error?: unknown) => void
-  /** Runs right before the app quits to install, so window state such as the open chat is on disk. */
   beforeRestart?: () => Promise<void>
 }
 
@@ -185,7 +177,6 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     for (const listener of listeners) listener(view)
   }
 
-  /** True when the server's version changed. */
   async function readServer(): Promise<boolean> {
     if (!deps.peer) return false
     const next = await deps.peer.version().catch(() => null)

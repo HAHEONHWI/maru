@@ -1,6 +1,5 @@
 import { parseSessionKey } from '../../shared/runs'
 
-/** Closed tabs remembered per window. Older closes fall off the end. */
 export const CLOSED_TAB_LIMIT = 20
 
 export type ClosedTabKind = 'terminal' | 'artifact' | 'browser'
@@ -65,7 +64,6 @@ function isClosedKind(kind: string): kind is ClosedTabKind {
   return kind === 'terminal' || kind === 'artifact' || kind === 'browser'
 }
 
-/** Remember a tab that just left a tab group. Runs and panes outside a group are skipped. */
 export function recordClosedPane(pane: ClosedPaneSource, group: ClosedTabGroup | null): void {
   if (!group || !isClosedKind(pane.kind)) return
   if (pane.kind === 'terminal' && !pane.ref) return

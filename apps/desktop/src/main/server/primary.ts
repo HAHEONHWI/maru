@@ -19,7 +19,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The counts the Confirm step compares, read from the server this app reaches now. */
 export async function readTally(
   source: Pick<ServerSettingsSource, 'call'>,
 ): Promise<MainDeviceOutcome<{ tally: MainDeviceTally }>> {
@@ -60,7 +59,6 @@ function replyOf(messages: readonly Message[], turn: string): string | null {
   return reply?.kind === 'assistant' ? reply.text : null
 }
 
-/** Sends an ordinary message to the bot's main conversation and waits for the turn to end. */
 export async function sendTestMessage(
   deps: TestMessageDeps,
   bot: string,
@@ -96,20 +94,14 @@ export async function sendTestMessage(
   }
 }
 
-/** What the person runs on the old main device when the app cannot. */
 export function oldMainCommand(action: OldMainAction): string {
   return OLD_MAIN_COMMANDS[action]
 }
 
-/**
- * The command the app runs: the installed server's `maru`, without the terminal question. Its
- * errors go to standard output, where the failure reason is read from.
- */
 export function oldMainScript(action: OldMainAction): string {
   return `"${SERVER_DIR}/bin/maru" ${OLD_MAIN_COMMANDS[action].slice('maru '.length)} --yes 2>&1`
 }
 
-/** Runs Go back or Delete copy on the old main device when this app can reach a shell there. */
 export async function runOldMain(
   way: OldMainWay,
   action: OldMainAction,

@@ -44,7 +44,6 @@ export function publishDocumentTitle(id: string, value: string): void {
   emit()
 }
 
-/** The title as stored, including an empty one. List labels still say Untitled. */
 export function documentRawTitle(id: string): string {
   const live = liveTitles.get(id)
   if (live !== undefined) return live

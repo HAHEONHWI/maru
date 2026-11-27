@@ -62,10 +62,6 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-/**
- * The app's icons are Lucide icons (ISC), each under the name the app uses for it. To add one, map a
- * new name to a Lucide icon here; do not draw one by hand.
- */
 const ICONS = {
   sidebar: PanelLeft,
   panelRight: PanelRight,
@@ -129,10 +125,6 @@ const ICONS = {
   apps: LayoutGrid,
 } satisfies Record<string, LucideIcon>
 
-/**
- * The few drawings Lucide does not replace: the solid stop square, and the provider marks, which are
- * brand marks and not interface icons. They keep the 20 by 20 grid they were drawn on.
- */
 const DRAWN = {
   stop: <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />,
   providerChatgpt: (

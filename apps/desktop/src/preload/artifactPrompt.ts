@@ -59,8 +59,6 @@ function listenGesture(onGesture: () => void): void {
   const mark = (event: GestureEvent) => {
     noteUserGesture(event, onGesture)
   }
-  // Capture on the window runs before the page's own click or key handler, so a button can call
-  // sendPrompt in that same turn. A scripted click is not trusted and does not count.
   target.addEventListener('click', mark, true)
   target.addEventListener('keydown', mark, true)
 }

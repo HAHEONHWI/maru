@@ -22,10 +22,6 @@ function withDeadline<T>(promise: Promise<T>, ms: number, what: string): Promise
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer))
 }
 
-/**
- * Bounds every secure storage call. On macOS each call waits for the Keychain, which can stall on a
- * prompt nobody sees; a stall then reads as "unavailable" with a reason instead of a silent hang.
- */
 export function boundedSecrets(secrets: SecretBox, ms = SECURE_STORAGE_DEADLINE_MS): SecretBox {
   return {
     isAsyncEncryptionAvailable: () =>

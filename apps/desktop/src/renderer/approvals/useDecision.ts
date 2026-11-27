@@ -10,7 +10,6 @@ const FAILURE_TEXT: Record<Failure['reason'], string> = {
   failed: 'Could not send your decision.',
 }
 
-/** Sends the answer to one request. A request that looks destructive is approved on the second click. */
 export function useDecision(request: ApprovalRequest) {
   const [sending, setSending] = useState(false)
   const [confirming, setConfirming] = useState(false)

@@ -2,10 +2,6 @@ import { lstat, readdir } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { ImportSourceId } from '../../shared/import.js'
 
-/**
- * Copy of the server allowlist (spec 0041 §3). `allow.test.ts` reads the server
- * table and fails when this copy drifts. The desktop package cannot import the server.
- */
 export interface AllowRule {
   readonly include: string
   readonly exclude?: readonly string[]
@@ -60,7 +56,6 @@ export function matchesAllowlist(relativePath: string, rules: readonly AllowRule
   return false
 }
 
-/** Regular files under `root` that match the allowlist. Symlinks are skipped. */
 export async function listAllowlisted(
   root: string,
   rules: readonly AllowRule[],

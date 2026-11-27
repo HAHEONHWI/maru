@@ -42,7 +42,5 @@ export function savePanelWidth(config: PanelWidthConfig, value: number): void {
   const width = clampWidth(value, config.min, config.max)
   try {
     window.localStorage.setItem(config.key, String(width))
-  } catch {
-    // Storage can be unavailable; the width still applies for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }

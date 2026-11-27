@@ -26,7 +26,6 @@ async function startServer(): Promise<FakeMaruServer> {
   return server
 }
 
-/** The source is the main device now; the target is an ssh device that will become it. */
 async function twoServers() {
   const source = await startServer()
   source.setPrimaryDevice('Laptop', 'laptop')

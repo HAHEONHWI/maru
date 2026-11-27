@@ -32,9 +32,7 @@ export function lastTerminalPlace(): TerminalPlace {
 export function rememberTerminalPlace(place: TerminalPlace): void {
   try {
     window.localStorage.setItem(LAST_TERMINAL_KEY, JSON.stringify(place))
-  } catch {
-    // Storage can be unavailable; the next terminal then opens at home.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 export type NewTerminalResult =
@@ -45,7 +43,6 @@ export async function openNewTerminal(
 ): Promise<NewTerminalResult> {
   const trace = beginTerminalOpen()
   trace.mark('keyPress')
-  // The WASM compile shares this promise with the pane, so it overlaps the IPC.
   void preloadGhosttyModule()
   const place = opts.place ?? lastTerminalPlace()
   const folder = parseAbsolutePath(place.folder)

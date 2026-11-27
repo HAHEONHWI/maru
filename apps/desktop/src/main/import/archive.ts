@@ -18,7 +18,6 @@ export type BuiltTar = {
 
 export type TarFailure = { ok: false; error: string }
 
-/** A tar of the allowlist, plus `bundle.zip` and `export/grok-bot-export-*.json` when chosen. */
 export async function buildImportTar(input: {
   source: ImportSourceId
   root: string | null

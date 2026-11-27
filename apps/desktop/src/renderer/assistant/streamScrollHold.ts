@@ -1,6 +1,5 @@
 import { touchScrollsAway, wheelScrollsAway } from './stickToBottom'
 
-/** A programmatic scroll the user can cancel by scrolling themselves. */
 export type ProgrammaticScroll = {
   ignore: boolean
   generation: number
@@ -10,11 +9,6 @@ export function createProgrammaticScroll(): ProgrammaticScroll {
   return { ignore: false, generation: 0 }
 }
 
-/**
- * Drop a pending scroll-to-bottom. The in-flight animation frame sees the new
- * generation and must not write scrollTop. `ignore` clears so the user's own
- * scroll is counted.
- */
 export function cancelProgrammaticScroll(programmatic: ProgrammaticScroll): void {
   programmatic.generation += 1
   programmatic.ignore = false
@@ -33,19 +27,16 @@ export function keyClaimsScroll(key: string): boolean {
 
 export type ScrollIntent = { cancel: true; away: boolean }
 
-/** Keyboard scrolling cancels a pending follow. Up, Page Up, and Home also pause it. */
 export function keyboardScrollIntent(key: string, modified: boolean): ScrollIntent | null {
   if (modified || !keyClaimsScroll(key)) return null
   return { cancel: true, away: keyScrollsAway(key) }
 }
 
-/** Wheel and trackpad ticks. Zoom gestures (ctrl) and zero deltas are not scrolling. */
 export function wheelScrollIntent(deltaY: number, zooming: boolean): ScrollIntent | null {
   if (zooming || deltaY === 0) return null
   return { cancel: true, away: wheelScrollsAway(deltaY) }
 }
 
-/** Touch movement. A finger moving down scrolls toward older rows. */
 export function touchScrollIntent(deltaY: number | null): ScrollIntent | null {
   if (deltaY === null || deltaY === 0) return null
   return { cancel: true, away: touchScrollsAway(deltaY) }
@@ -59,7 +50,6 @@ export type ScrollbarBox = {
   getBoundingClientRect(): Pick<DOMRect, 'right' | 'bottom' | 'width' | 'height'>
 }
 
-/** True when the pointer is on the scrollbar, not on the message text. */
 export function pointerOnScrollbar(
   element: ScrollbarBox,
   clientX: number,

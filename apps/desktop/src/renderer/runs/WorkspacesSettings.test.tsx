@@ -13,7 +13,6 @@ import { UiProvider } from '../assistant/ui'
 import { locationControlKind } from './locationControl'
 import { WorkspacesSettings } from './WorkspacesSettings'
 
-// Radix radios inside a form measure themselves; jsdom has no ResizeObserver.
 vi.stubGlobal(
   'ResizeObserver',
   class {

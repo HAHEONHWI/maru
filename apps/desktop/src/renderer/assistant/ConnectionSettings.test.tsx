@@ -112,7 +112,6 @@ describe('Connection settings', () => {
       />,
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Open Connection settings' }))
-    // Settings is a lazy chunk; under a busy test run its first load can pass the 1 s default.
     const settings = within(await screen.findByRole('dialog', {}, { timeout: 5000 }))
     expect(await settings.findByRole('textbox', { name: 'Maru Server address' })).toBeTruthy()
     expect(settings.getAllByRole('heading').map((item) => item.textContent)).toContain(

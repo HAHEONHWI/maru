@@ -1215,7 +1215,6 @@ function browserStorage(): Storage | null {
   }
 }
 
-/** Strips Electron's "Error invoking remote method 'x': Error:" wrapper from IPC rejections. */
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -1475,7 +1474,6 @@ export function createAssistantStore(
     )
   }
 
-  /** Reopens the last chat once the roster is ready, unless the person already picked one. */
   function settleRestore(event: StoreEvent): void {
     if (restoreSettled) return
     const picked =

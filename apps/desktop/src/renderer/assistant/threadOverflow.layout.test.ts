@@ -14,7 +14,6 @@ const here = dirname(fileURLToPath(import.meta.url))
 const desktopRoot = join(here, '../../..')
 const nodeRequire = createRequire(join(desktopRoot, 'package.json'))
 
-/** Audit windows. The sidebar stays at its token width, so the chat column is what remains. */
 const PANES = [
   { id: 'min', width: 640 },
   { id: 'laptop', width: 1280 },

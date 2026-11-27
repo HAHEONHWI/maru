@@ -89,7 +89,6 @@ export function PropertyControl({
   )
 }
 
-/** The properties header of a row. Each writable type edits the row document. */
 export function RowProperties({
   doc,
   properties,

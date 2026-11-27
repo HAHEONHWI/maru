@@ -1,7 +1,6 @@
 import { compareReleaseVersions, parseReleaseVersion } from '@chaeyn/maru-protocol'
 import { UPDATE_GATE_HIDDEN, type UpdateGate } from '../../shared/updater'
 
-/** Parsed `support.json`. `text` is the wire field `notes`. */
 export type SupportManifest = {
   readonly latest: string
   readonly minSupported: string
@@ -21,7 +20,6 @@ export function parseSupportManifest(value: unknown): SupportManifest | null {
   }
 }
 
-/** A bad manifest, or a floor above latest, stays hidden so a bad file cannot lock the app. */
 export function decideFeed(current: string, manifest: SupportManifest | null): UpdateGate {
   if (!manifest) return UPDATE_GATE_HIDDEN
   const floorVsLatest = compareReleaseVersions(manifest.minSupported, manifest.latest)

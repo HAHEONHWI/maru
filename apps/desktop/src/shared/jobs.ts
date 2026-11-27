@@ -23,9 +23,7 @@ export type WorkerView = BaseWorkerView & {
   readonly deviceName?: string
   readonly placement?: string
   readonly serverTerminal?: boolean
-  /** Server conversation that holds this Worker's transcript, when it has one. */
   readonly transcriptConversation?: string
-  /** Assistant text still being written. The stored row replaces it. */
   readonly liveDraft?: string
 }
 
@@ -135,7 +133,6 @@ export type WorkerTerminalAttachInput = {
   readonly mode: WorkerTerminalMode
   readonly cols: number
   readonly rows: number
-  /** The terminal of a command the person answers (a device run card), instead of a Worker's. */
   readonly execId?: string
 }
 

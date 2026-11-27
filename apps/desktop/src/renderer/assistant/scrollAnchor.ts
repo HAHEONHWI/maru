@@ -1,35 +1,20 @@
-/** A row that was on screen, and where it sat when it was measured. */
 export type RowAnchor = {
   key: string
-  /** `offsetTop - scrollTop` at measure time. */
   viewportOffset: number
-  /** `offsetTop` at measure time. */
   offsetTop: number
 }
 
 export type HoldInput = {
-  /** How far `scrollHeight` grew since the measure. Negative when it shrank. */
   grew: number
   measuredTop: number
   scrollTop: number
-  /** Offset of the anchored row at measure time, or null when there is no anchor. */
   measuredOffset: number | null
-  /** Offset of that row now, or null when it is gone. */
   anchorOffsetTop: number | null
-  /** Add height inserted above when the anchored row cannot be held. */
   allowGrowthFallback: boolean
 }
 
-/** Ignore sub-pixel noise. A correction smaller than this is not written. */
 const SLOP_PX = 1
 
-/**
- * Scroll position that keeps the anchored row on screen.
- *
- * Returns null when the view should be left alone: the row did not move and
- * the user has scrolled, the browser already applied the shift, or nothing
- * above the viewport changed.
- */
 export function heldScrollTop(input: HoldInput): number | null {
   if (input.measuredOffset !== null && input.anchorOffsetTop !== null) {
     const rowShift = input.anchorOffsetTop - input.measuredOffset
@@ -45,14 +30,8 @@ export function heldScrollTop(input: HoldInput): number | null {
   return input.scrollTop + input.grew
 }
 
-/** How long a wheel or trackpad scroll must be idle before older rows mount. */
 export const SCROLL_SETTLE_MS = 120
 
-/**
- * Delay before the next mount chunk. Zero while following the bottom or once a
- * scroll has been idle. An in-flight scroll waits the rest of the settle time,
- * including when the viewport is already at the top of the mounted rows.
- */
 export function chunkWaitMs(sinceUserScrollMs: number, following: boolean): number {
   if (following || sinceUserScrollMs >= SCROLL_SETTLE_MS) return 0
   return SCROLL_SETTLE_MS - sinceUserScrollMs
@@ -83,10 +62,6 @@ function measureRow(scroller: HTMLElement, row: HTMLElement): RowAnchor | null {
   return { key, viewportOffset: offsetTop - scroller.scrollTop, offsetTop }
 }
 
-/**
- * The keyed row under the pointer. Hit-testing touches one visible row.
- * Reading `offsetHeight` of a skipped `content-visibility` row would render it.
- */
 function rowUnderPointer(scroller: HTMLElement, clientY: number | null): HTMLElement | null {
   const rect = scroller.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return null
@@ -110,10 +85,6 @@ function rowIsVisible(row: HTMLElement, scrollTop: number): boolean {
   return row.offsetTop >= scrollTop
 }
 
-/**
- * The row under the pointer, or the row at the middle of the viewport.
- * Without a laid-out box (tests), the first keyed row that meets the viewport.
- */
 export function captureAnchor(
   scroller: HTMLElement,
   clientY: number | null = null,
@@ -157,9 +128,6 @@ export function correctionFor(
   anchor: RowAnchor | null,
   allowGrowthFallback: boolean,
 ): number | null {
-  // Snapshot first. Reading scrollHeight flushes layout, and the browser may
-  // anchor and fire a scroll event before we read the offsets. The snapshot
-  // must not follow that event or the growth is applied twice.
   const measuredTop = before.scrollTop
   const measuredHeight = before.scrollHeight
   const measuredOffset = anchor?.offsetTop ?? null

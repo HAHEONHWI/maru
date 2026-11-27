@@ -27,7 +27,6 @@ function focusDocumentTitle(paneId: string): void {
   requestAnimationFrame(retry)
 }
 
-/** Create an empty page and open it in the Cmd+T picker pane. Syncs like any other document. */
 export async function openNewDocumentInPane(
   paneId: string,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {

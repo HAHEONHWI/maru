@@ -63,7 +63,6 @@ export function PopoutWindow({
         event.stopPropagation()
         dock()
       }
-      // New tab targets the main workspace via the app menu; ignore here.
     }
     window.addEventListener('keydown', onKeyDown)
     const stopMenu = window.maru?.appMenu?.onAction((action) => {

@@ -56,7 +56,6 @@ export function grokAppDataDir(
   return paths.join(home, '.config')
 }
 
-/** The default root, or the one Grok Bot folder when the layout search finds exactly one. */
 export async function computerRoot(
   source: ImportSourceId,
   env: NodeJS.ProcessEnv,

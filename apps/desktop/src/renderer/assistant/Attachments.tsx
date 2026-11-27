@@ -63,14 +63,12 @@ type ChipProps = {
   onRemove?: () => void
 }
 
-/** Each kind opens at its own address, so an SVG never reaches the page address that serves HTML. */
 const CARD_KINDS = {
   html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'Page' },
   markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Markdown' },
   svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'Drawing' },
 } as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: string }>
 
-/** A file a bot made that opens in a pane: an HTML page, a Markdown file, a document, or an SVG drawing. */
 function ArtifactCard({
   attachment,
   mediaId,
@@ -145,7 +143,6 @@ function artifactMediaOf(attachment: AttachmentInfo): string | null {
   return parseServerMediaRef(attachment.ref)
 }
 
-/** The pane an attachment opens in when it is a drawing: its preview stays, and Open shows it large. */
 function drawingUrlOf(attachment: AttachmentInfo): string | null {
   const mediaId = artifactMediaOf(attachment)
   if (!mediaId || artifactKindOf(attachment) !== 'svg') return null

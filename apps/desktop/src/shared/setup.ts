@@ -71,7 +71,6 @@ export interface SetupServerApi {
   onServerInstallProgress(listener: (line: string) => void): () => void
 }
 
-/** Where the main device lives, as chosen in the Get started step (spec 0038, First run). */
 export type ServerPlace =
   | { readonly kind: 'local' }
   | { readonly kind: 'ssh'; readonly host: string }
@@ -81,7 +80,6 @@ export const PLACE_STAGES = ['check', 'install', 'start', 'connect'] as const
 
 export type PlaceStage = (typeof PLACE_STAGES)[number]
 
-/** A computer that already runs Maru needs no install and no start. */
 export function placeStages(place: ServerPlace): readonly PlaceStage[] {
   return place.kind === 'address' ? ['check', 'connect'] : PLACE_STAGES
 }
@@ -107,7 +105,6 @@ export function placeError(place: ServerPlace): string | null {
   return null
 }
 
-/** Reads a place from an IPC call; null when it is not one. */
 export function parseServerPlace(raw: unknown): ServerPlace | null {
   if (typeof raw !== 'object' || raw === null) return null
   const { kind, host, url, code } = raw as Record<string, unknown>
@@ -124,9 +121,7 @@ export function isPlaceStage(value: unknown): value is PlaceStage {
 }
 
 export interface SetupPlaceApi {
-  /** ssh hosts to offer: the Host aliases of the ssh config and the ssh workspaces. */
   placeHosts(): Promise<readonly string[]>
-  /** Runs the stages of `place` from `from` on; each stage is safe to rerun. */
   placeServer(place: ServerPlace, from: PlaceStage): Promise<PlaceOutcome>
   cancelPlace(): Promise<void>
   onPlaceEvent(listener: (event: PlaceEvent) => void): () => void

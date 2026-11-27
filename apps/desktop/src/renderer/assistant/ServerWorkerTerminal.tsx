@@ -25,7 +25,6 @@ export function ServerWorkerTerminal({
 }: {
   agentId: string
   workerId: string
-  /** Attach to the terminal of a command the person answers, not to a Worker's. */
   execId?: string
   label: string
   screenLabel: string
@@ -43,8 +42,6 @@ export function ServerWorkerTerminal({
     new Set<(status: 'connected' | 'reconnecting' | 'disconnected') => void>(),
   )
   const cleanupSubRef = useRef<(() => void) | null>(null)
-  // The callbacks change on every render of the parent (its elapsed time ticks each second). Reading
-  // them through refs keeps the transport stable, so the terminal is not torn down and attached again.
   const onErrorRef = useRef(onError)
   const onControlChangeRef = useRef(onControlChange)
   useEffect(() => {

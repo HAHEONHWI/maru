@@ -7,7 +7,6 @@ export type PreviewWork = {
 let tracking = false
 const work: PreviewWork = { block: 0, inline: 0, line: 0 }
 
-/** Test-only. Production scans leave this off, so the hot path is one branch. */
 export function setPreviewWorkTracking(enabled: boolean): void {
   tracking = enabled
   work.block = 0

@@ -10,7 +10,6 @@ export type DiscordPresence = {
   stop(): void
 }
 
-/** Working means at least one bot turn is running. Anything else is Idle. */
 export function createDiscordPresence(
   client: Pick<DiscordClient, 'setWorking' | 'stop'>,
 ): DiscordPresence {

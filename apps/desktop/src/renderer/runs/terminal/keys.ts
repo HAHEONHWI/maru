@@ -5,7 +5,6 @@ type KeyFields = Pick<
   'type' | 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'
 >
 
-/** Shift+Tab as a terminal sends it (CSI Z). ghostty-web 0.4.0 sends a plain tab. */
 export const BACK_TAB = '\x1b[Z'
 
 export function keyAction(event: KeyFields, mac: boolean): KeyAction | null {

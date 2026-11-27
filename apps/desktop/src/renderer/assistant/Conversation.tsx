@@ -378,7 +378,6 @@ export function Conversation({
     [selfId, state.index.agents, appearanceMap],
   )
   const mentionMembers = isGroup ? groupMembers : directMembers
-  // Sent messages mark only bots that still exist, so a removed bot's name stays plain text.
   const threadMentionMembers = useMemo(() => {
     const known = new Set(state.index.agents.map((candidate) => candidate.id))
     return mentionMembers.filter((member) => known.has(member.id))
@@ -535,8 +534,6 @@ export function Conversation({
 
   useEffect(() => {
     if (!composer.current) return
-    // Read the handle at fill time: the composer replaces it on every render, so a handle
-    // captured here would append to the draft as it was when the conversation opened.
     return composerFill.bind(`chat:${conversationId}`, {
       setText: (report) => composer.current?.setText(report),
     })

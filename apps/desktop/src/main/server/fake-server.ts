@@ -341,7 +341,6 @@ export class FakeMaruServer {
   #seq = 0
   #trimmedThrough = 0
   dropNext = 0
-  /** What `primary.check` answers; a blocker also refuses `primary.move`. */
   moveCheck: Result<'primary.check'> = {
     blockers: [],
     notes: [],
@@ -352,7 +351,6 @@ export class FakeMaruServer {
   #move: Move | null = null
   #movedTo: MovedTo | null = null
   failHello: ErrorCode | null = null
-  /** Answer for `app.version`. `null` is a compatible 0.1.0. `'missing'` is an old server. */
   peer: { version: string; minDesktop: string } | 'missing' | null = null
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
@@ -405,7 +403,6 @@ export class FakeMaruServer {
   readonly #catalog = new Map<string, FakeCatalogEntry>()
   readonly #connectorKeys = new Map<string, object>()
   readonly connectionAdds: Params<'connection.add'>[] = []
-  /** The detail an OAuth `connection.add` stores, like the server's note of tools it left out. */
   connectionAddDetail: string | null = null
   readonly testOutcomes = new Map<string, Result<'connection.test'>>()
   readonly claudeSignIns = new Map<string, string>()
@@ -461,7 +458,6 @@ export class FakeMaruServer {
     return code
   }
 
-  /** Registers a device key, as pairing does, or as a move carries it with the database. */
   addDevice(publicKey: string, device: string = randomUUID()): string {
     this.#keys.set(
       device,
@@ -874,7 +870,6 @@ export class FakeMaruServer {
     return this.#move
   }
 
-  /** Moves the current move to `phase`, as the source daemon does, and sends the `move` event. */
   setMovePhase(phase: Move['phase'], change: Partial<Move> = {}): Move {
     if (!this.#move) throw new Error('no move in the fake')
     this.#move = { ...this.#move, ...change, phase }
@@ -883,7 +878,6 @@ export class FakeMaruServer {
     return this.#move
   }
 
-  /** Ends the move as retire does: every client drops, and every hello is answered `moved`. */
   retire(moved: MovedTo): void {
     this.#movedTo = moved
     for (const live of this.#live) live.socket.terminate()
@@ -2830,7 +2824,6 @@ export class FakeMaruServer {
     await new Promise<void>((resolve) => this.#http.close(() => resolve()))
   }
 
-  /** A device run card's terminal: the fake opens it like a Worker terminal named `exec:<id>`. */
   #openExecTerminal(id: string, mode: 'watch' | 'control') {
     const ticket = randomBytes(12).toString('hex')
     this.#terminalTickets.set(ticket, { workerId: `exec:${id}`, mode })

@@ -5,7 +5,6 @@ import { refreshDocumentPreview, rememberMediaPreview } from './pendingPreview'
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|svg|avif)$/i
 
-/** Paste and drop of files become media links. Markdown stays an attachment. */
 export function documentPaste() {
   return EditorView.domEventHandlers({
     paste(event, view) {
@@ -24,7 +23,6 @@ function takeFiles(transfer: DataTransfer | null, view: EditorView): boolean {
   return true
 }
 
-/** Stages each file and inserts its link. The cursor stays off the image line. */
 export async function insertDroppedFiles(view: EditorView, files: readonly File[]): Promise<void> {
   const chunks: string[] = []
   for (const file of files) {

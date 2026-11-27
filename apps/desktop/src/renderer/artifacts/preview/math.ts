@@ -11,7 +11,6 @@ const DOLLAR = 36
 
 let katexPromise: Promise<typeof import('katex')> | null = null
 
-/** Load KaTeX on first use so the app shell does not pay for it at start. */
 export function loadKatex(): Promise<typeof import('katex')> {
   katexPromise ??= import('katex').then(async (katex) => {
     await import('katex/dist/katex.min.css').catch(() => undefined)
@@ -26,7 +25,6 @@ function lineEnd(text: string): { line: string; end: number; rest: boolean } {
   return { line: text.slice(0, breakAt), end: breakAt, rest: true }
 }
 
-/** End offset of a display-math block that starts at the beginning of `text`, or null. */
 export function blockMathEnd(text: string): number | null {
   const first = lineEnd(text)
   const trimmed = first.line.trim()

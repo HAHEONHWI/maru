@@ -2,7 +2,6 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { IconButton } from '../../assistant/ui'
 import { exportOpenPage } from './pageExport'
 
-/** Save as Markdown… and Copy as Markdown. The document stays on the server. */
 export function DocumentPageMenu({ documentId }: { documentId: string }) {
   return (
     <DropdownMenu.Root>

@@ -7,16 +7,10 @@ import type { ServerThisMac } from '../../shared/server-connectors'
 
 export type ThisMacPlace = {
   platform: NodeJS.Platform
-  /** How this app reaches its server. */
   reach(): MaruServerReach | null
-  /** The device id in the join record of `maru serve --join` on this machine, if there is one. */
   joinedDevice(): Promise<string | null>
 }
 
-/**
- * The Mac the server can reach iCloud through, seen from this app: the joined device recorded on
- * this machine, or the primary when the app talks to a server on this same Mac.
- */
 export async function findThisMac(
   place: ThisMacPlace,
   devices: readonly Device[],
@@ -32,7 +26,6 @@ export async function findThisMac(
   return primary ? { device: primary.id, name: primary.name } : null
 }
 
-/** Reads the device id that `maru serve --join` saved under `MARU_HOME`, or `~/.maru`. */
 export function joinRecordDevice(
   env: NodeJS.ProcessEnv,
   home: string = homedir(),

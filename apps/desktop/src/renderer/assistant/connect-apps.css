@@ -127,9 +127,6 @@
 
 .connect-apps-grid {
   display: grid;
-  /* 10 × 32px is the narrowest row that still fits the icon, one line, and the button.
-     Two of those fit the full dialog. The narrow audit window stays one column.
-     auto-fit drops the empty track, so one card spans the row. */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--size-avatar-md) * 10)), 1fr));
   gap: var(--space-3);
 }
@@ -330,7 +327,6 @@
   min-width: 0;
 }
 
-/* Inside the hero, so this beats the hero plate padding. 12px padding on a 24px mark leaves no room for the glyph. */
 .connect-apps-includes .app-mark,
 .connect-apps-includes .app-mark-logo {
   width: var(--size-avatar-sm);

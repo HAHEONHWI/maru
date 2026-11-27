@@ -21,7 +21,6 @@ import { artifactLoadErrorPage, markdownPage, svgPage } from './artifact-pages'
 
 export type ArtifactDeps = {
   session: Pick<typeof import('electron').session, 'fromPartition'>
-  /** The local file for a media id, or the reason it could not be read. */
   resolve(mediaId: string): Promise<string | null | { error: string }>
   sendToHost(host: WebContents, channel: string, payload: unknown): void
   read?: (path: string) => Promise<Uint8Array>
@@ -33,7 +32,6 @@ export type ArtifactController = {
   dispose(): void
 }
 
-/** Call before the app is ready: a scheme is standard and secure only if it is declared then. */
 export function registerArtifactScheme(protocol: {
   registerSchemesAsPrivileged(schemes: Electron.CustomScheme[]): void
 }): void {
@@ -45,7 +43,6 @@ export function registerArtifactScheme(protocol: {
   ])
 }
 
-/** The source page is fixed markup with one inline style sheet: no script and no request may run in it. */
 const ARTIFACT_SOURCE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
 
@@ -102,10 +99,6 @@ export async function artifactResponse(
   return htmlResponse(bytes)
 }
 
-/**
- * The session artifact pages run in: it serves a page from the media cache, refuses every request outside the
- * listed hosts, grants no permission, and hands a link to a web page over to a browser pane.
- */
 export function configureArtifacts(deps: ArtifactDeps): ArtifactController {
   const session = deps.session.fromPartition(ARTIFACT_PARTITION)
   session.protocol.handle(ARTIFACT_SCHEME, (request) => artifactResponse(request.url, deps))
@@ -120,7 +113,6 @@ export function configureArtifacts(deps: ArtifactDeps): ArtifactController {
     if (contents.getType() !== 'webview' || contents.session !== session || wired.has(contents))
       return
     wired.add(contents)
-    // A page that sets no background expects the web's canvas, not the app's surface showing through.
     contents.on('dom-ready', () => {
       void contents.insertCSS('html { background-color: Canvas; }', { cssOrigin: 'user' })
     })

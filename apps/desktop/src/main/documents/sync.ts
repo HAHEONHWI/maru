@@ -79,7 +79,6 @@ export type DocumentsSync = {
   stop(): void
 }
 
-/** Keep a documents folder on disk and catch it up with the server after reconnect. */
 export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSync {
   const cache: DocumentsCache = createDocumentsCache(options.root, {
     ...(options.mediaLimitBytes !== undefined ? { mediaLimitBytes: options.mediaLimitBytes } : {}),

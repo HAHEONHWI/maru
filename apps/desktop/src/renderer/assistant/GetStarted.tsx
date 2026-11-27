@@ -14,7 +14,6 @@ type Action = {
 type Props = {
   steps: readonly GetStartedStep[]
   status: MaruServerStatus
-  /** Null outside the desktop app; a card then opens Connection settings. */
   placeApi: SetupPlaceApi | null
   onOpenConnection(): void
   onOpenAccount(): void

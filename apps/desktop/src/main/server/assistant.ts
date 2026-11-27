@@ -299,7 +299,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The session key the app opens a server conversation under, or null for a kind it does not show. */
 export function conversationSessionKey(conversation: {
   id: string
   bot: string

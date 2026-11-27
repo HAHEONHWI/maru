@@ -1,15 +1,11 @@
 import { compareReleaseVersions } from '@chaeyn/maru-protocol'
 import type { UpdateRestart } from '../../shared/updater'
 
-/** The paired server as the updater sees it. */
 export type ServerPeer = {
-  /** The server's release version, or null when no server is paired or it does not answer. */
   version(): Promise<string | null>
-  /** Asks the server to install `version` and restart. Rejects with the server's reason. */
   update(version: string): Promise<void>
 }
 
-/** Longer than the server's own wait before it puts the old build back. */
 export const SERVER_RETURN_MS = 3 * 60 * 1000
 export const SERVER_POLL_MS = 2000
 
@@ -23,10 +19,6 @@ export const realClock: JointClock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }
 
-/**
- * Brings the paired server to `target` and waits until it answers on that version.
- * No server, or one already at `target` or newer, is a success with nothing to do.
- */
 export async function updateServerTo(
   peer: ServerPeer,
   target: string,

@@ -8,7 +8,6 @@ import './page.css'
 
 const EMPTY_BACKUP: DocumentsBackup = { at: null, documentSeq: 0 }
 
-/** Cloud and Saved, Saving…, or Offline. The longer sentence stays for the description. */
 export function DocumentSaveMark({ documentId }: { documentId: string }) {
   const snapshot = useDocumentsSnapshot()
   const save = snapshot.saves.find((row) => row.id === documentId) ?? null

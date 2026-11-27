@@ -28,10 +28,6 @@ function StatusLine({ summary }: { summary: Summary }) {
   )
 }
 
-/**
- * The server moved, or this app should reach it another way. The device stays paired, so only the
- * reach changes, and the app checks it with a hello before it saves.
- */
 export function ChangeReach({
   api,
   current,
@@ -166,7 +162,6 @@ function MaruServer({ api }: { api: MaruServerApi }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Summary | null>(null)
-  // A `moved` answer opens the reach form until the person saves or cancels it.
   const [moving, setMoving] = useState<boolean | null>(null)
   if (!view) return <p className="settings-value">Loading…</p>
 

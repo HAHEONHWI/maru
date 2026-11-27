@@ -48,11 +48,9 @@ export interface MaruBridge {
   readonly agentAppearance: AgentAppearanceApi
   readonly clientPrefs: ClientPrefsApi
   readonly serverSettings: ServerSettingsApi
-  /** Absent until the shell can ask the server for task models. */
   readonly taskModels?: TaskModelsApi
   readonly serverDevices: ServerDevicesApi
   readonly linuxDesktop: LinuxDesktopApi
-  /** Absent until the shell can ask this Mac about computer use. */
   readonly macComputer?: MacComputerApi
   readonly import: ImportApi
   readonly serverConnectors: ServerConnectorsApi
@@ -62,17 +60,13 @@ export interface MaruBridge {
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
   readonly appMenu: AppMenuApi
-  /** The zoom of the whole window, as a factor where 1 is the normal size. */
   readonly zoom: { get(): number; set(factor: number): void }
   readonly localFiles: LocalFilesApi
   readonly artifacts: ArtifactApi
-  /** Absent until the shell can ask the server for `artifact.list`. */
   readonly artifactList?: ArtifactListApi
-  /** Absent until the shell can ask the server for `usage.list`. */
   readonly usage?: UsageApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
-  /** Absent in a browser preview. Hidden in the app until the Discord application id is set. */
   readonly discord?: DiscordPresenceApi
   readonly documents: DocumentsApi
   readonly clipboard: ClipboardApi

@@ -11,7 +11,6 @@ async function writeAll(handle: FileHandle, bytes: Uint8Array): Promise<void> {
   }
 }
 
-/** Each record is a 4-byte big-endian length and then the Yjs update. A torn tail is ignored. */
 export function decodePendingLog(bytes: Uint8Array): Uint8Array[] {
   const view = Buffer.from(bytes)
   const updates: Uint8Array[] = []
@@ -45,7 +44,6 @@ export async function readPendingLog(path: string): Promise<Uint8Array[]> {
   return decodePendingLog(bytes)
 }
 
-/** Append one update and fsync it. The edit is on disk when this resolves. */
 export async function appendPendingLog(path: string, update: Uint8Array): Promise<void> {
   const header = Buffer.alloc(4)
   header.writeUInt32BE(update.byteLength)

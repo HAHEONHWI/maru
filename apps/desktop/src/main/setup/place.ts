@@ -24,7 +24,6 @@ const MIN_NODE_MAJOR = 24
 const MIN_TMUX = [3, 2] as const
 const MIN_FREE_KB = 1024 * 1024
 
-/** One script for the Check stage: tools, free disk, an installed server, its port, and lingering. */
 export const PLACE_PROBE_SCRIPT = `set -u
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH
 os=$(uname -s 2>/dev/null || echo unknown)
@@ -47,10 +46,8 @@ export interface PlaceProbe {
   readonly npm: boolean
   readonly tmux: string | null
   readonly freeKb: number | null
-  /** The installed server's version line, or null when Maru Server is not installed. */
   readonly server: string | null
   readonly port: number
-  /** Linux only: whether the user service outlives the last sign-out. */
   readonly linger: boolean | null
 }
 
@@ -94,7 +91,6 @@ function versionAtLeast(version: string, min: readonly number[]): boolean {
   return true
 }
 
-/** What stops Maru Server from running on the probed computer. An installed server skips the disk check. */
 export function placeBlockers(probe: PlaceProbe): string[] {
   const blockers: string[] = []
   if (probe.os !== 'Linux' && probe.os !== 'Darwin') {
@@ -115,7 +111,6 @@ export function placeBlockers(probe: PlaceProbe): string[] {
   return blockers
 }
 
-/** A computer the app installs Maru Server on and reaches: this one, or an ssh host. */
 export interface PlaceHost {
   readonly label: string
   readonly exec: ShellExec
@@ -124,7 +119,6 @@ export interface PlaceHost {
 }
 
 export interface PlaceDeps {
-  /** Null for a place that is an address. */
   readonly host: PlaceHost | null
   readonly script: () => Promise<string | null>
   readonly pairAt: (reach: MaruServerReach, code: string) => Promise<MaruServerPairResult>
@@ -246,10 +240,6 @@ async function runStage(
   }
 }
 
-/**
- * Runs the stages of `place` from `from` on and stops at the first that fails. Every stage is safe
- * to rerun: an installed server is not installed again, and a rerun gets a new pairing code.
- */
 export async function runPlace(
   place: ServerPlace,
   from: PlaceStage,
@@ -269,7 +259,6 @@ export async function runPlace(
   return { kind: 'connected' }
 }
 
-/** The Host aliases of an ssh config, without patterns. */
 export function sshConfigHosts(text: string): string[] {
   const hosts = new Set<string>()
   for (const line of text.split('\n')) {

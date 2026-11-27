@@ -7,7 +7,6 @@ export type FoldableModel = {
 export type FoldRow<T> =
   { kind: 'model'; model: T } | { kind: 'older'; group: string; count: number; open: boolean }
 
-/** Current models stay visible. Legacy models sit under Older models unless one is selected. */
 export function foldModelMenu<T extends FoldableModel>(
   models: readonly T[],
   selectedIds: ReadonlySet<string>,

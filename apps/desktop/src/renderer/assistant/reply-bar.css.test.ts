@@ -24,7 +24,6 @@ function blockBody(css: string, selector: string): string {
   return squashed.slice(from, end)
 }
 
-/** A left rule is a border-left declaration, including width, style, or color. */
 function hasLeftBorder(body: string): boolean {
   return /(?:^|;)\s*border-left(?:-width|-style|-color)?\s*:/.test(body)
 }

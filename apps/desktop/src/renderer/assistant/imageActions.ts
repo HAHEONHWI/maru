@@ -33,18 +33,14 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<ImageCo
     try {
       await writeClipboardImage({ path: image.localPath })
       return 'image'
-    } catch {
-      // The file may live on another machine; fall back to the shown source.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
   const remote = isHttpUrl(image.src)
   if (!remote && image.src) {
     try {
       await writeClipboardImage({ bytes: await bytesOf(image.src) })
       return 'image'
-    } catch {
-      // Main could not decode these bytes; try a PNG re-encode below.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
   if (image.src) {
     try {

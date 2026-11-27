@@ -36,7 +36,6 @@ function declarations(body: string): Record<string, string> {
   return tokens
 }
 
-/** Third length in each shadow layer is the blur. */
 function maxBlur(value: string): number {
   let max = 0
   for (const layer of value.split(',')) {

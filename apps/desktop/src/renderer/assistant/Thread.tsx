@@ -328,7 +328,6 @@ function newMessagesLabel(count: number): string {
 
 type ScrollCue = {
   label: string
-  /** Unseen whole messages. Shown as a corner badge, never as a sentence. */
   count: number | null
   dot: boolean
 }
@@ -655,8 +654,6 @@ export function Thread({
   const ids = useStable(nextIds, reuseList)
   const tabStop = activeId && ids.includes(activeId) ? activeId : (ids.at(-1) ?? null)
 
-  // A streamed token changes items but no bubble. Keep the same messages, and so the same
-  // versions map and ThreadContext value, so the memoised rows do not re-render.
   const bubbleMessages = useStable(
     useMemo(() => items.flatMap((item) => (item.kind === 'bubble' ? [item.message] : [])), [items]),
     reuseList,
@@ -790,8 +787,6 @@ export function Thread({
           if (!isAtBottom(element)) scrollToBottom(element, programmaticScroll.current)
           return
         }
-        // A row above the viewport got its real height (or an image loaded).
-        // Hold the visible row. This is not a prepend, so do not invent growth.
         holdReadingPosition(element, false)
         noteJumpDistance(element)
       })
@@ -917,8 +912,6 @@ export function Thread({
       cancelProgrammaticScroll(programmaticScroll.current)
       lastUserScroll.current = performance.now()
       if (away) pauseAway()
-      // The gesture can land before the scroll event. Read the gap now so a
-      // stale "far" flag does not flash the button while the view is still close.
       noteJumpDistance(element)
     }
     let draggingScrollbar = false
@@ -1010,9 +1003,6 @@ export function Thread({
   const onScroll = () => {
     const element = scroller.current
     if (!element) return
-    // A correction writes scrollTop while ignore is set. Keep measuring so the
-    // next correction does not undo a wheel that landed in between, and do not
-    // count that write as the user scrolling.
     if (programmaticScroll.current.ignore) {
       rememberAnchor(element)
       noteJumpDistance(element)
@@ -1054,8 +1044,6 @@ export function Thread({
     stick.hasNew,
     rows.some((item) => item.kind === 'typing'),
   )
-  // Follow still pauses on the first pixel. The button waits until the view is
-  // well above the bottom, unless a badge or dot would otherwise be invisible.
   const showScrollButton = !stick.following && (pastJump || cue.count !== null || cue.dot)
 
   return (
@@ -1093,8 +1081,6 @@ export function Thread({
             {announcement}
           </p>
         </div>
-        {/* Always mounted: a modal hides its background once, when it opens, and a button that
-            shows up behind it later must land in an already hidden bar. */}
         <div className="scroll-to-bottom-bar">
           {showScrollButton && (
             <button

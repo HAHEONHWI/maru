@@ -57,7 +57,6 @@ export type DocumentStatusSeed = {
 export type DocumentsMemory = DocumentsApi & {
   reset(): void
   seed(documents: readonly SeedDocument[]): void
-  /** Presents one header state for tests and the UI audit. */
   show(status: DocumentStatusSeed): void
   readonly exports: { name: string; markdown: string }[]
 }

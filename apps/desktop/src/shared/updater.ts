@@ -20,7 +20,6 @@ export type UpdateStatus =
   | { readonly kind: 'not-available' }
   | { readonly kind: 'downloading'; readonly percent: number }
   | { readonly kind: 'ready'; readonly version: string }
-  /** The app update is downloaded and the paired server installs the same version first. */
   | { readonly kind: 'updating-server'; readonly version: string }
   | { readonly kind: 'error'; readonly message: string }
 
@@ -44,10 +43,8 @@ export const UPDATE_FEED_URLS: Record<UpdateChannel, string> = {
   nightly: `${UPDATE_FEED_BASE}/0/nightly`,
 }
 
-/** The desktop and the server both read the release feed this often (spec 0048). */
 export const UPDATER_CHECK_INTERVAL_MS = 30 * 60 * 1000
 
-/** What the release feed says about this install. A failed read stays hidden. */
 export type UpdateGate =
   | { readonly kind: 'hidden' }
   | { readonly kind: 'optional'; readonly latest: string; readonly text: string }
@@ -61,11 +58,9 @@ export type UpdaterSnapshot = {
   readonly currentVersion: string
   readonly allowed: boolean
   readonly gate: UpdateGate
-  /** Release version of the paired server, or null when no server answered. */
   readonly server: string | null
 }
 
-/** What a joint update or a server update did. A failure leaves the app as it was. */
 export type UpdateRestart = { readonly ok: true } | { readonly ok: false; readonly message: string }
 
 export interface UpdaterApi {
@@ -73,9 +68,7 @@ export interface UpdaterApi {
   settings(): Promise<UpdaterSettings>
   saveSettings(settings: UpdaterSettings): Promise<UpdaterSettings>
   check(): Promise<UpdaterSnapshot>
-  /** Updates the paired server to the downloaded version first, then restarts the app. */
   restartToUpdate(): Promise<UpdateRestart>
-  /** Brings the paired server to this app's version. */
   updateServer(): Promise<UpdateRestart>
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
 }
@@ -190,7 +183,6 @@ export function restartWithActiveWorkMessage(): string {
   return 'Agent runs are still active. Restarting now can interrupt them. Restart anyway?'
 }
 
-/** App and paired server on different releases, as the sidebar update button offers it. */
 export type VersionMismatch = {
   readonly behind: 'server' | 'app'
   readonly app: string

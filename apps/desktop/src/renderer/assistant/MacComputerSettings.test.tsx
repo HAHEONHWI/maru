@@ -64,7 +64,6 @@ describe('Mac computer use settings', () => {
     expect((cua as HTMLInputElement).checked).toBe(true)
     expect((cua as HTMLInputElement).disabled).toBe(false)
     expect(screen.getByText('Aside is not installed.')).toBeTruthy()
-    // The control column says the state; the install command appears once, in the row's note.
     expect(screen.getByText('not installed')).toBeTruthy()
     expect(screen.queryByText(INSTALL)).toBeNull()
     const note = screen.getByText(`cua-driver 0.62.1 is required. Install it with ${INSTALL}.`)

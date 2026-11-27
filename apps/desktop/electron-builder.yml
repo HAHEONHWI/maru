@@ -37,7 +37,6 @@ mac:
     - target: dmg
       arch:
         - arm64
-    # zip is required for mac auto-update (Squirrel.Mac / latest-mac.yml).
     - target: zip
       arch:
         - arm64
@@ -45,9 +44,6 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # electron-builder 26 doSign passes identity.name to codesign; use a hook that
-  # keeps the SHA-1 (CSC_NAME / buildSignOptions hash) so a Developer ID that also
-  # exists in the login keychain is not ambiguous. See docs/self-hosted-mac-runner.md.
   sign: scripts/sign-mac-with-hash.cjs
   notarize: true
   extendInfo:

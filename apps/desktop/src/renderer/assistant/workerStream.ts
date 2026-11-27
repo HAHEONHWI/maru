@@ -3,7 +3,6 @@ import type { WorkerView } from '../../shared/jobs'
 import { workerTranscriptKey } from '../../shared/worker-transcript'
 import type { TimelineItem } from './timeline'
 
-/** Replaces an empty thinking row with the live assistant text, when a Worker has some. */
 export function withWorkerDraft(
   items: readonly TimelineItem[],
   worker: WorkerView,

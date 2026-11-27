@@ -140,7 +140,6 @@ function pushBlock(
   })
 }
 
-/** True for nodes that can contain a table or an HTML block. */
 function mayHoldBlock(name: string): boolean {
   return (
     name === 'Document' ||
@@ -168,7 +167,6 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
   return finish(pieces)
 }
 
-/** A plain character cannot create a table or a details block when none is open. */
 function changeTouches(
   start: EditorState,
   changes: ChangeSet,
@@ -207,7 +205,6 @@ function covered(from: number, blocks: readonly BlockRange[]): boolean {
   return blocks.some((block) => from >= block.from && from < block.to)
 }
 
-/** Block widgets already record the ranges inline preview must skip. */
 function collectRanges(decorations: DecorationSet | undefined, ranges: BlockRange[]): void {
   if (!decorations || decorations.size === 0) return
   decorations.between(0, Number.POSITIVE_INFINITY, (from, to) => {
@@ -230,7 +227,6 @@ function mark(pieces: Piece[], from: number, to: number, className: string): voi
   if (from < to) pieces.push({ from, to, deco: HIDE, replace: false, className })
 }
 
-/** Keep a mark off inline math so the math widget can replace that span. */
 function markExceptMath(
   node: SyntaxNode,
   pieces: Piece[],
@@ -367,7 +363,6 @@ function calloutAt(
   return { type: match[1].toLowerCase(), from: at, to: at + match[0].length }
 }
 
-/** Quote marks sit on the block and again inside the paragraph that follows a marker. */
 function eachQuoteMark(node: SyntaxNode, visit: (from: number, to: number) => void): void {
   const cursor = node.cursor()
   if (!cursor.firstChild()) return
@@ -467,7 +462,6 @@ function scanInline(
   })
 }
 
-/** Grow a line span to cover a decorated node that starts outside it, such as a callout. */
 function expandSpan(
   state: EditorState,
   from: number,
@@ -698,7 +692,6 @@ function subtractReplaces(
   return parts
 }
 
-/** One decoration set. Marks that share a range combine; a replace wins over a mark. */
 function finish(pieces: Piece[]): DecorationSet {
   const replaces: Piece[] = []
   const marks: { from: number; to: number; className: string }[] = []

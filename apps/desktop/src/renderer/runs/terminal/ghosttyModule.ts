@@ -1,10 +1,5 @@
 import type { Ghostty } from 'ghostty-web'
 
-/**
- * One Ghostty instance per terminal. ghostty-web 0.4.0 stalls a shared
- * instance on the next resize after a terminal that held wide or emoji cells
- * is freed. The WASM module is still compiled once per window.
- */
 export interface GhosttyEngine {
   load(): Promise<Ghostty>
   create(instance: WebAssembly.Instance): Ghostty
@@ -12,10 +7,7 @@ export interface GhosttyEngine {
 
 const WASM_IMPORTS: WebAssembly.Imports = {
   env: {
-    log() {
-      // The stock loader logs through the instance memory. That memory does
-      // not exist until instantiate returns, so a fresh instance stays quiet.
-    },
+    log() {},
   },
 }
 
@@ -94,12 +86,10 @@ function sharedLoader(): ReturnType<typeof createGhosttyLoader> {
   return shared
 }
 
-/** Compile the Ghostty WASM module once for this window. Safe to call again. */
 export function preloadGhosttyModule(): Promise<void> {
   return sharedLoader().preload()
 }
 
-/** A new WASM instance. The module compile is shared with {@link preloadGhosttyModule}. */
 export function loadGhosttyInstance(): Promise<Ghostty> {
   return sharedLoader().load()
 }

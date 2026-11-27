@@ -54,7 +54,6 @@ export type ServerConnector = {
   connections: readonly ServerConnection[]
 }
 
-/** Store row returned by `plugin.catalog`. Same fields as the protocol `CatalogPlugin`. */
 export type ServerCatalogPlugin = {
   id: string
   title: string
@@ -91,10 +90,6 @@ export type ServerCatalogResult =
 
 export type ServerFieldValue = { field: string; value: string }
 
-/**
- * The Mac this app runs on, when the server can reach iCloud through it: a joined device, or the
- * primary when the primary is this Mac (spec 0049, This Mac).
- */
 export type ServerThisMac = { device: string; name: string }
 
 export type ServerConnectInput = {

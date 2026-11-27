@@ -17,12 +17,7 @@ import { MarkdownLink } from '../links/MarkdownLink'
 import { retainCodeBlockSelectAll } from './codeBlockSelect'
 import { MentionText } from './MentionText'
 
-/** Only `~~text~~` strikes through: a single `~` is a range ("3~5"), not markup. */
 const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
-/**
- * react-markdown builds a new processor for every render, and attaching `rehypeHighlight` to one
- * registers all of its languages again. One highlighter is built here and shared by every message.
- */
 const highlight = rehypeHighlight()
 const rehypePlugins = [() => highlight]
 
@@ -33,7 +28,6 @@ function MarkdownPre({
   ...props
 }: ComponentPropsWithoutRef<'pre'> & { node?: unknown }) {
   return (
-    // The block is not a form field. Tab stops here so select-all can stay inside it.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <pre {...props} tabIndex={0} />
   )

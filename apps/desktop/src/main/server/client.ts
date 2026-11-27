@@ -49,9 +49,7 @@ export type MaruServerClientOptions = {
   log?: (message: string) => void
   delay?: (attempt: number) => number
   silenceMs?: number
-  /** This app's release version. Tests omit it and use the shared 0.1.0 floor. */
   appVersion?: string
-  /** Oldest server this app will keep. Defaults to the protocol floor. */
   minServer?: string
 }
 
@@ -63,7 +61,6 @@ export type MaruServerClient = {
     params: Params<M>,
     answered?: (result: Result<M>) => void,
   ): Promise<Result<M>>
-  /** The last successful hello, including `dataId` when the server sends one. */
   hello(): Result<'hello'> | null
   wake(): void
   stop(): void
@@ -212,7 +209,6 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     socket?.terminate()
   }
 
-  /** The old main device answers every hello with `moved`, so dialing it again gains nothing. */
   const movedAway = (moved: MaruServerMoved) => {
     clearTimeout(silence)
     const socket = currentSocket()

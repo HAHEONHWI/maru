@@ -157,11 +157,9 @@ function trimmed(place: ServerPlace): ServerPlace {
 type Props = {
   choice: PlaceChoice
   api: SetupPlaceApi
-  /** Closes the dialog and shows the cards again. */
   onClose(): void
 }
 
-/** The dialog behind a card of "Choose where Maru lives": what will happen, then one row per stage. */
 export function PlaceDialog({ choice, api, onClose }: Props) {
   const container = usePortalContainer()
   const titleId = useId()

@@ -22,7 +22,6 @@ type RemoteSearch = {
   readonly state: DocumentSearchState
 }
 
-/** Full text while online. Titles only, with a notice, while offline. */
 export function useDocumentSearch(query: string): DocumentSearchState {
   const snapshot = useDocumentsSnapshot()
   const trimmed = nfc(query).trim()

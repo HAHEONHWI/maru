@@ -26,7 +26,6 @@ export type BrowserPartitionDeps = {
   arch?: NodeJS.Architecture
   chromeVersion: string
   chromeCompatPreloadPath?: string
-  /** Preload for the artifact session only. It exposes window.maru.sendPrompt and nothing else. */
   artifactPreloadPath?: string
   sendToHost: (host: WebContents, channel: string, payload: unknown) => void
 }
@@ -148,8 +147,6 @@ export function hardenWillAttach(
   const artifact = params['partition'] === ARTIFACT_PARTITION
   params['partition'] = artifact ? ARTIFACT_PARTITION : BROWSER_PARTITION
   delete (webPreferences as { preloadURL?: string }).preloadURL
-  // A page's own preload is never kept. An artifact does not get the browser's Chrome-compat script,
-  // and a browser pane does not get the artifact's sendPrompt script.
   const preload = artifact ? artifactPreloadPath : chromeCompatPreloadPath
   if (preload) webPreferences.preload = preload
   else delete webPreferences.preload

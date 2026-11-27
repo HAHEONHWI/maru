@@ -18,7 +18,6 @@ describe('resolveLocalFile', () => {
     dirs.push(dir)
     const file = join(dir, 'note.txt')
     await writeFile(file, 'hi')
-    // macOS tmpdir is a symlink (/var -> /private/var); the resolver returns the real path.
     expect(resolveLocalFile(file)).toEqual({ path: realpathSync(file), size: 2 })
   })
 

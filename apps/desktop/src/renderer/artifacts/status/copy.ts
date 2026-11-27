@@ -6,7 +6,6 @@ export const REVISION_MS = 30 * 24 * 60 * 60 * 1000
 
 const SAME_DISK = 'Backups are on the same disk as the data'
 
-/** "this Mac" on macOS. Other desktops say "this computer". */
 export function savePlaceName(platform: string): string {
   return platform === 'darwin' ? 'this Mac' : 'this computer'
 }
@@ -25,7 +24,6 @@ export type HeaderCopy = {
   readonly lines: readonly string[]
 }
 
-/** The document header. A weaker state is shown only while it is still the truth. */
 export function documentHeader(input: HeaderInput): HeaderCopy {
   const lines: string[] = []
   if (input.offline) lines.push(`Offline, ${String(input.pending)} changes waiting`)

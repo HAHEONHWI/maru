@@ -17,7 +17,6 @@ export type DiscordActivity = {
   instance: false
 }
 
-/** Fixed profile text. The only inputs are whether a turn is running and when the app opened. */
 export function presenceActivity(input: { working: boolean; startedAt: number }): DiscordActivity {
   return {
     details: DISCORD_DETAILS,

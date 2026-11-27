@@ -25,9 +25,7 @@ export async function directoryBytes(root: string): Promise<number> {
           const stats = await lstat(path)
           total += stats.size
         }
-      } catch {
-        // Skip unreadable entries; the listing still shows what we could measure.
-      }
+      } catch {} // oxlint-disable-line no-empty
     }
   }
   return total

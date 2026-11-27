@@ -319,7 +319,6 @@ function AgentDetail({
   )
 }
 
-/** One account of an agent: its plan, account, devices, and every limit. */
 function SeatCard({ seat, clock }: { seat: UsageAgentView; clock: number }) {
   const blocked = seat.unknown !== null || seat.limits.length === 0
   const title = seat.account ?? seat.plan ?? seatDevices(seat)

@@ -1,9 +1,5 @@
 import { isSplit, isTabs, type LayoutNode } from './splitTree'
 
-/**
- * Minimum number of CSS pixels one leaf needs. Mirrors `--pane-min-width` and
- * `--pane-min-height` in `apps/desktop/src/renderer/assistant/tokens.css`.
- */
 export const PANE_MIN_WIDTH = 240
 export const PANE_MIN_HEIGHT = 120
 
@@ -17,12 +13,6 @@ export type PaneMinimums = {
   readonly height: number
 }
 
-/**
- * Smallest workspace box that can hold every leaf of the tree at its own
- * minimum. A row split adds widths and takes the tallest child; a column split
- * adds heights and takes the widest child. A tab group shows one tab at a time,
- * so it needs a single leaf.
- */
 export function workspaceMinSize(
   tree: LayoutNode,
   minimums: PaneMinimums = { width: PANE_MIN_WIDTH, height: PANE_MIN_HEIGHT },
@@ -44,12 +34,6 @@ export function workspaceMinSize(
   }
 }
 
-/**
- * Whether the tree fits inside the measured workspace box. An unmeasured box
- * (zero or negative, which is what a detached or hidden node reports) counts as
- * fitting so the first paint stays a plain split instead of flashing the
- * single-pane fallback.
- */
 export function workspaceFits(
   tree: LayoutNode,
   size: WorkspaceSize,

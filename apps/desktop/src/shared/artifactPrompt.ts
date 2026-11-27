@@ -1,11 +1,7 @@
-/** How a page hands plain text to the composer of the conversation it was opened from. */
-
 export const ARTIFACT_PROMPT_MAX_CHARS = 4000
 
-/** At most one accepted call per page in this window. */
 export const ARTIFACT_PROMPT_INTERVAL_MS = 1000
 
-/** Guest to host, and the host's reply. The page never sees this channel. */
 export const ARTIFACT_PROMPT_CHANNEL = 'artifacts:send-prompt'
 
 const PROMPT_ID = /^[A-Za-z0-9_-]{1,80}$/
@@ -18,7 +14,6 @@ export type ArtifactPromptDecision =
 export type ArtifactPromptReply =
   { id: string; ok: true } | { id: string; ok: false; error: string }
 
-/** A click or key the page dispatches itself is not a user gesture. */
 export function noteUserGesture(event: { isTrusted: boolean }, onGesture: () => void): void {
   if (event.isTrusted) onGesture()
 }
@@ -42,10 +37,6 @@ export function artifactPromptError(reason: ArtifactPromptRefusal): string {
   }
 }
 
-/**
- * Whether this call may put text in the composer.
- * Length and type are refused before the gesture and the rate, and a refusal does not use the rate slot.
- */
 export function decideArtifactPrompt(input: {
   text: unknown
   now: number
@@ -68,7 +59,6 @@ export type ArtifactPromptApi = {
   sendPrompt(text: unknown): Promise<void>
 }
 
-/** The only object the page receives. It has sendPrompt and nothing else. */
 export function artifactPromptBridge(api: ArtifactPromptApi): ArtifactPromptApi {
   return {
     sendPrompt(text: unknown) {
@@ -109,10 +99,6 @@ function promptRequestId(raw: unknown): string | null {
   return typeof id === 'string' && PROMPT_ID.test(id) ? id : null
 }
 
-/**
- * The host's answer to one call. A missing id is ignored. Text that is not plain, or a conversation
- * that is not open, is a rejection the page can show.
- */
 export function answerArtifactPrompt(
   raw: unknown,
   deliver: (text: string) => boolean,

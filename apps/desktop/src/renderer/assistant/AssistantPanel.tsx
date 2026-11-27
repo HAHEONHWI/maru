@@ -291,7 +291,6 @@ type AppProps = {
   serverSettings?: ServerSettingsApi | null
   serverConnectors?: ServerConnectorsApi | null
   workspaceLayout?: WorkspaceLayoutApi | null
-  /** Where the main window keeps the last open chat; pop-outs and tests pass none. */
   lastChat?: LastChatStore | null
 }
 

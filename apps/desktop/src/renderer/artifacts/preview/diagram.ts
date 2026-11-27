@@ -16,7 +16,6 @@ function diagramTheme(): 'dark' | 'default' {
     : 'default'
 }
 
-/** Load Mermaid on first use so the app shell does not pay for it at start. */
 export function loadMermaid(): Promise<Mermaid> {
   mermaidPromise ??= import('mermaid').then((mod) => mod.default)
   return mermaidPromise.then((mermaid) => {
@@ -46,7 +45,6 @@ function svgLength(open: string, name: string): number {
   return Number.isFinite(value) && value > 0 ? value : Number.NaN
 }
 
-/** Pixel size for the sandboxed frame. A sandbox blocks reading the drawn size back. */
 export function diagramFrameSize(svg: string): { width: number | null; height: number } {
   const open = svgOpenTag(svg)
   const box = /\bviewBox="[-\d.]+ [-\d.]+ ([-\d.]+) ([-\d.]+)"/.exec(open)
@@ -99,7 +97,6 @@ class DiagramWidget extends WidgetType {
       .then(async (mermaid) => {
         if (!host.isConnected) return
         const holder = document.createElement('div')
-        // display:none reports no text size, so Mermaid collapses the drawing.
         holder.style.position = 'fixed'
         holder.style.left = '-10000px'
         holder.style.top = '0'

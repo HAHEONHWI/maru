@@ -23,7 +23,6 @@ function fieldLabel(key: string, def: unknown): string {
   return key
 }
 
-/** Fields from a parent collection schema. Pages without that parent use free properties. */
 export function schemaFields(parent: DocumentRecord | null | undefined): SchemaField[] | null {
   if (!parent || parent.kind !== 'collection') return null
   const schema = parent.schema

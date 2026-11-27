@@ -54,7 +54,6 @@ export type ServerConnectorsService = {
   updateConnection(input: ServerConnectionUpdate): Promise<ServerConnectorResult>
   signOut(id: string): Promise<ServerConnectorResult>
   test(id: string): Promise<ServerConnectorResult>
-  /** This Mac, when the server can reach iCloud through it. Null elsewhere. */
   thisMac(): Promise<ServerThisMac | null>
   onChange(listener: (snapshot: ServerConnectorsSnapshot) => void): () => void
   stop(): void
@@ -65,7 +64,6 @@ export type ServerConnectorsServiceDeps = {
   signIn: ConnectorSignIn
   newId?: () => string
   log?: (message: string) => void
-  /** Where this app runs, to offer iCloud on this Mac. Absent in tests that do not need it. */
   thisMac?: ThisMacPlace
 }
 

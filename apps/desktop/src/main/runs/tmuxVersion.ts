@@ -2,10 +2,6 @@ import type { RunsSource } from '@chaeyn/maru-runner'
 
 export type TmuxVersionSource = Pick<RunsSource, 'location' | 'tmux'>
 
-/**
- * `tmux -V` is only for a log line. One lookup per location, started when a
- * terminal opens, so the open can return before it finishes.
- */
 export function createTmuxVersionCache(): {
   version(source: TmuxVersionSource): Promise<string>
 } {

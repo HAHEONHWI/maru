@@ -88,9 +88,7 @@ export function saveBotGroups(groups: readonly BotGroup[]): void {
   }
   try {
     window.localStorage.setItem(BOT_GROUPS_KEY, JSON.stringify(cached))
-  } catch {
-    // Storage can be unavailable; groups still apply for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
   emit()
 }
 

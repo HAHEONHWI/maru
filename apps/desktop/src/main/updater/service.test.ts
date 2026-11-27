@@ -248,7 +248,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** A server on `version` that moves to `target` when `update` succeeds. */
 function fakePeer(version: string | null, fail?: string): ServerPeer & { calls: string[] } {
   let current = version
   const calls: string[] = []

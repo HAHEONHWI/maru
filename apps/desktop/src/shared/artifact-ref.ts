@@ -1,6 +1,5 @@
 import { artifactMediaId, isArtifactUrl } from './artifacts'
 
-/** Layout ref for a file artifact. The URL keeps its own scheme after this prefix. */
 export function fileArtifactRef(url: string): string {
   return `file:${url}`
 }
@@ -9,7 +8,6 @@ export function documentArtifactRef(id: string): string {
   return `doc:${id}`
 }
 
-/** The maru-artifact URL stored in a `file:` ref, or null when the ref is not one. */
 export function fileUrlFromRef(ref: string | null): string | null {
   if (ref === null || !ref.startsWith('file:')) return null
   const url = ref.slice('file:'.length)
@@ -22,10 +20,6 @@ export function documentIdFromRef(ref: string | null): string | null {
   return id.length > 0 ? id : null
 }
 
-/**
- * The file a pane is showing. A `file:` ref is the current form. A browser pane whose
- * address is still a maru-artifact URL is the form a version 3 or 4 file may hold.
- */
 export function openedFileUrl(pane: { kind: string; ref: string | null }): string | null {
   const filed = fileUrlFromRef(pane.ref)
   if (filed) return filed
@@ -38,7 +32,6 @@ export function artifactMediaIdOfPane(pane: { kind: string; ref: string | null }
   return url === null ? null : artifactMediaId(url)
 }
 
-/** A browser pane always has a guest. A document pane does not. A file pane does. */
 export function paneKeepsGuest(
   pane: { kind: string; ref: string | null } | null | undefined,
 ): boolean {

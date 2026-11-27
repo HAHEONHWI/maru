@@ -61,12 +61,6 @@ export function matchGlobalAppShortcut(
   return null
 }
 
-/**
- * ghostty-web 0.4.0 `stopPropagation`s encoded chords, which blocks the
- * window listeners and can starve Electron menu accelerators. Returning true
- * from `attachCustomKeyEventHandler` makes it `preventDefault` only, so the
- * event still bubbles to `useWorkspaceKeyboard` / `AssistantPanel`.
- */
 export function terminalDefersToApp(event: KeyFields, platform: string): boolean {
   if (matchPaneKey(event, platform)) return true
   if (matchZoomKey(event, platform)) return true

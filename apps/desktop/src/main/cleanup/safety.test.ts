@@ -22,7 +22,6 @@ async function tempDir(prefix: string): Promise<string> {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** Either side of 2026-12-01. Ages are measured from the clock, not from today. */
 const SCAN_CLOCKS = [
   Date.parse('2026-11-01T00:00:00.000Z'),
   Date.parse('2026-12-15T00:00:00.000Z'),
