@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { rosterJobSubtitle } from './jobRoster'
+import { useT } from '../i18n'
 import { useAssistant } from './context'
 import { usePageVisible } from './pageVisible'
 
 export function useJobSubtitles(agentIds: readonly string[]): ReadonlyMap<string, string> {
+  const t = useT()
   const { workers } = useAssistant()
   const [map, setMap] = useState<ReadonlyMap<string, string>>(() => new Map())
   const key = useMemo(() => agentIds.join('\0'), [agentIds])
@@ -35,7 +37,7 @@ export function useJobSubtitles(agentIds: readonly string[]): ReadonlyMap<string
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [workers, key, agentIds, visible])
+  }, [workers, key, agentIds, visible, t])
 
   return enabled ? map : EMPTY_MAP
 }

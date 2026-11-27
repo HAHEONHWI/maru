@@ -7,9 +7,9 @@ import { formatAgo, formatDuration } from './format'
 import { Icon } from './icons'
 import { SubagentDot } from './Subagents'
 import { IconButton } from './ui'
+import { useT } from '../i18n'
 import {
   isLiveWorker,
-  workerCountLabel,
   workerEngineLabel,
   workerActivityLine,
   workerElapsedMs,
@@ -67,6 +67,7 @@ function WorkerRow({
   selected: boolean
   onSelect(): void
 }) {
+  const t = useT()
   const engine = workerEngineLabel(worker, useWorkerModel(worker))
   const when =
     time === 'elapsed'
@@ -91,7 +92,9 @@ function WorkerRow({
           <WorkerDeviceChip worker={worker} />
         </span>
         <span className="worker-row-meta">
-          {worker.status === 'failed' ? <span className="worker-row-failed">Failed · </span> : null}
+          {worker.status === 'failed' ? (
+            <span className="worker-row-failed">{t('work.status.failed')} · </span>
+          ) : null}
           {engine} · {when}
         </span>
       </button>
@@ -140,6 +143,7 @@ function FinishedSummary({
   count: number
   onSeen(): void
 }) {
+  const t = useT()
   return (
     <>
       <button
@@ -151,9 +155,9 @@ function FinishedSummary({
         }}
       >
         <Icon name="subagents" size={14} />
-        {workerCountLabel(count)} finished
+        {t('work.dock.finished', { count })}
       </button>
-      <IconButton label="Dismiss" icon="close" iconSize={12} size="sm" onClick={onSeen} />
+      <IconButton label={t('work.dismiss')} icon="close" iconSize={12} size="sm" onClick={onSeen} />
     </>
   )
 }
@@ -167,26 +171,34 @@ export function WorkerDock({
   dock: WorkerDockState
   onSeen(): void
 }) {
+  const t = useT()
   const [open, setOpen] = useState(true)
   if (dock.kind === 'hidden') return null
   if (dock.kind === 'finished') {
     return (
-      <section className="worker-dock" data-state="finished" aria-label="Workers in this chat">
+      <section className="worker-dock" data-state="finished" aria-label={t('work.dock.inChat')}>
         <FinishedSummary agentId={agentId} count={dock.finished.length} onSeen={onSeen} />
       </section>
     )
   }
   return (
     <Collapsible.Root asChild open={open} onOpenChange={setOpen}>
-      <section className="worker-dock" data-state="live" aria-label="Workers in this chat">
+      <section className="worker-dock" data-state="live" aria-label={t('work.dock.inChat')}>
         <Collapsible.Trigger className="worker-dock-toggle">
           <Icon name="subagents" size={14} />
-          <span className="worker-dock-title">Workers</span>
-          <span className="worker-dock-count">{dock.running.length} running</span>
+          <span className="worker-dock-title">{t('work.workers')}</span>
+          <span className="worker-dock-count">
+            {t('work.dock.running', { count: dock.running.length })}
+          </span>
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
         </Collapsible.Trigger>
         <Collapsible.Content>
-          <WorkerList agentId={agentId} workers={dock.running} label="Workers" time="elapsed" />
+          <WorkerList
+            agentId={agentId}
+            workers={dock.running}
+            label={t('work.workers')}
+            time="elapsed"
+          />
         </Collapsible.Content>
         {dock.finished.length > 0 && (
           <div className="worker-dock-finished">

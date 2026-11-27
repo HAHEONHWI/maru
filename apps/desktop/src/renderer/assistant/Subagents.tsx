@@ -1,16 +1,18 @@
 import type { RunState, Subagent } from '../../shared/assistant'
 import { useAssistant } from './context'
-import { RUN_STATE_LABELS } from './format'
+import { runStateLabel } from './format'
 import { Icon } from './icons'
+import { useT } from '../i18n'
 import { subagentColor, subagentElapsed } from './work'
 
 export function StatusMark({ status }: { status: RunState }) {
+  useT()
   return (
     <span
       className="status-mark"
       data-status={status}
       role="img"
-      aria-label={RUN_STATE_LABELS[status]}
+      aria-label={runStateLabel(status)}
     >
       {status === 'running' ? (
         <span className="spinner" />
@@ -31,12 +33,8 @@ export function SubagentDot({ sessionKey }: { sessionKey: string }) {
   )
 }
 
-function activityLine(subagent: Subagent): string {
-  if (subagent.activity) return subagent.activity
-  return subagent.state === 'running' ? 'Working…' : RUN_STATE_LABELS[subagent.state]
-}
-
 function SubagentRow({ subagent, now }: { subagent: Subagent; now: number }) {
+  const t = useT()
   const { store } = useAssistant()
   const meta = [subagent.model, subagentElapsed(subagent, now)].filter(Boolean).join(' · ')
   return (
@@ -49,7 +47,10 @@ function SubagentRow({ subagent, now }: { subagent: Subagent; now: number }) {
         <SubagentDot sessionKey={subagent.sessionKey} />
         <span className="subagent-row-text">
           <span className="subagent-row-label">{subagent.label}</span>
-          <span className="subagent-row-activity">{activityLine(subagent)}</span>
+          <span className="subagent-row-activity">
+            {subagent.activity ||
+              (subagent.state === 'running' ? t('work.working') : runStateLabel(subagent.state))}
+          </span>
         </span>
         <span className="subagent-row-meta" aria-hidden="true">
           {meta}

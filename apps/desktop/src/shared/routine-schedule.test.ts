@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setCurrentLanguage } from './i18n'
 import {
   DEFAULT_ROUTINE_TZ,
   buildCronFromDraft,
   buildInterval,
   buildOnce,
+  describeEvery,
+  humanSchedule,
   intervalFromMs,
   localDateTimeValue,
   parseCronToDraft,
@@ -155,5 +158,21 @@ describe('interval and one-shot builders', () => {
     expect(localDateTimeValue(ms)).toBe('2026-11-20T14:30')
     expect(parseLocalDateTime('2026-11-20T14:30')).toBe(ms)
     expect(parseLocalDateTime('tomorrow')).toBeNull()
+  })
+})
+
+describe('Korean schedule text', () => {
+  afterEach(() => setCurrentLanguage('en', []))
+
+  it('describes schedules in natural Korean', () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    expect(humanSchedule([1, 2, 3, 4, 5], [{ hour: 9, minute: 0 }], 'Asia/Seoul')).toBe(
+      '평일 오전 9:00 (Asia/Seoul)',
+    )
+    expect(humanSchedule([0, 1, 2, 3, 4, 5, 6], [{ hour: 18, minute: 30 }], 'Asia/Seoul')).toBe(
+      '매일 오후 6:30 (Asia/Seoul)',
+    )
+    expect(describeEvery(2 * 3_600_000)).toBe('2시간마다')
+    expect(buildOnce(1000, 2000)).toEqual({ ok: false, error: '앞으로 올 시간을 고르세요.' })
   })
 })

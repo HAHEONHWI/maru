@@ -1,4 +1,5 @@
 import type { Routine, RoutineScheduleInput } from '../../shared/assistant'
+import type { MessageKey } from '../../shared/i18n'
 import {
   buildInterval,
   buildOnce,
@@ -76,10 +77,10 @@ export function buildScheduleInput(
 
 export type RoutineKind = 'weekly' | 'interval' | 'once'
 
-export const ROUTINE_KINDS: { id: RoutineKind; label: string }[] = [
-  { id: 'weekly', label: 'Weekly' },
-  { id: 'interval', label: 'Interval' },
-  { id: 'once', label: 'Once' },
+export const ROUTINE_KINDS: { id: RoutineKind; labelKey: MessageKey }[] = [
+  { id: 'weekly', labelKey: 'work.routine.kind.weekly' },
+  { id: 'interval', labelKey: 'work.routine.kind.interval' },
+  { id: 'once', labelKey: 'work.routine.kind.once' },
 ]
 
 function localTimeZone(): string {

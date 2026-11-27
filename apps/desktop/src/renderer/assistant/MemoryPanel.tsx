@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import type { MemoryApi, MemoryFile, MemorySnapshot } from '../../shared/memory'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { Icon } from './icons'
+import { useT } from '../i18n'
 import { speakUpForBudget } from './memorySpeakUp'
 import { selectCurrentAgent } from './store'
 
@@ -38,6 +39,7 @@ function FileEditor({
   where: string
   onReloaded: (next: MemoryFile) => void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const [draft, setDraft] = useState(() => emptyDraft(file.content))
   const dirty = draft.content !== file.content
@@ -52,14 +54,14 @@ function FileEditor({
     })
     if (result.ok) {
       onReloaded(result.file)
-      setDraft({ ...emptyDraft(result.file.content), status: 'Saved.' })
+      setDraft({ ...emptyDraft(result.file.content), status: t('work.memory.saved') })
       return
     }
     if (result.code === 'conflict') {
       onReloaded(result.file)
       setDraft({
         ...emptyDraft(result.file.content),
-        status: `Changed on ${where}. Reloaded the latest copy.`,
+        status: t('work.memory.conflict', { where }),
         failed: true,
       })
       return
@@ -67,7 +69,7 @@ function FileEditor({
     setDraft((current) => ({
       ...current,
       saving: false,
-      status: `Not saved: ${result.reason}`,
+      status: t('work.memory.notSaved', { reason: result.reason }),
       failed: true,
     }))
   }
@@ -78,9 +80,13 @@ function FileEditor({
         <h3 className="rail-card-title" id={`memory-${file.name}`}>
           <Icon name="file" size={14} />
           {file.name}
-          {file.missing && <span className="memory-missing">missing</span>}
+          {file.missing && <span className="memory-missing">{t('work.memory.missing')}</span>}
         </h3>
-        <div className="filter-chips" role="group" aria-label={`${file.name} view`}>
+        <div
+          className="filter-chips"
+          role="group"
+          aria-label={t('work.memory.viewLabel', { name: file.name })}
+        >
           <button
             type="button"
             className="filter-chip"
@@ -88,7 +94,7 @@ function FileEditor({
             disabled={!canWrite}
             onClick={() => setDraft((current) => ({ ...current, mode: 'edit' }))}
           >
-            Edit
+            {t('common.edit')}
           </button>
           <button
             type="button"
@@ -96,7 +102,7 @@ function FileEditor({
             aria-pressed={draft.mode === 'preview'}
             onClick={() => setDraft((current) => ({ ...current, mode: 'preview' }))}
           >
-            Preview
+            {t('work.memory.preview')}
           </button>
         </div>
       </header>
@@ -105,7 +111,7 @@ function FileEditor({
           className="memory-editor"
           value={draft.content}
           spellCheck={false}
-          aria-label={`Edit ${file.name}`}
+          aria-label={t('work.memory.editFile', { name: file.name })}
           onChange={(event) =>
             setDraft((current) => ({
               ...current,
@@ -123,7 +129,7 @@ function FileEditor({
         </div>
       ) : (
         <p className="rail-empty">
-          {file.missing ? `No file yet on ${where}.` : 'This file is empty.'}
+          {file.missing ? t('work.memory.noFile', { where }) : t('work.memory.emptyFile')}
         </p>
       )}
       <footer className="memory-file-footer">
@@ -147,7 +153,7 @@ function FileEditor({
                 }))
               }
             >
-              Reset
+              {t('work.memory.reset')}
             </button>
             <Dialog.Root
               open={draft.confirm}
@@ -162,21 +168,22 @@ function FileEditor({
                   data-variant="primary"
                   disabled={!dirty || draft.saving}
                 >
-                  {draft.saving ? 'Saving…' : 'Save'}
+                  {draft.saving ? t('common.saving') : t('common.save')}
                 </button>
               </Dialog.Trigger>
               <Dialog.Portal container={container}>
                 <Dialog.Overlay className="scrim" data-align="center">
                   <Dialog.Content className="memory-dialog">
-                    <Dialog.Title className="memory-dialog-title">Save {file.name}?</Dialog.Title>
+                    <Dialog.Title className="memory-dialog-title">
+                      {t('work.memory.saveTitle', { name: file.name })}
+                    </Dialog.Title>
                     <Dialog.Description className="memory-dialog-description">
-                      Maru writes this file through {where}. A change there since you opened it will
-                      reload instead of overwriting.
+                      {t('work.memory.saveDescription', { where })}
                     </Dialog.Description>
                     <div className="memory-dialog-actions">
                       <Dialog.Close asChild>
                         <button type="button" className="text-button">
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                       </Dialog.Close>
                       <button
@@ -185,7 +192,7 @@ function FileEditor({
                         data-variant="primary"
                         onClick={() => void save()}
                       >
-                        Save
+                        {t('common.save')}
                       </button>
                     </div>
                   </Dialog.Content>
@@ -200,9 +207,10 @@ function FileEditor({
 }
 
 function JournalList({ journals }: { journals: readonly MemoryFile[] }) {
+  const t = useT()
   const [open, setOpen] = useState<string | null>(journals[0]?.name ?? null)
   if (journals.length === 0) {
-    return <p className="rail-empty">No recent journal entries.</p>
+    return <p className="rail-empty">{t('work.memory.noJournals')}</p>
   }
   return (
     <ul className="memory-journals">
@@ -226,7 +234,7 @@ function JournalList({ journals }: { journals: readonly MemoryFile[] }) {
                     <Markdown text={journal.content} />
                   </Suspense>
                 ) : (
-                  <p className="rail-empty">Empty journal day.</p>
+                  <p className="rail-empty">{t('work.memory.emptyJournal')}</p>
                 )}
               </div>
             )}
@@ -257,6 +265,7 @@ function MemoryPanelBody({
   where: string
   onBudgetWarning?: (assessment: NonNullable<MemorySnapshot['loading']>) => void
 }) {
+  const t = useT()
   const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -286,7 +295,7 @@ function MemoryPanelBody({
     )
   }
   if (!snapshot) {
-    return <p className="rail-empty">Loading memory…</p>
+    return <p className="rail-empty">{t('work.memory.loading')}</p>
   }
 
   const canWrite = snapshot.access.canWrite
@@ -322,7 +331,7 @@ function MemoryPanelBody({
       <section className="memory-file" aria-labelledby="memory-journals">
         <h3 className="rail-card-title" id="memory-journals">
           <Icon name="clock" size={14} />
-          Recent journal
+          {t('work.memory.recentJournal')}
         </h3>
         <JournalList journals={snapshot.journals} />
       </section>
@@ -331,15 +340,16 @@ function MemoryPanelBody({
 }
 
 export function MemoryPanel() {
+  const t = useT()
   const { memory: api, store } = useAssistant()
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
 
   if (!agent) {
-    return <p className="rail-empty">Select an agent to view its profile and memory.</p>
+    return <p className="rail-empty">{t('work.memory.selectAgent')}</p>
   }
   if (!api) {
-    return <p className="rail-empty">Memory needs the desktop app.</p>
+    return <p className="rail-empty">{t('work.memory.needsDesktop')}</p>
   }
   return (
     <MemoryPanelBody

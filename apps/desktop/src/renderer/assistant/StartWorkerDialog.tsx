@@ -6,16 +6,12 @@ import { useAssistant, usePortalContainer } from './context'
 import { botComputerStore } from './botComputerModel'
 import { Icon } from './icons'
 import { IconButton } from './ui'
+import { useT, type MessageKey } from '../i18n'
 
-const ENGINE_STATUS_LABEL: Record<Exclude<WorkerEngineOption['status'], 'ready'>, string> = {
-  'signed-out': 'Signed out',
-  unavailable: 'Unavailable',
+const ENGINE_STATUS_LABEL: Record<Exclude<WorkerEngineOption['status'], 'ready'>, MessageKey> = {
+  'signed-out': 'work.start.signedOut',
+  unavailable: 'work.start.unavailable',
 }
-
-const DEVICE_KIND_LABEL = {
-  primary: 'Primary',
-  ssh: 'SSH',
-} as const
 
 type LoadState =
   | { kind: 'loading' }
@@ -35,6 +31,7 @@ function StartWorkerForm({
   onBusyChange(busy: boolean): void
   onClose(): void
 }) {
+  const t = useT()
   const { workers: api } = useAssistant()
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' })
   const [prompt, setPrompt] = useState('')
@@ -116,17 +113,17 @@ function StartWorkerForm({
     <>
       <header className="worker-start-header">
         <div className="worker-start-heading">
-          <Dialog.Title className="worker-start-title">New Worker</Dialog.Title>
-          <p className="worker-start-owner">Runs under {agentName}</p>
+          <Dialog.Title className="worker-start-title">{t('work.newWorker')}</Dialog.Title>
+          <p className="worker-start-owner">{t('work.start.runsUnder', { name: agentName })}</p>
         </div>
         <Dialog.Close asChild>
-          <IconButton label="Close" icon="close" iconSize={16} disabled={busy} />
+          <IconButton label={t('common.close')} icon="close" iconSize={16} disabled={busy} />
         </Dialog.Close>
       </header>
 
       {load.kind === 'loading' ? (
         <p className="worker-start-status" role="status">
-          Loading devices and engines…
+          {t('work.start.loading')}
         </p>
       ) : load.kind === 'failed' ? (
         <p className="worker-start-error" role="alert">
@@ -136,13 +133,13 @@ function StartWorkerForm({
         <form className="worker-start-form" onSubmit={(event) => void submit(event)}>
           <div className="worker-start-field">
             <label htmlFor={ids.prompt} className="worker-start-label">
-              Prompt
+              {t('work.start.prompt')}
             </label>
             <textarea
               id={ids.prompt}
               className="worker-start-textarea"
               rows={3}
-              placeholder="Describe what the Worker should do…"
+              placeholder={t('work.start.promptPlaceholder')}
               value={prompt}
               disabled={busy}
               onChange={(event) => setPrompt(event.target.value)}
@@ -151,13 +148,13 @@ function StartWorkerForm({
 
           <div className="worker-start-field">
             <label htmlFor={ids.title} className="worker-start-label">
-              Title
+              {t('work.start.title')}
             </label>
             <input
               id={ids.title}
               type="text"
               className="worker-start-input"
-              placeholder="Optional short title"
+              placeholder={t('work.start.titlePlaceholder')}
               value={title}
               disabled={busy}
               onChange={(event) => setTitle(event.target.value)}
@@ -166,7 +163,7 @@ function StartWorkerForm({
 
           <div className="worker-start-field">
             <span id={ids.device} className="worker-start-label">
-              Device
+              {t('work.start.device')}
             </span>
             <RadioGroup.Root
               className="worker-choice-group"
@@ -177,9 +174,9 @@ function StartWorkerForm({
               <RadioGroup.Item value="" className="worker-choice" disabled={busy}>
                 <span className="worker-choice-main">
                   <Icon name="computer" size={12} />
-                  <span className="worker-choice-label">Automatic</span>
+                  <span className="worker-choice-label">{t('work.start.automatic')}</span>
                 </span>
-                <span className="worker-choice-note">Pins or free memory</span>
+                <span className="worker-choice-note">{t('work.start.automaticNote')}</span>
               </RadioGroup.Item>
               {load.options.devices.map((candidate) => (
                 <RadioGroup.Item
@@ -192,7 +189,9 @@ function StartWorkerForm({
                     <Icon name="computer" size={12} />
                     <span className="worker-choice-label">{candidate.name}</span>
                   </span>
-                  <span className="worker-choice-note">{DEVICE_KIND_LABEL[candidate.kind]}</span>
+                  <span className="worker-choice-note">
+                    {candidate.kind === 'primary' ? t('work.start.primary') : 'SSH'}
+                  </span>
                 </RadioGroup.Item>
               ))}
             </RadioGroup.Root>
@@ -200,7 +199,7 @@ function StartWorkerForm({
 
           <div className="worker-start-field">
             <span id={ids.engine} className="worker-start-label">
-              Engine
+              {t('work.start.engine')}
             </span>
             <RadioGroup.Root
               className="worker-choice-group"
@@ -212,8 +211,8 @@ function StartWorkerForm({
                 const disabled = busy || candidate.status !== 'ready'
                 const note =
                   candidate.status === 'ready'
-                    ? 'Ready'
-                    : (candidate.reason ?? ENGINE_STATUS_LABEL[candidate.status])
+                    ? t('work.start.ready')
+                    : (candidate.reason ?? t(ENGINE_STATUS_LABEL[candidate.status]))
                 return (
                   <RadioGroup.Item
                     key={candidate.id}
@@ -232,14 +231,14 @@ function StartWorkerForm({
             </RadioGroup.Root>
             {readyEngines.length === 0 ? (
               <p className="worker-start-status" role="status">
-                No Worker engine is ready on Maru Server.
+                {t('work.start.noEngine')}
               </p>
             ) : null}
           </div>
 
           <div className="worker-start-field">
             <label htmlFor={ids.folder} className="worker-start-label">
-              Folder
+              {t('work.start.folder')}
             </label>
             <input
               id={ids.folder}
@@ -247,7 +246,7 @@ function StartWorkerForm({
               className="worker-start-input"
               spellCheck={false}
               autoComplete="off"
-              placeholder="Default folder (~)"
+              placeholder={t('work.start.folderPlaceholder')}
               value={folder}
               disabled={busy}
               onChange={(event) => setFolder(event.target.value)}
@@ -263,7 +262,7 @@ function StartWorkerForm({
           <div className="worker-start-actions">
             <Dialog.Close asChild>
               <button type="button" className="text-button" disabled={busy}>
-                Cancel
+                {t('common.cancel')}
               </button>
             </Dialog.Close>
             <button
@@ -272,7 +271,7 @@ function StartWorkerForm({
               data-variant="primary"
               disabled={!canSubmit}
             >
-              {busy ? 'Starting…' : 'Start Worker'}
+              {busy ? t('work.start.starting') : t('work.start.submit')}
             </button>
           </div>
         </form>
