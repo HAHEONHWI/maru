@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { addConnection, callConnection, readConnection, testConnection, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
-import { readPrimary, registerPrimary } from "../devices/devices.js";
+import { readDevice, readPrimary, registerPrimary } from "../devices/devices.js";
 import { loadCatalog, shippedCatalogRoot } from "../plugins/catalog.js";
 import { installPlugin } from "../plugins/install.js";
 import { readPlugin } from "../plugins/read.js";
@@ -15,9 +15,9 @@ import type { SecretStore } from "../secrets/store.js";
 import { createMacICloud, deniedText } from "./device.js";
 import { HELPER_SOURCE, OSASCRIPT } from "./helper.js";
 import { planCall } from "./plan.js";
-import { accessReport, offlineText, withMacICloud } from "./route.js";
+import { accessReport, offlineText, waitingText, withMacICloud } from "./route.js";
 import { MAC_TOOLS } from "./tools.js";
-import { fakeOsascript, type Ran } from "./fake-osascript.test-util.js";
+import { fakeMac, fakeOsascript, jxaOsascript, type Ran } from "./fake-osascript.test-util.js";
 
 const NOW = "2026-11-02T03:04:05.000Z";
 const NOW_MS = Date.parse(NOW);
@@ -131,6 +131,98 @@ describe("iCloud on a Mac: the helper", () => {
   });
 });
 
+describe("iCloud on a Mac: the macOS prompts", () => {
+  it("returns as soon as a status turns granted, though the EventKit completion never runs", async () => {
+    const ran: Ran[] = [];
+    const mac = fakeMac({ answerAfterMs: 60, answer: 3 });
+    const logs: { event: string; fields: Readonly<Record<string, string | number>> }[] = [];
+    const local = createMacICloud({
+      platform: "darwin",
+      run: jxaOsascript(ran, mac),
+      log: (_level, event, fields) => {
+        logs.push({ event, fields });
+      },
+    });
+    const waits: string[] = [];
+    const started = Date.now();
+    const access = await local.access(true, (service) => {
+      waits.push(service);
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(access).toEqual({ calendar: "granted", reminders: "granted", contacts: "granted", mail: "granted" });
+    expect(mac.asked).toEqual(["calendar", "reminders", "contacts"]);
+    expect(mac.completions).toEqual([]);
+    expect(waits).toEqual(["calendar", "reminders", "contacts", "mail"]);
+    expect(ran.map((entry) => entry.request.op)).toEqual(["access", "ask", "ask", "ask", "ask"]);
+    const prompts = logs.filter((entry) => entry.event === "icloud-prompt").map((entry) => entry.fields);
+    expect(prompts.map((fields) => [fields.service, fields.state])).toEqual([
+      ["calendar", "granted"],
+      ["reminders", "granted"],
+      ["contacts", "granted"],
+      ["mail", "granted"],
+    ]);
+    expect(prompts.every((fields) => typeof fields.ms === "number" && fields.ms < 1000)).toBe(true);
+    expect(logs.filter((entry) => entry.event === "icloud-helper").map((entry) => entry.fields.op)).toEqual(["access", "ask", "ask", "ask", "ask"]);
+  });
+
+  it("reports a refusal, asks nothing that is already answered, and stops waiting at the limit", async () => {
+    const denied = fakeMac({ answerAfterMs: 0, answer: 2 });
+    expect(await createMacICloud({ platform: "darwin", run: jxaOsascript([], denied) }).access(true)).toMatchObject({
+      calendar: "denied",
+      reminders: "denied",
+      contacts: "denied",
+    });
+    expect(denied.asked).toEqual(["calendar", "reminders", "contacts"]);
+
+    const silent = fakeMac({ answerAfterMs: Number.POSITIVE_INFINITY, answer: 3 });
+    const started = Date.now();
+    const unanswered = await createMacICloud({ platform: "darwin", run: jxaOsascript([], silent), promptSeconds: 0.1 }).access(true);
+    expect(unanswered).toMatchObject({ calendar: "not_determined", reminders: "not_determined", contacts: "not_determined" });
+    expect(Date.now() - started).toBeLessThan(2000);
+
+    const ran: Ran[] = [];
+    const quiet = await createMacICloud({ platform: "darwin", run: jxaOsascript(ran, fakeMac({ answerAfterMs: 0, answer: 3 })) }).access(false);
+    expect(quiet).toEqual({ calendar: "not_determined", reminders: "not_determined", contacts: "not_determined", mail: "unknown" });
+    expect(ran.map((entry) => entry.request)).toEqual([{ op: "access" }]);
+  });
+
+  it("still ends a Contacts wait when its completion runs", async () => {
+    const mac = fakeMac({ answerAfterMs: 0, answer: 3, completes: true });
+    const access = await createMacICloud({ platform: "darwin", run: jxaOsascript([], mac) }).access(true);
+    expect(access.contacts).toBe("granted");
+    expect(mac.completions).toEqual(["calendar", "reminders", "contacts"]);
+  });
+
+  it("shows the prompt it waits for in the connection detail while the test runs", async () => {
+    const db = open();
+    registerPrimary(db, NOW);
+    installPlugin(db, tempDir(), { key: "k-icloud", catalog: "icloud" }, NOW, "local");
+    const secrets = memorySecrets();
+    await addConnection(db, secrets, { id: "icloud-mac-here", connector: "icloud-mac", label: "this-mac", fields: [{ field: "mac", value: readPrimary(db) ?? "" }] }, NOW);
+    const name = readDevice(db, readPrimary(db) ?? "")?.name ?? "";
+    const ran: Ran[] = [];
+    const answers = fakeOsascript(ran, { access: { ok: true, result: { calendar: "not_determined", reminders: "granted", contacts: "granted", mail: "unknown" } } });
+    const held: { release?: () => void } = {};
+    const run: typeof answers = (command, args, stdin) => {
+      if (!(stdin ?? "").includes('"service":"calendar"')) return answers(command, args, stdin);
+      return new Promise((resolve) => {
+        held.release = () => {
+          resolve(answers(command, args, stdin));
+        };
+      });
+    };
+    const mcp = withMacICloud(refusingClient(), { db: () => db, asks: () => null, local: createMacICloud({ platform: "darwin", run }) });
+    const testing = testConnection(db, secrets, mcp, "icloud-mac-here", NOW);
+    await until(() => held.release !== undefined);
+    expect(readConnection(db, "icloud-mac-here")).toMatchObject({ state: "loading", detail: waitingText(name, "calendar") });
+    expect(waitingText(name, "calendar")).toBe(`Waiting for the Calendar prompt on ${name}. Answer it on that Mac.`);
+    expect(waitingText(name, "mail")).toContain("the prompt to let Maru control Mail");
+    held.release?.();
+    expect(await testing).toEqual({ outcome: "ok", tools: MAC_TOOLS.length });
+    expect(readConnection(db, "icloud-mac-here")).toMatchObject({ state: "connected", detail: null });
+  });
+});
+
 describe("iCloud on a Mac: the catalog", () => {
   it("has the tools and effects of the app-specific password connector, and one plain Mac field", () => {
     const root = shippedCatalogRoot();
@@ -175,7 +267,7 @@ describe("iCloud on a Mac: the primary is the Mac", () => {
     expect(stored?.state).toBe("connected");
     expect(stored?.detail).toContain("Calendar allowed, Reminders allowed, Contacts denied, Mail allowed.");
     expect(stored?.detail).toContain("To allow Contacts, open System Settings → Privacy & Security → Contacts, and turn on Maru.");
-    expect(ran[0]?.request).toEqual({ op: "access", prompt: true });
+    expect(ran.slice(0, 2).map((entry) => entry.request)).toEqual([{ op: "access" }, { op: "ask", service: "mail", seconds: 120 }]);
     const effects = Object.fromEntries((stored?.tools ?? []).map((tool) => [tool.name, tool.effect]));
     expect(effects.icloud_calendar_delete_event).toBe("irreversible");
     expect(effects.icloud_reminders_create).toBe("write");
@@ -226,6 +318,14 @@ describe("iCloud on a Mac: words", () => {
     expect(offlineText("test-mac")).toContain("app-specific password");
   });
 });
+
+async function until(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 
 function refusingClient(): McpClient & { calls: string[] } {
   const calls: string[] = [];

@@ -195,7 +195,7 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
   },
   "icloud.access": {
     params: [{ prompt: false }, { prompt: true }],
-    part: [{}],
+    part: [{}, { waiting: "calendar" }, { waiting: "mail" }],
     result: [{ calendar: "granted", reminders: "granted", contacts: "denied", mail: "unknown" }],
   },
   "icloud.call": {

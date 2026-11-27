@@ -3,8 +3,8 @@ import { readConnection, readConnector, type CallToolOutcome, type McpClient } f
 import { readDevice, readPrimary } from "../devices/devices.js";
 import type { DeviceAsks } from "../join/ask.js";
 import { MethodError } from "../protocol/errors.js";
-import { SERVICE_TITLE, settingsPath, type ICloudAccess, type MacICloud } from "./device.js";
-import { ICLOUD_SERVICES, macTool, macToolList } from "./tools.js";
+import { SERVICE_TITLE, settingsPath, type ICloudAccess, type ICloudWaiting, type MacICloud } from "./device.js";
+import { ICLOUD_SERVICES, macTool, macToolList, type ICloudService } from "./tools.js";
 
 export const MAC_CONNECTOR = "icloud-mac";
 export const MAC_PLUGIN = "icloud";
@@ -22,7 +22,7 @@ export interface MacICloudRoute {
 type Target = { readonly kind: "local"; readonly name: string } | { readonly kind: "device"; readonly id: string; readonly name: string };
 
 type Way =
-  | { readonly ok: true; readonly name: string; readonly access: (prompt: boolean) => Promise<ICloudAccess>; readonly call: (tool: string, args: unknown) => Promise<{ ok: boolean; text: string }> }
+  | { readonly ok: true; readonly name: string; readonly access: (prompt: boolean, waiting?: ICloudWaiting) => Promise<ICloudAccess>; readonly call: (tool: string, args: unknown) => Promise<{ ok: boolean; text: string }> }
   | { readonly ok: false; readonly message: string };
 
 export function withMacICloud(inner: McpClient, route: MacICloudRoute): McpClient {
@@ -36,7 +36,7 @@ export function withMacICloud(inner: McpClient, route: MacICloudRoute): McpClien
       if (!way.ok) return { ok: false, error: way.message, kind: "error" };
       let access: ICloudAccess;
       try {
-        access = await way.access(true);
+        access = await way.access(true, (service) => input.onAttempt?.(waitingText(way.name, service)));
       } catch (error) {
         return { ok: false, error: failureText(error, way.name), kind: "error" };
       }
@@ -97,7 +97,7 @@ function wayTo(route: MacICloudRoute, target: Target): Way {
   if (target.kind === "local") {
     const local = route.local;
     if (local === null) return { ok: false, message: `${target.name} is not a Mac, so it cannot reach iCloud through macOS. ${PASSWORD_WAY}` };
-    return { ok: true, name: target.name, access: (prompt) => local.access(prompt), call: (tool, args) => local.call(tool, args) };
+    return { ok: true, name: target.name, access: (prompt, waiting) => local.access(prompt, waiting), call: (tool, args) => local.call(tool, args) };
   }
   const db = route.db();
   const asks = route.asks();
@@ -109,7 +109,18 @@ function wayTo(route: MacICloudRoute, target: Target): Way {
   return {
     ok: true,
     name: device.name,
-    access: (prompt) => asks.ask(device.id, "icloud.access", { prompt }, { timeoutMs: ACCESS_ANSWER_MS }),
+    access: (prompt, waiting) =>
+      asks.ask(
+        device.id,
+        "icloud.access",
+        { prompt },
+        {
+          timeoutMs: ACCESS_ANSWER_MS,
+          onPart: (part) => {
+            if (part.waiting !== undefined) waiting?.(part.waiting);
+          },
+        },
+      ),
     call: (tool, args) =>
       asks.ask(
         device.id,
@@ -121,6 +132,11 @@ function wayTo(route: MacICloudRoute, target: Target): Way {
 }
 
 const PASSWORD_WAY = "To reach iCloud while the Mac is off, connect iCloud with an app-specific password (Connect apps → iCloud → App-specific password).";
+
+export function waitingText(name: string, service: ICloudService): string {
+  const prompt = service === "mail" ? "the prompt to let Maru control Mail" : `the ${SERVICE_TITLE[service]} prompt`;
+  return `Waiting for ${prompt} on ${name}. Answer it on that Mac.`;
+}
 
 export function offlineText(name: string): string {
   return `${name} is offline, and iCloud on this connection runs on that Mac. Open Maru on ${name} or wake it, then try again. ${PASSWORD_WAY}`;

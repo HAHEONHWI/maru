@@ -23,6 +23,7 @@ const workerEventChange = object({
 
 export const ICLOUD_ACCESS_STATES = ["granted", "denied", "restricted", "not_determined", "no_account", "unknown"] as const;
 const icloudAccess = oneOf(ICLOUD_ACCESS_STATES);
+export const ICLOUD_SERVICES = ["calendar", "reminders", "contacts", "mail"] as const;
 
 export const DEVICE_REQUESTS = {
   "device.ping": {
@@ -152,7 +153,7 @@ export const DEVICE_REQUESTS = {
   },
   "icloud.access": {
     params: object({ prompt: boolean }),
-    part: object({}),
+    part: object({}, { waiting: oneOf(ICLOUD_SERVICES) }),
     result: object({
       calendar: icloudAccess,
       reminders: icloudAccess,

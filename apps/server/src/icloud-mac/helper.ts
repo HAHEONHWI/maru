@@ -61,16 +61,25 @@ function ekState(type) {
   var s = Number($.EKEventStore.authorizationStatusForEntityType(type));
   return s === 3 ? "granted" : s === 2 || s === 4 ? "denied" : s === 1 ? "restricted" : "not_determined";
 }
-function ekAsk(type) {
-  var state = { done: false };
-  var done = function () { state.done = true; };
+function settle(asked, read, seconds) {
+  var end = Date.now() + seconds * 1000;
+  var state = read();
+  while (state === "not_determined" && !asked.done && Date.now() < end) {
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.2));
+    state = read();
+  }
+  return read();
+}
+function ekAsk(type, seconds) {
+  var asked = { done: false };
+  var done = function () { asked.done = true; };
   var s = ek();
   if (type === EVENT && s.respondsToSelector("requestFullAccessToEventsWithCompletion:")) s.requestFullAccessToEventsWithCompletion(done);
   else if (type === REMINDER && s.respondsToSelector("requestFullAccessToRemindersWithCompletion:")) s.requestFullAccessToRemindersWithCompletion(done);
   else s.requestAccessToEntityTypeCompletion(type, done);
-  spin(state, 120);
+  var state = settle(asked, function () { return ekState(type); }, seconds);
   store = null;
-  return ekState(type);
+  return state;
 }
 function ekNeed(type) {
   var state = ekState(type);
@@ -120,11 +129,10 @@ function cnState() {
   var s = Number($.CNContactStore.authorizationStatusForEntityType(0));
   return s === 3 || s === 4 ? "granted" : s === 2 ? "denied" : s === 1 ? "restricted" : "not_determined";
 }
-function cnAsk() {
-  var state = { done: false };
-  $.CNContactStore.alloc.init.requestAccessForEntityTypeCompletionHandler(0, function () { state.done = true; });
-  spin(state, 120);
-  return cnState();
+function cnAsk(seconds) {
+  var asked = { done: false };
+  $.CNContactStore.alloc.init.requestAccessForEntityTypeCompletionHandler(0, function () { asked.done = true; });
+  return settle(asked, cnState, seconds);
 }
 function cloudContacts() {
   if (cnState() !== "granted") stop({ ok: false, denied: "contacts", state: cnState() });
@@ -176,15 +184,19 @@ function mailbox(name) {
 }
 
 var OPS = {
-  access: function (p) {
-    var out = { calendar: ekState(EVENT), reminders: ekState(REMINDER), contacts: cnState(), mail: "unknown" };
-    if (!p.prompt) return out;
-    if (out.calendar === "not_determined") out.calendar = ekAsk(EVENT);
-    if (out.reminders === "not_determined") out.reminders = ekAsk(REMINDER);
-    if (out.contacts === "not_determined") out.contacts = cnAsk();
-    try { mailAccount(); out.mail = "granted"; }
-    catch (e) { out.mail = e.answer && e.answer.denied ? "denied" : e.answer && e.answer.missing ? "no_account" : "unknown"; }
-    return out;
+  access: function () {
+    return { calendar: ekState(EVENT), reminders: ekState(REMINDER), contacts: cnState(), mail: "unknown" };
+  },
+  ask: function (p) {
+    var seconds = p.seconds;
+    if (p.service === "calendar") return { state: ekState(EVENT) === "not_determined" ? ekAsk(EVENT, seconds) : ekState(EVENT) };
+    if (p.service === "reminders") return { state: ekState(REMINDER) === "not_determined" ? ekAsk(REMINDER, seconds) : ekState(REMINDER) };
+    if (p.service === "contacts") return { state: cnState() === "not_determined" ? cnAsk(seconds) : cnState() };
+    if (p.service === "mail") {
+      try { mailAccount(); return { state: "granted" }; }
+      catch (e) { return { state: e.answer && e.answer.denied ? "denied" : e.answer && e.answer.missing ? "no_account" : "unknown" }; }
+    }
+    fail("The helper does not know that service.");
   },
   mail_mailboxes: function () { return { mailboxes: mailAccount().mailboxes.name().map(function (n) { return { name: n }; }) }; },
   mail_messages: function (p) {

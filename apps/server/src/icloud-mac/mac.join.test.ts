@@ -6,7 +6,9 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { startJoinedDaemon, type JoinedDaemon } from "../join/daemon.js";
 import type { Services } from "../protocol/dispatch.js";
+import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
 import { systemPath } from "../test/system-path.test-util.js";
+import type { CommandRunner } from "../desktop/runner.js";
 import { fakeOsascript, type Ran } from "./fake-osascript.test-util.js";
 import { MAC_TOOLS } from "./tools.js";
 
@@ -26,7 +28,11 @@ interface World {
   readonly ran: Ran[];
 }
 
-async function world(): Promise<World> {
+interface Held {
+  release?: () => void;
+}
+
+async function world(held?: Held): Promise<World> {
   const server = tempHome();
   const handed: { services?: Services } = {};
   const primary = await startDaemon({
@@ -56,11 +62,14 @@ async function world(): Promise<World> {
     stderr: quiet,
     runEnv: { HOME: home.home, PATH: systemPath() },
     platform: "darwin",
-    icloudRun: fakeOsascript(ran, {
-      access: { ok: true, result: { calendar: "granted", reminders: "granted", contacts: "denied", mail: "granted" } },
-      contacts: { ok: false, denied: "contacts", state: "denied" },
-      calendars: { ok: true, result: { calendars: [{ id: "cal-home", name: "Home", writable: true }] } },
-    }),
+    icloudRun: holding(
+      fakeOsascript(ran, {
+        access: { ok: true, result: { calendar: held === undefined ? "granted" : "not_determined", reminders: "granted", contacts: "denied", mail: "granted" } },
+        contacts: { ok: false, denied: "contacts", state: "denied" },
+        calendars: { ok: true, result: { calendars: [{ id: "cal-home", name: "Home", writable: true }] } },
+      }),
+      held,
+    ),
   });
   closers.push(() => mac.close());
   const { devices } = await callMethod(primary.socketPath, "device.list", {});
@@ -70,6 +79,34 @@ async function world(): Promise<World> {
   const services = handed.services;
   if (services === undefined) throw new Error("the primary did not hand over its services");
   return { primary, services, device, mac, ran };
+}
+
+function holding(run: CommandRunner, held: Held | undefined): CommandRunner {
+  if (held === undefined) return run;
+  return (command, args, stdin) => {
+    if (!(stdin ?? "").includes('"service":"calendar"')) return run(command, args, stdin);
+    return new Promise((resolve) => {
+      held.release = () => {
+        resolve(run(command, args, stdin));
+      };
+    });
+  };
+}
+
+async function client(made: World): Promise<TestClient> {
+  const issued = await callMethod(made.primary.socketPath, "device.add", { name: "test-app", kind: "client", key: randomUUID() });
+  if (issued.kind === "ssh") throw new Error("expected a pairing code");
+  const key = newKey();
+  const paired = await pairOver(made.primary.port, issued.code, key);
+  const { device } = (await paired.json()) as { device: string };
+  const app = await TestClient.connect(made.primary.port);
+  closers.push(() => {
+    app.close();
+    return Promise.resolve();
+  });
+  const hello = await app.hello(device, key, null);
+  if (!hello.ok) throw new Error("the app was refused");
+  return app;
 }
 
 async function connect(made: World): Promise<string> {
@@ -103,7 +140,7 @@ describe("iCloud on a joined Mac, for a bot on the home server", () => {
     const id = await connect(made);
     const tested = await callMethod(made.primary.socketPath, "connection.test", { id });
     expect(tested).toEqual({ outcome: "ok", tools: MAC_TOOLS.length });
-    expect(made.ran.map((entry) => entry.request)).toEqual([{ op: "access", prompt: true }]);
+    expect(made.ran.map((entry) => entry.request)).toEqual([{ op: "access" }, { op: "ask", service: "mail", seconds: 120 }]);
     const { connectors } = await callMethod(made.primary.socketPath, "connector.list", {});
     const connection = connectors.find((item) => item.id === "icloud-mac")?.connections[0];
     expect(connection?.state).toBe("connected");
@@ -125,6 +162,43 @@ describe("iCloud on a joined Mac, for a bot on the home server", () => {
     expect(JSON.stringify(contacts)).toContain("Contacts is not allowed for Maru on this Mac");
     expect(made.ran.at(-1)?.request).toEqual({ op: "contacts", query: "Test Person", limit: 20 });
     expect(made.ran.every((entry) => entry.args.join(" ") === "-l JavaScript")).toBe(true);
+  });
+
+  it("keeps answering the app, and sends its messages, while the Mac waits at a prompt", async () => {
+    const held: Held = {};
+    const made = await world(held);
+    const id = await connect(made);
+    const { db } = made.services;
+    db.prepare(
+      `INSERT INTO accounts (id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error)
+       VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+    ).run();
+    await callMethod(made.primary.socketPath, "bot.create", { id: "bot-1", name: "Bot", chain: [{ account: "acct-1", model: "model-a" }] });
+    const conversation = (await callMethod(made.primary.socketPath, "bot.list", {})).conversations.find((item) => item.bot === "bot-1")?.id;
+    if (conversation === undefined) throw new Error("no conversation");
+    const app = await client(made);
+
+    const testing = app.call("connection.test", { id });
+    await until(() => held.release !== undefined, "the Mac to wait at the Calendar prompt");
+    const started = Date.now();
+    const listed = await app.call("connector.list", {});
+    if (!listed.ok) throw new Error("connector.list failed");
+    const connection = (listed.result as { connectors: { id: string; connections: { state: string; detail: string | null }[] }[] }).connectors.find(
+      (item) => item.id === "icloud-mac",
+    )?.connections[0];
+    expect(connection).toMatchObject({ state: "loading", detail: "Waiting for the Calendar prompt on test-mac. Answer it on that Mac." });
+    const sent = await app.call("conversation.send", { conversation, id: "msg-while-waiting", text: "hello" });
+    expect(sent.ok).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(held.release).toBeDefined();
+
+    held.release?.();
+    expect(await testing).toMatchObject({ ok: true, result: { outcome: "ok", tools: MAC_TOOLS.length } });
+    expect(made.ran.map((entry) => entry.request)).toEqual([
+      { op: "access" },
+      { op: "ask", service: "calendar", seconds: 120 },
+      { op: "ask", service: "mail", seconds: 120 },
+    ]);
   });
 
   it("names the Mac when it is offline and keeps the connection", async () => {
