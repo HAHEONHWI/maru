@@ -447,7 +447,7 @@ function ownWorker(): MethodError {
 }
 
 function neverStarted(worker: Worker): boolean {
-  return worker.status === "needs-input" && worker.tmux === null && worker.capabilities.length === 0;
+  return worker.status === "needs-input" && worker.tmux === null && !worker.capabilities.includes("stop");
 }
 
 export function requireCapability(worker: Worker, action: "steer" | "stop" | "rerun"): void {
