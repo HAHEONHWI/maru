@@ -43,7 +43,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 `maru routine` takes `ls`, `add`, `edit`, `rm`, and `run`.
 
-- A routine or hook run delivers once. If the run posts with `maru send` (text or `--file`), those posts are what the person sees, and the final answer is kept in the run record only. If it posts nothing, the final answer is shown to the person exactly as written, as a normal message with a small routine label. `--progress` and `--quiet` posts do not count as a delivery.
+- A routine or hook run delivers once. If the run posts with `maru send` (text or `--file`), those posts are what the person sees, and the final answer is kept in the run record only. If it posts nothing, the final answer is shown to the person exactly as written, as a normal message with a small routine label. `--progress` and `--quiet` posts do not count as a delivery. In a routine or hook run, `--progress` is not shown as a chat message: it only updates the run's passing status line, which disappears when the run ends.
 - Write the final answer for the person. Never put internal bookkeeping in it: files you wrote, paths, state you saved, or why items were filtered out.
 
 ## Follow-ups and check-ins

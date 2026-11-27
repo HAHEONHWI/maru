@@ -30,6 +30,9 @@ export async function postConversation(
   if (params.post === "quiet") return quiet(services, caller, params.id, conversationId);
   if (params.post === "ask") return ask(services, caller, params, conversationId);
   if (params.post === "run") return postRun(services, caller, params, conversationId);
+  if (params.post === "progress" && triggerOf(services, caller.turnId) === "routine") {
+    return routineProgress(services, caller, params.id, params.text);
+  }
 
   const storedFile = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
   const file =
@@ -122,6 +125,52 @@ function keyedChoice(request: ChoiceRequest): Choice {
   };
 }
 
+function triggerOf(services: Services, turnId: string): string | null {
+  const turn = services.db.prepare("SELECT trigger FROM turns WHERE id = ?").get(turnId);
+  return turn === undefined ? null : text(turn, "trigger");
+}
+
+function routineProgress(
+  services: Services,
+  caller: Extract<Caller, { kind: "bot" }>,
+  id: string,
+  body: string,
+): Result<"conversation.post"> {
+  const line = body.replace(/\s+/g, " ").trim();
+  if (line.length === 0) return { message: null };
+  const status = line.length <= 200 ? line : `${line.slice(0, 199)}…`;
+  const now = services.now().toISOString();
+  const wrote = withTransaction(services.db, () => {
+    const updated = services.db
+      .prepare("UPDATE turns SET status_text = ? WHERE id = ? AND status = 'running'")
+      .run(status, caller.turnId);
+    if (Number(updated.changes) === 0) return false;
+    const entry = JSON.stringify({ id, at: now, text: body });
+    const hook = services.db
+      .prepare(
+        `UPDATE hook_runs SET progress = json_insert(coalesce(progress, '[]'), '$[#]', json(?))
+         WHERE turn_id = ? AND status = 'running'`,
+      )
+      .run(entry, caller.turnId);
+    if (Number(hook.changes) === 0) {
+      services.db
+        .prepare(
+          `UPDATE routine_runs SET progress = json_insert(coalesce(progress, '[]'), '$[#]', json(?))
+           WHERE id = (
+             SELECT routine_runs.id FROM routine_runs JOIN turns ON turns.routine_id = routine_runs.routine_id
+             WHERE turns.id = ? AND routine_runs.status = 'running'
+             ORDER BY routine_runs.started_at, routine_runs.id LIMIT 1
+           )`,
+        )
+        .run(entry, caller.turnId);
+    }
+    appendEvent(services.db, { type: "turn", ref: caller.turnId, createdAt: now });
+    return true;
+  });
+  if (wrote) services.hub.flush();
+  return { message: null };
+}
+
 function quiet(
   services: Services,
   caller: Extract<Caller, { kind: "bot" }>,
@@ -132,8 +181,7 @@ function quiet(
   if (existing !== undefined && text(existing, "conversation_id") !== conversationId) {
     throw new MethodError("conflict", "that message id belongs to another conversation");
   }
-  const turn = services.db.prepare("SELECT trigger FROM turns WHERE id = ?").get(caller.turnId);
-  const trigger = turn === undefined ? null : text(turn, "trigger");
+  const trigger = triggerOf(services, caller.turnId);
   if (trigger === "routine" || trigger === "wake") {
     hushRoutineTurn(services, caller.turnId);
     return { message: null };
