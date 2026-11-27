@@ -345,6 +345,15 @@ describe('Sent message mentions', () => {
     expect(userBubble.textContent).toBe(
       '@Scout and @Copy Desk check @nobody and ops@writer.example.com',
     )
+    expect((userBubble as HTMLElement).getAttribute('style')).toBeNull()
+    expect(userBubble.className).toBe('bubble')
+    const userText = userBubble.querySelector('p.plain-text')
+    expect(userText?.getAttribute('style')).toBeNull()
+    expect(userText?.className).toBe('plain-text')
+    for (const mention of userMentions) {
+      expect(mention.children).toHaveLength(0)
+      expect(mention.parentElement).toBe(userText)
+    }
 
     await waitFor(() =>
       expect(container.querySelector('[data-message-id="m2"] .markdown')).toBeTruthy(),
@@ -358,6 +367,8 @@ describe('Sent message mentions', () => {
     expect(assistantChips[0]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(1).body)
     expect(assistantBubble.querySelector('code')?.textContent).toBe('@Copy Desk')
     expect(assistantBubble.querySelector('blockquote .mention-chip')).toBeNull()
+    expect((assistantBubble as HTMLElement).getAttribute('style')).toBeNull()
+    expect(assistantBubble.className).toBe('bubble')
   })
 
   it('keeps Korean text after a mention and names with spaces', async () => {
@@ -432,16 +443,23 @@ describe('Sent message mentions', () => {
     expect(container.querySelectorAll('.mention-chip')).toHaveLength(0)
   })
 
-  it('styles the chip for the dark user bubble and for forced colors, and leaves composer ink unchanged', () => {
+  it('styles only the mention token in sent messages, like the composer ink', () => {
     const chipRule = cssBlock(panelCss, '.mention-chip')
-    expect(chipRule).toContain('color-mix(in srgb, var(--mention-color, var(--accent)) 20%')
+    expect(chipRule).toContain('background: transparent')
+    expect(chipRule).toContain('box-shadow: none')
+    expect(chipRule).toContain('padding: 0')
+    expect(chipRule).toContain('color: var(--mention-color, var(--accent-text))')
     expect(chipRule).toContain('font: inherit')
     expect(chipRule).toContain('border: 0')
+    expect(chipRule).toContain('white-space: nowrap')
     expect(cssBlock(panelCss, 'button.mention-chip')).toContain('cursor: pointer')
+    expect(cssBlock(panelCss, 'button.mention-chip:hover')).not.toContain('background')
 
     const userRule = cssBlock(panelCss, ".message[data-role='user'] .bubble .mention-chip")
-    expect(userRule).toContain('color: inherit')
-    expect(userRule).toContain('var(--mention-color, var(--accent)) 40%')
+    expect(userRule).toContain('var(--text-on-primary)')
+    expect(userRule).not.toContain('background')
+    expect(userRule).not.toContain('box-shadow')
+    expect(panelCss).not.toMatch(/\.bubble[^{}]*:has\([^)]*mention/)
 
     const forcedColors = panelCss.match(/@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*?)\n\}/)
     expect(forcedColors?.[1]).toContain('.mention-chip')
