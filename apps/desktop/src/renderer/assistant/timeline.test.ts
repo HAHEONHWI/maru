@@ -668,6 +668,26 @@ describe('group timeline', () => {
 })
 
 describe('buildTimeline work items', () => {
+  it('carries the progress of a running routine run as its work status, and not of a chat run', () => {
+    const user = message('u1', 'user', at(15, 9, 0))
+    const workOf = (extra: Partial<Run>) =>
+      build([user], null, { runs: [run('r1', at(15, 9, 1), extra)] }).find(
+        (item): item is Extract<TimelineItem, { kind: 'work' }> => item.kind === 'work',
+      )?.work
+    expect(workOf({ routine: true, progress: 'Writing the briefing' })?.status).toBe(
+      'Writing the briefing',
+    )
+    expect(workOf({ progress: 'Writing the briefing' })?.status).toBeUndefined()
+    expect(
+      workOf({
+        routine: true,
+        progress: 'Writing the briefing',
+        state: 'done',
+        endedAt: at(15, 9, 2),
+      })?.status,
+    ).toBeUndefined()
+  })
+
   it('folds saved tool messages into one finished work item between question and reply', () => {
     const items = build([
       message('u1', 'user', at(15, 10, 0, 0)),

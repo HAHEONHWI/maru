@@ -371,6 +371,8 @@ export const STATES = [
     enter: ["routine-card", "message"],
     reveal: ".message-routine",
   },
+  { id: "routine-run-progress", scenario: "server", enter: ["routine-run", "running"] },
+  { id: "routine-run-done", scenario: "server", enter: ["routine-run", "done"] },
   {
     id: "routine-card",
     scenario: "server",
@@ -2035,7 +2037,7 @@ export async function enterState(action, arg, mac) {
     await wait(() => document.querySelector(".new-bot-dialog .new-bot-preview"), "bot edit dialog");
     return true;
   }
-  if (action === "routine-card" || action === "routine-dialog") {
+  if (action === "routine-card" || action === "routine-dialog" || action === "routine-run") {
     const bot = await wait(
       () =>
         [...document.querySelectorAll(".sidebar button")].find((button) =>
@@ -2050,6 +2052,59 @@ export async function enterState(action, arg, mac) {
         document.querySelector(".thread-scroll .message-routine"),
       "routine card and routine message",
     );
+    if (action === "routine-run") {
+      if (arg === "running") globalThis.__maruRoutinePace = "hang";
+      else delete globalThis.__maruRoutinePace;
+      const before = document.querySelectorAll(".thread-scroll .message-routine").length;
+      const pill = await wait(
+        () => {
+          const chip = document.querySelector(".titlebar button.context-chip");
+          return chip && (chip.getAttribute("aria-label") || "").startsWith("Operations")
+            ? chip
+            : null;
+        },
+        "Operations title pill",
+      );
+      pill.click();
+      const run = await wait(
+        () => document.querySelector(".bot-info button[aria-label='Run Morning digest now']"),
+        "Run Morning digest now",
+      );
+      run.click();
+      const confirm = await wait(
+        () => document.querySelector(".routine-run-dialog button[data-variant='primary']"),
+        "run now confirm",
+      );
+      confirm.click();
+      await wait(() => !document.querySelector(".routine-run-dialog"), "run now dialog closed");
+      document.querySelector(".bot-info .modal-header button").click();
+      await wait(() => !document.querySelector(".bot-info"), "bot info closed");
+      if (document.querySelector(".assistant[data-rail='open']")) {
+        document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+        await wait(
+          () => document.querySelector(".assistant[data-rail='closed']"),
+          "activity rail hidden",
+        );
+      }
+      if (arg === "running") {
+        await wait(
+          () =>
+            (
+              document.querySelector(".thread-scroll .work[data-run='running'] .work-live-step")
+                ?.textContent || ""
+            ).includes("Writing the briefing"),
+          "routine progress line",
+        );
+        return true;
+      }
+      await wait(
+        () =>
+          document.querySelectorAll(".thread-scroll .message-routine").length === before + 1 &&
+          !document.querySelector(".thread-scroll .work[data-run='running']"),
+        "routine result without progress line",
+      );
+      return true;
+    }
     if (action === "routine-dialog") {
       const routine = {
         weekly: ["Morning digest", ".schedule-day-chips"],

@@ -276,6 +276,56 @@ describe("routine scheduler", () => {
     expect(notices.map((row) => text(row, "ref"))).toEqual(["send-1"]);
   });
 
+  it("keeps maru send --progress of a routine in the run record and shows only the send", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
+    const statuses: (string | null)[] = [];
+    const host = hostAt(
+      db,
+      mutableClock(Date.parse(NOW)),
+      providerOf({
+        wire: "messages",
+        stream: async function* () {
+          const turnId = routineTurn(db);
+          const services = { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() };
+          const caller = { kind: "bot" as const, botId: "bot-1", conversationId, turnId, orchestrator: false };
+          const status = () => {
+            const row = db.prepare("SELECT status_text FROM turns WHERE id = ?").get(turnId);
+            statuses.push(row === undefined ? null : textOrNull(row, "status_text"));
+          };
+          for (const [id, line] of [["progress-1", "Checking 2 new mails"], ["progress-2", "Writing the briefing"]] as const) {
+            const posted = await postConversation(services, caller, { id, text: line, key: `${id}-key`, post: "progress", conversation: conversationId });
+            expect(posted.message).toBeNull();
+            status();
+          }
+          await postConversation(services, caller, { id: "send-1", text: "Two meetings today", key: "send-key", post: "message", conversation: conversationId });
+          yield* answer("Sent the briefing");
+        },
+      }),
+    );
+    const before = unreadOf(db, conversationId);
+    stops.push(startScheduler(host, fakeLater().later));
+    const turnId = routineTurn(db);
+    await settle(db, turnId);
+    expect(statuses).toEqual(["Checking 2 new mails", "Writing the briefing"]);
+    expect(countOf(db, SHOWN_ROWS)).toBe(1);
+    const shown = listStoredMessages(db, conversationId).filter((row) => row.message.kind === "assistant");
+    expect(shown.map((row) => (row.message.kind === "assistant" ? row.message.text : ""))).toEqual(["Two meetings today"]);
+    expect(unreadOf(db, conversationId)).toBe(before + 1);
+    const turn = db.prepare("SELECT status_text FROM turns WHERE id = ?").get(turnId);
+    expect(turn === undefined ? "missing" : textOrNull(turn, "status_text")).toBeNull();
+    const run = db.prepare("SELECT card_message_id, progress FROM routine_runs").get();
+    if (run === undefined) throw new Error("no run");
+    expect(text(run, "card_message_id")).toBe("send-1");
+    expect(JSON.parse(text(run, "progress"))).toEqual([
+      { id: "progress-1", at: NOW, text: "Checking 2 new mails" },
+      { id: "progress-2", at: NOW, text: "Writing the briefing" },
+    ]);
+    const notices = db.prepare("SELECT ref FROM events WHERE type = 'notice'").all();
+    expect(notices.map((row) => text(row, "ref"))).toEqual(["send-1"]);
+  });
+
   it("shows the final answer once as a bot message when the routine posted nothing", async () => {
     const db = open();
     const { conversationId } = seed(db);

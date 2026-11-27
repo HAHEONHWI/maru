@@ -1049,6 +1049,10 @@ function seedConnectCards(): Message[] {
   ]
 }
 
+const ROUTINE_PROGRESS = ['Checking 2 new mails', 'Writing the briefing']
+const ROUTINE_RESULT =
+  '**Today**\n\n- Two meetings: design review at 10:00, 1:1 at 15:00.\n- One mail needs a reply before noon.'
+
 function seedServerThread(): Message[] {
   const digestAt = at(0, 8, 0)
   const deploysAt = at(0, 11, 0)
@@ -1956,6 +1960,36 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     async runRoutine(id) {
       const routine = routineList.find((row) => row.id === id)
       if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      const sessionKey = routine.sessionKey
+      if (sessionKey) {
+        const startedAt = Date.now()
+        const runId = `fake-routine-run-${String(startedAt)}`
+        const base: Run = {
+          runId,
+          sessionKey,
+          agentId: routine.agentId ?? SERVER_BOT.id,
+          state: 'running',
+          startedAt,
+          endedAt: null,
+          progress: ROUTINE_PROGRESS[0] ?? null,
+          draft: '',
+          error: null,
+          routine: true,
+          steps: [],
+        }
+        setRun(base)
+        later(sessionKey, 600, () => setRun({ ...base, progress: ROUTINE_PROGRESS[1] ?? null }))
+        const pace = (globalThis as { __maruRoutinePace?: string }).__maruRoutinePace
+        if (pace !== 'hang') {
+          later(sessionKey, 1200, () => {
+            append(
+              sessionKey,
+              msg('assistant', ROUTINE_RESULT, Date.now(), { routineLabel: routine.name }),
+            )
+            setRun({ ...base, state: 'done', endedAt: Date.now(), progress: null })
+          })
+        }
+      }
       routineList = routineList.map((row) => (row.id === id ? { ...row, lastStatus: 'ok' } : row))
       emit({ type: 'index', index: index() })
       return { ok: true }

@@ -54,6 +54,7 @@ export const ROUTINE_DELIVERY_NOTE = [
   "If you post with maru send (text or --file), those posts are the delivery and your final answer is kept in the run record only.",
   "If you post nothing, your final answer is shown to the person exactly as written, as a normal message.",
   "Write it for the person. Never put internal bookkeeping in it: files you wrote, paths, state you saved, or why items were filtered out.",
+  "maru send --progress lines are not shown as messages in this turn; they only update a passing status line.",
   "When there is nothing worth telling, run maru send --quiet instead.",
 ].join(" ");
 

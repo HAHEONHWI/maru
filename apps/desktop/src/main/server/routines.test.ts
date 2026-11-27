@@ -282,6 +282,40 @@ describe('Maru Server routine cards', () => {
     expect(history.messages.some((message) => message.id.startsWith('step-'))).toBe(false)
   })
 
+  it('shows the progress of a routine run only as its passing status, then one message', async () => {
+    const h = await setup([routine('brief', { name: 'Morning brief' })])
+    await h.chat.openSession(KEY)
+
+    const { card, turn } = h.server.runRoutine('brief', {
+      progress: ['Checking 2 new mails', 'Writing the briefing'],
+      sends: [{ id: 'send-1', text: 'Two meetings today.' }],
+      text: 'Sent the briefing.',
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        h.pushes.some(
+          (push) => push.type === 'run' && push.run.runId === turn.id && push.run.state === 'done',
+        ),
+      ).toBe(true),
+    )
+    const runs = h.pushes.flatMap((push) =>
+      push.type === 'run' && push.run.runId === turn.id ? [push.run] : [],
+    )
+    expect(runs.filter((run) => run.state === 'running').map((run) => run.progress)).toEqual([
+      null,
+      'Checking 2 new mails',
+      'Writing the briefing',
+    ])
+    expect(runs.every((run) => run.routine === true)).toBe(true)
+    expect(runs.at(-1)).toMatchObject({ state: 'done', progress: null })
+    expect(card.id).toBe('send-1')
+    expect(h.messages().map((message) => message.text)).toEqual(['Two meetings today.'])
+
+    const history = await h.chat.openSession(KEY)
+    expect(history.messages.map((message) => message.text)).toEqual(['Two meetings today.'])
+  })
+
   it('marks the error card from the failed notice and from the turn on reload', async () => {
     const h = await setup([routine('alerts', { name: 'Alerts' })])
     await h.chat.openSession(KEY)

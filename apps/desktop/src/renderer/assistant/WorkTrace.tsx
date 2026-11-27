@@ -40,16 +40,18 @@ function LiveSubagentButton({
   )
 }
 
-function LiveStepLine({ liveStep }: { liveStep: LiveStepSummary | null }) {
+function LiveStepLine({ liveStep, status }: { liveStep: LiveStepSummary | null; status?: string }) {
   const t = useT()
-  const thinking = liveStep === null
+  const thinking = liveStep === null && !status
   return (
     <div
       className={thinking ? 'work-live-step work-live-thinking' : 'work-live-step'}
       data-testid={thinking ? 'work-live-thinking' : 'work-live-step'}
     >
       {liveStep ? <Icon name={liveStep.icon} size={14} /> : <span hidden />}
-      <span className="step-title">{liveStep ? liveStep.label : t('chat.work.thinking')}</span>
+      <span className="step-title">
+        {liveStep ? liveStep.label : (status ?? t('chat.work.thinking'))}
+      </span>
       <span className="work-live-detail" hidden={!liveStep?.detail}>
         {liveStep?.detail ?? ''}
       </span>
@@ -139,7 +141,7 @@ export function WorkTrace({ work }: { work: Work }) {
   const steps = visibleSteps(work)
   const hasBody = steps.length > 0 || work.subagents.length > 0
   const label = workLabel(work, now)
-  const liveStep = live && !expanded ? traceLiveStep(work) : null
+  const liveStep = live && !expanded && !work.status ? traceLiveStep(work) : null
   const showLive = live && !expanded
   const subagentKey = liveStep?.subagentSessionKey ?? null
   return (
@@ -156,7 +158,9 @@ export function WorkTrace({ work }: { work: Work }) {
         {showLive && subagentKey && liveStep ? (
           <LiveSubagentButton liveStep={liveStep} sessionKey={subagentKey} />
         ) : null}
-        {showLive && !subagentKey ? <LiveStepLine liveStep={liveStep} /> : null}
+        {showLive && !subagentKey ? (
+          <LiveStepLine liveStep={liveStep} status={work.status} />
+        ) : null}
         <Collapsible.Content className="work-body">
           <WorkBody work={work} now={now} />
         </Collapsible.Content>
