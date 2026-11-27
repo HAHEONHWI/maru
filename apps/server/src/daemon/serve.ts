@@ -50,6 +50,8 @@ import { createSkillReflector } from "../skills/reflector.js";
 import { startHooks } from "../hooks/runs.js";
 import { createWorkerWatcher } from "../workers/launch.js";
 import { pullWorkerEvents } from "../workers/joined-events.js";
+import { createMacICloud } from "../icloud-mac/device.js";
+import { withMacICloud } from "../icloud-mac/route.js";
 import { deviceAsks } from "../join/ask.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
@@ -134,6 +136,8 @@ export interface ServeOptions {
   readonly platform?: NodeJS.Platform;
   /** How desktop lifecycle runs Docker, cua-driver, and aside. Tests pass a fake. */
   readonly desktopRun?: CommandRunner;
+  /** How a Mac primary runs osascript for iCloud on this Mac (spec 0049). Tests pass a fake. */
+  readonly icloudRun?: CommandRunner;
   /** Replaces the macOS Keychain. Tests pass a fake. Production omits this. */
   readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
@@ -275,7 +279,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     startedAt: new Date().toISOString(),
   };
   const holder: { services?: Services } = {};
-  const mcp =
+  const inner =
     options.mcp ??
     createMcpClient({
       env: options.env ?? process.env,
@@ -287,6 +291,15 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         void replaceCachedTools(live.db, live.secrets, session, tools, live.now().toISOString()).catch(() => undefined);
       },
     });
+  const icloudPlatform = options.platform ?? process.platform;
+  const mcp = withMacICloud(inner, {
+    db: () => db,
+    asks: () => deviceAsks(db),
+    local:
+      icloudPlatform === "darwin"
+        ? createMacICloud({ platform: icloudPlatform, ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }) })
+        : null,
+  });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
   const now = options.now ?? (() => new Date());
   const hub = new Hub(db, { dataDir: paths.root, runEnv });

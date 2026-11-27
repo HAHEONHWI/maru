@@ -21,6 +21,10 @@ const workerEventChange = object({
   row: workerEventRow,
 });
 
+/** What macOS allows Maru on a Mac, per iCloud service (spec 0049, This Mac). */
+export const ICLOUD_ACCESS_STATES = ["granted", "denied", "restricted", "not_determined", "no_account", "unknown"] as const;
+const icloudAccess = oneOf(ICLOUD_ACCESS_STATES);
+
 export const DEVICE_REQUESTS = {
   "device.ping": {
     params: object({}, { count: integer({ min: 0, max: 16 }) }),
@@ -149,6 +153,21 @@ export const DEVICE_REQUESTS = {
     params: object({ agent: oneOf(USAGE_AGENTS) }),
     part: object({}),
     result: usageReading,
+  },
+  "icloud.access": {
+    params: object({ prompt: boolean }),
+    part: object({}),
+    result: object({
+      calendar: icloudAccess,
+      reminders: icloudAccess,
+      contacts: icloudAccess,
+      mail: icloudAccess,
+    }),
+  },
+  "icloud.call": {
+    params: object({ tool: string({ min: 1, max: 64, pattern: /^icloud_[a-z_]+$/ }) }, { arguments: jsonValue }),
+    part: object({}),
+    result: object({ ok: boolean, text: string({ max: 100_000 }) }),
   },
 };
 
