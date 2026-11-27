@@ -22,6 +22,7 @@ export const CHATGPT_SHARING_SCOPE = "chatgpt.tokens.use.direct";
 export const DYNAMIC_AGENT_CLIENT = "dynamic_agent_client";
 export const AGENT_NAME_HINT = "Maru";
 export const REDIRECT_PATH = "/auth/callback";
+export const DEFAULT_EXPIRES_IN_SECONDS = 3600;
 
 export type ChatGptCredential = {
   readonly clientId: string;
@@ -41,15 +42,100 @@ export type ChatGptRefresh = {
   readonly scopes: readonly string[];
 };
 
+export type ChatGptSignInStep =
+  | "discovery"
+  | "callback"
+  | "client"
+  | "token_request"
+  | "token_response"
+  | "id_token"
+  | "scope";
+
+export type ChatGptSignInDetail = {
+  readonly cause?: unknown;
+  readonly step?: ChatGptSignInStep;
+  readonly status?: number;
+  readonly oauthError?: string;
+  readonly oauthErrorDescription?: string;
+  readonly fields?: readonly string[];
+  readonly scopes?: readonly string[];
+};
+
 export class ChatGptSignInError extends Error {
   override name = "ChatGptSignInError";
 
   readonly code: "scope" | "state" | "client" | "access_denied" | "token" | "discovery";
+  readonly step: ChatGptSignInStep;
+  readonly status?: number;
+  readonly oauthError?: string;
+  readonly oauthErrorDescription?: string;
+  readonly fields?: readonly string[];
+  readonly scopes?: readonly string[];
 
-  constructor(code: ChatGptSignInError["code"], message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  constructor(code: ChatGptSignInError["code"], message: string, detail: ChatGptSignInDetail = {}) {
+    super(message, detail.cause === undefined ? undefined : { cause: detail.cause });
     this.code = code;
+    this.step = detail.step ?? defaultStep(code);
+    if (detail.status !== undefined) this.status = detail.status;
+    if (detail.oauthError !== undefined) this.oauthError = detail.oauthError;
+    if (detail.oauthErrorDescription !== undefined) this.oauthErrorDescription = detail.oauthErrorDescription;
+    if (detail.fields !== undefined) this.fields = detail.fields;
+    if (detail.scopes !== undefined) this.scopes = detail.scopes;
   }
+}
+
+function defaultStep(code: ChatGptSignInError["code"]): ChatGptSignInStep {
+  if (code === "scope") return "scope";
+  if (code === "client") return "client";
+  if (code === "discovery") return "discovery";
+  if (code === "token") return "token_response";
+  return "callback";
+}
+
+const LOG_TEXT_MAX = 300;
+
+export function describeChatGptSignInFailure(error: unknown): string {
+  if (typeof error !== "object" || error === null) return `message=${quoted(String(error))}`;
+  const record = error as Record<string, unknown>;
+  const parts: string[] = [];
+  const name = typeof record.name === "string" ? record.name : "Error";
+  parts.push(`name=${safeToken(name)}`);
+  if (typeof record.code === "string") parts.push(`code=${safeToken(record.code)}`);
+  if (typeof record.step === "string") parts.push(`step=${safeToken(record.step)}`);
+  if (typeof record.status === "number") parts.push(`status=${String(record.status)}`);
+  if (typeof record.oauthError === "string") parts.push(`error=${safeToken(record.oauthError)}`);
+  if (typeof record.oauthErrorDescription === "string") {
+    parts.push(`description=${quoted(record.oauthErrorDescription)}`);
+  }
+  if (Array.isArray(record.fields)) parts.push(`fields=${safeList(record.fields)}`);
+  if (Array.isArray(record.scopes)) parts.push(`scopes=${safeList(record.scopes)}`);
+  parts.push(`message=${quoted(typeof record.message === "string" ? record.message : "")}`);
+  if (record.cause instanceof Error && record.cause.message.length > 0) {
+    parts.push(`cause=${quoted(record.cause.message)}`);
+  }
+  return parts.join(" ");
+}
+
+function cleanText(value: string): string {
+  const cleaned = Array.from(value, (char) => (isControl(char) ? " " : char)).join("").replace(/ +/g, " ").trim();
+  return cleaned.length > LOG_TEXT_MAX ? `${cleaned.slice(0, LOG_TEXT_MAX)}…` : cleaned;
+}
+
+function isControl(char: string): boolean {
+  const point = char.codePointAt(0) ?? 0;
+  return point < 0x20 || point === 0x7f;
+}
+
+function quoted(value: string): string {
+  return JSON.stringify(cleanText(value));
+}
+
+function safeToken(value: string): string {
+  return cleanText(value).replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
+}
+
+function safeList(values: readonly unknown[]): string {
+  return values.filter((value): value is string => typeof value === "string").map(safeToken).join(",");
 }
 
 export class ChatGptRefreshError extends Error {
@@ -111,16 +197,27 @@ export async function signInWithChatGpt(deps: {
     checkState(state, callback.params.state);
   } catch (error) {
     if (error instanceof OAuthError && error.code === "state") {
-      throw new ChatGptSignInError("state", error.message, { cause: error });
+      throw new ChatGptSignInError("state", error.message, { cause: error, step: "callback" });
     }
     throw error;
   }
-  if (callback.params.error !== undefined) {
-    const code = callback.params.error === "access_denied" ? "access_denied" : "token";
-    throw new ChatGptSignInError(code, "the sign-in was not authorized");
+  const callbackError = callback.params.error;
+  if (callbackError !== undefined) {
+    const description = callback.params.error_description;
+    throw new ChatGptSignInError(
+      callbackError === "access_denied" ? "access_denied" : "token",
+      "the sign-in was not authorized",
+      {
+        step: "callback",
+        oauthError: callbackError,
+        ...(description === undefined || description.length === 0 ? {} : { oauthErrorDescription: description }),
+      },
+    );
   }
   const code = callback.params.code;
-  if (code === undefined || code.length === 0) throw new ChatGptSignInError("token", "the callback did not include a code");
+  if (code === undefined || code.length === 0) {
+    throw new ChatGptSignInError("token", "the callback did not include a code", { step: "callback" });
+  }
   let clientId: string;
   try {
     clientId = issuedClientId({
@@ -128,7 +225,7 @@ export async function signInWithChatGpt(deps: {
       ...(callback.params.client_id === undefined ? {} : { returnedClientId: callback.params.client_id }),
     });
   } catch (error) {
-    if (error instanceof OAuthError) throw new ChatGptSignInError("client", error.message, { cause: error });
+    if (error instanceof OAuthError) throw new ChatGptSignInError("client", error.message, { cause: error, step: "client" });
     throw error;
   }
   if (clientId === DYNAMIC_AGENT_CLIENT || clientId === REGISTRATION_SENTINEL) {
@@ -143,16 +240,19 @@ export async function signInWithChatGpt(deps: {
     resource: CHATGPT_RESOURCE,
   }, deps.signal);
   const idToken = token.idToken;
-  if (idToken === undefined) throw new ChatGptSignInError("token", "the token response did not include an ID token");
-  const claims = await verifiedClaims(deps.fetch, deps.issuer, idToken, clientId, nonce, deps.now, deps.signal);
-  if (!token.scopes.includes(CHATGPT_SHARING_SCOPE)) {
-    throw new ChatGptSignInError("scope", "the plan was not shared");
+  const refreshToken = token.refreshToken;
+  if (idToken === undefined || refreshToken === undefined) {
+    throw new ChatGptSignInError("token", "the token response was not usable", { step: "token_response" });
   }
+  if (!token.scopes.includes(CHATGPT_SHARING_SCOPE)) {
+    throw new ChatGptSignInError("scope", "the plan was not shared", { step: "scope", scopes: token.scopes });
+  }
+  const claims = await verifiedClaims(deps.fetch, deps.issuer, idToken, clientId, nonce, deps.now, deps.signal);
   return {
     clientId,
     subject: claims.sub,
     accessToken: token.accessToken,
-    refreshToken: token.refreshToken,
+    refreshToken,
     expiresAt: expiry(deps.now, token.expiresIn),
     scopes: token.scopes,
     idToken,
@@ -173,7 +273,7 @@ export async function refreshChatGpt(
   }, deps.signal);
   return {
     accessToken: token.accessToken,
-    refreshToken: token.refreshToken,
+    refreshToken: token.refreshToken ?? credential.refreshToken,
     expiresAt: expiry(deps.now, token.expiresIn),
     scopes: token.scopes,
   };
@@ -224,25 +324,24 @@ function authorizationUrl(
 async function verifiedClaims(
   fetchImpl: FetchLike,
   issuer: string,
-  idToken: string | undefined,
+  idToken: string,
   audience: string,
   nonce: string,
   now: Date,
   signal: AbortSignal | undefined,
 ): Promise<IdTokenClaims> {
-  if (idToken === undefined) throw new ChatGptSignInError("token", "the token response did not include an ID token");
   const keys = await loadIssuerKeys(fetchImpl, issuer, signal);
   try {
     return verifyIdToken(idToken, { keys, issuer, audience, nonce, now });
   } catch (error) {
-    if (error instanceof OAuthError) throw new ChatGptSignInError("token", error.message, { cause: error });
+    if (error instanceof OAuthError) throw new ChatGptSignInError("token", error.message, { cause: error, step: "id_token" });
     throw error;
   }
 }
 
 type TokenBody = {
   readonly accessToken: string;
-  readonly refreshToken: string;
+  readonly refreshToken?: string;
   readonly idToken?: string;
   readonly expiresIn: number;
   readonly scopes: readonly string[];
@@ -254,9 +353,37 @@ async function postForm(
   fields: Readonly<Record<string, string>>,
   signal: AbortSignal | undefined,
 ): Promise<TokenBody> {
-  const response = await request(fetchImpl, url, fields, signal);
-  if (!response.ok) throw new ChatGptSignInError("token", "the token request was rejected");
-  return readToken(await readBody(response), true);
+  let response: Response;
+  try {
+    response = await request(fetchImpl, url, fields, signal);
+  } catch (error) {
+    if (signal?.aborted === true) throw error;
+    throw new ChatGptSignInError("token", "the token request failed", { cause: error, step: "token_request" });
+  }
+  const text = await response.text().catch(() => "");
+  const body = parseJson(text);
+  if (!response.ok) {
+    const oauthError = oauthErrorCode(body);
+    const description = oauthErrorDescription(body);
+    throw new ChatGptSignInError("token", "the token request was rejected", {
+      step: "token_request",
+      status: response.status,
+      ...(oauthError === undefined ? {} : { oauthError }),
+      ...(description === undefined ? {} : { oauthErrorDescription: description }),
+    });
+  }
+  if (body === undefined) {
+    throw new ChatGptSignInError("token", "the token response was not JSON", { step: "token_response", status: response.status });
+  }
+  return readToken(body, true);
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 async function postRefresh(
@@ -304,6 +431,15 @@ function oauthErrorCode(body: unknown): string | undefined {
   return undefined;
 }
 
+function oauthErrorDescription(body: unknown): string | undefined {
+  if (!isRecord(body)) return undefined;
+  if (typeof body.error_description === "string" && body.error_description.length > 0) return body.error_description;
+  if (isRecord(body.error) && typeof body.error.message === "string" && body.error.message.length > 0) {
+    return body.error.message;
+  }
+  return undefined;
+}
+
 async function request(
   fetchImpl: FetchLike,
   url: string,
@@ -312,7 +448,11 @@ async function request(
 ): Promise<Response> {
   return fetchImpl(url, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json",
+      "user-agent": AGENT_NAME_HINT,
+    },
     body: new URLSearchParams(fields).toString(),
     ...(signal === undefined ? {} : { signal }),
   });
@@ -323,29 +463,36 @@ async function readBody(response: Response): Promise<unknown> {
   return JSON.parse(text) as unknown;
 }
 
-function readToken(body: unknown, requireIdToken: boolean): TokenBody {
-  if (!isRecord(body)) throw new ChatGptSignInError("token", "the token response was not usable");
-  const accessToken = body.access_token;
-  const refreshToken = body.refresh_token;
-  const expiresIn = body.expires_in;
-  if (typeof accessToken !== "string" || accessToken.length === 0) {
-    throw new ChatGptSignInError("token", "the token response was not usable");
+function readToken(body: unknown, signingIn: boolean): TokenBody {
+  if (!isRecord(body)) {
+    throw new ChatGptSignInError("token", "the token response was not an object", { step: "token_response" });
   }
-  if (typeof refreshToken !== "string" || refreshToken.length === 0) {
-    throw new ChatGptSignInError("token", "the token response was not usable");
-  }
-  if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
-    throw new ChatGptSignInError("token", "the token response was not usable");
-  }
-  const idToken = typeof body.id_token === "string" && body.id_token.length > 0 ? body.id_token : undefined;
-  if (requireIdToken && idToken === undefined) throw new ChatGptSignInError("token", "the token response did not include an ID token");
+  const fields = Object.keys(body).sort().slice(0, 20);
+  const missing = (field: string): ChatGptSignInError =>
+    new ChatGptSignInError("token", `the token response did not include ${field}`, { step: "token_response", fields });
+  const accessToken = nonEmpty(body.access_token);
+  if (accessToken === undefined) throw missing("access_token");
+  const refreshToken = nonEmpty(body.refresh_token);
+  if (signingIn && refreshToken === undefined) throw missing("refresh_token");
+  const idToken = nonEmpty(body.id_token);
+  if (signingIn && idToken === undefined) throw missing("id_token");
   return {
     accessToken,
-    refreshToken,
-    expiresIn,
+    expiresIn: expiresInOf(body.expires_in),
     scopes: scopesOf(body.scope),
+    ...(refreshToken === undefined ? {} : { refreshToken }),
     ...(idToken === undefined ? {} : { idToken }),
   };
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function expiresInOf(value: unknown): number {
+  const seconds = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) return seconds;
+  return DEFAULT_EXPIRES_IN_SECONDS;
 }
 
 function scopesOf(value: unknown): string[] {

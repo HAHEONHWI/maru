@@ -190,16 +190,32 @@ export function verifyIdToken(
     throw new OAuthError("token", "the ID token algorithm is not supported");
   }
   const kid = header.kid;
-  if (typeof kid !== "string" || kid.length === 0) throw new OAuthError("token", "the ID token key is not published");
-  const published = options.keys.find((key) => isRecord(key) && key.kid === kid);
-  if (published === undefined || !isRecord(published)) throw new OAuthError("token", "the ID token key is not published");
-  const jwk = publicJwk(published);
-  if (jwk === undefined) throw new OAuthError("token", "the ID token key is not published");
-  if (typeof published.alg === "string" && published.alg !== alg) throw new OAuthError("token", "the ID token algorithm is not supported");
-  const key = createPublicKey({ key: jwk, format: "jwk" });
+  if (kid !== undefined && (typeof kid !== "string" || kid.length === 0)) {
+    throw new OAuthError("token", "the ID token key is not published");
+  }
   const signature = decodeBytes(encodedSignature);
-  if (!signatureValid(alg, key, `${encodedHeader}.${encodedPayload}`, signature)) {
-    throw new OAuthError("token", "the ID token signature is not valid");
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
+  if (kid === undefined) {
+    const candidates = options.keys
+      .filter(isRecord)
+      .filter((published) => published.alg === undefined || published.alg === alg)
+      .map(publicJwk)
+      .filter((jwk): jwk is webcrypto.JsonWebKey => jwk !== undefined && jwk.kty === (alg === "RS256" ? "RSA" : "EC"));
+    if (candidates.length === 0) throw new OAuthError("token", "the ID token key is not published");
+    const matched = candidates.some((jwk) =>
+      signatureValid(alg, createPublicKey({ key: jwk, format: "jwk" }), signingInput, signature),
+    );
+    if (!matched) throw new OAuthError("token", "the ID token signature is not valid");
+  } else {
+    const published = options.keys.find((key) => isRecord(key) && key.kid === kid);
+    if (published === undefined || !isRecord(published)) throw new OAuthError("token", "the ID token key is not published");
+    const jwk = publicJwk(published);
+    if (jwk === undefined) throw new OAuthError("token", "the ID token key is not published");
+    if (typeof published.alg === "string" && published.alg !== alg) throw new OAuthError("token", "the ID token algorithm is not supported");
+    const key = createPublicKey({ key: jwk, format: "jwk" });
+    if (!signatureValid(alg, key, signingInput, signature)) {
+      throw new OAuthError("token", "the ID token signature is not valid");
+    }
   }
   const payload = decodeJson(encodedPayload);
   if (payload.iss !== options.issuer) throw new OAuthError("token", "the ID token issuer is not valid");

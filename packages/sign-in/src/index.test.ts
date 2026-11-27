@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +11,7 @@ import {
   issuedClientId,
   listenLoopback,
   parseRedirectUrl,
+  verifyIdToken,
 } from "./index.js";
 
 describe("pkce and state", () => {
@@ -121,3 +122,35 @@ function getText(url: string): Promise<{ readonly status: number; readonly body:
     req.end();
   });
 }
+
+describe("ID tokens without a key id", () => {
+  const now = new Date(1_700_000_100_000);
+  const payload = { iss: "https://issuer.example.com", aud: "client-a", sub: "subject-a", iat: 1_700_000_000, exp: 1_700_003_600 };
+
+  function rsaKey(kid: string) {
+    const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    return { privateKey: pair.privateKey, jwk: { ...pair.publicKey.export({ format: "jwk" }), kid, alg: "RS256" } };
+  }
+
+  function sign(privateKey: ReturnType<typeof rsaKey>["privateKey"]): string {
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+    const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const signer = createSign("RSA-SHA256");
+    signer.update(`${header}.${body}`);
+    signer.end();
+    return `${header}.${body}.${signer.sign(privateKey).toString("base64url")}`;
+  }
+
+  it("tries every published key and still refuses a token no key signed", () => {
+    const signing = rsaKey("kid-a");
+    const other = rsaKey("kid-b");
+    const options = { issuer: payload.iss, audience: payload.aud, now };
+    expect(verifyIdToken(sign(signing.privateKey), { ...options, keys: [other.jwk, signing.jwk] }).sub).toBe("subject-a");
+    expect(() => verifyIdToken(sign(signing.privateKey), { ...options, keys: [other.jwk] })).toThrow(
+      "the ID token signature is not valid",
+    );
+    expect(() => verifyIdToken(sign(signing.privateKey), { ...options, keys: [] })).toThrow(
+      "the ID token key is not published",
+    );
+  });
+});
