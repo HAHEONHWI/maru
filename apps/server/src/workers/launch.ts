@@ -44,7 +44,8 @@ import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
 import { claudeWatch, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { syncJoinedStreamPull } from "./stream-pull.js";
-import { followWorkerTranscript, forgetTranscript, transcriptTurnEnded, type TranscriptRun } from "./transcript.js";
+import { startPaneStream } from "./pane-stream.js";
+import { closeTranscriptFollows, followWorkerTranscript, forgetTranscript, transcriptTurnEnded, type TranscriptRun } from "./transcript.js";
 import {
   FINISHED_WORKER_STATUSES,
   listWatchedWorkerIds,
@@ -698,6 +699,7 @@ export function createWorkerWatcher(host: WorkerHost, intervalMs = WATCH_INTERVA
   let timer: NodeJS.Timeout | null = null;
   let sweep: Promise<void> | null = null;
   let stopPull: (() => void) | null = null;
+  let stopPanes: (() => Promise<void>) | null = null;
   let open = false;
   const tick = (): void => {
     if (sweep !== null) return;
@@ -715,6 +717,7 @@ export function createWorkerWatcher(host: WorkerHost, intervalMs = WATCH_INTERVA
       tick();
       timer = setInterval(tick, intervalMs);
       timer.unref();
+      stopPanes = startPaneStream(host, (worker) => openRun(host, worker));
     },
     async stop() {
       open = false;
@@ -722,7 +725,10 @@ export function createWorkerWatcher(host: WorkerHost, intervalMs = WATCH_INTERVA
       timer = null;
       stopPull?.();
       stopPull = null;
+      await stopPanes?.();
+      stopPanes = null;
       await sweep;
+      closeTranscriptFollows(host.db);
       await closeAcpWorkers(host.db);
     },
   };
@@ -817,7 +823,7 @@ async function watchOne(host: WorkerHost, id: string): Promise<void> {
     if (worker === null) return;
     if (worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
     await watchScreen(host, worker);
-    if (workerEngineName(worker.engine) !== "claude") await followWorkerTranscript(host, worker, () => localRun(host, worker));
+    if (workerEngineName(worker.engine) !== "claude") await followWorkerTranscript(host, worker, () => workerRun(host, worker));
     if (!worker.capabilities.includes("terminal")) {
       forgetTranscript(host.db, id);
       resumes.get(host.db)?.delete(id);
@@ -831,7 +837,7 @@ async function followClaudeTurn(host: WorkerHost, id: string): Promise<void> {
   const worker = readWorker(host.db, id);
   if (worker === null || workerEngineName(worker.engine) !== "claude") return;
   try {
-    await followWorkerTranscript(host, worker, () => localRun(host, worker));
+    await followWorkerTranscript(host, worker, () => workerRun(host, worker));
   } catch {
     return;
   }
@@ -889,12 +895,13 @@ function screensOf(db: DatabaseSync): Map<string, SeenScreen> {
   return map;
 }
 
-async function localRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
-  if (worker.device === null || readDevice(host.db, worker.device)?.kind !== "primary") return null;
+async function workerRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
+  const kind = worker.device === null ? null : readDevice(host.db, worker.device)?.kind;
+  if (kind !== "primary" && kind !== "ssh") return null;
   const run = openRun(host, worker);
   if (run === null) return null;
   const record = await run.source.find(run.id);
-  return record === null ? null : { id: run.id, startedAt: record.summary.startedAt };
+  return record === null ? null : { id: run.id, startedAt: record.summary.startedAt, dir: record.dir };
 }
 
 function beginStop(host: WorkerHost, id: string): void {
