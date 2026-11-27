@@ -28,7 +28,7 @@ describe('document backlinks', () => {
     ])
     startCatalog(api)
     render(<DocumentEditor documentId="document-plan" />)
-    expect(await screen.findByText('Linked from 1 documents')).toBeTruthy()
+    expect(await screen.findByText('Linked from 1 document')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Source' })).toBeTruthy()
     expect(screen.getByText('see [Project plan](maru://document/document-plan) today')).toBeTruthy()
   })

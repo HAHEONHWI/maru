@@ -14,6 +14,7 @@ import {
   type LinkTarget,
 } from '../../../shared/document-links'
 import { openDocumentTab } from '../commands'
+import { t } from '../../i18n'
 import { rangeIsSource } from '../preview/source'
 import { insertCreatedDocument, linkCompletion } from './complete'
 import './links.css'
@@ -123,13 +124,13 @@ function drawOf(
   return {
     text: display(title),
     id: null,
-    choices: [{ label: `Create document "${title}"`, id: null }],
+    choices: [{ label: t('artifacts.link.createDocument', { title }), id: null }],
   }
 }
 
 function display(title: string): string {
   const trimmed = title.trim()
-  return trimmed.length > 0 ? trimmed : 'Untitled'
+  return trimmed.length > 0 ? trimmed : t('artifacts.untitled')
 }
 
 class DocumentLinkWidget extends WidgetType {

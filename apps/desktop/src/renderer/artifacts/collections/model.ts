@@ -1,5 +1,6 @@
 import { FILTER_OPERATORS } from '@chaeyn/maru-protocol'
 import { isRecord, stableJson } from './yjson'
+import { t } from '../../i18n'
 
 export const PROPERTY_TYPES = [
   'text',
@@ -181,7 +182,7 @@ export function boardColumns(property: PropertyDef, rows: readonly CollectionRow
     value: option.id,
     rows: columns.get(option.id) ?? [],
   }))
-  grouped.push({ id: 'none', name: '(none)', value: null, rows: none })
+  grouped.push({ id: 'none', name: t('artifacts.board.none'), value: null, rows: none })
   return grouped
 }
 
@@ -228,7 +229,9 @@ export function displayText(property: PropertyDef, value: unknown, updated: stri
   if (property.type === 'created') return ''
   if (property.type === 'snapshot') return snapshotText(value)
   const raw = presentValue(value).value
-  if (property.type === 'checkbox') return raw === true ? 'Yes' : raw === false ? 'No' : ''
+  if (property.type === 'checkbox') {
+    return raw === true ? t('common.yes') : raw === false ? t('common.no') : ''
+  }
   if (property.type === 'select') {
     if (typeof raw !== 'string' || raw === '') return ''
     return property.options.find((option) => option.id === raw)?.name ?? raw

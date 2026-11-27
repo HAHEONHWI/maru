@@ -1,6 +1,41 @@
 import { useState, type FormEvent } from 'react'
 import type { FilterDef, PropertyDef, PropertyType, SortDef, ViewDef } from './model'
-import { operatorsFor, PROPERTY_TYPES } from './model'
+import { operatorsFor, PROPERTY_TYPES, type FilterOperator } from './model'
+import { useT, type MessageKey, type T } from '../../i18n'
+
+const OPERATOR_LABELS: Record<FilterOperator, MessageKey> = {
+  eq: 'artifacts.operator.eq',
+  ne: 'artifacts.operator.ne',
+  gt: 'artifacts.operator.gt',
+  gte: 'artifacts.operator.gte',
+  lt: 'artifacts.operator.lt',
+  lte: 'artifacts.operator.lte',
+  contains: 'artifacts.operator.contains',
+  is_empty: 'artifacts.operator.isEmpty',
+  is_not_empty: 'artifacts.operator.isNotEmpty',
+}
+
+const TYPE_LABELS: Record<PropertyType, MessageKey> = {
+  text: 'artifacts.propertyType.text',
+  number: 'artifacts.propertyType.number',
+  select: 'artifacts.propertyType.select',
+  multi_select: 'artifacts.propertyType.multiSelect',
+  date: 'artifacts.propertyType.date',
+  checkbox: 'artifacts.propertyType.checkbox',
+  url: 'artifacts.propertyType.url',
+  email: 'artifacts.propertyType.email',
+  phone: 'artifacts.propertyType.phone',
+  relation: 'artifacts.propertyType.relation',
+  files: 'artifacts.propertyType.files',
+  created: 'artifacts.propertyType.created',
+  updated: 'artifacts.propertyType.updated',
+  snapshot: 'artifacts.propertyType.snapshot',
+}
+
+const DIRECTION_LABELS: Record<SortDef['direction'], MessageKey> = {
+  asc: 'artifacts.sort.asc',
+  desc: 'artifacts.sort.desc',
+}
 
 export function AddViewForm({
   properties,
@@ -9,6 +44,7 @@ export function AddViewForm({
   properties: readonly PropertyDef[]
   onAdd: (view: ViewDef) => void
 }) {
+  const t = useT()
   const selects = properties.filter((property) => property.type === 'select')
   const [name, setName] = useState('')
   const [type, setType] = useState<ViewDef['type']>('table')
@@ -32,21 +68,25 @@ export function AddViewForm({
   return (
     <form className="collection-add-view" onSubmit={submit}>
       <input
-        aria-label="View name"
+        aria-label={t('artifacts.view.name')}
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
       <select
-        aria-label="View type"
+        aria-label={t('artifacts.view.type')}
         value={type}
         onChange={(event) => setType(event.target.value as ViewDef['type'])}
       >
-        <option value="table">Table</option>
-        <option value="board">Board</option>
-        <option value="list">List</option>
+        <option value="table">{t('artifacts.view.table')}</option>
+        <option value="board">{t('artifacts.view.board')}</option>
+        <option value="list">{t('artifacts.view.list')}</option>
       </select>
       {type === 'board' ? (
-        <select aria-label="Group" value={group} onChange={(event) => setGroup(event.target.value)}>
+        <select
+          aria-label={t('artifacts.view.group')}
+          value={group}
+          onChange={(event) => setGroup(event.target.value)}
+        >
           {selects.map((property) => (
             <option key={property.id} value={property.id}>
               {property.name}
@@ -54,7 +94,7 @@ export function AddViewForm({
           ))}
         </select>
       ) : null}
-      <button type="submit">Add</button>
+      <button type="submit">{t('common.add')}</button>
     </form>
   )
 }
@@ -68,6 +108,7 @@ export function FilterEditor({
   filters: readonly FilterDef[]
   onChange: (filters: FilterDef[]) => void
 }) {
+  const t = useT()
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? '')
   const property = properties.find((item) => item.id === propertyId) ?? properties[0]
   const operators = property ? operatorsFor(property.type) : []
@@ -89,20 +130,20 @@ export function FilterEditor({
       <ul className="collection-filter-list">
         {filters.map((filter, index) => (
           <li key={`${filter.property}-${filter.operator}-${String(index)}`}>
-            <span>{filterLabel(properties, filter)}</span>
+            <span>{filterLabel(t, properties, filter)}</span>
             <button
               type="button"
-              aria-label={`Remove filter ${filter.property}`}
+              aria-label={t('artifacts.filter.remove', { property: filter.property })}
               onClick={() => onChange(filters.filter((_, item) => item !== index))}
             >
-              Remove
+              {t('common.remove')}
             </button>
           </li>
         ))}
       </ul>
       <form className="collection-filter-row" onSubmit={submit}>
         <select
-          aria-label="Filter property"
+          aria-label={t('artifacts.filter.property')}
           value={property?.id ?? ''}
           onChange={(event) => setPropertyId(event.target.value)}
         >
@@ -113,19 +154,19 @@ export function FilterEditor({
           ))}
         </select>
         <select
-          aria-label="Filter operator"
+          aria-label={t('artifacts.filter.operator')}
           value={chosen}
           onChange={(event) => setOperator(event.target.value as FilterDef['operator'])}
         >
           {operators.map((item) => (
             <option key={item} value={item}>
-              {item}
+              {t(OPERATOR_LABELS[item])}
             </option>
           ))}
         </select>
         {needsValue && property?.type === 'select' ? (
           <select
-            aria-label="Filter value"
+            aria-label={t('artifacts.filter.value')}
             value={raw}
             onChange={(event) => setRaw(event.target.value)}
           >
@@ -139,12 +180,12 @@ export function FilterEditor({
         ) : null}
         {needsValue && property?.type !== 'select' ? (
           <input
-            aria-label="Filter value"
+            aria-label={t('artifacts.filter.value')}
             value={raw}
             onChange={(event) => setRaw(event.target.value)}
           />
         ) : null}
-        <button type="submit">Add filter</button>
+        <button type="submit">{t('artifacts.filter.add')}</button>
       </form>
     </div>
   )
@@ -159,6 +200,7 @@ export function SortEditor({
   sorts: readonly SortDef[]
   onChange: (sorts: SortDef[]) => void
 }) {
+  const t = useT()
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? '')
   const [direction, setDirection] = useState<SortDef['direction']>('asc')
   const submit = (event: FormEvent) => {
@@ -175,22 +217,25 @@ export function SortEditor({
         {sorts.map((sort) => (
           <li key={sort.property}>
             <span>
-              {properties.find((item) => item.id === sort.property)?.name ?? sort.property}{' '}
-              {sort.direction}
+              {t('artifacts.sort.label', {
+                property:
+                  properties.find((item) => item.id === sort.property)?.name ?? sort.property,
+                direction: t(DIRECTION_LABELS[sort.direction]),
+              })}
             </span>
             <button
               type="button"
-              aria-label={`Remove sort ${sort.property}`}
+              aria-label={t('artifacts.sort.remove', { property: sort.property })}
               onClick={() => onChange(sorts.filter((item) => item.property !== sort.property))}
             >
-              Remove
+              {t('common.remove')}
             </button>
           </li>
         ))}
       </ul>
       <form className="collection-filter-row" onSubmit={submit}>
         <select
-          aria-label="Sort property"
+          aria-label={t('artifacts.sort.property')}
           value={propertyId}
           onChange={(event) => setPropertyId(event.target.value)}
         >
@@ -201,14 +246,14 @@ export function SortEditor({
           ))}
         </select>
         <select
-          aria-label="Sort direction"
+          aria-label={t('artifacts.sort.direction')}
           value={direction}
           onChange={(event) => setDirection(event.target.value as SortDef['direction'])}
         >
-          <option value="asc">asc</option>
-          <option value="desc">desc</option>
+          <option value="asc">{t('artifacts.sort.asc')}</option>
+          <option value="desc">{t('artifacts.sort.desc')}</option>
         </select>
-        <button type="submit">Add sort</button>
+        <button type="submit">{t('artifacts.sort.add')}</button>
       </form>
     </div>
   )
@@ -223,6 +268,7 @@ export function ColumnEditor({
   selected: readonly string[] | null
   onChange: (properties: string[]) => void
 }) {
+  const t = useT()
   const visible = selected ?? properties.map((property) => property.id)
   const toggle = (id: string, checked: boolean) => {
     const order = properties.map((property) => property.id)
@@ -232,12 +278,12 @@ export function ColumnEditor({
     onChange(order.filter((item) => next.has(item)))
   }
   return (
-    <div className="collection-columns" role="group" aria-label="Columns">
+    <div className="collection-columns" role="group" aria-label={t('artifacts.collection.columns')}>
       {properties.map((property) => (
         <label key={property.id} className="collection-check">
           <input
             type="checkbox"
-            aria-label={`Column ${property.name}`}
+            aria-label={t('artifacts.column.toggle', { name: property.name })}
             checked={visible.includes(property.id)}
             onChange={(event) => toggle(property.id, event.target.checked)}
           />
@@ -259,6 +305,7 @@ export function SchemaEditor({
   onRemove: (id: string) => void
   onAddOption: (propertyId: string, name: string) => void
 }) {
+  const t = useT()
   const [name, setName] = useState('')
   const [type, setType] = useState<PropertyType>('text')
   const submit = (event: FormEvent) => {
@@ -273,14 +320,17 @@ export function SchemaEditor({
         {properties.map((property) => (
           <li key={property.id}>
             <span>
-              {property.name} {property.type}
+              {t('artifacts.schema.row', {
+                name: property.name,
+                type: t(TYPE_LABELS[property.type]),
+              })}
             </span>
             <button
               type="button"
-              aria-label={`Remove ${property.name}`}
+              aria-label={t('artifacts.schema.remove', { name: property.name })}
               onClick={() => onRemove(property.id)}
             >
-              Remove
+              {t('common.remove')}
             </button>
             {property.type === 'select' || property.type === 'multi_select' ? (
               <OptionForm property={property} onAdd={onAddOption} />
@@ -290,22 +340,22 @@ export function SchemaEditor({
       </ul>
       <form className="collection-filter-row" onSubmit={submit}>
         <input
-          aria-label="Property name"
+          aria-label={t('artifacts.editor.propertyName')}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
         <select
-          aria-label="Property type"
+          aria-label={t('artifacts.schema.type')}
           value={type}
           onChange={(event) => setType(event.target.value as PropertyType)}
         >
           {PROPERTY_TYPES.map((item) => (
             <option key={item} value={item}>
-              {item}
+              {t(TYPE_LABELS[item])}
             </option>
           ))}
         </select>
-        <button type="submit">Add</button>
+        <button type="submit">{t('common.add')}</button>
       </form>
     </div>
   )
@@ -318,6 +368,7 @@ function OptionForm({
   property: PropertyDef
   onAdd: (propertyId: string, name: string) => void
 }) {
+  const t = useT()
   const [name, setName] = useState('')
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -328,20 +379,25 @@ function OptionForm({
   return (
     <form className="collection-filter-row" onSubmit={submit}>
       <input
-        aria-label={`Option for ${property.name}`}
+        aria-label={t('artifacts.schema.option', { name: property.name })}
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <button type="submit">Add option</button>
+      <button type="submit">{t('artifacts.schema.addOption')}</button>
     </form>
   )
 }
 
-function filterLabel(properties: readonly PropertyDef[], filter: FilterDef): string {
+function filterLabel(t: T, properties: readonly PropertyDef[], filter: FilterDef): string {
   const property = properties.find((item) => item.id === filter.property)
   const name = property?.name ?? filter.property
-  if (filter.value === undefined) return `${name} ${filter.operator}`
-  return `${name} ${filter.operator} ${formatValue(property, filter.value)}`
+  const operator = t(OPERATOR_LABELS[filter.operator])
+  if (filter.value === undefined) return t('artifacts.filter.label', { property: name, operator })
+  return t('artifacts.filter.labelValue', {
+    property: name,
+    operator,
+    value: formatValue(property, filter.value),
+  })
 }
 
 function formatValue(property: PropertyDef | undefined, value: unknown): string {

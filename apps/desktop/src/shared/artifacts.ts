@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { nfc } from './nfc'
 
 export const ARTIFACT_SCHEME = 'maru-artifact'
@@ -117,18 +118,20 @@ export function isArtifactUrl(raw: string): boolean {
   return artifactMediaId(raw) !== null
 }
 
-export function artifactPageName(title: string, url: string): string {
+function ownPageName(title: string, url: string): string | null {
   const name = title.trim()
-  if (!name || name === url || name.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`)) return 'Page'
+  if (!name || name === url || name.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`)) return null
   const id = artifactMediaId(url)
-  if (id && name.toLowerCase().startsWith(id)) return 'Page'
+  if (id && name.toLowerCase().startsWith(id)) return null
   return nfc(name)
 }
 
+export function artifactPageName(title: string, url: string): string {
+  return ownPageName(title, url) ?? t('artifacts.page')
+}
+
 export function artifactTabName(title: string, url: string, openedName = ''): string {
-  const page = artifactPageName(title, url)
-  if (page !== 'Page') return page
-  return artifactPageName(openedName, url)
+  return ownPageName(title, url) ?? artifactPageName(openedName, url)
 }
 
 export type ArtifactKind = 'html' | 'markdown' | 'svg'

@@ -4,11 +4,13 @@ import { useDocumentsSnapshot } from '../catalog'
 import { getDocumentsApi } from '../client'
 import { restoreDocument, setDocumentAlert } from '../commands'
 import { documentHeader, formatWhen, revisionIsCurrent, savePlaceName } from './copy'
+import { useT } from '../../i18n'
 import './status.css'
 
 const EMPTY_BACKUP: DocumentsBackup = { at: null, documentSeq: 0 }
 
 export function DocumentStatus({ documentId }: { documentId: string }) {
+  const t = useT()
   const api = getDocumentsApi()
   const snapshot = useDocumentsSnapshot()
   const save = snapshot.saves.find((row) => row.id === documentId) ?? null
@@ -53,7 +55,7 @@ export function DocumentStatus({ documentId }: { documentId: string }) {
   return (
     <header
       className="document-status"
-      aria-label="Document status"
+      aria-label={t('artifacts.status.label')}
       data-level={save?.level ?? 'server'}
     >
       {header.lines.map((line) => (
@@ -62,24 +64,28 @@ export function DocumentStatus({ documentId }: { documentId: string }) {
       {revision ? (
         <p className="document-status-row">
           <span>
-            Edited by {revision.author} at {formatWhen(revision.created, now)}
+            {t('artifacts.status.editedBy', {
+              author: revision.author,
+              when: formatWhen(revision.created, now),
+            })}
           </span>
           <button type="button" className="documents-restore" onClick={() => void undo()}>
-            Undo
+            {t('artifacts.status.undo')}
           </button>
         </p>
       ) : null}
-      {trashedLine(save)}
+      <TrashedLine save={save} />
     </header>
   )
 }
 
-function trashedLine(save: DocumentSave | null) {
+function TrashedLine({ save }: { save: DocumentSave | null }) {
+  const t = useT()
   const device = save?.trashedOn
   if (!device) return null
   return (
     <p className="document-status-row">
-      <span>Moved to trash on {device}</span>
+      <span>{t('artifacts.status.trashedOn', { device })}</span>
       <button
         type="button"
         className="documents-restore"
@@ -88,7 +94,7 @@ function trashedLine(save: DocumentSave | null) {
           void restoreDocument(save.id)
         }}
       >
-        Restore
+        {t('artifacts.home.restore')}
       </button>
     </p>
   )

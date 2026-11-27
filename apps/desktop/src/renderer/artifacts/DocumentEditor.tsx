@@ -22,11 +22,13 @@ import { parseSchema } from './collections/model'
 import { propertyKey, propertyText, schemaFields } from './properties'
 import { DocumentStatus } from './status/DocumentStatus'
 import { exportOpenPage, isSaveChord } from './page/pageExport'
+import { useT } from '../i18n'
 import './page/pageFont'
 import './artifacts.css'
 import './page/page.css'
 
 export function DocumentEditor({ documentId }: { documentId: string }) {
+  const t = useT()
   const api = getDocumentsApi()
   const [handle, setHandle] = useState<DocumentHandle | null>(null)
 
@@ -57,7 +59,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     return () => page.removeEventListener('keydown', onKeyDown)
   }, [documentId, handle])
 
-  if (!handle) return <p className="documents-empty">Opening document…</p>
+  if (!handle) return <p className="documents-empty">{t('artifacts.editor.opening')}</p>
   return (
     <div className="documents-editor documents-page" ref={pageRef}>
       <div className="documents-page-column">
@@ -75,6 +77,7 @@ function propsSnapshot(map: Y.Map<unknown>): string {
 }
 
 function TitleField({ documentId, doc }: { documentId: string; doc: Y.Doc }) {
+  const t = useT()
   const title = doc.getText('title')
   const value = useYText(title)
 
@@ -85,9 +88,9 @@ function TitleField({ documentId, doc }: { documentId: string; doc: Y.Doc }) {
   return (
     <input
       className="documents-title"
-      aria-label="Title"
+      aria-label={t('artifacts.editor.title')}
       value={value}
-      placeholder="Untitled"
+      placeholder={t('artifacts.untitled')}
       onChange={(event) => {
         const next = titleFieldText(event.target.value)
         const current = title.toString()
@@ -159,12 +162,13 @@ function PropertiesHeader({ documentId, doc }: { documentId: string; doc: Y.Doc 
 }
 
 function AddProperty({ onAdd }: { onAdd: (name: string) => void }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   if (!open) {
     return (
       <button type="button" className="documents-add-property" onClick={() => setOpen(true)}>
-        + Add property
+        {t('artifacts.editor.addProperty')}
       </button>
     )
   }
@@ -178,11 +182,11 @@ function AddProperty({ onAdd }: { onAdd: (name: string) => void }) {
   return (
     <form className="documents-add-property" onSubmit={submit}>
       <input
-        aria-label="Property name"
+        aria-label={t('artifacts.editor.propertyName')}
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <button type="submit">Add</button>
+      <button type="submit">{t('common.add')}</button>
     </form>
   )
 }

@@ -10,6 +10,7 @@ import type { EditorView } from '@codemirror/view'
 import { nextPosition } from '../../../shared/document-tree'
 import { documentLink, type LinkTarget } from '../../../shared/document-links'
 import { nfc } from '../../../shared/nfc'
+import { t } from '../../i18n'
 import { listDocuments } from '../catalog'
 import { getDocumentsApi } from '../client'
 import { newDocumentId, setDocumentAlert } from '../commands'
@@ -25,15 +26,15 @@ export function linkCompletionSource(context: CompletionContext): CompletionResu
   const options: Completion[] = []
   for (const target of targets) {
     if (includesFolded(target.title, query))
-      options.push(optionFor(target, target.title || 'Untitled'))
+      options.push(optionFor(target, target.title || t('artifacts.untitled')))
     for (const alias of target.aliases) {
       if (!includesFolded(alias, query)) continue
-      options.push(optionFor(target, alias, target.title || 'Untitled'))
+      options.push(optionFor(target, alias, target.title || t('artifacts.untitled')))
     }
   }
   options.sort((left, right) => left.label.localeCompare(right.label))
   options.push({
-    label: `Create "${query}"`,
+    label: t('artifacts.link.create', { query }),
     apply: (view, completion, from, to) => {
       insertLink(view, completion, from, to, insertCreatedDocument(query))
     },

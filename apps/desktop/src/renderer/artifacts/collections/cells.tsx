@@ -4,6 +4,7 @@ import { setRowProperty } from './edit'
 import type { PropertyDef } from './model'
 import { displayText, isReadOnly, presentValue, splitIds } from './model'
 import { isRecord, yToJson } from './yjson'
+import { useT } from '../../i18n'
 import './collections.css'
 
 export function PropertyControl({
@@ -21,6 +22,7 @@ export function PropertyControl({
   invalid?: boolean
   onChange: (value: unknown) => void
 }) {
+  useT()
   const readOnly = isReadOnly(property.type)
   const commit = (next: unknown) => {
     if (!readOnly) onChange(next)
@@ -281,6 +283,7 @@ function DateControl({
   invalid: boolean
   onChange: (value: unknown) => void
 }) {
+  const t = useT()
   const start = isRecord(value) && typeof value.start === 'string' ? value.start : ''
   const end = isRecord(value) && typeof value.end === 'string' ? value.end : ''
   const commit = (nextStart: string, nextEnd: string) => {
@@ -295,7 +298,7 @@ function DateControl({
       <input
         className="collection-input"
         type="date"
-        aria-label={`${label} start`}
+        aria-label={t('artifacts.date.start', { label })}
         aria-invalid={invalid || undefined}
         value={start}
         onChange={(event) => commit(event.target.value, end)}
@@ -303,7 +306,7 @@ function DateControl({
       <input
         className="collection-input"
         type="date"
-        aria-label={`${label} end`}
+        aria-label={t('artifacts.date.end', { label })}
         value={end}
         onChange={(event) => commit(start, event.target.value)}
       />

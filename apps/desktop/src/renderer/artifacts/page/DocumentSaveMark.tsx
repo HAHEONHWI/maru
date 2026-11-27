@@ -3,12 +3,20 @@ import { Icon } from '../../assistant/icons'
 import type { DocumentsBackup } from '../../../shared/documents'
 import { useDocumentsSnapshot } from '../catalog'
 import { documentHeader, savePlaceName } from '../status/copy'
-import { saveMarkLabel, saveMarkName } from './saveMark'
+import { saveMarkLabel, saveMarkName, type SaveMark } from './saveMark'
+import { useT, type MessageKey } from '../../i18n'
 import './page.css'
 
 const EMPTY_BACKUP: DocumentsBackup = { at: null, documentSeq: 0 }
 
+const MARK_LABELS: Record<SaveMark, MessageKey> = {
+  Saved: 'artifacts.save.saved',
+  'Saving…': 'common.saving',
+  Offline: 'artifacts.save.offline',
+}
+
 export function DocumentSaveMark({ documentId }: { documentId: string }) {
+  const t = useT()
   const snapshot = useDocumentsSnapshot()
   const save = snapshot.saves.find((row) => row.id === documentId) ?? null
   const [now] = useState(() => Date.now())
@@ -37,7 +45,7 @@ export function DocumentSaveMark({ documentId }: { documentId: string }) {
       title={detail}
     >
       <Icon name="cloud" size={14} />
-      <span className="document-save-mark-label">{label}</span>
+      <span className="document-save-mark-label">{t(MARK_LABELS[label])}</span>
       <span className="document-save-detail" aria-hidden="true" data-ui-audit-ignore>
         {detail}
       </span>
