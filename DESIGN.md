@@ -68,6 +68,17 @@ The UI face is Geist and code is Geist Mono, both variable fonts bundled from th
 
 The scale runs from `--font-size-xxs` (11px) to `--font-size-xxxl` (26px). Each step has a paired `--font-leading-*` and `--font-tracking-*`. The ends are the specified sizes. The steps between them are a 1px to 2px ramp, because a full intermediate table was not given. `--text-2xs` stays 10px. `--text-xs` through `--text-xl` keep their previous pixel sizes by pointing at the matching step. `--text-2xl` stays 24px. `--text-xxxl` is 26px. Weights stay regular, medium, and semibold.
 
+### Language and copy
+
+The app speaks English and Korean (spec [0050](docs/specs/0050-korean-ui.md)). Settings → General → Language offers System, English, and 한국어. System follows the first preferred language of the computer: Korean when it is Korean, English otherwise. The choice applies at once in every window and sets `<html lang>`.
+
+- Every string a person reads, including `aria-label`, `title`, and `placeholder`, comes from the catalogs in `apps/desktop/src/shared/i18n/messages/`. Components call `useT()`; plain modules call `t()` when they run, never at import.
+- Korean sentences use 해요체 ("저장했어요", "다시 시도해 주세요"). Labels, buttons, titles, and menu items are short nouns ("저장", "새 봇", "연결 해제"). No period on labels.
+- Product and service names stay as they are: Maru, Maru Server, Claude, Codex, Gmail, Notion, GitHub, Discord, iCloud, Flow. Text that comes from the server (bot replies, server error messages, names) is shown as sent.
+- Build one message with placeholders instead of joining fragments, because Korean word order differs. Counts use plural messages in English ("1 file", "2 files") and a counter in Korean ("파일 2개").
+- Dates, times, and relative times format with the chosen language through the i18n helpers, never with a fixed locale.
+- Korean text is usually shorter than English, but a label must never depend on it: let rows wrap, truncate titles with an ellipsis, and keep buttons on one line. `npm run ui:audit` shoots every state in both languages.
+
 ### Spacing, radius, motion, layout
 
 Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
