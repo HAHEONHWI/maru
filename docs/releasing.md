@@ -107,6 +107,7 @@ yml names. A named file that was not built fails the job.
    and raise `minSupported` there above the installed version.
 5. Publish is the R2 upload from the green `desktop-build` job. Confirm
    `desktop/0/latest/support.json` and every file named by `latest-mac.yml`.
+6. Check `install.sh` and `llms.txt` (next section).
 
 Installed apps and servers read the feed every 30 minutes. The update button in the
 app updates the paired server first, then the app (spec
@@ -122,3 +123,32 @@ the built commit (`scripts/pack-server-source.sh`) and publishes it before the B
 `support.json` that names it with its SHA-256. After a Beta publish, confirm that
 `desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an
 unsigned build for those two workflows. Unsigned builds do not update themselves.
+
+## install.sh and llms.txt
+
+`https://maru.chaeyn.com/install.sh` and `https://maru.chaeyn.com/llms.txt` are
+served by the `maru-install` Worker in `workers/install`. It answers `GET` and `HEAD`
+for those two paths only, from the objects `install.sh` and `llms.txt` at the root
+of the `maru-releases` bucket (R2 binding `BUCKET`), with
+`content-type: text/plain; charset=utf-8`, `cache-control: public, max-age=300`, and
+an `etag`. Every other path is 404, and every other method is 405. Deploy it with
+Wrangler from `workers/install`; `wrangler.jsonc` names the custom domain and the
+bucket and holds no account id.
+
+The objects come from the release. After the feed files, `desktop-build` runs
+`scripts/publish-desktop-r2.sh`, which uploads `scripts/install.sh` and `llms.txt`
+of the tagged commit to the bucket root on a stable release only. Beta and Nightly
+builds never touch them, so the one-line install always installs the last stable
+release. A stable publish without either file stops before any upload.
+
+To check them after a release (the Worker caches for up to five minutes):
+
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | head
+curl -fsSL https://maru.chaeyn.com/install.sh | shasum -a 256
+git show vX.Y.Z:scripts/install.sh | shasum -a 256
+curl -fsSL https://maru.chaeyn.com/llms.txt | shasum -a 256
+git show vX.Y.Z:llms.txt | shasum -a 256
+```
+
+Each pair of sums must match. On Linux, `sha256sum` does the same as `shasum -a 256`.
