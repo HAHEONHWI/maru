@@ -37,19 +37,31 @@ The sign-in module (`packages/sign-in/src/google.ts`) also knows Docs, Sheets, S
 What Google publishes (read 2026-11-27 from the well-known documents):
 
 - Each server's protected resource metadata names `https://accounts.google.com/` as its authorization server. The authorization server metadata has the issuer `https://accounts.google.com`, `S256`, the `iss` callback parameter, and `client_secret_post` and `client_secret_basic` token authentication.
-- It has no `registration_endpoint` and no `client_id_metadata_document_supported`. So there is no one-click sign-in: Maru's client metadata document and dynamic registration are both unavailable, and the sign-in returns `needs_client` (spec [0028](0028-connectors.md) §4.1, step 4).
+- It has no `registration_endpoint` and no `client_id_metadata_document_supported`. Maru's client metadata document and dynamic registration are both unavailable, so a sign-in needs a client id that Google issued.
 
-So each Google account signs in with the person's own OAuth client, typed into Settings:
+### Default: one click with Maru's client (owner decision 2026-11-28)
+
+- The Maru project registers one Google OAuth client: application type Desktop app, with "Use this client for an AI-powered agent". Its client id and client secret ship in the app and in the server pack.
+- **Where the values come from.** `packages/sign-in/src/google-client.ts` holds `GOOGLE_CLIENT` with empty strings in the repository. The desktop build workflows run `node scripts/google-client.mjs` before packaging; it reads `MARU_GOOGLE_CLIENT_ID` and `MARU_GOOGLE_CLIENT_SECRET` (repository secrets of the same names) and writes them into that file in the build checkout only. With either value empty, it writes nothing. At run time the same two environment variables override the file, for a local test.
+- **A Desktop client secret is not confidential.** Google treats an installed (Desktop) application as a public client: its secret cannot be kept secret once shipped, and Google's own documentation says so. Security rests on PKCE, the loopback redirect, and the person's consent, not on the secret. Shipping it in the app is therefore fine. It is still not committed to the repository, so forks and dev builds do not present Maru's client.
+- **Sign-in.** For a connector on Google's Workspace MCP servers with no typed client, `signInConnector` uses the default client: one click, the system browser, no fields. Reconnecting a connection that already uses the default client id gets the default secret too. A typed client always wins. With no default client in the build, the sign-in returns `needs_client` (spec [0028](0028-connectors.md) §4.1, step 4) and Settings and Connect apps open the own-client fields.
+- **Several accounts** use the same default client: one client serves every Google account that consents (`prompt=select_account consent` picks the account each time).
+- **Unverified app.** Until Google verifies the app, Google's consent screen warns that it has not verified it. The person chooses Advanced, then Go to Maru, once per account. Settings and Connect apps say so next to Sign in.
+- **Limits.** An unverified app serves at most 100 users in total. Gmail and Drive scopes are restricted, so verification needs a security assessment (CASA) before the limit is lifted. Both are owner steps for later.
+
+### Advanced: the person's own client
+
+"Use my own Google client" stays as an advanced switch in Settings and Connect apps, with the guide below. It is turned on by itself when the build has no default client.
 
 - **Personal mode, Desktop app, agentic.** The guide links to `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true`. Personal mode needs no app review and no consent screen setup. A Desktop client accepts Maru's loopback redirect on any port. Without "Use this client for an AI-powered agent", Google answers every call with `invalid token`. A personal-mode client serves only the Google account that created it, so a second account creates its own client.
 - **The authorization request** adds `access_type=offline` and `prompt=select_account consent`, so Google issues a refresh token and lets the person pick another account. The scope is the connector's list above, plus Google scopes an earlier grant of the same connection named. Short gateway scope names such as `gmail` are dropped.
 - **The account** comes from the `email` claim of the ID token in Google's token response. The token arrives straight from Google's token endpoint over TLS, so its signature is not checked (OpenID Connect Core §3.1.3.7). An unverified email is ignored.
-- **The client secret** is required in the form and sealed with the connection, as for any typed client. Maru never ships a Google client id or secret.
+- **The client secret** of an own client is required in the form. The client id and secret in use (default or own) are sealed with the connection, so the server can refresh the token.
 - Discovery, PKCE, `state`, `iss`, the `resource` parameter, and refresh follow spec [0028](0028-connectors.md) §4.1 unchanged. The server's issuer check already treats `https://accounts.google.com/` and `https://accounts.google.com` as the same address. Google does not rotate the refresh token, so the old one is kept. `invalid_grant` makes the connection `needs_auth`.
 
 ## Several accounts
 
-Add account signs in again with the same form. `prompt=select_account` lets the person pick the other account. A blank label becomes the part of the email before `@` (spec [0028](0028-connectors.md) §4.4). A bot calls `gmail-mcp/school`, `calendar-mcp/school`, or `drive-mcp/school`.
+Add account signs in again: with the default client in one click, or with the person's own client (one per account in personal mode). `prompt=select_account` lets the person pick the other account. A blank label becomes the part of the email before `@` (spec [0028](0028-connectors.md) §4.4). A bot calls `gmail-mcp/school`, `calendar-mcp/school`, or `drive-mcp/school`.
 
 ## Tools and effects
 
@@ -132,10 +144,11 @@ This change builds the per-customer path. A shared project is worth it only once
 
 The repository ships no Google client id, client secret, or account id.
 
-1. Create a personal-mode client: open the Google Cloud console as the Google account to connect, go to `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true`, keep Desktop app and "Use this client for an AI-powered agent", create it, and copy the client ID and secret.
-2. In Maru, Settings, Connectors, Gmail (Google MCP), Add account: paste both, sign in, and check that the account's email shows and the tool list loads. Repeat for Calendar and Drive with the same client. The gateway connection of the same account stays connected beside it.
-3. Install `gwscli`, run `gwscli auth setup` and `gwscli auth login gmail send_message people get_user_profile`, then `node plugins/maru-mail-send/skills/maru-mail-send/scripts/send.mjs --accounts` (prints the account) and a `--preview`.
-4. Before 2027-02-01, move every gateway account to the `-mcp` connectors as in [The cut-over](#the-cut-over-on-2027-02-01). After that date, deploy the Worker once, then remove the gateway code.
+1. Maru's default client: in the Maru project's Google Cloud console, create an OAuth client of type Desktop app with "Use this client for an AI-powered agent", on a consent screen that lists the Gmail, Calendar, and Drive MCP scopes above plus `openid` and `email`. Put its client id and secret into the repository secrets `MARU_GOOGLE_CLIENT_ID` and `MARU_GOOGLE_CLIENT_SECRET`; the desktop build workflows fill `packages/sign-in/src/google-client.ts` from them. For a local test, export the same two variables before starting the app.
+2. In Maru, Settings, Connectors, Gmail (Google MCP), Add account, Sign in: pass the unverified-app warning (Advanced, Go to Maru), and check that the account's email shows and the tool list loads. Add a second account the same way. Repeat for Calendar and Drive. The gateway connection of the same account stays connected beside it. The own-client path: turn on "Use my own Google client", create a personal-mode client at `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true`, and paste its id and secret.
+3. Later: an unverified app serves at most 100 users. Before that, submit the app for verification; Gmail and Drive are restricted scopes, so it needs a CASA security assessment (yearly).
+4. Install `gwscli`, run `gwscli auth setup` and `gwscli auth login gmail send_message people get_user_profile`, then `node plugins/maru-mail-send/skills/maru-mail-send/scripts/send.mjs --accounts` (prints the account) and a `--preview`.
+5. Before 2027-02-01, move every gateway account to the `-mcp` connectors as in [The cut-over](#the-cut-over-on-2027-02-01). After that date, deploy the Worker once, then remove the gateway code.
 
 ### Verified live by the owner (2026-11-27)
 
@@ -151,14 +164,15 @@ With a real agentic personal-mode client: Google accepted the loopback path `/oa
 
 Tests use fakes and never call Google:
 
-- Sign-in (`packages/sign-in/src/mcp.test.ts`): a fake Google with Google's metadata shapes (an authorization server listed with a trailing slash, no registration) returns `needs_client` without a client; with a typed client the authorize URL has `access_type=offline`, `prompt=select_account consent`, S256, the resource, and the connector's scopes; the account comes from the ID token; a refresh keeps Google's refresh token.
+- Sign-in (`packages/sign-in/src/mcp.test.ts`): a fake Google with Google's metadata shapes (an authorization server listed with a trailing slash, no registration) returns `needs_client` without a typed or default client; with a default client it signs in with one click, for two accounts, adds the default secret on a reconnect, and a typed client still wins; the environment overrides the shipped file and both values are needed; with a typed client the authorize URL has `access_type=offline`, `prompt=select_account consent`, S256, the resource, and the connector's scopes; the account comes from the ID token; a refresh keeps Google's refresh token.
 - Catalog and update (`apps/server/src/plugins/*.test.ts`): each Google plugin ships the gateway connector and the `-mcp` connector; an update from `1.0.0` keeps a gateway connection connected with its seal and adds the `-mcp` connector; the `google` split lands on the gateway and adds the `-mcp` connectors.
 - Readable mail (`workers/google-mcp/src/message.test.ts`, `apps/server/src/connectors/google-mail.test.ts`): a styled HTML mail with many font spans, a base64url multipart message with an attachment, a non-UTF-8 charset (EUC-KR, plain and quoted-printable), a raw MIME message, and a body longer than the limit, with the offset that reads the rest.
 - Data (`apps/server/src/connectors/workspace-data.test.ts`, `apps/server/src/daily/daily.test.ts`): results older than the window are removed and newer or other services' results stay; sign-out removes one account's results; removing the connector removes all.
 - Gateway (`workers/google-mcp`): the Google routes answer before 2027-02-01 and are retired from that date; the client metadata document stays.
-- Desktop: Settings and Connect apps show the Google client guide for the `-mcp` connectors, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google` and `connect-apps-detail`.
+- Desktop: Settings and Connect apps sign a `-mcp` connector in with one click and the unverified-app note; with no default client they turn on the own-client switch and show the guide, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google`, `connectors-google-own`, `connect-apps-detail`, `connect-apps-own-client`, and `connect-apps-needs-client`.
+- Build: `scripts/google-client.test.mjs` fills the client file only when both values are set.
 - Skills: `maru-brief` runs no `gwscli` and prints the MCP and gateway calls; `maru-mail-send` runs `gwscli` with stdin closed, fails at once against a fake `gwscli` that asks a question, and refuses to send when `people get_user_profile` names no email or another account.
 
 ## Non-goals
 
-This change does not create a Google Cloud project, register a shared client, deploy or remove the gateway, sign out gateway connections, add Docs, Sheets, Slides, Chat, Tasks, or People to the catalog, or add MCP form elicitation to Maru's client.
+This change does not create a Google Cloud project, register Maru's client, submit it for verification, deploy or remove the gateway, sign out gateway connections, add Docs, Sheets, Slides, Chat, Tasks, or People to the catalog, or add MCP form elicitation to Maru's client.
