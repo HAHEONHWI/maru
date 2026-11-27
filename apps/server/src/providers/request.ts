@@ -4,7 +4,6 @@ import type { Wire } from "./reduce.js";
 import { newTurnFrom } from "./turn-input.js";
 import { ProviderError, type ModelContent, type ModelRequest, type ModelTool } from "./types.js";
 
-/** Sent when the caller does not set `maxTokens`. Anthropic requires one. */
 export const DEFAULT_MAX_TOKENS = 4096;
 
 export const WIRE_PATH: Record<Wire, string> = {

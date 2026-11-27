@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { int, text, textOrNull } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 
-/** A search returns at most this many documents when the caller omits `limit`. */
 const SEARCH_LIMIT = 20;
 
 const MARK_BEFORE = "«";
@@ -40,11 +39,6 @@ interface IndexedText {
   readonly props: string;
 }
 
-/**
- * Keeps `documents_fts` equal to this document. `previous` is the text last indexed,
- * or null when the document has never been indexed. The documents row must already
- * hold the new text.
- */
 export function indexDocumentSearch(db: DatabaseSync, id: string, previous: IndexedText | null): void {
   const row = db.prepare("SELECT rowid AS row_id, title, body, props FROM documents WHERE id = ?").get(id);
   if (row === undefined) return;
@@ -65,13 +59,6 @@ export function indexDocumentSearch(db: DatabaseSync, id: string, previous: Inde
   );
 }
 
-/**
- * Full-text search over documents (spec 0040 §2.7). Words of three or more
- * characters use the trigram index. A shorter word scans `title` and `body`
- * with a substring check, over the documents the longer words already matched,
- * or over every document when the query has no longer word. A title match ranks
- * above a body match. A newer document ranks above an older one on a tie.
- */
 export function searchDocuments(
   db: DatabaseSync,
   params: { readonly query: string; readonly limit?: number; readonly within?: string },
@@ -108,7 +95,6 @@ export function searchDocuments(
   };
 }
 
-/** Documents that link here, each with the line that holds the link. */
 export function backlinksFor(db: DatabaseSync, id: string): { readonly links: Backlink[] } {
   const exists = db.prepare("SELECT id FROM documents WHERE id = ?").get(id);
   if (exists === undefined) throw new MethodError("not_found", `no document ${id}`);

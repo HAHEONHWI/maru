@@ -18,11 +18,9 @@ import {
   type RemoteDesktop,
 } from "./session.js";
 
-/** One desktop action waits this long for the device. A task handed to Aside may take minutes. */
 const ACTION_ANSWER_MS = 60_000;
 const TASK_ANSWER_MS = 600_000;
 
-/** The primary's way to a desktop on a joined device, over the asks of spec 0027 §2.9. */
 export function remoteDesktop(db: DatabaseSync): RemoteDesktop {
   const asks = deviceAsks(db);
   const nameOf = (device: string): string => readDevice(db, device)?.name ?? device;
@@ -53,16 +51,11 @@ export function remoteLabel(botId: string): string {
   return `remote-desktop-${safeBotToken(botId)}`;
 }
 
-/** The joined device a bot's desktop is on, when its stored session is a remote one. */
 export async function remoteDeviceOf(ctx: DesktopContext, bot: string): Promise<string | null> {
   const session = (await readSessions(ctx.dataDir)).find((entry) => entry.bot === bot);
   return session?.backend === "remote" ? session.device : null;
 }
 
-/**
- * Points a bot's desktop at a joined device. Nothing starts here: the device opens its own session
- * (the Mac host session on a Mac) on the first action, so a start costs nothing while the Mac is idle.
- */
 export async function startRemoteDesktop(
   ctx: DesktopContext,
   input: StartInput,

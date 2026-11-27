@@ -86,7 +86,6 @@ function requireAgent(account: ProviderAccount): AgentAccount {
 }
 
 function modelInfo(id: string): ModelInfo {
-  // The same catalog that decides whether an attachment is sent as image bytes or as a file line.
   return decorateModel({ id, label: id, efforts: [], contextWindow: null });
 }
 
@@ -153,7 +152,6 @@ async function* streamAgent(
         poke();
         return;
       }
-      // The reply already arrived piece by piece through onText.
       if (result.usage !== null) queue.push({ type: "usage", input: result.usage.input, output: result.usage.output });
       queue.push({
         type: "done",

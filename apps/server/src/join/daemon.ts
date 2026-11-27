@@ -91,20 +91,15 @@ export interface JoinOptions {
   readonly retryMs?: number;
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
-  /** Reads this device's capacity for its reports. Tests pass fixed values. The default reads the operating system. */
   readonly readCapacity?: (workers: number) => CapacityReading;
   readonly watchTimer?: WorkerWatchTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly deviceRequests?: DeviceRequestHandlers;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly exitProcess?: boolean;
-  /** How this device runs cua-driver, aside, and docker for a desktop the primary points here. Tests pass a fake. */
   readonly desktopRun?: CommandRunner;
-  /** The Aside MCP client of this device. Tests pass a fake. */
   readonly desktopMcp?: McpClient;
-  /** This device's platform. Tests pass `darwin` for a fake Mac. */
   readonly platform?: NodeJS.Platform;
-  /** How this device runs osascript for iCloud on this Mac (spec 0049). Tests pass a fake. */
   readonly icloudRun?: CommandRunner;
 }
 
@@ -327,7 +322,6 @@ async function joinRecord(paths: DataPaths, options: JoinOptions): Promise<JoinR
     if (options.code !== undefined) {
       throw new DaemonError("refused", `this data directory already joined ${existing.primary}; drop --code`);
     }
-    // A record with a reach was rewritten by a move or a follow, and it names the primary from then on.
     if (existing.reach === undefined && existing.primary !== askedText) {
       throw new DaemonError("refused", `this data directory joined ${existing.primary}; join another primary from a new data directory`);
     }
@@ -356,7 +350,6 @@ async function joinRecord(paths: DataPaths, options: JoinOptions): Promise<JoinR
   return record;
 }
 
-/** A joined device with an ssh reach keeps its own forward and dials its local port (spec 0038, The ssh port forward). */
 function forwardLink(reach: Extract<Reach, { kind: "ssh" }>, link: PrimaryLink, logger: Logger): SshForward {
   return startSshForward({
     host: reach.host,

@@ -16,7 +16,6 @@ export function macContainerLabel(botId: string): string {
   return `mac-desktop-${safeBotToken(botId)}`;
 }
 
-/** A host session. Docker is not called. */
 export async function startMacDesktop(ctx: DesktopContext, input: StartInput): Promise<PublicDesktop> {
   return withSessions(async () => {
     const sessions = await readSessions(ctx.dataDir);

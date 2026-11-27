@@ -34,7 +34,6 @@ const MAX_SIZE = 500;
 
 const MAX_FRAME_BYTES = 1_000_000;
 
-/** The most lines one scroll message moves, as the desktop app caps a wheel burst. */
 const MAX_SCROLL_LINES = 500;
 
 const SOCKET_OPEN = 1;
@@ -312,10 +311,6 @@ export async function openViewer(
   });
 }
 
-/**
- * Scrolls the viewer's pane: back through its history in tmux copy mode, which ends once it is back at
- * the bottom. A program on the alternate screen gets arrow keys instead, and only in control.
- */
 export async function scrollViewer(
   source: Source,
   viewer: string,

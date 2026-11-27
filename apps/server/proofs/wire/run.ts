@@ -50,9 +50,7 @@ function signalOf(response: Response, text: string): ErrorSignal {
   let body: unknown = text;
   try {
     body = JSON.parse(text);
-  } catch {
-    // A non-JSON error body is itself a finding; keep the text.
-  }
+  } catch {} // oxlint-disable-line no-empty
   return errorSignal(response.status, Object.fromEntries(response.headers), body);
 }
 

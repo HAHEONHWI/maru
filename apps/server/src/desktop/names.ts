@@ -1,6 +1,5 @@
 const BODY_MAX = 40;
 
-/** Docker-safe fragment of a bot id. Different letter case collapses to one container. */
 export function safeBotToken(botId: string): string {
   const lower = botId
     .toLowerCase()

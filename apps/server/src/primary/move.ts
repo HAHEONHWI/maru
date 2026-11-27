@@ -7,12 +7,6 @@ import { carryMove } from "./carry.js";
 import { handOver, type HandOverSource } from "./handover.js";
 import { checkWithTarget } from "./target-check.js";
 
-/**
- * `primary.move`: checks again, locks the source, carries the data to the
- * target, and hands over, in the background. The move ends `handed-over`, or
- * `cancelled` with the reason when a step before the commit point fails. A
- * repeated id returns the same move.
- */
 export async function startMove(
   services: Services,
   actor: string,
@@ -88,7 +82,6 @@ export async function startMove(
         error instanceof Error
           ? error.message.slice(0, 2000)
           : "the move failed";
-      // After the commit point cancel does nothing, and a restart finishes the move.
       services.move.cancel(reason);
       services.log?.("error", "move.handover", {
         move: move.id,
@@ -98,7 +91,6 @@ export async function startMove(
   return { move };
 }
 
-/** The hand-over for the daemon's services. Throws when this server cannot carry. */
 export function handOverSource(services: Services): HandOverSource {
   const carry = services.carry;
   if (carry === undefined)

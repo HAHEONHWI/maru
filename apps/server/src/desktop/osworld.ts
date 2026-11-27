@@ -1,6 +1,5 @@
 import type { TaskRecord } from "./session.js";
 
-/** Public task ids only. Nothing in this list was run in this environment. */
 export const OSWORLD_SUBSET = ["libreoffice_writer_save", "file_manager_open", "chromium_navigate"] as const;
 
 export type TaskSummary = {

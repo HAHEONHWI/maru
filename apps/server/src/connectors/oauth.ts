@@ -167,7 +167,6 @@ export function unionScopes(current: readonly string[], required: string | undef
     .slice(0, OAUTH_SCOPES_MAX);
 }
 
-/** A full list means the server may have granted more scopes than Maru keeps. */
 export function scopesNote(scopes: readonly string[]): string | null {
   if (scopes.length < OAUTH_SCOPES_MAX) return null;
   return `Kept the first ${String(OAUTH_SCOPES_MAX)} scopes the server granted; any beyond them are not remembered for the next sign-in.`;

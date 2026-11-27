@@ -3,10 +3,6 @@ import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/s
 import { socketDocumentsSession } from "./session.js";
 import { documentsMcpServer } from "./tools.js";
 
-/**
- * `maru mcp`: an stdio MCP server that calls the daemon over its Unix socket.
- * File permissions are the authentication. The promise settles when stdin closes.
- */
 export function serveDocumentsMcp(options: {
   readonly socketPath: string;
   readonly env?: NodeJS.ProcessEnv;

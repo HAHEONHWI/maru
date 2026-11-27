@@ -19,10 +19,6 @@ export type DesktopRecord = {
   readonly device: string | null;
   readonly state: DesktopState;
   readonly container: string;
-  /**
-   * Absent means the Linux container. `mac` is the host session and never calls Docker.
-   * `remote` is a desktop on the joined device named by `device`: this daemon asks that device and never calls Docker.
-   */
   readonly backend?: "linux" | "mac" | "remote";
   readonly takenOver: boolean;
   readonly network: DesktopNetwork;
@@ -55,27 +51,21 @@ export type DesktopContext = {
   readonly now: () => Date;
   readonly run: CommandRunner;
   readonly db?: DatabaseSync;
-  /** Tests set this. The daemon sets it from its process platform. */
   readonly platform?: NodeJS.Platform;
-  /** Tests pass a fake. The daemon uses one client for the Aside MCP process. */
   readonly mcp?: McpClient;
-  /** How the primary reaches a desktop on a joined device. Absent on a joined device. */
   readonly remote?: RemoteDesktop;
-  /** A joined device hands the picture back to the primary, which stores it. */
   readonly keepImage?: (imageBase64: string) => void;
 };
 
 export type RemoteReply = { readonly ok: boolean; readonly text: string; readonly imageBase64?: string };
 
 export interface RemoteDesktop {
-  /** The device's name when it is a joined device that is not revoked. Otherwise null. */
   joined(device: string): string | null;
   online(device: string): boolean;
   call(device: string, bot: string, name: string, args: Record<string, unknown>): Promise<RemoteReply>;
   stop(device: string, bot: string, remove: boolean): Promise<void>;
 }
 
-/** A session with no container on this machine: the Mac host session, or a desktop on a joined device. */
 export function isHostless(record: Pick<DesktopRecord, "backend">): boolean {
   return record.backend === "mac" || record.backend === "remote";
 }

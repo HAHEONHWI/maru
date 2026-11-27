@@ -14,16 +14,10 @@ export interface HandOverSource {
   readonly dataDir: string;
   readonly move: MoveLock;
   readonly asks: DeviceAsks;
-  /** Starts `maru primary retire` apart from this process, which retire stops. */
   readonly retire: () => void;
   readonly dial?: DialReach;
 }
 
-/**
- * The Hand over step on the source (spec 0038). Before the commit point a
- * failure throws and the caller cancels. After it, each step is safe to
- * repeat, and a restart runs this again from the record.
- */
 export async function handOver(
   source: HandOverSource,
   move: Move,
@@ -38,7 +32,6 @@ export async function handOver(
     const link = await connectAs(dialed.url, { device, privateKey });
     try {
       const status = await link.call("primary.status", {});
-      // The link checked the result against the method's schema.
       const held = status.ok
         ? (status.result as Result<"primary.status">).move
         : null;
@@ -65,7 +58,6 @@ export async function handOver(
   source.retire();
 }
 
-/** Every paired device key, so the old main device can answer `moved` to exactly these. */
 function pairedKeys(db: DatabaseSync): MoveRecord["devices"] {
   return db
     .prepare(
@@ -75,7 +67,6 @@ function pairedKeys(db: DatabaseSync): MoveRecord["devices"] {
     .map((row) => ({ id: String(row.id), publicKey: String(row.public_key) }));
 }
 
-/** Each online joined device follows an address by itself. One that is offline learns it from `moved`. */
 async function tellJoinedDevices(
   source: HandOverSource,
   move: Move,

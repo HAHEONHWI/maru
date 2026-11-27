@@ -22,7 +22,6 @@ export async function runAgentTool(input: {
   readonly budget: ToolBudget;
   readonly call: AgentToolCall;
   readonly execute: (call: StoredToolCall) => Promise<ToolOutcome>;
-  /** The id of the draft its narration streamed under, so the step takes that draft's place. */
   readonly messageId?: string | null;
 }): Promise<AgentToolResult> {
   const now = input.host.now().toISOString();
@@ -33,7 +32,6 @@ export async function runAgentTool(input: {
   const narration = input.call.narration.length > 0 ? clipText(input.call.narration) : null;
   if (input.budget.n >= input.limit - 1) {
     writeStep(input, messageId, failedStep(name, callId, args, narration, input.batch), now);
-    // The model reads why it stopped and what to do; the stored step keeps the short reason.
     return { text: STEP_LIMIT_NOTE, isError: true };
   }
   input.budget.n += 1;

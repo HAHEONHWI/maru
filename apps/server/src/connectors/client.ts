@@ -75,7 +75,6 @@ export function childEnv(
 
 export function createMcpClient(options?: {
   env?: NodeJS.ProcessEnv;
-  /** A relative stdio `cwd` is a folder inside the data directory. */
   dataDir?: string;
   clock?: McpClock;
   fetch?: typeof fetch;
@@ -249,7 +248,6 @@ export function createMcpClient(options?: {
       command: target.command,
       args: [...target.args],
       env: childEnv(daemonEnv, env),
-      // The SDK default is inherit, which would log a secret a child prints.
       stderr: "pipe",
       ...(target.cwd === null ? {} : { cwd: resolve(dataDir, target.cwd) }),
     });
@@ -308,7 +306,6 @@ export function createMcpClient(options?: {
           : {
               listChanged: {
                 tools: {
-                  // The SDK debounce uses a real timer the host clock cannot cancel.
                   debounceMs: 0,
                   onChanged(error, tools) {
                     if (error !== null || tools === null) return;

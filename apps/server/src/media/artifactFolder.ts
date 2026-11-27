@@ -3,7 +3,6 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { ARTIFACT_FILE_LIMIT, artifactPath, nfc, parse } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
 
-/** A regular file collected from a folder that has an index.html. */
 export interface CollectedArtifactFile {
   readonly path: string;
   readonly absolute: string;
@@ -16,11 +15,6 @@ interface SecretsIdentity {
   readonly ino: number;
 }
 
-/**
- * Lists the regular files of a folder artifact. Refuses a missing index.html, a count or
- * byte total over the limit, anything that is not a regular file, a symlink that leaves
- * the folder, and the sealed secrets file.
- */
 export async function collectArtifactFolder(input: {
   readonly root: string;
   readonly limitBytes: number;

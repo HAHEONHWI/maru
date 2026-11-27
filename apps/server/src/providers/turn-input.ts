@@ -1,12 +1,5 @@
 import type { ModelContent } from "./types.js";
 
-/**
- * Index of the first message of this turn's new input.
- *
- * Image bytes belong to the user messages after the previous assistant reply. A tool call in this turn
- * is not that reply, so the picture stays on the next request. A new user message that brings its own
- * image starts the turn even when the previous one stopped on a tool call.
- */
 export function newTurnFrom(messages: readonly ModelContent[]): number {
   const assistant = lastIndex(messages, (message) => message.role === "assistant");
   if (assistant === -1) return 0;

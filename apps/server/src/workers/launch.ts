@@ -99,7 +99,6 @@ const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
 interface SeenScreen {
   readonly at: number;
   readonly reason: string | null;
-  /** Maru already answered the prompt on screen; if it is still there, a person has to. */
   readonly answered: boolean;
 }
 
@@ -197,7 +196,6 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
 }
 
-/** A job pinned to a device that cannot run it is refused here, so no Worker waits for an input that cannot help. */
 async function placeStart(
   host: WorkerHost,
   caller: Caller,
@@ -412,10 +410,6 @@ export function runFactOf(run: { readonly state: RunState; readonly live: boolea
   return { run: run.state === "interrupted" ? "interrupted" : "gone", turnEnded: false };
 }
 
-/**
- * `liveWindows` reports every window dead when `list-windows` fails.
- * `listed` null means that second look did not answer, so the caller leaves the Worker alone.
- */
 export function correctDeadWindow(
   summary: { readonly state: RunState; readonly live: boolean },
   probe: RunProbe,
@@ -624,7 +618,6 @@ export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"
   if (worker !== null && worker.tmux !== null && worker.stopRequested) beginStop(host, worker.id);
 }
 
-/** Ends the bot's unfinished Workers before its rows go. A Worker that cannot be stopped is still removed with the bot. */
 export async function stopBotWorkers(host: WorkerHost, caller: Caller, botId: string): Promise<void> {
   const ids = host.db
     .prepare("SELECT id, status FROM workers WHERE bot_id = ? ORDER BY id")
@@ -843,14 +836,6 @@ async function followClaudeTurn(host: WorkerHost, id: string): Promise<void> {
   }
 }
 
-/**
- * A CLI that stops on a question (trust this folder, allow this command) or on
- * an error it cannot leave (a model the account may not use) keeps its window
- * open, so the run still looks alive. The screen says so; the Worker then needs
- * input with the reason, and runs again once the screen moves on. A question
- * Maru may answer (trusting the folder the Worker was started in) is answered
- * once; only if it stays on screen does the Worker need input.
- */
 async function watchScreen(host: WorkerHost, worker: Worker): Promise<void> {
   const engine = engineOf(worker.engine);
   if (engine?.prompts === undefined || worker.tmux === null) return;

@@ -73,7 +73,6 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     command: ["agy", "acp"],
     versionArgs: ["--version"],
     authMethod: "oauth-personal",
-    // agy keeps working after the prompt reply. The flags follow t3code (MIT); the behaviour is ours.
     authMethods: ["oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"],
     detachedRequests: true,
     continueAfterSettle: true,

@@ -37,7 +37,6 @@ export interface AgentRecord {
   readonly rowId: string;
 }
 
-/** A file the import will write. `botId` selects the bot file writer. */
 export interface PlannedCopy {
   readonly destination: string;
   readonly bytes: Buffer;
@@ -45,20 +44,17 @@ export interface PlannedCopy {
   readonly botPath?: string;
 }
 
-/** A skill the import will create. `files` are the regular files beside `SKILL.md`. */
 export interface PlannedSkillWrite {
   readonly name: string;
   readonly content: string;
   readonly files: readonly { readonly path: string; readonly bytes: Buffer }[];
 }
 
-/** A zip entry the bundle reader skipped before it planned the import. */
 export interface BundleSkip {
   readonly path: string;
   readonly reason: string;
 }
 
-/** A new bot the bundle import will create. A reused bot is not in this list. */
 export interface PlannedBotWrite {
   readonly id: string;
   readonly name: string;
@@ -68,7 +64,6 @@ export interface PlannedBotWrite {
   readonly avatar: { readonly name: string; readonly type: string; readonly bytes: Buffer } | null;
 }
 
-/** A new team the bundle import will create. A reused team is not in this list. */
 export interface PlannedTeamWrite {
   readonly id: string;
   readonly title: string;
@@ -76,12 +71,10 @@ export interface PlannedTeamWrite {
   readonly members: readonly string[];
 }
 
-/** The shared profile, written only when `profile.md` is absent. */
 export interface PlannedProfileWrite {
   readonly bytes: Buffer;
 }
 
-/** A disabled routine row. The id is stable for the bot, the name, and the prompt. */
 export interface PlannedRoutineWrite {
   readonly id: string;
   readonly botId: string;
@@ -222,7 +215,6 @@ export function matchesAllowlist(relativePath: string, rules: readonly AllowRule
   return false;
 }
 
-/** `**` matches zero or more whole segments, so `commands/**\/*.md` matches `commands/foo.md`. */
 function globMatch(pattern: string, path: string): boolean {
   return matchParts(pattern.split("/"), path.split("/"));
 }

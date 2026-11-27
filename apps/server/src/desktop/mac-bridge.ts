@@ -95,7 +95,6 @@ async function runAside(ctx: DesktopContext, name: string, fields: Record<string
   }
 }
 
-/** Hands a browser task to Aside's own agent over MCP and returns what it reports, whichever backend is chosen. */
 async function runAsideTask(ctx: DesktopContext, args: Record<string, unknown>, bot: string): Promise<MacReply> {
   const plan = planTask(args);
   if (plan.kind === "refuse") return { ok: false, text: plan.text };

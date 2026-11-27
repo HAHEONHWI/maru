@@ -26,16 +26,13 @@ import { pipedHere } from "./piped-local.js";
 import { closeExec, openExec } from "./registry.js";
 import { execInteractive, execOnce, execPiped, type ExecRequest } from "./run.js";
 
-/** What running a command on a device needs from the primary. */
 export type ExecServices = Pick<Services, "db" | "hub" | "now" | "dataDir" | "runEnv">;
 
-/** Extra time the primary waits for a joined device past the command's own timeout. */
 const ASK_GRACE_MS = 30_000;
 const AUDIT_COMMAND_MAX = 200;
 
 type BotCaller = Extract<Caller, { kind: "bot" }>;
 
-/** `device.exec`: runs one argv on a device and answers its exit code and output (spec 0027 §2.9). */
 export async function deviceExec(services: Services, caller: Caller, params: Params<"device.exec">): Promise<ExecResult> {
   const device = requireExecDevice(services.db, params.device);
   const interactive = params.interactive === true;
@@ -77,7 +74,6 @@ export async function deviceExec(services: Services, caller: Caller, params: Par
   });
 }
 
-/** Shows how a bot's interactive command ended on its card: the exit code, or failed when it did not finish. */
 async function lockCardAfter(services: ExecServices, exec: string, running: Promise<ExecResult>): Promise<ExecResult> {
   let exitCode = 1;
   try {
@@ -93,7 +89,6 @@ async function lockCardAfter(services: ExecServices, exec: string, running: Prom
   }
 }
 
-/** A device a command can run on: the primary, an ssh device, or a joined device. */
 export function requireExecDevice(db: ExecServices["db"], id: string): Device {
   const device = readDevice(db, id);
   if (device === null) throw new MethodError("not_found", `no device ${id}`);
@@ -102,11 +97,6 @@ export function requireExecDevice(db: ExecServices["db"], id: string): Device {
   return device;
 }
 
-/**
- * Runs the command in a terminal the person types into, and answers once it ended. `onReady` runs
- * when the window exists, so the card that shows it can be posted. What the person typed is kept
- * only to hide it from the answer.
- */
 export async function runInPane(
   services: ExecServices,
   device: Device,
@@ -176,7 +166,6 @@ function hostOf(services: ExecServices, device: Device): Promise<ExecHost> | Exe
   return localHost(services.runEnv);
 }
 
-/** Names the device in the `unavailable` errors of an ask, which only carry its id. */
 function offline(device: Device): (error: unknown) => never {
   return (error) => {
     if (!(error instanceof MethodError) || error.code !== "unavailable") throw error;
@@ -194,7 +183,6 @@ function offline(device: Device): (error: unknown) => never {
   };
 }
 
-/** Full access (#750): a command runs, except one that sends to other people, which asks first. */
 async function allowForBot(services: Services, caller: BotCaller, device: Device, display: string): Promise<void> {
   const { effect, alwaysAsk } = classifyCommand(display, "", "");
   const decision = decide(
@@ -221,7 +209,6 @@ async function allowForBot(services: Services, caller: BotCaller, device: Device
   throw new MethodError("forbidden", "the approval was denied");
 }
 
-/** Writes one audit row per command: who, where, what (secret-looking words redacted), and how it ended. */
 async function audited(
   services: ExecServices,
   actor: string,

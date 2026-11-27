@@ -14,7 +14,6 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** This machine with a PATH of one folder of fake programs and the system folders, and a fake tmux. */
 async function testHost(fake?: FakeTmux): Promise<{ readonly host: ExecHost; readonly work: string }> {
   const home = mkdtempSync(join(tmpdir(), "maru-exec-"));
   scratch.push(home);

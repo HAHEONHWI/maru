@@ -16,7 +16,6 @@ export interface FakeNotion {
   close(): Promise<void>;
 }
 
-/** A Notion API that serves one workspace of every mapped block, plus one expiring file. */
 export async function startFakeNotion(secret: string): Promise<FakeNotion> {
   let origin = "";
   let searches = 0;

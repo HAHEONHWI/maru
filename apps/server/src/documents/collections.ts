@@ -7,13 +7,6 @@ import { MethodError } from "../protocol/errors.js";
 import { setProp, stableJson, yToJson } from "./derive-props.js";
 import { readDocumentRow } from "./record.js";
 
-/**
- * Collections: schema, views, typed properties, relation edges, and
- * `collection.query` (spec 0040 §2.5). A wrong value is shown as invalid.
- * It is not dropped. The paired side of a relation reads the owning edges
- * in reverse.
- */
-
 const PROPERTY_TYPES = [
   "text",
   "number",
@@ -171,7 +164,6 @@ interface PropsBefore {
   readonly props: string;
 }
 
-/** Apply link and document edits. Returns the props column for this row. */
 export function applyCollectionPlan(
   db: DatabaseSync,
   row: { readonly id: string; readonly parent: string | null },
@@ -649,7 +641,6 @@ function stampProps(db: DatabaseSync, id: string, props: string, at: string, pre
   db.prepare("UPDATE documents SET props = ?, updated = ?, derived_at = ? WHERE id = ?").run(props, at, at, id);
 }
 
-/** Props as stored after the paired side is filled from owning edges. */
 export function propsAfterReverse(db: DatabaseSync, id: string, parent: string | null, props: string): string {
   const parsed = JSON.parse(props) as unknown;
   const record = isRecord(parsed) ? { ...parsed } : {};
@@ -917,7 +908,6 @@ function extracted(value: unknown): unknown {
   return stableJson(value);
 }
 
-/** Keyset for `ORDER BY` parts, then `id ASC`. A null sort value is equal to every other null, so the id breaks the tie. */
 function keyset(parts: readonly Part[], keys: readonly (string | number | null)[], rowId: string): Expr {
   const groups: string[] = [];
   const args: SQLInputValue[] = [];

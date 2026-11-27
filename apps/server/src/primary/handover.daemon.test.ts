@@ -44,7 +44,6 @@ afterEach(async () => {
   removeTempHomes();
 });
 
-/** A source with a fixed port, whose retire turns it into a joined device on that same port, as the service would. */
 interface Moving {
   readonly source: Daemon & {
     readonly dataDirPath: string;
@@ -53,7 +52,6 @@ interface Moving {
   };
   readonly target: TargetSide;
   readonly reach: Reach;
-  /** The old main device as a joined daemon, once retire started it. */
   readonly retired: () => Joined | null;
   readonly retiring: () => Promise<void>;
 }
@@ -61,7 +59,6 @@ interface Moving {
 async function moving(
   options: {
     readonly retire?: boolean;
-    /** False: retire stops the source and starts nothing, as before the joined service is up. */
     readonly join?: boolean;
   } = {},
 ): Promise<Moving> {
@@ -128,7 +125,6 @@ async function startJoined(
     join: reachText(reach),
     retryMs: 20,
     stderr: () => undefined,
-    // No XDG_CONFIG_HOME from the test's environment: the sealing key it names is under `home`.
     runEnv: {},
     ...(code === undefined ? {} : { code }),
   });
@@ -142,7 +138,6 @@ async function stopJoined(daemon: RunningDaemon): Promise<void> {
   await daemon.close();
 }
 
-/** A joined device of the source, paired before the move. */
 async function joinedDevice(
   source: Daemon,
   port: number,
@@ -163,7 +158,6 @@ async function joinedDevice(
   return { daemon, dataDir, home };
 }
 
-/** An app paired with the source, so the old main device knows its key at the move. */
 async function pairedApp(source: Daemon): Promise<{
   readonly device: string;
   readonly key: DeviceKey;
@@ -339,7 +333,6 @@ describe("handing over the main device", () => {
     expect(moved.phase).toBe("handed-over");
     expect(retired()).toBeNull();
 
-    // A restart before retire: the source is still a primary daemon with the handed-over record.
     await stopDaemon(source.daemon);
     let retires = 0;
     const restarted = await serve(source.dataDirPath, source.home, {
@@ -554,7 +547,6 @@ describe("handing over the main device", () => {
   });
 });
 
-/** A stand-in for the systemd credential of the old main device, under the test's home. */
 function sealingKeyFile(home: string): string {
   const file = sealingCredentialFile(home, {});
   mkdirSync(dirname(file), { recursive: true });

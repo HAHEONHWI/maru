@@ -9,29 +9,17 @@ import type { Logger } from "./log.js";
 
 const MAX_FRAME_BYTES = 1_000_000;
 
-/** Spec §2.10: keeps the tunnel from closing an idle connection. */
 export const PING_INTERVAL_MS = 25_000;
 
 export const CLOSE_GOING_AWAY = 1001;
 
-/**
- * How long shutdown waits for a client to finish the close handshake.
- * `ws` would otherwise keep the socket for 30 seconds, which is longer
- * than the process deadline in `serve`.
- */
 const CLOSE_HANDSHAKE_MS = 1_000;
 
 export interface WebSocketHub {
   close(): Promise<void>;
-  /** Drops connected clients and leaves the server listening, so a device link can redial. */
   dropClients(): void;
 }
 
-/**
- * `WebSocketServer.close()` on an external HTTP server does not close
- * clients, and it does not emit `close` until they leave. {@link WebSocketHub.close}
- * closes them first, or a connected desktop holds the daemon open.
- */
 export function attachWebSocket(
   server: HttpServer,
   logger: Logger,
@@ -55,7 +43,6 @@ export function attachWebSocket(
     });
   });
   const unanswered = new WeakSet<WebSocket>();
-  /** Why this server ended a socket, for the `device-dropped` line. */
   const ended = new WeakMap<WebSocket, string>();
   const end = (socket: WebSocket, reason: string): void => {
     ended.set(socket, reason);

@@ -4,7 +4,6 @@ import type {
   SshReading,
 } from "../devices/capacity.js";
 
-// Placement drops a device below an engine's memory floor, so tests report fixed room instead of the machine's real free memory.
 const ROOMY: SshReading = {
   cores: 4,
   load: 0,

@@ -17,10 +17,8 @@ import {
 } from "./record.js";
 import { movedCopy } from "./retire.js";
 
-/** `security` exits with this when the Keychain has no such item. */
 const KEYCHAIN_NOT_FOUND = 44;
 
-/** The move this computer handed over, while its copy is still kept. */
 function keptMove(dataDir: string): MoveRecord {
   const record = readMoveRecord(moveRecordFile(dataDir));
   if (record?.phase !== "handed-over")
@@ -35,16 +33,9 @@ export function notToldText(record: MoveRecord): string {
   return `${record.target.name} could not be told to stop. If it still runs, it keeps acting as a main device. Stop Maru there first.`;
 }
 
-/**
- * `maru primary back` on the old main device (spec 0038, Go back): tells the
- * target to stand down, stops the joined service, puts the copy back, writes
- * `reverted` and an audit row, and starts the primary service. The copy is as
- * of the lock, so work done on the target since then is lost.
- */
 export async function goBack(input: {
   readonly dataDir: string;
   readonly service: TargetService;
-  /** Asked when the target cannot be told to stand down. */
   readonly confirm: (question: string) => Promise<boolean>;
   readonly now?: () => Date;
   readonly dial?: DialReach;
@@ -73,7 +64,6 @@ export async function goBack(input: {
   return reverted;
 }
 
-/** `primary.abandon` on the target, as the joined device this computer is now. */
 async function tellTargetToStop(
   dataDir: string,
   record: MoveRecord,
@@ -109,11 +99,6 @@ export interface SealingKey {
   readonly run: CommandRunner;
 }
 
-/**
- * `maru primary forget`, and the passing of `keepUntil`: deletes the copy and
- * the old sealing key. The record stays, so `moved` still answers. Safe to
- * repeat.
- */
 export async function forgetCopy(input: {
   readonly dataDir: string;
   readonly sealingKey: SealingKey;
@@ -133,7 +118,6 @@ export async function forgetCopy(input: {
   return forgotten;
 }
 
-/** Whether the copy is past `keepUntil` and still on disk. */
 export function copyExpired(record: MoveRecord, now: Date): boolean {
   return (
     record.phase === "handed-over" &&
@@ -181,10 +165,6 @@ function audit(
 
 const DAY_MS = 24 * 60 * 60_000;
 
-/**
- * On the joined daemon of the old main device: deletes the copy once
- * `keepUntil` has passed, at the start and then once a day. Returns the stop.
- */
 export function startCopyExpiry(input: {
   readonly dataDir: string;
   readonly sealingKey: SealingKey;

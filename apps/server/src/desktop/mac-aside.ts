@@ -2,7 +2,6 @@ import type { ConnectorTarget } from "@chaeyn/maru-protocol";
 import { browserUrl, isBrowserTask } from "./mac-plan.js";
 import { mcpImage, mcpText, parseAsideReply, type MacReply } from "./mac-reply.js";
 
-/** `aside mcp --computer-use` keeps a task on the chat list. This target does not pass that flag. */
 export const ASIDE_TARGET: ConnectorTarget = {
   transport: "stdio",
   command: "aside",

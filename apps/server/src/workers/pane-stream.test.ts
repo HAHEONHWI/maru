@@ -10,7 +10,6 @@ afterEach(async () => {
   await closeTmuxWorlds();
 });
 
-/** A stand-in for Claude Code: it draws the reply a line at a time above a spinner, then writes the whole block to its session file. */
 const FAKE_CLAUDE = `import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 if (process.argv.includes("--version")) {

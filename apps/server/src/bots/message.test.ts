@@ -386,7 +386,6 @@ async function boot(mode: Mode): Promise<World> {
   const logs: string[] = [];
   const hideSenderMain: { id: string | null } = { id: null };
   const dbCell: { db: DatabaseSync | null } = { db: null };
-  // One provider for the daemon. A fresh one per turn would reset the scripted reply count.
   const provider = providerFor(mode, captured, hideSenderMain, dbCell);
   const daemon = await startDaemon({
     dataDir,

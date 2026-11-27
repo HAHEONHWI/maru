@@ -50,7 +50,6 @@ export function parseReview(text: string): ReviewVerdict {
   return { verdict: first === "cleared" ? "cleared" : "not-cleared", reason };
 }
 
-/** A send, or a publish, share, or invite, is reviewed. The review never waives the ask. */
 export function reviewRequired(effect: ToolEffect, name: string): boolean {
   return effect === "send" || isPublishShareInvite(name);
 }

@@ -1,10 +1,3 @@
-/**
- * Readable model names.
- *
- * The hourly manifest, alias collapse, and seven-day New window follow the
- * approach of t3code (MIT). This file and catalog/models.json are original;
- * no t3code source or catalog data is copied.
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -130,8 +123,6 @@ export function resolveAccountModels(
   const orderOf = new Map<string, number>();
   for (const model of models) {
     const entry = lookup(index, catalog, model.id);
-    // A catalog hit uses the slug. An unknown id keeps its dots, so a Codex
-    // plan id such as gpt-6.1-sol is not rewritten into a dashed legacy line.
     const id = entry?.model.slug ?? model.id;
     let group = groups.get(id);
     if (group === undefined) {
@@ -308,8 +299,6 @@ function presentToken(token: string): string {
 function versionOf(id: string): LineVersion {
   const words: string[] = [];
   const version: number[] = [];
-  // Dots stay in the name. Only a dashed integer is a version, so gpt-6.1-sol
-  // is not an older release of gpt-6.2-sol.
   const key = id.trim().toLowerCase().replace(/-\d{8}$/, "");
   for (const part of key.split("-")) {
     if (part.length === 0) continue;

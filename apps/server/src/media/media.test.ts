@@ -599,7 +599,6 @@ function mediaSignature(key: TestKey, method: "GET" | "PUT", pathname: string, e
   return sign(null, Buffer.from(mediaSignedText({ method, pathname, expires, device }), "utf8"), key.privateKey).toString("base64url");
 }
 
-/** A Content-Disposition value must be ASCII or `setHeader` throws. */
 function headerIsAscii(header: string): boolean {
   for (let index = 0; index < header.length; index += 1) {
     if (header.charCodeAt(index) > 0x7e) return false;
@@ -725,10 +724,8 @@ const ZIP_CENTRAL = 0x02014b50;
 const ZIP_EOCD = 0x06054b50;
 const ZIP_UTF8 = 0x0800;
 const ZIP_VERSION = 20;
-/** 1980-01-01, so the fixture bytes do not depend on the clock. */
 const ZIP_DATE = 0x0021;
 
-/** A stored (uncompressed) zip. The test reads these names back after download. */
 function storedZip(files: readonly { path: string; bytes: Buffer }[]): Buffer {
   const entries = files.map((file) => ({
     name: Buffer.from(file.path),
@@ -795,7 +792,6 @@ function storedZip(files: readonly { path: string; bytes: Buffer }[]): Buffer {
   return out;
 }
 
-/** Central-directory names of a stored zip, in archive order. */
 function zipEntryNames(bytes: Uint8Array): string[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;

@@ -7,13 +7,6 @@ import { importAuthor, isReservedSource, lookupSource, primarySourceId, sourceDo
 import type { ImportKind } from "./types.js";
 import { listOf, recordOf, writeImportedDocument, type DocumentDraft } from "./write.js";
 
-/**
- * Relation values leave the reader as Notion source ids. Document ids exist
- * only after a row is written, so the core resolves them before it compares
- * or counts. The paired side is not stored on the incoming row; the collection
- * writer fills it from the owning edges.
- */
-
 interface ImportItem {
   readonly kind: "page" | "collection";
   readonly parentSourceId: string | null;
@@ -29,7 +22,6 @@ export function resolveImportedItem<T extends ImportItem>(db: DatabaseSync, kind
   return { ...item, props, schema };
 }
 
-/** Rewrite any source ids still stored on imported documents. Does not change tallies. */
 export function rewriteImportedRelations(db: DatabaseSync, kind: ImportKind, at: string): string[] {
   const map = sourceDocumentMap(db, kind);
   const author = importAuthor(kind);

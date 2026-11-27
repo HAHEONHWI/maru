@@ -37,13 +37,10 @@ const manifest = object({
   version: integer({ min: 1, max: 1 }),
   move,
   counts: dataCounts,
-  /** The source's device id and the public key it will use as a joined device. */
   source: object({ device: id, publicKey: base64url }),
-  /** The source's X25519 key for this move, or null when the bundle carries no secrets. */
   sealKey: nullable(base64url),
 });
 
-/** The members a move adds to the backup archive (spec 0038, Carry). */
 export type Manifest = Infer<typeof manifest>;
 
 export function countData(db: DatabaseSync, dataDir: string): DataCounts {
@@ -57,7 +54,6 @@ export function countData(db: DatabaseSync, dataDir: string): DataCounts {
   };
 }
 
-/** The archive of `maru backup` with `move/manifest.json` and, when secrets carry, `move/secrets.sealed`. */
 export async function writeBundle(input: {
   readonly dataDir: string;
   readonly file: string;
@@ -95,7 +91,6 @@ export async function writeBundle(input: {
   }
 }
 
-/** Reads the move members from an extracted stage and removes them, so they never land in the data directory. */
 export async function takeMoveMembers(
   stage: string,
 ): Promise<{ readonly manifest: Manifest; readonly sealed: Buffer | null }> {

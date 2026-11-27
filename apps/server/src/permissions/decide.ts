@@ -31,7 +31,6 @@ export interface DecideBot {
   readonly orchestrator: boolean;
 }
 
-/** Every run is Full access. Stored modes are accepted on the wire and ignored. */
 export function resolveMode(_input: {
   readonly conversation: ResolvedMode | null;
   readonly bot: ResolvedMode | null;
@@ -40,11 +39,6 @@ export function resolveMode(_input: {
   return "full";
 }
 
-/**
- * Allow the call, except a send (draft card) and a publish, share, or invite
- * (approval). A settings change is allowed for the orchestrator and refused
- * for every other bot. A cleared review does not waive either ask.
- */
 export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBot): Decision {
   void mode;
   if (request.settingsChange) return bot.orchestrator ? "allow" : "deny";

@@ -18,7 +18,6 @@ import {
 
 export { WIRE_PATH };
 
-/** Anthropic's current version. It rejects `temperature`, `top_p`, and `top_k`. */
 export const ANTHROPIC_VERSION = "2026-10-21";
 
 const MODEL_CAP = 2000;

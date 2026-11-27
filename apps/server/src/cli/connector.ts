@@ -485,8 +485,6 @@ const CALLBACK_TIMED_OUT =
   "the sign-in callback timed out: the browser never came back to http://127.0.0.1 on this machine. " +
   "A browser on another computer cannot reach it. Run again with --paste, or sign in from the Maru app: Settings → Connectors";
 
-// The redirect goes to 127.0.0.1 of the machine running this command. A browser on any other
-// machine lands on an address that does not load, but that address carries the code.
 function pasteHelp(reason: string | undefined, authorizeUrl: string): string {
   return [
     ...(reason === undefined ? [] : [`maru: ${reason}.`]),
@@ -507,9 +505,6 @@ function present(value: string | undefined): boolean {
   return value !== undefined && value.length > 0;
 }
 
-// GitHub's MCP server has neither dynamic registration nor a client metadata document, so a
-// one-click sign-in uses the device flow with Maru's public GitHub OAuth App. The token fills the
-// connector's single Authorization field. Without a configured client id the token form stays.
 async function signInGitHubDevice(
   args: Extract<ConnectorArgs, { action: "signin" }>,
   connector: Connector,
@@ -652,7 +647,6 @@ async function readSecretFields(fields: readonly KeyField[], options: RunOptions
   return parseSecretLines(secret, text);
 }
 
-/** A key connector can take a plain field, such as an account email, beside the sealed secret. */
 async function readMixedFields(fields: readonly KeyField[], options: RunOptions): Promise<SettingValue[]> {
   const text = options.stdinText !== undefined ? options.stdinText : process.stdin.isTTY ? undefined : await readStdin();
   if (text === undefined) {

@@ -53,8 +53,6 @@ export class Peer {
     const onError = (error: unknown): void => {
       this.fail(streamError(error));
     };
-    // Node re-emits a stream error on the readline interface. Without this
-    // listener a dead agent pipe (EPIPE) crashes the process.
     output.on("error", onError);
     input.on("error", onError);
     const lines = createInterface({ input });

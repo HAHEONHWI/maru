@@ -1,7 +1,6 @@
 import type { DeviceRequestHandler } from "../join/requests.js";
 import { readAgent, readFailure, systemUsageDeps, type UsageDeps } from "./read.js";
 
-/** A joined device answers `usage.read` with its own CLI, so the primary sees this device's account. */
 export function usageRequestHandlers(options: {
   readonly runEnv: NodeJS.ProcessEnv;
   readonly usage?: UsageDeps;

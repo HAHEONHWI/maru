@@ -11,9 +11,7 @@ import { dataPath, makePrivateDir } from "./stage.js";
 import type { AgentRecord, LandingPart, PlannedCopy } from "./registry.js";
 
 export interface FileCandidate {
-  /** Path relative to the source root, with `/` separators. */
   readonly sourcePath: string;
-  /** Path under `memory/imported/<source>/`. */
   readonly relativePath: string;
   readonly bytes: Buffer;
 }

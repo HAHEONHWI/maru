@@ -6,13 +6,6 @@ export type TextBlock = { readonly type: "text"; readonly text: string };
 
 export type { PromptBlock } from "./image-part.js";
 
-/**
- * The blocks for one `session/prompt`. Images and files ride only on a user message, so each user message
- * sends its text first, then its images, then one line per file. Image bytes are only the new turn: the
- * user messages after the last assistant reply. An older image is one line naming the file and its stored
- * path. `images` says whether the adapter takes image blocks at all; when it does not, a new image is also
- * a line naming its stored path.
- */
 export function promptBlocks(request: ModelRequest, images: boolean): PromptBlock[] {
   const blocks: PromptBlock[] = [];
   const fresh = newTurnFrom(request.messages);

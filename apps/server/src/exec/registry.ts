@@ -1,18 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 
-/** An interactive command that is running, as the primary knows it. Nothing here is stored. */
 export interface LiveExec {
   readonly id: string;
   readonly device: string;
   readonly joined: boolean;
   readonly sshAlias: string | null;
-  /** The tmux target of its window, once the device opened it. */
   tmux: string | null;
-  /** Everything typed into its terminal. Used only to hide those lines from the output, then dropped. */
   typed: string;
 }
 
-/** The most typed characters kept per command. */
 const TYPED_KEEP = 65_536;
 
 const registries = new WeakMap<DatabaseSync, Map<string, LiveExec>>();
@@ -35,7 +31,6 @@ export function findExec(db: DatabaseSync, id: string): LiveExec | null {
   return registry(db).get(id) ?? null;
 }
 
-/** Keeps what the person typed so the output can hide it. A finished command keeps nothing. */
 export function noteTyped(db: DatabaseSync, id: string, text: string): void {
   const live = registry(db).get(id);
   if (live !== undefined) live.typed = (live.typed + text).slice(-TYPED_KEEP);

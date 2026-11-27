@@ -75,10 +75,6 @@ function createBot(fixture: Fixture, id: string): Promise<unknown> {
   return callMethod(fixture.daemon.socketPath, "bot.create", { id, name: `Test bot ${id}` });
 }
 
-/**
- * Events a fresh daemon has stored before any client call: the paired device, the
- * documents plugin (spec 0040), and the desktop plugin plus its connection (spec 0045).
- */
 const STARTUP_EVENTS = 8;
 
 describe("pairing, hello, and resume", () => {

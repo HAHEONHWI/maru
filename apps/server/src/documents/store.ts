@@ -477,7 +477,6 @@ class DocumentStore {
     return this.#current(id, this.#now().getTime());
   }
 
-  /** Stage a Yjs edit on a copy. The cached document changes only after commit. */
   #stageDoc(id: string, change: (doc: Y.Doc) => void, pending: PendingUpdate[]): void {
     const row = readDocumentRow(this.#db, id);
     if (row === null) return;

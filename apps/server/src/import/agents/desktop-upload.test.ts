@@ -184,7 +184,6 @@ type ComputerRoot = (
   platform: NodeJS.Platform,
 ) => Promise<string | null>;
 
-// Loaded by path so the server typecheck does not compile the desktop sources.
 function desktopHref(fileName: string): string {
   return new URL(`../../../../desktop/src/main/import/${fileName}`, import.meta.url).href;
 }

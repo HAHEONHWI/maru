@@ -7,7 +7,6 @@ export type MacReply = {
 
 const IMAGE_KEYS = ["screenshot_base64", "image_base64", "imageBase64", "png_base64", "screenshot"] as const;
 
-/** Tree text for the bot. Screenshot bytes stay on `imageBase64` and never join `text`. */
 export function parseCuaReply(name: string, stdout: string, code: number): MacReply {
   const row = objectOf(parseJson(stdout.trim()));
   if (row === null) return plain(stdout, code);
@@ -28,10 +27,6 @@ export function parseCuaReply(name: string, stdout: string, code: number): MacRe
   return { ok, text: ok ? "ok" : errorText(row) };
 }
 
-/**
- * Keeps the JSON line that confirms an incognito window.
- * Other stdout, including page text, is dropped.
- */
 export function parseAsideReply(stdout: string): MacReply {
   const line = stdout
     .split("\n")
@@ -54,7 +49,6 @@ export function parseAsideReply(stdout: string): MacReply {
   };
 }
 
-/** Text blocks from an MCP result. An object that already carries `history` is kept as JSON. */
 export function mcpText(result: unknown): string {
   if (typeof result === "string") return result;
   const row = objectOf(result);

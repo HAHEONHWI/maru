@@ -29,7 +29,6 @@ interface ApprovalRequestBase {
   readonly actor: string;
   readonly signal?: AbortSignal;
   readonly binding?: string;
-  /** True when the call would now be allowed without asking, for example after a switch to Full access. */
   readonly recheck?: () => Promise<boolean>;
 }
 
@@ -174,7 +173,6 @@ export function resolveApproval(
   return resolveApprovalResult(db, hub, id, decision, decidedBy, actor, now).approval;
 }
 
-/** `applied` is true only for the caller that won the pending row. A second resolve does not run again. */
 export function resolveApprovalResult(
   db: DatabaseSync,
   hub: Hub,
@@ -210,7 +208,6 @@ export function expireDue(db: DatabaseSync, hub: Hub, now: string): number {
   return count;
 }
 
-/** Allows each pending approval whose call the settings no longer stop, and lets that call run. */
 export async function allowCleared(db: DatabaseSync, hub: Hub, now: string): Promise<number> {
   let count = 0;
   for (const [id, recheck] of [...rechecks]) {

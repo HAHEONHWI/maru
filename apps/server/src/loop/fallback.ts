@@ -230,12 +230,7 @@ export function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * Work the turn is doing between two stream events, such as a tool call an agent CLI is waiting on. The stream is
- * silent then because the turn is busy, not because the model stopped answering.
- */
 export interface StreamWork {
-  /** How long the idle timer still has to wait: all of `idleMs` while work is under way, less after it ended. */
   readonly remaining: (idleMs: number) => number;
 }
 

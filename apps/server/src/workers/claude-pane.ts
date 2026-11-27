@@ -1,13 +1,4 @@
-/**
- * Reads the reply Claude Code is writing from its tmux pane.
- *
- * Claude Code writes an assistant line to its session file only once a content block is
- * complete, so the file has no partial text. The pane draws the reply as it arrives, a few
- * wrapped lines at a time, between the `●` mark and the spinner line. Only that block is read.
- */
-
 export interface PaneReply {
-  /** The first line of the block, which tells one reply block from the next. */
   readonly head: string;
   readonly text: string;
 }
@@ -20,7 +11,6 @@ const TOOL_RESULT = "⎿";
 const KEEP_BREAK = /^(?:[-*•+] |\d+[.)] |#|\||```|>)/;
 const HEAD_CHARS = 40;
 
-/** The reply block above the spinner, or null when the CLI is not writing text. */
 export function paneReply(pane: string): PaneReply | null {
   const lines = pane.split("\n").map((line) => line.trimEnd());
   const spinner = lastSpinnerLine(lines);
@@ -38,7 +28,6 @@ export function paneReply(pane: string): PaneReply | null {
   return { head: head.slice(0, HEAD_CHARS), text: unwrap(parts) };
 }
 
-/** Compares a pane draft with stored text while ignoring wrapping, spacing, and Markdown marks the pane does not draw. */
 export function squashReply(text: string): string {
   return text.replace(/[\s*_`#>~|•●-]/g, "");
 }
@@ -72,7 +61,6 @@ function blockStart(lines: readonly string[], spinner: number): number {
   return -1;
 }
 
-/** Joins hard-wrapped lines with a space; a blank line is a paragraph, and list, heading, quote, and code lines keep their break. */
 function unwrap(lines: readonly string[]): string {
   let text = "";
   let blank = false;

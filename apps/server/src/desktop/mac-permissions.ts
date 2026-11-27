@@ -12,7 +12,6 @@ const GUIDE = new Set(["started", "already_running", "not_needed"]);
 export const PERMISSION_FIX =
   "Run cua-driver permissions grant, then allow CuaDriver in System Settings > Privacy & Security.";
 
-/** Permission states only. Clipboard text and trees in the same JSON are ignored. */
 export function parsePermissions(stdout: string): MacPermissions {
   const permissions = permissionsOf(stdout);
   return {
@@ -29,7 +28,6 @@ export function permissionText(permissions: MacPermissions): string {
   return lines.join("\n");
 }
 
-/** A short guide result. Raw command output is not returned. */
 export function parseGuide(stdout: string): string {
   const data = dataOf(stdout);
   const guide = data?.["guide"];

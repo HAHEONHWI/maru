@@ -8,7 +8,6 @@ export function macSettingsPath(dataDir: string): string {
   return join(dataDir, "desktop", "mac.json");
 }
 
-/** Missing file, `{ "aside": false }`, or an unknown value means cua-driver. `{ "aside": true }` migrates. */
 export async function readBackend(dataDir: string): Promise<MacBackend> {
   try {
     const parsed = JSON.parse(await readFile(macSettingsPath(dataDir), "utf8")) as unknown;
@@ -27,7 +26,6 @@ export async function writeBackend(dataDir: string, backend: MacBackend): Promis
   await rename(temp, path);
 }
 
-/** `backend` wins. The old `aside` boolean is still accepted while the app updates. */
 export function backendChoice(args: Record<string, unknown>): MacBackend | null {
   const backend = args["backend"];
   if (backend === "cua-driver" || backend === "aside") return backend;

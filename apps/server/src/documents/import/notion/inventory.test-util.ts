@@ -1,4 +1,3 @@
-/** A stored-method zip of empty files, for inventory tests. Names are UTF-8. */
 export function storedZip(names: readonly string[]): Uint8Array {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];

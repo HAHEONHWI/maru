@@ -17,14 +17,11 @@ export interface CheckSource {
   readonly db: DatabaseSync;
   readonly now: () => Date;
   readonly secretsLocked: boolean;
-  /** Not null while another move holds the source. */
   readonly moving: string | null;
 }
 
-/** What the source knows by itself. `checkWithTarget` adds the target section and the secrets. */
 export type MoveCheck = Omit<Result<"primary.check">, "secrets">;
 
-/** `primary.check`: what stops a move now, what will not follow, and the sign-ins. Changes nothing. */
 export function checkMove(
   source: CheckSource,
   params: Params<"primary.check">,
@@ -88,7 +85,6 @@ function pendingApprovals(db: DatabaseSync, nowIso: string): MoveBlocker[] {
     );
 }
 
-/** A Worker that never started is `needs-input`, so it does not block and moves as a row. */
 function activeWorkers(db: DatabaseSync): MoveBlocker[] {
   return db
     .prepare(
@@ -103,7 +99,6 @@ function activeWorkers(db: DatabaseSync): MoveBlocker[] {
     );
 }
 
-/** Only what the source knows. The checks that run on the target come with the carry. */
 function targetBlockers(target: Device): MoveBlocker[] {
   if (target.kind === "primary")
     return [

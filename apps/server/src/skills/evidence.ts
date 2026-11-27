@@ -4,17 +4,12 @@ import type { Params, SkillEvidence } from "@chaeyn/maru-protocol";
 import { text, textOrNull, type Row } from "../db/rows.js";
 import { redactStoredText } from "../tools/redact.js";
 
-/** Spec 0036 §Evidence. */
 export type EvidenceKind = SkillEvidence["kind"];
 
 const DETAIL_LIMIT = 500;
 const LIST_LIMIT = 200;
 const SKILL_PATH = /^skill:([a-z0-9-]{1,32})$/;
 
-/**
- * The phrases that mark a user message as a correction of the previous reply.
- * The first line of the message, trimmed and lowercased, must start with one.
- */
 export const CORRECTION_PHRASES: readonly string[] = [
   "no,",
   "no.",
@@ -42,7 +37,6 @@ export const CORRECTION_PHRASES: readonly string[] = [
   "말고",
 ];
 
-/** Openings that start like a correction but are not one. */
 const NOT_CORRECTIONS: readonly string[] = ["no problem", "no worries", "no thanks", "no rush"];
 
 export interface ToolEvidence {
@@ -57,7 +51,6 @@ export interface ToolEvidence {
   readonly now: string;
 }
 
-/** Store what one finished tool call says about skills. Never throws. */
 export function recordToolEvidence(db: DatabaseSync, call: ToolEvidence): void {
   try {
     const skill = call.tool === "read" ? skillOfRead(call.arguments) : null;
@@ -90,10 +83,6 @@ export function isCorrection(message: string): boolean {
   return CORRECTION_PHRASES.some((phrase) => first.startsWith(phrase) || first === phrase.trim());
 }
 
-/**
- * Store a correction when a user message in `conversationId` corrects the
- * previous turn's reply. The row belongs to the corrected turn. Never throws.
- */
 export function recordCorrection(
   db: DatabaseSync,
   input: { readonly conversationId: string; readonly newTurnId: string; readonly messageId: string; readonly text: string; readonly now: string },
@@ -173,7 +162,6 @@ export function evidenceByIds(db: DatabaseSync, ids: readonly string[]): Map<str
   return found;
 }
 
-/** Whether turn `turnId` loaded skill `skill`. */
 export function turnLoaded(db: DatabaseSync, turnId: string, skill: string): boolean {
   const row = db
     .prepare("SELECT 1 AS ok FROM skill_evidence WHERE turn_id = ? AND kind = 'skill-load' AND skill = ? LIMIT 1")

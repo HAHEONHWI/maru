@@ -3,10 +3,6 @@ import { MethodError } from "../protocol/errors.js";
 import type { TerminalGrant } from "../terminal/tickets.js";
 import { findExec, noteTyped } from "./registry.js";
 
-/**
- * The terminal of a command that waits for the person. Only a person opens it: a bot never sees
- * the screen or types into it. What is typed is kept until the command ends, to hide it from the output.
- */
 export function execGrant(
   db: DatabaseSync,
   callerIsBot: boolean,

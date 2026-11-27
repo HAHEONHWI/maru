@@ -20,13 +20,6 @@ const FULL_LIST_HINT = " … (full list: maru doctor)";
 
 const npmPrefixes = new Map<string, Promise<string | undefined>>();
 
-/**
- * Set to "1" by the test configuration. Under a test run a search for an
- * engine by name finds it only in the temporary folders, so a test never
- * finds, and never starts, an agent CLI that is installed on the machine. The
- * other folders are still listed as checked. A command given as a path is
- * taken as it is.
- */
 export const ENGINE_GUARD_ENV = "MARU_ENGINE_GUARD";
 
 let tempRoots: readonly string[] | undefined;

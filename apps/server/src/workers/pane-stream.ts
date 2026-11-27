@@ -10,9 +10,7 @@ import { cancelWorkerStream, hasWorkerDraft, streamWorkerDraft } from "./stream.
 import { transcriptTurnEnded } from "./transcript.js";
 import { readWorker } from "./workers.js";
 
-/** How often a running Claude Code Worker's pane is read for the reply being written. */
 export const PANE_STREAM_MS = 250;
-/** Lines of history read with the pane, so a reply taller than the window keeps its first line. */
 const HISTORY_LINES = 400;
 const SCREEN_LINES = 40;
 const STORED_CHECK = 3;
@@ -22,12 +20,6 @@ export interface PaneRun {
   readonly target: TmuxTarget;
 }
 
-/**
- * Streams the reply of each running Claude Code tmux Worker on the primary or an ssh device.
- * Claude Code writes an assistant line to its session file only when the block is complete, so
- * the draft comes from the pane (`capture-pane`), diffed against what was already sent. The
- * stored row from the session file claims the draft when it lands. Returns a stop function.
- */
 export function startPaneStream(host: LoopHost, open: (worker: Worker) => PaneRun | null, intervalMs = PANE_STREAM_MS): () => Promise<void> {
   const reading = new Map<string, Promise<void>>();
   const streamed = new Set<string>();
@@ -78,7 +70,6 @@ async function readPane(host: LoopHost, id: string, open: (worker: Worker) => Pa
   streamWorkerDraft(host, id, reply.head, reply.text);
 }
 
-/** The pane still shows a block after its row was stored (the CLI keeps working); that block is not streamed again. */
 function alreadyStored(db: DatabaseSync, worker: Worker, reply: string): boolean {
   const shown = squashReply(redactStoredText(reply));
   if (shown === "") return true;

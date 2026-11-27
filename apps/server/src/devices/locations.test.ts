@@ -112,7 +112,6 @@ exit 0
       if (!(error instanceof DaemonError)) throw error;
       expect(error.code).toBe("invalid_params");
     }
-    // The second call is the probe of the add; the third is the look at the new device's agent CLIs, which this stub does not answer.
     await vi.waitFor(() => {
       expect(probeCount(argvFile)).toBe(3);
     });

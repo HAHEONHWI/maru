@@ -16,7 +16,6 @@ export const DEVICE_WORK_USAGE = `  device find <device> <glob> [--limit <count>
                                        print a text file from a device, with secrets redacted
 `;
 
-/** The answer may take as long as the walk, so the CLI waits that long plus a margin. */
 const WAIT_MARGIN_MS = 30_000;
 const FIND_WAIT_MS = 45_000;
 

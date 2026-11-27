@@ -42,7 +42,6 @@ export type ModelContent =
       readonly images?: readonly {
         readonly mediaType: string;
         readonly data: string;
-        /** The attachment's name and stored path, so a wire without image blocks can point at the file. */
         readonly name?: string;
         readonly path?: string;
       }[];
@@ -63,7 +62,6 @@ export type ModelRequest = {
   readonly tools?: readonly ModelTool[];
   readonly maxTokens?: number;
   readonly signal?: AbortSignal;
-  /** Sent only when a task, bot, or conversation set one. */
   readonly effort?: string;
 };
 
@@ -76,7 +74,6 @@ export type AgentToolCall = {
   readonly narration: string;
 };
 
-/** A content block a model receives: the text of a prompt or tool result, or an image's bytes. */
 export type ContentBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly mimeType: string; readonly data: string };
@@ -84,7 +81,6 @@ export type ContentBlock =
 export type AgentToolResult = {
   readonly text: string;
   readonly isError: boolean;
-  /** Blocks beyond the text, such as an image a tool read, when the wire can carry them. */
   readonly content?: readonly ContentBlock[];
 };
 
@@ -92,7 +88,6 @@ export type ProviderCallOptions = {
   readonly fetch?: FetchLike;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly cwd?: string;
-  /** Plan windows the vendor reported with this call (spec 0034). Never called with an empty list. */
   readonly onUsage?: (windows: readonly UsageWindow[]) => void;
 };
 

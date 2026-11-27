@@ -1,13 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * Sentinel arguments. Runners read the agy token file themselves and never
- * spawn `agy` with these arguments. `agy` has no status command.
- */
 export const ANTIGRAVITY_AUTH_ARGS = ["maru-auth-file"] as const;
 
-/** Relative to the account home. The file name is not a secret; its contents are. */
 export const ANTIGRAVITY_TOKEN_RELATIVE = ".gemini/antigravity-cli/antigravity-oauth-token";
 
 const TOKEN_BYTES = 16_384;
@@ -32,7 +27,6 @@ export function readAntigravityAuth(home: string, now = Date.now()): Antigravity
   return authFromText(readTokenText(home), now);
 }
 
-/** stdout for a local probe: expiry, refresh yes/no, and an email. Never a token. */
 export function antigravityAuthStdout(home: string): string {
   return formatProbe(probeFields(readTokenText(home)));
 }
@@ -56,10 +50,6 @@ export function parseAntigravityAuthProbe(stdout: string, now = Date.now()): Ant
   );
 }
 
-/**
- * Remote shell that prints the same three lines as {@link antigravityAuthStdout}.
- * It does not run `agy` and does not print the token file.
- */
 export function antigravityRemoteProbeScript(): string {
   const file = `"$HOME"/${ANTIGRAVITY_TOKEN_RELATIVE.split("/").map((part) => part).join("/")}`;
   return `expiry=-

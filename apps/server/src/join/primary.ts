@@ -36,7 +36,6 @@ export function parsePrimary(text: string): PrimaryAddress {
   };
 }
 
-/** `--join` and `join.json` take a URL, or `ssh:<host>` with an optional `:<port>` (spec 0038, The reach record). */
 export function parseJoinReach(text: string): Reach {
   const ssh = /^ssh:([^:\s]+)(?::(\d{1,5}))?$/.exec(text);
   if (ssh?.[1] !== undefined) {
@@ -47,7 +46,6 @@ export function parseJoinReach(text: string): Reach {
   return { kind: "address", url: parsePrimary(text).socketUrl };
 }
 
-/** The text `join.json` and the service keep for a reach: the origin of an address, or `ssh:<host>:<port>`. */
 export function reachText(reach: Reach): string {
   return reach.kind === "ssh" ? `ssh:${reach.host}:${String(reach.port)}` : parsePrimary(reach.url).origin;
 }

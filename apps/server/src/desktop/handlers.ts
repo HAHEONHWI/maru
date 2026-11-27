@@ -32,7 +32,6 @@ export async function startDesktopSession(services: Services, params: Params<"de
     ...(params.network === undefined ? {} : { network: params.network }),
     ...(params.idleMinutes === undefined ? {} : { idleMinutes: params.idleMinutes }),
   };
-  // A desktop on a joined device (a Mac, with the bot on a home server) starts there, not on this machine.
   const device = params.device === undefined ? await remoteDeviceOf(ctx, params.bot) : params.device;
   const joined = device === null ? null : (ctx.remote?.joined(device) ?? null);
   if (device !== null && joined !== null) return startRemoteDesktop(ctx, input, { id: device, name: joined });

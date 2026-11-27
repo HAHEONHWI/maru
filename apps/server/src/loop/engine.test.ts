@@ -966,7 +966,6 @@ function gate(): { readonly promise: Promise<void>; release: () => void } {
 }
 
 async function settle(db: DatabaseSync, turnId: string): Promise<void> {
-  // Fifty tool steps took about 1.8s in a full run, so 2s fails when the machine is busy.
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     if (turnState(db, turnId) !== "running" && turnState(db, turnId) !== "queued") return;

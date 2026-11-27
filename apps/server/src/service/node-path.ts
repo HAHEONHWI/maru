@@ -5,7 +5,6 @@ export type RealPath = (path: string) => Promise<string | undefined>;
 
 const CELLAR = /^(.+)\/Cellar\/([^/]+)\/[^/]+\/bin\/node$/;
 
-/** A Homebrew Cellar path names one Node version, so the formula's `opt` link survives an upgrade. */
 export async function stableNodePath(
   execPath: string,
   searchPath: string | undefined,

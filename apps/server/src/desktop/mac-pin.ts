@@ -1,4 +1,3 @@
-/** Release required on a Mac host. Not an npm dependency. */
 export const CUA_DRIVER_PIN = "0.62.1";
 
 export const CUA_DRIVER_INSTALL =
@@ -13,11 +12,6 @@ export function cuaInstallText(): string {
   return `cua-driver ${CUA_DRIVER_PIN} is required. Install it with ${CUA_DRIVER_INSTALL}.`;
 }
 
-/**
- * `data.version` is the cua-driver release.
- * A top-level `version` of a JSON envelope is not the release.
- * A plain line that contains a semver is also accepted (`cua-driver 0.62.1`).
- */
 export function pinnedRelease(stdout: string): PinCheck {
   const release = releaseFrom(stdout);
   return { release, pinned: release === CUA_DRIVER_PIN };

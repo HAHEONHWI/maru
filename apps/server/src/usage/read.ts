@@ -17,54 +17,31 @@ import {
   parseGrokUsage,
 } from "./parse.js";
 
-/**
- * Codex, Cursor, Grok, and Claude figures follow the reads in t3code (MIT):
- * app-server `account/rateLimits/read`, Cursor `GetCurrentPeriodUsage`, Grok billing credits,
- * and the Claude Agent SDK `get_usage` control request. The code here is ours.
- * A token from a CLI auth file is sent on that one request and is never logged or returned.
- */
-
 export const READ_TIMEOUT_MS = 45_000;
 const OUTPUT_LIMIT = 1_000_000;
 
-/** What one agent CLI said about its plan. `unknown` is set when it gave no figure. */
 export type AgentReading = {
   readonly plan: string | null;
   readonly limits: readonly UsageLimit[];
   readonly unknown: string | null;
 };
 
-/** The outside world a reading needs. Tests pass fakes, so no real agent CLI ever runs. */
 export type UsageDeps = {
   readonly now: () => Date;
-  /** The CLI's path, or null when it is not installed. */
   readonly locate: (bin: string, installDirs: readonly string[]) => Promise<string | null>;
-  /** Runs a command to its end and returns what it printed. Rejects on failure or timeout. */
   readonly exec: (path: string, args: readonly string[]) => Promise<string>;
-  /** Asks the Codex app server for its rate limits and returns the JSON-RPC result. */
   readonly codexRateLimits: (path: string) => Promise<unknown>;
-  /** Claude `get_usage` body. Null when that control request fails. */
   readonly claudeControl: (path: string) => Promise<unknown>;
-  /** Cursor `GetCurrentPeriodUsage` JSON. Rejects when the stored session cannot be used. */
   readonly cursorPeriod: () => Promise<unknown>;
-  /** Grok billing JSON. Rejects when the stored key cannot be used. */
   readonly grokBilling: () => Promise<unknown>;
 };
 
 type Source = {
   readonly bin: string;
   readonly installDirs: readonly string[];
-  /** Absent when the CLI has no command that reports usage. */
   readonly read?: (path: string, deps: UsageDeps) => Promise<AgentReading>;
 };
 
-/**
- * Where each agent reports its usage.
- * Claude tries `get_usage`, then `claude -p /usage`. Antigravity: `agy -p /quota` (not `/credits`).
- * Cursor: the dashboard call the CLI makes, after `cursor-agent about` names the plan.
- * Grok: the billing call the CLI makes, then `grok usage --json`.
- * Codex: app-server `account/rateLimits/read`.
- */
 export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
   claude: {
     bin: "claude",
@@ -102,7 +79,6 @@ const AGENT_LABEL: Readonly<Record<UsageAgentName, string>> = {
 
 const UNKNOWN_MAX = 200;
 
-/** A failed CLI, as a short phrase with no file path. The protocol `unknown` field holds at most 200 characters. */
 export function readFailure(agent: UsageAgentName, error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   const known = agent === "grok" ? grokFailure(message) : null;
@@ -122,7 +98,6 @@ function commandDetail(message: string): string {
   return cleaned.length > 0 ? cleaned : "the command failed";
 }
 
-/** A failure phrase must not carry a bearer token or another secret the CLI printed. */
 function scrub(text: string): string {
   return text.replace(/bearer\s+\S+/gi, "bearer").replace(/\b(?:sk|rk|ghp|xai|ya29)-[A-Za-z0-9_-]{8,}\b/gi, "");
 }
@@ -224,7 +199,6 @@ const CODEX_REQUESTS = [
   { jsonrpc: "2.0", id: 2, method: "account/rateLimits/read", params: null },
 ];
 
-/** One `account/rateLimits/read` over `codex app-server`'s JSON lines on stdio. */
 function codexRateLimits(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const child = spawn(path, ["app-server"], { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
@@ -251,11 +225,9 @@ function codexRateLimits(path: string, env: NodeJS.ProcessEnv): Promise<unknown>
     child.on("error", (error) => {
       finish(error);
     });
-    // `close` runs after every line, including when the process exits before a reply.
     lines.on("close", () => {
       finish(new Error("codex app-server exited"));
     });
-    // The app server stops when its input closes, so the input stays open until the reply.
     child.stdin.write(CODEX_REQUESTS.map((request) => JSON.stringify(request)).join("\n") + "\n");
   });
 }
@@ -271,7 +243,6 @@ function parseLine(line: string): Record<string, unknown> | null {
 
 const CLAUDE_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none", "--tools", ""] as const;
 
-/** One `get_usage` control request. Null when the CLI does not answer, so the text parser can run. */
 function claudeControl(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
   return new Promise((resolve) => {
     const child = spawn(path, [...CLAUDE_ARGS], { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
@@ -311,7 +282,6 @@ function claudeControl(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
 const HTTP_MS = 15_000;
 const CURSOR_ENDPOINT = "https://api2.cursor.sh";
 const GROK_USAGE_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
-/** Published Grok CLI sign-in clients. Not a user id. Same selection t3code uses. */
 const GROK_CLIENTS = ["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828", "https://accounts.x.ai/sign-in"] as const;
 const GROK_CUSTOM_ENV = [
   "GROK_OIDC_ISSUER",
@@ -329,7 +299,6 @@ const GROK_CUSTOM_ENV = [
 ] as const;
 const GROK_CUSTOM_CONFIG = /^\s*(?:\[\[?\s*)?["']?(?:auth|grok_com_config|endpoints)["']?\s*[.\]=]/m;
 
-/** Where `cursor-agent` stores its bearer token. `domain` is `cursor`. */
 export function cursorAuthFile(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
   if (platform === "win32") {
     const base = env.APPDATA?.trim() || join(home, "AppData", "Roaming");
@@ -349,10 +318,6 @@ export function cursorAccessToken(parsed: unknown): string | null {
   return typeof token === "string" && token.trim().length > 0 ? token.trim() : null;
 }
 
-/**
- * The default xAI sign-in key, or null when the file is absent, is an API key, or a custom deployment
- * would pick a different account. The caller then asks the CLI instead.
- */
 export function grokAuthKey(env: NodeJS.ProcessEnv, read: (path: string) => string | null, home: string): string | null {
   if ((env.XAI_API_KEY ?? "").trim().length > 0) return null;
   if (GROK_CUSTOM_ENV.some((name) => (env[name] ?? "").trim().length > 0)) return null;

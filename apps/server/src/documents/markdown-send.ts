@@ -13,11 +13,6 @@ import { BODY_LIMIT_BYTES } from "./limits.js";
 import { documentStore } from "./store.js";
 import { applyTextDiff } from "./text-diff.js";
 
-/**
- * A bot's Markdown file becomes one document per conversation and NFC file name
- * (spec 0035). A folder, a file that is not Markdown, invalid UTF-8, and a body
- * over 2 MB stay file artifacts. The bytes are already stored as media.
- */
 export async function linkBotMarkdown(input: {
   readonly db: DatabaseSync;
   readonly dataDir: string;
@@ -43,7 +38,6 @@ export async function linkBotMarkdown(input: {
   return { ...input.attachment, document: id };
 }
 
-/** True for one Markdown file. A folder send, even one that contains Markdown, is not. */
 export function isMarkdownSend(attachment: {
   readonly name: string;
   readonly type: string;
@@ -56,7 +50,6 @@ export function isMarkdownSend(attachment: {
   return name.endsWith(".md") || name.endsWith(".markdown");
 }
 
-/** File name without a Markdown extension, or without the last extension, as NFC. */
 export function markdownFileTitle(name: string): string {
   const base = nfc(name);
   const lower = base.toLowerCase();
@@ -195,7 +188,6 @@ function findTrashed(
   return row === undefined ? null : text(row, "id");
 }
 
-/** The next root position: `a0`, then the greatest root position with a `0` appended. */
 function nextRoot(db: DatabaseSync): string {
   const row = db
     .prepare(

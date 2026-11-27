@@ -51,7 +51,6 @@ export function isAcpWorker(worker: Pick<Worker, "engine">): boolean {
   return acpEngineEntry(worker.engine) !== null;
 }
 
-/** A joined ACP session handle stored in the tmux column. It is not a tmux window. */
 export function isAcpSession(tmux: string | null): boolean {
   return tmux !== null && tmux.startsWith("acp-");
 }

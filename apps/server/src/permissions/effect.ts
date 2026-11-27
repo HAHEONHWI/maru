@@ -21,7 +21,6 @@ export interface EffectSource {
   readonly destructiveHint: boolean;
 }
 
-/** Publish, share, and invite ask for approval even when a stored effect says otherwise. */
 export function isPublishShareInvite(name: string): boolean {
   return OUTBOUND_WORDS.has(firstWord(name));
 }

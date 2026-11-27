@@ -30,11 +30,9 @@ const EXCLUDED = [
 export interface BackupInput {
   readonly dataDir: string;
   readonly file: string;
-  /** Members a move adds after the data directory, such as `move/manifest.json`. */
   readonly extra?: readonly ArchiveMember[];
 }
 
-/** Copies the data directory and returns the highest `document_updates.seq` in that copy. */
 export async function backupData(input: BackupInput): Promise<number> {
   const root = resolve(input.dataDir);
   const destination = resolve(input.file);
@@ -63,7 +61,6 @@ export async function backupData(input: BackupInput): Promise<number> {
 export interface RestoreInput {
   readonly dataDir: string;
   readonly file: string;
-  /** Runs on the checked stage before it replaces the data directory. A throw leaves the data directory as it was. */
   readonly beforePublish?: (stage: string) => Promise<void>;
 }
 

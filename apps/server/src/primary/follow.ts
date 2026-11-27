@@ -5,12 +5,6 @@ import { reachText } from "../join/primary.js";
 import { checkReach, type DialReach } from "./dial.js";
 import type { TargetService } from "./receive.js";
 
-/**
- * `maru primary follow <reach>` on a joined device: checks that the reach
- * answers a `hello` from this device's key, rewrites `join.json`, and
- * restarts the joined service. The device key and id stay. Returns the new
- * primary as `join.json` names it.
- */
 export async function followPrimary(input: {
   readonly dataDir: string;
   readonly reach: Reach;

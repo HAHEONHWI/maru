@@ -23,37 +23,16 @@ const NO_TMUX = "maru-acp: no-tmux";
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PGID_VALUE = /^[1-9][0-9]{0,9}$/;
 
-/**
- * Directories added on a remote host. The tmux launcher adds `~/.local/bin`,
- * Homebrew, and `/usr/local/bin`. ACP also needs Grok's installer directory,
- * the npm prefix, and nvm's node.
- */
 const REMOTE_PATH_DIRS = "$HOME/.grok/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin";
 
-/** Progress text while an ssh bridge is down. The device name follows the prefix. */
 export const RECONNECTING_PREFIX = "reconnecting to ";
 
-/**
- * How an ACP agent process is started. The session speaks JSON-RPC on these
- * streams and does not know whether the process is local, over ssh, or, later,
- * on a joined device.
- */
 export interface AcpTransport {
   readonly stdout: Readable;
   readonly stdin: Writable;
-  /** The process stderr, when it is a pipe. The session drains it. */
   readonly stderr: Readable | null;
-  /** Exit code, or null when the process ended on a signal or never started. */
   readonly exited: Promise<number | null>;
-  /**
-   * Why the link failed, when that is not the agent's own exit. Null for a
-   * normal exit. Set before `exited` resolves.
-   */
   failure(): string | null;
-  /**
-   * Why the link finished. Null until it finishes, including while a dropped
-   * ssh bridge is reconnecting. Set before `exited` resolves.
-   */
   endSignal(): AcpEndSignal | null;
   stop(): Promise<void>;
 }
@@ -74,9 +53,7 @@ export interface SshAcpTarget {
   readonly remoteEnv: Readonly<Record<string, string>>;
   readonly localEnv: NodeJS.ProcessEnv;
   readonly label: string;
-  /** Detached tmux window that keeps the agent alive across an ssh drop. */
   readonly window: string;
-  /** Progress while the bridge is down, or null once it is back. Not called for the first connection. */
   readonly onLink?: (progress: string | null) => void;
 }
 
@@ -86,10 +63,6 @@ export interface ReconnectTiming {
   readonly limitMs: number;
 }
 
-/**
- * PATH additions a Worker launched over ssh shares with the agent probe.
- * nvm's node goes in front, so it is the `node` on PATH when the system also has one.
- */
 export function remoteAgentPathPrelude(): string {
   return `if [ -d "$HOME/.nvm/versions/node" ]; then
   for _maru_nvm in "$HOME"/.nvm/versions/node/*/bin; do
@@ -102,7 +75,6 @@ PATH="${REMOTE_PATH_DIRS}:$PATH"
 export PATH`;
 }
 
-/** Tmux window for one ACP worker. The worker row stays without a tmux target. */
 export function acpRelayWindow(workerId: string): string {
   const cleaned = workerId.replace(/[^A-Za-z0-9._-]/g, "").replace(/^-+/, "");
   const body = cleaned.length > 0 ? cleaned : "worker";
@@ -113,11 +85,6 @@ export function reconnectingProgress(deviceName: string): string {
   return `${RECONNECTING_PREFIX}${deviceName}…`;
 }
 
-/**
- * Back-off for a dropped ssh bridge: 1s, doubling to 30s, for up to 10 minutes.
- * Tests set MARU_ACP_RECONNECT_MIN_MS, MARU_ACP_RECONNECT_MAX_MS, and
- * MARU_ACP_RECONNECT_LIMIT_MS to shorten the wait. Those names are not product surface.
- */
 export function sshReconnectTiming(env: NodeJS.ProcessEnv): ReconnectTiming {
   return {
     minMs: clampMs(env["MARU_ACP_RECONNECT_MIN_MS"], DEFAULT_MIN_MS),
@@ -158,7 +125,6 @@ export async function openSshAcpTransport(target: SshAcpTarget): Promise<AcpTran
   };
 }
 
-/** The remote command that starts the agent in a detached tmux window and bridges the first ssh. */
 export function sshAcpCommand(target: Pick<SshAcpTarget, "folder" | "command" | "remoteEnv" | "window">): string {
   const bin = target.command[0] ?? "";
   const dir = runDir(target.window);
@@ -284,8 +250,6 @@ export function sshAcpStopCommand(window: string, pgid: string | null): string {
     safe === null
       ? "kill -TERM 999999999 2>/dev/null || true"
       : `kill -TERM -${safe} 2>/dev/null || true; kill -KILL -${safe} 2>/dev/null || true`;
-  // The tmux window is the agent's parent and reaps it from wait. Closing the window first
-  // leaves a zombie that still answers kill -0, so the pid has to be gone before that.
   const reap =
     safe === null
       ? ""

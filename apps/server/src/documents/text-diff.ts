@@ -1,9 +1,5 @@
 import type * as Y from "yjs";
 
-/**
- * Replace the text of a Y.Text with `next`, deleting and inserting only the
- * span that changed. Edits outside that span still merge.
- */
 export function applyTextDiff(text: Y.Text, next: string): void {
   const current = text.toJSON();
   if (current === next) return;

@@ -37,7 +37,6 @@ export interface ReportInput {
   readonly possible: readonly PossibleGroup[];
   readonly created: number;
   readonly updated: number;
-  /** Attachment names per source id, including merged duplicates. */
   readonly attachmentsBySource: Readonly<Record<string, number>>;
   readonly rerunFailed: boolean;
   readonly ownerConfirmed: boolean;
@@ -50,14 +49,12 @@ export interface BuiltReport {
   readonly document: Record<string, unknown>;
 }
 
-/** A directory name with no spaces and no characters a path would treat specially. */
 export function safeLabel(label: string): string {
   const cleaned = label.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^-+|-+$/g, "");
   const trimmed = cleaned.length === 0 ? "label" : cleaned;
   return trimmed.slice(0, 80);
 }
 
-/** `documents-<kind>-<label>-<date>`, the folder under `import/`. */
 export function reportFolderName(kind: ImportKind, label: string, started: string): string {
   return `documents-${kind}-${safeLabel(label)}-${started.slice(0, 10)}`;
 }
@@ -68,7 +65,6 @@ export function writeReportFiles(directory: string, markdown: string, document: 
   writeFileSync(join(directory, "report.json"), `${JSON.stringify(document, null, 2)}\n`);
 }
 
-/** Imported side of §7.5. The report document and the source root are not counted. */
 export function countImported(
   db: DatabaseSync,
   kind: ImportKind,

@@ -24,7 +24,6 @@ export function listRoutinesFor(db: DatabaseSync, caller: Caller, bot: string | 
   return { routines: listRoutines(db, bot) };
 }
 
-/** Inserts one routine row. The caller owns the transaction, the note, and the event. */
 export function insertRoutineRow(
   db: DatabaseSync,
   input: {

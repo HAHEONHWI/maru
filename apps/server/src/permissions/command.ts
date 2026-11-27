@@ -2,7 +2,6 @@ import { realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { commandSegments } from "./segments.js";
 
-/** Only a command that sends to other people asks. Publish, push, and delete do not. */
 export function classifyCommand(
   command: string,
   _botFolder: string,
@@ -22,9 +21,7 @@ export function commandReferencesFile(command: string, cwd: string, file: string
       if (realTarget === null) continue;
       try {
         if (realpathSync(resolved) === realTarget) return true;
-      } catch {
-        // not an existing path
-      }
+      } catch {} // oxlint-disable-line no-empty
     }
   }
   return false;

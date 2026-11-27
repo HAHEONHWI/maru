@@ -7,7 +7,6 @@ import type { Hub } from "../protocol/hub.js";
 import { redactStoredText } from "../tools/redact.js";
 import { readWorker } from "./workers.js";
 
-/** At most one `message.delta` per Worker in this window. The text is coalesced, not dropped. */
 export const WORKER_DELTA_MS = 50;
 
 export interface StreamHost {
@@ -21,7 +20,6 @@ interface Draft {
   readonly conversationId: string;
   readonly turnId: string;
   readonly messageId: string;
-  /** Set for a draft read from a tmux pane. Its text can differ from the stored row, so that row claims it by order, not by text. */
   readonly head: string | null;
   text: string;
   sent: string;
@@ -39,11 +37,6 @@ interface Claim {
 const drafts = new WeakMap<DatabaseSync, Map<string, Draft>>();
 const parked = new WeakMap<DatabaseSync, Map<string, Claim[]>>();
 
-/**
- * Grows the live assistant text for one Worker.
- * `message.delta` is passed, never stored. `partial` is the text already sent,
- * written in the same turn as the delta so a join reads that text and later deltas only append.
- */
 export function streamWorkerAssistant(host: StreamHost, workerId: string, fullText: string): void {
   const text = clipText(redactStoredText(fullText));
   if (text.length === 0) return;
@@ -65,11 +58,6 @@ export function streamWorkerAssistant(host: StreamHost, workerId: string, fullTe
   scheduleDelta(host, draft);
 }
 
-/**
- * Grows a draft read from a Worker's tmux pane.
- * A new block (another head) parks the open draft, so the stored rows claim them in order.
- * Text that is not a longer version of the draft is held back, because a delta only appends.
- */
 export function streamWorkerDraft(host: StreamHost, workerId: string, head: string, fullText: string): void {
   const text = clipText(redactStoredText(fullText));
   if (text.length === 0) return;
@@ -95,7 +83,6 @@ export function hasWorkerDraft(db: DatabaseSync, workerId: string): boolean {
   return draftMap(db).has(workerId) || (parkedMap(db).get(workerId)?.length ?? 0) > 0;
 }
 
-/** Takes the reserved message id when the stored assistant text is this draft. The caller finishes the turn. */
 export function claimStreamedAssistant(db: DatabaseSync, workerId: string, text: string): { messageId: string; turnId: string } | null {
   const known = draftMap(db);
   const draft = known.get(workerId);
@@ -110,7 +97,6 @@ export function claimStreamedAssistant(db: DatabaseSync, workerId: string, text:
     known.delete(workerId);
     return { messageId: draft.messageId, turnId: draft.turnId };
   }
-  // The stored row can include text the last delta has not sent yet. A prefix is the same reply.
   if (draft !== undefined && draft.text.length > 0 && text.startsWith(draft.text)) {
     clearTimer(draft);
     known.delete(workerId);
@@ -135,7 +121,6 @@ export function finishClaimedTurn(db: DatabaseSync, turnId: string, now: string)
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
 }
 
-/** Ends a live draft without storing it. Used when the agent is closed before the row is claimed. */
 export function cancelWorkerStream(db: DatabaseSync, workerId: string, now: string): void {
   const draft = draftMap(db).get(workerId);
   if (draft !== undefined) clearTimer(draft);
@@ -147,7 +132,6 @@ export function cancelWorkerStream(db: DatabaseSync, workerId: string, now: stri
   for (const turnId of turns) finishClaimedTurn(db, turnId, now);
 }
 
-/** Applies the latest assistant text from a joined device. The text is not an outbox row. */
 export function applyWorkerDeltas(host: StreamHost, deltas: readonly { worker: string; tmux: string; text: string }[] | undefined): void {
   if (deltas === undefined) return;
   for (const delta of deltas) {

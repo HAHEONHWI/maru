@@ -27,7 +27,6 @@ export interface PreparedRun {
   readonly binding: string;
 }
 
-/** The exact command string, checked and trimmed at the ends. Internal spaces stay. */
 export function checkedCommand(command: string): string {
   const trimmed = command.trim();
   if (trimmed.length === 0) throw new RunCommandError(NOT_MARU);
@@ -38,7 +37,6 @@ export function checkedCommand(command: string): string {
   return trimmed;
 }
 
-/** A command for a device card: any program and its arguments, with no shell operators. */
 export function checkedDeviceCommand(command: string): string {
   const trimmed = command.trim();
   if (trimmed.length === 0) throw new RunCommandError(NOT_PROGRAM);
@@ -48,12 +46,10 @@ export function checkedDeviceCommand(command: string): string {
   return trimmed;
 }
 
-/** The argv of a device card's command. */
 export function deviceCommandArgv(command: string): string[] {
   return tokenize(checkedDeviceCommand(command));
 }
 
-/** Argv for `run()`, including the leading `maru`. The caller drops that token. */
 export function commandArgv(command: string): string[] {
   return tokenize(checkedCommand(command));
 }
@@ -66,7 +62,6 @@ export function checkedReason(reason: string): string {
   return line;
 }
 
-/** The hash a card binds. A device card binds its device too, so Run cannot move it to another one. */
 export function runBindingOf(command: string, device?: string): string {
   const args = device === undefined ? { command } : { command, device };
   return approvalBinding({ address: "maru", tool: "run", arguments: args });
@@ -77,12 +72,10 @@ export function prepareRun(command: string, reason: string, device?: string): Pr
   return { command: checked, reason: checkedReason(reason), binding: runBindingOf(checked, device) };
 }
 
-/** Plain text an older client shows in place of the card. */
 export function runText(reason: string, command: string): string {
   return `${reason}\n\n${command}`;
 }
 
-/** Trimmed command output with secret lines replaced, short enough to post. */
 export function presentOutput(stdout: string, stderr: string): string {
   const combined = stdout.length === 0 ? stderr : stderr.length === 0 ? stdout : `${stdout}\n${stderr}`;
   const redacted = redactStoredText(combined).trim();

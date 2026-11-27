@@ -4,7 +4,6 @@ import { DaemonError } from "./errors.js";
 
 export const DEFAULT_PORT = 8787;
 
-/** The address `maru serve` binds when `--host` is omitted. */
 export const DEFAULT_HOST = "127.0.0.1";
 
 export const CONFIG_FILENAME = "config.json";
@@ -28,10 +27,6 @@ export interface DataPaths {
   readonly logFile: string;
 }
 
-/**
- * `MARU_HOME` when it is non-empty, otherwise `~/.maru`.
- * The directory is not stored in `config.json`: the file lives inside it.
- */
 export function resolveDataDir(env: NodeJS.ProcessEnv, home: string = homedir()): string {
   const override = env.MARU_HOME?.trim();
   if (override !== undefined && override.length > 0) return resolve(override);
@@ -67,7 +62,6 @@ export function assertSocketPathLength(socketPath: string): void {
   }
 }
 
-/** Loopback literals only. A name such as `localhost` can resolve somewhere else. */
 export function assertLoopbackHost(host: string): void {
   if (host === "127.0.0.1" || host === "::1") return;
   throw new DaemonError(

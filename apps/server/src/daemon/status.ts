@@ -7,7 +7,6 @@ export interface JoinStatus {
   readonly device: string;
   readonly state: JoinState;
   readonly lastSeq: number | null;
-  /** The name of the new main device, when the old one answered `moved`. The device follows only after `maru primary follow`. */
   readonly movedTo?: string;
 }
 

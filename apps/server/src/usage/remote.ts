@@ -7,7 +7,6 @@ import type { UsageDeps } from "./read.js";
 const MARK = "MARU_USAGE";
 const FRAME = "maru-usage";
 
-/** Same published clients as the local Grok billing read. Not a user id. */
 const GROK_CLIENTS = ["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828", "https://accounts.x.ai/sign-in"] as const;
 const GROK_CUSTOM_ENV = [
   "GROK_OIDC_ISSUER",
@@ -30,7 +29,6 @@ export type UsageFrame =
   | { readonly kind: "privacy" }
   | { readonly kind: "failed" };
 
-/** The first line is a status. The rest is JSON only when the status is `0`. A key is never on this stream. */
 export function parseUsageFrame(stdout: string): UsageFrame {
   const text = stdout.replace(/^\uFEFF/, "");
   const split = text.indexOf("\n");
@@ -66,10 +64,6 @@ export function codexLimitsScript(bin: string): string {
   return nodeProgram(codexSource(), `MARU_BIN=${shellQuote(bin)}\nexport MARU_BIN\n`);
 }
 
-/**
- * Reads one agent CLI on an ssh host. Session calls run on that host and print only the usage JSON.
- * The bearer token stays on the host.
- */
 export function sshUsageDeps(host: string, run: SshScript, now: () => Date): UsageDeps {
   return {
     now,
@@ -117,7 +111,6 @@ export function usageNodeSource(script: string): string | null {
   return script.slice(start + `node <<'${MARK}'\n`.length, end);
 }
 
-/** The agent name is unused here; the caller still asks one agent at a time. */
 export function remoteAgentBin(agent: UsageAgentName): string {
   if (agent === "cursor") return "cursor-agent";
   if (agent === "antigravity") return "agy";

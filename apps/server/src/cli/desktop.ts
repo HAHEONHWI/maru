@@ -148,7 +148,6 @@ function parseStart(rest: readonly string[]): DesktopArgs {
 }
 
 const TASK_USAGE = "usage: maru desktop task <bot> [--url <url>] <task>";
-/** One desktop action, or a task that Aside may work on for minutes. */
 const TOOL_WAIT_MS = 90_000;
 const TASK_WAIT_MS = 630_000;
 

@@ -28,7 +28,6 @@ interface Timer {
 
 type Later = (ms: number, run: () => void) => Timer;
 
-/** A system job that is not a routine, such as the skill loop run (spec 0036). `run` must move `next` forward. */
 export interface SchedulerJob {
   readonly name: string;
   next(): Date | null;
@@ -39,7 +38,6 @@ interface Session {
   readonly host: LoopHost;
   readonly later: Later;
   readonly jobs: readonly SchedulerJob[];
-  /** True while the main device is moving: nothing fires until {@link noteSchedule} runs after the move ends. */
   readonly paused: () => boolean;
   timer: Timer | null;
   stopped: boolean;
@@ -217,7 +215,6 @@ function arm(session: Session): void {
     if (due !== null) times.push(due.getTime());
   }
   if (times.length === 0) return;
-  // setTimeout cannot wait past about 24 days, and a follow-up may be 30 days out.
   const wait = Math.min(DAY_MS, Math.max(0, Math.min(...times) - session.host.now().getTime()));
   const handle = session.later(wait, () => {
     session.timer = null;

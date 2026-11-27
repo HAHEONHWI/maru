@@ -44,7 +44,6 @@ export function runArgs(input: {
   ];
 }
 
-/** Host exec. Typed text stays in `stdin` and is never an argument. */
 export function execPlan(
   container: string,
   name: string,

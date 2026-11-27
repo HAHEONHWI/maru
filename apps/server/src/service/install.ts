@@ -157,7 +157,6 @@ async function installLaunchd(
   };
 }
 
-/** `--user` is a global `systemd-creds` flag and has to come before `encrypt`. */
 async function encryptKey(run: CommandRunner, dest: string): Promise<void> {
   const key = randomBytes(KEY_BYTES);
   try {
@@ -244,7 +243,6 @@ function launchdPlist(options: InstallServiceOptions, path: string): string {
   ].join("\n");
 }
 
-/** The systemd credential that holds the sealing key of a primary's `secrets.enc` on Linux. */
 export function sealingCredentialFile(home: string, env: NodeJS.ProcessEnv): string {
   return join(configHome(home, env), "systemd", "user", `${CREDENTIAL_NAME}.cred`);
 }

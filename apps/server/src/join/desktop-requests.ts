@@ -7,23 +7,16 @@ import { readSessions, type DesktopContext } from "../desktop/session.js";
 import { MethodError } from "../protocol/errors.js";
 import type { DeviceRequestHandlers } from "./requests.js";
 
-/** Base64 characters in one part: 512 KiB of bytes, under the one-megabyte frame limit. */
 export const IMAGE_PART_CHARS = 699_052;
 
 export interface DesktopRequestOptions {
   readonly dataDir: string;
-  /** How cua-driver, aside, and docker run. Tests pass a fake. */
   readonly run?: CommandRunner;
-  /** The Aside MCP client. Tests pass a fake. */
   readonly mcp?: McpClient;
   readonly platform?: NodeJS.Platform;
   readonly now?: () => Date;
 }
 
-/**
- * The joined device's side of a desktop the primary points at it (spec 0046, A Mac that is not the primary).
- * The action runs here, with this device's backend choice, and the picture travels back in parts.
- */
 export function desktopRequestHandlers(options: DesktopRequestOptions): DeviceRequestHandlers {
   const base: DesktopContext = {
     dataDir: options.dataDir,
@@ -64,7 +57,6 @@ export function desktopRequestHandlers(options: DesktopRequestOptions): DeviceRe
   };
 }
 
-/** Opens this device's own session for the bot: the host session on a Mac, the container elsewhere. */
 async function ensureRunning(ctx: DesktopContext, bot: string): Promise<void> {
   const session = (await readSessions(ctx.dataDir)).find((entry) => entry.bot === bot);
   if (session?.state === "running") return;

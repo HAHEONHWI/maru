@@ -586,7 +586,6 @@ export function formatAccounts(accounts: readonly Account[], now: Date = new Dat
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** The fullest window that has not reset, with its reset in this computer's time zone. */
 export function usagePhrase(account: Account, now: Date): string | null {
   let fullest: UsageWindow | null = null;
   for (const window of account.usage?.windows ?? []) {

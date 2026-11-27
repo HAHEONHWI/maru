@@ -4,11 +4,6 @@ import { deriveBody } from "./derive-body.js";
 import { deriveProps } from "./derive-props.js";
 import { deriveTitle } from "./derive-title.js";
 
-/**
- * Columns stored on the document row. Each column is one function in its own file.
- * Link rows, media rows, and the search index are written by the store from
- * this result; they are not columns of the row.
- */
 export interface Derived {
   readonly title: string;
   readonly body: string;
@@ -28,11 +23,6 @@ export function deriveDocument(doc: Y.Doc): Derived {
   };
 }
 
-/**
- * A loaded document stores a top-level type as an untyped value until `get`
- * binds its constructor. Binding one that is already there does not write an
- * update. Binding a missing name would, so a missing name stays empty.
- */
 function textOf(doc: Y.Doc, name: string): string {
   if (!doc.share.has(name)) return "";
   return doc.getText(name).toJSON();

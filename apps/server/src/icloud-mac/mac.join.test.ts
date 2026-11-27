@@ -26,7 +26,6 @@ interface World {
   readonly ran: Ran[];
 }
 
-/** A Linux primary for the home server, and a joined daemon that stands for a Mac with a fake osascript. */
 async function world(): Promise<World> {
   const server = tempHome();
   const handed: { services?: Services } = {};

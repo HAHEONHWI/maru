@@ -85,7 +85,6 @@ export interface McpClient {
     | {
         readonly ok: true;
         readonly tools: readonly McpToolList[];
-        /** A sentence for the connection detail, such as which services a Mac allows. */
         readonly note?: string;
       }
     | { readonly ok: false; readonly unavailable: true }
@@ -1043,7 +1042,6 @@ interface ConnectionWrite {
   readonly signal: ConnectionSignal;
   readonly message?: string;
   readonly tools?: Connection["tools"];
-  /** Which tools a `listed` write left out, and why. */
   readonly warning?: string | null;
   readonly scopes?: readonly string[];
 }
@@ -1231,7 +1229,6 @@ function acceptTools(tools: readonly McpToolList[], secrets: readonly string[], 
   return { ok: true, tools: stored, warning: clip(`Left out ${count} the server sent: ${skipped.join("; ")}`) };
 }
 
-/** The tool as stored, or why it was left out. */
 function acceptTool(tool: McpToolList, secrets: readonly string[], connector: Connector): Connection["tools"][number] | string {
   const name = redact(tool.name, secrets);
   const title = cutText(redact(tool.title, secrets), CONNECTION_TOOL_TITLE_MAX);
@@ -1267,7 +1264,6 @@ function acceptTool(tool: McpToolList, secrets: readonly string[], connector: Co
   return `${label}: ${problems}`;
 }
 
-/** At most `max` UTF-16 units, never ending in half of a surrogate pair. */
 function cutText(value: string, max: number): string {
   if (value.length <= max) return value;
   const cut = value.slice(0, max);

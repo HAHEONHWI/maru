@@ -1,6 +1,5 @@
 import { isPlainObject } from "@chaeyn/maru-protocol";
 
-/** A time the helper sets: a whole day in the Mac's own time zone, or an instant. */
 export type When = { readonly date: string } | { readonly ms: number };
 
 export type HelperRequest = Readonly<Record<string, unknown>> & { readonly op: string };
@@ -11,11 +10,6 @@ const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 
-/**
- * Checks one tool call and turns it into the request the helper runs. The rules are the ones of the
- * app-specific password bridge: unknown fields, a date-time without an offset, and a range longer
- * than 366 days are refused before anything runs on the Mac.
- */
 export function planCall(tool: string, raw: unknown, now: number): HelperRequest {
   const args = raw === undefined ? {} : raw;
   if (!isPlainObject(args)) throw new PlanError("arguments must be an object");
@@ -209,7 +203,6 @@ function midnightUtc(value: string): number {
   return ms;
 }
 
-/** An event with no end is one hour long, or one day for a whole-day event. A date end is exclusive. */
 function defaultEnd(start: When): When {
   if ("date" in start) return { date: new Date(midnightUtc(start.date) + DAY_MS).toISOString().slice(0, 10) };
   return { ms: start.ms + 3_600_000 };

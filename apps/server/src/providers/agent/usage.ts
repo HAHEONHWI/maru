@@ -2,7 +2,6 @@ import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { clampPercent, resetFromEpochSeconds } from "../usage.js";
 import { field, text } from "./jsonrpc.js";
 
-/** Where the Claude adapter puts the Agent SDK's `rate_limit_info` on a `usage_update` (spec 0034). */
 export const CLAUDE_RATE_LIMIT_META = "_claude/rateLimit";
 
 const WINDOWS: Readonly<Record<string, { readonly id: string; readonly label: string }>> = {
@@ -12,12 +11,6 @@ const WINDOWS: Readonly<Record<string, { readonly id: string; readonly label: st
   seven_day_sonnet: { id: "seven-day-sonnet", label: "Weekly Sonnet limit" },
 };
 
-/**
- * One window from the `rate_limit_info` Claude Code reports. `utilization` is a
- * fraction of the window and `resetsAt` is in Unix seconds. An event that names
- * no plan window, or gives no figure while the window still allows requests,
- * says nothing Maru can show.
- */
 export function claudeUsageFromRateLimit(info: unknown, now: Date): UsageWindow[] {
   const type = text(field(info, "rateLimitType"));
   const known = type === undefined || !Object.hasOwn(WINDOWS, type) ? undefined : WINDOWS[type];

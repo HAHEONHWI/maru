@@ -12,7 +12,6 @@ afterEach(() => {
   removeTempHomes();
 });
 
-/** Runs the ssh pipe script with only a home directory and the system PATH. */
 function run(home: string, argv: readonly string[], stdinFrom: string): { code: number | null; stdout: string; stderr: string } {
   const ran = spawnSync("/bin/sh", ["-c", pipedScript(argv, null, stdinFrom)], {
     env: { HOME: home, PATH: systemPath() },

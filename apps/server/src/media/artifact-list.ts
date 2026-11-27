@@ -3,14 +3,8 @@ import { nfc, type ArtifactListEntry, type Params, type Result } from "@chaeyn/m
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 
-/** Default page size for `artifact.list`. The protocol allows at most 200. */
 export const ARTIFACT_LIST_LIMIT = 50;
 
-/**
- * `before` is the previous page's `next`: the created time, the message id, and
- * the attachment's index, separated by tabs. Time is newest first, and the
- * message id and index break ties so a page neither skips nor repeats a row.
- */
 const CURSOR =
   /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\t([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\t(\d+)$/;
 
@@ -130,7 +124,6 @@ function cursorOf(row: Row): string {
   return `${text(row, "created_at")}\t${text(row, "message_id")}\t${String(int(row, "idx"))}`;
 }
 
-/** Artifacts the account can read, newest first. Reads stored attachments; adds no table. */
 export function listArtifacts(db: DatabaseSync, params: Params<"artifact.list">): Result<"artifact.list"> {
   requireReadable(db, params);
   const cursor = params.before === undefined ? null : parseCursor(params.before);

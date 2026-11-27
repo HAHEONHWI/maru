@@ -20,23 +20,18 @@ import { agentSource, type AllowRule } from "./registry.js";
 import { unpackTarFile, unsafeTarMember } from "./remote.js";
 import { dataPath, listAllowlisted, makePrivateDir, removeIfEmpty } from "./stage.js";
 
-/** Raw body cap for `PUT /import/<ticket>` (spec 0041 §5.3). */
 export const IMPORT_UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 
-/** How long an upload ticket stays valid. */
 export const IMPORT_UPLOAD_TTL_MS = 10 * 60 * 1000;
 
 export const UPLOAD_DEVICE_PREFIX = "upload:";
 
-/** Member name of a bundle zip packed by Settings → Import on this computer. */
 export const UPLOAD_BUNDLE_NAME = "bundle.zip";
 
-/** Directory of `grok-bot-export-*.json` packed by that same upload. */
 export const UPLOAD_EXPORT_DIR = "export";
 
 const UPLOAD_EXPORT_FILE = /^export\/grok-bot-export-[^/]+\.json$/;
 
-/** Kept beside the allowlist, and only these two shapes (spec 0041 §5.3). */
 export function keptUploadPath(relativePath: string): boolean {
   return relativePath === UPLOAD_BUNDLE_NAME || UPLOAD_EXPORT_FILE.test(relativePath);
 }
@@ -68,7 +63,6 @@ export interface StagedUpload {
   readonly relativeDir: string;
 }
 
-/** What `import.run` does with a folder that `PUT /import/<ticket>` already unpacked. */
 export interface UploadImport {
   readonly kind: "upload";
   readonly relativeDir: string;
@@ -164,7 +158,6 @@ export function createUploadStore(dataDir: string, now: () => Date): UploadStore
   };
 }
 
-/** Drop folders left by a ticket that did not survive a restart. Tickets live in memory only. */
 export async function removeUploadRoot(dataDir: string): Promise<void> {
   await rm(join(dataDir, "import", "upload"), { recursive: true, force: true });
   await removeIfEmpty(join(dataDir, "import"));

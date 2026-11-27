@@ -5,11 +5,9 @@ import { execInteractive, execOnce } from "./run.js";
 
 export interface ExecRequestDeps {
   readonly runEnv: NodeJS.ProcessEnv;
-  /** This device as a place to run commands. Tests pass a fake. The default is the local machine. */
   readonly host?: () => Promise<ExecHost>;
 }
 
-/** The joined device's side of `device.exec`: the same runs the primary does for itself. */
 export function execRequestHandlers(deps: ExecRequestDeps): DeviceRequestHandlers {
   const host = deps.host ?? (() => localHost(deps.runEnv));
   return {

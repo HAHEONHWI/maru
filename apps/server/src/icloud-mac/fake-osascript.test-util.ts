@@ -6,7 +6,6 @@ export interface Ran {
   readonly request: Record<string, unknown>;
 }
 
-/** A fake osascript: reads the request in front of the script and answers like the helper. */
 export function fakeOsascript(ran: Ran[], answers: Record<string, unknown> = {}): CommandRunner {
   return (command, args, stdin) => {
     const match = /^var REQUEST = (.*);\n/.exec(stdin ?? "");

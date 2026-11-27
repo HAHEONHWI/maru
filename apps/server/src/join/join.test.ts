@@ -30,7 +30,6 @@ interface Proxy {
   readonly port: number;
   down(): void;
   up(): void;
-  /** Stops forwarding on the open connections and keeps them open, like a path that went dead. */
   silence(): void;
   close(): Promise<void>;
 }

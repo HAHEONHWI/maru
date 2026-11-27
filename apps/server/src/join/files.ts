@@ -8,7 +8,6 @@ import { FILE_MODE } from "../daemon/paths.js";
 export const JOIN_FILENAME = "join.json";
 export const DEVICE_KEY_FILENAME = "device.key";
 
-/** A record without `reach` was written before moves and is read as an address. A move or a follow writes `reach`. */
 const joinRecord = object(
   {
     primary: string({ min: 1, max: 2048 }),

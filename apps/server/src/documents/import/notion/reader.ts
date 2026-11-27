@@ -32,10 +32,6 @@ export interface LoadNotionOptions {
   readonly inventory?: Uint8Array;
 }
 
-/**
- * Read Notion pages and return a filled reader. `documents()` stays synchronous
- * after this resolves (spec 0040 §7.2).
- */
 export async function loadNotionReader(options: LoadNotionOptions): Promise<DocumentImportReader> {
   const client =
     options.client ??
@@ -172,7 +168,6 @@ async function readPages(
   return {
     kind: "notion",
     label,
-    // The dry run is the preview. Importing without it is the owner's confirmation.
     ownerConfirmed: true,
     sourceCounts: () => counts,
     skipped: () => skipped,

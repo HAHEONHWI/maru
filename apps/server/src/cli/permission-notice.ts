@@ -1,4 +1,3 @@
-/** Printed once when a command still carries a permission flag from an older release. */
 export const PERMISSION_NOTICE = "permission flags do nothing; every run is Full access.\n";
 
 export function permissionNotice(ignored: true | undefined): string {

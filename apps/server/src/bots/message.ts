@@ -46,7 +46,6 @@ type HandoffAnswer = (host: LoopHost, turnId: string, text: string) => boolean;
 
 let handoffAnswer: HandoffAnswer | null = null;
 
-/** When this returns true, the answer stays in the source chat and is not sent back. */
 export function onHandoffAnswer(next: HandoffAnswer): void {
   handoffAnswer = next;
 }

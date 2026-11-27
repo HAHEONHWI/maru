@@ -12,7 +12,6 @@ export interface RelatedNotion {
   close(): Promise<void>;
 }
 
-/** Two databases. Authors owns the relation; Books is the paired side. */
 export async function startRelatedNotion(secret: string): Promise<RelatedNotion> {
   const authors = database(AUTHORS, "Authors", "Books", "books", BOOKS, "authors", "Authors");
   const books = database(BOOKS, "Books", "Authors", "authors", AUTHORS, "books", "Books");

@@ -74,7 +74,6 @@ export function deviceCodeIn(output: string): { readonly url: string; readonly u
   return { url, userCode };
 }
 
-/** Joins a sign-in URL that the terminal wrapped onto the next lines. A following sentence is left alone. */
 export function unfoldWrappedUrl(output: string): string {
   const lines = output.split(/\r?\n|\r/);
   const merged: string[] = [];
@@ -94,7 +93,6 @@ export function signInLinkIn(output: string): { readonly url: string } | null {
   return url === undefined ? null : { url };
 }
 
-/** The last line a person can read. A line that is only the sign-in URL is not a failure reason. */
 export function signInFailureLine(output: string): string {
   const lines = cleanOutput(output)
     .split(/\r?\n|\r/)

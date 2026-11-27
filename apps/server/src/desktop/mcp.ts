@@ -91,7 +91,6 @@ function register(
   );
 }
 
-/** How long a client waits for `desktop.call`: one action, or a task that Aside may work on for minutes. */
 export function desktopCallWaitMs(name: string): number {
   return name === "task" ? 630_000 : 90_000;
 }

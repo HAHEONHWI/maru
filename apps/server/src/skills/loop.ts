@@ -34,7 +34,6 @@ import {
   type SkillFileState,
 } from "./skills.js";
 
-/** Spec 0036. */
 export const AUTO_SKILL_CAP = 10;
 export const SKILL_RUN_HOUR = 5;
 const SETTING_KEY = "skill_loop";
@@ -58,7 +57,6 @@ type ProviderSource = (
   accountId: string,
 ) => Promise<{ readonly provider: Provider; readonly account: ProviderAccount }>;
 
-/** What the bot is asked to tell the user after the loop made a skill (spec 0036 §Notice). */
 export interface SkillNotice {
   readonly conversationId: string;
   readonly skill: string;
@@ -72,9 +70,7 @@ export interface SkillLoopHost {
   readonly fetch: FetchLike;
   readonly now: () => Date;
   readonly loadProvider?: ProviderSource;
-  /** Draws a number in [0, 1) for the judge sample. Defaults to Math.random. */
   readonly random?: () => number;
-  /** Starts the bot's notice turn and returns its id, or null when none started. Without it no notice is sent. */
   readonly announce?: (notice: SkillNotice) => string | null;
 }
 
@@ -84,7 +80,6 @@ interface LoopState {
   readonly bot: string | null;
   readonly enabledAt: string | null;
   readonly lastRunAt: string | null;
-  /** When a run after a turn last started for each bot's evidence. */
   readonly reflected: Readonly<Record<string, string>>;
 }
 
@@ -93,8 +88,6 @@ const DEFAULT_STATE: LoopState = { enabled: true, judge: 100, bot: null, enabled
 const setKeys = new WeakMap<DatabaseSync, Map<string, true>>();
 const reflectKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const decideKeys = new WeakMap<DatabaseSync, Map<string, string>>();
-
-// Settings
 
 export function readLoopState(db: DatabaseSync): LoopState {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(SETTING_KEY);
@@ -131,7 +124,6 @@ export function noteLoopRun(db: DatabaseSync, at: string): void {
   });
 }
 
-/** Mark that a run after a turn started for `bot`'s evidence. */
 export function noteBotReflected(db: DatabaseSync, bot: string, at: string): void {
   withTransaction(db, () => {
     const state = readLoopState(db);
@@ -139,11 +131,6 @@ export function noteBotReflected(db: DatabaseSync, bot: string, at: string): voi
   });
 }
 
-/**
- * Whether there is evidence from the last 7 days that no run has looked at
- * yet: newer than the last daily run and than its bot's last run after a turn.
- * With `bot`, only that bot's evidence counts.
- */
 export function hasNewEvidence(db: DatabaseSync, now: Date, bot?: string): boolean {
   const state = readLoopState(db);
   const floor = new Date(now.getTime() - EVIDENCE_DAYS * 86_400_000).toISOString();
@@ -160,7 +147,6 @@ export function hasNewEvidence(db: DatabaseSync, now: Date, bot?: string): boole
   });
 }
 
-/** The first 05:00 local time after the later of the last run and turning the loop on. */
 export function nextSkillRun(state: LoopState): Date | null {
   if (!state.enabled) return null;
   const marks = [state.lastRunAt, state.enabledAt].filter((value): value is string => value !== null).map(Date.parse);
@@ -204,8 +190,6 @@ export function setLoop(db: DatabaseSync, params: Params<"skill.loop.set">, now:
   rememberKey(setKeys, db, params.key, true);
   return readLoop(db);
 }
-
-// Library
 
 interface VersionRow {
   readonly version: number;
@@ -263,7 +247,6 @@ function linksToShipped(dataDir: string, name: string): boolean {
   }
 }
 
-/** `skill.list` with origin and provenance. */
 export function listSkillLibrary(db: DatabaseSync, dataDir: string): SkillInfo[] {
   return listSkills(dataDir).map((skill) => {
     const state = skillFileState(dataDir, skill.name);
@@ -286,8 +269,6 @@ function autoSkillNames(db: DatabaseSync, dataDir: string): string[] {
     .map((skill) => skill.name);
 }
 
-// Reflection
-
 interface RawProposal {
   readonly action: SkillProposal["action"];
   readonly skill: string;
@@ -308,7 +289,6 @@ const PROPOSAL_KEYS: ReadonlySet<string> = new Set([
   "retireReason",
 ]);
 
-/** Parse the model's answer. `null` means malformed, which the run treats as an abstain. */
 export function parseReflection(raw: string): RawProposal[] | null {
   let body = raw.trim();
   const fenced = /^```(?:json)?\n([\s\S]*)\n```$/.exec(body);
@@ -355,7 +335,6 @@ function parseProposal(item: unknown): RawProposal | null {
   return { action, skill, content, evidence: evidence as string[], reasoning, retire, retireReason };
 }
 
-/** `undefined` means the field has the wrong type. */
 function optionalString(item: Record<string, unknown>, key: string, max: number): string | null | undefined {
   const value = item[key];
   if (value === undefined || value === null) return null;
@@ -443,7 +422,6 @@ async function complete(
 ): Promise<string | null> {
   let body = "";
   let ended = false;
-  // No tools and no runTool: the model can only answer with text.
   for await (const event of loaded.provider.stream({ ...request, model }, loaded.account, { fetch: host.fetch })) {
     if (event.type === "text") body += event.text;
     if (event.type === "tool_call") return null;
@@ -487,7 +465,6 @@ function loopBot(
 
 const runChains = new WeakMap<DatabaseSync, Promise<unknown>>();
 
-/** Runs `work` after every run already started on `db` has ended, so two runs never overlap. */
 function exclusive<T>(db: DatabaseSync, work: () => Promise<T>): Promise<T> {
   const previous = runChains.get(db) ?? Promise.resolve();
   const next = previous.then(work);
@@ -500,16 +477,10 @@ function exclusive<T>(db: DatabaseSync, work: () => Promise<T>): Promise<T> {
 
 export interface ReflectionInput {
   readonly trigger: SkillRun["trigger"];
-  /** The bot whose model runs the reflection (`maru skill reflect --bot`). */
   readonly bot?: string;
-  /** Reflect only on this bot's evidence (a run after its turn). Its model is preferred. */
   readonly scope?: string;
 }
 
-/**
- * Run reflection, verification, and (when the loop is on) activation once.
- * Runs on one database never overlap: a second waits for the first.
- */
 export function runSkillReflection(host: SkillLoopHost, input: ReflectionInput): Promise<SkillRun> {
   return exclusive(host.db, () => reflectOnce(host, input));
 }
@@ -545,7 +516,6 @@ async function reflectOnce(host: SkillLoopHost, input: ReflectionInput): Promise
     touched.add(raw.skill);
     if (raw.retire !== null) touched.add(raw.retire);
     let judge: SkillProposal["judge"] = null;
-    // Nobody approves a create or a retire, so the judge sees every one; updates are sampled.
     const judged = raw.action !== "update" || sampled(host, readLoopState(db).judge);
     if (verified.checks.every((check) => check.ok) && judged) {
       judge = await judgeProposal(host, loaded, bot.model, raw, verified.occurrences);
@@ -574,10 +544,6 @@ async function reflectOnce(host: SkillLoopHost, input: ReflectionInput): Promise
   return endRun(host, runId, "done", null);
 }
 
-/**
- * Spec 0036 §Notice: after an applied create, the bot says so in the
- * conversation of the newest cited evidence. Updates and retires stay silent.
- */
 function announceCreate(host: SkillLoopHost, proposalId: string): void {
   if (host.announce === undefined || !readLoopState(host.db).enabled) return;
   const proposal = readProposal(host.db, proposalId);
@@ -640,8 +606,6 @@ async function judgeProposal(
   }
 }
 
-// Verification
-
 interface Verified {
   readonly checks: SkillCheck[];
   readonly occurrences: number;
@@ -649,7 +613,6 @@ interface Verified {
   readonly retireBaseHash: string | null;
 }
 
-/** The fixed checks of spec 0036 §Verification. */
 export function verifyProposal(
   host: Pick<SkillLoopHost, "db" | "dataDir">,
   raw: RawProposal,
@@ -734,7 +697,6 @@ function pendingFor(db: DatabaseSync, name: string): boolean {
   return row !== undefined;
 }
 
-/** Why `raw.content` is not a well-formed SKILL.md for `raw.skill`, or "". */
 export function formatProblem(raw: Pick<RawProposal, "action" | "skill" | "content">): string {
   if (!validName(raw.skill)) return `the name must match ^[a-z0-9-]+$ and have at most ${String(NAME_LIMIT)} characters`;
   if (raw.action === "retire") return "";
@@ -766,8 +728,6 @@ function unquote(value: string): string {
   }
   return value;
 }
-
-// Proposals
 
 function insertProposal(
   db: DatabaseSync,
@@ -875,14 +835,8 @@ export function readRun(db: DatabaseSync, runId: string): SkillRun {
   };
 }
 
-// Activation
-
 export type Activation = "applied" | "stale" | "off";
 
-/**
- * Apply one `waiting` or `verified` proposal. A no-op that answers "off" while
- * the loop is off. Rechecks the file on disk against the proposal's base.
- */
 export function activate(host: Pick<SkillLoopHost, "db" | "dataDir" | "now">, proposalId: string, decidedBy: string): Activation {
   const { db, dataDir } = host;
   if (!readLoopState(db).enabled) return "off";
@@ -988,7 +942,6 @@ function mustProposal(db: DatabaseSync, id: string): SkillProposal {
   return proposal;
 }
 
-/** `skill.reflect`: a manual run. A resend with the same key returns the same run. */
 export async function reflectNow(host: SkillLoopHost, params: Params<"skill.reflect">): Promise<SkillRun> {
   const remembered = reflectKeys.get(host.db)?.get(params.key);
   if (remembered !== undefined) return readRun(host.db, remembered);
@@ -997,12 +950,6 @@ export async function reflectNow(host: SkillLoopHost, params: Params<"skill.refl
   return run;
 }
 
-// Schedule
-
-/**
- * The daily catch-up run, a system job for the routine scheduler (spec 0036
- * §Schedule). It calls the model only when some evidence was not looked at yet.
- */
 export function skillLoopJob(host: SkillLoopHost): { readonly name: string; next(): Date | null; run(): void } {
   return {
     name: "skill-loop",

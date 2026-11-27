@@ -11,7 +11,6 @@ import { DEVICE_OFFLINE, usageTarget, type UsageDevice, type UsageInstall, type 
 
 type UsageList = Result<"usage.list">;
 
-/** A joined device runs its own CLI, so its answer may take as long as a local read. */
 export const JOINED_READ_MS = READ_TIMEOUT_MS + 10_000;
 const CANNOT_READ = "that device cannot run a usage read";
 
@@ -19,17 +18,12 @@ export type UsageServices = {
   readonly db: DatabaseSync;
   readonly now: () => Date;
   readonly runEnv: NodeJS.ProcessEnv;
-  /** How `usage.list` runs the agent CLIs. Tests pass fakes. The default runs the installed CLIs. */
   readonly usage?: UsageDeps;
-  /** Passed to ssh when `ssh` is absent. The daemon always has one. */
   readonly dataDir?: string;
-  /** Runs a script on an ssh host. Tests pass a fake, so no real ssh runs. */
   readonly ssh?: SshScript;
-  /** The link to joined devices. Tests pass a fake. The default is this database's registry. */
   readonly asks?: Pick<DeviceAsks, "ask" | "online">;
 };
 
-/** One seat's reading, before seats of the same account are merged. */
 type SeatRow = {
   readonly device: string;
   readonly identity: string | null;
@@ -40,14 +34,8 @@ type SeatRow = {
 
 type Remembered = { readonly reading: AgentReading; readonly checkedAt: string };
 
-/** The last answer of each joined device and agent, kept in memory so an offline device still shows it. */
 const lastReadings = new WeakMap<DatabaseSync, Map<string, Remembered>>();
 
-/**
- * One row per agent and per seat. The primary is read when detection has not run. Otherwise each
- * agent is read on every device where it is installed and not signed out, and seats signed in to
- * the same account are merged into one row that lists their devices.
- */
 export async function collectUsage(services: UsageServices): Promise<UsageList> {
   const checkedAt = services.now().toISOString();
   const devices = listDevices(services.db).filter((device) => !device.revoked).map(toUsageDevice);
@@ -104,7 +92,6 @@ async function readSeat(agent: UsageAgentName, seat: UsageSeat, services: UsageS
   return { ...base, reading: absent(readFailure(agent, new Error(CANNOT_READ))) };
 }
 
-/** Asks a joined device to read its own CLI. Offline answers with the last reading, or "Device offline". */
 async function readJoined(
   agent: UsageAgentName,
   seat: UsageSeat,
@@ -134,11 +121,6 @@ async function readJoined(
   }
 }
 
-/**
- * Seats that report the same account are one row, which lists every device. The row keeps the first
- * seat that reported figures, so an offline or failed device does not hide a reading. A seat with no
- * known account is never merged.
- */
 function merge(rows: readonly SeatRow[]): Array<SeatRow & { readonly devices: readonly string[] }> {
   const groups = new Map<string, SeatRow[]>();
   const out: SeatRow[][] = [];

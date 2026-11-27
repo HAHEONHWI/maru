@@ -8,12 +8,9 @@ export type AcpEndRun = "succeeded" | "failed" | "stopped";
 
 export interface AcpEndInput {
   readonly code: number | null;
-  /** A prompt is still in flight. */
   readonly turnOpen: boolean;
-  /** A step from this turn is still running. */
   readonly stepOpen: boolean;
   readonly failure: string | null;
-  /** Link failure that is not the agent's own exit. */
   readonly link: string | null;
   readonly endSignal: AcpEndSignal | null;
   readonly stopping: boolean;
@@ -35,10 +32,6 @@ export function openStepIds(rows: readonly TranscriptRow[]): readonly string[] {
   return ids;
 }
 
-/**
- * How an ACP Worker ends. A transport drop or a relay end is never success.
- * A zero exit is success only after the turn and its steps have already finished.
- */
 export function decideAcpEnd(input: AcpEndInput): AcpEndDecision {
   if (input.stopping) return { run: "stopped", progress: null, signal: "agent-exit", detail: "stopped" };
   if (linkClosed(input)) {

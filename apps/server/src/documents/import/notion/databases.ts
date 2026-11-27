@@ -68,7 +68,6 @@ interface RawSource {
   readonly piece: TextPiece;
 }
 
-/** Each data source becomes a collection. Several data sources share one page. */
 export async function readNotionDatabases(options: ReadDatabasesOptions): Promise<DatabaseRead> {
   const seen = new Set<string>();
   const listed = await options.client.searchDatabases();

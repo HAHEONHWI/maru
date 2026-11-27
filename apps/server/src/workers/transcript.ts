@@ -39,7 +39,6 @@ export interface TranscriptHost extends LoopHost {
 export interface TranscriptRun {
   readonly id: string;
   readonly startedAt: number;
-  /** The run folder on the Worker's device. On an ssh device the session file must be newer than its `started_at`. */
   readonly dir?: string;
 }
 
@@ -153,10 +152,6 @@ async function followOnce(host: TranscriptHost, worker: Worker, locate: () => Pr
   applyAppended(host, worker.id, follower, follow, appended);
 }
 
-/**
- * A Worker on an ssh device: the session file is found with one ssh command, then followed by a
- * long-lived `tail -F` over ssh. Each watch tick re-arms the reader if it ended.
- */
 async function followRemote(
   host: TranscriptHost,
   worker: Worker,
@@ -209,7 +204,6 @@ export function forgetTranscript(db: DatabaseSync, workerId: string): void {
   closeRemoteTail(db, workerId);
 }
 
-/** Ends every ssh reader when the daemon stops. */
 export function closeTranscriptFollows(db: DatabaseSync): void {
   closeRemoteTails(db);
 }
@@ -259,7 +253,6 @@ function storedIds(db: DatabaseSync, conversationId: string | null, run: string)
   return rows.map((row) => text(row, "id"));
 }
 
-/** Stores reduced rows from a joined device. The ids already stored for this run are read again, so a second pull does not insert them twice. */
 export function relayTranscriptRows(host: LoopHost, workerId: string, run: string, changes: readonly RowChange[]): void {
   if (changes.length === 0) return;
   const worker = readWorker(host.db, workerId);

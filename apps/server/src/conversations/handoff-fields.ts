@@ -9,21 +9,18 @@ export interface MentionedBot {
   readonly name: string;
 }
 
-/** A stored direct-chat handoff row, or null when the value is a relay record or absent. */
 export function readHandoffBrief(value: unknown): HandoffBrief | null {
   if (value === undefined || value === null) return null;
   const parsed = parse(handoffBrief, value);
   return parsed.ok ? parsed.value : null;
 }
 
-/** A stored reply-card link, or null when the value is absent or not a link. */
 export function readHandoffLink(value: unknown): HandoffLink | null {
   if (value === undefined || value === null) return null;
   const parsed = parse(handoffLink, value);
   return parsed.ok ? parsed.value : null;
 }
 
-/** The `mentioned` list stored on a direct-chat user message. Bad entries are dropped. */
 export function readMentioned(value: unknown): MentionedBot[] {
   if (!Array.isArray(value)) return [];
   const found: MentionedBot[] = [];
@@ -36,7 +33,6 @@ export function readMentioned(value: unknown): MentionedBot[] {
   return found;
 }
 
-/** Asks the current bot to decide, per mentioned bot, whether the message is work for it. */
 export function handoffCue(mentioned: readonly MentionedBot[]): string {
   const list = mentioned.map((bot) => `${bot.name} (${bot.id})`).join(", ");
   return [
@@ -48,7 +44,6 @@ export function handoffCue(mentioned: readonly MentionedBot[]): string {
   ].join(" ");
 }
 
-/** The muted note shown when the bot did not hand off. */
 export function skippedText(name: string, reason: string | null): string {
   const line = reason === null ? "" : reason.replace(/\s+/g, " ").trim();
   if (line.length === 0) return `Not handed off to ${name}`;

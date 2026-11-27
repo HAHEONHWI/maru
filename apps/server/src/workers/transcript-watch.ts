@@ -9,10 +9,6 @@ interface Armed {
 const watches = new WeakMap<DatabaseSync, Map<string, Armed>>();
 const chains = new WeakMap<DatabaseSync, Map<string, Promise<void>>>();
 
-/**
- * Runs follows for one Worker one at a time.
- * The file watch and the poll both call in, and the in-memory offset must not be read twice.
- */
 export function serializeFollow(db: DatabaseSync, workerId: string, run: () => Promise<void>): Promise<void> {
   const known = chainMap(db);
   const previous = known.get(workerId) ?? Promise.resolve();
@@ -27,7 +23,6 @@ export function serializeFollow(db: DatabaseSync, workerId: string, run: () => P
   return next;
 }
 
-/** Watches the session file so a new line is read without waiting for the next poll. Errors leave the poll in charge. */
 export function armTranscriptWatch(db: DatabaseSync, workerId: string, path: string, run: () => Promise<void>): void {
   const known = watchMap(db);
   const current = known.get(workerId);

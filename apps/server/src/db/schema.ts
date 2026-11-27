@@ -9,7 +9,6 @@ export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
 
 const SHIPPED_TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
-/** The list migration 12 shipped with. It stays as it is so that migration does not change. */
 const CONNECT_TURN_TRIGGERS = [...SHIPPED_TURN_TRIGGERS, "connect"] as const;
 export const TURN_TRIGGERS = [...CONNECT_TURN_TRIGGERS, "wake"] as const;
 export type TurnTrigger = (typeof TURN_TRIGGERS)[number];
@@ -29,7 +28,6 @@ export type ModelListState = (typeof MODEL_LIST_STATES)[number];
 export const APPROVAL_STATUSES = ["pending", "allow-once", "deny"] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
-/** Domain tables created by migration 1. */
 export const PHASE_0_1_TABLES = [
   "accounts",
   "approvals",
@@ -46,14 +44,12 @@ export const PHASE_0_1_TABLES = [
   "turns",
 ] as const;
 
-/** §3.2 tables created by a later phase, not by migration 1. */
 export const DEFERRED_TABLES: readonly string[] = [];
 
 export interface Migration {
   readonly version: number;
   readonly name: string;
   readonly sql: string;
-  /** SQLite ignores `PRAGMA foreign_keys` inside the migration transaction. */
   readonly foreignKeys?: "off";
 }
 
@@ -78,10 +74,6 @@ const accountKinds = sqlTextList(ACCOUNT_KINDS);
 const modelListStates = sqlTextList(MODEL_LIST_STATES);
 const approvalStatuses = sqlTextList(APPROVAL_STATUSES);
 
-/**
- * `events.seq` is AUTOINCREMENT so the 30-day trim can delete
- * rows without reusing a seq a client has already applied.
- */
 const PHASE_0_PHASE_1_SQL = `
 CREATE TABLE devices (
   id TEXT PRIMARY KEY,
@@ -354,7 +346,6 @@ ALTER TABLE approvals ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask' CHECK (kind IN
 ALTER TABLE approvals ADD COLUMN preview TEXT CHECK (preview IS NULL OR json_valid(preview));
 `;
 
-/** SQLite cannot widen the kind check, so the table is rebuilt. Foreign keys are off for the swap. */
 const RUN_CARD_SQL = `
 CREATE TABLE approvals_run (
   id TEXT PRIMARY KEY,
@@ -384,7 +375,6 @@ ALTER TABLE approvals_run RENAME TO approvals;
 CREATE INDEX approvals_pending ON approvals (expires_at) WHERE status = 'pending';
 `;
 
-/** Rows from before this column get their time from expires_at minus the ten-minute approval TTL. */
 const APPROVAL_CREATED_SQL = `
 ALTER TABLE approvals ADD COLUMN created_at TEXT;
 UPDATE approvals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at, '-600 seconds');
@@ -400,10 +390,6 @@ CREATE TABLE entry_skips (
 );
 `;
 
-/**
- * SQLite cannot alter the kind check. `models` and `entry_skips` reference
- * `accounts`, so foreign keys are off only while this table is rebuilt.
- */
 const CHATGPT_ACCOUNT_SQL = `
 CREATE TABLE accounts_chatgpt (
   id TEXT PRIMARY KEY,
@@ -793,11 +779,6 @@ CREATE INDEX hook_runs_turn ON hook_runs (turn_id);
 
 const wakeTurnTriggers = sqlTextList(TURN_TRIGGERS);
 
-/**
- * Spec 0037. SQLite cannot alter the trigger check, so `turns` is rebuilt with
- * every column and its index. `messages` and `workers` refer to it by name, so
- * foreign keys are off while it is rebuilt.
- */
 const WAKES_SQL = `
 CREATE TABLE turns_wake (
   id TEXT PRIMARY KEY,
@@ -913,10 +894,6 @@ CREATE TABLE skill_versions (
 );
 `;
 
-/**
- * Spec 0036: the loop is on by default. A stored setting that says off is
- * turned on once, here. `maru skill loop off` after this stays off.
- */
 const SKILL_LOOP_ON_SQL = `
 UPDATE settings
 SET value = json_set(value, '$.enabled', json('true'), '$.enabledAt', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -926,7 +903,6 @@ WHERE key = 'skill_loop' AND json_valid(value) AND json_type(value) = 'object'
 ALTER TABLE skill_proposals ADD COLUMN notice_turn_id TEXT;
 `;
 
-/** A plugin connector's folder under `<data>/plugins/<plugin>` becomes relative to the data directory (#665). */
 const PLUGIN_CWD_SQL = `
 UPDATE connectors
 SET cwd = substr(cwd, instr(cwd || '/', '/plugins/' || plugin_id || '/') + 1)
@@ -934,14 +910,12 @@ WHERE plugin_id IS NOT NULL AND cwd LIKE '/%'
   AND instr(cwd || '/', '/plugins/' || plugin_id || '/') > 0;
 `;
 
-/** Every run is Full access. Old permission rows and allowlists no longer restrict anything (#750). */
 const FULL_ACCESS_SQL = `
 UPDATE bots SET permission_mode = 'full', allowlist = '[]';
 UPDATE conversations SET permission_mode = NULL;
 UPDATE settings SET value = '"full"' WHERE key = 'permission';
 `;
 
-/** Spec 0040: every notes table. Later issues fill them and create none. */
 const NOTES_SQL = `
 CREATE TABLE notes (
   id TEXT PRIMARY KEY,
@@ -1059,12 +1033,6 @@ SELECT 'data.id', json_quote(lower(hex(randomblob(16))))
 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'data.id');
 `;
 
-/**
- * Spec 0040 §6.3. Fresh installs create the old tables in version 33, then this
- * migration renames them. Text columns become maru://document/<id> here.
- * The Yjs blob is rewritten afterwards in JavaScript: a SQL replace changes the
- * string length inside the update and breaks the document.
- */
 const DOCUMENTS_RENAME_SQL = `
 DROP TABLE notes_fts;
 ALTER TABLE notes RENAME TO documents;
@@ -1107,12 +1075,6 @@ INSERT INTO documents_fts(documents_fts) VALUES('rebuild');
 UPDATE settings SET key = 'documents.plugin.seeded' WHERE key = 'notes.plugin.seeded';
 `;
 
-/**
- * Spec 0040 §2.2. A document a bot sent remembers its conversation and NFC file
- * name. Person and import rows leave both null. SQLite treats those nulls as
- * distinct, so they do not collide. No foreign key: removing a conversation
- * must not fail because a document still names it.
- */
 const DOCUMENT_CONVERSATION_SQL = `
 ALTER TABLE documents ADD COLUMN conversation TEXT;
 ALTER TABLE documents ADD COLUMN name TEXT;

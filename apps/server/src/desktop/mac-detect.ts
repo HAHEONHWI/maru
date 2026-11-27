@@ -1,7 +1,6 @@
 import type { AgentReport } from "../agents/agents.js";
 import { detectEngine, type Runner, type WorkerEngine } from "../engines/worker.js";
 
-/** Installed CLI probes. These are not conversation workers. */
 const CUA_DRIVER: WorkerEngine = {
   name: "cua-driver",
   label: "cua-driver",

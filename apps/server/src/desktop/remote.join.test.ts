@@ -34,7 +34,6 @@ interface World {
   readonly mac: Mac;
 }
 
-/** A Linux primary that stands for the home server, and a joined daemon that stands for a Mac with fake cua-driver and Aside. */
 async function world(): Promise<World> {
   const server = tempHome();
   const primary = await startDaemon({

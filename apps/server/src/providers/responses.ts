@@ -6,7 +6,6 @@ import { buildRequest, type BuiltRequest } from "./request.js";
 import { planUsageFromHeaders } from "./usage.js";
 import { ProviderError, isHttpAccount, type FetchLike, type HttpAccount, type ModelCatalog, type ModelRequest, type Provider, type ProviderAccount } from "./types.js";
 
-/** Fields the ChatGPT plan preview rejects. The API-key body still sends `max_output_tokens`. */
 const PLAN_OMIT = new Set([
   "background",
   "conversation",

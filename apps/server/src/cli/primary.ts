@@ -27,7 +27,6 @@ export type PrimaryArgs =
   | { readonly action: "status" }
   | PrimaryHostArgs;
 
-/** Host commands that run on this computer, not over the socket. Only `follow` is listed in the help. */
 export type PrimaryHostArgs =
   | { readonly action: "prepare"; readonly move: string | null }
   | { readonly action: "retire" }
@@ -151,7 +150,6 @@ function parseReceive(argv: readonly string[]): PrimaryHostArgs {
   return { action: "receive", move, from };
 }
 
-/** A reach on the command line: a ws or wss URL, or `ssh:<host>` with an optional `:<port>`. */
 export function parseReach(value: string): Reach {
   if (/^wss?:\/\/\S+$/.test(value)) return { kind: "address", url: value };
   const ssh = /^ssh:([^:\s]+)(?::(\d{1,5}))?$/.exec(value);
@@ -218,7 +216,6 @@ export async function runPrimary(
   };
 }
 
-/** Polls `primary.status` until the move is handed over or cancelled. */
 async function waitForMove(
   socketPath: string,
   env: NodeJS.ProcessEnv | undefined,
@@ -235,7 +232,6 @@ async function waitForMove(
   }
 }
 
-/** `primary.status`, or the record beside the data directory once retire has stopped the service. */
 async function moveStatus(
   socketPath: string,
   env: NodeJS.ProcessEnv | undefined,
@@ -265,7 +261,6 @@ export async function askOnce(question: string): Promise<boolean> {
   }
 }
 
-/** An ssh device is reached at its alias. Any other device needs `--reach`. */
 async function defaultReach(
   socketPath: string,
   env: NodeJS.ProcessEnv | undefined,

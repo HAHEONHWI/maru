@@ -26,8 +26,6 @@ import {
   type UnattendedSealing,
 } from "./target.js";
 
-/** Two daemons in temporary folders for a move: the source, and a target driven in this process. */
-
 export const API_KEY = "test-api-key-0123456789abcdef";
 export const SSH_REACH = { kind: "ssh", host: "test-box", port: 8787 } as const;
 const running: RunningDaemon[] = [];
@@ -41,10 +39,6 @@ function closeHeld(server: Server): Promise<void> {
   });
 }
 
-/**
- * Binds 127.0.0.1:0 and keeps the socket until `release`. A probe that binds
- * and then closes lets another test take the same port before this one listens.
- */
 export async function holdLoopbackPort(): Promise<{
   readonly port: number;
   readonly release: () => Promise<void>;
@@ -76,22 +70,18 @@ export async function stopDaemons(): Promise<void> {
   for (const server of heldPorts.splice(0)) await closeHeld(server);
 }
 
-/** Closes one daemon that a test started, as a stopped service would. */
 export async function stopDaemon(daemon: RunningDaemon): Promise<void> {
   const at = running.indexOf(daemon);
   if (at >= 0) running.splice(at, 1);
   await daemon.close();
 }
 
-/** Daemon options a test adds to the source. */
 export type SourceOptions = Partial<
   Pick<ServeOptions, "retire" | "dialReach" | "port">
 > & {
-  /** Runs while a placeholder still owns `port`, just before the daemon binds it. */
   readonly beforeListen?: () => Promise<void>;
 };
 
-/** A hand-over that never reaches the target, so the move stays `carried`. */
 export const NEVER_HANDED_OVER: SourceOptions = {
   dialReach: () => new Promise(() => undefined),
 };
@@ -104,17 +94,12 @@ export interface Daemon {
 export interface TargetSide {
   readonly home: string;
   readonly dataDir: string;
-  /** The held daemon that receive started, once it has. */
   daemon: Daemon | null;
-  /** Each bundle the target pulled, as bytes. */
   readonly bundles: Buffer[];
-  /** The port the held daemon listens on: 0 for any, or a fixed one that a move's address reaches. */
   readonly port: number;
-  /** Closes the placeholder that owns `port`, once, so the held daemon can bind it. */
   releasePort?: () => Promise<void>;
 }
 
-/** How a test bends the target's side of the carry. */
 export interface Bend {
   sealing?: UnattendedSealing;
   token?: (token: string) => string;
@@ -127,7 +112,6 @@ export function targetSide(port = 0): TargetSide {
   return { home, dataDir, daemon: null, bundles: [], port };
 }
 
-/** The source with a bot, a routine, a skill, an API-key account, a hook, and an ssh device for the target. */
 export async function sourceWithData(
   target: TargetSide,
   bend: Bend = {},
@@ -187,7 +171,6 @@ export async function sourceWithData(
   return { ...source, dataDirPath: dataDir, home, primary };
 }
 
-/** The target's side, run in this process instead of over ssh. */
 export function localTarget(target: TargetSide, bend: Bend): CarryTarget {
   const probe = {
     dataDir: target.dataDir,
@@ -229,7 +212,6 @@ export function localTarget(target: TargetSide, bend: Bend): CarryTarget {
   };
 }
 
-/** tmux 3.4, and a systemd user manager when the target seals with systemd. */
 function fakeHost(sealing: UnattendedSealing): CommandRunner {
   return (command) =>
     Promise.resolve({
@@ -239,7 +221,6 @@ function fakeHost(sealing: UnattendedSealing): CommandRunner {
     });
 }
 
-/** Starts a move to `dev-ssh` and waits until it leaves `waitWhile`. */
 export async function carry(
   source: Daemon,
   id: string,
@@ -262,7 +243,6 @@ export async function carry(
   throw new Error("the move did not end");
 }
 
-/** A daemon with its own systemd credential, so each home seals under its own key. */
 export async function serve(
   dataDir: string,
   home: string,

@@ -18,20 +18,14 @@ export interface PrimaryHostOptions {
   readonly dataDir: string;
   readonly home: string;
   readonly env: NodeJS.ProcessEnv;
-  /** Asks once on a terminal. Tests answer it. */
   readonly ask?: (question: string) => Promise<boolean>;
   readonly platform: NodeJS.Platform;
   readonly stdinText?: string;
   readonly run?: CommandRunner;
   readonly uid?: number;
-  /** Installs and starts the service, as `maru service install` does. */
   readonly installService: () => Promise<void>;
 }
 
-/**
- * The host commands of a move: `prepare` and `receive` on the target,
- * `retire` on the source, and `follow` on a joined device.
- */
 export async function runPrimaryHost(
   args: PrimaryHostArgs,
   options: PrimaryHostOptions,

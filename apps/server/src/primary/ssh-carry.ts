@@ -7,7 +7,6 @@ import { DaemonError, errorCode } from "../daemon/errors.js";
 import type { CarryTarget, CarryTargets } from "./carry.js";
 import type { Prepared, TargetFacts } from "./target.js";
 
-/** The forward options of spec 0038. No multiplexing, so `-R` belongs to this one command. */
 const SSH_OPTIONS = [
   "BatchMode=yes",
   "ConnectTimeout=8",
@@ -19,7 +18,6 @@ const SSH_OPTIONS = [
   "StrictHostKeyChecking=yes",
 ].flatMap((option) => ["-o", option]);
 
-/** The command an ssh session runs. The installer puts `maru` in ~/.local/bin, which a non-login shell may not have. */
 const MARU = 'PATH="$HOME/.local/bin:$PATH" maru';
 const NOT_FOUND = 127;
 const TIMEOUT_MS = 30 * 60_000;
@@ -37,12 +35,10 @@ export type SshRun = (
 
 export interface SshCarryOptions {
   readonly host: string;
-  /** The installer copy that `install.sh --server` keeps in the server install directory. */
   readonly serverDir: string;
   readonly run?: SshRun;
 }
 
-/** An ssh device is carried to over ssh. Other kinds are not carried to yet. */
 export function sshCarryTargets(
   env: NodeJS.ProcessEnv,
   home = homedir(),
@@ -56,7 +52,6 @@ export function sshCarryTargets(
       : null;
 }
 
-/** The target side of a move to an ssh device: each step is one `ssh` command. */
 export function sshCarryTarget(options: SshCarryOptions): CarryTarget {
   const run = options.run ?? spawnSsh;
   const remote = async (
@@ -88,7 +83,6 @@ export function sshCarryTarget(options: SshCarryOptions): CarryTarget {
   };
 }
 
-/** Sends this computer's installer copy over ssh, pinned to the release it installed. */
 async function install(
   options: SshCarryOptions,
   remote: (command: string, stdin?: string) => Promise<SshResult>,
@@ -132,7 +126,6 @@ function lastLine(text: string): string | null {
   return lines.at(-1)?.replace(/^maru: /, "") ?? null;
 }
 
-/** The port the reverse forward binds on the target. Not the source's port, which a Maru there may hold. */
 function farPort(): number {
   return randomInt(20_000, 60_000);
 }

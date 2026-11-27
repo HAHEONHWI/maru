@@ -4,12 +4,10 @@ import type { ImportKind } from "./types.js";
 
 const ALIAS = "alias:";
 
-/** The generated page that holds one source's tree. */
 export function rootSourceId(label: string): string {
   return `maru:root:${label}`;
 }
 
-/** The generated "Import report" document. */
 export function reportSourceId(label: string): string {
   return `maru:report:${label}`;
 }
@@ -28,11 +26,6 @@ export function isReservedSource(sourceId: string): boolean {
   return sourceId.startsWith("maru:root:") || sourceId.startsWith("maru:report:");
 }
 
-/**
- * `import_sources` allows one row id per kind. The first source id of a document
- * uses the document id. A merged source id uses a distinct alias that still
- * resolves to that document (spec 0040 §7.2).
- */
 export function aliasRowId(documentId: string, sourceId: string): string {
   return `${ALIAS}${documentId}/${sourceId}`;
 }
@@ -49,7 +42,6 @@ export function lookupSource(db: DatabaseSync, kind: ImportKind, sourceId: strin
   return found === null ? null : found.documentId;
 }
 
-/** The document id for a source id, and whether that id is a merged alias. */
 export function lookupBinding(
   db: DatabaseSync,
   kind: ImportKind,

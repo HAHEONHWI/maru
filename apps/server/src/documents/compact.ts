@@ -6,11 +6,6 @@ import { loadDocumentDoc } from "./docs.js";
 import { readDocumentRow, readDocumentUpdates } from "./record.js";
 import { keptUpdateSeq } from "./revisions.js";
 
-/**
- * Merge `ystate` and every update of one document. Callers own the transaction.
- * An update that a revision still names stays, with the state before it folded
- * into `ystate`, so revert can still see that write after compaction.
- */
 export function compactDocument(db: DatabaseSync, id: string): void {
   const row = readDocumentRow(db, id);
   if (row === null) return;
@@ -27,7 +22,6 @@ export function compactDocument(db: DatabaseSync, id: string): void {
   db.prepare("DELETE FROM document_updates WHERE document = ? AND seq < ?").run(id, limit);
 }
 
-/** Compact every document that still has updates. The daily job uses this. */
 export function compactPending(db: DatabaseSync): void {
   const rows = db.prepare("SELECT DISTINCT document FROM document_updates").all();
   for (const row of rows) {

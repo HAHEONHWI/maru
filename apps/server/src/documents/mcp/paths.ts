@@ -1,4 +1,3 @@
-/** A document the path resolver can see. Trashed documents are not path candidates. */
 export interface PathDocument {
   readonly id: string;
   readonly title: string;
@@ -11,7 +10,6 @@ export type ResolvedDocument =
   | { readonly status: "many"; readonly documents: readonly PathDocument[] }
   | { readonly status: "none" };
 
-/** Titles of the ancestors and the document, joined with `/`. */
 export function pathOf(documents: readonly PathDocument[], id: string): string {
   const byId = new Map(documents.map((document) => [document.id, document]));
   const titles: string[] = [];
@@ -25,10 +23,6 @@ export function pathOf(documents: readonly PathDocument[], id: string): string {
   return titles.join("/");
 }
 
-/**
- * An id wins over a path. A path walks titles from the root: exact, then
- * case-insensitive. Several documents with the same path stay ambiguous.
- */
 export function resolveRef(documents: readonly PathDocument[], ref: string): ResolvedDocument {
   const live = documents.filter((document) => document.trashedAt === null);
   const byId = live.find((document) => document.id === ref);
