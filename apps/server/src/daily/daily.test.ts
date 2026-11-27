@@ -101,6 +101,7 @@ function fakeParts(memoryFails: boolean, calls: string[]): DailyParts {
     media: record("media"),
     models: record("models"),
     documents: record("documents"),
+    workspace: record("workspace"),
   };
 }
 
@@ -113,13 +114,13 @@ describe("nextDailyRun", () => {
 });
 
 describe("runDailyJob", () => {
-  it("runs all five parts once in order and reports them ok", async () => {
+  it("runs all six parts once in order and reports them ok", async () => {
     const fixture = await open();
     const calls: string[] = [];
     const report = await runDailyJob(host(fixture), fakeParts(false, calls));
 
-    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok", documents: "ok" });
-    expect(calls).toEqual(["memory", "workers", "media", "models", "documents"]);
+    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok", documents: "ok", workspace: "ok" });
+    expect(calls).toEqual(["memory", "workers", "media", "models", "documents", "workspace"]);
   });
 
   it("cleans the bot folder, prunes old Workers and collects old media", async () => {
@@ -130,7 +131,7 @@ describe("runDailyJob", () => {
 
     const report = await runDailyJob(host(fixture));
 
-    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok", documents: "ok" });
+    expect(report).toEqual({ memory: "ok", workers: "ok", media: "ok", models: "ok", documents: "ok", workspace: "ok" });
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
     expect(workerCount(fixture.db)).toBe(0);
@@ -145,8 +146,8 @@ describe("runDailyJob", () => {
       fakeParts(true, calls),
     );
 
-    expect(report).toEqual({ memory: "failed", workers: "ok", media: "ok", models: "ok", documents: "ok" });
-    expect(calls).toEqual(["memory", "workers", "media", "models", "documents"]);
+    expect(report).toEqual({ memory: "failed", workers: "ok", media: "ok", models: "ok", documents: "ok", workspace: "ok" });
+    expect(calls).toEqual(["memory", "workers", "media", "models", "documents", "workspace"]);
     expect(warnings).toHaveLength(1);
   });
 

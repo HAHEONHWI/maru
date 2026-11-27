@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { runDueBackup } from "../backup/schedule.js";
 import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
 import { compactPending } from "../documents/compact.js";
 import { cleanBotFolder } from "./memory.js";
 import { collectMedia, pruneWorkers, retainDocuments } from "./retention.js";
+import { forgetOldWorkspaceData } from "../connectors/workspace-data.js";
 
 export const DAILY_HOUR = 4;
 
@@ -31,6 +33,7 @@ export interface DailyReport {
   readonly media: "ok" | "failed";
   readonly models: "ok" | "failed";
   readonly documents: "ok" | "failed";
+  readonly workspace: "ok" | "failed";
 }
 
 export interface DailyParts {
@@ -39,6 +42,7 @@ export interface DailyParts {
   readonly media: (host: DailyHost) => void | Promise<void>;
   readonly models: (host: DailyHost) => void | Promise<void>;
   readonly documents: (host: DailyHost) => void | Promise<void>;
+  readonly workspace: (host: DailyHost) => void | Promise<void>;
 }
 
 type Outcome = "ok" | "failed";
@@ -56,6 +60,7 @@ export async function runDailyJob(host: DailyHost, parts: DailyParts = DEFAULT_P
     media: await attempt(host, "media", () => parts.media(host)),
     models: await attempt(host, "models", () => parts.models(host)),
     documents: await attempt(host, "documents", () => parts.documents(host)),
+    workspace: await attempt(host, "workspace", () => parts.workspace(host)),
   };
   try {
     await runDueBackup(host);
@@ -131,6 +136,10 @@ const DEFAULT_PARTS: DailyParts = {
     const removed = retainDocuments(host.db, host.now());
     compactPending(host.db);
     if (removed.length > 0) host.hub.flush();
+  },
+  workspace: (host) => {
+    const removed = withTransaction(host.db, () => forgetOldWorkspaceData(host.db, host.now()));
+    if (removed > 0) host.hub.flush();
   },
 };
 
