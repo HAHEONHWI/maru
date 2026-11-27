@@ -3,6 +3,7 @@ import type { ChoiceCard as ChoiceCardData, ChoiceOption, Message } from '../../
 import { useAssistant } from './context'
 import { Icon } from './icons'
 import './choice-card.css'
+import { useT } from '../i18n'
 
 type Shown = { state: 'open' } | { state: 'picked'; key: string } | { state: 'text' }
 
@@ -35,6 +36,7 @@ export function ChoiceCard({
   card: ChoiceCardData
   keys: boolean
 }) {
+  const t = useT()
   const { store } = useAssistant()
   const [sent, setSent] = useState<string | null>(null)
   const once = useRef(false)
@@ -71,7 +73,9 @@ export function ChoiceCard({
     >
       <header className="choice-card-head">
         <span className="choice-card-title">{card.question}</span>
-        {shown.state === 'text' && <span className="choice-card-state">Answered in chat</span>}
+        {shown.state === 'text' && (
+          <span className="choice-card-state">{t('chat.choice.answeredInChat')}</span>
+        )}
       </header>
       <ul className="choice-card-options">
         {card.options.map((option) => {

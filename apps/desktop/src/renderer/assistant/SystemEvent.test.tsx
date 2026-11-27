@@ -149,6 +149,7 @@ describe('SystemEvent', () => {
       {
         kind: 'inter-session',
         label: 'Message from Lead and you',
+        senderName: 'Lead and you',
         rawText: 'Check the dock.',
         sourceAgentId: 'lead',
         sourceSessionKey: 'agent:lead:main',

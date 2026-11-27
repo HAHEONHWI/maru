@@ -3,6 +3,7 @@ import { ANOTHER_BOT, isHumanSlug, readableBotName } from '../../shared/botDispl
 import { readDirectGroupMarker, readDirectGroupName } from '../../shared/groupRouting'
 import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
 import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/sessionPreview'
+import { t } from '../i18n'
 
 export { isSchedulerProvenance }
 
@@ -51,6 +52,8 @@ export type SystemEvent = {
   sourceSessionKey?: string
   groupId?: string
   groupName?: string
+  senderName?: string
+  teamName?: string
   actions?: readonly SystemEventAction[]
   speakUpCase?: MemorySpeakUpCase
 }
@@ -79,7 +82,7 @@ export function readDirectGroupOrigin(
   const groupName = explicitName || fieldName || undefined
   if (!groupId && !groupName) return null
   const preambleName = marker ? readDirectGroupName(message.text) : null
-  const fallbackName = groupName ?? preambleName ?? groupId ?? 'team'
+  const fallbackName = groupName ?? preambleName ?? groupId ?? t('chat.event.team')
   return {
     ...(groupId ? { groupId } : {}),
     ...(groupName ? { groupName } : {}),
@@ -150,33 +153,44 @@ function fromProvenance(message: Message): SystemEvent | null {
 
   if (provenance.kind === 'inter_session') {
     if (SUBAGENT_COMPLETION_TOOLS.has(tool) || provenance.sourceRole === 'subagent') {
-      return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
-    }
-    if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
-      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'team'
-      return event('group-message', `from team ${slug}`, message, {
+      return event('subagent', t('chat.event.subagentFinished'), message, {
         sourceSessionKey,
         sourceAgentId,
       })
     }
+    if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
+      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? t('chat.event.team')
+      return event('group-message', t('chat.event.fromTeam', { name: slug }), message, {
+        sourceSessionKey,
+        sourceAgentId,
+        teamName: slug,
+      })
+    }
     const name = messageFromName({ senderName: message.senderName, sourceAgentId })
-    return event('inter-session', `Message from ${name}`, message, {
+    return event('inter-session', t('chat.event.messageFrom', { name }), message, {
       sourceSessionKey,
       sourceAgentId,
+      senderName: name,
     })
   }
 
   if (provenance.kind === 'internal_system') {
     if (tool === 'exec') {
-      return event('background-task', 'Background task finished', message, {
+      return event('background-task', t('chat.event.backgroundTaskFinished'), message, {
         sourceSessionKey,
         sourceAgentId,
       })
     }
     if (SCHEDULER_SOURCE_TOOLS.has(tool)) {
-      return event('routine', 'Routine ran', message, { sourceSessionKey, sourceAgentId })
+      return event('routine', t('chat.event.routineRan'), message, {
+        sourceSessionKey,
+        sourceAgentId,
+      })
     }
-    return event('internal', 'System notice', message, { sourceSessionKey, sourceAgentId })
+    return event('internal', t('chat.event.systemNotice'), message, {
+      sourceSessionKey,
+      sourceAgentId,
+    })
   }
 
   return null
@@ -187,10 +201,16 @@ export function readSystemEvent(message: Message): SystemEvent | null {
 
   const directGroup = readDirectGroupOrigin(message)
   if (directGroup) {
-    return event('group-message', `from team ${directGroup.fallbackName}`, message, {
-      ...(directGroup.groupId ? { groupId: directGroup.groupId } : {}),
-      ...(directGroup.groupName ? { groupName: directGroup.groupName } : {}),
-    })
+    return event(
+      'group-message',
+      t('chat.event.fromTeam', { name: directGroup.fallbackName }),
+      message,
+      {
+        teamName: directGroup.fallbackName,
+        ...(directGroup.groupId ? { groupId: directGroup.groupId } : {}),
+        ...(directGroup.groupName ? { groupName: directGroup.groupName } : {}),
+      },
+    )
   }
 
   if (message.provenance?.kind === 'external_user') return null
@@ -198,7 +218,7 @@ export function readSystemEvent(message: Message): SystemEvent | null {
   const fromMeta = fromProvenance(message)
   if (fromMeta) return fromMeta
 
-  return message.display === false ? event('internal', 'System notice', message) : null
+  return message.display === false ? event('internal', t('chat.event.systemNotice'), message) : null
 }
 
 export function systemEventIcon(

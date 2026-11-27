@@ -4,6 +4,7 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import type { ArtifactVersions } from './artifactVersions'
 import type { MessageTargets } from './messages'
 import type { SessionReactions } from './reactions'
+import { formatDateTime } from '../i18n'
 
 export const EMPTY_MENTION_MEMBERS: readonly GroupMemberName[] = []
 
@@ -47,8 +48,9 @@ export const ThreadContext = createContext<ThreadServices>({
 
 export const MESSAGE_SHORTCUTS = 'R C Shift+C E G J +'
 
-const fullDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'short' })
-
 export function formatFullDate(timestamp: number): string {
-  return fullDate.format(timestamp).replace(/[\u202f\u00a0]/g, ' ')
+  return formatDateTime(timestamp, { dateStyle: 'full', timeStyle: 'short' }).replace(
+    /[\u202f\u00a0]/g,
+    ' ',
+  )
 }

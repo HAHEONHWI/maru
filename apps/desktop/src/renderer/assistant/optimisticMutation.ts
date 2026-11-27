@@ -1,4 +1,5 @@
 import { showToast } from './toasts'
+import { t } from '../i18n'
 
 export type MutationResult = { ok: true } | { ok: false; error: string }
 
@@ -31,7 +32,7 @@ export async function runOptimisticMutation<TSnapshot>(
       void runOptimisticMutation(mutation)
     })
   showToast(`${mutation.failureLabel}: ${result.error}`, {
-    label: 'Retry',
+    label: t('common.retry'),
     run: retry,
   })
   return false

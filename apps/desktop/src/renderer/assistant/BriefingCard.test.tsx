@@ -6,6 +6,7 @@ import { BriefingCard } from './BriefingCard'
 import type { BriefingRun } from './briefingFeed'
 import { formatTime } from './timeline'
 import { UiProvider } from './ui'
+import { setCurrentLanguage } from '../../shared/i18n'
 
 afterEach(() => cleanup())
 
@@ -99,5 +100,20 @@ describe('BriefingCard for a Maru Server routine run', () => {
     expect(screen.getByText('Every model in the chain failed.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Failed after 30s' }))
     expect(screen.getByText('Mail search')).toBeTruthy()
+  })
+})
+
+describe('BriefingCard in Korean', () => {
+  afterEach(() => setCurrentLanguage('en'))
+
+  it('renders Korean labels and a Korean failed badge', () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    render(
+      <UiProvider container={document.body}>
+        <BriefingCard run={{ ...run, error: true }} />
+      </UiProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Morning briefing 접기' })).toBeTruthy()
+    expect(screen.getByText('실패')).toBeTruthy()
   })
 })

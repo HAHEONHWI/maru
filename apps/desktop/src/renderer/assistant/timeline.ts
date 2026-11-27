@@ -17,6 +17,7 @@ import { stripGroupPreamble, stripInterSessionHeader } from '../../shared/groupR
 import type { ExchangeItem } from './exchangeFold'
 import type { BriefingFeedItem } from './briefingFeed'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
+import { formatDateTime, t } from '../i18n'
 
 export type Delivery =
   { state: 'delivered' } | { state: 'sending' } | { state: 'failed'; error: string }
@@ -84,15 +85,6 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 const CLOCK_SKEW_MS = 5_000
 
-const timeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
-const weekdayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long' })
-const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
-const dateYearFormat = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-})
-
 function plainSpaces(text: string): string {
   return text.replace(/[\u202f\u00a0]/g, ' ')
 }
@@ -104,7 +96,7 @@ function startOfDay(timestamp: number): number {
 }
 
 export function formatTime(timestamp: number): string {
-  return plainSpaces(timeFormat.format(timestamp))
+  return plainSpaces(formatDateTime(timestamp, { hour: 'numeric', minute: '2-digit' }))
 }
 
 export function calendarDaysAgo(timestamp: number, now: number): number {
@@ -114,13 +106,23 @@ export function calendarDaysAgo(timestamp: number, now: number): number {
 export function formatStamp(timestamp: number, now: number): string {
   const time = formatTime(timestamp)
   const daysAgo = calendarDaysAgo(timestamp, now)
-  if (daysAgo === 0) return `Today ${time}`
-  if (daysAgo === 1) return `Yesterday ${time}`
-  if (daysAgo === -1) return `Tomorrow ${time}`
-  if (Math.abs(daysAgo) < 7) return `${weekdayFormat.format(timestamp)} ${time}`
+  if (daysAgo === 0) return t('chat.stamp.today', { time })
+  if (daysAgo === 1) return t('chat.stamp.yesterday', { time })
+  if (daysAgo === -1) return t('chat.stamp.tomorrow', { time })
+  if (Math.abs(daysAgo) < 7) {
+    return t('chat.stamp.weekday', {
+      day: formatDateTime(timestamp, { weekday: 'long' }),
+      time,
+    })
+  }
   const sameYear = new Date(timestamp).getFullYear() === new Date(now).getFullYear()
-  const date = (sameYear ? dateFormat : dateYearFormat).format(timestamp)
-  return plainSpaces(`${date}, ${time}`)
+  const date = formatDateTime(
+    timestamp,
+    sameYear
+      ? { month: 'short', day: 'numeric' }
+      : { month: 'short', day: 'numeric', year: 'numeric' },
+  )
+  return plainSpaces(t('chat.stamp.date', { date, time }))
 }
 
 function needsStamp(previous: Message | undefined, message: Message): boolean {
@@ -464,7 +466,10 @@ export function buildTimeline(input: {
         kind: 'run-error',
         key: `run-error-${run.runId}`,
         at: run.endedAt ?? run.startedAt,
-        failure: { error: run.error ?? 'Run failed', model: run.failedModel ?? null },
+        failure: {
+          error: run.error ?? t('chat.runError.runFailed'),
+          model: run.failedModel ?? null,
+        },
         retry: index > lastTurnStart,
       })
     }
@@ -527,7 +532,7 @@ export function buildTimeline(input: {
       const folded = collapsedWork.get(message.id)
       const handledSilently = folded !== undefined
       const event = handledSilently
-        ? { ...systemEvent, label: `${systemEvent.label} · handled silently` }
+        ? { ...systemEvent, label: t('chat.event.handledSilently', { label: systemEvent.label }) }
         : systemEvent
       items.push({
         kind: 'system-event',
@@ -595,7 +600,7 @@ function handoffEvent(message: Message): SystemEvent | null {
   if (!handoff) return null
   return {
     kind: 'handoff',
-    label: `Handed to ${handoff.name}`,
+    label: t('chat.event.handedTo', { name: handoff.name }),
     rawText: handoff.brief,
     sourceAgentId: handoff.bot,
   }
@@ -840,7 +845,7 @@ export function buildGroupTimeline(input: {
         kind: 'run-error',
         key: `run-error-${key}`,
         at: message.timestamp,
-        failure: message.failure ?? { error: 'Run failed', model: null },
+        failure: message.failure ?? { error: t('chat.runError.runFailed'), model: null },
         retry: afterNewestUser(message, index, newestUser),
       })
     } else if (visible.kind === 'bubble') {

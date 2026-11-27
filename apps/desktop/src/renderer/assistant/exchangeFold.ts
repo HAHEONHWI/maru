@@ -1,6 +1,7 @@
 import type { Message } from '../../shared/assistant'
 import { botDisplayName, isHumanSlug } from '../../shared/botDisplayName'
 import type { ConversationItem } from './conversationFeed'
+import { t } from '../i18n'
 
 export type ExchangeLine = {
   id: string
@@ -168,7 +169,7 @@ function partiesOf(
   byId: Readonly<Record<string, string>>,
 ): ExchangeParty[] {
   const parties = bots.slice(0, 2).map((id) => ({ id, name: shownName(id, byId) }))
-  return parties.length > 0 ? parties : [{ id: '', name: 'bots' }]
+  return parties.length > 0 ? parties : [{ id: '', name: t('chat.exchange.bots') }]
 }
 
 function disclosure(parties: readonly ExchangeParty[]): string {

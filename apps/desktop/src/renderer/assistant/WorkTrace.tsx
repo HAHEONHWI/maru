@@ -13,6 +13,7 @@ import {
   workLabel,
   type LiveStepSummary,
 } from './work'
+import { useT } from '../i18n'
 
 function LiveSubagentButton({
   liveStep,
@@ -40,6 +41,7 @@ function LiveSubagentButton({
 }
 
 function LiveStepLine({ liveStep }: { liveStep: LiveStepSummary | null }) {
+  const t = useT()
   const thinking = liveStep === null
   return (
     <div
@@ -47,7 +49,7 @@ function LiveStepLine({ liveStep }: { liveStep: LiveStepSummary | null }) {
       data-testid={thinking ? 'work-live-thinking' : 'work-live-step'}
     >
       {liveStep ? <Icon name={liveStep.icon} size={14} /> : <span hidden />}
-      <span className="step-title">{liveStep ? liveStep.label : 'Thinking'}</span>
+      <span className="step-title">{liveStep ? liveStep.label : t('chat.work.thinking')}</span>
       <span className="work-live-detail" hidden={!liveStep?.detail}>
         {liveStep?.detail ?? ''}
       </span>
@@ -68,6 +70,7 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
 }
 
 function StepRowView({ step }: { step: RunStep }) {
+  const t = useT()
   const face = presentStep(step)
   const hasDetail = step.input !== null || step.output !== null
   return (
@@ -79,8 +82,8 @@ function StepRowView({ step }: { step: RunStep }) {
           {hasDetail && <Icon name="chevronDown" size={12} />}
         </Collapsible.Trigger>
         <Collapsible.Content className="step-detail">
-          {step.input !== null && <CodeBlock label="Arguments" text={step.input} />}
-          {step.output !== null && <CodeBlock label="Result" text={step.output} />}
+          {step.input !== null && <CodeBlock label={t('chat.draft.arguments')} text={step.input} />}
+          {step.output !== null && <CodeBlock label={t('chat.work.result')} text={step.output} />}
         </Collapsible.Content>
       </li>
     </Collapsible.Root>
@@ -99,11 +102,12 @@ const StepRow = memo(
 )
 
 export function WorkBody({ work, now }: { work: Work; now: number }) {
+  const t = useT()
   const steps = visibleSteps(work)
   return (
     <>
       {steps.length > 0 && (
-        <ul className="step-list" aria-label="Steps">
+        <ul className="step-list" aria-label={t('chat.work.steps')}>
           {steps.map((step) => (
             <StepRow key={step.id} step={step} />
           ))}
@@ -115,7 +119,11 @@ export function WorkBody({ work, now }: { work: Work; now: number }) {
             <Icon name="subagents" size={14} />
             {subagentGroupLabel(work.subagents)}
           </p>
-          <SubagentList subagents={work.subagents} now={now} label="Subagents" />
+          <SubagentList
+            subagents={work.subagents}
+            now={now}
+            label={t('chat.work.subagentsLabel')}
+          />
         </div>
       )}
     </>
@@ -123,6 +131,7 @@ export function WorkBody({ work, now }: { work: Work; now: number }) {
 }
 
 export function WorkTrace({ work }: { work: Work }) {
+  const t = useT()
   const running = work.state === 'running'
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
   const now = useNow(live, 1000)
@@ -139,7 +148,7 @@ export function WorkTrace({ work }: { work: Work }) {
         <Collapsible.Trigger
           className="work-toggle"
           disabled={!hasBody}
-          aria-label={running ? 'Working' : label}
+          aria-label={running ? t('chat.thread.working') : label}
         >
           <span aria-hidden="true">{label}</span>
           {hasBody && <Icon name="chevronRight" size={14} />}

@@ -2,6 +2,7 @@ import { isBriefingSession, type Message, type Routine, type Session } from '../
 import { routineRuns, type BriefingFeedItem, type BriefingRun } from './briefingFeed'
 import type { SystemEvent } from './sysEvents'
 import { formatStamp, type TimelineItem } from './timeline'
+import { t } from '../i18n'
 
 export type LocalSystemEvent = {
   id: string
@@ -171,35 +172,45 @@ export function diffRoutineEvents(
   for (const [id, routine] of nextById) {
     const prior = prevById.get(id)
     if (!prior) {
-      push(routine.agentId, `Routine created · ${routine.name}`, `Created routine ${routine.name}`)
+      push(
+        routine.agentId,
+        t('chat.routine.createdLabel', { name: routine.name }),
+        t('chat.routine.createdText', { name: routine.name }),
+      )
       continue
     }
     if (prior.enabled !== routine.enabled) {
       push(
         routine.agentId,
         routine.enabled
-          ? `Routine enabled · ${routine.name}`
-          : `Routine disabled · ${routine.name}`,
-        `${routine.enabled ? 'Enabled' : 'Disabled'} routine ${routine.name}`,
+          ? t('chat.routine.enabledLabel', { name: routine.name })
+          : t('chat.routine.disabledLabel', { name: routine.name }),
+        routine.enabled
+          ? t('chat.routine.enabledText', { name: routine.name })
+          : t('chat.routine.disabledText', { name: routine.name }),
       )
     }
     if (prior.schedule !== routine.schedule || prior.cronExpr !== routine.cronExpr) {
       push(
         routine.agentId,
-        `Routine changed · ${routine.name}`,
-        `Schedule updated for ${routine.name}: ${routine.schedule}`,
+        t('chat.routine.changedLabel', { name: routine.name }),
+        t('chat.routine.scheduleText', { name: routine.name, schedule: routine.schedule }),
       )
     } else if (prior.name !== routine.name) {
       push(
         routine.agentId,
-        `Routine changed · ${routine.name}`,
-        `Renamed routine from ${prior.name} to ${routine.name}`,
+        t('chat.routine.changedLabel', { name: routine.name }),
+        t('chat.routine.renamedText', { from: prior.name, name: routine.name }),
       )
     }
   }
   for (const [id, routine] of prevById) {
     if (nextById.has(id)) continue
-    push(routine.agentId, `Routine deleted · ${routine.name}`, `Deleted routine ${routine.name}`)
+    push(
+      routine.agentId,
+      t('chat.routine.deletedLabel', { name: routine.name }),
+      t('chat.routine.deletedText', { name: routine.name }),
+    )
   }
   return events
 }

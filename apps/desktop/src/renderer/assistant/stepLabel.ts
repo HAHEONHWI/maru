@@ -1,4 +1,5 @@
 import type { IconName } from './icons'
+import { t, type MessageKey } from '../i18n'
 
 export type StepFace = {
   icon: IconName
@@ -99,16 +100,16 @@ function labelFromArgs(tool: string, args: Record<string, unknown>): StepFace | 
 }
 
 function specificLabel(tool: string, args: Record<string, unknown>): string | null {
-  if (tool === 'connector_search') return searchLabel('Searching connectors for', args)
-  if (SEARCH_TOOLS.has(tool)) return searchLabel('Searching', args)
-  if (tool === 'history') return searchLabel('Searching history for', args)
+  if (tool === 'connector_search') return searchLabel('chat.step.searchingConnectorsFor', args)
+  if (SEARCH_TOOLS.has(tool)) return searchLabel('chat.step.searchingFor', args)
+  if (tool === 'history') return searchLabel('chat.step.searchingHistoryFor', args)
   if (tool === 'memory_search' || tool === 'memory_get') {
-    return searchLabel('Searching memory for', args) ?? memoryPathLabel(args)
+    return searchLabel('chat.step.searchingMemoryFor', args) ?? memoryPathLabel(args)
   }
   if (SHELL_TOOLS.has(tool)) return shellLabel(tool, args)
-  if (tool === 'read') return fileLabel('Reading', args)
-  if (tool === 'write') return fileLabel('Writing', args)
-  if (EDIT_TOOLS.has(tool)) return fileLabel('Editing', args)
+  if (tool === 'read') return fileLabel('chat.step.readingName', args)
+  if (tool === 'write') return fileLabel('chat.step.writingName', args)
+  if (EDIT_TOOLS.has(tool)) return fileLabel('chat.step.editingName', args)
   if (tool === 'web_fetch') return fetchLabel(args)
   if (tool === 'browser') return browserLabel(args)
   if (tool === 'connector_call') return connectorLabel(args)
@@ -116,49 +117,49 @@ function specificLabel(tool: string, args: Record<string, unknown>): string | nu
   return null
 }
 
-function searchLabel(prefix: string, args: Record<string, unknown>): string | null {
+function searchLabel(key: MessageKey, args: Record<string, unknown>): string | null {
   const query = textArg(args, 'query') ?? textArg(args, 'q') ?? textArg(args, 'pattern')
   if (!query) return null
-  return `${prefix} ${quoted(query)}`
+  return t(key, { query: quoted(query) })
 }
 
 function memoryPathLabel(args: Record<string, unknown>): string | null {
   const path = textArg(args, 'path') ?? textArg(args, 'file')
   if (!path) return null
-  return `Searching memory for ${quoted(baseName(path))}`
+  return t('chat.step.searchingMemoryFor', { query: quoted(baseName(path)) })
 }
 
 function shellLabel(tool: string, args: Record<string, unknown>): string | null {
   const description = textArg(args, 'description')
   if (description && !isRawOutput(description)) return description
   if (tool === 'process' && textArg(args, 'action') === 'poll' && !commandOf(args)) {
-    return 'Checking a running command'
+    return t('chat.step.checkingCommand')
   }
   const command = commandOf(args)
   if (!command) return null
   const line = command.split('\n')[0]?.replace(/\s+/g, ' ').trim() ?? ''
   if (!line) return null
-  return `Running ${clip(line, COMMAND_MAX)}`
+  return t('chat.step.runningCommand', { command: clip(line, COMMAND_MAX) })
 }
 
-function fileLabel(verb: string, args: Record<string, unknown>): string | null {
+function fileLabel(key: MessageKey, args: Record<string, unknown>): string | null {
   const path = textArg(args, 'path') ?? textArg(args, 'file_path') ?? textArg(args, 'file')
   if (!path) return null
-  return `${verb} ${baseName(path)}`
+  return t(key, { name: baseName(path) })
 }
 
 function fetchLabel(args: Record<string, unknown>): string | null {
   const url = textArg(args, 'url') ?? textArg(args, 'uri')
   if (!url) return null
-  return `Reading ${shortUrl(url)}`
+  return t('chat.step.readingName', { name: shortUrl(url) })
 }
 
 function browserLabel(args: Record<string, unknown>): string {
   const description = textArg(args, 'description')
   if (description && !isRawOutput(description)) return description
   const action = textArg(args, 'action') ?? ''
-  if (/tab/i.test(action)) return 'Checking open tabs'
-  return 'Using the browser'
+  if (/tab/i.test(action)) return t('chat.step.checkingTabs')
+  return t('chat.step.usingBrowser')
 }
 
 function connectorLabel(args: Record<string, unknown>): string | null {
@@ -172,8 +173,8 @@ function connectorLabel(args: Record<string, unknown>): string | null {
 
 function workerLabel(args: Record<string, unknown>): string {
   const title = textArg(args, 'title') ?? textArg(args, 'label') ?? textArg(args, 'name')
-  if (title && !isRawOutput(title)) return `Started Worker ${title}`
-  return 'Started Worker'
+  if (title && !isRawOutput(title)) return t('chat.step.startedWorkerNamed', { title })
+  return t('chat.step.startedWorker')
 }
 
 function commandOf(args: Record<string, unknown>): string | null {
@@ -269,17 +270,21 @@ function iconFor(tool: string): IconName {
 }
 
 function genericLabel(tool: string): string {
-  if (SEARCH_TOOLS.has(tool)) return 'Searching'
-  if (tool === 'connector_search') return 'Searching connectors'
-  if (tool === 'history') return 'Searching history'
-  if (tool === 'memory_search' || tool === 'memory_get') return 'Searching memory'
-  if (SHELL_TOOLS.has(tool)) return 'Running a command'
-  if (tool === 'read') return 'Reading a file'
-  if (tool === 'write') return 'Writing a file'
-  if (EDIT_TOOLS.has(tool)) return 'Editing a file'
-  if (tool === 'web_fetch') return 'Reading a page'
-  if (tool === 'browser') return 'Using the browser'
-  if (tool === 'connector_call') return 'Calling a connector'
-  if (tool === 'worker' || tool === 'sessions_spawn') return 'Started Worker'
-  return 'Working'
+  return t(genericKey(tool))
+}
+
+function genericKey(tool: string): MessageKey {
+  if (SEARCH_TOOLS.has(tool)) return 'chat.step.searching'
+  if (tool === 'connector_search') return 'chat.step.searchingConnectors'
+  if (tool === 'history') return 'chat.step.searchingHistory'
+  if (tool === 'memory_search' || tool === 'memory_get') return 'chat.step.searchingMemory'
+  if (SHELL_TOOLS.has(tool)) return 'chat.step.runningACommand'
+  if (tool === 'read') return 'chat.step.readingFile'
+  if (tool === 'write') return 'chat.step.writingFile'
+  if (EDIT_TOOLS.has(tool)) return 'chat.step.editingFile'
+  if (tool === 'web_fetch') return 'chat.step.readingPage'
+  if (tool === 'browser') return 'chat.step.usingBrowser'
+  if (tool === 'connector_call') return 'chat.step.callingConnector'
+  if (tool === 'worker' || tool === 'sessions_spawn') return 'chat.step.startedWorker'
+  return 'chat.thread.working'
 }

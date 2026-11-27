@@ -77,6 +77,7 @@ import { Thread } from './Thread'
 import { SubagentsPanel } from './SubagentsPanel'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
+import { t, useT } from '../i18n'
 
 function ServerBanner({
   status,
@@ -87,6 +88,7 @@ function ServerBanner({
   api: MaruServerApi | null
   onOpenConnection(): void
 }) {
+  const t = useT()
   if (status.kind === 'moved') {
     return <MovedBanner moved={status.moved} api={api} onChooseReach={onOpenConnection} />
   }
@@ -104,7 +106,7 @@ function ServerBanner({
       </span>
       {summary.tone === 'error' ? (
         <button type="button" className="link-button connection-link" onClick={onOpenConnection}>
-          Connection settings
+          {t('chat.server.connectionSettings')}
         </button>
       ) : null}
     </div>
@@ -117,15 +119,15 @@ function emptyServerStatus(status: MaruServerStatus): {
 } {
   switch (status.kind) {
     case 'connected':
-      return { tone: 'ok', label: 'Maru Server connected' }
+      return { tone: 'ok', label: t('chat.server.connected') }
     case 'connecting':
-      return { tone: 'pending', label: 'Maru Server connecting…' }
+      return { tone: 'pending', label: t('chat.server.connecting') }
     case 'reconnecting':
-      return { tone: 'pending', label: 'Maru Server offline' }
+      return { tone: 'pending', label: t('chat.server.offline') }
     case 'off':
     case 'refused':
     case 'moved':
-      return { tone: 'error', label: 'Maru Server offline' }
+      return { tone: 'error', label: t('chat.server.offline') }
   }
 }
 
@@ -140,41 +142,36 @@ function emptyCopy(
   if (hasBots) {
     if (status.kind === 'connected') {
       return {
-        title: 'Select a bot or Team',
-        subtitle: 'Pick a bot or Team in the sidebar to open its chat, or create a new bot.',
+        title: t('chat.empty.selectTitle'),
+        subtitle: t('chat.empty.selectConnected'),
       }
     }
     if (status.kind === 'connecting') {
       return {
-        title: 'Select a bot or Team',
-        subtitle:
-          'Connecting to Maru Server. Pick a bot or Team in the sidebar, or open Connection settings.',
+        title: t('chat.empty.selectTitle'),
+        subtitle: t('chat.empty.selectConnecting'),
       }
     }
     return {
-      title: summary?.text ?? 'Maru Server is not paired on this device.',
-      subtitle:
-        summary?.detail ??
-        'Pick a bot or Team in the sidebar, or open Connection settings to reconnect.',
+      title: summary?.text ?? t('chat.empty.notPaired'),
+      subtitle: summary?.detail ?? t('chat.empty.selectOffline'),
     }
   }
   if (status.kind === 'connected') {
     return {
-      title: 'No bots on Maru Server yet',
-      subtitle: 'Create your first bot to start chatting, or connect a model account in Settings.',
+      title: t('chat.empty.noBotsTitle'),
+      subtitle: t('chat.empty.noBotsSubtitle'),
     }
   }
   if (status.kind === 'connecting') {
     return {
-      title: 'Connecting to Maru Server…',
-      subtitle: 'Your bots and Teams appear here once the server connects.',
+      title: t('chat.empty.connectingTitle'),
+      subtitle: t('chat.empty.connectingSubtitle'),
     }
   }
   return {
-    title: summary?.text ?? 'Maru Server is not paired on this device.',
-    subtitle:
-      summary?.detail ??
-      'Pair Maru Server in Connection settings, then create a bot or connect a model account.',
+    title: summary?.text ?? t('chat.empty.notPaired'),
+    subtitle: summary?.detail ?? t('chat.empty.pairSubtitle'),
   }
 }
 
@@ -191,6 +188,7 @@ export function ServerEmptyState({
   onNewBot?(): void
   onOpenAccount?(): void
 }) {
+  const t = useT()
   const serverStatus = emptyServerStatus(status)
   const copy = emptyCopy(status, hasBots)
   return (
@@ -207,7 +205,7 @@ export function ServerEmptyState({
         </div>
         {status.kind !== 'connected' ? (
           <button type="button" className="link-button" onClick={onOpenConnection}>
-            Open Connection settings
+            {t('chat.server.openConnectionSettings')}
           </button>
         ) : null}
       </div>
@@ -220,10 +218,10 @@ export function ServerEmptyState({
           data-variant={hasBots ? undefined : 'primary'}
           onClick={onNewBot}
         >
-          {hasBots ? 'Create a bot' : 'Create your first bot'}
+          {hasBots ? t('chat.empty.createBot') : t('chat.empty.createFirstBot')}
         </button>
         <button type="button" className="text-button" onClick={onOpenAccount}>
-          Connect account
+          {t('chat.empty.connectAccount')}
         </button>
       </div>
     </div>
@@ -251,12 +249,16 @@ function ChatComposer({
   onSend,
   ...props
 }: ChatComposerProps) {
+  const t = useT()
   const controls = useChatControls(agent?.id ?? null, sessionKey, link)
-  const name = agent?.name ?? 'agent'
   return (
     <Composer
       {...props}
-      placeholder={`Message ${name}`}
+      placeholder={
+        agent
+          ? t('chat.composer.placeholder', { name: agent.name })
+          : t('chat.composer.placeholderNoBot')
+      }
       trailing={
         agent && (
           <ModelControls
@@ -273,14 +275,20 @@ function ChatComposer({
 }
 
 function EmptyConversation({ agent }: { agent: Agent | null }) {
+  const t = useT()
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   return (
     <div className="conversation-empty">
       {agent && <AgentAvatar id={agent.id} name={agent.name} size="xl" />}
-      <h1 className="page-title">{agent ? appearance.displayName : 'New chat'}</h1>
-      <p className="page-subtitle">Start a new conversation. Drop files anywhere to attach them.</p>
+      <h1 className="page-title">{agent ? appearance.displayName : t('chat.empty.newChat')}</h1>
+      <p className="page-subtitle">{t('chat.empty.newChatSubtitle')}</p>
     </div>
   )
+}
+
+function LoadFailed({ error }: { error: string }) {
+  const t = useT()
+  return <div className="center-note">{t('chat.thread.loadFailed', { error })}</div>
 }
 
 function composerIntent(intent: ComposeIntent | null): ComposerIntent | null {
@@ -291,7 +299,7 @@ function composerIntent(intent: ComposeIntent | null): ComposerIntent | null {
   return {
     kind: 'reply',
     id: intent.reply.id,
-    sender: intent.reply.sender ?? 'message',
+    sender: intent.reply.sender ?? t('chat.reply.fallbackSender'),
     quote: replyQuote(intent.reply.text),
   }
 }
@@ -313,6 +321,7 @@ function hasFiles(event: DragEvent): boolean {
 }
 
 function SubagentChip({ count, agentId }: { count: number; agentId: string }) {
+  useT()
   return (
     <button
       type="button"
@@ -336,6 +345,7 @@ export function Conversation({
   onOpenAccount?(): void
   visible?: boolean
 }) {
+  const t = useT()
   const { store, workers: workersApi, connection } = useAssistant()
   const state = useAssistantState()
   const serverView = useMaruServerView(connection?.maruServer)
@@ -425,7 +435,8 @@ export function Conversation({
   const items = useMemo(() => {
     const timeline = selectTimeline(state, now)
     return placeWorkerStarts(timeline, workers, openKey)
-  }, [state, now, workers, openKey])
+    // eslint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
+  }, [state, now, workers, openKey, t])
   const computerStore = useBotComputerStore()
   const dock = workerDock(
     workers,
@@ -454,7 +465,8 @@ export function Conversation({
             workerId: focusedWorkerId(computerView),
           })
         : null,
-    [agent, computerView, state.runs, messages, workers],
+    // eslint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
+    [agent, computerView, state.runs, messages, workers, t],
   )
   const computerNow = useNow(computer?.live ?? false, 1000)
   const paneWorkers = useMemo(() => chatWorkers(workers).reverse(), [workers])
@@ -556,7 +568,8 @@ export function Conversation({
         })),
         bots: botCount,
       }),
-    [link.status, subscriptions.accounts, botCount],
+    // eslint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
+    [link.status, subscriptions.accounts, botCount, t],
   )
   const stepsDone = getStartedComplete(steps)
   useEffect(() => {
@@ -591,11 +604,9 @@ export function Conversation({
     body = isGroup ? (
       <div className="conversation-empty">
         <Icon name="chat" size={28} />
-        <h2 className="page-title">Team chat</h2>
+        <h2 className="page-title">{t('chat.team.title')}</h2>
         <p className="page-subtitle">
-          {isServerTeam(activeGroup)
-            ? 'The leader answers posts that name no bot. A named bot answers from its own chat.'
-            : 'Messages go to the coordinator with a member roster preamble. Replies show which bot spoke.'}
+          {isServerTeam(activeGroup) ? t('chat.team.serverHint') : t('chat.team.localHint')}
         </p>
       </div>
     ) : (
@@ -606,7 +617,7 @@ export function Conversation({
       <Thread
         key={view.session.key}
         items={items}
-        label="Conversation"
+        label={t('chat.thread.label')}
         actions={actions}
         mentionMembers={threadMentionMembers}
         mentionTeams={mentionTeams}
@@ -618,9 +629,9 @@ export function Conversation({
       />
     )
   } else if (transcript?.status === 'failed') {
-    body = <div className="center-note">Couldn’t load this chat. {transcript.error}</div>
+    body = <LoadFailed error={transcript.error} />
   } else {
-    body = <div className="center-note">Loading…</div>
+    body = <div className="center-note">{t('common.loading')}</div>
   }
 
   const dropHandlers = showComposer
@@ -714,7 +725,7 @@ export function Conversation({
         {dragging && (
           <div className="drop-overlay" aria-hidden="true">
             <Icon name="paperclip" size={22} />
-            Drop files to attach
+            {t('chat.dropFiles')}
           </div>
         )}
       </div>

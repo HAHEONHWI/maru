@@ -26,16 +26,18 @@ import { formatTime, type Delivery } from './timeline'
 import { writeClipboardText } from '../clipboard'
 import { showToast } from './toasts'
 import { Hint, IconButton } from './ui'
+import { t, useT } from '../i18n'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 function ReplyQuote({ message }: { message: Message }) {
+  const t = useT()
   const thread = useContext(ThreadContext)
   const reply = message.replyTo
   if (!reply) return null
   const loaded = thread.has(reply.id)
-  const sender = reply.sender ?? 'an earlier message'
-  const text = excerpt(reply.text) || 'Earlier message'
+  const sender = reply.sender ?? t('chat.message.earlierSender')
+  const text = excerpt(reply.text) || t('chat.message.earlierMessage')
   return (
     <button
       type="button"
@@ -44,8 +46,8 @@ function ReplyQuote({ message }: { message: Message }) {
       disabled={!loaded}
       aria-label={
         loaded
-          ? `Jump to quoted message from ${sender}: ${text}`
-          : `Replying to ${sender}: ${text}. Not in the loaded history.`
+          ? t('chat.message.jumpToQuoteFrom', { sender, text })
+          : t('chat.message.replyingToUnloaded', { sender, text })
       }
       onClick={() => thread.jumpTo(reply.id)}
     >
@@ -57,19 +59,25 @@ function ReplyQuote({ message }: { message: Message }) {
 }
 
 function ReactionBar({ message, views }: { message: Message; views: ReactionView[] }) {
+  const t = useT()
   const { actions } = useContext(ThreadContext)
   if (!views.length || !actions) return null
   const localOnly = views.find((view) => view.localOnly !== null)
   return (
     <div className="reactions">
-      <ul className="reaction-list" aria-label="Reactions">
+      <ul className="reaction-list" aria-label={t('chat.message.reactions')}>
         {views.map((view) => {
           const name = reactionName(view.emoji)
-          const state = view.mine ? 'You reacted. Press to remove.' : 'Press to add yours.'
-          const label = `${name}, ${String(view.count)}. ${state}`
+          const label = view.mine
+            ? t('chat.message.reactionMine', { name, count: view.count })
+            : t('chat.message.reactionOthers', { name, count: view.count })
           return (
             <li key={view.emoji}>
-              <Hint label={view.localOnly ?? `${name}${view.mine ? ' · You reacted' : ''}`}>
+              <Hint
+                label={
+                  view.localOnly ?? (view.mine ? t('chat.message.youReacted', { name }) : name)
+                }
+              >
                 <button
                   type="button"
                   className="reaction-chip"
@@ -88,7 +96,7 @@ function ReactionBar({ message, views }: { message: Message; views: ReactionView
           )
         })}
       </ul>
-      {localOnly && <span className="reaction-note">Only on this device</span>}
+      {localOnly && <span className="reaction-note">{t('chat.message.onlyOnDevice')}</span>}
     </div>
   )
 }
@@ -99,6 +107,7 @@ type ToolbarItem = {
 }
 
 function Toolbar({ items }: { items: ToolbarItem[] }) {
+  const t = useT()
   const [current, setCurrent] = useState(0)
   const index = Math.min(current, items.length - 1)
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -127,7 +136,7 @@ function Toolbar({ items }: { items: ToolbarItem[] }) {
     <div
       className="message-toolbar"
       role="toolbar"
-      aria-label="Message actions"
+      aria-label={t('chat.message.actions')}
       aria-orientation="horizontal"
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -144,20 +153,24 @@ function Toolbar({ items }: { items: ToolbarItem[] }) {
   )
 }
 
+type CopyFormat = 'markdown' | 'plain'
+
 function useCopy(announce: (text: string) => void) {
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, setCopied] = useState<CopyFormat | null>(null)
   const reset = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(reset.current), [])
-  const copy = (text: string, what: string) => {
+  const copy = (text: string, what: CopyFormat) => {
     void writeClipboardText(text)
       .then(() => {
         setCopied(what)
-        announce(`Copied ${what}`)
+        announce(
+          what === 'markdown' ? t('chat.message.copiedMarkdown') : t('chat.message.copiedPlain'),
+        )
         window.clearTimeout(reset.current)
         reset.current = window.setTimeout(() => setCopied(null), 1200)
       })
       .catch(() => {
-        showToast("Couldn't copy")
+        showToast(t('chat.message.copyFailed'))
       })
   }
   return { copied, copy }
@@ -178,6 +191,7 @@ export const Bubble = memo(function Bubble({
   onActivate(id: string): void
   speakerAgentId?: string
 }) {
+  const t = useT()
   const thread = useContext(ThreadContext)
   const { actions, mentionMembers, mentionTeams } = thread
   const marks = mentionMembers.length > 0 || mentionTeams.length > 0
@@ -202,11 +216,12 @@ export const Bubble = memo(function Bubble({
   const sender =
     speakerAgentId && role === 'assistant'
       ? message.senderName?.trim() || speakerAppearance.displayName || speakerAgentId
-      : (actions?.senderName(message) ?? (role === 'user' ? userBubbleName(message) : 'Assistant'))
+      : (actions?.senderName(message) ??
+        (role === 'user' ? userBubbleName(message) : t('chat.message.assistant')))
   const views = actions?.reactions[message.id] ?? []
-  const copyMarkdown = () => copy(message.text, 'as Markdown')
+  const copyMarkdown = () => copy(message.text, 'markdown')
   const copyPlain = () =>
-    copy(role === 'user' ? message.text : markdownToPlain(message.text), 'as plain text')
+    copy(role === 'user' ? message.text : markdownToPlain(message.text), 'plain')
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) {
@@ -251,20 +266,26 @@ export const Bubble = memo(function Bubble({
       ),
     })
 
-  if (delivered && actions) button('reply', 'Reply (R)', 'reply', () => actions.reply(message))
-  button('copy', copied ? 'Copied' : 'Copy (C)', copied ? 'check' : 'copy', copyMarkdown)
+  if (delivered && actions)
+    button('reply', t('chat.message.replyShortcut'), 'reply', () => actions.reply(message))
+  button(
+    'copy',
+    copied ? t('common.copied') : t('chat.message.copyShortcut'),
+    copied ? 'check' : 'copy',
+    copyMarkdown,
+  )
   if (delivered && actions) {
     items.push({
       key: 'react',
       render: (props) => (
         <DropdownMenu.Root open={reactOpen} onOpenChange={setReactOpen}>
-          <Hint label="Add reaction (+)" side="top">
+          <Hint label={t('chat.message.addReactionShortcut')} side="top">
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
                 className="icon-button"
                 data-size="sm"
-                aria-label="Add reaction"
+                aria-label={t('chat.message.addReaction')}
                 data-toolbar-item=""
                 {...props}
               >
@@ -278,7 +299,7 @@ export const Bubble = memo(function Bubble({
               side="top"
               align="start"
               sideOffset={4}
-              aria-label="Reactions"
+              aria-label={t('chat.message.reactions')}
             >
               {REACTIONS.map((reaction) => {
                 const mine = views.some((view) => view.emoji === reaction.emoji && view.mine)
@@ -286,7 +307,11 @@ export const Bubble = memo(function Bubble({
                   <DropdownMenu.Item
                     key={reaction.emoji}
                     className="reaction-option"
-                    aria-label={mine ? `Remove ${reaction.name}` : reaction.name}
+                    aria-label={
+                      mine
+                        ? t('chat.message.removeReaction', { name: t(reaction.name) })
+                        : t(reaction.name)
+                    }
                     data-mine={mine || undefined}
                     onSelect={() => actions.react(message, reaction.emoji)}
                   >
@@ -301,21 +326,23 @@ export const Bubble = memo(function Bubble({
     })
   }
   if (editable && actions)
-    button('edit', 'Edit and resend (E)', 'edit', () => actions.edit(message))
+    button('edit', t('chat.message.editShortcut'), 'edit', () => actions.edit(message))
   if (regenerable && actions) {
-    button('regenerate', 'Regenerate (G)', 'retry', () => actions.regenerate(message))
+    button('regenerate', t('chat.message.regenerateShortcut'), 'retry', () =>
+      actions.regenerate(message),
+    )
   }
   items.push({
     key: 'more',
     render: (props) => (
       <DropdownMenu.Root open={moreOpen} onOpenChange={setMoreOpen}>
-        <Hint label="More" side="top">
+        <Hint label={t('common.more')} side="top">
           <DropdownMenu.Trigger asChild>
             <button
               type="button"
               className="icon-button"
               data-size="sm"
-              aria-label="More actions"
+              aria-label={t('chat.message.moreActions')}
               data-toolbar-item=""
               {...props}
             >
@@ -327,12 +354,12 @@ export const Bubble = memo(function Bubble({
           <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={4}>
             <DropdownMenu.Item className="menu-item" onSelect={copyMarkdown}>
               <Icon name="copy" />
-              <span className="menu-item-title">Copy as Markdown</span>
+              <span className="menu-item-title">{t('chat.message.copyMarkdown')}</span>
               <span className="menu-item-detail">C</span>
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={copyPlain}>
               <Icon name="file" />
-              <span className="menu-item-title">Copy as plain text</span>
+              <span className="menu-item-title">{t('chat.message.copyPlain')}</span>
               <span className="menu-item-detail">Shift+C</span>
             </DropdownMenu.Item>
             {message.replyTo && (
@@ -342,7 +369,7 @@ export const Bubble = memo(function Bubble({
                 onSelect={() => message.replyTo && thread.jumpTo(message.replyTo.id)}
               >
                 <Icon name="reply" />
-                <span className="menu-item-title">Jump to quoted message</span>
+                <span className="menu-item-title">{t('chat.message.jumpToQuote')}</span>
                 <span className="menu-item-detail">J</span>
               </DropdownMenu.Item>
             )}
@@ -390,7 +417,11 @@ export const Bubble = memo(function Bubble({
       )}
       <ReplyQuote message={message} />
       {images.length > 0 && (
-        <AttachmentList attachments={images} label="Images" placement="above-bubble" />
+        <AttachmentList
+          attachments={images}
+          label={t('chat.message.images')}
+          placement="above-bubble"
+        />
       )}
       {showBubble && (
         <div className="bubble">
@@ -412,17 +443,17 @@ export const Bubble = memo(function Bubble({
                 />
               </Suspense>
             ))}
-          {files.length > 0 && <AttachmentList attachments={files} label="Attachments" />}
+          {files.length > 0 && <AttachmentList attachments={files} label={t('chat.attachments')} />}
         </div>
       )}
       <ReactionBar message={message} views={views} />
       <div className="message-actions">
         {delivery.state === 'failed' ? (
           <span className="message-note" role="status">
-            Not sent: {delivery.error}
+            {t('chat.message.notSent', { error: delivery.error })}
           </span>
         ) : delivery.state === 'sending' ? (
-          <span className="message-note">Sending…</span>
+          <span className="message-note">{t('chat.draft.sending')}</span>
         ) : (
           <>
             <Toolbar items={items} />

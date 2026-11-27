@@ -1,4 +1,5 @@
 import type { ReactionSummary } from '../../shared/assistant'
+import type { MessageKey } from '../i18n'
 
 export type ReactionView = { emoji: string; count: number; mine: boolean; localOnly: string | null }
 
@@ -9,7 +10,7 @@ export type LocalReactionStore = {
   write(sessionKey: string, messageId: string, emojis: string[]): void
 }
 
-export const LOCAL_ONLY_REASON = 'This message has no server id yet.'
+export const LOCAL_ONLY_REASON: MessageKey = 'chat.reaction.noServerId'
 
 export function mergeReactions(
   summaries: ReactionSummary[],

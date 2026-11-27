@@ -7,8 +7,10 @@ import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { conversationMarkdown, exportConversationFile } from './conversationExport'
 import { selectTranscript } from './store'
 import { IconButton } from './ui'
+import { useT } from '../i18n'
 
 export function ConversationMenu() {
+  const t = useT()
   const { store } = useAssistant()
   const state = useAssistantState()
   const container = usePortalContainer()
@@ -27,19 +29,19 @@ export function ConversationMenu() {
     <>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <IconButton label="Conversation menu" icon="more" />
+          <IconButton label={t('chat.menu.label')} icon="more" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
             <DropdownMenu.Item className="menu-item" onSelect={onExport}>
-              Export
+              {t('chat.menu.export')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={() => setLibrary(true)}>
-              Library
+              {t('chat.menu.library')}
             </DropdownMenu.Item>
             {support === 'yes' && sessionKey ? (
               <DropdownMenu.Item className="menu-item" onSelect={() => setArtifacts(true)}>
-                Artifacts
+                {t('chat.menu.artifacts')}
               </DropdownMenu.Item>
             ) : null}
           </DropdownMenu.Content>

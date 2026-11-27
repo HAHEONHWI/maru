@@ -11,6 +11,7 @@ import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEv
 import { messageFromName, systemEventIcon } from './sysEvents'
 import type { Work } from './timeline'
 import { WorkTrace } from './WorkTrace'
+import { useT } from '../i18n'
 
 export type SystemEventActionHandler = (action: SystemEventAction, event: SystemEventModel) => void
 
@@ -25,6 +26,7 @@ export function SystemEvent({
   work?: Work
   onAction?: SystemEventActionHandler
 }) {
+  const t = useT()
   const agents = useAssistantSelector(selectIndexAgents)
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const sourceAgentId = event.sourceAgentId
@@ -41,18 +43,18 @@ export function SystemEvent({
   const fromName =
     event.kind === 'inter-session'
       ? messageFromName({
-          senderName: event.label.startsWith('Message from ')
-            ? event.label.slice('Message from '.length)
-            : '',
+          senderName: event.senderName ?? '',
           sourceAgentId,
           appearanceName: appearance.displayName,
         })
       : null
   const label =
     event.kind === 'group-message'
-      ? `from team ${event.groupName ?? group?.name ?? event.label.replace(/^from (?:team|group) /, '')}`
+      ? t('chat.event.fromTeam', {
+          name: event.groupName ?? group?.name ?? event.teamName ?? t('chat.event.team'),
+        })
       : fromName !== null
-        ? `Message from ${fromName}`
+        ? t('chat.event.messageFrom', { name: fromName })
         : event.label
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
@@ -69,7 +71,7 @@ export function SystemEvent({
   const actions = event.actions ?? []
   const lead =
     showAvatar && sourceAgentId ? (
-      <AgentAvatar id={sourceAgentId} name={rosterName || 'another bot'} size="xs" />
+      <AgentAvatar id={sourceAgentId} name={rosterName || t('chat.event.anotherBot')} size="xs" />
     ) : (
       <Icon name={systemEventIcon(event.kind)} size={14} />
     )
@@ -87,7 +89,10 @@ export function SystemEvent({
 
   return (
     <Collapsible.Root className="system-event">
-      <Collapsible.Trigger className="system-event-toggle" aria-label={`${label}. Show details`}>
+      <Collapsible.Trigger
+        className="system-event-toggle"
+        aria-label={t('chat.event.showDetails', { label })}
+      >
         {lead}
         <span className="system-event-label">{label}</span>
         <Icon name="chevronDown" size={12} />
