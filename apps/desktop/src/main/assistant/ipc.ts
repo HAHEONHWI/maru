@@ -16,6 +16,7 @@ import type { ServerMedia } from '../server/media'
 import { createServerControls, parseModelRef } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerRoutines } from '../server/routines'
+import { onLanguageChange } from '../../shared/i18n'
 import { createServerWorkers } from '../server/workers'
 import { serverIndex } from '../server/roster'
 import { createServerUnread } from '../server/unread'
@@ -148,8 +149,10 @@ export function startAssistant(
     }
     rebroadcast()
   })
+  const offLanguage = onLanguageChange(() => rebroadcast())
   app.on('will-quit', () => {
     workers.dispose()
+    offLanguage()
     offRoster()
     offEvents()
     offView()

@@ -1,3 +1,4 @@
+import { locationDisplayLabel } from '../runs/format'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { LOCAL_LOCATION } from '../../shared/runs'
@@ -124,10 +125,14 @@ function ToolRow({
                 <Dialog.Overlay className="runs-dialog-overlay" />
                 <Dialog.Content className="runs-dialog" aria-labelledby={titleId}>
                   <Dialog.Title className="runs-dialog-title" id={titleId}>
-                    {t('system.setup.runInstallTitle', { location: location.label })}
+                    {t('system.setup.runInstallTitle', {
+                      location: locationDisplayLabel(location.location, location.label),
+                    })}
                   </Dialog.Title>
                   <Dialog.Description className="runs-dialog-description">
-                    {t('system.setup.runInstallDescription', { location: location.label })}
+                    {t('system.setup.runInstallDescription', {
+                      location: locationDisplayLabel(location.location, location.label),
+                    })}
                   </Dialog.Description>
                   <pre className="setup-tool-command">{row.command}</pre>
                   <div className="runs-dialog-actions">
@@ -234,7 +239,9 @@ function ServerRow({
 
   const description = local
     ? t('system.setup.serverLocal')
-    : t('system.setup.serverRemote', { location: location.label })
+    : t('system.setup.serverRemote', {
+        location: locationDisplayLabel(location.location, location.label),
+      })
 
   return (
     <div className="setup-tool-row" data-present={installed || undefined}>
@@ -301,10 +308,14 @@ function ServerRow({
                 <Dialog.Overlay className="runs-dialog-overlay" />
                 <Dialog.Content className="runs-dialog" aria-labelledby={titleId}>
                   <Dialog.Title className="runs-dialog-title" id={titleId}>
-                    {t('system.setup.installServerTitle', { location: location.label })}
+                    {t('system.setup.installServerTitle', {
+                      location: locationDisplayLabel(location.location, location.label),
+                    })}
                   </Dialog.Title>
                   <Dialog.Description className="runs-dialog-description">
-                    {t('system.setup.installServerDescription', { location: location.label })}
+                    {t('system.setup.installServerDescription', {
+                      location: locationDisplayLabel(location.location, location.label),
+                    })}
                   </Dialog.Description>
                   <pre className="setup-tool-command">{SERVER_INSTALL_COMMAND}</pre>
                   <p className="runs-dialog-description">
@@ -359,8 +370,10 @@ function LocationCard({
   onChanged(): void
 }) {
   return (
-    <section aria-label={location.label}>
-      <h4 className="settings-group-title setup-location-title">{location.label}</h4>
+    <section aria-label={locationDisplayLabel(location.location, location.label)}>
+      <h4 className="settings-group-title setup-location-title">
+        {locationDisplayLabel(location.location, location.label)}
+      </h4>
       <div className="settings-card">
         {location.probe.problem ? (
           <p className="runs-error setup-tool-problem" role="alert">

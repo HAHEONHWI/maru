@@ -2,6 +2,17 @@ import type { LocationId, LocationView, RunState } from '../../shared/runs'
 import type { ServerLocation } from '../../shared/server-devices'
 import { t, type MessageKey } from '../i18n'
 
+const LOCAL_NAMES: Readonly<Record<string, MessageKey>> = {
+  'This Mac': 'system.mac.title',
+  'This computer': 'system.thisComputer',
+}
+
+export function locationDisplayLabel(id: string, label: string): string {
+  if (id !== 'local') return label
+  const key = LOCAL_NAMES[label]
+  return key ? t(key) : label || t('system.thisComputer')
+}
+
 const STATE_LABEL: Record<RunState, MessageKey> = {
   running: 'runs.state.running',
   succeeded: 'runs.state.succeeded',

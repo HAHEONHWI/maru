@@ -1,3 +1,4 @@
+import { locationDisplayLabel } from './format'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
@@ -170,7 +171,7 @@ export function WorkspacesSettings() {
     return <p className="settings-value">{t('system.workspaces.needsDesktop')}</p>
   }
   if (!draft) return <p className="settings-value">{t('common.loading')}</p>
-  const localLabel = serverLocalLabel ?? t('system.thisComputer')
+  const localLabel = locationDisplayLabel('local', serverLocalLabel ?? '')
 
   const edit = (next: Settings) => {
     setDraft(next)
