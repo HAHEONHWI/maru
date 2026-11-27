@@ -89,6 +89,7 @@ test("every state has a unique id and a known scenario", () => {
         "signin-device-code",
         "signin-check-timeout",
         "signin-codex-failed",
+        "codex-only",
         "first-run",
         "first-run-offline",
         "place-checking",
@@ -213,6 +214,16 @@ test("every state has a unique id and a known scenario", () => {
   const usage = STATES.find((state) => state.id === "models-usage");
   assert.equal(usage?.scenario, "default");
   assert.deepEqual(usage?.enter, ["models-page", "usage"]);
+  for (const [id, scenario] of [
+    ["models-chatgpt-codex-only", "codex-only"],
+    ["models-chatgpt-signed-in", "default"],
+  ]) {
+    const card = STATES.find((state) => state.id === id);
+    assert.equal(card?.scenario, scenario, id);
+    assert.deepEqual(card?.enter, ["models-page", "chatgpt-card"]);
+    assert.equal(card?.reveal, ".models-plan");
+  }
+  assert.deepEqual(SCENARIOS["codex-only"]?.query, { fakeSubscriptions: "codex-only" });
   const status = STATES.find((state) => state.id === "models-needs-sign-in");
   assert.equal(status?.scenario, "default");
   assert.deepEqual(status?.enter, ["models-page", "status"]);

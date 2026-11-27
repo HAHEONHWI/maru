@@ -8,19 +8,22 @@ import {
   derivedAccountLabel,
   deviceActionInput,
   filterConnectItems,
+  idlePlanDevice,
   nextAccountId,
-  providerRowNames,
+  planStepReady,
+  providerCards,
   rowMeter,
-  sameConnectProvider,
   shortProviderName,
   signInTarget,
   takenAccountIds,
   type ConnectItem,
+  type PlanAccountRow,
   type RowMeter,
 } from '../../shared/provider-rows'
 import {
   isAgentStorageEngine,
   signInRowView,
+  type SubscriptionEngine,
   type SubscriptionAccountGroup,
   type SubscriptionActionResult,
   type SubscriptionDeviceState,
@@ -52,7 +55,8 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
     return <p className="models-status">{t('models.providers.needsDesktop')}</p>
   }
 
-  const names = providerRowNames(snapshot.accounts)
+  const cards = providerCards(snapshot.accounts)
+  const toggleUsage = (key: string) => setUsageKey((current) => (current === key ? null : key))
   return (
     <section className="settings-group" aria-label={t('models.providers.title')}>
       <h4 className="settings-group-title">{t('models.providers.title')}</h4>
@@ -62,25 +66,32 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
           <p className="models-status">{t('models.providers.empty')}</p>
         ) : null}
         <ul>
-          {snapshot.accounts.map((group, index) => {
-            const name = names[index]
-            if (!name) return null
-            return (
-              <ProviderRow
-                key={group.key}
-                group={group}
-                title={name.title}
-                kindLine={name.kindLine}
-                providerKey={name.providerKey}
+          {cards.map((card) =>
+            card.kind === 'chatgpt' ? (
+              <ChatGptCard
+                key={card.key}
+                chats={card.chats}
+                workers={card.workers}
+                snapshot={snapshot}
                 fresh={!loading}
-                usageOpen={usageKey === group.key}
+                usageKey={usageKey}
                 api={subscriptions}
-                onToggleUsage={() =>
-                  setUsageKey((current) => (current === group.key ? null : group.key))
-                }
+                onToggleUsage={toggleUsage}
               />
-            )
-          })}
+            ) : (
+              <ProviderRow
+                key={card.group.key}
+                group={card.group}
+                title={card.name.title}
+                kindLine={card.name.kindLine}
+                providerKey={card.name.providerKey}
+                fresh={!loading}
+                usageOpen={usageKey === card.group.key}
+                api={subscriptions}
+                onToggleUsage={() => toggleUsage(card.group.key)}
+              />
+            ),
+          )}
           <li className="models-connect-row">
             <button
               type="button"
@@ -114,6 +125,8 @@ function ProviderRow({
   usageOpen,
   api,
   onToggleUsage,
+  menuTitle,
+  nested = false,
 }: {
   group: SubscriptionAccountGroup
   title: string
@@ -123,6 +136,8 @@ function ProviderRow({
   usageOpen: boolean
   api: SubscriptionsApi
   onToggleUsage(): void
+  menuTitle?: string
+  nested?: boolean
 }) {
   const t = useT()
   const pending = group.devices.find((device) => device.signingIn)
@@ -134,8 +149,12 @@ function ProviderRow({
   const shown = fraction !== null && fraction > 0 ? fraction : null
   const label = meterLabel(group.statusLabel, meter, shown)
   return (
-    <li className="models-row" data-provider={providerKey} data-meter={meter.kind}>
-      <ProviderMark id={providerMarkId(providerKey.replace(/^api:/, ''))} />
+    <li
+      className={nested ? 'models-row models-plan-account' : 'models-row'}
+      data-provider={providerKey}
+      data-meter={meter.kind}
+    >
+      {nested ? <span /> : <ProviderMark id={providerMarkId(providerKey.replace(/^api:/, ''))} />}
       <div>
         <div className="models-name">{title}</div>
         <div className="models-kind">{kindLine}</div>
@@ -144,11 +163,194 @@ function ProviderRow({
       <span className="models-status" title={label}>
         {label}
       </span>
-      <RowMenu group={group} title={title} api={api} onUsage={onToggleUsage} />
-      {usageOpen ? <UsageList group={group} title={title} /> : null}
+      <RowMenu group={group} title={menuTitle ?? title} api={api} onUsage={onToggleUsage} />
+      {usageOpen ? <UsageList group={group} title={menuTitle ?? title} /> : null}
       {pending ? <SignInStrip device={pending} api={api} /> : null}
     </li>
   )
+}
+
+function ChatGptCard({
+  chats,
+  workers,
+  snapshot,
+  fresh,
+  usageKey,
+  api,
+  onToggleUsage,
+}: {
+  chats: readonly PlanAccountRow[]
+  workers: readonly PlanAccountRow[]
+  snapshot: SubscriptionsSnapshot
+  fresh: boolean
+  usageKey: string | null
+  api: SubscriptionsApi
+  onToggleUsage(key: string): void
+}) {
+  const t = useT()
+  const [error, setError] = useState<string | typeof NEED_SERVER | null>(null)
+  const [pending, setPending] = useState<'chats' | 'workers' | null>(null)
+  const chatsReady = planStepReady(chats)
+  const workersReady = planStepReady(workers)
+  const busy =
+    pending !== null ||
+    [...chats, ...workers].some((row) => row.group.devices.some((device) => device.signingIn))
+  const run = async (step: 'chats' | 'workers', work: () => Promise<StartResult>) => {
+    setError(null)
+    setPending(step)
+    try {
+      const result = await work()
+      if (!result.ok) setError(result.error)
+    } finally {
+      setPending(null)
+    }
+  }
+  const accounts = (rows: readonly PlanAccountRow[], providerKey: string) =>
+    rows.length === 0 ? (
+      <p className="models-kind models-plan-empty">{t('models.plan.notSignedIn')}</p>
+    ) : (
+      <ul className="models-plan-accounts">
+        {rows.map((row) => (
+          <ProviderRow
+            key={row.group.key}
+            nested
+            group={row.group}
+            title={row.title}
+            menuTitle={row.menuTitle}
+            kindLine={row.detail}
+            providerKey={providerKey}
+            fresh={fresh}
+            usageOpen={usageKey === row.group.key}
+            api={api}
+            onToggleUsage={() => onToggleUsage(row.group.key)}
+          />
+        ))}
+      </ul>
+    )
+  return (
+    <li className="models-row models-plan" data-provider="chatgpt">
+      <ProviderMark id={providerMarkId('chatgpt')} />
+      <div>
+        <div className="models-name">ChatGPT</div>
+        <div className="models-kind">{t('models.kind.chatgptSubscription')}</div>
+      </div>
+      <p className="models-plan-lede">{t('models.plan.lede')}</p>
+      <ol className="models-plan-steps">
+        <li className="models-plan-step" data-step="chats" data-ready={chatsReady}>
+          <div className="models-plan-step-head">
+            <span className="models-plan-step-number" aria-hidden="true">
+              1
+            </span>
+            <div className="models-plan-step-text">
+              <div className="models-name">{t('models.plan.chats')}</div>
+              <div className="models-kind">{t('models.plan.chatsDetail')}</div>
+            </div>
+            {chatsReady ? null : (
+              <button
+                type="button"
+                className="text-button models-plan-action"
+                data-variant="primary"
+                disabled={busy}
+                onClick={() => void run('chats', () => startChatGpt(snapshot, api))}
+              >
+                {pending === 'chats'
+                  ? t('models.status.signingIn')
+                  : t('models.subs.signInChatgpt')}
+              </button>
+            )}
+          </div>
+          {accounts(chats, 'chatgpt')}
+        </li>
+        <li className="models-plan-step" data-step="workers" data-ready={workersReady}>
+          <div className="models-plan-step-head">
+            <span className="models-plan-step-number" aria-hidden="true">
+              2
+            </span>
+            <div className="models-plan-step-text">
+              <div className="models-name">{t('models.plan.workers')}</div>
+              <div className="models-kind">
+                {t('models.plan.workersDetail')}
+                {workersReady ? null : ` ${t('models.plan.optional')}`}
+              </div>
+            </div>
+            {workersReady ? null : (
+              <button
+                type="button"
+                className="text-button models-plan-action"
+                disabled={busy}
+                onClick={() => void run('workers', () => startEngine(snapshot, api, 'codex'))}
+              >
+                {pending === 'workers'
+                  ? t('models.status.signingIn')
+                  : t('models.plan.signInWorkers')}
+              </button>
+            )}
+          </div>
+          {accounts(workers, 'codex')}
+        </li>
+      </ol>
+      {error ? (
+        <p className="models-form-error models-plan-error">
+          {error === NEED_SERVER ? t('models.connect.needServer') : error}
+        </p>
+      ) : null}
+    </li>
+  )
+}
+
+type StartResult = { ok: true } | { ok: false; error: string | typeof NEED_SERVER }
+
+async function startChatGpt(
+  snapshot: SubscriptionsSnapshot,
+  api: SubscriptionsApi,
+): Promise<StartResult> {
+  const server = connectedServer(snapshot)
+  if (!server) return { ok: false, error: NEED_SERVER }
+  const idle = idlePlanDevice(snapshot, (group) => group.kind === 'chatgpt')
+  if (idle) {
+    const signed = await api.signIn(deviceActionInput(idle))
+    return signed.ok ? { ok: true } : { ok: false, error: signed.error }
+  }
+  const id = nextAccountId('chatgpt', takenAccountIds(snapshot.entries))
+  const added = await api.add({
+    serverId: server.serverId,
+    kind: 'chatgpt',
+    id,
+    label: derivedAccountLabel('chatgpt'),
+  })
+  return added.ok ? { ok: true } : { ok: false, error: added.error }
+}
+
+async function startEngine(
+  snapshot: SubscriptionsSnapshot,
+  api: SubscriptionsApi,
+  engine: SubscriptionEngine,
+): Promise<StartResult> {
+  const server = connectedServer(snapshot)
+  if (!server) return { ok: false, error: NEED_SERVER }
+  const idle = idlePlanDevice(
+    snapshot,
+    (group) => group.kind === 'subscription' && group.provider === engine,
+  )
+  if (idle) {
+    const signed = await api.signIn(deviceActionInput(idle))
+    return signed.ok ? { ok: true } : { ok: false, error: signed.error }
+  }
+  const id = nextAccountId(engine, takenAccountIds(snapshot.entries))
+  const added = await api.add({
+    serverId: server.serverId,
+    kind: 'subscription',
+    id,
+    label: derivedAccountLabel(engine),
+    engine,
+  })
+  if (!added.ok) return { ok: false, error: added.error }
+  const signed = await api.signIn({
+    serverId: server.serverId,
+    accountId: id,
+    ...(isAgentStorageEngine(engine) ? { engine } : {}),
+  })
+  return signed.ok ? { ok: true } : { ok: false, error: signed.error }
 }
 
 function meterLabel(statusLabel: string, meter: RowMeter, shown: number | null): string {
@@ -320,49 +522,13 @@ function ConnectPanel({
       setBaseUrl('')
       return
     }
-    const server = connectedServer(snapshot)
-    if (!server) {
-      setError(NEED_SERVER)
-      return
-    }
-    const existing = snapshot.accounts.find((group) => sameConnectProvider(group, item))
-    const idle = existing?.devices.find(
-      (device) =>
-        device.status !== 'signed-in' &&
-        device.status !== 'ok' &&
-        device.status !== 'usage-limit-reached',
-    )
-    if (idle) {
-      const signed = await api.signIn(deviceActionInput(idle))
-      if (!signed.ok) setError(signed.error)
-      return
-    }
-    const provider = item.kind === 'chatgpt' ? 'chatgpt' : (item.engine ?? 'account')
-    const id = nextAccountId(provider, takenAccountIds(snapshot.entries))
-    const label = derivedAccountLabel(provider)
-    if (item.kind === 'chatgpt') {
-      const added = await api.add({ serverId: server.serverId, kind: 'chatgpt', id, label })
-      if (!added.ok) setError(added.error)
-      return
-    }
-    if (!item.engine) return
-    const added = await api.add({
-      serverId: server.serverId,
-      kind: 'subscription',
-      id,
-      label,
-      engine: item.engine,
-    })
-    if (!added.ok) {
-      setError(added.error)
-      return
-    }
-    const signed = await api.signIn({
-      serverId: server.serverId,
-      accountId: id,
-      ...(isAgentStorageEngine(item.engine) ? { engine: item.engine } : {}),
-    })
-    if (!signed.ok) setError(signed.error)
+    const engine = item.engine
+    if (item.kind !== 'chatgpt' && !engine) return
+    const result =
+      item.kind === 'chatgpt' || !engine
+        ? await startChatGpt(snapshot, api)
+        : await startEngine(snapshot, api, engine)
+    if (!result.ok) setError(result.error)
   }
 
   async function saveKey() {

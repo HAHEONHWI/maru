@@ -307,6 +307,18 @@ export const STATES = [
     enter: ["models-page"],
   },
   {
+    id: "models-chatgpt-codex-only",
+    scenario: "codex-only",
+    enter: ["models-page", "chatgpt-card"],
+    reveal: ".models-plan",
+  },
+  {
+    id: "models-chatgpt-signed-in",
+    scenario: "default",
+    enter: ["models-page", "chatgpt-card"],
+    reveal: ".models-plan",
+  },
+  {
     id: "models-connect",
     scenario: "default",
     enter: ["models-page", "connect"],
@@ -790,6 +802,7 @@ export const SCENARIOS = {
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
+  "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
   "first-run": {
     messages: 0,
     empty: true,
@@ -1812,7 +1825,7 @@ export async function enterState(action, arg, mac) {
       connect.click();
       await wait(() => document.querySelector(".models-connect"), "connect popover");
     } else if (arg === "usage") {
-      const menu = document.querySelector("button[aria-label='ChatGPT actions']");
+      const menu = document.querySelector(".models-plan button[aria-label^='ChatGPT'][aria-label$=' actions']");
       if (!menu) throw new Error("no ChatGPT actions");
       menu.focus();
       menu.dispatchEvent(
@@ -1832,6 +1845,8 @@ export async function enterState(action, arg, mac) {
       );
       usage.click();
       await wait(() => document.querySelector(".models-usage"), "usage list");
+    } else if (arg === "chatgpt-card") {
+      await wait(() => document.querySelector(".models-plan .models-plan-steps"), "ChatGPT card");
     } else if (arg === "status") {
       await wait(
         () => (document.body.textContent || "").includes("Signed out"),

@@ -36,6 +36,16 @@ The right side is a status label in a fixed column, so labels of different lengt
 
 The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is off for an API key and while a sign-in is open. Sign out is off for an API key and when every device is signed out. Usage lists windows with `formatUsageWindow`, or "No usage reported yet." Remove hides an agent-engine row; other accounts use `account.remove`.
 
+### The ChatGPT card (issue #1061)
+
+A ChatGPT subscription is one card, not two rows. Every ChatGPT account (Sign in with ChatGPT, spec 0027) and every Codex sign-in on a device go in it, at the place of the first of them. The card never says OpenAI.
+
+- The head is the ChatGPT mark, "ChatGPT", and "ChatGPT subscription", then the lede "One subscription, used for chats and for Codex Workers."
+- Step 1, **Chats**: "Bots chat with ChatGPT models in Maru." Each ChatGPT account is a nested row with the same status, ring, and `⋯` menu as any row; a second account adds its email. Until one account is signed in, the step offers **Sign in with ChatGPT**, which signs an idle account in again or adds one. Its models then appear in Available models, Chat model, and the composer picker, because they come from `model.list`.
+- Step 2, **Workers**: "Workers run Codex with this subscription." Each Codex sign-in is a nested row named by its devices. Until one is signed in, the step adds "Optional. Only needed for Codex Workers." and offers **Sign in to Codex**, which runs the Codex CLI sign-in on the device.
+- A ready step draws its number in the primary text color. A step with no account says "Not signed in". While a step's sign-in starts, both buttons wait.
+- Existing separate ChatGPT accounts and Codex engines keep working; they only move into the card.
+
 The last control is `+ Connect`.
 
 ### Available models
@@ -48,9 +58,9 @@ Under Available models, Chat model sets the model and effort ahead of time. The 
 
 ## Connect
 
-The popover opens under `+ Connect`. Search is at the top, with `--space-3` inside the card and `--space-4` of scroll margin so it does not sit on the section tabs. On a short window the list scrolls with the page, and the last row keeps `--space-6` below it. Groups are Subscription (Claude, ChatGPT, Codex, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
+The popover opens under `+ Connect`. Search is at the top, with `--space-3` inside the card and `--space-4` of scroll margin so it does not sit on the section tabs. On a short window the list scrolls with the page, and the last row keeps `--space-6` below it. Groups are Subscription (Claude, ChatGPT, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
 
-Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
+Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. There is no separate Codex item: ChatGPT stands for the whole subscription, a search for Codex finds it, and Codex is signed in from step 2 of the card. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
 
 If no Maru Server is connected, the popover says to connect one.
 

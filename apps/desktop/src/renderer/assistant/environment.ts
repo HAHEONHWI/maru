@@ -111,6 +111,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1' }),
     subscriptions: createFakeSubscriptions({
       empty: query.get('fakeSubscriptions') === 'empty',
+      codexOnly: query.get('fakeSubscriptions') === 'codex-only',
       signIn: fakeSignInOf(query.get('fakeSignIn')),
     }),
     serverSettings: null,

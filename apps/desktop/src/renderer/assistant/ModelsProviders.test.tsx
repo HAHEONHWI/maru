@@ -107,8 +107,8 @@ describe('Models providers', () => {
     await mount()
     expect(await screen.findByText('Subscription · Claude Pro')).toBeTruthy()
     expect(screen.getByText('Subscription · Claude Max')).toBeTruthy()
-    expect(screen.getByText('Subscription · alex@example.com')).toBeTruthy()
-    expect(screen.getByText('Subscription · team@example.com')).toBeTruthy()
+    expect(screen.getByText('alex@example.com')).toBeTruthy()
+    expect(screen.getByText('team@example.com')).toBeTruthy()
     expect(screen.getByText('API key')).toBeTruthy()
     expect(screen.queryByText('Anthropic backup')).toBeNull()
     expect(within(row('API key')).getByText('Anthropic')).toBeTruthy()
@@ -123,12 +123,10 @@ describe('Models providers', () => {
     expect(within(row('Subscription · Claude Pro')).getByText('Signed in')).toBeTruthy()
     expect(within(row('API key')).queryByRole('img', { name: 'No usage reported' })).toBeNull()
     expect(within(row('API key')).getByText('Unknown')).toBeTruthy()
-    const alex = row('Subscription · alex@example.com')
+    const alex = row('alex@example.com')
     expect(within(alex).getByText('42%')).toBeTruthy()
     expect(within(alex).getByRole('img', { name: '42% used' })).toBeTruthy()
-    expect(
-      within(row('Subscription · team@example.com')).getByText('Plan sharing not granted'),
-    ).toBeTruthy()
+    expect(within(row('team@example.com')).getByText('Plan sharing not granted')).toBeTruthy()
     const grok = screen.getByText('Grok').closest('li')
     expect(grok?.querySelector('.models-status')?.getAttribute('title')).toContain('Grok Build')
   })
@@ -138,15 +136,15 @@ describe('Models providers', () => {
     const signOut = vi.spyOn(api, 'signOut')
     const signIn = vi.spyOn(api, 'signIn')
     await mount(api)
-    const alex = () => row('Subscription · alex@example.com')
-    await screen.findByText('Subscription · alex@example.com')
-    await openMenu(alex(), 'ChatGPT actions')
+    const alex = () => row('alex@example.com')
+    await screen.findByText('alex@example.com')
+    await openMenu(alex(), 'ChatGPT · alex@example.com actions')
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
     await vi.waitFor(() => {
       expect(within(alex()).getByText('Signed out')).toBeTruthy()
     })
     expect(signOut).toHaveBeenCalled()
-    await openMenu(alex(), 'ChatGPT actions')
+    await openMenu(alex(), 'ChatGPT · alex@example.com actions')
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign in again' }))
     await vi.waitFor(() => {
       expect(within(alex()).getByText('Signing in…')).toBeTruthy()
@@ -154,6 +152,63 @@ describe('Models providers', () => {
     expect(signIn).toHaveBeenCalled()
     const [input] = signIn.mock.calls[0] ?? []
     if (input) await api.cancel(input)
+  })
+
+  it('shows ChatGPT and Codex in one card with a step for chats and a step for Workers', async () => {
+    await mount()
+    const card = await vi.waitFor(() => {
+      const found = document.querySelector('.models-plan')
+      if (!(found instanceof HTMLElement)) throw new Error('no card')
+      return found
+    })
+    expect(document.querySelectorAll('.models-plan')).toHaveLength(1)
+    expect(within(card).getByText('ChatGPT subscription')).toBeTruthy()
+    expect(
+      within(card).getByText('One subscription, used for chats and for Codex Workers.'),
+    ).toBeTruthy()
+    expect(within(card).getByText('alex@example.com')).toBeTruthy()
+    expect(within(card).getByText('Codex')).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Sign in with ChatGPT' })).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Sign in to Codex' })).toBeTruthy()
+    expect(card.textContent).not.toMatch(/OpenAI/)
+  })
+
+  it('offers Sign in with ChatGPT in the card when only Codex is signed in', async () => {
+    const api = createFakeSubscriptions({ codexOnly: true })
+    const add = vi.spyOn(api, 'add')
+    await mount(api)
+    const card = await vi.waitFor(() => {
+      const found = document.querySelector('.models-plan')
+      if (!(found instanceof HTMLElement)) throw new Error('no card')
+      return found
+    })
+    expect(within(card).getByText('Workers run Codex with this subscription.')).toBeTruthy()
+    expect(within(card).getByText('Not signed in')).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Sign in to Codex' })).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Sign in with ChatGPT' }))
+    await vi.waitFor(() => expect(add).toHaveBeenCalled())
+    expect(add.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'chatgpt',
+      id: 'chatgpt',
+      label: 'ChatGPT',
+    })
+    await vi.waitFor(() => {
+      expect(within(card).getByRole('button', { name: 'Signing in…' })).toHaveProperty(
+        'disabled',
+        true,
+      )
+    })
+  })
+
+  it('lists one ChatGPT item in Connect and finds it by Codex', async () => {
+    await mount()
+    await screen.findByRole('button', { name: '+ Connect' })
+    fireEvent.click(screen.getByRole('button', { name: '+ Connect' }))
+    const dialog = screen.getByRole('dialog', { name: /./ })
+    expect(within(dialog).queryByRole('button', { name: 'Codex' })).toBeNull()
+    const search = screen.getByRole('textbox', { name: 'Search providers' })
+    fireEvent.change(search, { target: { value: 'codex' } })
+    expect(within(dialog).getByRole('button', { name: 'ChatGPT' })).toBeTruthy()
   })
 
   it('searches the connect list and asks an API provider for a key only', async () => {

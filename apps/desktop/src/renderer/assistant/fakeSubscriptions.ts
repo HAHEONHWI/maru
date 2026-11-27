@@ -225,6 +225,37 @@ function initialEntries(): ServerAccountEntry[] {
   ]
 }
 
+function codexOnlyEntries(): ServerAccountEntry[] {
+  return [
+    {
+      serverId: 'local',
+      deviceName: 'This Mac',
+      account: {
+        kind: 'subscription',
+        id: 'claude-pro',
+        label: 'Claude Pro',
+        engine: 'claude',
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Codex',
+        engine: 'codex',
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      },
+    },
+  ]
+}
+
 export type FakeSignIn = 'code' | 'preparing' | 'device-code' | 'check-timeout' | 'codex-failed'
 
 export function fakeSignInOf(value: string | null): FakeSignIn {
@@ -291,10 +322,14 @@ function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignI
 }
 
 export function createFakeSubscriptions(
-  options: { empty?: boolean; signIn?: FakeSignIn } = {},
+  options: { empty?: boolean; codexOnly?: boolean; signIn?: FakeSignIn } = {},
 ): SubscriptionsApi {
   const fakeSignIn = options.signIn ?? 'code'
-  let entries: ServerAccountEntry[] = options.empty ? [] : initialEntries()
+  let entries: ServerAccountEntry[] = options.empty
+    ? []
+    : options.codexOnly
+      ? codexOnlyEntries()
+      : initialEntries()
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const waiting = new Map<string, (result: SubscriptionActionResult) => void>()
   const codes = new Map<string, SignInProgress>()
