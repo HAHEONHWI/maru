@@ -128,7 +128,7 @@ The protocol has no `routine.enable` and no separate `routine.patch` method. On/
 ### maru-brief skill (first implementation)
 
 The first implementation of the briefing is the `maru-brief` skill. It is not built in: it ships as the optional plugin [`plugins/maru-brief/`](../../plugins/maru-brief/skills/maru-brief/SKILL.md), installed with `maru plugin install --folder plugins/maru-brief`. A briefing routine is an ordinary routine, so this plugin is one possible setup, not the only one.
-The bot reads Google Calendar and Gmail through Maru's connections (`gmail-mcp` and `calendar-mcp`, or the gateway connectors `gmail` and `calendar` until 2027-02-01; spec [0046](0046-google-mcp-gateway.md)); the `gog` CLI before #1058, and no CLI since, because a CLI waits for a person before it shows mail from an outside sender. iCloud Calendar and flow tasks are optional sources. The plugin's skill text and its output are currently in Korean.
+The bot reads Google Calendar and Gmail through Maru's connections (today the gateway connectors `gmail` and `calendar`; `gmail-mcp` and `calendar-mcp` once the Google MCP switch is on in February 2027; spec [0046](0046-google-mcp-gateway.md)); the `gog` CLI before #1058, and no CLI since, because a CLI waits for a person before it shows mail from an outside sender. iCloud Calendar and flow tasks are optional sources. The plugin's skill text and its output are currently in Korean.
 It contains no data and no account information. A Maru Server bot reads the skill and runs it.
 
 | File (under `skills/maru-brief/` in the plugin) | What it does |

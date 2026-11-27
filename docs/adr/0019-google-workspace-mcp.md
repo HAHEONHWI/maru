@@ -16,6 +16,7 @@ Google's authorization server offers neither dynamic client registration nor a c
 2. **The gateway stays until 2027-02-01, then retires.** The gateway connectors `gmail`, `calendar`, and `drive` stay beside the new ones, with their connections signed in, until 2027-02-01. From then the gateway's Google routes are refused. The Worker keeps serving Maru's client metadata document.
 3. **Local agents read through Maru's connections and send through `gwscli`.** The briefing skill reads mail and calendars with `connector_call`, because `gwscli` waits for a person before it shows mail from an outside sender. Only the mail-send skill runs Google's Workspace CLI, with no input, and it fails at once when the CLI asks a question. The `stdio` bridge over the REST APIs goes with the gateway.
 4. **Workspace data is short-lived.** A tool result from a Google connector is removed from the chat after at most 30 days, and at once when the account signs out or is removed.
+5. **Built now, switched on in February 2027 (owner decision 2026-11-28).** Points 1, 2, and 4 sit behind one switch, `GOOGLE_MCP_ENABLED` in `packages/protocol/src/google-mcp.ts`, off in this release; `MARU_GOOGLE_MCP=1` turns it on for tests and dev. Point 3 and readable Gmail bodies are active now. The gateway's retirement code is in the repository and is not deployed until the cut-over.
 
 The design is spec [0046](../specs/0046-google-mcp-gateway.md).
 

@@ -1,12 +1,40 @@
 # 0046. Google Workspace MCP
 
-- Status: accepted
+- Status: accepted; the Google MCP path is built and switched off until the February 2027 cut-over
 - Date: 2026-11-28 (first version 2026-11-25, as the Google MCP gateway; reworked 2026-11-27 and 2026-11-28 after the owner's live test)
 - Issues: #847, #1012, #1058
 
 ## Goal
 
 Gmail, Google Calendar, and Google Drive connect from the catalog straight to Google's own remote Workspace MCP servers. Until 2027-02-01 the existing connections through Maru's gateway (`workers/google-mcp`, over Google's REST APIs) keep working beside them, so nobody is signed out by the update. From 2027-02-01 the gateway's Google routes are retired and Maru no longer calls Google's REST APIs for an agent. Maru keeps data it gets from Workspace for at most 30 days and deletes it when the person disconnects. Several Google accounts per connector keep working (#1012).
+
+## Switched off until February 2027 (owner decision 2026-11-28)
+
+The Google MCP path is in the repository and tested, but it does not ship as active now. One switch turns it on: `GOOGLE_MCP_ENABLED` in `packages/protocol/src/google-mcp.ts`, `false` in this release. The server, the desktop app, the desktop's sign-in, and the build script read it through `googleMcpEnabled()`. `MARU_GOOGLE_MCP=1` in the environment turns it on for a test or a dev server; the desktop renderer has no environment and follows the constant.
+
+With the switch off:
+
+- `readPlugin` drops the `gmail-mcp`, `calendar-mcp`, and `drive-mcp` connectors (a connector of that id on a `*.googleapis.com` URL) from the three Google plugins. The catalog, Connect apps, Settings, the in-place update, and the `google` split see only the gateway connectors, which work exactly as before this change. The plugin hash then carries a marker, so turning the switch on later re-runs the in-place update and inserts the `-mcp` connectors without a version bump.
+- The desktop shows no unverified-app note, no "Use my own Google client" switch, and no client guide; Connect apps connects Gmail, Calendar, and Drive through the gateway connector.
+- `scripts/google-client.mjs` writes no default client, so the desktop build workflows need no `MARU_GOOGLE_CLIENT_ID` or `MARU_GOOGLE_CLIENT_SECRET` and do not fail without them.
+- The 30-day removal of Workspace data (see [Data from Workspace](#data-from-workspace)) does not run, as on earlier releases.
+- `maru-brief` reads mail and calendar through the gateway connections: the `-mcp` connections it would prefer do not exist.
+- The gateway Worker's retirement code (Google routes answer `410` from 2027-02-01) is in `workers/google-mcp` but is not deployed. The deployed gateway keeps serving.
+
+Active now, whatever the switch says, because they fix today's problems:
+
+- Gmail bodies as readable plain text in the server's connector result path (`apps/server/src/connectors/google-mail.ts`), including the raw payloads the deployed gateway returns.
+- `gwscli` runs with stdin closed and fails at once on a question; the sending-account check fails closed (`maru-mail-send`).
+- `maru-brief` reads Google mail and calendar through Maru's connections, not through `gwscli`.
+
+### Switching it on in February 2027
+
+1. Set `GOOGLE_MCP_ENABLED = true` in `packages/protocol/src/google-mcp.ts` and update this section, the skills, and the tests that expect it off.
+2. Set the repository secrets `MARU_GOOGLE_CLIENT_ID` and `MARU_GOOGLE_CLIENT_SECRET` to Maru's Desktop agentic client ([Owner steps](#owner-steps) 1).
+3. Deploy the gateway Worker (`workers/google-mcp`), so its Google routes retire on 2027-02-01 and its readable bodies go live.
+4. Release the desktop app and the server pack. On the first daemon start the in-place update adds the `-mcp` connectors beside the gateway ones.
+
+The rest of this spec describes the path as it works once switched on.
 
 ## Why
 
@@ -169,8 +197,9 @@ Tests use fakes and never call Google:
 - Readable mail (`workers/google-mcp/src/message.test.ts`, `apps/server/src/connectors/google-mail.test.ts`): a styled HTML mail with many font spans, a base64url multipart message with an attachment, a non-UTF-8 charset (EUC-KR, plain and quoted-printable), a raw MIME message, and a body longer than the limit, with the offset that reads the rest.
 - Data (`apps/server/src/connectors/workspace-data.test.ts`, `apps/server/src/daily/daily.test.ts`): results older than the window are removed and newer or other services' results stay; sign-out removes one account's results; removing the connector removes all.
 - Gateway (`workers/google-mcp`): the Google routes answer before 2027-02-01 and are retired from that date; the client metadata document stays.
-- Desktop: Settings and Connect apps sign a `-mcp` connector in with one click and the unverified-app note; with no default client they turn on the own-client switch and show the guide, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google`, `connectors-google-own`, `connect-apps-detail`, `connect-apps-own-client`, and `connect-apps-needs-client`.
-- Build: `scripts/google-client.test.mjs` fills the client file only when both values are set.
+- Desktop: Settings and Connect apps sign a `-mcp` connector in with one click and the unverified-app note; with no default client they turn on the own-client switch and show the guide, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google`, `connectors-google-own`, `connect-apps-detail`, `connect-apps-own-client`, and `connect-apps-needs-client` when the switch is on; with it off it covers `connectors-google` (a gateway Google account form) and `connect-apps-detail` (Gmail through the gateway).
+- Switch (`packages/protocol/src/google-mcp.test.ts`, `apps/server/src/plugins/*.test.ts`, the desktop tests, `scripts/google-client.test.mjs`): off by default; with it off the catalog lists only the gateway connectors, an update adds no `-mcp` connector and adds it once the switch is on, the desktop shows no Google client UI and connects through the gateway, the build writes no client, and old Workspace data is kept. The tests above run with `MARU_GOOGLE_MCP=1`.
+- Build: `scripts/google-client.test.mjs` fills the client file only when the switch is on and both values are set.
 - Skills: `maru-brief` runs no `gwscli` and prints the MCP and gateway calls; `maru-mail-send` runs `gwscli` with stdin closed, fails at once against a fake `gwscli` that asks a question, and refuses to send when `people get_user_profile` names no email or another account.
 
 ## Non-goals
