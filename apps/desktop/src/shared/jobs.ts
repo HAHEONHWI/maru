@@ -25,6 +25,7 @@ export type WorkerView = BaseWorkerView & {
   readonly serverTerminal?: boolean
   readonly transcriptConversation?: string
   readonly liveDraft?: string
+  readonly codexSignIn?: boolean
 }
 
 export type JobView = WorkerView

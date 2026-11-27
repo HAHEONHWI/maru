@@ -98,6 +98,16 @@ function hasLiveTerminal(worker: Worker): boolean {
   return worker.tmux !== null && worker.capabilities.includes('terminal')
 }
 
+function awaitsCodexSignIn(worker: Worker, device: Device | undefined): boolean {
+  return (
+    worker.status === 'needs-input' &&
+    worker.engine === 'codex' &&
+    worker.tmux === null &&
+    worker.capabilities.includes('rerun') &&
+    device?.kind === 'primary'
+  )
+}
+
 function mapCapabilities(worker: Worker): WorkerCapability[] {
   const mapped: WorkerCapability[] = []
   for (const capability of worker.capabilities) {
@@ -137,6 +147,7 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
     ...(worker.device ? { deviceId: worker.device } : {}),
     ...(deviceName ? { deviceName } : {}),
     ...(worker.placement ? { placement: worker.placement } : {}),
+    ...(awaitsCodexSignIn(worker, device) ? { codexSignIn: true } : {}),
     ...(worker.transcript ? { transcriptConversation: worker.transcript } : {}),
     agentId: worker.bot,
     source: 'record',

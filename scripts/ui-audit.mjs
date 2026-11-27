@@ -307,16 +307,15 @@ export const STATES = [
     enter: ["models-page"],
   },
   {
-    id: "models-chatgpt-codex-only",
+    id: "models-codex-only",
     scenario: "codex-only",
-    enter: ["models-page", "chatgpt-card"],
-    reveal: ".models-plan",
+    enter: ["models-page"],
   },
   {
     id: "models-chatgpt-signed-in",
-    scenario: "default",
-    enter: ["models-page", "chatgpt-card"],
-    reveal: ".models-plan",
+    scenario: "chatgpt-single",
+    enter: ["models-page"],
+    reveal: ".models-row[data-provider='chatgpt']",
   },
   {
     id: "models-connect",
@@ -681,6 +680,16 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "claude-stream"],
   },
+  {
+    id: "worker-codex-sign-in",
+    scenario: "server",
+    enter: ["server-workers", "codex-sign-in"],
+  },
+  {
+    id: "worker-codex-signing-in",
+    scenario: "server",
+    enter: ["server-workers", "codex-signing-in"],
+  },
   { id: "usage-detailed", scenario: "default", enter: ["usage", "detailed"] },
   { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
   { id: "usage-detail", scenario: "default", enter: ["usage", "detail"] },
@@ -803,6 +812,7 @@ export const SCENARIOS = {
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
   "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
+  "chatgpt-single": { messages: 0, query: { fakeSubscriptions: "chatgpt-single" } },
   "first-run": {
     messages: 0,
     empty: true,
@@ -1825,7 +1835,7 @@ export async function enterState(action, arg, mac) {
       connect.click();
       await wait(() => document.querySelector(".models-connect"), "connect popover");
     } else if (arg === "usage") {
-      const menu = document.querySelector(".models-plan button[aria-label^='ChatGPT'][aria-label$=' actions']");
+      const menu = document.querySelector("button[aria-label='ChatGPT actions']");
       if (!menu) throw new Error("no ChatGPT actions");
       menu.focus();
       menu.dispatchEvent(
@@ -1845,8 +1855,6 @@ export async function enterState(action, arg, mac) {
       );
       usage.click();
       await wait(() => document.querySelector(".models-usage"), "usage list");
-    } else if (arg === "chatgpt-card") {
-      await wait(() => document.querySelector(".models-plan .models-plan-steps"), "ChatGPT card");
     } else if (arg === "status") {
       await wait(
         () => (document.body.textContent || "").includes("Signed out"),
@@ -2261,6 +2269,27 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".worker-start-dialog .worker-choice-group"),
         "New Worker dialog options",
       );
+    }
+    if (arg === "codex-sign-in" || arg === "codex-signing-in") {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".worker-dock .worker-row")].find((button) =>
+            (button.textContent || "").includes("Fix the flaky login test"),
+          ),
+        "Codex worker row",
+      );
+      row.click();
+      const button = await wait(
+        () => document.querySelector(".worker-pane .worker-pane-signin button"),
+        "Sign in to Codex button",
+      );
+      if (arg === "codex-signing-in") {
+        button.click();
+        await wait(
+          () => document.querySelector(".worker-pane .worker-pane-signin .models-signin"),
+          "Codex sign-in strip",
+        );
+      }
     }
     if (arg === "stream" || arg === "claude-stream") {
       const title = arg === "stream" ? "Stream the release notes" : "Summarize the training logs";
