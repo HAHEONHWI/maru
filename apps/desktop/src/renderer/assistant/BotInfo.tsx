@@ -108,7 +108,7 @@ export function BotInfo({
 }: {
   agent: Agent
   onClose(): void
-  onOpenSettings(section: SettingsSection): void
+  onOpenSettings(section: SettingsSection, memoryAgentId?: string): void
 }) {
   const container = usePortalContainer()
   const state = useAssistantState()
@@ -122,7 +122,7 @@ export function BotInfo({
 
   const openMemory = () => {
     onClose()
-    onOpenSettings('memory')
+    onOpenSettings('memory', agent.id)
   }
 
   return (

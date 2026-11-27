@@ -7,6 +7,7 @@ import { NO_OVERRIDES } from '../../shared/session-settings'
 import { AssistantContext } from './context'
 import { createFakeMemory } from './fakeMemory'
 import { MemorySettings } from './MemorySettings'
+import { historyLabel, itemDetail, pickMemoryAgent } from './memorySettingsText'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
@@ -177,5 +178,67 @@ describe('MemorySettings', () => {
     await renderMemorySettings()
     expect(document.querySelector('select')).toBeNull()
     expect(screen.getByRole('button', { name: /^Bot: / })).toBeTruthy()
+  })
+
+  it('counts a missing profile as no file and keeps Delete all off', async () => {
+    await renderMemorySettings({ memory: createFakeMemory('empty') })
+    expect(await screen.findByText('Not created yet')).toBeTruthy()
+    expect(screen.getByText('0 items')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Delete all' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
+  it('names the file to delete apart from the dialog title', async () => {
+    await renderMemorySettings()
+    await pickType('Facts')
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this file?' })
+    expect(within(dialog).getByText('MEMORY.md', { selector: 'code' })).toBeTruthy()
+  })
+})
+
+describe('pickMemoryAgent', () => {
+  const ids = ['chief', 'ops']
+
+  it('keeps the bot the user picked', () => {
+    expect(pickMemoryAgent(ids, 'ops', 'chief')).toBe('ops')
+  })
+
+  it('opens on the current bot before the first one', () => {
+    expect(pickMemoryAgent(ids, '', 'ops')).toBe('ops')
+  })
+
+  it('falls back to the first bot when the pick or the current bot is gone', () => {
+    expect(pickMemoryAgent(ids, 'gone', 'also-gone')).toBe('chief')
+    expect(pickMemoryAgent([], '', undefined)).toBe('')
+  })
+})
+
+describe('historyLabel', () => {
+  it('reads as a sentence for one file', () => {
+    expect(historyLabel({ action: 'save', name: 'MEMORY.md', type: 'facts' })).toBe(
+      'Saved MEMORY.md',
+    )
+    expect(historyLabel({ action: 'undo', name: 'USER.md', type: 'profile' })).toBe('Undid USER.md')
+  })
+
+  it('names the type instead of the internal marker for a whole type', () => {
+    expect(historyLabel({ action: 'clear', name: '*:work', type: 'work' })).toBe(
+      'Cleared all Work files',
+    )
+  })
+})
+
+describe('itemDetail', () => {
+  it('says a missing file is not created yet', () => {
+    expect(itemDetail({ missing: true, size: null, updatedAtMs: null })).toBe('Not created yet')
+  })
+
+  it('shows size and time for a file', () => {
+    expect(itemDetail({ missing: false, size: 2048, updatedAtMs: null })).toBe('2.0 KB · —')
   })
 })

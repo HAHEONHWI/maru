@@ -133,7 +133,7 @@ describe('BotInfo', () => {
   it('opens this bot’s memory in Settings', () => {
     const { onClose, onOpenSettings } = renderInfo()
     fireEvent.click(screen.getByRole('button', { name: 'Open memory' }))
-    expect(onOpenSettings).toHaveBeenCalledWith('memory')
+    expect(onOpenSettings).toHaveBeenCalledWith('memory', agent.id)
     expect(onClose).toHaveBeenCalled()
     expect(dispatch).not.toHaveBeenCalled()
   })

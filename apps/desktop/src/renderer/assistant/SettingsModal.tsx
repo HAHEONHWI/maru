@@ -250,13 +250,21 @@ function Usage() {
 
 type Props = {
   section: SettingsSection
+  memoryAgentId?: string | undefined
   versions: MaruBridge['versions'] | null
   connection: ConnectionApi | null
   onSectionChange(section: SettingsSection): void
   onClose(): void
 }
 
-export function SettingsModal({ section, versions, connection, onSectionChange, onClose }: Props) {
+export function SettingsModal({
+  section,
+  memoryAgentId,
+  versions,
+  connection,
+  onSectionChange,
+  onClose,
+}: Props) {
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
   const devices = useServerDevices()
@@ -326,7 +334,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'account' && (
                     <AccountSettings onOpenConnection={() => onSectionChange('connection')} />
                   )}
-                  {candidate.id === 'memory' && <MemorySettings />}
+                  {candidate.id === 'memory' && <MemorySettings initialAgentId={memoryAgentId} />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'devices' && (
                     <DevicesSettings connection={connection?.maruServer ?? null} />
