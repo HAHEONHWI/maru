@@ -79,6 +79,7 @@ export type IssuedTokens = {
   readonly expiresIn: number;
   readonly scope: string;
   readonly resource: string;
+  readonly email: string;
 };
 
 async function readJson<T>(kv: Kv, key: string): Promise<T | null> {
@@ -173,6 +174,8 @@ export async function exchangeAuthorizationCode(
 async function issueAccess(env: GatewayEnv, grant: GrantRecord, refreshToken: string): Promise<IssuedTokens | null> {
   const propsKey = await unwrapPropsKey(refreshToken, grant.wrappedKey);
   if (propsKey === null) return null;
+  const props = await decryptJson(propsKey, grant.encryptedProps);
+  if (!isProps(props)) return null;
   const accessToken = randomId();
   const accessHash = await sha256Hex(accessToken);
   const access: AccessRecord = {
@@ -188,7 +191,14 @@ async function issueAccess(env: GatewayEnv, grant: GrantRecord, refreshToken: st
   if (grant.accessHash.length > 0) await env.kv.delete(`access:${grant.accessHash}`);
   const next: GrantRecord = { ...grant, accessHash };
   await env.kv.put(`grant:${grant.id}`, JSON.stringify(next), remainingTtl(env, grant.expiresAt));
-  return { accessToken, refreshToken, expiresIn: ACCESS_TTL_SECONDS, scope: grant.scope, resource: grant.resource };
+  return {
+    accessToken,
+    refreshToken,
+    expiresIn: ACCESS_TTL_SECONDS,
+    scope: grant.scope,
+    resource: grant.resource,
+    email: props.email,
+  };
 }
 
 export async function loadRefresh(

@@ -31,6 +31,7 @@ function connection(
     tools: [],
     toolsFetchedAt: AT,
     isDefault: false,
+    account: null,
     ...change,
   }
 }
@@ -49,6 +50,7 @@ function seed(): ServerConnector[] {
       connections: [
         connection('notes', 'work', {
           isDefault: true,
+          account: 'work@example.com',
           notes: 'The company workspace. Search before creating a page.',
           tools: [
             tool('search_pages', 'read', 'Search pages by title and text.'),
@@ -72,6 +74,7 @@ function seed(): ServerConnector[] {
       connections: [
         connection('mail', 'school', {
           isDefault: true,
+          account: 'school@example.com',
           state: 'needs_permission',
           detail: 'mail.send',
         }),

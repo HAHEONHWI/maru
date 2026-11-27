@@ -314,6 +314,32 @@ describe('Settings → Connectors on Maru Server', () => {
     expect(row(view, 'chat/work').getByText('Connected')).toBeTruthy()
   })
 
+  it('shows each Google mailbox and lets Add account leave the label blank', async () => {
+    const server = await startServer()
+    server.setConnector(
+      testConnector('gmail', {
+        title: 'Gmail',
+        target: { transport: 'http', url: 'https://google.maru.chaeyn.com/mcp/gmail' },
+        connections: [
+          testConnection('gmail', 'primary', { account: 'home@example.com' }),
+          testConnection('gmail', 'school', { account: 'school@example.com' }),
+        ],
+      }),
+    )
+    const view = await renderSettings(server)
+    const gmail = card(view, 'Gmail')
+    expect(gmail.getByText('home@example.com')).toBeTruthy()
+    expect(gmail.getByText('school@example.com')).toBeTruthy()
+    expect(gmail.getByRole('group', { name: 'gmail/primary home@example.com' })).toBeTruthy()
+    expect(gmail.getByRole('group', { name: 'gmail/school school@example.com' })).toBeTruthy()
+    await click(gmail.getByRole('button', { name: 'Add Gmail account' }))
+    const label = gmail.getByLabelText('Add a Gmail account') as HTMLInputElement
+    expect(label.value).toBe('')
+    expect((gmail.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    )
+  })
+
   it('adds a key account, saves notes, and shows the tools with effects', async () => {
     const server = await startServer()
     server.setConnector(

@@ -80,6 +80,7 @@ describe("one-click Google sign-in", () => {
       const jar = new Jar();
       const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
       const calendar = await signIn(harness, "calendar", jar, saved);
+      expect(calendar.account).toBe(TEST_GOOGLE.email);
       expect(saved.clientId.length).toBeGreaterThan(0);
       const listed = await callTool(calendar, "calendar_list_events", { time_min: "2026-01-02T00:00:00Z" });
       expect(listed).toContain("evt-1");
@@ -135,6 +136,54 @@ describe("one-click Google sign-in", () => {
       await harness.close();
     }
   }, 30_000);
+
+  it("keeps two Google accounts on separate grants", async () => {
+    const home = { code: "code-home", email: "home@example.com", access: "ya29.home-access", refresh: "1//home-refresh" };
+    const school = { code: "code-school", email: "school@example.com", access: "ya29.school-access", refresh: "1//school-refresh" };
+    const people = [home, school];
+    const calls: { path: string; token: string }[] = [];
+    let schoolInvalid = false;
+    const harness = await startGateway({
+      fetchImpl: (input, init) => twoPeople(input, init, people, calls, () => schoolInvalid),
+    });
+    try {
+      const jar = new Jar();
+      const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
+      const first = await signIn(harness, "gmail", jar, saved, home.code);
+      const second = await signIn(harness, "gmail", jar, saved, school.code);
+      expect(first.accessToken).not.toBe(second.accessToken);
+      expect(first.account).toBe(home.email);
+      expect(second.account).toBe(school.email);
+      expect(await callTool(first, "gmail_search_messages", { query: "newer_than:1d" })).toContain(home.email);
+      expect(await callTool(second, "gmail_search_messages", { query: "newer_than:1d" })).toContain(school.email);
+      expect(calls.map((call) => call.token)).toEqual([home.access, school.access]);
+      const openedHome = await openAccess(harness.env, first.accessToken);
+      const openedSchool = await openAccess(harness.env, second.accessToken);
+      expect(openedHome?.grantId).not.toBe(openedSchool?.grantId);
+      expect(openedHome?.props.email).toBe(home.email);
+      expect(openedHome?.props.accessToken).toBe(home.access);
+      expect(openedHome?.props.refreshToken).toBe(home.refresh);
+      expect(openedSchool?.props.email).toBe(school.email);
+      expect(openedSchool?.props.refreshToken).toBe(school.refresh);
+      const dump = harness.kv.dump().join("\n");
+      expect(dump.split("\n").filter((line) => line.startsWith("grant:")).length).toBe(2);
+      for (const secret of [home.email, school.email, home.access, school.access, home.refresh, school.refresh]) {
+        expect(dump).not.toContain(secret);
+      }
+
+      schoolInvalid = true;
+      harness.clock.ms += 3_540_000;
+      const denied = await refreshConnector(second, { fetch, now: new Date(harness.clock.ms) });
+      expect(denied).toEqual({ ok: false, final: true, code: "invalid_grant" });
+      expect(await openAccess(harness.env, second.accessToken)).toBeNull();
+      const stillHome = await openAccess(harness.env, first.accessToken);
+      expect(stillHome?.props.refreshToken).toBe(home.refresh);
+      expect(stillHome?.props.email).toBe(home.email);
+      expect(harness.kv.dump().join("\n")).not.toContain(home.email);
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
 });
 
 function registerRequest(redirect: string): Request {
@@ -168,13 +217,14 @@ async function signIn(
   product: Product,
   jar: Jar,
   saved: { clientId: string; redirect: string },
+  code: string = TEST_GOOGLE.code,
 ): Promise<ConnectorCredential> {
   const result = await signInConnector({
     serverUrl: `${harness.issuer}/mcp/${product}`,
     fetch,
     now: new Date(harness.clock.ms),
     timeoutMs: 8_000,
-    open: (authorize) => approve(harness, authorize, jar, saved),
+    open: (authorize) => approve(harness, authorize, jar, saved, code),
   });
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error("sign-in did not finish");
@@ -186,6 +236,7 @@ async function approve(
   authorize: string,
   jar: Jar,
   saved: { clientId: string; redirect: string },
+  code: string = TEST_GOOGLE.code,
 ): Promise<boolean> {
   const page = new URL(authorize);
   if (saved.clientId.length === 0) {
@@ -214,7 +265,7 @@ async function approve(
   const upstream = new URL(google.headers.get("location") ?? "http://invalid");
   expect(upstream.host).toBe("accounts.example");
   const callback = await fetch(
-    `${harness.issuer}/callback?code=${encodeURIComponent(TEST_GOOGLE.code)}&state=${encodeURIComponent(upstream.searchParams.get("state") ?? "")}`,
+    `${harness.issuer}/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(upstream.searchParams.get("state") ?? "")}`,
     { headers: { cookie: jar.header() }, redirect: "manual" },
   );
   jar.take(callback);
@@ -284,6 +335,47 @@ function fakeGoogle(
   }
   calls.push({ path: `${parsed.pathname}${parsed.search}`, token });
   return Promise.resolve(Response.json({ items: [{ id: "evt-1" }], messages: [], files: [] }));
+}
+
+function twoPeople(
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+  people: readonly { code: string; email: string; access: string; refresh: string }[],
+  calls: { path: string; token: string }[],
+  schoolInvalid: () => boolean,
+): Promise<Response> {
+  const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+  const parsed = new URL(url);
+  if (parsed.host !== "oauth2.example" && parsed.host !== "www.example") return Promise.reject(new Error(`refusing ${parsed.host}`));
+  const headers = new Headers(init?.headers);
+  const bearer = (headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (parsed.pathname === "/token") {
+    const raw = init?.body;
+    const form = new URLSearchParams(typeof raw === "string" ? raw : raw instanceof URLSearchParams ? raw.toString() : "");
+    const grant = form.get("grant_type");
+    if (grant === "authorization_code") {
+      const person = people.find((item) => item.code === form.get("code"));
+      if (person === undefined) return Promise.resolve(Response.json({ error: "invalid_grant" }, { status: 400 }));
+      return Promise.resolve(
+        Response.json({ access_token: person.access, refresh_token: person.refresh, expires_in: 3600, token_type: "Bearer" }),
+      );
+    }
+    if (grant === "refresh_token") {
+      const person = people.find((item) => item.refresh === form.get("refresh_token"));
+      if (person === undefined || (person.email === "school@example.com" && schoolInvalid())) {
+        return Promise.resolve(Response.json({ error: "invalid_grant" }, { status: 400 }));
+      }
+      return Promise.resolve(
+        Response.json({ access_token: `${person.access}-next`, refresh_token: "", expires_in: 3600, token_type: "Bearer" }),
+      );
+    }
+    return Promise.resolve(Response.json({ error: "unsupported_grant_type" }, { status: 400 }));
+  }
+  const person = people.find((item) => item.access === bearer);
+  if (person === undefined) return Promise.resolve(Response.json({ error: { message: "unauthorized" } }, { status: 401 }));
+  if (parsed.pathname === "/userinfo") return Promise.resolve(Response.json({ email: person.email }));
+  calls.push({ path: `${parsed.pathname}${parsed.search}`, token: bearer });
+  return Promise.resolve(Response.json({ messages: [{ id: person.email }], items: [], files: [] }));
 }
 
 function assertPrivate(harness: GatewayHarness): void {

@@ -257,7 +257,7 @@ export async function handleToken(request: Request, env: GatewayEnv): Promise<Re
       redirectUri: form.get("redirect_uri") ?? "",
     });
     if (issued === null) return oauthError("invalid_grant", "the authorization code was refused", 400);
-    return tokenResponse(issued.accessToken, issued.refreshToken, issued.expiresIn, issued.scope);
+    return tokenResponse(issued);
   }
   if (grantType === "refresh_token") {
     const refreshToken = form.get("refresh_token") ?? "";
@@ -278,18 +278,19 @@ export async function handleToken(request: Request, env: GatewayEnv): Promise<Re
     }
     const issued = await refreshTokens(env, refreshToken, clientId);
     if (issued === "missing" || issued === "expired") return oauthError("invalid_grant", "sign in again", 400);
-    return tokenResponse(issued.accessToken, issued.refreshToken, issued.expiresIn, issued.scope);
+    return tokenResponse(issued);
   }
   return oauthError("unsupported_grant_type", "the grant type is not supported", 400);
 }
 
-function tokenResponse(accessToken: string, refreshToken: string, expiresIn: number, scope: string): Response {
+function tokenResponse(issued: { accessToken: string; refreshToken: string; expiresIn: number; scope: string; email: string }): Response {
   return json({
-    access_token: accessToken,
+    access_token: issued.accessToken,
     token_type: "Bearer",
-    expires_in: expiresIn,
-    refresh_token: refreshToken,
-    scope,
+    expires_in: issued.expiresIn,
+    refresh_token: issued.refreshToken,
+    scope: issued.scope,
+    ...(issued.email.length > 0 ? { email: issued.email } : {}),
   });
 }
 

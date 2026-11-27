@@ -339,6 +339,7 @@ export {
   clientMetadataUrl,
   parseClientMetadata,
   refreshConnector,
+  reportedAccount,
   signInConnector,
 } from "./mcp.js";
 

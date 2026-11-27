@@ -7,6 +7,7 @@ import {
   clientMetadataUrl,
   parseClientMetadata,
   refreshConnector,
+  reportedAccount,
   signInConnector,
   type ConnectorCredential,
 } from "./index.js";
@@ -31,6 +32,12 @@ describe("client metadata", () => {
     expect(() => parseClientMetadata({ client_id: "client", client_secret: "secret", redirect_uris: ["http://127.0.0.1/cb"] })).toThrow(OAuthError);
     expect(() => parseClientMetadata({ client_id: "client", redirect_uris: ["https://example.com/callback"] })).toThrow(OAuthError);
     expect(() => parseClientMetadata({ client_id: "client", redirect_uris: ["http://127.0.0.1.example.com/callback"] })).toThrow(OAuthError);
+  });
+
+  it("keeps a lowercase mailbox and drops anything else", () => {
+    expect(reportedAccount(" School@Example.com ")).toBe("school@example.com");
+    expect(reportedAccount("not-an-email")).toBeNull();
+    expect(reportedAccount(null)).toBeNull();
   });
 });
 
@@ -157,6 +164,41 @@ describe("connector sign-in", () => {
     }
   });
 
+  it("records the mailbox on the token response and keeps it across a refresh that omits it", async () => {
+    const named = await startIssuer({ registration: true, email: "School@Example.com" });
+    try {
+      const result = await signIn(named, { clientId: "preset-client" });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.credential.account).toBe("school@example.com");
+    } finally {
+      await named.close();
+    }
+    const plain = await startIssuer({ registration: true });
+    try {
+      const refreshed = await refreshConnector(
+        {
+          issuer: plain.origin,
+          tokenEndpoint: `${plain.origin}/token`,
+          clientId: "preset-client",
+          accessToken: "access-1",
+          refreshToken: "refresh-1",
+          expiresAt: "2026-11-19T00:01:30.000Z",
+          scopes: ["read"],
+          resource: plain.origin,
+          account: "home@example.com",
+        },
+        { fetch, now: NOW },
+      );
+      expect(refreshed).toMatchObject({
+        ok: true,
+        credential: { accessToken: "access-2", account: "home@example.com" },
+      });
+    } finally {
+      await plain.close();
+    }
+  });
+
   it("throws when the callback state does not match", async () => {
     const fake = await startIssuer({ registration: true });
     try {
@@ -193,6 +235,7 @@ describe("connector sign-in", () => {
       if (!result.ok) return;
       expect(result.credential.accessToken).toBe("access-1");
       expect(result.credential.refreshToken).toBe("refresh-1");
+      expect(result.credential.account).toBeUndefined();
       expect(seen.startsWith(`${fake.origin}/authorize`)).toBe(true);
     } finally {
       await fake.close();
@@ -464,6 +507,7 @@ function startIssuer(options: {
   readonly refreshError?: "invalid_grant" | "invalid_client";
   readonly refuseDocumentToken?: boolean;
   readonly granted?: readonly string[];
+  readonly email?: string;
 }): Promise<Issuer> {
   const counts = { register: 0, token: 0 };
   const originHolder: { origin: string } = { origin: "" };
@@ -508,6 +552,7 @@ async function route(
     readonly refreshError?: "invalid_grant" | "invalid_client";
     readonly refuseDocumentToken?: boolean;
     readonly granted?: readonly string[];
+    readonly email?: string;
   },
   originHolder: { origin: string },
 ): Promise<void> {
@@ -571,6 +616,7 @@ async function route(
       expires_in: 90,
       refresh_token: refresh ? "refresh-2" : "refresh-1",
       scope: (options.granted ?? ["read", "write"]).join(" "),
+      ...(options.email === undefined ? {} : { email: options.email }),
     });
     return;
   }

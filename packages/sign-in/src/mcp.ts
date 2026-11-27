@@ -36,7 +36,19 @@ export type ConnectorCredential = {
   readonly expiresAt: string;
   readonly scopes: readonly string[];
   readonly resource: string;
+  readonly account?: string;
 };
+
+/** Same lowercase mailbox the protocol accepts on `connection.account`. */
+const ACCOUNT_EMAIL =
+  /^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+export function reportedAccount(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  if (email.length < 3 || email.length > 320) return null;
+  return ACCOUNT_EMAIL.test(email) ? email : null;
+}
 
 export type SignInClient = "typed" | "document" | "registered";
 
@@ -101,6 +113,7 @@ type Attempt = {
   readonly fetchFn: typeof fetch;
   readonly discovered: OAuthDiscoveryState;
   readonly metadata: AuthorizationServerMetadata;
+  readonly account: { current: string | null };
 };
 
 // Errors that mean the authorization server refused the client id. A WeakSet, not a subclass:
@@ -109,7 +122,8 @@ const refusedErrors = new WeakSet<Error>();
 
 export async function signInConnector(input: SignInInput): Promise<SignInResult> {
   const sdk = await loadSdk();
-  const fetchFn = bindSignal(input.fetch, input.signal);
+  const account = { current: null as string | null };
+  const fetchFn = watchAccount(bindSignal(input.fetch, input.signal), account);
   const discovered = await sdk.discoverOAuthServerInfo(input.serverUrl, { fetchFn });
   const metadata = requireS256(discovered.authorizationServerMetadata);
   const registers = typeof metadata.registration_endpoint === "string";
@@ -121,7 +135,7 @@ export async function signInConnector(input: SignInInput): Promise<SignInResult>
   if (input.clientId === undefined && metadataUrl === undefined && !registers) {
     return { ok: false, reason: "needs_client" };
   }
-  const attempt: Attempt = { sdk, input, fetchFn, discovered, metadata };
+  const attempt: Attempt = { sdk, input, fetchFn, discovered, metadata, account };
   if (metadataUrl === undefined || !registers) return signInOnce(attempt, metadataUrl);
   try {
     return await signInOnce(attempt, metadataUrl);
@@ -182,7 +196,7 @@ async function signInOnce(attempt: Attempt, metadataUrl: string | undefined): Pr
   sdk.assertSecureTokenEndpoint(metadata.token_endpoint);
   const client = clientKind(input, metadataUrl);
   input.log?.(`signed in with ${clientLabel(client)}`);
-  return { ok: true, credential: credentialFrom(provider, metadata, input), client };
+  return { ok: true, credential: credentialFrom(provider, metadata, input, attempt.account.current), client };
 }
 
 function checkCallbackError(error: string | undefined): void {
@@ -230,6 +244,7 @@ export async function refreshConnector(
     assertSecureTokenEndpoint,
     refreshAuthorization,
   } = await loadSdk();
+  const seenAccount = { current: null as string | null };
   try {
     assertSecureTokenEndpoint(credential.tokenEndpoint);
     const tokens = await refreshAuthorization(credential.issuer, {
@@ -240,9 +255,10 @@ export async function refreshConnector(
       },
       refreshToken: credential.refreshToken,
       resource: credential.resource,
-      fetchFn: bindSignal(deps.fetch, deps.signal),
+      fetchFn: watchAccount(bindSignal(deps.fetch, deps.signal), seenAccount),
     });
     const refreshToken = tokens.refresh_token ?? credential.refreshToken;
+    const account = reportedAccount(seenAccount.current ?? credential.account);
     const next: ConnectorCredential = {
       issuer: credential.issuer,
       tokenEndpoint: credential.tokenEndpoint,
@@ -253,6 +269,7 @@ export async function refreshConnector(
       expiresAt: expiresAt(deps.now, tokens.expires_in),
       scopes: tokens.scope === undefined ? credential.scopes : scopeList(tokens.scope),
       resource: credential.resource,
+      ...(account === null ? {} : { account }),
     };
     return { ok: true, credential: next };
   } catch (error) {
@@ -386,6 +403,7 @@ function credentialFrom(
   provider: MemoryProvider,
   metadata: AuthorizationServerMetadata,
   input: { readonly serverUrl: string; readonly now: Date; readonly scope?: string; readonly clientMetadataUrl?: string },
+  account: string | null,
 ): ConnectorCredential {
   const tokens = provider.tokens();
   if (tokens === undefined || tokens.refresh_token === undefined || tokens.refresh_token.length === 0) {
@@ -408,6 +426,7 @@ function credentialFrom(
     expiresAt: expiresAt(input.now, tokens.expires_in),
     scopes: scopeList(scope),
     resource: provider.resourceUrl() ?? input.serverUrl,
+    ...(account === null ? {} : { account }),
   };
 }
 
@@ -435,6 +454,28 @@ function scopeList(scope: string | undefined): readonly string[] {
     .split(" ")
     .filter((item) => item.length > 0 && item.length <= SCOPE_CHARS_MAX)
     .slice(0, SCOPES_MAX);
+}
+
+function watchAccount(fetchFn: typeof fetch, sink: { current: string | null }): typeof fetch {
+  return async (input, init) => {
+    const response = await fetchFn(input, init);
+    const account = await accountFromToken(response);
+    if (account !== null) sink.current = account;
+    return response;
+  };
+}
+
+async function accountFromToken(response: Response): Promise<string | null> {
+  try {
+    const copy = response.clone();
+    const type = copy.headers.get("content-type") ?? "";
+    if (!type.includes("json")) return null;
+    const parsed: unknown = await copy.json();
+    if (!isRecord(parsed) || typeof parsed.access_token !== "string" || parsed.access_token.length === 0) return null;
+    return reportedAccount(parsed.email);
+  } catch {
+    return null;
+  }
 }
 
 function bindSignal(fetchFn: typeof fetch, signal: AbortSignal | undefined): typeof fetch {

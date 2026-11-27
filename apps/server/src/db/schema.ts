@@ -1321,6 +1321,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "approval_created",
     sql: APPROVAL_CREATED_SQL,
   },
+  {
+    version: 40,
+    name: "connection_account",
+    sql: "ALTER TABLE connections ADD COLUMN account TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

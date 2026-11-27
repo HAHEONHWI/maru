@@ -65,6 +65,8 @@ Gateway access tokens last one hour. Gateway refresh tokens last 30 days. Refres
 
 Dynamic registration accepts only `http` loopback (`127.0.0.1` or `localhost`, any port, path `/oauth/callback`). PKCE S256 is required. The consent page names the Maru client and the Google ability, and an approved-client cookie skips that page on a later sign-in. It still redirects to Google. The page does not show the Google client id.
 
+The Google authorize URL sets `prompt` to `select_account consent` and `include_granted_scopes` to `false`, so a second sign-in can pick a different account and does not reuse the first grant. Each sign-in stores a new grant. The token response includes `email` when the grant has one. That address is not written in plaintext in KV. It stays inside the encrypted props and is copied onto the token response when Maru's tokens are issued.
+
 ## Catalog
 
 The catalog lists three plugins, `gmail`, `google-calendar`, and `google-drive`. Each `maru.json` sets `auth` to `oauth` and `fields` to `[]` for its one connector (`gmail`, `calendar`, or `drive`). Each `mcp.json` lists only that product's gateway URL: `https://google.maru.chaeyn.com/mcp/gmail`, `/mcp/calendar`, or `/mcp/drive`.

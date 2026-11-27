@@ -42,7 +42,7 @@ const CONNECTOR_COLUMNS =
   "id, title, plugin_id, transport, url, command, args, cwd, auth, key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled";
 
 const CONNECTION_COLUMNS =
-  "id, connector_id, label, state, detail, issuer, client_id, granted_scopes, settings, notes, tools, tools_fetched_at, last_error, created_at";
+  "id, connector_id, label, state, detail, issuer, client_id, granted_scopes, settings, notes, tools, tools_fetched_at, last_error, created_at, account";
 
 const MAX_BLOB_CHARS = 8192;
 
@@ -535,8 +535,14 @@ async function addOAuthConnection(
     withTransaction(db, () => {
       if (readConnection(db, params.id) === null) return;
       db.prepare(
-        "UPDATE connections SET issuer = ?, client_id = ?, granted_scopes = ?, state = 'loading', detail = NULL, last_error = NULL WHERE id = ?",
-      ).run(credential.issuer, credential.clientId, JSON.stringify([...credential.scopes]), params.id);
+        "UPDATE connections SET issuer = ?, client_id = ?, granted_scopes = ?, account = COALESCE(?, account), state = 'loading', detail = NULL, last_error = NULL WHERE id = ?",
+      ).run(
+        credential.issuer,
+        credential.clientId,
+        JSON.stringify([...credential.scopes]),
+        credential.account ?? null,
+        params.id,
+      );
       appendEvent(db, { type: "connection", ref: params.id, createdAt: now });
     });
   } else {
@@ -821,8 +827,8 @@ function insertConnection(
     db.prepare(
       `INSERT INTO connections (
         id, connector_id, label, state, detail, issuer, client_id, granted_scopes, settings, notes,
-        tools, tools_fetched_at, last_error, created_at
-      ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, '', '[]', NULL, NULL, ?)`,
+        tools, tools_fetched_at, last_error, created_at, account
+      ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, '', '[]', NULL, NULL, ?, ?)`,
     ).run(
       params.id,
       params.connector,
@@ -833,6 +839,7 @@ function insertConnection(
       JSON.stringify(oauth?.scopes ?? []),
       JSON.stringify(plain),
       now,
+      params.oauth?.account ?? null,
     );
     appendEvent(db, { type: "connection", ref: params.id, createdAt: now });
     if (existingCount === 0) {
@@ -1413,6 +1420,7 @@ function toConnection(row: Row): Connection {
     toolsFetchedAt: textOrNull(row, "tools_fetched_at"),
     lastError: textOrNull(row, "last_error"),
     createdAt: text(row, "created_at"),
+    account: textOrNull(row, "account"),
   });
   if (!parsed.ok) throw new Error(`stored connection ${id} is invalid`);
   return parsed.value;

@@ -1396,6 +1396,7 @@ export class FakeMaruServer {
               issuer: oauth.issuer,
               clientId: oauth.clientId,
               scopes: [...oauth.scopes],
+              ...(typeof oauth.account === 'string' ? { account: oauth.account } : {}),
               tools: [testTool('search'), testTool('send_message', { effect: 'send' })],
               toolsFetchedAt: this.#at(),
             }

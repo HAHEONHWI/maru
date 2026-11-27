@@ -1,4 +1,4 @@
-import { clientMetadataUrl, signInConnector } from '@chaeyn/maru-sign-in'
+import { clientMetadataUrl, reportedAccount, signInConnector } from '@chaeyn/maru-sign-in'
 import type { ConnectorSignIn } from './connectors'
 
 export type DesktopSignInDeps = {
@@ -25,6 +25,7 @@ export function desktopConnectorSignIn(deps: DesktopSignInDeps): ConnectorSignIn
     })
     if (!signed.ok) return signed
     const credential = signed.credential
+    const account = reportedAccount(credential.account)
     return {
       ok: true,
       credential: {
@@ -37,6 +38,7 @@ export function desktopConnectorSignIn(deps: DesktopSignInDeps): ConnectorSignIn
         expiresAt: credential.expiresAt,
         scopes: [...credential.scopes],
         resource: credential.resource,
+        ...(account === null ? {} : { account }),
       },
     }
   }

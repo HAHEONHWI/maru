@@ -321,6 +321,65 @@ describe("oauth connections", () => {
     expect(fetched).toBe(false);
     expect(await secrets.get("connection/desk-1")).toBeNull();
   });
+
+  it("keeps two Gmail accounts on separate seals and leaves the other when one is removed", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const resource = `${ORIGIN}/mcp/gmail`;
+    const issuer = scriptedIssuer(resource);
+    addConnector(db, { id: "gmail", title: "Gmail", auth: "oauth", target: { transport: "http", url: resource } }, NOW);
+    const seen: string[] = [];
+    const mcp: McpClient = {
+      listTools(input) {
+        seen.push(input.headers.Authorization ?? "");
+        return Promise.resolve({ ok: true, tools: [tool] });
+      },
+    };
+    const home = gmailParams("gmail-primary", "primary", "home-access-token", "home-refresh-token", "home@example.com");
+    const school = gmailParams("gmail-school", "school", "school-access-token", "school-refresh-token", "school@example.com");
+    const addedHome = await addConnection(db, secrets, home, NOW, { fetch: issuer.fetch, mcp });
+    const addedSchool = await addConnection(db, secrets, school, NOW, { fetch: issuer.fetch, mcp });
+    expect(addedHome.state).toBe("connected");
+    expect(addedSchool.state).toBe("connected");
+    expect(addedHome.tools.map((item) => item.name)).toEqual(["search"]);
+    expect(addedSchool.tools.map((item) => item.name)).toEqual(["search"]);
+    expect(addedHome.account).toBe("home@example.com");
+    expect(addedSchool.account).toBe("school@example.com");
+    expect(seen).toEqual(["Bearer home-access-token", "Bearer school-access-token"]);
+    const homeSeal = await secrets.get("connection/gmail-primary");
+    const schoolSeal = await secrets.get("connection/gmail-school");
+    expect(homeSeal).toContain("home-access-token");
+    expect(homeSeal).toContain("home-refresh-token");
+    expect(schoolSeal).toContain("school-access-token");
+    expect(schoolSeal).toContain("school-refresh-token");
+    expect(homeSeal).not.toContain("school-access-token");
+    expect(schoolSeal).not.toContain("home-access-token");
+    expect(homeSeal).not.toContain("home@example.com");
+    expect(schoolSeal).not.toContain("school@example.com");
+    const listed = listConnectors(db);
+    const gmail = listed.connectors.find((connector) => connector.id === "gmail");
+    expect(gmail?.defaultConnection).toBe("gmail-primary");
+    const visible = JSON.stringify(listed);
+    expect(visible).toContain("home@example.com");
+    expect(visible).toContain("school@example.com");
+    expect(visible).not.toContain("home-access-token");
+    expect(visible).not.toContain("school-refresh-token");
+
+    const again = gmailParams("gmail-primary", "primary", "home-access-token", "home-refresh-token");
+    const kept = await addConnection(db, secrets, again, NOW, { fetch: issuer.fetch, mcp });
+    expect(kept.account).toBe("home@example.com");
+
+    await removeConnection(db, secrets, "gmail-school", NOW);
+    expect(readConnection(db, "gmail-school")).toBeNull();
+    expect(await secrets.get("connection/gmail-school")).toBeNull();
+    expect(readConnection(db, "gmail-primary")?.state).toBe("connected");
+    expect(readConnection(db, "gmail-primary")?.tools.map((item) => item.name)).toEqual(["search"]);
+    expect(await secrets.get("connection/gmail-primary")).toContain("home-refresh-token");
+    expect(listConnectors(db).connectors.find((connector) => connector.id === "gmail")?.defaultConnection).toBe(
+      "gmail-primary",
+    );
+    expect(issuer.posts).toBe(0);
+  });
 });
 
 function open(): DatabaseSync {
@@ -372,7 +431,31 @@ function listing(kind: "ok" | "permission"): McpClient {
   };
 }
 
-function scriptedIssuer(): { fetch: FetchLike; posts: number; mode: "ok" | "invalid_grant" | "network"; delayMs: number } {
+function gmailParams(id: string, label: string, accessToken: string, refreshToken: string, account?: string) {
+  return {
+    id,
+    connector: "gmail",
+    label,
+    oauth: {
+      issuer: ORIGIN,
+      tokenEndpoint: `${ORIGIN}/token`,
+      clientId: "client-1",
+      accessToken,
+      refreshToken,
+      expiresAt: far(),
+      scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+      resource: `${ORIGIN}/mcp/gmail`,
+      ...(account === undefined ? {} : { account }),
+    },
+  };
+}
+
+function scriptedIssuer(resource = RESOURCE): {
+  fetch: FetchLike;
+  posts: number;
+  mode: "ok" | "invalid_grant" | "network";
+  delayMs: number;
+} {
   const state: { fetch: FetchLike; posts: number; mode: "ok" | "invalid_grant" | "network"; delayMs: number } = {
     posts: 0,
     mode: "ok",
@@ -382,7 +465,7 @@ function scriptedIssuer(): { fetch: FetchLike; posts: number; mode: "ok" | "inva
   const fetch: FetchLike = async (input) => {
     const url = requestUrl(input);
     if (url.pathname.includes("oauth-protected-resource")) {
-      return json({ resource: RESOURCE, authorization_servers: [ORIGIN] });
+      return json({ resource, authorization_servers: [ORIGIN] });
     }
     if (url.pathname.includes("oauth-authorization-server")) {
       return json({

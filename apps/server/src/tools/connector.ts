@@ -79,6 +79,7 @@ export function connectionLines(db: DatabaseSync): ConnectionLine[] {
         state: connection.state,
         title,
         isDefault: connector.defaultConnection === connection.id,
+        account: connection.account ?? null,
       });
     }
   }

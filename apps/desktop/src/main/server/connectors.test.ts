@@ -429,4 +429,79 @@ describe('desktop connector sign-in', () => {
     })
     expect(provider.counts.authorize).toBe(0)
   })
+
+  it('stores the mailbox the token response reports', async () => {
+    const provider = await FakeOAuthProvider.start({
+      registration: true,
+      email: 'school@example.com',
+    })
+    cleanups.push(() => provider.close())
+    const server = await startServer()
+    server.setConnector(
+      testConnector('notes', { target: { transport: 'http', url: provider.origin } }),
+    )
+    const client = openClient(
+      desktopConnectorSignIn({ open: (url) => provider.browser(url), env: {}, timeoutMs: 5000 }),
+    )
+    await pair(server, client)
+    expect(await client.connectors.connect({ connector: 'notes', label: 'work' })).toEqual({
+      ok: true,
+      message: 'Signed in to notes/work.',
+    })
+    expect(server.connectionAdds.at(-1)?.oauth).toMatchObject({ account: 'school@example.com' })
+    expect(find(client, 'notes')?.connections[0]?.account).toBe('school@example.com')
+  })
+
+  it('names a blank Google label from the mailbox and keeps the first account', async () => {
+    const gateway = 'https://google.maru.chaeyn.com/mcp/gmail'
+    const server = await startServer()
+    server.setConnector(
+      testConnector('gmail', { title: 'Gmail', target: { transport: 'http', url: gateway } }),
+    )
+    server.setConnector(testConnector('notes'))
+    let account = 'school@example.com'
+    const client = openClient(async () => ({
+      ok: true,
+      credential: { ...CREDENTIAL, resource: gateway, account },
+    }))
+    await pair(server, client)
+    expect(await client.connectors.connect({ connector: 'notes', label: '' })).toEqual({
+      ok: false,
+      error: 'Type a label for this account. Use lowercase letters, digits, and hyphens.',
+    })
+    expect(await client.connectors.connect({ connector: 'gmail', label: '' })).toEqual({
+      ok: true,
+      message: 'Signed in to gmail/school.',
+    })
+    expect(server.connectionAdds.at(-1)).toMatchObject({
+      id: 'gmail-school',
+      label: 'school',
+      oauth: { account: 'school@example.com' },
+    })
+    account = 'home@example.com'
+    expect(await client.connectors.connect({ connector: 'gmail', label: '' })).toEqual({
+      ok: true,
+      message: 'Signed in to gmail/home.',
+    })
+    account = 'school@example.com'
+    expect(await client.connectors.connect({ connector: 'gmail', label: '' })).toEqual({
+      ok: true,
+      message: 'Signed in to gmail/school-2.',
+    })
+    expect(server.connectionAdds.map((item) => item.id)).toEqual([
+      'gmail-school',
+      'gmail-home',
+      'gmail-school-2',
+    ])
+    expect(await client.connectors.connect({ connector: 'gmail', label: 'work' })).toEqual({
+      ok: true,
+      message: 'Signed in to gmail/work.',
+    })
+    expect(find(client, 'gmail')?.connections.map((item) => item.label)).toEqual([
+      'school',
+      'home',
+      'school-2',
+      'work',
+    ])
+  })
 })

@@ -464,6 +464,7 @@ async function signInOAuth(
         expiresAt: credential.expiresAt,
         scopes: [...credential.scopes],
         resource: credential.resource,
+        ...(credential.account === undefined ? {} : { account: credential.account }),
       },
     }, undefined, options.env);
     return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: "" };

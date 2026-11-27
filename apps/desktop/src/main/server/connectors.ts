@@ -7,8 +7,14 @@ import type {
   ToolRule,
 } from '@chaeyn/maru-protocol'
 import {
+  ACCOUNT_LABEL_REQUIRED,
+  canLeaveGoogleLabelBlank,
+  chooseAccountLabel,
+} from '../../shared/account-label'
+import {
   connectionAddress,
   CONNECTION_STATE_LABEL,
+  isSlug,
   type ServerCatalogResult,
   type ServerConnectInput,
   type ServerConnection,
@@ -107,6 +113,7 @@ function toView(connector: Connector): ServerConnector {
       }),
       toolsFetchedAt: connection.toolsFetchedAt,
       isDefault: connector.defaultConnection === connection.id,
+      account: connection.account ?? null,
     })),
   }
 }
@@ -272,13 +279,14 @@ export function createServerConnectorsService(
 
   const signInOAuth = async (
     connector: Connector,
-    id: string,
     input: ServerConnectInput,
   ): Promise<ServerConnectorResult> => {
     if (connector.target.transport !== 'http') {
       return { ok: false, error: `${connector.title} has no remote address to sign in to.` }
     }
-    const existing = connector.connections.find((item) => item.id === id)
+    const existing =
+      connector.connections.find((item) => item.id === input.connection) ??
+      connector.connections.find((item) => item.label === input.label)
     const clientId = input.clientId ?? existing?.clientId ?? undefined
     const scope = existing && existing.scopes.length > 0 ? existing.scopes.join(' ') : undefined
     signing?.abort()
@@ -299,10 +307,14 @@ export function createServerConnectorsService(
           error: `${connector.title} needs your own app. Enter its client id, and its secret if it has one.`,
         }
       }
+      const current = rows.get(connector.id) ?? connector
+      const account = signed.credential.account ?? null
+      const chosen = chooseAccountLabel(current, input, account)
+      if ('error' in chosen) return { ok: false, error: chosen.error }
       const added = await source.call('connection.add', {
-        id,
+        id: chosen.id,
         connector: connector.id,
-        label: input.label,
+        label: chosen.label,
         oauth: signed.credential,
       })
       putConnection(added)
@@ -427,9 +439,18 @@ export function createServerConnectorsService(
             error: `${connector.title} keeps its own sign-in. Sign in from a terminal on the server host.`,
           }
         }
+        if (connector.auth === 'oauth') {
+          const known =
+            (input.connection !== undefined &&
+              connector.connections.some((item) => item.id === input.connection)) ||
+            isSlug(input.label) ||
+            (input.label === '' && canLeaveGoogleLabelBlank(connector))
+          if (!known) return { ok: false, error: ACCOUNT_LABEL_REQUIRED }
+          return signInOAuth(connector, input)
+        }
+        if (!isSlug(input.label)) return { ok: false, error: ACCOUNT_LABEL_REQUIRED }
         const byLabel = connector.connections.find((item) => item.label === input.label)
         const id = input.connection ?? byLabel?.id ?? `${connector.id}-${input.label}`
-        if (connector.auth === 'oauth') return signInOAuth(connector, id, input)
         const fields = input.fields?.filter((field) => field.value !== '') ?? []
         const added = await source.call('connection.add', {
           id,

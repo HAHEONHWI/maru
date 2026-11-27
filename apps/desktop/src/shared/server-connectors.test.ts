@@ -21,6 +21,10 @@ describe('server connector inputs', () => {
       clientId: 'my-app',
       fields: [{ field: 'key', value: 'v' }],
     })
+    expect(parseConnectInput({ connector: 'gmail', label: '' })).toEqual({
+      connector: 'gmail',
+      label: '',
+    })
     expect(parseConnectInput({ connector: 'notes', label: 'Work' })).toBeNull()
     expect(parseConnectInput({ connector: 'notes', label: 'work', clientId: ' ' })).toBeNull()
     expect(parseConnectInput({ connector: 'notes', label: 'work', connection: '../x' })).toBeNull()

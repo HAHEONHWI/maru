@@ -147,8 +147,9 @@ describe("migrate from an empty file", () => {
         { version: 37, name: "document_conversation" },
         { version: 38, name: "task_models" },
         { version: 39, name: "approval_created" },
+        { version: 40, name: "connection_account" },
       ]);
-      expect(SCHEMA_VERSION).toBe(39);
+      expect(SCHEMA_VERSION).toBe(40);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -156,6 +157,7 @@ describe("migrate from an empty file", () => {
       expect(columnNames(db, "plugins")).toContain("skills");
       expect(names.has("connectors")).toBe(true);
       expect(names.has("connections")).toBe(true);
+      expect(columnNames(db, "connections")).toContain("account");
       expect(names.has("entry_skips")).toBe(true);
       expect(names.has("mcp_servers")).toBe(false);
       expect(columnNames(db, "accounts")).toEqual(
@@ -360,6 +362,7 @@ describe("migrate from an empty file", () => {
         { version: 37, name: "document_conversation" },
         { version: 38, name: "task_models" },
         { version: 39, name: "approval_created" },
+        { version: 40, name: "connection_account" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -504,6 +507,7 @@ describe("migrate from an empty file", () => {
         { version: 37, name: "document_conversation" },
         { version: 38, name: "task_models" },
         { version: 39, name: "approval_created" },
+        { version: 40, name: "connection_account" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

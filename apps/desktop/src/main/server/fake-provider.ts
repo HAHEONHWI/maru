@@ -4,6 +4,7 @@ export type FakeProviderOptions = {
   registration?: boolean
   metadataDocument?: boolean
   scopes?: readonly string[]
+  email?: string
 }
 
 export class FakeOAuthProvider {
@@ -115,6 +116,7 @@ export class FakeOAuthProvider {
         expires_in: 3600,
         refresh_token: 'refresh-1',
         scope: scopes.join(' '),
+        ...(options.email === undefined ? {} : { email: options.email }),
       })
     }
     send(response, 404, { error: 'not_found' })

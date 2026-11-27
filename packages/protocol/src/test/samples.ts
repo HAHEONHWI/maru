@@ -1276,6 +1276,7 @@ export const METHOD_SAMPLES: MethodSamples = {
           expiresAt: at,
           scopes: ["read"],
           resource: "https://example.com/mcp",
+          account: "school@example.com",
         },
       },
     ],

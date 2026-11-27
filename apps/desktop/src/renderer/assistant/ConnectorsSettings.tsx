@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { useId, useState, type FormEvent } from 'react'
+import { isGoogleGatewayUrl } from '../../shared/account-label'
 import {
   connectionAddress,
   isSlug,
@@ -219,7 +220,7 @@ function ConnectionRow({
       className="connector-connection"
       data-state={connection.state}
       role="group"
-      aria-label={address}
+      aria-label={connection.account ? `${address} ${connection.account}` : address}
     >
       <div className="settings-row connector-connection-row">
         <div className="settings-row-text">
@@ -227,6 +228,7 @@ function ConnectionRow({
             {address}
             {connection.isDefault && <span className="devices-badge">Default</span>}
           </span>
+          {connection.account && <span className="connector-account">{connection.account}</span>}
           <ConnectionStateLine connection={connection} />
         </div>
         <div className="settings-row-control">
@@ -314,8 +316,15 @@ export function SignInForm({
   onDone(notice: Notice | null): void
 }) {
   const existing = target.connection
+  const googleNew =
+    existing === null &&
+    target.label === undefined &&
+    connector.auth === 'oauth' &&
+    isGoogleGatewayUrl(connector.target)
   const [label, setLabel] = useState(
-    existing?.label ?? target.label ?? (connector.connections.length === 0 ? 'default' : ''),
+    existing?.label ??
+      target.label ??
+      (googleNew || connector.connections.length > 0 ? '' : 'default'),
   )
   const [fields, setFields] = useState<Record<string, string>>({})
   const [ownApp, setOwnApp] = useState(target.ownApp ?? false)
@@ -324,7 +333,7 @@ export function SignInForm({
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const ids = { label: useId(), client: useId(), secret: useId(), field: useId() }
-  const labelOk = isSlug(label)
+  const labelOk = isSlug(label) || (googleNew && label === '')
   const missingKey =
     connector.auth === 'key' &&
     connector.keyFields.some((field) => field.secret && !(fields[field.id] ?? '').trim())
@@ -378,8 +387,9 @@ export function SignInForm({
               : `Add a ${connector.title} account`}
           </label>
           <span className="settings-row-description">
-            A short label bots use to name this account, such as work or personal. Lowercase
-            letters, digits, and hyphens.
+            {googleNew
+              ? 'Leave this blank to name the account from the part before @, or type a label such as work. Lowercase letters, digits, and hyphens.'
+              : 'A short label bots use to name this account, such as work or personal. Lowercase letters, digits, and hyphens.'}
           </span>
         </div>
         <div className="settings-row-control">
