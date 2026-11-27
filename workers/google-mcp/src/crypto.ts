@@ -1,6 +1,5 @@
 const text = new TextEncoder();
 
-/** A copy backed by a plain ArrayBuffer, which WebCrypto accepts. */
 function owned(value: Uint8Array): Uint8Array<ArrayBuffer> {
   const copy = new Uint8Array(value.byteLength);
   copy.set(value);

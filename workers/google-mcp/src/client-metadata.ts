@@ -3,9 +3,6 @@ import { json } from "./http.js";
 
 export const CLIENT_METADATA_PATH = "/oauth/client-metadata.json";
 
-// Maru's OAuth client id metadata document (spec 0028 §4.1). Its URL is the client id that Maru
-// sends to an authorization server that supports such documents. It holds no secret, and its
-// redirects are port-less loopback addresses, so any port Maru listens on matches.
 export function clientMetadataDocument(issuer: string): Record<string, unknown> {
   return {
     client_id: `${issuer}${CLIENT_METADATA_PATH}`,
