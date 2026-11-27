@@ -30,7 +30,6 @@ export class Session {
   readonly #services: Services;
   readonly #transport: Transport;
   #state: State;
-  #tail: Promise<void> = Promise.resolve();
 
   constructor(services: Services, transport: Transport) {
     this.#services = services;
@@ -45,10 +44,7 @@ export class Session {
   }
 
   receive(request: RequestFrame): void {
-    this.#tail = this.#tail.then(() => this.#handle(request)).then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#handle(request).catch(() => undefined);
   }
 
   async #handle(request: RequestFrame): Promise<void> {
