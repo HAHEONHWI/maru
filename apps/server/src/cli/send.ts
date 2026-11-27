@@ -5,7 +5,7 @@ import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 import type { CliResult } from "./run.js";
 
-export type SendPost = "progress" | "file" | "quiet";
+export type SendPost = "message" | "progress" | "file" | "quiet";
 
 export interface SendArgs {
   readonly text: string;
@@ -53,7 +53,7 @@ export function parseSendArgs(argv: readonly string[]): SendArgs {
   if (quiet) return { text, post: "quiet" };
   if (file !== undefined) return { text: text.length > 0 ? text : file, post: "file", file };
   if (text.length === 0) throw new UsageError("usage: maru send [--file <path>] [--progress | --quiet] <text>");
-  return { text, post: "progress" };
+  return { text, post: progress ? "progress" : "message" };
 }
 
 export async function runSend(

@@ -51,7 +51,7 @@ This spec takes **(b)**. A routine row must have a schedule, and the scheduler, 
 What (b) reuses is the run, not the row. A delivery starts a turn with the trigger `routine` in the bot's `main` conversation. Everything that makes a routine run what it is hangs on that trigger, so a hook run gets all of it with no new branch:
 
 - it reads no chat history and does not hold up a user turn;
-- its final text becomes one `card` row, an error becomes an error card;
+- it delivers once, like a routine run (spec 0002): its `maru send` rows, or else its final text as one bot message with a routine label; the suppressed final text is kept in `hook_runs.answer`; an error becomes an error card;
 - `maru send --quiet` ends it with no row, no `notice`, and no unread;
 - approvals, the automatic review, and connect cards behave as in an unattended scheduled run.
 
@@ -61,7 +61,7 @@ The cost of (b) is one small `hook_runs` table, because `routine_runs` rows must
 
 `hooks`: `id`, `bot_id`, `name`, `kind`, `enabled`, `events` (a JSON list), `prompt`, `created_at`, `last_delivery_at`, `deliveries`, `dropped`.
 
-`hook_runs`: `id`, `hook_id` (deleted with the hook), `event`, `delivery`, `event_text`, `status` (`queued`, `running`, `done`, `error`, `quiet`), `turn_id`, `card_message_id`, `received_at`, `ended_at`. The newest 50 ended runs of a hook are kept. `event_text` holds the rendered event while the run waits and runs, and is cleared when the run ends.
+`hook_runs`: `id`, `hook_id` (deleted with the hook), `event`, `delivery`, `event_text`, `status` (`queued`, `running`, `done`, `error`, `quiet`), `turn_id`, `card_message_id`, `answer`, `received_at`, `ended_at`. The newest 50 ended runs of a hook are kept. `event_text` holds the rendered event while the run waits and runs, and is cleared when the run ends.
 
 The secret is in neither table. It is one entry in the sealed store under the name `hook:<id>`.
 

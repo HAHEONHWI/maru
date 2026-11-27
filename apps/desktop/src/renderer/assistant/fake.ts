@@ -1064,31 +1064,7 @@ function seedServerThread(): Message[] {
       'assistant',
       '**Overnight**\n\n- Two disk alerts on the build runners, both cleared by 03:10.\n- One open incident: search latency, owner on call.\n\nNothing needs you before the 10:00 sync.',
       digestAt + 40 * SECOND,
-      {
-        card: {
-          routine: 'srv-digest',
-          name: 'Morning digest',
-          error: false,
-          steps: [
-            step('srv-digest-1', 'web_fetch', 'Read the alert feed', digestAt, '14 alerts, 2 open'),
-            step(
-              'srv-digest-2',
-              'memory_search',
-              'Search incident notes',
-              digestAt + 10 * SECOND,
-              '1 open incident',
-              '{"query":"open incidents"}',
-            ),
-            step(
-              'srv-digest-3',
-              'read',
-              'Read on-call schedule',
-              digestAt + 20 * SECOND,
-              'oncall.md',
-            ),
-          ],
-        },
-      },
+      { routineLabel: 'Morning digest' },
     ),
     msg(
       'assistant',

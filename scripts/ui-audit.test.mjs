@@ -226,8 +226,9 @@ test("every state has a unique id and a known scenario", () => {
     assert.deepEqual(state?.enter, ["settings", "Connection"]);
   }
   for (const [id, enter, reveal] of [
-    ["routine-card", ["routine-card", "collapsed"], ".briefing-card:not([data-state='error'])"],
-    ["routine-card-open", ["routine-card", "open"], ".briefing-card:not([data-state='error']) .work"],
+    ["routine-message", ["routine-card", "message"], ".message-routine"],
+    ["routine-card", ["routine-card", "collapsed"], ".briefing-card"],
+    ["routine-card-open", ["routine-card", "open"], ".briefing-card .work"],
     ["routine-card-error", ["routine-card", "error"], ".briefing-card[data-state='error']"],
     ["routine-dialog-weekly", ["routine-dialog", "weekly"], undefined],
     ["routine-dialog-interval", ["routine-dialog", "interval"], undefined],
@@ -381,7 +382,7 @@ function serverBotDocument({ onEdit, card }) {
     activeElement: null,
     querySelectorAll: (selector) => {
       if (selector === ".sidebar button") return [bot];
-      if (selector === ".thread-scroll .briefing-card" && opened) return [card, card];
+      if (selector === ".thread-scroll .briefing-card" && opened) return [card];
       return [];
     },
     querySelector: (selector) => {
@@ -394,6 +395,7 @@ function serverBotDocument({ onEdit, card }) {
         };
       }
       if (selector === ".bot-info [aria-label='Routines']") return {};
+      if (selector === ".thread-scroll .message-routine") return opened ? {} : null;
       if (selector.startsWith(".briefing-card")) return card;
       return onEdit(selector);
     },
@@ -440,7 +442,7 @@ test("routine-dialog opens Edit on the routine of each kind and waits for its fi
   }
 });
 
-test("routine-card open waits for the card's three steps", async () => {
+test("routine-card open waits for the card's step", async () => {
   let steps = 0;
   const card = {
     querySelector: (selector) =>
@@ -448,7 +450,7 @@ test("routine-card open waits for the card's three steps", async () => {
         ? {
             click: () => {
               setTimeout(() => {
-                steps = 3;
+                steps = 1;
               }, 10);
             },
           }
@@ -460,7 +462,7 @@ test("routine-card open waits for the card's three steps", async () => {
   globalThis.document = serverBotDocument({ card, onEdit: () => null });
   try {
     assert.equal(await enterState("routine-card", "open"), true);
-    assert.equal(steps, 3);
+    assert.equal(steps, 1);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

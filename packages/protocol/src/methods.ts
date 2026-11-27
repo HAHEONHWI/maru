@@ -316,7 +316,7 @@ export const METHODS = {
   },
   "conversation.post": {
     params: object(
-      { id, text, key, post: oneOf(["progress", "file", "quiet", "ask", "run"]) },
+      { id, text, key, post: oneOf(["message", "progress", "file", "quiet", "ask", "run"]) },
       { conversation: id, file: filePath, choice: choiceRequest, run: runRequest },
     ),
     result: object({ message: nullable(id) }),

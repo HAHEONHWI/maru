@@ -19,6 +19,7 @@ interface HookEnd {
   readonly turnId: string;
   readonly outcome: "done" | "error" | "quiet";
   readonly card: string | null;
+  readonly answer?: string;
 }
 
 const hosts = new WeakMap<DatabaseSync, LoopHost>();
@@ -31,7 +32,7 @@ export function startHooks(host: LoopHost): () => void {
     const turnId = textOrNull(row, "turn_id");
     if (turnId !== null && turnRunning(host.db, turnId)) continue;
     withTransaction(host.db, () => {
-      endRun(host.db, text(row, "id"), text(row, "hook_id"), "error", null, nowIso);
+      endRun(host.db, text(row, "id"), text(row, "hook_id"), "error", null, nowIso, null);
     });
   }
   const waiting = host.db.prepare("SELECT DISTINCT hook_id FROM hook_runs WHERE status = 'queued'").all();
@@ -75,7 +76,7 @@ export function finishHookTurn(db: DatabaseSync, nowIso: string, end: HookEnd): 
   if (row === undefined) return;
   const hookId = text(row, "hook_id");
   withTransaction(db, () => {
-    endRun(db, text(row, "id"), hookId, end.outcome, end.card, nowIso);
+    endRun(db, text(row, "id"), hookId, end.outcome, end.card, nowIso, end.answer ?? null);
   });
   const host = hosts.get(db);
   if (host === undefined) return;
@@ -116,7 +117,7 @@ function drain(host: LoopHost, hookId: string): void {
     host.db.prepare("UPDATE hook_runs SET turn_id = ? WHERE id = ?").run(turn, claimed.runId);
   } catch {
     withTransaction(host.db, () => {
-      endRun(host.db, claimed.runId, hookId, "error", null, host.now().toISOString());
+      endRun(host.db, claimed.runId, hookId, "error", null, host.now().toISOString(), null);
     });
     drain(host, hookId);
   }
@@ -129,12 +130,13 @@ function endRun(
   status: HookEnd["outcome"],
   card: string | null,
   nowIso: string,
+  answer: string | null,
 ): void {
   const updated = db
     .prepare(
-      "UPDATE hook_runs SET status = ?, card_message_id = ?, ended_at = ?, event_text = '' WHERE id = ? AND status = 'running'",
+      "UPDATE hook_runs SET status = ?, card_message_id = ?, answer = ?, ended_at = ?, event_text = '' WHERE id = ? AND status = 'running'",
     )
-    .run(status, card, nowIso, runId);
+    .run(status, card, answer, nowIso, runId);
   if (Number(updated.changes) === 0) return;
   db.prepare(
     `DELETE FROM hook_runs WHERE hook_id = ? AND ended_at IS NOT NULL AND id NOT IN (

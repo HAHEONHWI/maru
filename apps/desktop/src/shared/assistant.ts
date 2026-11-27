@@ -275,6 +275,7 @@ export type Message = {
   groupName?: string
   seq?: number
   card?: RoutineCard
+  routineLabel?: string
   connect?: ConnectCard
   draft?: DraftCard
   choice?: ChoiceCard

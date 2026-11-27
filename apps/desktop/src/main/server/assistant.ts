@@ -511,6 +511,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         return [linked]
       }
       if (row.kind === 'card') return [{ ...message, card: cardOf(row) }]
+      if (row.kind === 'assistant' && row.routine) {
+        const routineLabel = row.routineName ?? deps.routineName?.(row.routine) ?? 'Routine'
+        return [{ ...message, routineLabel }]
+      }
       return [failureOf(row, fromBot(message, row, deps.roster().bots))]
     })
   }

@@ -1552,14 +1552,26 @@ export class FakeMaruServer {
     }
     const failed = run.error !== undefined
     const text = run.error ?? run.text ?? ''
-    const card = this.addRow({
-      kind: 'card',
-      id: `card-${turn.id}`,
-      conversation,
-      turn: turn.id,
-      text,
-      routine: id,
-    })
+    const card = failed
+      ? this.addRow({
+          kind: 'card',
+          id: `card-${turn.id}`,
+          conversation,
+          turn: turn.id,
+          text,
+          routine: id,
+        })
+      : this.addRow({
+          kind: 'assistant',
+          id: `card-${turn.id}`,
+          conversation,
+          turn: turn.id,
+          text,
+          post: 'reply',
+          attachments: [],
+          model: null,
+          routine: id,
+        })
     this.notice(failed ? 'failed' : 'reply', conversation, text.split('\n')[0] ?? '')
     const endedAt = this.#at()
     this.#setTurn({ ...this.turn(turn.id), state: failed ? 'error' : 'done', endedAt })

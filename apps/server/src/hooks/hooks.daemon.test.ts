@@ -68,8 +68,10 @@ describe("hooks on a running daemon", () => {
     expect(posted.status).toBe(202);
     expect(await posted.json()).toEqual({ ok: true, result: "queued" });
 
-    const card = await client.waitFor((frame) => frame.event === "message" && frame.data.kind === "card");
-    if (card.event !== "message" || card.data.kind !== "card") throw new Error("no card");
+    const card = await client.waitFor(
+      (frame) => frame.event === "message" && frame.data.kind === "assistant" && frame.data.routine !== undefined,
+    );
+    if (card.event !== "message" || card.data.kind !== "assistant") throw new Error("no routine message");
     expect(card.data.conversation).toBe(world.conversations["bot-1"]);
     expect(card.data.text).toBe("Reviewed");
     expect(card.data.routine).toBe("hook-1");
@@ -319,7 +321,9 @@ describe("hooks on a running daemon", () => {
       await client.call("approval.resolve", { id: draft.data.id, decision: "discard", key: "discard-1" }),
     );
     expect(resolved.state).toBe("denied");
-    await client.waitFor((frame) => frame.event === "message" && frame.data.kind === "card");
+    await client.waitFor(
+      (frame) => frame.event === "message" && frame.data.kind === "assistant" && frame.data.routine !== undefined,
+    );
     expect(calls).toEqual([]);
   });
 

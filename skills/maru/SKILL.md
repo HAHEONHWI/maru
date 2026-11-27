@@ -43,6 +43,9 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 `maru routine` takes `ls`, `add`, `edit`, `rm`, and `run`.
 
+- A routine or hook run delivers once. If the run posts with `maru send` (text or `--file`), those posts are what the person sees, and the final answer is kept in the run record only. If it posts nothing, the final answer is shown to the person exactly as written, as a normal message with a small routine label. `--progress` and `--quiet` posts do not count as a delivery.
+- Write the final answer for the person. Never put internal bookkeeping in it: files you wrote, paths, state you saved, or why items were filtered out.
+
 ## Follow-ups and check-ins
 
 - When you tell the user you will check on something later, schedule it: `maru later --in <minutes> <note>` or `maru later --at <ISO time> <note>`. At that time you get a turn in this same conversation, with the chat history and your note. Your answer is an ordinary reply. Write the note for yourself: what to look at and why.
@@ -52,7 +55,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 
 ## Hooks
 
-A hook wakes a bot when an outside service (GitHub, Slack, or a script) posts a signed event to `/hooks/<id>` on Maru Server. The run is like a routine run: the answer is a card, and `maru send --quiet` ends it with no chat row.
+A hook wakes a bot when an outside service (GitHub, Slack, or a script) posts a signed event to `/hooks/<id>` on Maru Server. The run is like a routine run: it delivers once (your `maru send` posts, or else your final answer as a normal message), and `maru send --quiet` ends it with no chat row.
 
 - `maru hook ls [--bot <id>]` lists hooks: kind, on or off, event names, delivery counts, and the last run.
 - `maru hook set <id> [--name <name>] [--prompt <text>] [--enabled true|false] [--event <name>]... [--all-events]` changes a hook. The prompt is what the bot does when an event arrives.
