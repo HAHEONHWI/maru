@@ -36,35 +36,60 @@ import { DiscordPresenceSettings } from './DiscordPresenceSettings'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
 import { UsageSettings } from '../usage/UsageSettings'
+import {
+  languageStore,
+  useLanguagePreference,
+  useT,
+  type LanguagePreference,
+  type MessageKey,
+} from '../i18n'
 
-const THEMES: { id: ThemePreference; label: string }[] = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
+const THEMES: { id: ThemePreference; label: MessageKey }[] = [
+  { id: 'system', label: 'settings.theme.system' },
+  { id: 'light', label: 'settings.theme.light' },
+  { id: 'dark', label: 'settings.theme.dark' },
 ]
 
-const MATERIALS: { id: WindowMaterial; label: string }[] = [
-  { id: 'solid', label: 'Solid' },
-  { id: 'transparent', label: 'Transparent' },
+const MATERIALS: { id: WindowMaterial; label: MessageKey }[] = [
+  { id: 'solid', label: 'settings.material.solid' },
+  { id: 'transparent', label: 'settings.material.transparent' },
 ]
+
+const LANGUAGES: { id: LanguagePreference; label: MessageKey }[] = [
+  { id: 'system', label: 'settings.language.system' },
+  { id: 'en', label: 'settings.language.en' },
+  { id: 'ko', label: 'settings.language.ko' },
+]
+
+const ACCENT_NAMES: Record<(typeof ACCENTS)[number]['name'], MessageKey> = {
+  Sky: 'settings.accent.sky',
+  White: 'settings.accent.white',
+  Red: 'settings.accent.red',
+  Orange: 'settings.accent.orange',
+  Yellow: 'settings.accent.yellow',
+  Green: 'settings.accent.green',
+  Blue: 'settings.accent.blue',
+  Purple: 'settings.accent.purple',
+  Pink: 'settings.accent.pink',
+}
 
 const SECTIONS: {
   id: SettingsSection
-  label: string
+  label: MessageKey
   icon: IconName
 }[] = [
-  { id: 'general', label: 'General', icon: 'settings' },
-  { id: 'notifications', label: 'Notifications', icon: 'inbox' },
-  { id: 'connection', label: 'Connection', icon: 'globe' },
-  { id: 'account', label: 'Models', icon: 'bolt' },
-  { id: 'memory', label: 'Memory', icon: 'file' },
-  { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
-  { id: 'devices', label: 'Devices', icon: 'computer' },
-  { id: 'import', label: 'Import', icon: 'download' },
-  { id: 'connectors', label: 'Connectors', icon: 'share' },
-  { id: 'setup', label: 'Setup check', icon: 'shield' },
-  { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
-  { id: 'usage', label: 'Usage', icon: 'usage' },
+  { id: 'general', label: 'settings.section.general', icon: 'settings' },
+  { id: 'notifications', label: 'settings.section.notifications', icon: 'inbox' },
+  { id: 'connection', label: 'settings.section.connection', icon: 'globe' },
+  { id: 'account', label: 'settings.section.models', icon: 'bolt' },
+  { id: 'memory', label: 'settings.section.memory', icon: 'file' },
+  { id: 'workspaces', label: 'settings.section.workspaces', icon: 'terminal' },
+  { id: 'devices', label: 'settings.section.devices', icon: 'computer' },
+  { id: 'import', label: 'settings.section.import', icon: 'download' },
+  { id: 'connectors', label: 'settings.section.connectors', icon: 'share' },
+  { id: 'setup', label: 'settings.section.setup', icon: 'shield' },
+  { id: 'cleanup', label: 'settings.section.cleanup', icon: 'tool' },
+  { id: 'usage', label: 'settings.section.usage', icon: 'usage' },
 ]
 
 function isSection(value: string): value is SettingsSection {
@@ -72,11 +97,15 @@ function isSection(value: string): value is SettingsSection {
 }
 
 function withComputer(
-  sections: { id: SettingsSection; label: string; icon: IconName }[],
+  sections: { id: SettingsSection; label: MessageKey; icon: IconName }[],
   platform: string | undefined,
 ) {
   if (platform !== 'darwin') return sections
-  const computer = { id: 'computer' as const, label: 'Computer use', icon: 'computer' as const }
+  const computer = {
+    id: 'computer' as const,
+    label: 'settings.section.computer' as const,
+    icon: 'computer' as const,
+  }
   const at = sections.findIndex((section) => section.id === 'devices')
   const next = sections.slice()
   next.splice(at < 0 ? next.length : at + 1, 0, computer)
@@ -91,7 +120,39 @@ function isMaterial(value: string): value is WindowMaterial {
   return MATERIALS.some((material) => material.id === value)
 }
 
+function isLanguageChoice(value: string): value is LanguagePreference {
+  return LANGUAGES.some((language) => language.id === value)
+}
+
+export function LanguagePicker() {
+  const t = useT()
+  const preference = useLanguagePreference()
+  return (
+    <RadioGroup.Root
+      className="segmented"
+      aria-label={t('settings.language')}
+      orientation="horizontal"
+      value={preference}
+      onValueChange={(value) => {
+        if (isLanguageChoice(value)) languageStore.set(value)
+      }}
+    >
+      {LANGUAGES.map((language) => (
+        <RadioGroup.Item
+          key={language.id}
+          value={language.id}
+          className="segment"
+          lang={language.id === 'system' ? undefined : language.id}
+        >
+          {t(language.label)}
+        </RadioGroup.Item>
+      ))}
+    </RadioGroup.Root>
+  )
+}
+
 function AccentPicker() {
+  const t = useT()
   const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
   const [draft, setDraft] = useState(appearance.accent)
   const current = appearance.accent.toLowerCase()
@@ -99,7 +160,7 @@ function AccentPicker() {
     <div className="accent-picker">
       <RadioGroup.Root
         className="swatches"
-        aria-label="Accent color"
+        aria-label={t('settings.accentColor')}
         orientation="horizontal"
         value={ACCENTS.some((accent) => accent.value === current) ? current : ''}
         onValueChange={(accent) => {
@@ -112,14 +173,14 @@ function AccentPicker() {
             key={accent.value}
             value={accent.value}
             className="swatch"
-            aria-label={accent.name}
+            aria-label={t(ACCENT_NAMES[accent.name])}
             style={{ background: accent.value }}
           />
         ))}
       </RadioGroup.Root>
       <input
         className="hex-input"
-        aria-label="Custom accent hex"
+        aria-label={t('settings.customAccent')}
         spellCheck={false}
         maxLength={7}
         value={draft}
@@ -135,6 +196,7 @@ function AccentPicker() {
 }
 
 function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null }) {
+  const t = useT()
   const [appVersion, setAppVersion] = useState<string | null>(null)
 
   useEffect(() => {
@@ -156,31 +218,31 @@ function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null
   const nightlyBuild = appVersion !== null && isNightlyBuild(appVersion)
   const betaBuild = appVersion !== null && isBetaBuild(appVersion)
   const versionDescription = nightlyBuild
-    ? 'Nightly build from the main branch feed, not a tagged release.'
+    ? t('settings.version.nightly')
     : betaBuild
-      ? 'Beta build from the Beta feed, not a tagged release.'
-      : 'Installed desktop app version.'
+      ? t('settings.version.beta')
+      : t('settings.version.installed')
   const versionLabel = appVersion
     ? nightlyBuild
-      ? `${appVersion} · Nightly build`
+      ? t('settings.version.nightlyLabel', { version: appVersion })
       : betaBuild
-        ? `${appVersion} · Beta build`
+        ? t('settings.version.betaLabel', { version: appVersion })
         : appVersion
-    : 'Browser preview'
+    : t('settings.browserPreview')
 
   return (
-    <Group title="About">
-      <Row label="Version" description={versionDescription}>
+    <Group title={t('settings.about')}>
+      <Row label={t('settings.version')} description={versionDescription}>
         <span className="settings-value">{versionLabel}</span>
       </Row>
-      <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
+      <Row label={t('settings.copyright')} description={t('settings.copyrightDescription')}>
         <span className="settings-value">Geunyoung Chae (chaeyn)</span>
       </Row>
-      <Row label="Runtime" description="Versions bundled with this desktop build.">
+      <Row label={t('settings.runtime')} description={t('settings.runtimeDescription')}>
         <span className="settings-value">
           {versions
             ? `Electron ${versions.electron} · Chrome ${versions.chrome}`
-            : 'Browser preview'}
+            : t('settings.browserPreview')}
         </span>
       </Row>
     </Group>
@@ -188,14 +250,18 @@ function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null
 }
 
 function General({ versions }: { versions: MaruBridge['versions'] | null }) {
+  const t = useT()
   const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
   return (
     <>
-      <Group title="Appearance">
-        <Row label="Theme" description="Follow the system setting or pick one.">
+      <Group title={t('settings.appearance')}>
+        <Row label={t('settings.language')} description={t('settings.languageDescription')}>
+          <LanguagePicker />
+        </Row>
+        <Row label={t('settings.theme')} description={t('settings.themeDescription')}>
           <RadioGroup.Root
             className="segmented"
-            aria-label="Theme"
+            aria-label={t('settings.theme')}
             orientation="horizontal"
             value={appearance.theme}
             onValueChange={(theme) => {
@@ -204,18 +270,15 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
           >
             {THEMES.map((theme) => (
               <RadioGroup.Item key={theme.id} value={theme.id} className="segment">
-                {theme.label}
+                {t(theme.label)}
               </RadioGroup.Item>
             ))}
           </RadioGroup.Root>
         </Row>
-        <Row
-          label="Transparency"
-          description="Solid is opaque. Transparent frosts the sidebar and title bar on macOS."
-        >
+        <Row label={t('settings.transparency')} description={t('settings.transparencyDescription')}>
           <RadioGroup.Root
             className="segmented"
-            aria-label="Transparency"
+            aria-label={t('settings.transparency')}
             orientation="horizontal"
             value={appearance.material}
             onValueChange={(material) => {
@@ -224,15 +287,12 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
           >
             {MATERIALS.map((material) => (
               <RadioGroup.Item key={material.id} value={material.id} className="segment">
-                {material.label}
+                {t(material.label)}
               </RadioGroup.Item>
             ))}
           </RadioGroup.Root>
         </Row>
-        <Row
-          label="Accent"
-          description="Focus rings, selection, the send button, and the open chat."
-        >
+        <Row label={t('settings.accent')} description={t('settings.accentDescription')}>
           <AccentPicker />
         </Row>
       </Group>
@@ -265,6 +325,7 @@ export function SettingsModal({
   onSectionChange,
   onClose,
 }: Props) {
+  const t = useT()
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
   const devices = useServerDevices()
@@ -306,8 +367,12 @@ export function SettingsModal({
               onValueChange={(value) => isSection(value) && onSectionChange(value)}
             >
               <div className="modal-nav">
-                <Dialog.Title className="modal-nav-title">Settings</Dialog.Title>
-                <Tabs.List ref={tabsRef} className="modal-nav-list" aria-label="Settings sections">
+                <Dialog.Title className="modal-nav-title">{t('settings.title')}</Dialog.Title>
+                <Tabs.List
+                  ref={tabsRef}
+                  className="modal-nav-list"
+                  aria-label={t('settings.sections')}
+                >
                   {sections.map((candidate) => (
                     <Tabs.Trigger
                       key={candidate.id}
@@ -315,7 +380,7 @@ export function SettingsModal({
                       className="modal-nav-item"
                     >
                       <Icon name={candidate.icon} />
-                      {candidate.label}
+                      {t(candidate.label)}
                     </Tabs.Trigger>
                   ))}
                 </Tabs.List>
@@ -323,9 +388,9 @@ export function SettingsModal({
               {sections.map((candidate) => (
                 <Tabs.Content key={candidate.id} value={candidate.id} className="modal-body">
                   <header className="modal-header">
-                    <h3 className="modal-title">{candidate.label}</h3>
+                    <h3 className="modal-title">{t(candidate.label)}</h3>
                     <Dialog.Close asChild>
-                      <IconButton label="Close settings" icon="close" iconSize={16} />
+                      <IconButton label={t('settings.closeSettings')} icon="close" iconSize={16} />
                     </Dialog.Close>
                   </header>
                   {candidate.id === 'general' && <General versions={versions} />}

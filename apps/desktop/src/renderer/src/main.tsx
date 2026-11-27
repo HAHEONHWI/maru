@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { resolveEnvironment } from '../assistant/environment'
 import { appearanceStore } from '../assistant/settings'
+import { languageStore } from '../i18n'
 import { preloadGhosttyModule } from '../runs/terminal/ghosttyModule'
 import { App } from './App'
 import './styles.css'
@@ -9,9 +10,7 @@ import './styles.css'
 preloadGhosttyModule()
 
 appearanceStore.start()
-
-const localeLang = (navigator.language || 'en').split('-')[0]?.toLowerCase()
-document.documentElement.lang = localeLang || 'en'
+languageStore.start()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root element')

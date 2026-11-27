@@ -29,6 +29,7 @@ import type { SubscriptionsApi } from './subscriptions'
 import type { UpdaterApi } from './updater'
 import type { UsageApi } from './usage'
 import type { WorkspaceLayoutApi } from './workspace-layout'
+import type { LanguageApi } from './i18n/ipc'
 import type { ResolvedTheme, WindowMaterial } from './window-material'
 
 export interface MaruBridge {
@@ -70,5 +71,6 @@ export interface MaruBridge {
   readonly discord?: DiscordPresenceApi
   readonly documents: DocumentsApi
   readonly clipboard: ClipboardApi
+  readonly language?: LanguageApi
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

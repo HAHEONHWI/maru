@@ -1,5 +1,6 @@
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import { APP_MENU_CHANNELS, type AppMenuAction } from '../shared/app-menu'
+import { t } from '../shared/i18n'
 import { APP_NAME } from './identity'
 
 export type AppMenuDeps = {
@@ -59,26 +60,26 @@ function sendMenuAction(
 export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOptions[] {
   const { platform, getMainWindow } = deps
   const settingsItem: MenuItemConstructorOptions = {
-    label: 'Settings…',
+    label: t('menu.settings'),
     accelerator: settingsAccelerator(),
     click: (_item, browserWindow) =>
       sendMenuAction('settings', browserWindow ?? undefined, getMainWindow),
   }
   const fileSubmenu: MenuItemConstructorOptions[] = [
     {
-      label: 'New Tab',
+      label: t('menu.newTab'),
       accelerator: newTabAccelerator(platform),
       click: (_item, browserWindow) =>
         sendMenuAction('new-tab', browserWindow ?? undefined, getMainWindow),
     },
     {
-      label: 'Close Tab',
+      label: t('menu.closeTab'),
       accelerator: closeTabAccelerator(platform),
       click: (_item, browserWindow) =>
         sendMenuAction('close-tab', browserWindow ?? undefined, getMainWindow),
     },
     {
-      label: 'Reopen Closed Tab',
+      label: t('menu.reopenClosedTab'),
       accelerator: reopenClosedTabAccelerator(),
       click: (_item, browserWindow) =>
         sendMenuAction('reopen-closed-tab', browserWindow ?? undefined, getMainWindow),
@@ -92,45 +93,45 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
     template.push({
       label: APP_NAME,
       submenu: [
-        { role: 'about' },
+        { role: 'about', label: t('menu.about', { app: APP_NAME }) },
         { type: 'separator' },
         settingsItem,
         { type: 'separator' },
-        { role: 'services' },
+        { role: 'services', label: t('menu.services') },
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
+        { role: 'hide', label: t('menu.hide', { app: APP_NAME }) },
+        { role: 'hideOthers', label: t('menu.hideOthers') },
+        { role: 'unhide', label: t('menu.showAll') },
         { type: 'separator' },
-        { role: 'quit' },
+        { role: 'quit', label: t('menu.quit', { app: APP_NAME }) },
       ],
     })
   }
 
-  template.push({ label: 'File', submenu: fileSubmenu })
+  template.push({ label: t('menu.file'), submenu: fileSubmenu })
 
   template.push({
-    label: 'Edit',
+    label: t('menu.edit'),
     submenu: [
-      { role: 'undo' },
-      { role: 'redo' },
+      { role: 'undo', label: t('menu.undo') },
+      { role: 'redo', label: t('menu.redo') },
       { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { role: 'selectAll' },
+      { role: 'cut', label: t('menu.cut') },
+      { role: 'copy', label: t('menu.copy') },
+      { role: 'paste', label: t('menu.paste') },
+      { role: 'selectAll', label: t('menu.selectAll') },
     ],
   })
 
   const tabItems: MenuItemConstructorOptions[] = [
     {
-      label: 'Show Next Tab',
+      label: t('menu.nextTab'),
       accelerator: nextTabAccelerator(platform),
       click: (_item, browserWindow) =>
         sendMenuAction('next-tab', browserWindow ?? undefined, getMainWindow),
     },
     {
-      label: 'Show Previous Tab',
+      label: t('menu.previousTab'),
       accelerator: previousTabAccelerator(platform),
       click: (_item, browserWindow) =>
         sendMenuAction('previous-tab', browserWindow ?? undefined, getMainWindow),
@@ -139,17 +140,21 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
   ]
 
   template.push({
-    label: 'Window',
+    label: t('menu.window'),
     submenu:
       platform === 'darwin'
         ? [
             ...tabItems,
-            { role: 'minimize' },
-            { role: 'zoom' },
+            { role: 'minimize', label: t('menu.minimize') },
+            { role: 'zoom', label: t('menu.zoom') },
             { type: 'separator' },
-            { role: 'front' },
+            { role: 'front', label: t('menu.front') },
           ]
-        : [...tabItems, { role: 'minimize' }, { role: 'close' }],
+        : [
+            ...tabItems,
+            { role: 'minimize', label: t('menu.minimize') },
+            { role: 'close', label: t('menu.closeWindow') },
+          ],
   })
 
   return template

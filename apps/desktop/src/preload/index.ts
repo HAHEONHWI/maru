@@ -35,6 +35,7 @@ import {
   type ClientPrefsApi,
   type ClientPrefsSnapshot,
 } from '../shared/client-prefs'
+import { LANGUAGE_CHANNEL } from '../shared/i18n/ipc'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
 import { MARU_SERVER_CHANNELS, type ConnectionApi, type MaruServerView } from '../shared/connection'
 import {
@@ -567,6 +568,9 @@ const bridge: MaruBridge = {
   discord,
   documents,
   clipboard: clipboardApi,
+  language: {
+    set: (preference) => ipcRenderer.invoke(LANGUAGE_CHANNEL, preference),
+  },
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),
   approvals: {
