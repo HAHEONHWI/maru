@@ -52,7 +52,7 @@ import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import { directMentionMembers } from './directMentions'
-import { EMPTY_MENTION_MEMBERS, type MessageActions } from './thread-context'
+import { EMPTY_MENTION_MEMBERS, type MentionTarget, type MessageActions } from './thread-context'
 import { messageTargets, replyQuote, replyRef } from './messages'
 import {
   openSessionKey,
@@ -378,6 +378,33 @@ export function Conversation({
     [selfId, state.index.agents, appearanceMap],
   )
   const mentionMembers = isGroup ? groupMembers : directMembers
+  // Sent messages mark only bots that still exist, so a removed bot's name stays plain text.
+  const threadMentionMembers = useMemo(() => {
+    const known = new Set(state.index.agents.map((candidate) => candidate.id))
+    return mentionMembers.filter((member) => known.has(member.id))
+  }, [mentionMembers, state.index.agents])
+  const mentionTeams = useMemo<readonly GroupMemberName[]>(
+    () => groups.map((group) => ({ id: group.id, name: group.name, displayName: group.name })),
+    [groups],
+  )
+  const openMention = useCallback(
+    (target: MentionTarget) => {
+      if (target.kind === 'agent') {
+        if (!store.getState().index.agents.some((candidate) => candidate.id === target.id)) return
+        store.dispatch({ type: 'select-agent', agentId: target.id })
+        return
+      }
+      const group = loadBotGroups().find((candidate) => candidate.id === target.id)
+      if (!group) return
+      store.dispatch({
+        type: 'select-group',
+        groupId: group.id,
+        coordinatorId: group.coordinatorId,
+        sessionKey: group.sessionKey,
+      })
+    },
+    [store],
+  )
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
@@ -584,7 +611,9 @@ export function Conversation({
         items={items}
         label="Conversation"
         actions={actions}
-        mentionMembers={mentionMembers}
+        mentionMembers={threadMentionMembers}
+        mentionTeams={mentionTeams}
+        onOpenMention={openMention}
         older={older}
         onLoadOlder={onLoadOlder}
         onFollowingChange={reportFollowing}

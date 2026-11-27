@@ -174,7 +174,8 @@ export const Bubble = memo(function Bubble({
   speakerAgentId?: string
 }) {
   const thread = useContext(ThreadContext)
-  const { actions, mentionMembers } = thread
+  const { actions, mentionMembers, mentionTeams } = thread
+  const marks = mentionMembers.length > 0 || mentionTeams.length > 0
   const agents = useAssistantSelector(selectIndexAgents)
   const container = usePortalContainer()
   const role = message.role === 'user' ? 'user' : 'assistant'
@@ -391,8 +392,8 @@ export const Bubble = memo(function Bubble({
           {hasText &&
             (role === 'user' ? (
               <p className="plain-text">
-                {mentionMembers.length > 0 ? (
-                  <MentionText text={message.text} members={mentionMembers} variant="sent" />
+                {marks ? (
+                  <MentionText text={message.text} members={mentionMembers} teams={mentionTeams} />
                 ) : (
                   message.text
                 )}
@@ -401,7 +402,8 @@ export const Bubble = memo(function Bubble({
               <Suspense fallback={<p className="plain-text">{message.text}</p>}>
                 <Markdown
                   text={message.text}
-                  mentionMembers={mentionMembers.length > 0 ? mentionMembers : undefined}
+                  mentionMembers={marks ? mentionMembers : undefined}
+                  mentionTeams={marks ? mentionTeams : undefined}
                 />
               </Suspense>
             ))}

@@ -15,6 +15,7 @@ import { UiProvider } from './ui'
 const EMPTY_THREAD_SERVICES = {
   actions: null,
   mentionMembers: [],
+  mentionTeams: [],
   artifactVersions: EMPTY_ARTIFACT_VERSIONS,
   has: () => false,
   jumpTo: () => undefined,

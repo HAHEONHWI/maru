@@ -144,7 +144,13 @@ describe('tokenizeGroupMentions', () => {
     ]
     expect(tokenizeGroupMentions('See @Field Notes today', roster)).toEqual([
       { kind: 'text', text: 'See ' },
-      { kind: 'mention', text: '@Field Notes', agentId: uuid, displayName: 'Field Notes' },
+      {
+        kind: 'mention',
+        text: '@Field Notes',
+        agentId: uuid,
+        displayName: 'Field Notes',
+        target: 'agent',
+      },
       { kind: 'text', text: ' today' },
     ])
   })
@@ -152,20 +158,50 @@ describe('tokenizeGroupMentions', () => {
   it('highlights known group member mentions by displayName, name, or id', () => {
     expect(tokenizeGroupMentions('Ask @Scout, @Copy Desk, and @chief about it', members)).toEqual([
       { kind: 'text', text: 'Ask ' },
-      { kind: 'mention', text: '@Scout', agentId: 'research', displayName: 'Scout' },
+      {
+        kind: 'mention',
+        text: '@Scout',
+        agentId: 'research',
+        displayName: 'Scout',
+        target: 'agent',
+      },
       { kind: 'text', text: ', ' },
-      { kind: 'mention', text: '@Copy Desk', agentId: 'writer', displayName: 'Copy Desk' },
+      {
+        kind: 'mention',
+        text: '@Copy Desk',
+        agentId: 'writer',
+        displayName: 'Copy Desk',
+        target: 'agent',
+      },
       { kind: 'text', text: ', and ' },
-      { kind: 'mention', text: '@chief', agentId: 'chief', displayName: 'Chief of Staff' },
+      {
+        kind: 'mention',
+        text: '@chief',
+        agentId: 'chief',
+        displayName: 'Chief of Staff',
+        target: 'agent',
+      },
       { kind: 'text', text: ' about it' },
     ])
   })
 
   it('highlights repeated mentions of the same member and keeps unknown @words plain', () => {
     expect(tokenizeGroupMentions('@Scout and @unknown then @research again', members)).toEqual([
-      { kind: 'mention', text: '@Scout', agentId: 'research', displayName: 'Scout' },
+      {
+        kind: 'mention',
+        text: '@Scout',
+        agentId: 'research',
+        displayName: 'Scout',
+        target: 'agent',
+      },
       { kind: 'text', text: ' and @unknown then ' },
-      { kind: 'mention', text: '@research', agentId: 'research', displayName: 'Scout' },
+      {
+        kind: 'mention',
+        text: '@research',
+        agentId: 'research',
+        displayName: 'Scout',
+        target: 'agent',
+      },
       { kind: 'text', text: ' again' },
     ])
   })
@@ -181,7 +217,73 @@ describe('tokenizeGroupMentions', () => {
         kind: 'text',
         text: '> @Scout said hi\nmail ops@writer.example.com and @writers and ',
       },
-      { kind: 'mention', text: '@Scout', agentId: 'research', displayName: 'Scout' },
+      {
+        kind: 'mention',
+        text: '@Scout',
+        agentId: 'research',
+        displayName: 'Scout',
+        target: 'agent',
+      },
     ])
+  })
+
+  it('keeps Korean text after a mention, including after a name with a space', () => {
+    expect(tokenizeGroupMentions('@Scout 얘 잘 작동하고 있는지 봐줘', members)).toEqual([
+      {
+        kind: 'mention',
+        text: '@Scout',
+        agentId: 'research',
+        displayName: 'Scout',
+        target: 'agent',
+      },
+      { kind: 'text', text: ' 얘 잘 작동하고 있는지 봐줘' },
+    ])
+    expect(tokenizeGroupMentions('@Copy Desk 확인해줘, @Copy Desk.', members)).toEqual([
+      {
+        kind: 'mention',
+        text: '@Copy Desk',
+        agentId: 'writer',
+        displayName: 'Copy Desk',
+        target: 'agent',
+      },
+      { kind: 'text', text: ' 확인해줘, ' },
+      {
+        kind: 'mention',
+        text: '@Copy Desk',
+        agentId: 'writer',
+        displayName: 'Copy Desk',
+        target: 'agent',
+      },
+      { kind: 'text', text: '.' },
+    ])
+    // Routing does not read a particle glued to the name as a mention, so neither does the mark.
+    expect(tokenizeGroupMentions('@Scout가 봐줘', members)).toEqual([
+      { kind: 'text', text: '@Scout가 봐줘' },
+    ])
+  })
+
+  it('marks team names as team mentions, and a bot wins a tie with a team', () => {
+    const teams: GroupMemberName[] = [
+      { id: 'team-1', name: 'Launch Crew', displayName: 'Launch Crew' },
+      { id: 'team-2', name: 'Scout', displayName: 'Scout' },
+    ]
+    expect(tokenizeGroupMentions('@Launch Crew 회의, @Scout', members, teams)).toEqual([
+      {
+        kind: 'mention',
+        text: '@Launch Crew',
+        agentId: 'team-1',
+        displayName: 'Launch Crew',
+        target: 'team',
+      },
+      { kind: 'text', text: ' 회의, ' },
+      {
+        kind: 'mention',
+        text: '@Scout',
+        agentId: 'research',
+        displayName: 'Scout',
+        target: 'agent',
+      },
+    ])
+    expect(tokenizeGroupMentions('@Launch Crew', [], teams)).toHaveLength(1)
   })
 })

@@ -18,9 +18,18 @@ export function mentionOptionId(listboxId: string, agentId: string): string {
   return `${listboxId}-option-${agentId}`
 }
 
+export type MentionTargetKind = 'agent' | 'team'
+
 export type MentionSegment =
   | { kind: 'text'; text: string }
-  | { kind: 'mention'; text: string; agentId: string; displayName: string }
+  | {
+      kind: 'mention'
+      text: string
+      /** The bot id, or the team id when `target` is `'team'`. */
+      agentId: string
+      displayName: string
+      target: MentionTargetKind
+    }
 
 function endsAt(text: string, end: number): boolean {
   const next = text[end]
@@ -102,17 +111,22 @@ export function formatMentionToken(
 
 type SpellingRow = {
   agentId: string
+  target: MentionTargetKind
   displayName: string
   spelling: string
   lower: string
 }
 
-function buildSpellings(members: readonly GroupMemberName[]): SpellingRow[] {
+function buildSpellings(
+  members: readonly GroupMemberName[],
+  teams: readonly GroupMemberName[],
+): SpellingRow[] {
   const rows: SpellingRow[] = []
   for (const member of members) {
     const displayName = botDisplayName(member.displayName, member.name)
     rows.push({
       agentId: member.id,
+      target: 'agent',
       displayName,
       spelling: member.id,
       lower: member.id.toLocaleLowerCase(),
@@ -122,12 +136,26 @@ function buildSpellings(members: readonly GroupMemberName[]): SpellingRow[] {
       if (spelling) {
         rows.push({
           agentId: member.id,
+          target: 'agent',
           displayName,
           spelling,
           lower: spelling.toLocaleLowerCase(),
         })
       }
     }
+  }
+  // Teams have generated ids, so only their names count. Bots come first, so a bot wins a
+  // tie with a team of the same name (the sort below is stable).
+  for (const team of teams) {
+    const spelling = team.displayName.trim() || team.name.trim()
+    if (!spelling) continue
+    rows.push({
+      agentId: team.id,
+      target: 'team',
+      displayName: spelling,
+      spelling,
+      lower: spelling.toLocaleLowerCase(),
+    })
   }
   return rows.sort((a, b) => b.spelling.length - a.spelling.length)
 }
@@ -150,11 +178,12 @@ function matchSpellingAt(
 export function tokenizeGroupMentions(
   text: string,
   members: readonly GroupMemberName[],
+  teams: readonly GroupMemberName[] = [],
 ): MentionSegment[] {
   if (!text) return []
-  if (members.length === 0) return [{ kind: 'text', text }]
+  if (members.length === 0 && teams.length === 0) return [{ kind: 'text', text }]
 
-  const rows = buildSpellings(members)
+  const rows = buildSpellings(members, teams)
   const segments: MentionSegment[] = []
   const pushText = (chunk: string) => {
     if (!chunk) return
@@ -199,6 +228,7 @@ export function tokenizeGroupMentions(
         text: text.slice(at, end),
         agentId: row.agentId,
         displayName: row.displayName,
+        target: row.target,
       })
       pos = end
     }
