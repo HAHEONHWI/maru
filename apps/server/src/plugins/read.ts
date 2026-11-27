@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import {
+  GOOGLE_MCP_CONNECTORS,
   connectorAuth,
+  googleMcpEnabled,
   isPlainObject,
   keyField,
   label,
@@ -69,9 +71,10 @@ export function readPlugin(dir: string): PluginManifest {
   const identity = parsePluginJson(readJsonFile(join(dir, pluginRel), "plugin.json"));
   const skills = readSkills(dir);
   const servers = mcpRel === null ? new Map<string, RawServer>() : parseMcp(readJsonFile(join(dir, mcpRel), "the MCP file"));
-  const connectors = maruRel === null
+  const parsed = maruRel === null
     ? connectorsFromMcp(servers)
     : parseMaru(readJsonFile(join(dir, maruRel), "maru.json"), servers);
+  const connectors = googleMcpEnabled() ? parsed : parsed.filter((connector) => !isGoogleMcp(connector));
   const hashed = [pluginRel];
   if (mcpRel !== null) hashed.push(mcpRel);
   if (maruRel !== null) hashed.push(maruRel);
@@ -82,11 +85,24 @@ export function readPlugin(dir: string): PluginManifest {
     version: identity.version,
     title: trimmed.length === 0 ? identity.id : trimmed.slice(0, 200),
     description: trimmed.slice(0, 8000),
-    hash: hashFiles(dir, hashed),
+    hash: connectors.length === parsed.length ? hashFiles(dir, hashed) : hiddenHash(hashFiles(dir, hashed)),
     skills,
     skipped,
     connectors,
   };
+}
+
+function isGoogleMcp(connector: ParsedConnector): boolean {
+  if (!GOOGLE_MCP_CONNECTORS.has(connector.id) || connector.transport !== "http") return false;
+  try {
+    return new URL(connector.url).hostname.endsWith(".googleapis.com");
+  } catch {
+    return false;
+  }
+}
+
+function hiddenHash(hash: string): string {
+  return createHash("sha256").update(hash).update("\ngoogle-mcp-off").digest("hex");
 }
 
 export function pluginIdentity(dir: string): { readonly id: string; readonly version: string } {

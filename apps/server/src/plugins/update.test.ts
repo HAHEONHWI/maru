@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addConnection, listConnectors } from "../connectors/connectors.js";
 import { encodeOAuthSeal } from "../connectors/oauth.js";
 import { run } from "../cli/run.js";
@@ -32,7 +32,12 @@ const databases: DatabaseSync[] = [];
 const directories: string[] = [];
 const daemons: RunningDaemon[] = [];
 
+beforeEach(() => {
+  vi.stubEnv("MARU_GOOGLE_MCP", "1");
+});
+
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const daemon of daemons.splice(0)) await daemon.close();
   for (const db of databases.splice(0)) db.close();
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -314,6 +319,29 @@ describe("catalog plugin update", () => {
     expect(listed(world.db, "gmail-mcp")).toMatchObject({ plugin: "gmail", auth: "oauth", connections: [] });
     expect(listed(world.db, "gmail-mcp").target).toEqual({ transport: "http", url: GMAIL_MCP });
     expect(listed(world.db, "gmail-mcp").toolRules.map((rule) => rule.name)).toContain("get_message");
+  });
+
+  it("adds the Google MCP connectors only once the switch is on", async () => {
+    vi.stubEnv("MARU_GOOGLE_MCP", "");
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const oldDir = join(world.root, "old-gmail");
+    writePluginDir(oldDir, {
+      id: "gmail",
+      version: "1.0.0",
+      title: "Gmail",
+      connectors: [{ id: "gmail", title: "Gmail", auth: "oauth", url: GMAIL }],
+    });
+    installCopied(world.db, world.data, oldDir, "gmail", "catalog");
+    const shipped = shippedCatalogRoot();
+    if (shipped === null) throw new Error("shipped catalog missing");
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: shipped });
+    expect(pluginRow(world.db, "gmail").version).toBe("1.1.0");
+    expect(listConnectors(world.db).connectors.map((item) => item.id)).toEqual(["gmail"]);
+    vi.stubEnv("MARU_GOOGLE_MCP", "1");
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: shipped });
+    expect(listed(world.db, "gmail-mcp").target).toEqual({ transport: "http", url: GMAIL_MCP });
+    expect(listed(world.db, "gmail").target).toEqual({ transport: "http", url: GMAIL });
   });
 
   it("does not downgrade a newer install, and updates when the same version's files differ", async () => {

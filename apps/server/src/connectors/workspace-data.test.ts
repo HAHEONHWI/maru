@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeConnection, removeConnector } from "./connectors.js";
 import type { SecretStore } from "../secrets/store.js";
@@ -18,7 +18,12 @@ const NOW = new Date("2026-12-31T12:00:00.000Z");
 const dirs: string[] = [];
 const databases: DatabaseSync[] = [];
 
+beforeEach(() => {
+  vi.stubEnv("MARU_GOOGLE_MCP", "1");
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const db of databases.splice(0)) db.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -60,6 +65,17 @@ describe("Google Workspace data", () => {
     expect(result(db, "school-two").result).toBe(WORKSPACE_DATA_REMOVED);
     await removeConnector(db, noSecrets(), "notion", NOW.toISOString());
     expect(result(db, "notes").result).toContain("Subject: synthetic");
+  });
+
+  it("keeps every result while the Google MCP switch is off", async () => {
+    vi.stubEnv("MARU_GOOGLE_MCP", "");
+    const db = open();
+    step(db, "old-gmail", "gmail/school", 31);
+    step(db, "school", "gmail/school-2", 1);
+    expect(forgetOldWorkspaceData(db, NOW)).toBe(0);
+    await removeConnection(db, noSecrets(), "gmail-school-2", NOW.toISOString());
+    expect(result(db, "old-gmail").result).toContain("Subject: synthetic");
+    expect(result(db, "school").result).toContain("Subject: synthetic");
   });
 });
 

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { googleMcpEnabled } from "@chaeyn/maru-protocol";
 import { appendEvent } from "../db/database.js";
 import { text } from "../db/rows.js";
 
@@ -23,6 +24,7 @@ export function isWorkspaceUrl(value: string | null): boolean {
 }
 
 export function forgetOldWorkspaceData(db: DatabaseSync, now: Date): number {
+  if (!googleMcpEnabled()) return 0;
   const cutoff = new Date(now.getTime() - SWEEP_AGE_DAYS * DAY_MS).toISOString();
   let removed = 0;
   for (const connector of workspaceConnectors(db)) {
@@ -32,12 +34,12 @@ export function forgetOldWorkspaceData(db: DatabaseSync, now: Date): number {
 }
 
 export function forgetWorkspaceConnection(db: DatabaseSync, connector: string, label: string, now: string): number {
-  if (!isWorkspaceConnector(db, connector)) return 0;
+  if (!googleMcpEnabled() || !isWorkspaceConnector(db, connector)) return 0;
   return forget(db, `${connector}/${label} `, null, now);
 }
 
 export function forgetWorkspaceConnector(db: DatabaseSync, connector: string, now: string): number {
-  if (!isWorkspaceConnector(db, connector)) return 0;
+  if (!googleMcpEnabled() || !isWorkspaceConnector(db, connector)) return 0;
   return forget(db, `${connector}/`, null, now);
 }
 
