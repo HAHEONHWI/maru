@@ -36,6 +36,7 @@ export type Work = {
   startedAt: number
   endedAt: number | null
   untimed?: true
+  status?: string
   steps: RunStep[]
   subagents: Subagent[]
 }
@@ -227,7 +228,15 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     if (lastUser >= at) at = lastUser + 1
   }
   const { runId, state, startedAt, endedAt, steps } = run
-  const work: Work = { state, startedAt, endedAt, steps, subagents: [] }
+  const status = run.routine && state === 'running' ? run.progress?.trim() : undefined
+  const work: Work = {
+    state,
+    startedAt,
+    endedAt,
+    ...(status ? { status } : {}),
+    steps,
+    subagents: [],
+  }
   return { key: `work-${runId}`, at, claims, work, fromRun: true }
 }
 

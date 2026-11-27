@@ -71,6 +71,18 @@ const work = (extra: Partial<Work> = {}): Work => ({
 })
 
 describe('WorkTrace', () => {
+  it('shows the status of a routine run on the live line instead of its step', () => {
+    vi.useFakeTimers({ now: START + 9000 })
+    render(
+      <WorkTrace
+        work={work({ status: 'Writing the briefing', steps: [{ ...step, status: 'running' }] })}
+      />,
+      { wrapper: InPanel },
+    )
+    expect(screen.getByTestId('work-live-step').textContent).toContain('Writing the briefing')
+    expect(screen.queryByText('Exec ls notes')).toBeNull()
+  })
+
   it('stays open after the run yields while a subagent it started still runs', () => {
     vi.useFakeTimers({ now: START + 9000 })
     const child = {

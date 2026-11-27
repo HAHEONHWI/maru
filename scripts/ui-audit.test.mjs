@@ -227,6 +227,8 @@ test("every state has a unique id and a known scenario", () => {
   }
   for (const [id, enter, reveal] of [
     ["routine-message", ["routine-card", "message"], ".message-routine"],
+    ["routine-run-progress", ["routine-run", "running"], undefined],
+    ["routine-run-done", ["routine-run", "done"], undefined],
     ["routine-card", ["routine-card", "collapsed"], ".briefing-card"],
     ["routine-card-open", ["routine-card", "open"], ".briefing-card .work"],
     ["routine-card-error", ["routine-card", "error"], ".briefing-card[data-state='error']"],

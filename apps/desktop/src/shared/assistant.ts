@@ -196,6 +196,7 @@ export type Run = {
   draft: string
   error: string | null
   failedModel?: string | null
+  routine?: true
   steps: RunStep[]
 }
 

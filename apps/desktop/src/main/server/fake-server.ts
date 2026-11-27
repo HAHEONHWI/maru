@@ -1519,6 +1519,8 @@ export class FakeMaruServer {
     run: {
       turn?: string
       steps?: { id: string; tool: string; summary: string; status?: StepStatus }[]
+      progress?: string[]
+      sends?: { id: string; text: string }[]
       text?: string
       error?: string
     } = {},
@@ -1550,31 +1552,52 @@ export class FakeMaruServer {
     for (const step of run.steps ?? []) {
       this.step(turn.id, step.id, step.tool, step.summary, step.status ?? 'done')
     }
+    for (const line of run.progress ?? []) this.#setTurn({ ...this.turn(turn.id), status: line })
+    const sent = (run.sends ?? []).map((send) =>
+      this.addRow({
+        kind: 'assistant',
+        id: send.id,
+        conversation,
+        turn: turn.id,
+        text: send.text,
+        post: 'progress',
+        attachments: [],
+        model: null,
+      }),
+    )
     const failed = run.error !== undefined
     const text = run.error ?? run.text ?? ''
-    const card = failed
-      ? this.addRow({
-          kind: 'card',
-          id: `card-${turn.id}`,
-          conversation,
-          turn: turn.id,
-          text,
-          routine: id,
-        })
-      : this.addRow({
-          kind: 'assistant',
-          id: `card-${turn.id}`,
-          conversation,
-          turn: turn.id,
-          text,
-          post: 'reply',
-          attachments: [],
-          model: null,
-          routine: id,
-        })
-    this.notice(failed ? 'failed' : 'reply', conversation, text.split('\n')[0] ?? '')
+    const card =
+      sent.at(-1) ??
+      (failed
+        ? this.addRow({
+            kind: 'card',
+            id: `card-${turn.id}`,
+            conversation,
+            turn: turn.id,
+            text,
+            routine: id,
+          })
+        : this.addRow({
+            kind: 'assistant',
+            id: `card-${turn.id}`,
+            conversation,
+            turn: turn.id,
+            text,
+            post: 'reply',
+            attachments: [],
+            model: null,
+            routine: id,
+          }))
+    const noticeText = run.sends?.at(-1)?.text ?? text
+    this.notice(failed ? 'failed' : 'reply', conversation, noticeText.split('\n')[0] ?? '')
     const endedAt = this.#at()
-    this.#setTurn({ ...this.turn(turn.id), state: failed ? 'error' : 'done', endedAt })
+    this.#setTurn({
+      ...this.turn(turn.id),
+      state: failed ? 'error' : 'done',
+      status: null,
+      endedAt,
+    })
     const ended: RoutineRun = {
       ...record,
       status: failed ? 'error' : 'done',
