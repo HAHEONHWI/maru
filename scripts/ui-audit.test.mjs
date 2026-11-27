@@ -106,6 +106,7 @@ test("every state has a unique id and a known scenario", () => {
         "usage-seats",
         "work-steps",
         "wide",
+        "line-breaks",
         "update-ready",
         "update-server-behind",
         "uuid-bots",
