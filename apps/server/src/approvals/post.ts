@@ -222,12 +222,12 @@ async function locatePostPath(
   if (file === undefined || file.length === 0) throw new MethodError("invalid_params", "a file post needs a path");
   const folder = botFolder(services.dataDir, botId);
   const target = isAbsolute(file) ? file : resolve(folder, file);
-  if (!contained(target, [folder])) throw new MethodError("forbidden", "the file is outside the bot folder");
+  if (!contained(target, [folder])) throw new MethodError("forbidden", `the file is outside the bot folder: ${target}`);
   let info: Stats;
   try {
     info = await stat(target);
   } catch {
-    throw new MethodError("not_found", "the file is not in the bot folder");
+    throw new MethodError("not_found", `the file is not in the bot folder: ${target}`);
   }
   return { path: target, info };
 }

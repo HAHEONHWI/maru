@@ -438,6 +438,7 @@ export const Bubble = memo(function Bubble({
               <Suspense fallback={<p className="plain-text">{message.text}</p>}>
                 <Markdown
                   text={message.text}
+                  breaks
                   mentionMembers={marks ? mentionMembers : undefined}
                   mentionTeams={marks ? mentionTeams : undefined}
                 />
