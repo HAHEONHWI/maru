@@ -42,7 +42,7 @@ export function startAssistant(
     dockBadge: DockBadge
     server: Pick<
       MaruServerService,
-      'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView' | 'target'
+      'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView' | 'target' | 'hello'
     >
     serverMedia: Pick<ServerMedia, 'upload'>
     headers?: (url: string) => Record<string, string> | undefined
@@ -65,7 +65,12 @@ export function startAssistant(
     log: warn,
   })
   const index = (): AssistantIndex => {
-    const built = serverIndex(server.roster(), server.view().status, routines.routines())
+    const built = serverIndex(
+      server.roster(),
+      server.view().status,
+      routines.routines(),
+      server.hello()?.dataId,
+    )
     dockBadge.set('server-unread', built.unread)
     return built.index
   }

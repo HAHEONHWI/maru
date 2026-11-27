@@ -745,6 +745,9 @@ async function runApp(): Promise<void> {
       return () => powerMonitor.off('resume', listener)
     },
     log: (message, error) => log.warn('updater', message, error),
+    beforeRestart: async () => {
+      session.defaultSession.flushStorageData()
+    },
   })
   const stopServerVersion = maruServer.onView((view) => {
     if (view.status.kind === 'connected') void updater.refreshServer()

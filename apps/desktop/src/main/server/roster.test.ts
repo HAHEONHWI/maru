@@ -109,6 +109,15 @@ describe('roster from Maru Server only', () => {
     expect(serverIndex({ bots: [], conversations: [] }).index.serverPaired).toBe(undefined)
   })
 
+  it('carries the server data id only while a server is paired', () => {
+    const empty = { bots: [], conversations: [] }
+    expect(serverIndex(empty, { kind: 'connected' }, [], 'data-1').index.serverDataId).toBe(
+      'data-1',
+    )
+    expect(serverIndex(empty, { kind: 'connected' }).index.serverDataId).toBe(undefined)
+    expect(serverIndex(empty, { kind: 'off' }, [], 'data-1').index.serverDataId).toBe(undefined)
+  })
+
   it('keeps only the routines of server bots', async () => {
     const { server, service } = await pairedService()
     server.createBot('helper', 'Helper')

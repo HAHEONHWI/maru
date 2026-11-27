@@ -32,6 +32,7 @@ import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
+import type { LastChatStore } from './lastChat'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
@@ -288,6 +289,8 @@ type AppProps = {
   serverSettings?: ServerSettingsApi | null
   serverConnectors?: ServerConnectorsApi | null
   workspaceLayout?: WorkspaceLayoutApi | null
+  /** Where the main window keeps the last open chat; pop-outs and tests pass none. */
+  lastChat?: LastChatStore | null
 }
 
 export function AssistantApp({
@@ -302,9 +305,10 @@ export function AssistantApp({
   serverSettings = null,
   serverConnectors = null,
   workspaceLayout = null,
+  lastChat = null,
 }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
-    store: createAssistantStore(api),
+    store: createAssistantStore(api, undefined, lastChat),
     platform,
     versions,
     hasApprovals,

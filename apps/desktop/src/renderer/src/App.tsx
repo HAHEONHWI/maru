@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AssistantContext, type AssistantEnvironment } from '../assistant/context'
 import { AssistantApp } from '../assistant/AssistantPanel'
 import type { ResolvedEnvironment } from '../assistant/environment'
+import { windowLastChatStore } from '../assistant/lastChat'
 import { createAssistantStore } from '../assistant/store'
 import { UiProvider } from '../assistant/ui'
 import { bootDocuments } from '../artifacts/boot'
@@ -51,6 +52,11 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     return <PopoutApp environment={environment} />
   }
 
+  return <MainApp environment={environment} />
+}
+
+function MainApp({ environment }: { environment: ResolvedEnvironment }) {
+  const [lastChat] = useState(windowLastChatStore)
   const {
     api,
     platform,
@@ -77,6 +83,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       serverSettings={serverSettings}
       serverConnectors={serverConnectors}
       workspaceLayout={workspaceLayout}
+      lastChat={lastChat}
     />
   )
 }

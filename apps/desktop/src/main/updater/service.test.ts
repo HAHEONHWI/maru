@@ -116,6 +116,32 @@ describe('createUpdaterService', () => {
     expect(auto.quitAndInstall).toHaveBeenCalled()
   })
 
+  it('saves window state before it quits to install, even when saving fails', async () => {
+    const auto = fakeUpdater()
+    auto.checkForUpdates = async () => {
+      auto.emit('update-downloaded', { version: '0.4.0' })
+      return null
+    }
+    const order: string[] = []
+    auto.quitAndInstall = vi.fn(() => {
+      order.push('quit')
+    })
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.3.0',
+      settings: memorySettings(),
+      createAutoUpdater: () => auto,
+      beforeRestart: async () => {
+        order.push('save')
+        throw new Error('disk full')
+      },
+    })
+    await service.check()
+
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+    expect(order).toEqual(['save', 'quit'])
+  })
+
   it('maps a missing feed to an actionable message', async () => {
     const auto = fakeUpdater()
     auto.checkForUpdates = async () => {
