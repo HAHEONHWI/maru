@@ -1,4 +1,3 @@
-/** The part of an R2 object this Worker reads. */
 export type R2Object = {
   readonly httpEtag: string;
   readonly size: number;
@@ -8,7 +7,6 @@ export type R2ObjectBody = R2Object & {
   readonly body: ReadableStream<Uint8Array>;
 };
 
-/** The part of the R2 binding this Worker calls. */
 export type R2Bucket = {
   get(key: string): Promise<R2ObjectBody | null>;
   head(key: string): Promise<R2Object | null>;
@@ -18,7 +16,6 @@ export type Bindings = {
   readonly BUCKET: R2Bucket;
 };
 
-/** Paths served, each mapped to its object key at the bucket root. */
 export const FILES: Readonly<Record<string, string>> = {
   "/install.sh": "install.sh",
   "/llms.txt": "llms.txt",

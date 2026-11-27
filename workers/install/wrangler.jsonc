@@ -1,6 +1,4 @@
 {
-  // The R2 bucket is bound by name. This file ships no account id.
-  // desktop-build uploads install.sh and llms.txt to the bucket root on every stable release.
   "name": "maru-install",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-25",
