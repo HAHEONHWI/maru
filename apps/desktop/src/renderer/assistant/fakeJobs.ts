@@ -80,6 +80,30 @@ const serverWorkers: readonly WorkerView[] = [
   },
   {
     version: 1,
+    id: 'srv-worker-codex',
+    title: 'Fix the flaky login test',
+    kind: 'local-agent',
+    where: { kind: 'unknown', label: 'Home server' },
+    status: 'waiting',
+    startedAt: new Date(Date.now() - 30_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress:
+      'Codex is not signed in on Home server. Sign in to Codex on Home server, and the Worker starts.',
+    instruction: 'Find why the login test fails one run in ten and fix it.',
+    engine: 'codex',
+    deviceId: 'home-primary',
+    deviceName: 'Home server',
+    placement: 'the primary device',
+    agentId: 'ops',
+    source: 'record',
+    stale: false,
+    codexSignIn: true,
+    capabilities: ['rerun'],
+    seen: true,
+    stopRequested: false,
+  },
+  {
+    version: 1,
     id: 'srv-worker-3',
     title: 'Audit container logs',
     kind: 'local-agent',
@@ -248,7 +272,21 @@ export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersAp
       return { ok: true, attach: worker.attach, where: worker.where }
     },
     release: async () => ({ ok: true }),
-    rerun: async () => ({ ok: true }),
+    rerun: async (input) => {
+      rows = rows.map((worker) =>
+        worker.id === input.workerId && worker.codexSignIn
+          ? {
+              ...worker,
+              status: 'running',
+              progress: 'Reading the login test',
+              codexSignIn: false,
+              capabilities: ['steer', 'stop', 'rerun'],
+            }
+          : worker,
+      )
+      pushAll()
+      return { ok: true }
+    },
     startOptions: async () => defaultStartOptions,
     start: async (input) => {
       seq += 1

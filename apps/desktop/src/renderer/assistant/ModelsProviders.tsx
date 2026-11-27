@@ -12,6 +12,7 @@ import {
   providerRowNames,
   rowMeter,
   sameConnectProvider,
+  shownInModels,
   shortProviderName,
   signInTarget,
   takenAccountIds,
@@ -20,10 +21,8 @@ import {
 } from '../../shared/provider-rows'
 import {
   isAgentStorageEngine,
-  signInRowView,
   type SubscriptionAccountGroup,
   type SubscriptionActionResult,
-  type SubscriptionDeviceState,
   type SubscriptionsApi,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
@@ -35,6 +34,7 @@ import { Icon } from './icons'
 import './models-page.css'
 import { providerMarkId } from './provider-mark-paths'
 import { ProviderMark } from './provider-marks'
+import { SignInStrip } from './SignInStrip'
 import { useSubscriptions } from './useSubscriptions'
 
 const RING_RADIUS = 7
@@ -52,17 +52,18 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
     return <p className="models-status">{t('models.providers.needsDesktop')}</p>
   }
 
-  const names = providerRowNames(snapshot.accounts)
+  const groups = snapshot.accounts.filter(shownInModels)
+  const names = providerRowNames(groups)
   return (
     <section className="settings-group" aria-label={t('models.providers.title')}>
       <h4 className="settings-group-title">{t('models.providers.title')}</h4>
       <div className="settings-card models-providers">
         {loading ? <p className="models-status">{t('models.providers.loading')}</p> : null}
-        {!loading && snapshot.accounts.length === 0 ? (
+        {!loading && groups.length === 0 ? (
           <p className="models-status">{t('models.providers.empty')}</p>
         ) : null}
         <ul>
-          {snapshot.accounts.map((group, index) => {
+          {groups.map((group, index) => {
             const name = names[index]
             if (!name) return null
             return (
@@ -246,43 +247,6 @@ function RowMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-  )
-}
-
-function SignInStrip({ device, api }: { device: SubscriptionDeviceState; api: SubscriptionsApi }) {
-  const t = useT()
-  const view = signInRowView(device.signIn?.phase ?? null)
-  const input = deviceActionInput(device)
-  const [code, setCode] = useState('')
-  return (
-    <div className="models-signin">
-      <span>{view.text}</span>
-      {view.url ? (
-        <a className="link-button" href={view.url} target="_blank" rel="noreferrer">
-          {t('models.openPage')}
-        </a>
-      ) : null}
-      {view.code ? <span>{view.code}</span> : null}
-      {view.panel === 'code' ? (
-        <form
-          className="models-signin-form"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void api.submitCode({ ...input, code })
-          }}
-        >
-          <input
-            aria-label={t('models.signInCodeFor', { device: device.deviceName })}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-          />
-          <button type="submit">{t('common.continue')}</button>
-        </form>
-      ) : null}
-      <button type="button" onClick={() => void api.cancel(input)}>
-        {t('common.cancel')}
-      </button>
-    </div>
   )
 }
 

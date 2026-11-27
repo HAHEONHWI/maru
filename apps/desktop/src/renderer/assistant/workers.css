@@ -256,6 +256,32 @@
   color: var(--text-danger-primary);
 }
 
+.worker-pane-signin {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-1);
+  align-items: flex-start;
+  padding: var(--space-2) var(--space-3);
+}
+
+.worker-pane-signin > .models-signin {
+  align-self: stretch;
+  padding-bottom: 0;
+}
+
+.worker-pane-signin .models-signin > a,
+.worker-pane-signin .models-signin > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-button);
+  padding: 0 var(--space-2);
+}
+
+.worker-pane-signin > .worker-pane-message {
+  padding: 0;
+}
+
 .worker-pane-composer {
   flex-shrink: 0;
   padding: var(--space-2);

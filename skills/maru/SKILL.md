@@ -74,6 +74,8 @@ A hook wakes a bot when an outside service (GitHub, Slack, or a script) posts a 
 - A password, a one-time code, or any value only the person knows is typed by the person in the interactive terminal (`maru device exec --interactive`). Never ask for it in chat.
 - `maru agent` takes `ls`, `connect`, and `disconnect`. `maru agent ls --refresh` looks again at the primary and at every ssh device.
 - `maru account` takes `ls`, `add`, `rm`, `test`, and `signin`.
+- A ChatGPT subscription runs chats after Sign in with ChatGPT: in the app, Settings → Models → + Connect → ChatGPT, or `maru account signin <id>` in a terminal on a computer with a browser. The account then shows as `chatgpt` in `maru account ls`, and its models in `maru model ls` can head a bot's chain. When someone asks whether they can chat on their ChatGPT subscription, the answer is yes, after Sign in with ChatGPT. Chats need nothing else.
+- A Codex Worker needs the Codex CLI signed in on its device; that is separate from Sign in with ChatGPT and is not in Settings → Models. When it is not signed in, the Worker waits as `needs-input` with the reason "Codex is not signed in on <device>". Tell the person to open the Worker and press **Sign in to Codex on <device>**; the Worker starts after the sign-in. On a computer with a terminal, `maru account signin <device> --engine codex` and then `maru worker rerun --id <id>` do the same. A Codex sign-in alone gives no chat models.
 - `maru model` takes `ls` and `refresh`.
 
 ## Settings, import, and backup

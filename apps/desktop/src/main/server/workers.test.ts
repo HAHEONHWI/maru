@@ -6,7 +6,8 @@ import { ipcPair } from '../assistant/fakeIpc'
 import { registerWorkersIpc } from '../assistant/workersIpc'
 import { connectMaruServer } from './client'
 import { FakeMaruServer, testWorker } from './fake-server'
-import { createServerWorkers } from './workers'
+import { createServerWorkers, toWorkerView } from './workers'
+import type { Device } from '@chaeyn/maru-protocol'
 
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
@@ -64,6 +65,40 @@ async function setup() {
 }
 
 describe('Workers from Maru Server', () => {
+  it('marks a Codex Worker that waits for a sign-in on the primary device', () => {
+    const device = (kind: 'primary' | 'joined'): Device =>
+      ({
+        id: 'dev-primary',
+        kind,
+        name: 'Home server',
+        pairedAt: null,
+        lastSeenAt: null,
+        revoked: false,
+      }) as Device
+    const waiting = testWorker('codex-wait', 'chief', {
+      engine: 'codex',
+      status: 'needs-input',
+      progress: 'Codex is not signed in on Home server.',
+      device: 'dev-primary',
+      tmux: null,
+      capabilities: ['rerun'],
+    })
+    const on = (kind: 'primary' | 'joined') => new Map([['dev-primary', device(kind)]])
+    expect(toWorkerView(waiting, on('primary'))).toMatchObject({
+      status: 'waiting',
+      codexSignIn: true,
+      deviceId: 'dev-primary',
+      deviceName: 'Home server',
+    })
+    expect(toWorkerView(waiting, on('joined')).codexSignIn).toBeUndefined()
+    expect(
+      toWorkerView({ ...waiting, capabilities: [] }, on('primary')).codexSignIn,
+    ).toBeUndefined()
+    expect(
+      toWorkerView({ ...waiting, engine: 'claude' }, on('primary')).codexSignIn,
+    ).toBeUndefined()
+  })
+
   it("lists the bot's Workers from worker.list when watched", async () => {
     const h = await setup()
     const chief = h.watch('chief')

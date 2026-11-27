@@ -181,9 +181,27 @@ const API_PROVIDERS: readonly { readonly id: HttpProvider; readonly needsBaseUrl
   { id: 'openai-compatible', needsBaseUrl: true },
 ]
 
+export function shownInModels(group: SubscriptionAccountGroup): boolean {
+  return !(group.kind === 'subscription' && group.provider === 'codex')
+}
+
+export function codexSignInDevice(
+  snapshot: SubscriptionsSnapshot,
+  deviceId: string | undefined,
+): SubscriptionDeviceState | null {
+  if (deviceId === undefined) return null
+  for (const group of snapshot.accounts) {
+    if (group.kind !== 'subscription' || group.provider !== 'codex') continue
+    const device = group.devices.find((candidate) => candidate.accountId === deviceId)
+    if (device) return device
+  }
+  return null
+}
+
 function subscriptionItems(): ConnectItem[] {
   const items: ConnectItem[] = []
   for (const spec of SUBSCRIPTION_ENGINE_LIST) {
+    if (spec.id === 'codex') continue
     items.push({
       id: spec.id,
       group: 'subscription',

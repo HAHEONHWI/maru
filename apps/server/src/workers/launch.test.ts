@@ -189,6 +189,40 @@ describe("launchWorker and checkWorker", () => {
     expect(new Set(tmuxWindows(world.runEnv))).toEqual(new Set([codex.tmux, claude.tmux]));
   }, 60_000);
 
+  it("waits for a Codex sign-in on the device and starts the Worker after it", async () => {
+    const world = await bootTmuxWorld([]);
+    const dir = join(world.home, ".local", "bin");
+    const marker = join(world.home, "codex-signed-in");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "codex"),
+      `#!/bin/sh\ncase "$1" in\n  login) [ -f "${marker}" ] && exit 0; exit 1 ;;\nesac\n${AGENT_SCRIPT.replace("#!/bin/sh\n", "")}`,
+      { mode: 0o755 },
+    );
+    await refreshOwnAgents(world.services);
+    await record(world, "wrk-codex", "codex");
+    const waiting = await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });
+    expect(waiting).toMatchObject({ status: "needs-input", tmux: null, device: world.primary, capabilities: ["rerun"] });
+    expect(waiting.progress).toMatch(/^Codex is not signed in on .+\. Sign in to Codex on .+, and the Worker starts\.$/);
+    expect(tmuxWindows(world.runEnv)).toEqual([]);
+    writeFileSync(marker, "");
+    const started = await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-codex", key: "rerun-1" });
+    expect(started).toMatchObject({ status: "running", progress: null, capabilities: LIVE });
+    expect(tmuxWindows(world.runEnv)).toEqual([started.tmux]);
+  }, 60_000);
+
+  it("cancels a Worker that waits for a Codex sign-in when it is stopped", async () => {
+    const world = await bootTmuxWorld([]);
+    const dir = join(world.home, ".local", "bin");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "codex"), `#!/bin/sh\ncase "$1" in\n  login) exit 1 ;;\nesac\n${AGENT_SCRIPT.replace("#!/bin/sh\n", "")}`, { mode: 0o755 });
+    await refreshOwnAgents(world.services);
+    await record(world, "wrk-codex", "codex");
+    await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });
+    await callMethod(world.daemon.socketPath, "worker.stop", { id: "wrk-codex", key: "stop-1" });
+    expect(await checkWorker(world.services, "wrk-codex")).toMatchObject({ status: "cancelled" });
+  }, 60_000);
+
   it("ends a Worker as failed when it cannot be launched", async () => {
     const world = await bootTmuxWorld();
     await record(world, "wrk-lost", "claude");

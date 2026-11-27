@@ -27,8 +27,8 @@ import { text } from "../db/rows.js";
 import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../devices/capacity.js";
 import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
-import { agentProblem } from "../agents/agents.js";
-import { agentsReady, recheckMissingAgent } from "../agents/detect.js";
+import { agentProblem, listAgents } from "../agents/agents.js";
+import { agentsReady, recheckMissingAgent, refreshOwnAgents } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
 import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
@@ -332,6 +332,21 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
+  const signIn = await codexSignInNeeded(host, device, worker.engine);
+  if (signIn !== null) {
+    const waiting = settleWorker(host, id, {
+      status: "needs-input",
+      progress: signIn,
+      device: device.id,
+      folder: place.folder,
+      stopRequested: false,
+      tmux: null,
+      capabilities: ENDED_CAPABILITIES,
+      ...(place.reason === undefined ? {} : { placement: place.reason }),
+    });
+    host.hub.flush();
+    return waiting;
+  }
   if (device.kind === "joined") {
     const problem = worker.model === undefined ? agentProblem(host.db, device, worker.engine) : NO_MODEL_ON_JOINED;
     return launchOnJoined(host, worker, engine, device, place, problem);
@@ -362,6 +377,22 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   });
   host.hub.flush();
   return settled;
+}
+
+async function codexSignInNeeded(host: WorkerHost, device: Device, engine: string | null): Promise<string | null> {
+  if (workerEngineName(engine) !== "codex" || device.kind === "ssh") return null;
+  const signedOut = (): boolean => listAgents(host.db, device.id).find((agent) => agent.name === "codex")?.signedIn === false;
+  if (!signedOut()) return null;
+  if (device.kind === "primary") {
+    await refreshOwnAgents(host).catch(() => undefined);
+    if (!signedOut()) return null;
+    return `Codex is not signed in on ${device.name}. Sign in to Codex on ${device.name}, and the Worker starts.`.slice(0, PROGRESS_MAX);
+  }
+  return `Codex is not signed in on ${device.name}. Run codex login on ${device.name}, then rerun the Worker.`.slice(0, PROGRESS_MAX);
+}
+
+export function awaitsCodexSignIn(worker: Worker): boolean {
+  return worker.status === "needs-input" && worker.tmux === null && worker.capabilities.includes("rerun") && workerEngineName(worker.engine) === "codex";
 }
 
 export async function locateLocalEngine(
@@ -684,7 +715,7 @@ export function rerunWorkerNow(host: WorkerHost, caller: Caller, params: Params<
   if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
   requireCapability(worker, "rerun");
   remember(rerunKeys, host.db, params.key, worker.id);
-  if (!FINISHED_WORKER_STATUSES.has(worker.status)) return worker;
+  if (!FINISHED_WORKER_STATUSES.has(worker.status) && !awaitsCodexSignIn(worker)) return worker;
   return relaunch(host, worker, place);
 }
 

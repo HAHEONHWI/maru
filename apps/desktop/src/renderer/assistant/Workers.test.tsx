@@ -20,6 +20,8 @@ import type { LocatedRun, LocationId, RunControl, SessionKey } from '../../share
 import { onRunControlRequest } from '../runs/controlRequests'
 import { refreshRuns } from '../runs/useRuns'
 import { setWorkerViewMode } from './workerViewMode'
+import type { SubscriptionsApi } from '../../shared/subscriptions'
+import { createFakeSubscriptions } from './fakeSubscriptions'
 
 const terminalControl = vi.fn<(key: SessionKey, control: RunControl) => void>()
 const serverTerminalModes = vi.fn<(workerId: string, control: RunControl) => void>()
@@ -322,7 +324,11 @@ function fakeWorkers(
 async function renderApp(
   chief: WorkerView[] = [fixWorker, researchWorker, heartbeat],
   shown: AssistantIndex = index,
-  extra: { writer?: WorkerView[]; startOptions?: WorkerStartOptions } = {},
+  extra: {
+    writer?: WorkerView[]
+    startOptions?: WorkerStartOptions
+    subscriptions?: SubscriptionsApi
+  } = {},
 ) {
   const workers = fakeWorkers(
     { chief, writer: extra.writer ?? [draftWorker] },
@@ -337,6 +343,7 @@ async function renderApp(
       hasApprovals={false}
       connection={null}
       workers={workers.api}
+      subscriptions={extra.subscriptions ?? null}
     />,
   )
   const conversation = await screen.findByRole('log', { name: 'Conversation' })
@@ -365,6 +372,49 @@ async function openWorker(title: RegExp) {
 }
 
 describe('Workers in the chat', () => {
+  it('signs Codex in on the device from a Worker that waits for it, then starts the Worker', async () => {
+    const waiting = worker('codex-wait', {
+      title: 'Codex fix',
+      agentId: 'chief',
+      engine: 'codex',
+      status: 'waiting',
+      progress:
+        'Codex is not signed in on Home server. Sign in to Codex on Home server, and the Worker starts.',
+      deviceId: 'home-primary',
+      deviceName: 'Home server',
+      codexSignIn: true,
+      capabilities: ['rerun'],
+    })
+    const subscriptions = createFakeSubscriptions()
+    const signIn = vi.spyOn(subscriptions, 'signIn')
+    const { workers } = await renderApp([fixWorker, waiting], index, { subscriptions })
+    const detail = await openWorker(/Codex fix/)
+    fireEvent.click(
+      await within(detail).findByRole('button', { name: 'Sign in to Codex on Home server' }),
+    )
+    await waitFor(() => expect(within(detail).getByText('WXYZ-2345')).toBeTruthy())
+    expect(signIn).toHaveBeenCalledWith({
+      serverId: 'home',
+      accountId: 'home-primary',
+      engine: 'codex',
+    })
+    expect(workers.api.rerun).not.toHaveBeenCalled()
+    await act(async () => {
+      await subscriptions.check({ serverId: 'home', accountId: 'home-primary', engine: 'codex' })
+    })
+    await waitFor(() =>
+      expect(workers.api.rerun).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'codex-wait' }),
+    )
+    expect(workers.api.rerun).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no Codex sign-in on a Worker that does not wait for one', async () => {
+    const subscriptions = createFakeSubscriptions()
+    await renderApp([fixWorker], index, { subscriptions })
+    const detail = await openWorker(/Fix login test/)
+    expect(within(detail).queryByRole('button', { name: /Sign in to Codex/ })).toBeNull()
+  })
+
   it("lists the bot's running Workers above the composer, finishes folded, routines left out", async () => {
     const { conversation, workers } = await renderApp()
     expect(within(dock()).getByRole('button', { name: /Workers\s*1 running/ })).toBeTruthy()

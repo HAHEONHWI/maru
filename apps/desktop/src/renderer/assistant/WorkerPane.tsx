@@ -1,7 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as RadioGroup from '@radix-ui/react-radio-group'
-import { useEffect, useId, useMemo, useState } from 'react'
-import type { WorkerView, WorkersControlResult } from '../../shared/jobs'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { WorkerView, WorkersApi, WorkersControlResult } from '../../shared/jobs'
+import { codexSignInDevice, deviceActionInput } from '../../shared/provider-rows'
 import { workerTranscriptKey } from '../../shared/worker-transcript'
 import type { RunControl, SessionKey } from '../../shared/runs'
 import { requestRunControl } from '../runs/controlRequests'
@@ -13,11 +14,13 @@ import { useAssistant, useAssistantState, useNow, usePortalContainer } from './c
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { ServerWorkerTerminal } from './ServerWorkerTerminal'
+import { SignInStrip } from './SignInStrip'
 import { StartWorkerDialog } from './StartWorkerDialog'
 import { selectAgents, selectRecentSubagents, selectSessionTimeline } from './store'
 import { SubagentList } from './Subagents'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
+import { useSubscriptions } from './useSubscriptions'
 import { t as translate, useT, type MessageKey } from '../i18n'
 import { WorkerDeviceChip, WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
@@ -344,6 +347,73 @@ function WorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string
   )
 }
 
+function rerunOnce(
+  api: WorkersApi,
+  target: { agentId: string; workerId: string },
+  busy: { current: boolean },
+  onError: (error: string) => void,
+) {
+  if (busy.current) return
+  busy.current = true
+  void api.rerun(target).then((result) => {
+    busy.current = false
+    if (!result.ok) onError(result.error)
+  })
+}
+
+function CodexSignIn({ worker, agentId }: { worker: WorkerView; agentId: string }) {
+  const t = useT()
+  const { workers: api, subscriptions } = useAssistant()
+  const { snapshot } = useSubscriptions()
+  const device = codexSignInDevice(snapshot, worker.deviceId)
+  const [error, setError] = useState<string | null>(null)
+  const asked = useRef(false)
+  const rerunning = useRef(false)
+  const ready = device?.status === 'signed-in'
+  const workerId = worker.id
+  useEffect(() => {
+    if (!asked.current || !ready || !api) return
+    asked.current = false
+    rerunOnce(api, { agentId, workerId }, rerunning, setError)
+  }, [ready, api, agentId, workerId])
+  if (!api || !subscriptions || !device) return null
+  const name = worker.deviceName ?? device.deviceName
+  const signIn = async () => {
+    setError(null)
+    if (ready) {
+      rerunOnce(api, { agentId, workerId }, rerunning, setError)
+      return
+    }
+    asked.current = true
+    const result = await subscriptions.signIn(deviceActionInput(device))
+    if (!result.ok) {
+      asked.current = false
+      setError(result.error)
+    }
+  }
+  return (
+    <div className="worker-pane-signin">
+      {device.signingIn ? (
+        <SignInStrip device={device} api={subscriptions} />
+      ) : (
+        <button
+          type="button"
+          className="text-button"
+          data-variant="primary"
+          onClick={() => void signIn()}
+        >
+          {t('work.pane.signInCodex', { device: name })}
+        </button>
+      )}
+      {error ? (
+        <p className="worker-pane-message" data-tone="error" role="status">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 function WorkerDetailView({
   worker,
   agentId,
@@ -446,6 +516,7 @@ function WorkerDetailView({
         )}
       </div>
       {worker.attach && !terminal ? <TerminalHint worker={worker} id={hintId} /> : null}
+      {worker.codexSignIn ? <CodexSignIn worker={worker} agentId={agentId} /> : null}
       {notice ? (
         <p className="worker-pane-message" data-tone={notice.tone} role="status">
           {notice.text}

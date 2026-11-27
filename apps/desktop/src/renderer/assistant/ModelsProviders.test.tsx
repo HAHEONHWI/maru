@@ -156,6 +156,41 @@ describe('Models providers', () => {
     if (input) await api.cancel(input)
   })
 
+  it('shows a ChatGPT account as a subscription row like the Claude row, with no Codex row', async () => {
+    await mount(createFakeSubscriptions({ set: 'chatgpt-single' }))
+    const chatgpt = row((await screen.findByText('ChatGPT')).textContent ?? 'ChatGPT')
+    const claude = row('Claude')
+    for (const item of [chatgpt, claude]) {
+      expect(item.className).toBe('models-row')
+      expect(within(item).getByText('Subscription')).toBeTruthy()
+      expect(within(item).getByText('Signed in')).toBeTruthy()
+      expect(item.querySelector('.models-status')).toBeTruthy()
+    }
+    expect(within(chatgpt).getByRole('button', { name: 'ChatGPT actions' })).toBeTruthy()
+    expect(within(claude).getByRole('button', { name: 'Claude actions' })).toBeTruthy()
+    expect(chatgpt.textContent).not.toMatch(/OpenAI|Codex|Step|Workers/)
+    expect(screen.queryByText('Codex')).toBeNull()
+    expect(document.querySelectorAll('.models-row')).toHaveLength(2)
+  })
+
+  it('keeps Codex out of Models and Connect, and signs in with ChatGPT from Connect', async () => {
+    const api = createFakeSubscriptions({ set: 'codex-only' })
+    const add = vi.spyOn(api, 'add')
+    await mount(api)
+    await screen.findByText('Claude')
+    expect(screen.queryByText('Codex')).toBeNull()
+    expect(screen.queryByText('ChatGPT')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ Connect' }))
+    const search = screen.getByRole('textbox', { name: 'Search providers' })
+    fireEvent.change(search, { target: { value: 'codex' } })
+    expect(screen.queryByRole('button', { name: 'Codex' })).toBeNull()
+    fireEvent.change(search, { target: { value: '' } })
+    expect(screen.queryByRole('button', { name: 'Codex' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }))
+    await vi.waitFor(() => expect(add).toHaveBeenCalled())
+    expect(add.mock.calls[0]?.[0]).toMatchObject({ kind: 'chatgpt', label: 'ChatGPT' })
+  })
+
   it('searches the connect list and asks an API provider for a key only', async () => {
     await mount()
     await screen.findByRole('button', { name: '+ Connect' })

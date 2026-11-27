@@ -36,6 +36,10 @@ The right side is a status label in a fixed column, so labels of different lengt
 
 The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is off for an API key and while a sign-in is open. Sign out is off for an API key and when every device is signed out. Usage lists windows with `formatUsageWindow`, or "No usage reported yet." Remove hides an agent-engine row; other accounts use `account.remove`.
 
+A ChatGPT account is a row like any other subscription (issue #1061): the ChatGPT mark, "ChatGPT", `Subscription`, the status, the ring, and the same `⋯` menu as the Claude row. Each account is its own row, signed in with Sign in with ChatGPT, and its models then appear in Available models, Chat model, and the composer picker. The row never says OpenAI or Codex.
+
+Models shows no Codex row. Chats need only Sign in with ChatGPT. The Codex CLI keeps its own sign-in on each device, and Maru asks for it only when a Codex Worker needs it (Workers, below). Maru never copies the ChatGPT token into the Codex CLI.
+
 The last control is `+ Connect`.
 
 ### Available models
@@ -48,17 +52,25 @@ Under Available models, Chat model sets the model and effort ahead of time. The 
 
 ## Connect
 
-The popover opens under `+ Connect`. Search is at the top, with `--space-3` inside the card and `--space-4` of scroll margin so it does not sit on the section tabs. On a short window the list scrolls with the page, and the last row keeps `--space-6` below it. Groups are Subscription (Claude, ChatGPT, Codex, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
+The popover opens under `+ Connect`. Search is at the top, with `--space-3` inside the card and `--space-4` of scroll margin so it does not sit on the section tabs. On a short window the list scrolls with the page, and the last row keeps `--space-6` below it. Groups are Subscription (Claude, ChatGPT, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
 
 Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
 
 If no Maru Server is connected, the popover says to connect one.
 
+Connect lists no Codex item, and a search for Codex finds nothing.
+
+## Codex sign-in for a Worker
+
+When a Codex Worker starts on a device where `codex login status` says signed out, the server does not launch it. The Worker is `needs-input` with no tmux target and only `rerun`, and its progress says "Codex is not signed in on <device>. Sign in to Codex on <device>, and the Worker starts." On the primary the server reads the sign-in again first, so a sign-in made in a terminal counts. On a joined device the reason says to run `codex login` there and then rerun the Worker.
+
+The Worker pane of such a Worker on a primary shows one primary button, **Sign in to Codex on <device>**. It runs the same device sign-in as `maru account signin <device> --engine codex` and shows the page link, the code, and Cancel in the sign-in strip. When the sign-in finishes, the pane reruns the Worker once and it starts. If Codex is already signed in, the button reruns the Worker at once. Stop or Dismiss cancels a Worker that is still waiting.
+
 ## Sign-in and sign-out
 
 `maru account add` and `maru account signin` take an optional `--label`. When it is omitted, the label is the short provider name. `maru account signin <id>` with no engine and no label still parses as the Claude command. At runtime, a missing account starts ChatGPT with the label "ChatGPT". An existing Claude subscription stays on Claude's page. An existing ChatGPT account uses its stored label. An API key is refused.
 
-Agent engines (Codex, GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor) sign out with `agent.disconnect` and `account.remove` of `engine:<engine>`. The row stays signed out so Sign in again works. Remove hides it until Connect adds it again. The override is in memory for the session.
+Agent engines (GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor) sign out with `agent.disconnect` and `account.remove` of `engine:<engine>`. The row stays signed out so Sign in again works. Remove hides it until Connect adds it again. The override is in memory for the session.
 
 ## Marks
 

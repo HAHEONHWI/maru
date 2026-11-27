@@ -308,6 +308,17 @@ export const STATES = [
     enter: ["models-page"],
   },
   {
+    id: "models-codex-only",
+    scenario: "codex-only",
+    enter: ["models-page"],
+  },
+  {
+    id: "models-chatgpt-signed-in",
+    scenario: "chatgpt-single",
+    enter: ["models-page"],
+    reveal: ".models-row[data-provider='chatgpt']",
+  },
+  {
     id: "models-connect",
     scenario: "default",
     enter: ["models-page", "connect"],
@@ -702,6 +713,16 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "claude-stream"],
   },
+  {
+    id: "worker-codex-sign-in",
+    scenario: "server",
+    enter: ["server-workers", "codex-sign-in"],
+  },
+  {
+    id: "worker-codex-signing-in",
+    scenario: "server",
+    enter: ["server-workers", "codex-signing-in"],
+  },
   { id: "usage-detailed", scenario: "default", enter: ["usage", "detailed"] },
   { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
   { id: "usage-detail", scenario: "default", enter: ["usage", "detail"] },
@@ -823,6 +844,8 @@ export const SCENARIOS = {
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
+  "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
+  "chatgpt-single": { messages: 0, query: { fakeSubscriptions: "chatgpt-single" } },
   "first-run": {
     messages: 0,
     empty: true,
@@ -2279,6 +2302,27 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".worker-start-dialog .worker-choice-group"),
         "New Worker dialog options",
       );
+    }
+    if (arg === "codex-sign-in" || arg === "codex-signing-in") {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".worker-dock .worker-row")].find((button) =>
+            (button.textContent || "").includes("Fix the flaky login test"),
+          ),
+        "Codex worker row",
+      );
+      row.click();
+      const button = await wait(
+        () => document.querySelector(".worker-pane .worker-pane-signin button"),
+        "Sign in to Codex button",
+      );
+      if (arg === "codex-signing-in") {
+        button.click();
+        await wait(
+          () => document.querySelector(".worker-pane .worker-pane-signin .models-signin"),
+          "Codex sign-in strip",
+        );
+      }
     }
     if (arg === "stream" || arg === "claude-stream") {
       const title = arg === "stream" ? "Stream the release notes" : "Summarize the training logs";

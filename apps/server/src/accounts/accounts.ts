@@ -24,6 +24,7 @@ import {
   DEFAULT_BASE_URL,
   apiKeyProvider,
   defaultBaseUrl,
+  isHttpAccount,
   providerFor,
   wireForProvider,
   type FailureClass,
@@ -734,6 +735,41 @@ async function loadChatGptAccount(
   if (seal === undefined) throw new MethodError("unavailable", "this account has no credential");
   const expiresAt = Date.parse(seal.expiresAt);
   if (Number.isFinite(expiresAt) && expiresAt - now.getTime() > REFRESH_WINDOW_MS) return planAccount(id, seal.accessToken);
+  return renewSeal(db, secrets, id, seal, fetchImpl, now);
+}
+
+export async function renewRejectedChatGpt(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  id: string,
+  rejectedToken: string,
+  options?: { readonly fetch?: FetchLike; readonly now?: Date },
+): Promise<boolean> {
+  const row = readRow(db, id);
+  if (row === undefined || row.kind !== "chatgpt" || secrets.locked()) return false;
+  const fetchImpl = options?.fetch ?? fetch;
+  const now = options?.now ?? new Date();
+  return afterRefresh(id, async () => {
+    const seal = await readSeal(secrets, id);
+    if (seal === undefined) return false;
+    if (seal.accessToken !== rejectedToken) return true;
+    try {
+      const renewed = await renewSeal(db, secrets, id, seal, fetchImpl, now);
+      return isHttpAccount(renewed.account) && renewed.account.apiKey !== rejectedToken;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function renewSeal(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  id: string,
+  seal: SealedChatGpt,
+  fetchImpl: FetchLike,
+  now: Date,
+): Promise<{ readonly provider: Provider; readonly account: ProviderAccount }> {
   try {
     const refreshed = await refreshChatGpt(
       { clientId: seal.clientId, refreshToken: seal.refreshToken },
