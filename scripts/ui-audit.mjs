@@ -319,6 +319,12 @@ export const STATES = [
     reveal: ".models-row[data-provider='chatgpt']",
   },
   {
+    id: "models-chatgpt-sign-in-failed",
+    scenario: "signin-chatgpt-failed",
+    enter: ["models-page", "chatgpt-failed"],
+    reveal: ".models-row[data-provider='chatgpt']",
+  },
+  {
     id: "models-connect",
     scenario: "default",
     enter: ["models-page", "connect"],
@@ -844,6 +850,7 @@ export const SCENARIOS = {
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
+  "signin-chatgpt-failed": { messages: 0, query: { fakeSignIn: "chatgpt-failed" } },
   "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
   "chatgpt-single": { messages: 0, query: { fakeSubscriptions: "chatgpt-single" } },
   "first-run": {
@@ -1892,6 +1899,11 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => (document.body.textContent || "").includes("Signed out"),
         "provider status",
+      );
+    } else if (arg === "chatgpt-failed") {
+      await wait(
+        () => document.querySelectorAll(".models-notice").length >= 2,
+        "ChatGPT sign-in failure notices",
       );
     } else if (arg === "chat") {
       await wait(

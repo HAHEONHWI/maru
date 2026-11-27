@@ -467,6 +467,43 @@ export type SignInNoticeText = {
   readonly tone: 'ok' | 'error'
   readonly text: string
   readonly retry?: SignInRetry
+  readonly reason?: ChatGptFailureReason
+  readonly detail?: string
+}
+
+export const CHATGPT_FAILURE_REASONS = [
+  'cancelled',
+  'timeout',
+  'declined',
+  'planNotShared',
+  'callback',
+  'client',
+  'tokenRequest',
+  'tokenResponse',
+  'idToken',
+  'issuer',
+  'save',
+  'unknown',
+] as const
+
+export type ChatGptFailureReason = (typeof CHATGPT_FAILURE_REASONS)[number]
+
+export function chatgptFailureText(reason: ChatGptFailureReason, detail?: string): string {
+  const text = t(`models.chatgpt.failed.${reason}`)
+  if (detail === undefined || detail.trim() === '') return text
+  return t('models.chatgpt.failed.withDetail', { reason: text, detail })
+}
+
+export function noticeText(notice: SignInNoticeText): string {
+  return notice.reason ? chatgptFailureText(notice.reason, notice.detail) : notice.text
+}
+
+export function actionErrorText(result: {
+  readonly error: string
+  readonly reason?: ChatGptFailureReason
+  readonly detail?: string
+}): string {
+  return result.reason ? chatgptFailureText(result.reason, result.detail) : result.error
 }
 
 export type SignInNotice = SubscriptionActionInput & SignInNoticeText
@@ -505,7 +542,13 @@ export type AddSubscriptionInput =
 
 export type SubscriptionActionResult =
   | { readonly ok: true; readonly message?: string }
-  | { readonly ok: false; readonly error: string; readonly onRow?: boolean }
+  | {
+      readonly ok: false
+      readonly error: string
+      readonly onRow?: boolean
+      readonly reason?: ChatGptFailureReason
+      readonly detail?: string
+    }
 
 export interface SubscriptionsApi {
   snapshot(): Promise<SubscriptionsSnapshot>
@@ -898,8 +941,9 @@ export function groupSubscriptions(
         notice && !redundantOk
           ? {
               tone: notice.tone,
-              text: notice.text,
+              text: noticeText(notice),
               ...(notice.retry ? { retry: notice.retry } : {}),
+              ...(notice.reason ? { reason: notice.reason } : {}),
             }
           : null,
       planShared: planSharedOf(account),

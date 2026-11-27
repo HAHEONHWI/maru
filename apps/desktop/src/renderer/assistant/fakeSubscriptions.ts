@@ -1,11 +1,13 @@
 import { derivedAccountLabel } from '../../shared/provider-rows'
 import {
   buildSubscriptionsSnapshot,
+  chatgptFailureText,
   isAgentStorageEngine,
   subscriptionEngineSpec,
   type ConnectedServerSummary,
   type ServerAccountEntry,
   type SignInNotice,
+  type ChatGptFailureReason,
   type SignInPhase,
   type SignInProgress,
   type SubscriptionActionInput,
@@ -287,15 +289,35 @@ function entriesOf(set: FakeSubscriptionSet): ServerAccountEntry[] {
   return initialEntries()
 }
 
-export type FakeSignIn = 'code' | 'preparing' | 'device-code' | 'check-timeout' | 'codex-failed'
+export type FakeSignIn =
+  'code' | 'preparing' | 'device-code' | 'check-timeout' | 'codex-failed' | 'chatgpt-failed'
 
 export function fakeSignInOf(value: string | null): FakeSignIn {
   return value === 'preparing' ||
     value === 'device-code' ||
     value === 'check-timeout' ||
-    value === 'codex-failed'
+    value === 'codex-failed' ||
+    value === 'chatgpt-failed'
     ? value
     : 'code'
+}
+
+const FAKE_TOKEN_REJECTED =
+  'HTTP 400 · invalid_grant · the code was already used · the token request was rejected'
+
+function chatgptFailureNotice(
+  input: SubscriptionActionInput,
+  reason: ChatGptFailureReason,
+  detail: string,
+): SignInNotice {
+  return {
+    ...input,
+    tone: 'error',
+    text: chatgptFailureText(reason, detail),
+    retry: 'sign-in',
+    reason,
+    detail,
+  }
 }
 
 const FAKE_DEVICE_CODES: Readonly<
@@ -365,6 +387,24 @@ export function createFakeSubscriptions(
   const notices = new Map<string, SignInNotice>()
   const keyOf = (input: SubscriptionActionInput) =>
     `${input.serverId}/${isAgentStorageEngine(input.engine) ? `${input.engine}/` : ''}${input.accountId}`
+  const failChatGpt = (input: SubscriptionActionInput): SubscriptionActionResult => {
+    const notice = chatgptFailureNotice(input, 'tokenRequest', FAKE_TOKEN_REJECTED)
+    notices.set(keyOf(input), notice)
+    emit()
+    return { ok: false, error: notice.text, reason: 'tokenRequest', detail: FAKE_TOKEN_REJECTED }
+  }
+  if (fakeSignIn === 'chatgpt-failed' && (options.set ?? 'default') === 'default') {
+    const unlisted = { serverId: 'local', accountId: 'chatgpt' }
+    notices.set(
+      keyOf(unlisted),
+      chatgptFailureNotice(unlisted, 'tokenRequest', FAKE_TOKEN_REJECTED),
+    )
+    const listed = { serverId: 'local', accountId: 'chatgpt-personal-mac' }
+    notices.set(
+      keyOf(listed),
+      chatgptFailureNotice(listed, 'idToken', 'the ID token audience is not valid'),
+    )
+  }
   const matchesEntry = (entry: ServerAccountEntry, input: SubscriptionActionInput) => {
     if (entry.serverId !== input.serverId || entry.account.id !== input.accountId) return false
     const entryEngine =
@@ -433,7 +473,10 @@ export function createFakeSubscriptions(
       if (index < 0) return { ok: false, error: 'Account not found.' }
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
-      if (target.account.kind === 'chatgpt') return waitForBrowser({ serverId, accountId })
+      if (target.account.kind === 'chatgpt') {
+        if (fakeSignIn === 'chatgpt-failed') return failChatGpt({ serverId, accountId })
+        return waitForBrowser({ serverId, accountId })
+      }
       if (target.account.kind === 'subscription') {
         const agentEngine = isAgentStorageEngine(target.account.engine)
           ? target.account.engine
@@ -577,8 +620,12 @@ export function createFakeSubscriptions(
           error: `Maru Server refused this account: an account named ${input.id} already exists on ${server.deviceName}. Remove it first, or use another label.`,
         }
       }
-      if (input.kind === 'chatgpt')
+      if (input.kind === 'chatgpt') {
+        if (fakeSignIn === 'chatgpt-failed') {
+          return failChatGpt({ serverId: server.serverId, accountId: input.id })
+        }
         return waitForBrowser({ serverId: server.serverId, accountId: input.id })
+      }
       if (input.kind === 'subscription') {
         entries = [
           ...entries,

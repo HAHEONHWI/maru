@@ -88,8 +88,18 @@
 
 .models-usage,
 .models-signin,
+.models-notice,
 .models-connect {
   grid-column: 1 / -1;
+}
+
+.models-notice {
+  margin: 0;
+  padding-bottom: var(--space-1);
+  color: var(--text-danger-primary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
 }
 
 .models-usage {

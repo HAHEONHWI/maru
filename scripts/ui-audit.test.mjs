@@ -89,6 +89,7 @@ test("every state has a unique id and a known scenario", () => {
         "signin-device-code",
         "signin-check-timeout",
         "signin-codex-failed",
+        "signin-chatgpt-failed",
         "codex-only",
         "chatgpt-single",
         "first-run",

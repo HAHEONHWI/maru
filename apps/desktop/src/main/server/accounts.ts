@@ -11,19 +11,21 @@ import {
   type Params,
   type Result,
 } from '@chaeyn/maru-protocol'
-import type { ChatGptCredential } from '@chaeyn/maru-sign-in'
+import { describeChatGptSignInFailure, type ChatGptCredential } from '@chaeyn/maru-sign-in'
 import { isLoopbackUrl, maruServerReachUrl } from '../../shared/connection'
 import { derivedAccountLabel } from '../../shared/provider-rows'
 import { engineRowVisibility, engineSignOutParams } from './engine-sign-out'
 import {
   AGENT_ENGINE_SPECS,
   buildSubscriptionsSnapshot,
+  chatgptFailureText,
   isAgentStorageEngine,
   isSignInCodeFor,
   isSubscriptionEngine,
   signInJsonSecrets,
   subscriptionEngineSpec,
   type AddSubscriptionInput,
+  type ChatGptFailureReason,
   type ConnectedServerSummary,
   type DeviceSignInEngine,
   type EngineSignInVariant,
@@ -179,20 +181,79 @@ function codeOf(error: unknown): unknown {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
 }
 
-function chatgptErrorText(error: unknown, cancelled: boolean): string {
-  if (cancelled) return 'Sign-in cancelled.'
+const DETAIL_MAX = 240
+
+type ChatGptFailure = { readonly reason: ChatGptFailureReason; readonly detail?: string }
+
+function fieldOf(error: unknown, key: string): unknown {
+  return typeof error === 'object' && error !== null && key in error
+    ? (error as Record<string, unknown>)[key]
+    : undefined
+}
+
+function textField(error: unknown, key: string): string | undefined {
+  const value = fieldOf(error, key)
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
+function clipDetail(parts: readonly (string | undefined)[]): string | undefined {
+  const text = parts
+    .filter((part): part is string => part !== undefined && part !== '')
+    .join(' · ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (text === '') return undefined
+  return text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX)}…` : text
+}
+
+function signInFailure(error: unknown): ChatGptFailure {
   const name = error instanceof Error ? error.name : ''
   const code = codeOf(error)
-  if (name === 'ChatGptSignInError' && code === 'scope') {
-    return 'Plan sharing was not granted. Sign in again and allow Maru to use your plan, or add an API key.'
+  if (name === 'OAuthError' && code === 'timeout') return { reason: 'timeout' }
+  if (name !== 'ChatGptSignInError') return withDetail('unknown', [errorText(error)])
+  if (code === 'scope') return { reason: 'planNotShared' }
+  if (code === 'access_denied') return { reason: 'declined' }
+  const step = fieldOf(error, 'step')
+  const status = fieldOf(error, 'status')
+  const oauth = [
+    typeof status === 'number' ? `HTTP ${String(status)}` : undefined,
+    textField(error, 'oauthError'),
+    textField(error, 'oauthErrorDescription'),
+  ]
+  if (step === 'callback') return withDetail('callback', [...oauth.slice(1), errorText(error)])
+  if (step === 'client') return withDetail('client', [errorText(error)])
+  if (step === 'token_request') return withDetail('tokenRequest', [...oauth, errorText(error)])
+  if (step === 'token_response') return withDetail('tokenResponse', [errorText(error)])
+  if (step === 'id_token') return withDetail('idToken', [errorText(error)])
+  if (step === 'discovery') return withDetail('issuer', [errorText(error)])
+  return withDetail('unknown', [errorText(error)])
+}
+
+function chatgptNotice(failure: ChatGptFailure): SignInNoticeText {
+  return {
+    tone: 'error',
+    text: chatgptFailureText(failure.reason, failure.detail),
+    retry: 'sign-in',
+    reason: failure.reason,
+    ...(failure.detail === undefined ? {} : { detail: failure.detail }),
   }
-  if (name === 'ChatGptSignInError' && code === 'access_denied') {
-    return 'The sign-in was declined in the browser.'
+}
+
+function chatgptFailed(failure: ChatGptFailure): SubscriptionActionResult {
+  return {
+    ok: false,
+    error: chatgptFailureText(failure.reason, failure.detail),
+    reason: failure.reason,
+    ...(failure.detail === undefined ? {} : { detail: failure.detail }),
   }
-  if (name === 'OAuthError' && code === 'timeout') {
-    return 'The sign-in timed out. Select Sign in to try again.'
-  }
-  return `ChatGPT sign-in failed: ${errorText(error)}`
+}
+
+function withDetail(
+  reason: ChatGptFailureReason,
+  parts: readonly (string | undefined)[],
+): ChatGptFailure {
+  const detail = clipDetail(parts)
+  return detail === undefined ? { reason } : { reason, detail }
 }
 
 function withinTimeout<T>(
@@ -750,13 +811,31 @@ export function createServerAccountsService(
     const key = pendingKey(serverId, input.accountId)
     if (pending.has(key)) return { ok: false, error: 'A sign-in is already open for this account.' }
     const controller = new AbortController()
+    const noticeInput = { serverId, accountId: input.accountId }
     pending.set(key, { serverId, accountId: input.accountId, controller })
+    setNotice(noticeInput, null)
     emit()
+    let credential: ChatGptCredential
     try {
-      const credential = await deps.chatgptSignIn({
+      credential = await deps.chatgptSignIn({
         ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
         signal: controller.signal,
       })
+    } catch (error) {
+      pending.delete(key)
+      if (controller.signal.aborted) {
+        emit()
+        return chatgptFailed({ reason: 'cancelled' })
+      }
+      deps.log?.(
+        `ChatGPT sign-in failed for ${serverId}: ${String(codeOf(error) ?? 'error')} ${describeChatGptSignInFailure(error)}`,
+      )
+      const failure = signInFailure(error)
+      setNotice(noticeInput, chatgptNotice(failure))
+      emit()
+      return chatgptFailed(failure)
+    }
+    try {
       const added = await state.source.call('account.add', {
         kind: 'chatgpt',
         id: input.accountId,
@@ -771,8 +850,12 @@ export function createServerAccountsService(
       state.accounts.set(added.id, added)
       return { ok: true, message: 'Signed in. Your plan is shared with Maru Server.' }
     } catch (error) {
-      deps.log?.(`ChatGPT sign-in failed for ${serverId}: ${String(codeOf(error) ?? 'error')}`)
-      return { ok: false, error: chatgptErrorText(error, controller.signal.aborted) }
+      deps.log?.(
+        `ChatGPT sign-in failed for ${serverId}: ${String(codeOf(error) ?? 'error')} step=save message=${JSON.stringify(errorText(error).slice(0, DETAIL_MAX))}`,
+      )
+      const failure = withDetail('save', [errorText(error)])
+      setNotice(noticeInput, chatgptNotice(failure))
+      return chatgptFailed(failure)
     } finally {
       pending.delete(key)
       emit()

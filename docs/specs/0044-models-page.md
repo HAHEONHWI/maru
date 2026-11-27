@@ -54,7 +54,7 @@ Under Available models, Chat model sets the model and effort ahead of time. The 
 
 The popover opens under `+ Connect`. Search is at the top, with `--space-3` inside the card and `--space-4` of scroll margin so it does not sit on the section tabs. On a short window the list scrolls with the page, and the last row keeps `--space-6` below it. Groups are Subscription (Claude, ChatGPT, GitHub Copilot, Grok, Kiro, Auggie, and the other subscription engines) and API (Anthropic, OpenAI, Google, xAI, OpenRouter, OpenAI-compatible). `+ Add custom provider` stays visible and asks for a base URL and a key.
 
-Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
+Picking a subscription signs in an idle account of that provider, or adds one and starts sign-in. ChatGPT sign-in is the in-app browser flow. When it fails, the popover closes and the reason shows under the ChatGPT row (`role="alert"`, danger text); if no account was added yet, a row named "ChatGPT sign-in failed" carries the reason and Sign in again. A cancelled sign-in shows only in the popover. Picking an API provider asks for the key only, plus a base URL when the provider is OpenAI-compatible or custom. The key is not logged and the field is cleared after submit. There is no label field.
 
 If no Maru Server is connected, the popover says to connect one.
 

@@ -52,7 +52,7 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-function fakeIssuer(scope = SHARING) {
+function fakeIssuer(scope = SHARING, tokenAnswer?: () => Response) {
   let authorize = ''
   const forms: string[] = []
   let lastIdToken = ''
@@ -69,6 +69,7 @@ function fakeIssuer(scope = SHARING) {
     if (url === `${ISSUER}/jwks`) return json({ keys: [key.jwk] })
     if (url === `${ISSUER}/api/accounts/oauth/token` && init?.method === 'POST') {
       forms.push(typeof init.body === 'string' ? init.body : '')
+      if (tokenAnswer) return tokenAnswer()
       lastIdToken = idToken(new URL(authorize).searchParams.get('nonce') ?? '')
       return json({
         access_token: ACCESS,
@@ -117,7 +118,7 @@ async function treeText(dir: string): Promise<string> {
   return parts.join('\n')
 }
 
-async function setup(scope = SHARING) {
+async function setup(scope = SHARING, tokenAnswer?: () => Response) {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   const keys = testDevice()
@@ -143,7 +144,7 @@ async function setup(scope = SHARING) {
   cleanups.push(() => client.stop())
   const userData = await mkdtemp(join(tmpdir(), 'maru-desk-signin-'))
   cleanups.push(() => rm(userData, { recursive: true, force: true }))
-  const issuer = fakeIssuer(scope)
+  const issuer = fakeIssuer(scope, tokenAnswer)
   const logs: string[] = []
   const service = createServerAccountsService({
     sources: [
@@ -278,6 +279,7 @@ describe('ChatGPT sign-in from the desktop', () => {
       ok: false,
       error:
         'Plan sharing was not granted. Sign in again and allow Maru to use your plan, or add an API key.',
+      reason: 'planNotShared',
     })
     expect(h.adds()).toEqual([])
     expect(h.server.accounts()).toEqual([])
@@ -296,8 +298,82 @@ describe('ChatGPT sign-in from the desktop', () => {
     expect(await h.service.cancel({ serverId: 'primary', accountId: 'chatgpt-personal' })).toEqual({
       ok: true,
     })
-    expect(await added).toEqual({ ok: false, error: 'Sign-in cancelled.' })
+    expect(await added).toEqual({ ok: false, error: 'Sign-in cancelled.', reason: 'cancelled' })
     expect(h.service.snapshot().signingIn).toEqual([])
+    expect(h.service.snapshot().notices).toEqual([])
     expect(h.adds()).toEqual([])
+  })
+
+  it('logs why the token request was rejected and keeps the reason for the ChatGPT card', async () => {
+    const h = await setup(SHARING, () =>
+      json({ error: 'invalid_grant', error_description: 'the code was already used' }, 400),
+    )
+    const added = h.service.add({
+      serverId: 'primary',
+      kind: 'chatgpt',
+      id: 'chatgpt-personal',
+      label: 'Personal',
+    })
+    await vi.waitFor(() => expect(h.issuer.authorizeUrl()).not.toBe(''))
+    await finishInBrowser(h.issuer.authorizeUrl())
+    const detail =
+      'HTTP 400 · invalid_grant · the code was already used · the token request was rejected'
+    expect(await added).toEqual({
+      ok: false,
+      error: `ChatGPT refused to finish the sign-in. Details: ${detail}`,
+      reason: 'tokenRequest',
+      detail,
+    })
+    expect(h.adds()).toEqual([])
+    expect(h.service.snapshot().notices).toEqual([
+      expect.objectContaining({
+        serverId: 'primary',
+        accountId: 'chatgpt-personal',
+        tone: 'error',
+        retry: 'sign-in',
+        reason: 'tokenRequest',
+        detail,
+      }),
+    ])
+    const line = h.logs.find((entry) => entry.startsWith('ChatGPT sign-in failed for primary'))
+    expect(line).toContain('step=token_request')
+    expect(line).toContain('status=400')
+    expect(line).toContain('error=invalid_grant')
+    expect(line).toContain('description="the code was already used"')
+    const verifier = new URLSearchParams(h.issuer.forms[0]).get('code_verifier') ?? ''
+    expect(verifier).not.toBe('')
+    for (const secret of [verifier, 'test-code', ACCESS, REFRESH])
+      expect(line).not.toContain(secret)
+  })
+
+  it('clears the old notice when a new sign-in starts and names a missing token field', async () => {
+    let answer: (() => Response) | undefined = () => json({ error: 'server_error' }, 500)
+    const h = await setup(SHARING, () => (answer ? answer() : json({}, 500)))
+    const first = h.service.add({
+      serverId: 'primary',
+      kind: 'chatgpt',
+      id: 'chatgpt-personal',
+      label: 'Personal',
+    })
+    await vi.waitFor(() => expect(h.issuer.authorizeUrl()).not.toBe(''))
+    await finishInBrowser(h.issuer.authorizeUrl())
+    expect(await first).toMatchObject({ ok: false, reason: 'tokenRequest' })
+    expect(h.service.snapshot().notices).toHaveLength(1)
+    answer = () => json({ access_token: ACCESS, scope: SHARING })
+    const authorize = h.issuer.authorizeUrl()
+    const second = h.service.add({
+      serverId: 'primary',
+      kind: 'chatgpt',
+      id: 'chatgpt-personal',
+      label: 'Personal',
+    })
+    await vi.waitFor(() => expect(h.issuer.authorizeUrl()).not.toBe(authorize))
+    expect(h.service.snapshot().notices).toEqual([])
+    await finishInBrowser(h.issuer.authorizeUrl())
+    expect(await second).toMatchObject({
+      ok: false,
+      reason: 'tokenResponse',
+      detail: 'the token response did not include refresh_token',
+    })
   })
 })
