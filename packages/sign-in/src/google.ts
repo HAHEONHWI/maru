@@ -1,3 +1,5 @@
+import { GOOGLE_CLIENT } from "./google-client.js";
+
 export type GoogleProduct = "gmail" | "calendar" | "drive" | "docs" | "sheets" | "slides" | "chat" | "tasks" | "people";
 
 const AUTH = "https://www.googleapis.com/auth/";
@@ -73,4 +75,29 @@ export function googleScope(product: GoogleProduct, requested: string | undefine
     if (item.startsWith(AUTH) || OPENID_SCOPES.has(item)) scopes.add(item);
   }
   return [...scopes].join(" ");
+}
+
+export type GoogleClient = { readonly clientId: string; readonly clientSecret: string };
+
+export const GOOGLE_CLIENT_ID_ENV = "MARU_GOOGLE_CLIENT_ID";
+export const GOOGLE_CLIENT_SECRET_ENV = "MARU_GOOGLE_CLIENT_SECRET";
+
+export function googleDefaultClient(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  shipped: GoogleClient = GOOGLE_CLIENT,
+): GoogleClient | null {
+  const fromEnv = { clientId: env[GOOGLE_CLIENT_ID_ENV]?.trim() ?? "", clientSecret: env[GOOGLE_CLIENT_SECRET_ENV]?.trim() ?? "" };
+  const chosen = fromEnv.clientId.length > 0 ? fromEnv : shipped;
+  if (chosen.clientId.length === 0 || chosen.clientSecret.length === 0) return null;
+  return chosen;
+}
+
+export function withGoogleClient<T extends { readonly clientId?: string; readonly clientSecret?: string }>(
+  input: T,
+  client: GoogleClient | null,
+): T {
+  if (client === null) return input;
+  if (input.clientId === undefined) return { ...input, clientId: client.clientId, clientSecret: client.clientSecret };
+  if (input.clientId === client.clientId && input.clientSecret === undefined) return { ...input, clientSecret: client.clientSecret };
+  return input;
 }

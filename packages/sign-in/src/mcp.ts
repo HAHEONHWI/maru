@@ -6,7 +6,7 @@ import type {
   StoredOAuthClientInformation,
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
-import { GOOGLE_AUTHORIZE_PARAMS, googleScope, googleWorkspaceProduct } from "./google.js";
+import { GOOGLE_AUTHORIZE_PARAMS, googleDefaultClient, googleScope, googleWorkspaceProduct, withGoogleClient } from "./google.js";
 import { OAuthError, checkState, createState, listenLoopback } from "./index.js";
 
 export const DEFAULT_CLIENT_METADATA_URL = "https://google.maru.chaeyn.com/oauth/client-metadata.json";
@@ -121,7 +121,10 @@ const refusedErrors = new WeakSet<Error>();
 
 export async function signInConnector(request: SignInInput): Promise<SignInResult> {
   const google = googleWorkspaceProduct(request.serverUrl);
-  const input: SignInInput = google === null ? request : { ...request, scope: googleScope(google, request.scope) };
+  const input: SignInInput =
+    google === null
+      ? request
+      : withGoogleClient({ ...request, scope: googleScope(google, request.scope) }, googleDefaultClient());
   const authorizeParams = google === null ? {} : GOOGLE_AUTHORIZE_PARAMS;
   const sdk = await loadSdk();
   const account = { current: null as string | null };

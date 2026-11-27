@@ -1,11 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CLIENT_METADATA_URL,
   GOOGLE_PERSONAL_CLIENT_URL,
   OAuthError,
   SignInError,
   clientMetadataUrl,
+  googleDefaultClient,
   googleScope,
   googleWorkspaceProduct,
   parseClientMetadata,
@@ -247,6 +248,10 @@ describe("connector sign-in", () => {
 });
 
 describe("Google Workspace MCP", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("knows only the official endpoints", () => {
     expect(googleWorkspaceProduct("https://gmailmcp.googleapis.com/mcp/v1")).toBe("gmail");
     expect(googleWorkspaceProduct("https://calendarmcp.googleapis.com/mcp/v1self")).toBe("calendar");
@@ -271,7 +276,10 @@ describe("Google Workspace MCP", () => {
     ]);
   });
 
-  it("needs the person's own client, because Google offers no registration", async () => {
+  it("needs the person's own client when the build ships no Google client, because Google offers no registration", async () => {
+    vi.stubEnv("MARU_GOOGLE_CLIENT_ID", "");
+    vi.stubEnv("MARU_GOOGLE_CLIENT_SECRET", "");
+    expect(googleDefaultClient()).toBeNull();
     const google = fakeGoogle();
     let opened = false;
     const result = await signInConnector({
@@ -286,6 +294,57 @@ describe("Google Workspace MCP", () => {
     expect(result).toEqual({ ok: false, reason: "needs_client" });
     expect(opened).toBe(false);
     expect(google.tokenRequests).toHaveLength(0);
+  });
+
+  it("reads the default client from the environment before the shipped file, and needs both values", () => {
+    const shipped = { clientId: "shipped-client.apps.googleusercontent.com", clientSecret: "shipped-secret" };
+    expect(googleDefaultClient({}, shipped)).toEqual(shipped);
+    expect(googleDefaultClient({}, { clientId: "", clientSecret: "" })).toBeNull();
+    expect(googleDefaultClient({}, { clientId: "only-id", clientSecret: "" })).toBeNull();
+    expect(
+      googleDefaultClient({ MARU_GOOGLE_CLIENT_ID: " env-client ", MARU_GOOGLE_CLIENT_SECRET: "env-secret" }, shipped),
+    ).toEqual({ clientId: "env-client", clientSecret: "env-secret" });
+  });
+
+  it("signs in with one click through the default client, for several accounts, and keeps a typed client first", async () => {
+    vi.stubEnv("MARU_GOOGLE_CLIENT_ID", "maru-client.apps.googleusercontent.com");
+    vi.stubEnv("MARU_GOOGLE_CLIENT_SECRET", "maru-desktop-secret");
+    const google = fakeGoogle();
+    const clients: (string | null)[] = [];
+    const signIn = (extra: { clientId?: string; clientSecret?: string }) =>
+      signInConnector({
+        serverUrl: GMAIL_MCP,
+        fetch: google.fetch,
+        now: NOW,
+        ...extra,
+        open: async (authorizeUrl) => {
+          clients.push(new URL(authorizeUrl).searchParams.get("client_id"));
+          await fetch(callbackUrl(authorizeUrl, GOOGLE_ISSUER, "google-code"));
+          return true;
+        },
+      });
+    const first = await signIn({});
+    const second = await signIn({});
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.credential).toMatchObject({
+      clientId: "maru-client.apps.googleusercontent.com",
+      clientSecret: "maru-desktop-secret",
+      account: "school@example.com",
+    });
+    const again = await signIn({ clientId: "maru-client.apps.googleusercontent.com" });
+    expect(again.ok && again.credential.clientSecret).toBe("maru-desktop-secret");
+    const own = await signIn({ clientId: "own-client.apps.googleusercontent.com", clientSecret: "own-secret" });
+    expect(own.ok && own.credential).toMatchObject({ clientId: "own-client.apps.googleusercontent.com", clientSecret: "own-secret" });
+    expect(clients).toEqual([
+      "maru-client.apps.googleusercontent.com",
+      "maru-client.apps.googleusercontent.com",
+      "maru-client.apps.googleusercontent.com",
+      "own-client.apps.googleusercontent.com",
+    ]);
+    const secrets = google.tokenRequests.map((params) => params.get("client_secret"));
+    const basic = google.tokenAuthorization.filter((value) => value.length > 0);
+    expect(secrets.includes("maru-desktop-secret") || basic.length > 0).toBe(true);
   });
 
   it("signs in with an agentic client for offline access and names the account from the id token", async () => {
