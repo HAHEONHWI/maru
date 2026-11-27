@@ -6,6 +6,8 @@ description: See the day and add events.
 
 Connect Google Calendar from the catalog. Maru opens Google's sign-in, then calls Calendar through Maru's gateway. There is no client id, client secret, or refresh token to type.
 
+The default account is the first connection. Call it `calendar`. Another account is `calendar/<label>`, for example `calendar/school`. When a request says every Calendar account, list the Connectors lines and read each one.
+
 Calendar uses sensitive Google scopes.
 
 ## Tools

@@ -6,6 +6,8 @@ description: Read mail and leave replies as drafts.
 
 Connect Gmail from the catalog. Maru opens Google's sign-in, then calls Gmail through Maru's gateway. There is no client id, client secret, or refresh token to type.
 
+The default account is the first connection. Call it `gmail`. Another account is `gmail/<label>`, for example `gmail/school`. When a request says every Gmail account, list the Connectors lines and read each one.
+
 Gmail uses restricted Google scopes. Until Google's security assessment is finished, it works only for test users listed on the consent screen (at most 100).
 
 ## Tools

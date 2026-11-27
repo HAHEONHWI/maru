@@ -6,6 +6,8 @@ description: Find files and share them.
 
 Connect Google Drive from the catalog. Maru opens Google's sign-in, then calls Drive through Maru's gateway. There is no client id, client secret, or refresh token to type.
 
+The default account is the first connection. Call it `drive`. Another account is `drive/<label>`, for example `drive/school`. When a request says every Drive account, list the Connectors lines and read each one.
+
 Drive uses restricted Google scopes. Until Google's security assessment is finished, it works only for test users listed on the consent screen (at most 100).
 
 ## Tools

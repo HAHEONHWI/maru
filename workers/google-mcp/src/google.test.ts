@@ -9,6 +9,7 @@ describe("Google OAuth client", () => {
     const url = new URL(googleAuthorizeUrl(env, "gmail", "state-1"));
     expect(url.host).toBe("accounts.example");
     expect(url.searchParams.get("redirect_uri")).toBe(`${env.issuer}/callback`);
+    expect(url.searchParams.get("prompt")).toBe("select_account consent");
     expect(url.searchParams.get("include_granted_scopes")).toBe("false");
     expect(url.searchParams.get("access_type")).toBe("offline");
     const scopes = url.searchParams.get("scope")?.split(" ") ?? [];

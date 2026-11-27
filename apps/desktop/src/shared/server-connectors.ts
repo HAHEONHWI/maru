@@ -37,6 +37,7 @@ export type ServerConnection = {
   tools: readonly ServerConnectorTool[]
   toolsFetchedAt: string | null
   isDefault: boolean
+  account: string | null
 }
 
 export type ServerKeyField = { id: string; label: string; secret: boolean }
@@ -225,7 +226,8 @@ function parseFields(raw: unknown): ServerFieldValue[] | null {
 
 export function parseConnectInput(raw: unknown): ServerConnectInput | null {
   const value = record(raw)
-  if (!value || !isSlug(value.connector) || !isSlug(value.label)) return null
+  if (!value || !isSlug(value.connector) || typeof value.label !== 'string') return null
+  if (value.label !== '' && !isSlug(value.label)) return null
   const input: ServerConnectInput = { connector: value.connector, label: value.label }
   if (value.plugin !== undefined) {
     if (!isSlug(value.plugin)) return null

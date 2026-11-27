@@ -799,6 +799,15 @@ export const OAUTH_SCOPES_MAX = 1024;
 export const OAUTH_SCOPE_CHARS_MAX = 256;
 const grantedScopes = array(string({ min: 1, max: OAUTH_SCOPE_CHARS_MAX }), { max: OAUTH_SCOPES_MAX });
 
+/** Lowercase mailbox the service reports for one sign-in. Not a secret. */
+const accountEmail = string({
+  min: 3,
+  max: 320,
+  pattern:
+    /^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/,
+  message: "must be an email address",
+});
+
 export const oauthCredential = object(
   {
     issuer: url,
@@ -810,28 +819,31 @@ export const oauthCredential = object(
     scopes: grantedScopes,
     resource: url,
   },
-  { clientSecret: string({ min: 1, max: 16_384 }) },
+  { clientSecret: string({ min: 1, max: 16_384 }), account: nullable(accountEmail) },
 );
 export type OAuthCredential = Infer<typeof oauthCredential>;
 
 const boundedText = (max: number) => string({ max });
 
-export const connection = object({
-  id,
-  connector: slug,
-  label: slug,
-  state: connectionState,
-  detail: nullable(boundedText(2000)),
-  issuer: nullable(string({ max: 2048 })),
-  clientId: nullable(string({ max: 512 })),
-  scopes: grantedScopes,
-  settings: settingValues,
-  notes: boundedText(8000),
-  tools: array(connectionTool, { max: 200 }),
-  toolsFetchedAt: nullable(timestamp),
-  lastError: nullable(boundedText(2000)),
-  createdAt: timestamp,
-});
+export const connection = object(
+  {
+    id,
+    connector: slug,
+    label: slug,
+    state: connectionState,
+    detail: nullable(boundedText(2000)),
+    issuer: nullable(string({ max: 2048 })),
+    clientId: nullable(string({ max: 512 })),
+    scopes: grantedScopes,
+    settings: settingValues,
+    notes: boundedText(8000),
+    tools: array(connectionTool, { max: 200 }),
+    toolsFetchedAt: nullable(timestamp),
+    lastError: nullable(boundedText(2000)),
+    createdAt: timestamp,
+  },
+  { account: nullable(accountEmail) },
+);
 export type Connection = Infer<typeof connection>;
 
 export const connector = object({

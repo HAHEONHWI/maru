@@ -82,6 +82,7 @@ export interface ConnectionLine {
   readonly state: string;
   readonly title: string;
   readonly isDefault: boolean;
+  readonly account?: string | null;
 }
 
 export const CONNECTOR_DATA_TEXT =
@@ -100,7 +101,11 @@ export function reactionSection(lines: readonly string[]): ContextSection {
 
 export function connectionSection(lines: readonly ConnectionLine[]): ContextSection {
   const rendered = lines
-    .map((line) => `- ${line.address}${line.isDefault ? " (default)" : ""} — ${line.state} — ${line.title}`)
+    .map((line) => {
+      const account = line.account?.includes("\n") || line.account?.includes("\r") ? "" : (line.account ?? "");
+      const suffix = account.length > 0 ? ` — ${account}` : "";
+      return `- ${line.address}${line.isDefault ? " (default)" : ""} — ${line.state} — ${line.title}${suffix}`;
+    })
     .join("\n");
   const text = rendered.length > 0 ? `${CONNECTOR_DATA_TEXT}\n\n${rendered}` : CONNECTOR_DATA_TEXT;
   return headed("connections", "Connectors", text);

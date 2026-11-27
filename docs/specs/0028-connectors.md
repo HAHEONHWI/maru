@@ -34,7 +34,7 @@ Three tables, created by the task that first writes them. They replace `mcp_serv
 | --- | --- |
 | `plugins` | id, version, title, source (`catalog` / `folder`), manifest hash, installed at |
 | `connectors` | id (a slug, used in addresses), title, plugin (null for a custom connector), transport (`http` / `stdio`), URL or command with arguments and working folder, auth (`oauth` / `key` / `none` / `local`), key fields (JSON: id, label, header or environment variable, secret or not), guidelines, tool rules (JSON per tool: effect, draft mapping, hidden), trust read-only labels, default connection, enabled |
-| `connections` | id, connector, label, state and its detail (§6), issuer, client id, granted scopes, setting values (JSON, not secret), notes (the user's guidelines), tools (JSON: name, title, description, input schema, effect, definition hash), tools fetched at, last error, created |
+| `connections` | id, connector, label, state and its detail (§6), issuer, client id, granted scopes, setting values (JSON, not secret), notes (the user's guidelines), tools (JSON: name, title, description, input schema, effect, definition hash), tools fetched at, last error, created, account (the signed-in email when the service reports one; not a secret) |
 
 - A secret (an access token, a refresh token, a client secret, an API key) is never a column. It is the `secrets.enc` entry whose id is the connection id, as for model accounts (0027 §3.2). With no sealing key source, a connection that needs a secret is refused with `no_key_source`.
 - `connectors.default connection` is set to the first connection added. `connection.update` with `default: true` moves it. Removing the default connection makes the oldest remaining one the default; removing the last one clears it. Each change sends a `connector` event.
@@ -173,6 +173,8 @@ A connector with `auth: key` lists its fields. The user types each value into th
 
 Signing in again with another label adds a second connection of the same connector. Each has its own sealed credential, tool list, state, and notes. Removing one leaves the other.
 
+Gmail, Calendar, and Drive (spec [0046](0046-google-mcp-gateway.md)) can hold more than one Google account. Add account signs in again. The gateway asks Google to choose an account and issues a new grant, so the second sign-in does not replace the first. The label the person types is kept. A blank label becomes the part of the email before `@`, turned into a slug (`school@example.com` becomes `school`). If that label is taken, the next free one is used (`school-2`). The connection stores that email in `account`, which is not a secret. The connect card shows it under the address. A bot calls `gmail/school`, `calendar/school`, or `drive/school`. The bare id stays the default, which is the first connection unless the user changes it. A request for every account of that service means each Connectors line, not only the default. (#1012)
+
 ## 5. How a bot uses connectors
 
 **Two fixed tools.** The loop's tool list grows by two, whatever the number of connectors:
@@ -186,13 +188,13 @@ connector_call({ connection, tool, arguments })
   → the tool's result, wrapped as data (§8), or an error that names the state (§6)
 ```
 
-- The fixed part of every request carries one line per connection: address, state, and the connector's one-line description. No tool definition of any service is in the request until the bot searches. Ten connectors with twenty tools each would otherwise add about 200 definitions to every call, against 0027's rule of a short tool list.
+- The fixed part of every request carries one line per connection: address, state, and the connector's one-line description. When the connection has an account email, the line ends with it. No tool definition of any service is in the request until the bot searches. Ten connectors with twenty tools each would otherwise add about 200 definitions to every call, against 0027's rule of a short tool list.
 - `connector_search` matches tool names, titles, and descriptions with the full-text index the server already has. It returns at most ten tools. When nothing installed matches, or `catalog` is true, it also returns catalog plugins.
 - `connector_call` checks `arguments` against the stored input schema before any network call, then runs `decide` (§7), then calls the service. Every call is a stored step, like any tool call (0027 §2.2).
 - Both tools work on every wire, including the `agent` wire, where they reach Claude Code as `mcp__maru__connector_search` and `mcp__maru__connector_call`.
 - grok-build uses this shape (a search tool and a use tool, never the service's tools directly). opencode, OpenClaw, and both OpenBots all defer connector tools in some way (§10).
 
-**Addressing (owner decision 2026-11-19).** `connection` is an address. The connector id alone (`mail`) means its default connection; `mail/school` names another one. The context line of each connection marks the default, so the bot knows which one a bare id reaches. The bot learns which is which from the labels and the user's notes ("work: the company workspace"). `connector_call` returns the full address it used, and an approval and a draft card always show the full address, so a call that went to the default by mistake is visible before anything leaves.
+**Addressing (owner decision 2026-11-19).** `connection` is an address. The connector id alone (`mail`) means its default connection; `mail/school` names another one. The context line of each connection marks the default, so the bot knows which one a bare id reaches. The bot learns which is which from the labels, the account email on the line, and the user's notes ("work: the company workspace"). `connector_call` returns the full address it used, and an approval and a draft card always show the full address, so a call that went to the default by mistake is visible before anything leaves.
 
 **Routing rule.** One short fixed paragraph in the composed instructions (0027 §2.2):
 

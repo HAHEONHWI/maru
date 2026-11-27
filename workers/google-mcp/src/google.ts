@@ -51,7 +51,7 @@ export function googleAuthorizeUrl(env: GatewayEnv, product: Product, state: str
   url.searchParams.set("scope", SCOPES[product].join(" "));
   url.searchParams.set("state", state);
   url.searchParams.set("access_type", "offline");
-  url.searchParams.set("prompt", "consent");
+  url.searchParams.set("prompt", "select_account consent");
   url.searchParams.set("include_granted_scopes", "false");
   return url.href;
 }

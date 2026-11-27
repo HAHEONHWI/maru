@@ -6994,6 +6994,13 @@ p.subscription-add-note {
   align-items: flex-start;
 }
 
+.connector-account {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .connector-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
