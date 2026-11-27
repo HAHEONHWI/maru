@@ -9,6 +9,7 @@ import {
   renderMarkdown,
   selectMatrix,
   shotName,
+  untranslatedSummary,
 } from "./ui-audit.mjs";
 
 test("parseArgs keeps the defaults and reads lists", () => {
@@ -563,4 +564,33 @@ test("renderMarkdown lists findings by kind and every shot", () => {
   assert.match(markdown, /default__chat__min__dark\.png/);
   assert.match(markdown, /div\.a\/b: too wide/);
   assert.match(markdown, /No machine findings\./);
+});
+
+test("the sweep runs both languages and names Korean shots apart", () => {
+  const all = selectMatrix(parseArgs([]));
+  assert.deepEqual(all.langs, ["en", "ko"]);
+  const ko = selectMatrix(parseArgs(["--langs", "ko"]));
+  assert.deepEqual(ko.langs, ["ko"]);
+  assert.throws(
+    () => selectMatrix(parseArgs(["--langs", "fr"])),
+    /unknown language: fr/,
+  );
+  assert.equal(
+    shotName("default", "chat", "min", "dark"),
+    "default__chat__min__dark.png",
+  );
+  assert.equal(
+    shotName("default", "chat", "min", "dark", "ko"),
+    "default__chat__min__dark__ko.png",
+  );
+});
+
+test("untranslatedSummary counts English text left in Korean shots", () => {
+  assert.equal(untranslatedSummary([{ state: "chat", untranslated: [] }]), "");
+  const summary = untranslatedSummary([
+    { state: "chat", untranslated: ["Send"] },
+    { state: "palette", untranslated: ["Send", "title=Close"] },
+  ]);
+  assert.match(summary, /\| Send \| 2 \| chat, palette \|/);
+  assert.match(summary, /\| title=Close \| 1 \| palette \|/);
 });
