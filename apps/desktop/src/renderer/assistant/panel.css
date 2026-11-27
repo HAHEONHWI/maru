@@ -518,7 +518,7 @@ html:lang(ko)
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  align-items: start;
+  align-items: stretch;
   gap: var(--space-1);
 }
 
@@ -586,6 +586,7 @@ html:lang(ko)
   text-overflow: ellipsis;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  min-height: calc(var(--text-sm) * var(--leading-tight) * 2);
 }
 
 .agent-tile[aria-pressed='true'] .agent-tile-name {
