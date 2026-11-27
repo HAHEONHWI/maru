@@ -610,6 +610,11 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "stream"],
   },
+  {
+    id: "worker-claude-stream",
+    scenario: "server",
+    enter: ["server-workers", "claude-stream"],
+  },
   { id: "usage-detailed", scenario: "default", enter: ["usage", "detailed"] },
   { id: "usage-compact", scenario: "default", enter: ["usage", "compact"] },
   { id: "usage-detail", scenario: "default", enter: ["usage", "detail"] },
@@ -2051,11 +2056,12 @@ export async function enterState(action, arg, mac) {
         "New Worker dialog options",
       );
     }
-    if (arg === "stream") {
+    if (arg === "stream" || arg === "claude-stream") {
+      const title = arg === "stream" ? "Stream the release notes" : "Summarize the training logs";
       const row = await wait(
         () =>
           [...document.querySelectorAll(".worker-dock .worker-row")].find((button) =>
-            (button.textContent || "").includes("Stream the release notes"),
+            (button.textContent || "").includes(title),
           ),
         "streaming worker row",
       );

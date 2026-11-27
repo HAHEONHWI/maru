@@ -21,6 +21,8 @@ interface Draft {
   readonly conversationId: string;
   readonly turnId: string;
   readonly messageId: string;
+  /** Set for a draft read from a tmux pane. Its text can differ from the stored row, so that row claims it by order, not by text. */
+  readonly head: string | null;
   text: string;
   sent: string;
   lastEmit: number | null;
@@ -31,6 +33,7 @@ interface Claim {
   readonly messageId: string;
   readonly turnId: string;
   readonly text: string;
+  readonly loose: boolean;
 }
 
 const drafts = new WeakMap<DatabaseSync, Map<string, Draft>>();
@@ -52,7 +55,7 @@ export function streamWorkerAssistant(host: StreamHost, workerId: string, fullTe
     draft = undefined;
   }
   if (draft === undefined) {
-    const opened = openDraft(host, workerId);
+    const opened = openDraft(host, workerId, null);
     if (opened === null) return;
     draft = opened;
     known.set(workerId, draft);
@@ -62,17 +65,57 @@ export function streamWorkerAssistant(host: StreamHost, workerId: string, fullTe
   scheduleDelta(host, draft);
 }
 
+/**
+ * Grows a draft read from a Worker's tmux pane.
+ * A new block (another head) parks the open draft, so the stored rows claim them in order.
+ * Text that is not a longer version of the draft is held back, because a delta only appends.
+ */
+export function streamWorkerDraft(host: StreamHost, workerId: string, head: string, fullText: string): void {
+  const text = clipText(redactStoredText(fullText));
+  if (text.length === 0) return;
+  const known = draftMap(host.db);
+  let draft = known.get(workerId);
+  if (draft !== undefined && draft.head !== head) {
+    parkDraft(host.db, draft);
+    known.delete(workerId);
+    draft = undefined;
+  }
+  if (draft === undefined) {
+    const opened = openDraft(host, workerId, head);
+    if (opened === null) return;
+    draft = opened;
+    known.set(workerId, draft);
+  }
+  if (text === draft.text || !text.startsWith(draft.text)) return;
+  draft.text = text;
+  scheduleDelta(host, draft);
+}
+
+export function hasWorkerDraft(db: DatabaseSync, workerId: string): boolean {
+  return draftMap(db).has(workerId) || (parkedMap(db).get(workerId)?.length ?? 0) > 0;
+}
+
 /** Takes the reserved message id when the stored assistant text is this draft. The caller finishes the turn. */
 export function claimStreamedAssistant(db: DatabaseSync, workerId: string, text: string): { messageId: string; turnId: string } | null {
   const known = draftMap(db);
   const draft = known.get(workerId);
+  const waiting = parkedMap(db).get(workerId);
+  const loose = waiting?.findIndex((item) => item.loose) ?? -1;
+  if (waiting !== undefined && loose >= 0) {
+    const [claimed] = waiting.splice(loose, 1);
+    if (claimed !== undefined) return { messageId: claimed.messageId, turnId: claimed.turnId };
+  }
+  if (draft !== undefined && draft.head !== null) {
+    clearTimer(draft);
+    known.delete(workerId);
+    return { messageId: draft.messageId, turnId: draft.turnId };
+  }
   // The stored row can include text the last delta has not sent yet. A prefix is the same reply.
   if (draft !== undefined && draft.text.length > 0 && text.startsWith(draft.text)) {
     clearTimer(draft);
     known.delete(workerId);
     return { messageId: draft.messageId, turnId: draft.turnId };
   }
-  const waiting = parkedMap(db).get(workerId);
   if (waiting === undefined) return null;
   const index = waiting.findIndex((item) => item.text === text);
   if (index < 0) return null;
@@ -114,7 +157,7 @@ export function applyWorkerDeltas(host: StreamHost, deltas: readonly { worker: s
   }
 }
 
-function openDraft(host: StreamHost, workerId: string): Draft | null {
+function openDraft(host: StreamHost, workerId: string, head: string | null): Draft | null {
   const now = host.now().toISOString();
   const draft = withTransaction(host.db, (): Draft | null => {
     const worker = readWorker(host.db, workerId);
@@ -130,7 +173,7 @@ function openDraft(host: StreamHost, workerId: string): Draft | null {
       )
       .run(turnId, conversationId, now);
     appendEvent(host.db, { type: "turn", ref: turnId, createdAt: now });
-    return { workerId, conversationId, turnId, messageId, text: "", sent: "", lastEmit: null, timer: null };
+    return { workerId, conversationId, turnId, messageId, head, text: "", sent: "", lastEmit: null, timer: null };
   });
   if (draft !== null) host.hub.flush();
   return draft;
@@ -189,7 +232,7 @@ function emitDelta(host: StreamHost, workerId: string): void {
 function parkDraft(db: DatabaseSync, draft: Draft): void {
   clearTimer(draft);
   const waiting = parkedMap(db).get(draft.workerId) ?? [];
-  waiting.push({ messageId: draft.messageId, turnId: draft.turnId, text: draft.text });
+  waiting.push({ messageId: draft.messageId, turnId: draft.turnId, text: draft.text, loose: draft.head !== null });
   parkedMap(db).set(draft.workerId, waiting);
 }
 

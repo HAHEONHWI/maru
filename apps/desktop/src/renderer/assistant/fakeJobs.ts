@@ -124,6 +124,35 @@ const serverWorkers: readonly WorkerView[] = [
     seen: true,
     stopRequested: false,
   },
+  {
+    version: 1,
+    id: 'srv-worker-claude-stream',
+    title: 'Summarize the training logs',
+    kind: 'local-agent',
+    where: { kind: 'unknown', label: 'GPU box' },
+    status: 'running',
+    startedAt: new Date(Date.now() - 90_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress: 'Reading the training logs',
+    instruction: 'Summarize the last training run from its logs.',
+    engine: 'claude',
+    transcript: [
+      { kind: 'user', text: 'Summarize the last training run from its logs.' },
+      { kind: 'tool', tool: 'Bash', title: 'tail -n 200 logs/train.log', status: 'done' },
+    ],
+    liveDraft:
+      'The loss falls steadily until step 1,200 and then flattens near 0.41. Validation accuracy peaks at step 1,150, so the',
+    deviceId: 'dev-gpu',
+    deviceName: 'GPU box',
+    placement: 'pinned to the GPU box',
+    agentId: 'ops',
+    source: 'record',
+    stale: false,
+    serverTerminal: true,
+    capabilities: ['steer', 'stop', 'rerun'],
+    seen: true,
+    stopRequested: false,
+  },
 ]
 
 const defaultStartOptions: WorkerStartOptions = {

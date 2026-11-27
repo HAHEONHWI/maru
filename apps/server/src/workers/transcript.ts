@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Worker } from "@chaeyn/maru-protocol";
+import type { Device, Worker } from "@chaeyn/maru-protocol";
 import { clipText, insertMessage, updateStep, type StepData } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
@@ -18,6 +18,9 @@ import {
   type TranscriptState,
 } from "../engines/index.js";
 import type { LoopHost } from "../loop/engine.js";
+import { readDevice } from "../devices/devices.js";
+import { openSource } from "../runs/runs.js";
+import { armRemoteTail, closeRemoteTail, closeRemoteTails, findRemoteTranscript } from "./ssh-transcript.js";
 import { claimStreamedAssistant, finishClaimedTurn } from "./stream.js";
 import { armTranscriptWatch, closeTranscriptWatch, serializeFollow } from "./transcript-watch.js";
 import { readWorker } from "./workers.js";
@@ -30,11 +33,14 @@ const SUFFIX = ".jsonl";
 
 export interface TranscriptHost extends LoopHost {
   readonly runEnv: NodeJS.ProcessEnv;
+  readonly dataDir: string;
 }
 
 export interface TranscriptRun {
   readonly id: string;
   readonly startedAt: number;
+  /** The run folder on the Worker's device. On an ssh device the session file must be newer than its `started_at`. */
+  readonly dir?: string;
 }
 
 interface Follow {
@@ -129,8 +135,14 @@ export function followWorkerTranscript(
 
 async function followOnce(host: TranscriptHost, worker: Worker, locate: () => Promise<TranscriptRun | null>): Promise<void> {
   const follower = transcriptFollower(worker.engine);
+  if (follower === null || worker.tmux === null || worker.device === null) return;
+  const device = readDevice(host.db, worker.device);
+  if (device?.kind === "ssh") {
+    await followRemote(host, worker, device, follower, locate);
+    return;
+  }
   const place = transcriptPlace(worker.engine, host.runEnv);
-  if (follower === null || place === null || worker.tmux === null) return;
+  if (place === null) return;
   const known = followOf(host.db, worker, worker.tmux);
   const follow = known.path === null ? await locateTranscript(known, place, follower, locate) : known;
   remember(host.db, worker.id, follow);
@@ -138,9 +150,53 @@ async function followOnce(host: TranscriptHost, worker: Worker, locate: () => Pr
   armTranscriptWatch(host.db, worker.id, follow.path, () => followWorkerTranscript(host, worker, locate));
   const appended = await readAppended(follow.path, follow.offset);
   if (appended === null) return;
+  applyAppended(host, worker.id, follower, follow, appended);
+}
+
+/**
+ * A Worker on an ssh device: the session file is found with one ssh command, then followed by a
+ * long-lived `tail -F` over ssh. Each watch tick re-arms the reader if it ended.
+ */
+async function followRemote(
+  host: TranscriptHost,
+  worker: Worker,
+  device: Extract<Device, { kind: "ssh" }>,
+  follower: TranscriptFollower,
+  locate: () => Promise<TranscriptRun | null>,
+): Promise<void> {
+  const run = worker.tmux;
+  if (run === null) return;
+  const known = followOf(host.db, worker, run);
+  let follow = known;
+  if (known.path === null && known.misses < MISS_LIMIT) {
+    const located = await locate();
+    if (located !== null) {
+      const exec = openSource(device, host.dataDir, host.runEnv).source.exec;
+      const marker = transcriptMarker(located.id);
+      const owns = (head: string): boolean => ownsTranscript(follower, head, marker);
+      const path = await findRemoteTranscript(exec, worker.engine, { marker, ...(located.dir === undefined ? {} : { dir: located.dir }) }, owns);
+      follow = path === null ? { ...known, misses: known.misses + 1 } : { ...known, path };
+    }
+  }
+  remember(host.db, worker.id, follow);
+  const path = follow.path;
+  if (path === null) return;
+  const target = { host: device.sshAlias, socketDir: join(host.dataDir, "ssh"), env: host.runEnv };
+  armRemoteTail(host.db, worker.id, target, path, follow.offset, (text, end) => {
+    void serializeFollow(host.db, worker.id, () => {
+      const current = follows.get(host.db)?.get(worker.id);
+      if (current !== undefined && current.run === run && current.path === path) {
+        applyAppended(host, worker.id, follower, current, { text, offset: end });
+      }
+      return Promise.resolve();
+    }).catch(() => undefined);
+  });
+}
+
+function applyAppended(host: LoopHost, workerId: string, follower: TranscriptFollower, follow: Follow, appended: Appended): void {
   const state = follower(follow.state, appended.text);
-  const ids = storeTranscriptRows(host, worker.id, follow.run, follow.ids, rowChanges(follow.state.rows, state.rows, follow.ids.length));
-  remember(host.db, worker.id, { ...follow, offset: appended.offset, state, ids });
+  const ids = storeTranscriptRows(host, workerId, follow.run, follow.ids, rowChanges(follow.state.rows, state.rows, follow.ids.length));
+  remember(host.db, workerId, { ...follow, offset: appended.offset, state, ids });
 }
 
 export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean {
@@ -150,6 +206,12 @@ export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean
 export function forgetTranscript(db: DatabaseSync, workerId: string): void {
   follows.get(db)?.delete(workerId);
   closeTranscriptWatch(db, workerId);
+  closeRemoteTail(db, workerId);
+}
+
+/** Ends every ssh reader when the daemon stops. */
+export function closeTranscriptFollows(db: DatabaseSync): void {
+  closeRemoteTails(db);
 }
 
 async function modifiedSince(path: string, since: number): Promise<boolean> {
