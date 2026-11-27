@@ -22,6 +22,7 @@ Private material lives in a private directory **outside the repo**. Never refere
 
 ## While working
 
+- Code has no comments except tool directives and the kept security notes.
 - One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`). Types, scopes, examples, and how release-please reads merge commits: [.claude/skills/commit-titles/SKILL.md](.claude/skills/commit-titles/SKILL.md). No CI checks PR titles, so check yours before `gh pr create`.
 - Work on a branch and open a PR linked to an issue. Never push to `main`.
 - Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification). Run `npm run check` (same steps as CI, fail-fast) and report the exact command and result in the PR. CI does not run on PRs; it runs on pushes to `main` ([docs/self-hosted-linux-runner.md](docs/self-hosted-linux-runner.md)), so your local run is the PR gate.
