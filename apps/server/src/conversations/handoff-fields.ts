@@ -2,18 +2,7 @@ import { handoffBrief, handoffLink, parse, type HandoffBrief, type HandoffLink }
 
 export type { HandoffBrief, HandoffLink };
 
-const CONTEXT_LIMIT = 8;
-const LINE_LIMIT = 500;
-const LINK_LIMIT = 8;
-const DECISION_LIMIT = 8;
-const BRIEF_LIMIT = 12_000;
-
-const URL_PATTERN = /https?:\/\/[^\s<>)\]]+/gi;
-
-export interface BriefLine {
-  readonly role: "user" | "assistant";
-  readonly text: string;
-}
+const REASON_LIMIT = 300;
 
 export interface MentionedBot {
   readonly id: string;
@@ -34,73 +23,35 @@ export function readHandoffLink(value: unknown): HandoffLink | null {
   return parsed.ok ? parsed.value : null;
 }
 
-/**
- * One brief for one mentioned bot. `prior` is earlier user and assistant lines in
- * this chat, oldest first, and does not include the message being handed off.
- */
-export function buildBrief(userText: string, prior: readonly BriefLine[]): string {
-  const request = userText.trim();
-  const context = prior.slice(-CONTEXT_LIMIT).map((line) => `${line.role}: ${clip(line.text.trim(), LINE_LIMIT)}`);
-  const pool = [request, ...context];
-  const links = unique(pool.flatMap(urlsOf)).slice(0, LINK_LIMIT);
-  const decisions = unique(pool.flatMap(decisionLines)).slice(0, DECISION_LIMIT);
-  const body = [
-    "What to do:",
-    request.length > 0 ? request : "none",
-    "",
-    "Context:",
-    context.length > 0 ? context.join("\n") : "none",
-    "",
-    "Links:",
-    links.length > 0 ? links.join("\n") : "none",
-    "",
-    "Decisions:",
-    decisions.length > 0 ? decisions.join("\n") : "none",
-  ].join("\n");
-  return clip(body, BRIEF_LIMIT);
+/** The `mentioned` list stored on a direct-chat user message. Bad entries are dropped. */
+export function readMentioned(value: unknown): MentionedBot[] {
+  if (!Array.isArray(value)) return [];
+  const found: MentionedBot[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) continue;
+    const { id, name } = item as Record<string, unknown>;
+    if (typeof id !== "string" || id.length === 0) continue;
+    found.push({ id, name: typeof name === "string" && name.length > 0 ? name : id });
+  }
+  return found;
 }
 
-/** Tells the current bot that the briefs were already sent. */
+/** Asks the current bot to decide, per mentioned bot, whether the message is work for it. */
 export function handoffCue(mentioned: readonly MentionedBot[]): string {
   const list = mentioned.map((bot) => `${bot.name} (${bot.id})`).join(", ");
   return [
-    "The user mentioned other bots. Hand off to each one. A brief was already sent with maru bot message.",
-    `Mentioned: ${list}.`,
-    "Do not send those bots another message for this request. A mention of you, or of a bot that is not in that list, is ordinary text.",
+    `The user mentioned ${list}. Nothing has been sent to them.`,
+    "For each one, decide whether this message is work for that bot.",
+    "If it is, write a brief and hand off with maru bot message --handoff <bot> <brief>: the task, the decisions already made, links and issue numbers, and what to send back.",
+    "If the mention is only a reference (how you should work, or who gets the work later), do not hand off. You may give a one-line reason with maru bot message --no-handoff <bot> <reason>.",
+    "Hand off at most once per bot. A mention of you, or of a bot that is not in that list, is ordinary text.",
   ].join(" ");
 }
 
-function urlsOf(value: string): string[] {
-  const found: string[] = [];
-  for (const match of value.matchAll(URL_PATTERN)) {
-    const trimmed = match[0].replace(/[.,;:]+$/g, "");
-    if (trimmed.length > 0) found.push(trimmed);
-  }
-  return found;
-}
-
-function decisionLines(value: string): string[] {
-  const found: string[] = [];
-  for (const line of value.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    if (/^Decision:/.test(trimmed) || /decided/i.test(trimmed)) found.push(clip(trimmed, LINE_LIMIT));
-  }
-  return found;
-}
-
-function unique(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const value of values) {
-    if (seen.has(value)) continue;
-    seen.add(value);
-    out.push(value);
-  }
-  return out;
-}
-
-function clip(value: string, limit: number): string {
-  if (value.length <= limit) return value;
-  return `${value.slice(0, limit - 1)}…`;
+/** The muted note shown when the bot did not hand off. */
+export function skippedText(name: string, reason: string | null): string {
+  const line = reason === null ? "" : reason.replace(/\s+/g, " ").trim();
+  if (line.length === 0) return `Not handed off to ${name}`;
+  const clipped = line.length <= REASON_LIMIT ? line : `${line.slice(0, REASON_LIMIT - 1)}…`;
+  return `Not handed off to ${name}: ${clipped}`;
 }

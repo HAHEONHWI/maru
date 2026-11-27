@@ -24,7 +24,12 @@ export type BotArgs =
   | { readonly action: "add"; readonly id: string; readonly name: string; readonly fields: BotFields; readonly ignored?: true }
   | { readonly action: "set"; readonly id: string; readonly fields: BotFields; readonly ignored?: true }
   | { readonly action: "rm"; readonly id: string }
-  | { readonly action: "message"; readonly bot: string; readonly text: string }
+  | {
+      readonly action: "message";
+      readonly bot: string;
+      readonly text: string;
+      readonly handoff?: "send" | "skip";
+    }
   | { readonly action: "file-ls"; readonly bot: string; readonly dir?: string }
   | { readonly action: "file-read"; readonly bot: string; readonly path: string }
   | { readonly action: "file-write"; readonly bot: string; readonly path: string; readonly text: string; readonly baseModifiedAt?: string }
@@ -40,6 +45,9 @@ export const BOT_USAGE = `  bot ls                               list bots
                [--check-in <minutes> | --no-check-in]
   bot rm <id>                          archive a bot
   bot message <bot> <text>             message another bot
+  bot message --handoff <bot> <brief>  hand off to a bot the user mentioned
+  bot message --no-handoff <bot> <reason>
+                                       do not hand off to a mentioned bot, and say why
   bot file ls <bot> [--dir <path>]     list files in a bot folder
   bot file read <bot> <path>           print one file
   bot file write <bot> <path> --text <text> [--base <time>]
@@ -120,7 +128,12 @@ export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.Pro
       const result = await callMethod(
         socketPath,
         "bot.message",
-        { bot: args.bot, text: args.text, key: randomUUID() },
+        {
+          bot: args.bot,
+          text: args.text,
+          key: randomUUID(),
+          ...(args.handoff === undefined ? {} : { handoff: args.handoff }),
+        },
         undefined,
         env,
       );
@@ -391,15 +404,23 @@ function checkInOf(value: string): number {
 }
 
 function parseMessage(argv: readonly string[]): BotArgs {
-  const bot = argv[0];
-  if (bot === undefined || bot.startsWith("-")) throw new UsageError("usage: maru bot message <bot> <text>");
+  const usage = "usage: maru bot message [--handoff | --no-handoff] <bot> <text>";
+  let handoff: "send" | "skip" | undefined;
+  let rest = argv;
+  const flag = rest[0];
+  if (flag === "--handoff" || flag === "--no-handoff") {
+    handoff = flag === "--handoff" ? "send" : "skip";
+    rest = rest.slice(1);
+  }
+  const bot = rest[0];
+  if (bot === undefined || bot.startsWith("-")) throw new UsageError(usage);
   const words: string[] = [];
-  for (const token of argv.slice(1)) {
+  for (const token of rest.slice(1)) {
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     words.push(token);
   }
-  if (words.length === 0) throw new UsageError("usage: maru bot message <bot> <text>");
-  return { action: "message", bot, text: words.join(" ") };
+  if (words.length === 0) throw new UsageError(usage);
+  return { action: "message", bot, text: words.join(" "), ...(handoff === undefined ? {} : { handoff }) };
 }
 
 function parseFile(argv: readonly string[]): BotArgs {

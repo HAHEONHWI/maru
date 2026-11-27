@@ -2,8 +2,10 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MethodName, ResponseFrame, Result } from "@chaeyn/maru-protocol";
+import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
+import { DaemonError } from "../daemon/errors.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
@@ -29,121 +31,192 @@ afterEach(async () => {
 });
 
 describe("direct mention handoff", () => {
-  it("hands a direct mention to the named bot and copies the reply back", async () => {
-    const captured: ModelRequest[] = [];
-    const world = await boot(captured, "answer");
+  it("waits for the bot to read the message, then sends the brief the bot wrote", async () => {
+    const world = await boot("hold");
     const chats = await mains(world.a);
     const lead = chatId(chats, "lead");
     const scout = chatId(chats, "scout");
 
-    const earlier = ok<"conversation.send">(
-      await world.a.call("conversation.send", {
-        conversation: lead,
-        id: "msg-earlier",
-        text: "Decision: ship Friday",
-      }),
-    );
-    await untilDone(world.db, earlier.turn);
-
     const sent = ok<"conversation.send">(
-      await world.a.call("conversation.send", {
-        conversation: lead,
-        id: "msg-hand",
-        text: "@scout check https://example.com/a",
-      }),
+      await world.a.call("conversation.send", { conversation: lead, id: "msg-hand", text: "@scout fix #1034" }),
     );
-    await untilDone(world.db, sent.turn);
-    const botTurn = turnIdForKey(world.db, "handoff:msg-hand:scout");
-    await untilDone(world.db, botTurn);
+    const env = tokenEnv(await untilToken(sent.turn));
+    await untilCaptured(world.captured, 1);
+    expect(countType(world.db, "bot-message")).toBe(0);
+    expect(countType(world.db, "handoff")).toBe(0);
+    expect(storedData(world.db, "msg-hand")["mentioned"]).toEqual([{ id: "scout", name: "Scout" }]);
+    const cue = blob(world.captured[0]);
+    expect(cue).toContain("The user mentioned Scout (scout). Nothing has been sent to them.");
+    expect(cue).toContain("maru bot message --handoff <bot> <brief>");
 
+    const brief = "Fix issue #1034. Decided: keep the old file name. Send back the PR link.";
+    const handed = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "scout", text: brief, key: "k-1", handoff: "send" },
+      undefined,
+      env,
+    );
+    if (handed.turn === null) throw new Error("expected a scout turn");
+    expect(
+      await refusal(() =>
+        callMethod(
+          world.daemon.socketPath,
+          "bot.message",
+          { bot: "scout", text: "again", key: "k-2", handoff: "send" },
+          undefined,
+          env,
+        ),
+      ),
+    ).toEqual({ code: "conflict", message: "the handoff to scout for this message is already decided" });
+
+    await releaseUntilQuiet(world.db, [sent.turn, handed.turn]);
     const scoutPage = await read(world.a, scout);
     const inbound = scoutPage.messages.find((message) => message.kind === "event" && message.type === "bot-message");
     if (inbound === undefined || inbound.kind !== "event") throw new Error("no bot message");
-    expect(inbound.text.startsWith("Message from Lead\n")).toBe(true);
-    expect(inbound.text).toContain("For the user");
-    expect(inbound.text).toContain("What to do:");
-    expect(inbound.text).toContain("https://example.com/a");
-    expect(inbound.text).toContain("Decision: ship Friday");
+    expect(inbound.text).toBe(`Message from Lead\nFor the user\n${brief}`);
     expect(inbound.forUser).toBe(true);
-    expect(inbound.exchange?.id).toBeTruthy();
-    const stored = storedData(world.db, inbound.id);
-    expect(stored["forUser"]).toBe(true);
-    expect(record(stored["handoff"])["source"]).toBe(lead);
+    expect(record(storedData(world.db, inbound.id)["handoff"])["source"]).toBe(lead);
 
     const leadPage = await read(world.a, lead);
-    const user = leadPage.messages.find((message) => message.kind === "user" && message.id === "msg-hand");
-    expect(user?.kind === "user" ? user.text : "").toBe("@scout check https://example.com/a");
-    const handed = leadPage.messages.find((message) => message.kind === "event" && message.type === "handoff");
-    if (handed === undefined || handed.kind !== "event") throw new Error("no handoff row");
-    expect(handed.text).toBe("Handed to Scout");
-    expect(handed.handoff).toMatchObject({ bot: "scout", name: "Scout", conversation: scout });
-    expect(handed.handoff?.brief).toContain("https://example.com/a");
-    expect(handed.exchange).toBeUndefined();
+    const row = leadPage.messages.find((message) => message.kind === "event" && message.type === "handoff");
+    if (row === undefined || row.kind !== "event") throw new Error("no handoff row");
+    expect(row.text).toBe("Handed to Scout");
+    expect(row.handoff).toEqual({ bot: "scout", name: "Scout", conversation: scout, brief });
     const card = leadPage.messages.find((message) => message.kind === "card" && message.link !== undefined);
     if (card === undefined || card.kind !== "card") throw new Error("no reply card");
-    expect(card.text).toBe("shipped the draft");
-    expect(card.routine).toBeNull();
-    expect(card.turn).toBeNull();
     expect(card.link).toEqual({ bot: "scout", name: "Scout", conversation: scout });
-    expect(card.exchange).toBeUndefined();
     expect(record(storedData(world.db, inbound.id)["handoff"])["reply"]).toBe(card.id);
-
-    const cue = captured.find((request) => blob(request).includes("Mentioned: Scout (scout)"));
-    expect(cue).toBeDefined();
-    expect(blob(cue)).toContain("A brief was already sent");
-    const leadReply = leadPage.messages.find((message) => message.kind === "assistant" && message.turn === sent.turn);
-    expect(leadReply?.kind === "assistant" ? leadReply.text : "").toBe("ok");
-
-    const again = ok<"conversation.send">(
-      await world.a.call("conversation.send", {
-        conversation: lead,
-        id: "msg-hand",
-        text: "@scout check https://example.com/a",
-      }),
-    );
-    expect(again.turn).toBe(sent.turn);
+    expect(countType(world.db, "handoff-skipped")).toBe(0);
     expect(countKey(world.db, "handoff:msg-hand:scout")).toBe(1);
   });
 
+  it("sends nothing when the bot treats the mention as a reference", async () => {
+    const world = await boot("answer");
+    const lead = chatId(await mains(world.a), "lead");
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", {
+        conversation: lead,
+        id: "msg-ref",
+        text: "You must not run workers; design only and hand to @scout",
+      }),
+    );
+    await untilDone(world.db, sent.turn);
+    expect(countType(world.db, "bot-message")).toBe(0);
+    expect(countType(world.db, "handoff")).toBe(0);
+    const page = await read(world.a, lead);
+    const note = page.messages.find((message) => message.kind === "event" && message.type === "handoff-skipped");
+    expect(note?.kind === "event" ? note.text : "").toBe("Not handed off to Scout");
+    expect(note?.kind === "event" ? note.handoff : "none").toBeUndefined();
+  });
+
+  it("keeps the bot's one-line reason when it declines", async () => {
+    const world = await boot("hold");
+    const lead = chatId(await mains(world.a), "lead");
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: lead, id: "msg-why", text: "plan it, then @scout" }),
+    );
+    const env = tokenEnv(await untilToken(sent.turn));
+    const declined = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "scout", text: "the user wants a plan first", key: "k-why", handoff: "skip" },
+      undefined,
+      env,
+    );
+    expect(declined).toMatchObject({ turn: null, reason: "Not handed off to Scout" });
+    await releaseUntilQuiet(world.db, [sent.turn]);
+    const notes = (await read(world.a, lead)).messages.flatMap((message) =>
+      message.kind === "event" && message.type === "handoff-skipped" ? [message.text] : [],
+    );
+    expect(notes).toEqual(["Not handed off to Scout: the user wants a plan first"]);
+    expect(countType(world.db, "bot-message")).toBe(0);
+  });
+
+  it("refuses a handoff to a bot the message did not mention", async () => {
+    const world = await boot("hold");
+    const lead = chatId(await mains(world.a), "lead");
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: lead, id: "msg-one", text: "@scout look" }),
+    );
+    const env = tokenEnv(await untilToken(sent.turn));
+    expect(
+      await refusal(() =>
+        callMethod(
+          world.daemon.socketPath,
+          "bot.message",
+          { bot: "ada", text: "take this", key: "k-ada", handoff: "send" },
+          undefined,
+          env,
+        ),
+      ),
+    ).toEqual({
+      code: "forbidden",
+      message: "ada was not mentioned in the message this turn answers. A handoff goes only to a bot the user mentioned.",
+    });
+    expect(
+      await refusal(() =>
+        callMethod(world.daemon.socketPath, "bot.message", {
+          bot: "scout",
+          text: "take this",
+          key: "k-local",
+          from: "lead",
+          handoff: "send",
+        }),
+      ),
+    ).toEqual({ code: "forbidden", message: "only a bot hands off, from its own turn" });
+    await releaseUntilQuiet(world.db, [sent.turn]);
+    expect(countType(world.db, "bot-message")).toBe(0);
+  });
+
+  it("decides each mentioned bot on its own", async () => {
+    const world = await boot("hold");
+    const lead = chatId(await mains(world.a), "lead");
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", {
+        conversation: lead,
+        id: "msg-two",
+        text: "@scout check the dock, and @ada can review later",
+      }),
+    );
+    const env = tokenEnv(await untilToken(sent.turn));
+    await untilCaptured(world.captured, 1);
+    expect(blob(world.captured[0])).toContain("The user mentioned Scout (scout), Ada (ada).");
+    const handed = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "scout", text: "Check the dock and report.", key: "k-s", handoff: "send" },
+      undefined,
+      env,
+    );
+    if (handed.turn === null) throw new Error("expected a scout turn");
+    await releaseUntilQuiet(world.db, [sent.turn, handed.turn]);
+    expect(countKey(world.db, "handoff:msg-two:scout")).toBe(1);
+    expect(countKey(world.db, "handoff:msg-two:ada")).toBe(0);
+    const labels = (await read(world.a, lead)).messages.flatMap((message) =>
+      message.kind === "event" && (message.type === "handoff" || message.type === "handoff-skipped")
+        ? [message.text]
+        : [],
+    );
+    expect(labels).toEqual(["Handed to Scout", "Not handed off to Ada"]);
+  });
+
   it("leaves a mention of the current bot as plain text", async () => {
-    const world = await boot([], "answer");
+    const world = await boot("answer");
     const lead = chatId(await mains(world.a), "lead");
     const sent = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: lead, id: "msg-self", text: "@lead hello" }),
     );
     await untilDone(world.db, sent.turn);
     expect(countType(world.db, "handoff")).toBe(0);
+    expect(countType(world.db, "handoff-skipped")).toBe(0);
     expect(countType(world.db, "bot-message")).toBe(0);
-    const page = await read(world.a, lead);
-    const user = page.messages.find((message) => message.id === "msg-self");
-    expect(user?.kind === "user" ? user.text : "").toBe("@lead hello");
-  });
-
-  it("sends one brief to each mentioned bot", async () => {
-    const world = await boot([], "answer");
-    const chats = await mains(world.a);
-    const lead = chatId(chats, "lead");
-    const sent = ok<"conversation.send">(
-      await world.a.call("conversation.send", {
-        conversation: lead,
-        id: "msg-two",
-        text: "@scout and @ada check the dock",
-      }),
-    );
-    await untilDone(world.db, sent.turn);
-    await untilDone(world.db, turnIdForKey(world.db, "handoff:msg-two:scout"));
-    await untilDone(world.db, turnIdForKey(world.db, "handoff:msg-two:ada"));
-    expect(countKey(world.db, "handoff:msg-two:scout")).toBe(1);
-    expect(countKey(world.db, "handoff:msg-two:ada")).toBe(1);
-    const page = await read(world.a, lead);
-    const labels = page.messages.flatMap((message) =>
-      message.kind === "event" && message.type === "handoff" ? [message.text] : [],
-    );
-    expect(labels).toEqual(["Handed to Scout", "Handed to Ada"]);
+    expect(storedData(world.db, "msg-self")["mentioned"]).toBeUndefined();
+    expect(world.captured.some((request) => blob(request).includes("The user mentioned"))).toBe(false);
   });
 
   it("does not hand off a team post", async () => {
-    const world = await boot([], "answer");
+    const world = await boot("answer");
     const chats = await mains(world.a);
     const created = ok<"team.create">(
       await world.a.call("team.create", {
@@ -159,39 +232,42 @@ describe("direct mention handoff", () => {
     );
     await untilDone(world.db, sent.turn);
     expect(countType(world.db, "handoff")).toBe(0);
+    expect(countType(world.db, "handoff-skipped")).toBe(0);
     const scoutPage = await read(world.a, chatId(chats, "scout"));
     expect(scoutPage.messages.some((message) => message.kind === "user" && message.text === "@scout hello")).toBe(true);
   });
 
-  it("does not mention the sender back while the handoff has no reply", async () => {
-    const world = await boot([], "hold");
+  it("does not offer the sender back while the handoff has no reply", async () => {
+    const world = await boot("hold");
     const chats = await mains(world.a);
     const lead = chatId(chats, "lead");
     const scout = chatId(chats, "scout");
     const sent = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: lead, id: "msg-loop", text: "@scout check the dock" }),
     );
-    await untilCaptured(world.captured, 2);
+    const env = tokenEnv(await untilToken(sent.turn));
+    const handed = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "scout", text: "Check the dock.", key: "k-loop", handoff: "send" },
+      undefined,
+      env,
+    );
+    if (handed.turn === null) throw new Error("expected a scout turn");
     const inboundId = messageIdForKey(world.db, "handoff:msg-loop:scout");
     expect(record(storedData(world.db, inboundId)["handoff"])["reply"]).toBeNull();
 
     const reverse = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: scout, id: "msg-back", text: "@lead something" }),
     );
-    expect(countKey(world.db, "handoff:msg-back:lead")).toBe(0);
-    expect(countType(world.db, "handoff")).toBe(1);
+    expect(storedData(world.db, "msg-back")["mentioned"]).toBeUndefined();
 
-    const botTurn = turnIdForKey(world.db, "handoff:msg-loop:scout");
-    await releaseUntilQuiet(world.db, [sent.turn, botTurn, reverse.turn]);
-    const leadPage = await read(world.a, lead);
-    const card = leadPage.messages.find((message) => message.kind === "card");
+    await releaseUntilQuiet(world.db, [sent.turn, handed.turn, reverse.turn]);
+    const card = (await read(world.a, lead)).messages.find((message) => message.kind === "card");
     if (card === undefined) throw new Error("no reply card");
     expect(record(storedData(world.db, inboundId)["handoff"])["reply"]).toBe(card.id);
     expect(countKey(world.db, "handoff:msg-back:lead")).toBe(0);
-    const leadInbound = (await read(world.a, lead)).messages.filter(
-      (message) => message.kind === "event" && message.type === "bot-message",
-    );
-    expect(leadInbound).toEqual([]);
+    expect(countType(world.db, "handoff-skipped")).toBe(0);
   });
 });
 
@@ -202,7 +278,8 @@ interface World {
   readonly captured: ModelRequest[];
 }
 
-async function boot(captured: ModelRequest[], mode: "answer" | "hold"): Promise<World> {
+async function boot(mode: "answer" | "hold"): Promise<World> {
+  const captured: ModelRequest[] = [];
   const { home, dataDir } = tempHome();
   const daemon = await startDaemon({
     dataDir,
@@ -322,18 +399,6 @@ async function releaseUntilQuiet(db: DatabaseSync, ids: readonly string[]): Prom
   throw new Error("held turns did not finish");
 }
 
-function turnIdForKey(db: DatabaseSync, key: string): string {
-  const row = db
-    .prepare(
-      `SELECT turn_id FROM messages
-       WHERE kind = 'event' AND json_extract(data, '$.key') = ?`,
-    )
-    .get(key);
-  const id = row === undefined ? null : textOrNull(row, "turn_id");
-  if (id === null) throw new Error(`no turn for ${key}`);
-  return id;
-}
-
 function messageIdForKey(db: DatabaseSync, key: string): string {
   const row = db
     .prepare(`SELECT id FROM messages WHERE kind = 'event' AND json_extract(data, '$.key') = ?`)
@@ -371,6 +436,30 @@ function blob(request: ModelRequest | undefined): string {
   return request.messages.map((message) => ("text" in message ? message.text : "")).join("\n");
 }
 
+function tokenEnv(token: string): NodeJS.ProcessEnv {
+  return { [TURN_TOKEN_ENV]: token };
+}
+
+async function untilToken(turnId: string): Promise<string> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const token = tokenForTurn(turnId);
+    if (token !== null) return token;
+    await pause(5);
+  }
+  throw new Error("no turn token");
+}
+
+async function refusal(call: () => Promise<unknown>): Promise<{ code: string; message: string }> {
+  try {
+    await call();
+  } catch (error) {
+    if (error instanceof DaemonError) return { code: error.code, message: error.message };
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -389,8 +478,7 @@ function provider(captured: ModelRequest[], mode: "answer" | "hold"): Provider {
         });
         return events(pending);
       }
-      const body = blob(request).includes("What to do:") ? "shipped the draft" : "ok";
-      return events(modelReply(body));
+      return events(modelReply("ok"));
     },
     classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),
   };

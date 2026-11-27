@@ -6,7 +6,7 @@ import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog }
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
-import { registerHandoffs } from "../conversations/handoff.js";
+import { declineHandoff, handOff, registerHandoffs } from "../conversations/handoff.js";
 import { BOT_TEMPLATES, botStart } from "../bots/templates.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { noteSchedule, runRoutine } from "../routines/scheduler.js";
@@ -199,14 +199,17 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     await removeBotFolder(dataDir, params.id);
     return {};
   },
-  "bot.message": (services, caller, params) =>
-    deliverBotMessage(services, {
+  "bot.message": (services, caller, params) => {
+    if (params.handoff === "send") return handOff(services, caller, params.bot, params.text);
+    if (params.handoff === "skip") return declineHandoff(services, caller, params.bot, params.text);
+    return deliverBotMessage(services, {
       caller,
       bot: params.bot,
       text: params.text,
       key: params.key,
       ...(params.from === undefined ? {} : { from: params.from }),
-    }),
+    });
+  },
   "bot.files.list": async ({ db, dataDir }, _caller, params) => {
     requireBot(db, params.bot);
     return { files: await listBotFiles(dataDir, params.bot, params.dir) };

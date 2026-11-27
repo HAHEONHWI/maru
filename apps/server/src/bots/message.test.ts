@@ -44,9 +44,27 @@ describe("bot message args", () => {
     });
   });
 
+  it("parses --handoff and --no-handoff before the recipient", () => {
+    expect(parseBotArgs(["message", "--handoff", "bot-2", "fix", "#1034"])).toEqual({
+      action: "message",
+      bot: "bot-2",
+      text: "fix #1034",
+      handoff: "send",
+    });
+    expect(parseBotArgs(["message", "--no-handoff", "bot-2", "only a reference"])).toEqual({
+      action: "message",
+      bot: "bot-2",
+      text: "only a reference",
+      handoff: "skip",
+    });
+    expect(() => parseBotArgs(["message", "--handoff", "bot-2"])).toThrow(
+      new UsageError("usage: maru bot message [--handoff | --no-handoff] <bot> <text>"),
+    );
+  });
+
   it("reports usage when the text or the action is missing", () => {
-    expect(() => parseBotArgs(["message"])).toThrow(new UsageError("usage: maru bot message <bot> <text>"));
-    expect(() => parseBotArgs(["message", "bot-2"])).toThrow(new UsageError("usage: maru bot message <bot> <text>"));
+    expect(() => parseBotArgs(["message"])).toThrow(new UsageError("usage: maru bot message [--handoff | --no-handoff] <bot> <text>"));
+    expect(() => parseBotArgs(["message", "bot-2"])).toThrow(new UsageError("usage: maru bot message [--handoff | --no-handoff] <bot> <text>"));
     expect(() => parseBotArgs(["message", "bot-2", "--file", "x"])).toThrow(new UsageError("unknown option --file"));
     expect(() => parseBotArgs(["nope"])).toThrow(new UsageError("usage: maru bot ls | add | templates | set | rm | message | file"));
   });

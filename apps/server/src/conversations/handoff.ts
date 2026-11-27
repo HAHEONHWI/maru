@@ -1,15 +1,21 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { deliverBotMessage, onHandoffAnswer } from "../bots/message.js";
-import { appendEvent, newestSeq } from "../db/database.js";
+import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
-import { onContextExtra, onDirectPost, onPartial, type DirectPost, type LoopHost } from "../loop/engine.js";
+import {
+  onContextExtra,
+  onDirectPost,
+  onPartial,
+  onTurnSettled,
+  type DirectPost,
+  type LoopHost,
+} from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
+import type { Caller } from "../protocol/dispatch.js";
 import { namedMembers } from "./teams.js";
 import { clipText, insertMessage } from "./messages.js";
-import { buildBrief, handoffCue, type BriefLine, type MentionedBot } from "./handoff-fields.js";
-
-const CONTEXT_ROWS = 8;
+import { handoffCue, readMentioned, skippedText, type MentionedBot } from "./handoff-fields.js";
 
 interface ConversationRow {
   readonly botId: string;
@@ -29,6 +35,15 @@ interface Inbound {
   readonly relay: Relay;
 }
 
+/** The user message a turn answers, with the bots it mentioned. */
+interface Mentions {
+  readonly messageId: string;
+  readonly conversationId: string;
+  readonly mentioned: readonly MentionedBot[];
+}
+
+type HandoffResult = { readonly message: string; readonly turn: string | null; readonly reason?: string };
+
 let registered = false;
 
 /** Wires direct-chat mentions into the send path. Safe to call more than once. */
@@ -36,7 +51,7 @@ export function registerHandoffs(): void {
   if (registered) return;
   registered = true;
   onDirectPost((host, post) => {
-    beginHandoffs(host, post);
+    noteMentions(host, post);
   });
   onPartial({
     text(host, turnId, full, piece) {
@@ -48,52 +63,163 @@ export function registerHandoffs(): void {
   });
   onContextExtra((db, turnId) => cueForTurn(db, turnId));
   onHandoffAnswer((host, turnId, body) => answerHandoff(host, turnId, body));
+  onTurnSettled((host, turnId) => {
+    settleHandoffs(host, turnId);
+  });
 }
 
-export function beginHandoffs(host: LoopHost, post: DirectPost): void {
+/**
+ * Stores the bots a direct-chat post mentions on that post. Nothing is sent: the
+ * bot of the chat reads the message and decides (issue 1036).
+ */
+export function noteMentions(host: LoopHost, post: DirectPost): void {
   const conversation = conversationOf(host.db, post.conversationId);
   if (conversation === null || conversation.kind !== "main") return;
   const roster = liveBotsExcept(host.db, conversation.botId);
   const blocked = blockedSenders(host.db, post.conversationId);
   const ids = namedMembers(post.text, roster).filter((id) => !blocked.has(id));
   if (ids.length === 0) return;
-  rememberHandoffTo(host.db, post.messageId, ids);
-  const brief = buildBrief(post.text, priorLines(host.db, post.conversationId, post.messageId));
-  for (const botId of ids) {
-    try {
-      deliverOne(host, conversation.botId, botId, post, brief);
-    } catch (error) {
-      if (!(error instanceof MethodError)) throw error;
-    }
-  }
+  rememberMentioned(
+    host.db,
+    post.messageId,
+    ids.map((id) => ({ id, name: botName(host.db, id) })),
+  );
 }
 
-function deliverOne(host: LoopHost, senderId: string, botId: string, post: DirectPost, brief: string): void {
+/**
+ * `maru bot message --handoff`: the current bot sends its own brief to a bot the
+ * user mentioned in the message this turn answers. One decision per bot per message.
+ */
+export function handOff(host: LoopHost, caller: Caller, botId: string, brief: string): HandoffResult {
+  const mentions = requireMentioned(host.db, caller, botId);
+  if (brief.trim().length === 0) throw new MethodError("invalid_params", "a handoff needs a brief");
+  const senderId = caller.kind === "bot" ? caller.botId : "";
   const result = deliverBotMessage(host, {
     senderId,
     bot: botId,
     text: brief,
-    key: `handoff:${post.messageId}:${botId}`,
-    handoff: { source: post.conversationId },
+    key: handoffKey(mentions.messageId, botId),
+    handoff: { source: mentions.conversationId },
   });
-  if (result.turn === null) return;
+  if (result.turn === null) return result;
   const target = conversationOfMessage(host.db, result.message);
-  if (target === null) return;
+  if (target === null) return result;
   const name = botName(host.db, botId);
+  insertEventRow(host, mentions.conversationId, senderId, `Handed to ${name}`, {
+    type: "handoff",
+    for: mentions.messageId,
+    handoff: { bot: botId, name, conversation: target, brief },
+  });
+  return result;
+}
+
+/** `maru bot message --no-handoff`: records that the bot chose not to hand off, with its reason. */
+export function declineHandoff(host: LoopHost, caller: Caller, botId: string, reason: string): HandoffResult {
+  const mentions = requireMentioned(host.db, caller, botId);
+  const senderId = caller.kind === "bot" ? caller.botId : "";
+  const name = botName(host.db, botId);
+  const id = withTransaction(host.db, () => {
+    if (decided(host.db, mentions, botId)) {
+      throw new MethodError("conflict", `the handoff to ${botId} for this message is already decided`);
+    }
+    return insertSkipped(host, mentions, senderId, botId, reason);
+  });
+  return { message: id, turn: null, reason: `Not handed off to ${name}` };
+}
+
+function requireMentioned(db: DatabaseSync, caller: Caller, botId: string): Mentions {
+  if (caller.kind !== "bot") throw new MethodError("forbidden", "only a bot hands off, from its own turn");
+  const mentions = mentionsForTurn(db, caller.turnId);
+  if (mentions === null || !mentions.mentioned.some((bot) => bot.id === botId)) {
+    throw new MethodError(
+      "forbidden",
+      `${botId} was not mentioned in the message this turn answers. A handoff goes only to a bot the user mentioned.`,
+    );
+  }
+  if (decided(db, mentions, botId)) {
+    throw new MethodError("conflict", `the handoff to ${botId} for this message is already decided`);
+  }
+  return mentions;
+}
+
+/** After a turn that answered a mention, notes each mentioned bot it did not hand to. */
+function settleHandoffs(host: LoopHost, turnId: string): void {
+  const turn = host.db.prepare("SELECT status FROM turns WHERE id = ?").get(turnId);
+  if (turn === undefined || text(turn, "status") !== "done") return;
+  const mentions = mentionsForTurn(host.db, turnId);
+  if (mentions === null) return;
+  const senderId = botOf(host.db, mentions.conversationId);
+  if (senderId === null) return;
+  const written = withTransaction(host.db, () => {
+    const open = mentions.mentioned.filter((bot) => !decided(host.db, mentions, bot.id));
+    for (const bot of open) insertSkipped(host, mentions, senderId, bot.id, null);
+    return open.length;
+  });
+  if (written > 0) host.hub.flush();
+}
+
+function insertSkipped(
+  host: LoopHost,
+  mentions: Mentions,
+  senderId: string,
+  botId: string,
+  reason: string | null,
+): string {
+  return insertEventRow(host, mentions.conversationId, senderId, skippedText(botName(host.db, botId), reason), {
+    type: "handoff-skipped",
+    for: mentions.messageId,
+    bot: botId,
+  });
+}
+
+function insertEventRow(
+  host: LoopHost,
+  conversationId: string,
+  authorBotId: string,
+  body: string,
+  data: Record<string, unknown>,
+): string {
   const createdAt = host.now().toISOString();
   const id = randomUUID();
   insertMessage(host.db, {
     id,
-    conversationId: post.conversationId,
+    conversationId,
     kind: "event",
-    authorBotId: senderId,
+    authorBotId,
     turnId: null,
-    text: `Handed to ${name}`,
-    data: { type: "handoff", handoff: { bot: botId, name, conversation: target, brief } },
+    text: body,
+    data,
     createdAt,
     unread: false,
   });
   appendEvent(host.db, { type: "message", ref: id, createdAt });
+  return id;
+}
+
+function handoffKey(messageId: string, botId: string): string {
+  return `handoff:${messageId}:${botId}`;
+}
+
+/** True when this message already handed to the bot, or the bot already declined it. */
+function decided(db: DatabaseSync, mentions: Mentions, botId: string): boolean {
+  const sent = db
+    .prepare(
+      `SELECT 1 FROM messages
+       WHERE kind = 'event' AND json_extract(data, '$.type') = 'bot-message' AND json_extract(data, '$.key') = ?
+       LIMIT 1`,
+    )
+    .get(handoffKey(mentions.messageId, botId));
+  if (sent !== undefined) return true;
+  const skipped = db
+    .prepare(
+      `SELECT 1 FROM messages
+       WHERE conversation_id = ? AND kind = 'event'
+         AND json_extract(data, '$.type') = 'handoff-skipped'
+         AND json_extract(data, '$.for') = ? AND json_extract(data, '$.bot') = ?
+       LIMIT 1`,
+    )
+    .get(mentions.conversationId, mentions.messageId, botId);
+  return skipped !== undefined;
 }
 
 function mirrorText(host: LoopHost, turnId: string, full: string, piece: string): void {
@@ -175,57 +301,46 @@ function markReply(db: DatabaseSync, messageId: string, data: Record<string, unk
 }
 
 function cueForTurn(db: DatabaseSync, turnId: string): string | null {
+  const mentions = mentionsForTurn(db, turnId);
+  if (mentions === null) return null;
+  const open = mentions.mentioned.filter((bot) => !decided(db, mentions, bot.id));
+  return open.length === 0 ? null : handoffCue(open);
+}
+
+/**
+ * The user message a user or retry turn answers, when it mentioned other bots.
+ * A retry answers the newest user message of its conversation.
+ */
+function mentionsForTurn(db: DatabaseSync, turnId: string): Mentions | null {
   const turn = db.prepare("SELECT conversation_id, trigger FROM turns WHERE id = ?").get(turnId);
   if (turn === undefined) return null;
   const trigger = text(turn, "trigger");
   if (trigger !== "user" && trigger !== "retry") return null;
+  const conversationId = text(turn, "conversation_id");
+  const conversation = conversationOf(db, conversationId);
+  if (conversation === null || conversation.kind !== "main") return null;
   const row =
     trigger === "user"
-      ? db.prepare("SELECT data FROM messages WHERE turn_id = ? AND kind = 'user' LIMIT 1").get(turnId)
+      ? db.prepare("SELECT id, data FROM messages WHERE turn_id = ? AND kind = 'user' LIMIT 1").get(turnId)
       : db
           .prepare(
-            `SELECT data FROM messages
-             WHERE conversation_id = ? AND kind = 'user' AND json_extract(data, '$.handoffTo') IS NOT NULL
+            `SELECT id, data FROM messages
+             WHERE conversation_id = ? AND kind = 'user' AND replaced_by IS NULL
              ORDER BY seq DESC LIMIT 1`,
           )
-          .get(text(turn, "conversation_id"));
+          .get(conversationId);
   if (row === undefined) return null;
-  const ids = stringList(parseObject(text(row, "data"))["handoffTo"]);
-  if (ids.length === 0) return null;
-  const mentioned: MentionedBot[] = [];
-  for (const id of ids) {
-    const bot = db.prepare("SELECT name FROM bots WHERE id = ?").get(id);
-    if (bot === undefined) continue;
-    mentioned.push({ id, name: text(bot, "name") });
-  }
-  return mentioned.length === 0 ? null : handoffCue(mentioned);
+  const mentioned = readMentioned(parseObject(text(row, "data"))["mentioned"]);
+  if (mentioned.length === 0) return null;
+  return { messageId: text(row, "id"), conversationId, mentioned };
 }
 
-function rememberHandoffTo(db: DatabaseSync, messageId: string, ids: readonly string[]): void {
+function rememberMentioned(db: DatabaseSync, messageId: string, mentioned: readonly MentionedBot[]): void {
   const row = db.prepare("SELECT data FROM messages WHERE id = ?").get(messageId);
   if (row === undefined) return;
   const data = parseObject(text(row, "data"));
-  data["handoffTo"] = [...ids];
+  data["mentioned"] = mentioned.map((bot) => ({ id: bot.id, name: bot.name }));
   db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify(data), messageId);
-}
-
-function priorLines(db: DatabaseSync, conversationId: string, messageId: string): BriefLine[] {
-  const rows = db
-    .prepare(
-      `SELECT kind, text FROM messages
-       WHERE conversation_id = ? AND id != ? AND kind IN ('user', 'assistant') AND replaced_by IS NULL
-       ORDER BY seq DESC
-       LIMIT ?`,
-    )
-    .all(conversationId, messageId, CONTEXT_ROWS);
-  const lines: BriefLine[] = [];
-  for (const row of rows) {
-    const kind = text(row, "kind");
-    if (kind !== "user" && kind !== "assistant") continue;
-    lines.push({ role: kind, text: textOrNull(row, "text") ?? "" });
-  }
-  lines.reverse();
-  return lines;
 }
 
 function liveBotsExcept(db: DatabaseSync, botId: string): { id: string; name: string }[] {
@@ -316,13 +431,4 @@ function parseObject(value: string): Record<string, unknown> {
 function record(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
-}
-
-function stringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const ids: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string" && item.length > 0) ids.push(item);
-  }
-  return ids;
 }
