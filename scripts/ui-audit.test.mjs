@@ -69,6 +69,8 @@ test("every state has a unique id and a known scenario", () => {
     "memory-many-view",
     "memory-korean",
     "memory-from-bot-info",
+    "composer-images",
+    "sent-mention",
   ]) {
     assert.ok(ids.includes(id), id);
   }
