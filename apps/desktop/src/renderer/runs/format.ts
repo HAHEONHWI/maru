@@ -29,10 +29,9 @@ export function locationLabel(
   locations: readonly LocationView[] | undefined,
   id: LocationId,
 ): string {
-  return (
-    locations?.find((location) => location.id === id)?.label ??
-    (id.startsWith('ssh:') ? id.slice('ssh:'.length) : t('runs.location.thisComputer'))
-  )
+  const found = locations?.find((location) => location.id === id)
+  if (found) return locationDisplayLabel(found.id, found.label)
+  return id.startsWith('ssh:') ? id.slice('ssh:'.length) : t('runs.location.thisComputer')
 }
 
 export function serverLocationAutomaticLabel(): string {

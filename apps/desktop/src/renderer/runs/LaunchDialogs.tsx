@@ -12,6 +12,7 @@ import {
 import { requestOpenSettings } from '../assistant/settingsNav'
 import { Hint } from '../assistant/ui'
 import { lastTerminalPlace, openNewTerminal, type TerminalPlace } from './newTerminal'
+import { locationDisplayLabel } from './format'
 import { t, useT } from '../i18n'
 
 type Submit = { kind: 'idle' } | { kind: 'busy' } | { kind: 'failed'; reason: string }
@@ -112,9 +113,9 @@ function LocationPicker({
         }}
       >
         {locations.map((location) => (
-          <Hint key={location.id} label={location.label}>
+          <Hint key={location.id} label={locationDisplayLabel(location.id, location.label)}>
             <RadioGroup.Item value={location.id} className="segment">
-              {location.label}
+              {locationDisplayLabel(location.id, location.label)}
             </RadioGroup.Item>
           </Hint>
         ))}
