@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setCurrentLanguage } from './i18n'
 import {
   applicableOverrides,
   controlAccess,
+  permissionItems,
   thinkingLabel,
   type ControlsView,
 } from './session-settings'
@@ -74,4 +76,19 @@ describe('applicableOverrides', () => {
 it('labels thinking levels for people', () => {
   expect(thinkingLabel('xhigh')).toBe('Extra high')
   expect(thinkingLabel('medium')).toBe('Medium')
+})
+
+describe('in Korean', () => {
+  afterEach(() => setCurrentLanguage('en'))
+
+  it('labels thinking levels and permission modes in Korean', () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    expect(thinkingLabel('xhigh')).toBe('매우 높음')
+    expect(thinkingLabel('custom')).toBe('Custom')
+    expect(permissionItems('guarded', { ok: true })[0]?.label).toBe('기본값 (먼저 묻기)')
+    expect(controlAccess(false).model).toEqual({
+      ok: false,
+      reason: '바꾸려면 Maru Server에 연결하세요.',
+    })
+  })
 })

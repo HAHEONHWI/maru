@@ -3,6 +3,7 @@ import type { TaskModels } from '@chaeyn/maru-protocol'
 import { foldModelMenu, toggleGroup } from '../../shared/model-fold'
 import type { ModelOption } from '../../shared/session-settings'
 import { taskMenuId, type TaskModelChoice, type TaskModelsSnapshot } from '../../shared/task-models'
+import { useT } from '../i18n'
 import { AssistantContext } from './context'
 import { Icon } from './icons'
 import { Group } from './ui'
@@ -71,6 +72,7 @@ export function ModelCatalog() {
   const [models, setModels] = useState<readonly CatalogModel[] | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const t = useT()
 
   useEffect(() => {
     if (!fake) return
@@ -110,8 +112,8 @@ export function ModelCatalog() {
   if (!models || models.length === 0) return null
   const rows = foldModelMenu(models, selected, openGroups)
   return (
-    <Group title="Available models">
-      <ul className="model-catalog" aria-label="Available models">
+    <Group title={t('models.availableModels')}>
+      <ul className="model-catalog" aria-label={t('models.availableModels')}>
         {rows.map((row, index) => {
           const previous = rows[index - 1]
           const group = row.kind === 'model' ? row.model.group : row.group
@@ -132,7 +134,7 @@ export function ModelCatalog() {
                   onClick={() => setOpenGroups((current) => toggleGroup(current, row.group))}
                 >
                   <Icon name={row.open ? 'chevronDown' : 'chevronRight'} size={14} />
-                  Older models
+                  {t('models.olderModels')}
                 </button>
               </li>
             )
@@ -144,7 +146,7 @@ export function ModelCatalog() {
                 <span className="models-name">{row.model.name}</span>
                 {row.model.isNew && (
                   <span className="model-new-badge" aria-hidden="true">
-                    New
+                    {t('models.newBadge')}
                   </span>
                 )}
               </div>

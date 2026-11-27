@@ -1,4 +1,5 @@
 import type { Account, HTTP_PROVIDERS } from '@chaeyn/maru-protocol'
+import { t } from './i18n'
 
 export type HttpProvider = (typeof HTTP_PROVIDERS)[number]
 
@@ -58,16 +59,23 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     label: 'Claude',
     signedInLabel: 'Claude Code',
     subtitle: 'Claude',
-    addLabel: 'Claude subscription',
+    get addLabel() {
+      return t('models.engine.claude.addLabel')
+    },
     addPlaceholder: 'Claude Pro',
-    addNote:
-      'Maru uses Claude Code on {device}. After you add it, select Sign in to sign in to Claude Code there.',
+    get addNote() {
+      return t('models.engine.claude.addNote')
+    },
     icon: 'providerClaude',
     storage: 'account',
     signIn: 'code-paste',
     codePaste: {
-      placeholder: 'Paste the code',
-      hint: 'Sign in to Claude in your browser, then paste the code it shows.',
+      get placeholder() {
+        return t('models.engine.pasteCode')
+      },
+      get hint() {
+        return t('models.engine.claude.hint')
+      },
       acceptsUrl: false,
       acceptsJson: false,
     },
@@ -83,14 +91,20 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'Codex CLI',
     addLabel: 'Codex',
     addPlaceholder: 'Codex',
-    addNote: 'Maru uses Codex on {device}. After you add it, select Sign in or Use an API key.',
+    get addNote() {
+      return t('models.engine.codex.addNote')
+    },
     icon: 'providerChatgpt',
     storage: 'agent',
     signIn: 'device-code',
     codePaste: null,
     apiKey: {
-      placeholder: 'Paste API key',
-      hint: 'Paste an OpenAI API key for Codex on {device}. Sent directly to the server and never stored by Maru.',
+      get placeholder() {
+        return t('models.engine.pasteApiKey')
+      },
+      get hint() {
+        return t('models.engine.codex.keyHint')
+      },
     },
     onDeviceCommand: 'codex login',
     reportsStatus: true,
@@ -103,15 +117,20 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'GitHub Copilot CLI',
     addLabel: 'GitHub Copilot',
     addPlaceholder: 'GitHub Copilot',
-    addNote:
-      'Maru uses GitHub Copilot on {device}. After you add it, select Sign in or Use an API key.',
+    get addNote() {
+      return t('models.engine.copilot.addNote')
+    },
     icon: null,
     storage: 'agent',
     signIn: 'device-code',
     codePaste: null,
     apiKey: {
-      placeholder: 'Paste GitHub token',
-      hint: 'Paste a GitHub token for GitHub Copilot on {device}. Sent directly to the server and never stored by Maru.',
+      get placeholder() {
+        return t('models.engine.copilot.keyPlaceholder')
+      },
+      get hint() {
+        return t('models.engine.copilot.keyHint')
+      },
     },
     onDeviceCommand: 'copilot login',
     reportsStatus: true,
@@ -124,14 +143,20 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'Kiro CLI',
     addLabel: 'Kiro',
     addPlaceholder: 'Kiro',
-    addNote: 'Maru uses Kiro on {device}. After you add it, select Sign in or Use an API key.',
+    get addNote() {
+      return t('models.engine.kiro.addNote')
+    },
     icon: null,
     storage: 'agent',
     signIn: 'device-code',
     codePaste: null,
     apiKey: {
-      placeholder: 'Paste API key',
-      hint: 'Paste a Kiro API key for Kiro on {device}. Sent directly to the server and never stored by Maru.',
+      get placeholder() {
+        return t('models.engine.pasteApiKey')
+      },
+      get hint() {
+        return t('models.engine.kiro.keyHint')
+      },
     },
     onDeviceCommand: 'kiro-cli login',
     reportsStatus: true,
@@ -144,20 +169,29 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'Auggie CLI',
     addLabel: 'Auggie',
     addPlaceholder: 'Auggie',
-    addNote:
-      'Maru uses Auggie on {device}. After you add it, select Sign in and paste the JSON response, or select Use an API key and paste the session JSON from a signed-in machine.',
+    get addNote() {
+      return t('models.engine.auggie.addNote')
+    },
     icon: null,
     storage: 'agent',
     signIn: 'code-paste',
     codePaste: {
-      placeholder: 'Paste the JSON response',
-      hint: 'Sign in to Auggie in your browser, then paste the entire JSON response it shows.',
+      get placeholder() {
+        return t('models.engine.auggie.codePlaceholder')
+      },
+      get hint() {
+        return t('models.engine.auggie.hint')
+      },
       acceptsUrl: false,
       acceptsJson: true,
     },
     apiKey: {
-      placeholder: 'Paste session JSON',
-      hint: 'Paste the session JSON from a signed-in machine for Auggie on {device}. Sent directly to the server and never stored by Maru.',
+      get placeholder() {
+        return t('models.engine.auggie.keyPlaceholder')
+      },
+      get hint() {
+        return t('models.engine.auggie.keyHint')
+      },
     },
     onDeviceCommand: 'auggie auth login',
     reportsStatus: true,
@@ -170,15 +204,20 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'Grok Build CLI',
     addLabel: 'Grok Build',
     addPlaceholder: 'Grok Build',
-    addNote:
-      'Maru uses Grok Build on {device}. After you add it, select Sign in or Use an API key.',
+    get addNote() {
+      return t('models.engine.grok.addNote')
+    },
     icon: null,
     storage: 'agent',
     signIn: 'device-code',
     codePaste: null,
     apiKey: {
-      placeholder: 'Paste API key',
-      hint: 'Paste an xAI API key for Grok Build on {device}. Sent directly to the server and never stored by Maru.',
+      get placeholder() {
+        return t('models.engine.pasteApiKey')
+      },
+      get hint() {
+        return t('models.engine.grok.keyHint')
+      },
     },
     onDeviceCommand: 'grok login',
     reportsStatus: false,
@@ -191,14 +230,19 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'Antigravity CLI (agy)',
     addLabel: 'Antigravity',
     addPlaceholder: 'Antigravity',
-    addNote:
-      'Maru uses Antigravity (agy) on {device}. After you add it, select Sign in and paste the authorization code or landing-page URL.',
+    get addNote() {
+      return t('models.engine.antigravity.addNote')
+    },
     icon: null,
     storage: 'agent',
     signIn: 'code-paste',
     codePaste: {
-      placeholder: 'Paste the code or landing-page URL',
-      hint: 'Sign in to Antigravity in your browser, then paste the authorization code or landing-page URL.',
+      get placeholder() {
+        return t('models.engine.antigravity.codePlaceholder')
+      },
+      get hint() {
+        return t('models.engine.antigravity.hint')
+      },
       acceptsUrl: true,
       acceptsJson: false,
     },
@@ -214,15 +258,20 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     subtitle: 'Cursor CLI (cursor-agent)',
     addLabel: 'Cursor CLI',
     addPlaceholder: 'Cursor CLI',
-    addNote:
-      'Maru uses the Cursor CLI on {device}. After you add it, select Sign in or Use an API key.',
+    get addNote() {
+      return t('models.engine.cursor.addNote')
+    },
     icon: null,
     storage: 'agent',
     signIn: 'device-link',
     codePaste: null,
     apiKey: {
-      placeholder: 'Paste API key',
-      hint: 'Paste a Cursor API key for the Cursor CLI on {device}. Sent directly to the server and never stored by Maru.',
+      get placeholder() {
+        return t('models.engine.pasteApiKey')
+      },
+      get hint() {
+        return t('models.engine.cursor.keyHint')
+      },
     },
     onDeviceCommand: 'cursor-agent login',
     reportsStatus: true,
@@ -369,17 +418,23 @@ export type SignInRowView = {
 const NO_PANEL = { panel: null, url: null, code: null, message: null } as const
 
 export function signInRowView(phase: SignInPhase | null): SignInRowView {
-  if (!phase) return { text: 'Finish in your browser', ...NO_PANEL }
+  if (!phase) return { text: t('models.signIn.finishInBrowser'), ...NO_PANEL }
   switch (phase.phase) {
     case 'preparing':
-      return { text: 'Preparing…', ...NO_PANEL }
+      return { text: t('models.signIn.preparing'), ...NO_PANEL }
     case 'downloading':
-      return { text: 'Downloading…', ...NO_PANEL }
+      return { text: t('models.signIn.downloading'), ...NO_PANEL }
     case 'waiting-for-code':
-      return { text: 'Waiting for code…', panel: 'code', url: phase.url, code: null, message: null }
+      return {
+        text: t('models.signIn.waitingForCode'),
+        panel: 'code',
+        url: phase.url,
+        code: null,
+        message: null,
+      }
     case 'waiting-for-browser':
       return {
-        text: 'Waiting for the browser…',
+        text: t('models.signIn.waitingForBrowser'),
         panel: 'device-code',
         url: phase.url,
         code: phase.code ?? null,
@@ -387,23 +442,23 @@ export function signInRowView(phase: SignInPhase | null): SignInRowView {
       }
     case 'on-device':
       return {
-        text: 'Sign in on that device',
+        text: t('models.signIn.onDevice'),
         panel: 'on-device',
         url: null,
         code: phase.command ?? null,
         message: phase.message,
       }
     case 'verifying':
-      return { text: 'Checking…', ...NO_PANEL }
+      return { text: t('models.signIn.checking'), ...NO_PANEL }
     case 'done':
-      return { text: 'Signed in', ...NO_PANEL }
+      return { text: t('models.status.signedIn'), ...NO_PANEL }
     case 'failed':
       return { text: phase.reason, ...NO_PANEL }
   }
 }
 
 export function formatElapsed(ms: number): string {
-  return `${String(Math.max(0, Math.floor(ms / 1000)))}s`
+  return t('models.elapsedSeconds', { count: Math.max(0, Math.floor(ms / 1000)) })
 }
 
 export type SignInRetry = 'sign-in' | 'test'
@@ -520,13 +575,18 @@ export const EMPTY_SUBSCRIPTIONS_SNAPSHOT: SubscriptionsSnapshot = {
   notices: [],
 }
 
-const HTTP_PROVIDER_LABELS: Record<HttpProvider, string> = {
-  anthropic: 'Anthropic API key',
-  openai: 'OpenAI API key',
-  google: 'Google API key',
-  xai: 'xAI API key',
-  openrouter: 'OpenRouter API key',
-  'openai-compatible': 'OpenAI-compatible API key',
+const HTTP_PROVIDER_NAMES: Record<Exclude<HttpProvider, 'openai-compatible'>, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google',
+  xai: 'xAI',
+  openrouter: 'OpenRouter',
+}
+
+function httpProviderName(provider: HttpProvider): string {
+  return provider === 'openai-compatible'
+    ? t('models.provider.openaiCompatible')
+    : HTTP_PROVIDER_NAMES[provider]
 }
 
 const HTTP_PROVIDER_ORDER: Record<HttpProvider, number> = {
@@ -602,7 +662,7 @@ export function providerOfAccount(account: SubscriptionAccount): SubscriptionPro
 export function providerLabelOf(account: SubscriptionAccount): string {
   if (account.kind === 'chatgpt') return 'ChatGPT'
   if (account.kind === 'subscription') return subscriptionEngineSpec(account.engine).label
-  return HTTP_PROVIDER_LABELS[account.provider]
+  return t('models.provider.apiKeyLabel', { provider: httpProviderName(account.provider) })
 }
 
 export function providerSubtitleOf(provider: SubscriptionProvider, fallback: string): string {
@@ -610,8 +670,10 @@ export function providerSubtitleOf(provider: SubscriptionProvider, fallback: str
 }
 
 export function accountKindLabel(account: SubscriptionAccount): string {
-  if (account.kind === 'chatgpt') return 'ChatGPT plan'
-  if (account.kind === 'subscription') return `${providerLabelOf(account)} subscription`
+  if (account.kind === 'chatgpt') return t('models.kind.chatgptPlan')
+  if (account.kind === 'subscription') {
+    return t('models.kind.engineSubscription', { provider: providerLabelOf(account) })
+  }
   return providerLabelOf(account)
 }
 
@@ -627,15 +689,15 @@ export function statusPresentation(
   if (account.kind === 'chatgpt') {
     switch (account.status) {
       case 'signed-in':
-        return { tone: 'ok', label: 'Signed in' }
+        return { tone: 'ok', label: t('models.status.signedIn') }
       case 'needs-sign-in':
-        return { tone: 'warn', label: 'Needs sign-in' }
+        return { tone: 'warn', label: t('models.status.needsSignIn') }
       case 'plan-sharing-not-granted':
-        return { tone: 'warn', label: 'Plan sharing not granted' }
+        return { tone: 'warn', label: t('models.status.planSharingNotGranted') }
       case 'usage-limit-reached':
-        return { tone: 'warn', label: 'Usage limit reached' }
+        return { tone: 'warn', label: t('models.status.usageLimitReached') }
       case 'signed-out':
-        return { tone: 'muted', label: 'Signed out' }
+        return { tone: 'muted', label: t('models.status.signedOut') }
     }
   }
   if (account.kind === 'subscription') {
@@ -646,29 +708,31 @@ export function statusPresentation(
     ) {
       return {
         tone: 'muted',
-        label: `Sign-in status isn't reported by ${subscriptionEngineSpec(account.engine).label}`,
+        label: t('models.status.notReported', {
+          engine: subscriptionEngineSpec(account.engine).label,
+        }),
       }
     }
     switch (account.status) {
       case 'signed-in':
-        return { tone: 'ok', label: 'Signed in' }
+        return { tone: 'ok', label: t('models.status.signedIn') }
       case 'needs-sign-in':
-        return { tone: 'warn', label: 'Needs sign-in' }
+        return { tone: 'warn', label: t('models.status.needsSignIn') }
       case 'signed-out':
-        return { tone: 'muted', label: 'Signed out' }
+        return { tone: 'muted', label: t('models.status.signedOut') }
     }
   }
   switch (account.status) {
     case 'ok':
-      return { tone: 'ok', label: 'OK' }
+      return { tone: 'ok', label: t('models.status.ok') }
     case 'needs-sign-in':
-      return { tone: 'warn', label: 'Needs sign-in' }
+      return { tone: 'warn', label: t('models.status.needsSignIn') }
     case 'unusable':
-      return { tone: 'warn', label: 'Unusable' }
+      return { tone: 'warn', label: t('models.status.unusable') }
     case 'unknown':
-      return { tone: 'muted', label: 'Unknown' }
+      return { tone: 'muted', label: t('models.status.unknown') }
   }
-  return { tone: 'muted', label: 'Unknown' }
+  return { tone: 'muted', label: t('models.status.unknown') }
 }
 
 export function deviceActionOf(
@@ -715,7 +779,7 @@ function aggregateStatusLabel(
   tone: SubscriptionRingTone,
 ): string {
   const first = devices[0]
-  if (!first) return 'Unknown'
+  if (!first) return t('models.status.unknown')
   if (devices.every((device) => device.statusLabel === first.statusLabel)) {
     return first.statusLabel
   }
@@ -793,7 +857,7 @@ export function groupSubscriptions(
     const pending = progress !== undefined
     const notice = notices.find(sameAccount)
     const presentation = pending
-      ? { tone: 'muted' as const, label: 'Signing in…' }
+      ? { tone: 'muted' as const, label: t('models.status.signingIn') }
       : statusPresentation(account)
     const signedInAs =
       !pending &&
@@ -815,7 +879,9 @@ export function groupSubscriptions(
       accountId: account.id,
       status: account.status,
       tone: presentation.tone,
-      statusLabel: signedInAs ? `Signed in as ${signedInAs}` : presentation.label,
+      statusLabel: signedInAs
+        ? t('models.status.signedInAs', { identity: signedInAs })
+        : presentation.label,
       error: account.error,
       skipUntil: account.skipUntil,
       usage: clampUsage(entry.usage ?? (fullest === null ? null : fullest.usedPercent / 100)),
@@ -936,7 +1002,7 @@ export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]):
 
 export function formatUsagePercent(usage: number | null): string | null {
   if (usage === null) return null
-  return `${Math.round(usage * 100)}% used`
+  return t('models.usage.percentUsed', { percent: Math.round(usage * 100) })
 }
 
 export function subscriptionAriaLabel(group: SubscriptionAccountGroup): string {

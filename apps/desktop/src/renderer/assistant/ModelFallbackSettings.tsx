@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { MAX_FALLBACKS, type ModelChain, type ModelChainsView } from '../../shared/model-chains'
 import { modelName, type ControlsView } from '../../shared/session-settings'
+import { t } from '../../shared/i18n'
+import { useT } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant, useAssistantState } from './context'
 import { Icon } from './icons'
@@ -17,10 +19,10 @@ function label(view: ControlsView | null, ref: string): string {
 }
 
 function chainSummary(chain: ModelChain, view: ControlsView | null = null): string {
-  if (!chain.primary) return 'No model yet. Pick one so this bot can answer.'
+  if (!chain.primary) return t('models.fallback.noModel')
   const primary = label(view, chain.primary)
   if (chain.fallbacks.length === 0) {
-    return `${primary} only. If it fails, this bot cannot answer.`
+    return t('models.fallback.only', { model: primary })
   }
   return [primary, ...chain.fallbacks.map((ref) => label(view, ref))].join(' → ')
 }
@@ -34,6 +36,7 @@ function ChainEditor({
   onSaved(): void
   onCancel(): void
 }) {
+  const t = useT()
   const { store } = useAssistant()
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
@@ -91,11 +94,16 @@ function ChainEditor({
 
   return (
     <div className="model-chain-editor">
-      <Row label="Primary" description="The model this bot tries first.">
+      <Row
+        label={t('models.fallback.primary')}
+        description={t('models.fallback.primaryDescription')}
+      >
         <ChoiceMenu
-          name={`Primary model for ${chain.name}`}
-          text={primary ? label(view, primary) : 'Pick a model'}
-          availability={view || status ? { ok: true } : { ok: false, reason: 'Loading models…' }}
+          name={t('models.fallback.primaryFor', { name: chain.name })}
+          text={primary ? label(view, primary) : t('models.fallback.pickModel')}
+          availability={
+            view || status ? { ok: true } : { ok: false, reason: t('models.loadingModels') }
+          }
           status={status}
           items={usable.map((option) => ({ id: option.ref, label: option.name }))}
           value={primary ?? ''}
@@ -108,14 +116,17 @@ function ChainEditor({
         />
       </Row>
       <div className="model-chain-fallbacks">
-        <span className="settings-row-label">Fallbacks</span>
+        <span className="settings-row-label">{t('models.fallback.fallbacks')}</span>
         <span className="settings-row-description">
-          Tried in order when the model before fails or is unavailable.
+          {t('models.fallback.fallbacksDescription')}
         </span>
         {fallbacks.length === 0 ? (
-          <p className="settings-empty">No fallbacks.</p>
+          <p className="settings-empty">{t('models.fallback.none')}</p>
         ) : (
-          <ol className="model-chain-list" aria-label={`Fallbacks for ${chain.name}`}>
+          <ol
+            className="model-chain-list"
+            aria-label={t('models.fallback.listFor', { name: chain.name })}
+          >
             {fallbacks.map((ref, index) => (
               <li key={ref} className="model-chain-item">
                 <span className="model-chain-position">{index + 1}</span>
@@ -124,7 +135,7 @@ function ChainEditor({
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label={`Move ${label(view, ref)} up`}
+                  aria-label={t('models.fallback.moveUp', { name: label(view, ref) })}
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
                 >
@@ -134,7 +145,7 @@ function ChainEditor({
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label={`Move ${label(view, ref)} down`}
+                  aria-label={t('models.fallback.moveDown', { name: label(view, ref) })}
                   disabled={index === fallbacks.length - 1}
                   onClick={() => move(index, 1)}
                 >
@@ -144,7 +155,7 @@ function ChainEditor({
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label={`Remove ${label(view, ref)}`}
+                  aria-label={t('models.fallback.remove', { name: label(view, ref) })}
                   onClick={() => setFallbacks(fallbacks.filter((candidate) => candidate !== ref))}
                 >
                   <Icon name="close" size={14} />
@@ -155,14 +166,14 @@ function ChainEditor({
         )}
         <div className="inline-controls">
           <ChoiceMenu
-            name={`Add a fallback for ${chain.name}`}
+            name={t('models.fallback.addFor', { name: chain.name })}
             icon="plus"
-            text="Add fallback"
+            text={t('models.fallback.add')}
             availability={
               fallbacks.length >= MAX_FALLBACKS
-                ? { ok: false, reason: `Use at most ${MAX_FALLBACKS} fallbacks.` }
+                ? { ok: false, reason: t('models.fallback.max', { count: MAX_FALLBACKS }) }
                 : addable.length === 0 && !status
-                  ? { ok: false, reason: 'Every listed model is already in the chain.' }
+                  ? { ok: false, reason: t('models.fallback.allInChain') }
                   : { ok: true }
             }
             status={status}
@@ -177,12 +188,12 @@ function ChainEditor({
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />
-          Couldn’t save: {error}
+          {t('models.couldNotSave', { error })}
         </p>
       )}
       <div className="form-actions">
         <button type="button" className="text-button" onClick={onCancel} disabled={saving}>
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           type="button"
@@ -191,7 +202,7 @@ function ChainEditor({
           disabled={saving || unchanged || !primary}
           onClick={() => void save()}
         >
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? t('common.saving') : t('common.save')}
         </button>
       </div>
     </div>
@@ -199,6 +210,7 @@ function ChainEditor({
 }
 
 export function ModelFallbackSettings() {
+  const t = useT()
   const { store } = useAssistant()
   const connection = useAssistantState().index.server?.kind ?? 'off'
   const [view, setView] = useState<ModelChainsView | null>(null)
@@ -222,7 +234,7 @@ export function ModelFallbackSettings() {
   }
 
   let body
-  if (!view) body = <p className="settings-empty">Loading bots…</p>
+  if (!view) body = <p className="settings-empty">{t('models.fallback.loadingBots')}</p>
   else if (!view.ok) {
     body = (
       <div className="model-chain-card">
@@ -232,12 +244,13 @@ export function ModelFallbackSettings() {
         </p>
         <div className="inline-controls">
           <button type="button" className="text-button" onClick={reload}>
-            Retry
+            {t('common.retry')}
           </button>
         </div>
       </div>
     )
-  } else if (view.chains.length === 0) body = <p className="settings-empty">No bots yet.</p>
+  } else if (view.chains.length === 0)
+    body = <p className="settings-empty">{t('models.fallback.noBots')}</p>
   else {
     body = (
       <>
@@ -263,11 +276,11 @@ export function ModelFallbackSettings() {
                 <button
                   type="button"
                   className="text-button"
-                  aria-label={`Edit fallbacks for ${chain.name}`}
+                  aria-label={t('models.fallback.editFor', { name: chain.name })}
                   disabled={editing !== null}
                   onClick={() => setEditing(chain.agentId)}
                 >
-                  Edit
+                  {t('common.edit')}
                 </button>
               </div>
             </Row>
@@ -279,11 +292,8 @@ export function ModelFallbackSettings() {
 
   return (
     <>
-      <p className="settings-lede">
-        When a bot’s model fails or is unavailable, the next model in its chain answers. Maru saves
-        a chain on Maru Server only when you press Save.
-      </p>
-      <Group title="Model fallbacks">{body}</Group>
+      <p className="settings-lede">{t('models.fallback.lede')}</p>
+      <Group title={t('models.fallback.title')}>{body}</Group>
     </>
   )
 }

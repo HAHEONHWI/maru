@@ -8,6 +8,7 @@ import {
   type TaskPatch,
   type TaskTierName,
 } from '@chaeyn/maru-protocol'
+import { t, type MessageKey } from './i18n'
 
 export const TASK_MODEL_CHANNELS = {
   snapshot: 'task-models:snapshot',
@@ -16,39 +17,33 @@ export const TASK_MODEL_CHANNELS = {
   changed: 'task-models:changed',
 } as const
 
-export const TASK_ROWS: readonly {
-  tier: TaskTierName
-  title: string
-  description: string
-}[] = [
-  {
-    tier: 'default',
-    title: 'Default model',
-    description: 'The model for a new chat. The last model you pick in a chat becomes this one.',
-  },
-  {
-    tier: 'fast',
-    title: 'Fast',
-    description: 'Side work: summaries, titles, memory, and check-in triage.',
-  },
-  {
-    tier: 'standard',
-    title: 'Standard',
-    description: 'Workers and subagents that do not name a model.',
-  },
-  {
-    tier: 'deep',
-    title: 'Deep',
-    description: 'Hard reasoning, planning, judging, and synthesis.',
-  },
-  {
-    tier: 'visual',
-    title: 'Visual',
-    description: 'Images, screenshots, and pages when the current model cannot see them.',
-  },
-]
+function taskRow(
+  tier: TaskTierName,
+  title: MessageKey,
+  description: MessageKey,
+): { readonly tier: TaskTierName; readonly title: string; readonly description: string } {
+  return {
+    tier,
+    get title() {
+      return t(title)
+    },
+    get description() {
+      return t(description)
+    },
+  }
+}
 
-export const TASK_MODEL_WARNING = 'This account is gone. Turns use the default model.'
+export const TASK_ROWS: readonly {
+  readonly tier: TaskTierName
+  readonly title: string
+  readonly description: string
+}[] = [
+  taskRow('default', 'models.defaultModel', 'models.task.default.description'),
+  taskRow('fast', 'models.task.fast.title', 'models.task.fast.description'),
+  taskRow('standard', 'models.task.standard.title', 'models.task.standard.description'),
+  taskRow('deep', 'models.task.deep.title', 'models.task.deep.description'),
+  taskRow('visual', 'models.task.visual.title', 'models.task.visual.description'),
+]
 
 export type TaskProviderIcon = 'providerClaude' | 'providerChatgpt' | 'providerApiKey'
 

@@ -1,7 +1,12 @@
+import { t } from './i18n'
+import { models } from './i18n/messages/models'
 import { isSlug } from './server-connectors'
 
-export const ACCOUNT_LABEL_REQUIRED =
-  'Type a label for this account. Use lowercase letters, digits, and hyphens.'
+export const ACCOUNT_LABEL_REQUIRED = models.en['models.accountLabel.required']
+
+function labelRequired(): { error: string } {
+  return { error: t('models.accountLabel.required') }
+}
 
 const GOOGLE_GATEWAY = /^https:\/\/google\.maru\.chaeyn\.com\/mcp\/(?:gmail|calendar|drive)\/?$/
 
@@ -66,13 +71,13 @@ export function chooseAccountLabel(
     return { id: byLabel?.id ?? `${connector.id}-${input.label}`, label: input.label }
   }
   if (input.label !== '' || !canLeaveGoogleLabelBlank(connector)) {
-    return { error: ACCOUNT_LABEL_REQUIRED }
+    return labelRequired()
   }
-  if (account === null) return { error: ACCOUNT_LABEL_REQUIRED }
+  if (account === null) return labelRequired()
   const base = labelFromEmail(account)
-  if (base === null) return { error: ACCOUNT_LABEL_REQUIRED }
+  if (base === null) return labelRequired()
   const taken = new Set(connector.connections.map((item) => item.label))
   const label = freeAccountLabel(base, taken)
-  if (label === null) return { error: ACCOUNT_LABEL_REQUIRED }
+  if (label === null) return labelRequired()
   return { id: `${connector.id}-${label}`, label }
 }

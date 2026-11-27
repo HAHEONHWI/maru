@@ -28,6 +28,7 @@ import {
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
 import { usageRingFor } from '../../shared/usage-ring-cache'
+import { useT } from '../i18n'
 import { useAssistant, usePortalContainer } from './context'
 import { formatUsageWindow } from './format'
 import { Icon } from './icons'
@@ -38,25 +39,27 @@ import { useSubscriptions } from './useSubscriptions'
 
 const RING_RADIUS = 7
 const RING_CIRC = 2 * Math.PI * RING_RADIUS
+const NEED_SERVER = Symbol('need-server')
 
 export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): void } = {}) {
   const { subscriptions } = useAssistant()
   const { snapshot, available, loading } = useSubscriptions()
   const [connectOpen, setConnectOpen] = useState(false)
   const [usageKey, setUsageKey] = useState<string | null>(null)
+  const t = useT()
 
   if (!available || !subscriptions) {
-    return <p className="models-status">Providers need the desktop app.</p>
+    return <p className="models-status">{t('models.providers.needsDesktop')}</p>
   }
 
   const names = providerRowNames(snapshot.accounts)
   return (
-    <section className="settings-group" aria-label="Providers">
-      <h4 className="settings-group-title">Providers</h4>
+    <section className="settings-group" aria-label={t('models.providers.title')}>
+      <h4 className="settings-group-title">{t('models.providers.title')}</h4>
       <div className="settings-card models-providers">
-        {loading ? <p className="models-status">Loading providers…</p> : null}
+        {loading ? <p className="models-status">{t('models.providers.loading')}</p> : null}
         {!loading && snapshot.accounts.length === 0 ? (
-          <p className="models-status">No providers yet.</p>
+          <p className="models-status">{t('models.providers.empty')}</p>
         ) : null}
         <ul>
           {snapshot.accounts.map((group, index) => {
@@ -85,7 +88,7 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
               aria-expanded={connectOpen}
               onClick={() => setConnectOpen((open) => !open)}
             >
-              + Connect
+              {t('models.providers.connect')}
             </button>
           </li>
         </ul>
@@ -121,8 +124,11 @@ function ProviderRow({
   api: SubscriptionsApi
   onToggleUsage(): void
 }) {
+  const t = useT()
   const pending = group.devices.find((device) => device.signingIn)
-  const meter: RowMeter = pending ? { kind: 'status', text: 'Signing in…' } : rowMeter(group)
+  const meter: RowMeter = pending
+    ? { kind: 'status', text: t('models.status.signingIn') }
+    : rowMeter(group)
   const fraction =
     meter.kind === 'ring' && !meter.empty ? usageRingFor(group.key, meter.used, fresh) : null
   const shown = fraction !== null && fraction > 0 ? fraction : null
@@ -154,7 +160,9 @@ function meterLabel(statusLabel: string, meter: RowMeter, shown: number | null):
 function UsageRing({ used }: { used: number | null }) {
   const percent = used === null ? null : Math.round(used * 100)
   const offset = used === null ? RING_CIRC : RING_CIRC * (1 - Math.min(1, Math.max(0, used)))
-  const label = percent === null ? 'No usage reported' : `${String(percent)}% used`
+  const t = useT()
+  const label =
+    percent === null ? t('models.usage.noneReported') : t('models.usage.percentUsed', { percent })
   return (
     <span className="models-ring" role="img" aria-label={label}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
@@ -173,11 +181,12 @@ function UsageRing({ used }: { used: number | null }) {
 }
 
 function UsageList({ group, title }: { group: SubscriptionAccountGroup; title: string }) {
+  const t = useT()
   const [now] = useState(() => Date.now())
   const windows = group.devices.flatMap((device) => device.usageWindows)
   return (
-    <ul className="models-usage" aria-label={`Usage for ${title}`}>
-      {windows.length === 0 ? <li>No usage reported yet.</li> : null}
+    <ul className="models-usage" aria-label={t('models.usage.listFor', { name: title })}>
+      {windows.length === 0 ? <li>{t('models.usage.noneYet')}</li> : null}
       {windows.map((window) => (
         <li key={`${window.id}:${String(window.resetsAt ?? 0)}`}>
           {window.label} {formatUsageWindow(window.usedPercent, window.resetsAt, now)}
@@ -198,10 +207,15 @@ function RowMenu({
   api: SubscriptionsApi
   onUsage(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="icon-button" data-size="sm" aria-label={`${title} actions`}>
+      <DropdownMenu.Trigger
+        className="icon-button"
+        data-size="sm"
+        aria-label={t('models.providers.actions', { name: title })}
+      >
         <Icon name="more" size={16} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
@@ -214,20 +228,20 @@ function RowMenu({
               if (target) void api.signIn(deviceActionInput(target))
             }}
           >
-            Sign in again
+            {t('models.signInAgain')}
           </DropdownMenu.Item>
           <DropdownMenu.Item
             className="menu-item"
             disabled={!canSignOut(group)}
             onSelect={() => void signOutGroup(api, group)}
           >
-            Sign out
+            {t('models.signOut')}
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={onUsage}>
-            Usage
+            {t('models.usage')}
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => void removeGroup(api, group)}>
-            Remove
+            {t('common.remove')}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -236,6 +250,7 @@ function RowMenu({
 }
 
 function SignInStrip({ device, api }: { device: SubscriptionDeviceState; api: SubscriptionsApi }) {
+  const t = useT()
   const view = signInRowView(device.signIn?.phase ?? null)
   const input = deviceActionInput(device)
   const [code, setCode] = useState('')
@@ -244,7 +259,7 @@ function SignInStrip({ device, api }: { device: SubscriptionDeviceState; api: Su
       <span>{view.text}</span>
       {view.url ? (
         <a className="link-button" href={view.url} target="_blank" rel="noreferrer">
-          Open page
+          {t('models.openPage')}
         </a>
       ) : null}
       {view.code ? <span>{view.code}</span> : null}
@@ -257,15 +272,15 @@ function SignInStrip({ device, api }: { device: SubscriptionDeviceState; api: Su
           }}
         >
           <input
-            aria-label={`Sign-in code for ${device.deviceName}`}
+            aria-label={t('models.signInCodeFor', { device: device.deviceName })}
             value={code}
             onChange={(event) => setCode(event.target.value)}
           />
-          <button type="submit">Continue</button>
+          <button type="submit">{t('common.continue')}</button>
         </form>
       ) : null}
       <button type="button" onClick={() => void api.cancel(input)}>
-        Cancel
+        {t('common.cancel')}
       </button>
     </div>
   )
@@ -282,12 +297,13 @@ function ConnectPanel({
   onOpenConnection?(): void
   onClose(): void
 }) {
+  const t = useT()
   const panelRef = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [form, setForm] = useState<ConnectItem | 'custom' | null>(null)
   const [apiKey, setApiKey] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | typeof NEED_SERVER | null>(null)
   useEffect(() => {
     panelRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [])
@@ -306,7 +322,7 @@ function ConnectPanel({
     }
     const server = connectedServer(snapshot)
     if (!server) {
-      setError('Connect a Maru Server first.')
+      setError(NEED_SERVER)
       return
     }
     const existing = snapshot.accounts.find((group) => sameConnectProvider(group, item))
@@ -352,19 +368,19 @@ function ConnectPanel({
   async function saveKey() {
     const server = connectedServer(snapshot)
     if (!server) {
-      setError('Connect a Maru Server first.')
+      setError(NEED_SERVER)
       return
     }
     const provider = form === 'custom' ? 'openai-compatible' : form?.provider
     if (!provider) return
     const key = apiKey.trim()
     if (!key) {
-      setError('Enter an API key.')
+      setError(t('models.connect.enterApiKey'))
       return
     }
     const url = baseUrl.trim()
     if (needsBaseUrl && !url) {
-      setError('Enter a base URL.')
+      setError(t('models.connect.enterBaseUrl'))
       return
     }
     const added = await api.add({
@@ -387,9 +403,14 @@ function ConnectPanel({
   }
 
   return (
-    <div ref={panelRef} className="models-connect" role="dialog" aria-label="Connect a provider">
+    <div
+      ref={panelRef}
+      className="models-connect"
+      role="dialog"
+      aria-label={t('models.connect.dialog')}
+    >
       <input
-        aria-label="Search providers"
+        aria-label={t('models.connect.search')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -398,7 +419,7 @@ function ConnectPanel({
       />
       <div className="models-connect-list">
         <ConnectGroup
-          label="Subscription"
+          label={t('models.kind.subscription')}
           items={subscriptions}
           onPick={(item) => void pick(item)}
         />
@@ -414,7 +435,7 @@ function ConnectPanel({
           setError(null)
         }}
       >
-        + Add custom provider
+        {t('models.connect.custom')}
       </button>
       {form ? (
         <form
@@ -426,24 +447,28 @@ function ConnectPanel({
         >
           {needsBaseUrl ? (
             <input
-              aria-label="Base URL"
+              aria-label={t('models.baseUrl')}
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
             />
           ) : null}
           <input
-            aria-label="API key"
+            aria-label={t('models.kind.apiKey')}
             type="password"
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
           />
-          <button type="submit">Save</button>
+          <button type="submit">{t('common.save')}</button>
         </form>
       ) : null}
-      {error ? <p className="models-form-error">{error}</p> : null}
-      {error === 'Connect a Maru Server first.' && onOpenConnection ? (
+      {error ? (
+        <p className="models-form-error">
+          {error === NEED_SERVER ? t('models.connect.needServer') : error}
+        </p>
+      ) : null}
+      {error === NEED_SERVER && onOpenConnection ? (
         <button type="button" onClick={onOpenConnection}>
-          Open Connection settings
+          {t('models.openConnectionSettings')}
         </button>
       ) : null}
     </div>

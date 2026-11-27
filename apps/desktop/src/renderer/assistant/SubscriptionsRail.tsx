@@ -5,6 +5,7 @@ import {
   subscriptionAriaLabel,
   type SubscriptionAccountGroup,
 } from '../../shared/subscriptions'
+import { useT } from '../i18n'
 import { usePortalContainer } from './context'
 import { formatUsageWindow } from './format'
 import { Icon } from './icons'
@@ -15,6 +16,7 @@ import { useSubscriptions } from './useSubscriptions'
 const RAIL_MAX_VISIBLE = 3
 
 function SubscriptionTooltip({ group }: { group: SubscriptionAccountGroup }) {
+  useT()
   const [now] = useState(() => Date.now())
   const usage =
     group.usage === null || group.usageResetsAt === null
@@ -61,6 +63,7 @@ function SubscriptionRailButton({
   compact: boolean
   onOpen(): void
 }) {
+  useT()
   const container = usePortalContainer()
 
   return (
@@ -102,6 +105,7 @@ export function SubscriptionsRail({
   layout: RosterLayout
   onOpenSubscriptions(): void
 }) {
+  const t = useT()
   const { snapshot, available } = useSubscriptions()
   const container = usePortalContainer()
   if (!available) return null
@@ -115,7 +119,7 @@ export function SubscriptionsRail({
         className="subscriptions-rail"
         data-layout={layout}
         role="region"
-        aria-label="Subscriptions"
+        aria-label={t('models.subs.title')}
       >
         <Tooltip.Root>
           <Tooltip.Trigger asChild>
@@ -126,18 +130,18 @@ export function SubscriptionsRail({
                   ? 'subscription-rail-item subscription-rail-empty'
                   : 'subscriptions-empty-row'
               }
-              aria-label="No connected subscriptions. Add subscription"
+              aria-label={t('models.subs.railEmpty')}
               onClick={onOpenSubscriptions}
             >
               <span className="subscription-empty-ring" aria-hidden="true">
                 <Icon name="plus" size={14} />
               </span>
-              {!compact && <span className="subscriptions-empty-text">Add subscription</span>}
+              {!compact && <span className="subscriptions-empty-text">{t('models.subs.add')}</span>}
             </button>
           </Tooltip.Trigger>
           <Tooltip.Portal container={container}>
             <Tooltip.Content className="tooltip" side="right" sideOffset={8} collisionPadding={8}>
-              No connected subscriptions · Add one
+              {t('models.subs.railEmptyTooltip')}
             </Tooltip.Content>
           </Tooltip.Portal>
         </Tooltip.Root>
@@ -153,7 +157,7 @@ export function SubscriptionsRail({
       className="subscriptions-rail"
       data-layout={layout}
       role="region"
-      aria-label="Subscriptions"
+      aria-label={t('models.subs.title')}
     >
       <div className="subscriptions-rail-list">
         {visible.map((group) => (
@@ -170,7 +174,7 @@ export function SubscriptionsRail({
               <button
                 type="button"
                 className="subscription-rail-item subscription-rail-more"
-                aria-label={`${String(overflow.length)} more subscriptions`}
+                aria-label={t('models.subs.more', { count: overflow.length })}
                 onClick={onOpenSubscriptions}
               >
                 +{String(overflow.length)}
