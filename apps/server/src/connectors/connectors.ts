@@ -80,7 +80,7 @@ export interface McpClient {
     readonly headers: Readonly<Record<string, string>>;
     readonly env: Readonly<Record<string, string>>;
     readonly session?: string;
-    readonly onAttempt?: () => void;
+    readonly onAttempt?: (note?: string) => void;
   }): Promise<
     | {
         readonly ok: true;
@@ -420,8 +420,8 @@ export async function testConnection(
       headers: material.headers,
       env: material.env,
       session: id,
-      onAttempt() {
-        applyConnection(db, id, now, { signal: "attempt" });
+      onAttempt(note) {
+        applyConnection(db, id, now, note === undefined ? { signal: "attempt" } : { signal: "attempt", message: note });
       },
     });
   } catch (error) {
@@ -1139,6 +1139,8 @@ function project(row: Connection, write: ConnectionWrite, now: string): StoredFi
   } else if (write.signal === "auth" || write.signal === "failed") {
     detail = null;
     lastError = clip(write.message ?? "");
+  } else if (write.signal === "attempt" && write.message !== undefined) {
+    detail = clip(write.message);
   } else if (write.signal === "permission") {
     const message = clip(write.message ?? "");
     detail = message;

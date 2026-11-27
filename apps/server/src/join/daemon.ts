@@ -157,6 +157,9 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     }),
     ...icloudRequestHandlers(
       createMacICloud({
+        log: (level, event, fields) => {
+          logger.write(level, event, fields);
+        },
         ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }),
         ...(options.platform === undefined ? {} : { platform: options.platform }),
       }),

@@ -257,7 +257,13 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     asks: () => deviceAsks(db),
     local:
       icloudPlatform === "darwin"
-        ? createMacICloud({ platform: icloudPlatform, ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }) })
+        ? createMacICloud({
+            platform: icloudPlatform,
+            log: (level, event, fields) => {
+              logger.write(level, event, fields);
+            },
+            ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }),
+          })
         : null,
   });
   const runEnv = runEnvOf(options.runEnv ?? process.env);

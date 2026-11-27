@@ -1,6 +1,8 @@
+import { ICLOUD_SERVICES } from "@chaeyn/maru-protocol";
 import type { McpToolList } from "../connectors/connectors.js";
 
-export const ICLOUD_SERVICES = ["calendar", "reminders", "contacts", "mail"] as const;
+export { ICLOUD_SERVICES };
+
 export type ICloudService = (typeof ICLOUD_SERVICES)[number];
 
 const DATE_HELP = "YYYY-MM-DD for a whole day, or an ISO date-time with Z or an offset, like 2026-11-30T09:00:00+09:00.";
