@@ -33,6 +33,8 @@ import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import type { LastChatStore } from './lastChat'
+import { botConnection, useMaruServerView } from './connection'
+import { useQueueDispatch } from './queueDispatch'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
@@ -59,6 +61,7 @@ type Overlay =
 function Panel() {
   const { store, platform, versions, connection, workspaceLayout } = useAssistant()
   const state = useAssistantState()
+  const serverView = useMaruServerView(connection?.maruServer)
   const [collapsed, setCollapsed] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
@@ -81,6 +84,7 @@ function Panel() {
   }
 
   useEffect(() => store.start(), [store])
+  useQueueDispatch(store, botConnection(state.index, serverView).connected)
   useEffect(() => appearanceStore.start(), [])
   useEffect(() => notificationSettingsStore.start(), [])
   useEffect(() => {

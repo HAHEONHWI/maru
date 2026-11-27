@@ -168,6 +168,7 @@ export type AssistantState = {
   optimistic: OptimisticOverlay
   rosterOrder: string[]
   chatActivity: Record<string, number>
+  synced: boolean
 }
 
 export type LocalEvent =
@@ -233,6 +234,7 @@ export const initialState: AssistantState = {
   optimistic: emptyOptimistic,
   rosterOrder: [],
   chatActivity: {},
+  synced: false,
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -630,7 +632,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     case 'optimistic':
       return withOptimisticView(state, event.optimistic)
     case 'snapshot': {
-      const indexed = applyPush(state, { type: 'index', index: event.index })
+      const indexed = applyPush({ ...state, synced: true }, { type: 'index', index: event.index })
       return (event.subagents ?? []).reduce(applySubagent, event.runs.reduce(applyRun, indexed))
     }
     case 'run':
@@ -829,7 +831,9 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
         [event.sessionKey]: [...(state.outbox[event.sessionKey] ?? []), entry],
       }
       const view =
-        state.view?.kind === 'agent' && state.view.session === null
+        state.view?.kind === 'agent' &&
+        state.view.session === null &&
+        agentIdFromKey(event.sessionKey) === state.view.agentId
           ? { ...state.view, session: { kind: 'draft' as const, key: event.sessionKey } }
           : state.view
       return withView({ ...state, outbox }, view)
@@ -1213,6 +1217,7 @@ export type SendOptions = {
   replaceId?: string
   attachments?: Message['attachments']
   queueMode?: ChatQueueMode
+  keepCompose?: boolean
 }
 
 function browserStorage(): Storage | null {
@@ -1636,9 +1641,10 @@ export function createAssistantStore(
     },
     async send(text, files, target, options = {}) {
       const view = state.view
-      if (!view) return
       const sessionKey =
-        target ?? view.session?.key ?? (view.kind === 'agent' ? mainSessionKey(view.agentId) : null)
+        target ??
+        view?.session?.key ??
+        (view?.kind === 'agent' ? mainSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const { replyTo, replaceId } = options
       const linked = replyTo && isServerMessageId(replyTo.id) ? replyTo.id : undefined
@@ -1660,7 +1666,9 @@ export function createAssistantStore(
         tool: null,
         ...(linked && replyTo ? { replyTo } : {}),
       }
-      if (state.compose?.sessionKey === sessionKey) dispatch({ type: 'compose', intent: null })
+      if (!options.keepCompose && state.compose?.sessionKey === sessionKey) {
+        dispatch({ type: 'compose', intent: null })
+      }
       if (replaceId) dispatch({ type: 'truncate', sessionKey, messageId: replaceId })
       dispatch({ type: 'outbox-add', sessionKey, message })
       let delivery: Delivery

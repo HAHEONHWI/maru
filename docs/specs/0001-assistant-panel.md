@@ -98,6 +98,9 @@ The composer stays open while a run is in progress. A message entered with Enter
 | Delete | Remove the item from the queue |
 
 - The queue is kept in `localStorage` per session key so it can be restored after a reload. Attachments are kept only in memory; what is saved and restored is the text.
+- Dispatch follows state, not the open chat. The main window runs one dispatcher: whenever a session has queued items, the server is connected, the first snapshot has landed, and that session has no turn of its own running, the first item is sent. This holds while another chat or screen is open and after a reload or restart. Running Workers and subagents do not hold the queue.
+- One item goes per turn. After an item is sent, the next waits until a new turn for that session starts and ends, or 30 s pass after delivery with no new turn. Send now goes through the same path, so the item it takes is sent once and the rest wait for the turn it starts.
+- Pop-out windows enqueue into the same `localStorage` queue and do not dispatch; the main window picks their items up through the `storage` event.
 - When no run is in progress, Send is an immediate `conversation.send` as before. Stop is shown only during a run.
 - The server holds waiting turns, and `conversation.queue.*` edits, reorders, deletes, and sends them now. The client `localStorage` queue is not used (spec 0027 §2.3).
 

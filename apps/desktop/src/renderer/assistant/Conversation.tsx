@@ -51,6 +51,7 @@ import {
 import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
+import { sendQueuedNow } from './queueDispatch'
 import { directMentionMembers } from './directMentions'
 import { EMPTY_MENTION_MEMBERS, type MentionTarget, type MessageActions } from './thread-context'
 import { messageTargets, replyQuote, replyRef } from './messages'
@@ -423,8 +424,6 @@ export function Conversation({
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
-  const wasRunning = useRef(running)
-  const suppressAutoDispatch = useRef(new Set<string>())
   const agentId = agent?.id ?? null
   const jobsSnapshot = useJobs(agentId, openKey)
   const { listing: runsListing } = useRuns()
@@ -476,16 +475,6 @@ export function Conversation({
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
   )
-
-  useEffect(() => {
-    const sessionKey = openKey
-    const finished = wasRunning.current && !running
-    wasRunning.current = running
-    if (!sessionKey || !finished) return
-    if (suppressAutoDispatch.current.has(sessionKey)) return
-    const next = messageQueueStore.takeNext(sessionKey)
-    if (next) void store.send(next.text, next.files, sessionKey)
-  }, [openKey, running, store])
 
   useEffect(() => {
     if (jobsSnapshot) botComputerStore.reportWorkers(jobsSnapshot.agentId, workers)
@@ -683,16 +672,7 @@ export function Conversation({
             {openKey && (
               <MessageQueue
                 sessionKey={openKey}
-                onSendNow={(id) => {
-                  const item = messageQueueStore.takeById(openKey, id)
-                  if (!item) return
-                  suppressAutoDispatch.current.add(openKey)
-                  void store
-                    .send(item.text, item.files, openKey, { queueMode: 'interrupt' })
-                    .finally(() => {
-                      suppressAutoDispatch.current.delete(openKey)
-                    })
-                }}
+                onSendNow={(id) => sendQueuedNow(store, openKey, id)}
               />
             )}
             <ChatComposer

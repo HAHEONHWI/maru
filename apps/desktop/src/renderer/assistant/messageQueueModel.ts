@@ -66,6 +66,10 @@ function persist(sessionKey: string, queue: SessionQueue): void {
   saveAll(stored.length ? { ...all, [sessionKey]: stored } : withoutSession(all, sessionKey))
 }
 
+export function storedSessions(): string[] {
+  return Object.keys(loadAll())
+}
+
 export function loadQueue(sessionKey: string): SessionQueue {
   return (loadAll()[sessionKey] ?? []).map(({ id, text }) => ({ id, text, files: [] }))
 }
@@ -138,9 +142,11 @@ type Listener = () => void
 export function createMessageQueueStore(options?: {
   load?: (sessionKey: string) => SessionQueue
   persist?: (sessionKey: string, queue: SessionQueue) => void
+  stored?: () => string[]
 }) {
   const load = options?.load ?? loadQueue
   const write = options?.persist ?? persist
+  const stored = options?.stored ?? storedSessions
   const queues = new Map<string, SessionQueue>()
   const listeners = new Set<Listener>()
 
@@ -212,9 +218,32 @@ export function createMessageQueueStore(options?: {
     replace(sessionKey: string, queue: SessionQueue): void {
       writeQueue(sessionKey, read(sessionKey), queue)
     },
+    sessions(): string[] {
+      const keys = new Set(stored())
+      for (const [sessionKey, queue] of queues) if (queue.length) keys.add(sessionKey)
+      return [...keys]
+    },
+    reload(): void {
+      for (const [sessionKey, before] of queues) {
+        const files = new Map(before.map((item) => [item.id, item.files]))
+        const loaded = load(sessionKey).map((item) => ({
+          ...item,
+          files: files.get(item.id) ?? item.files,
+        }))
+        const unstored = before.filter((item) => !item.text.trim())
+        queues.set(sessionKey, [...loaded, ...unstored])
+      }
+      notify()
+    },
   }
 }
 
 export type MessageQueueStore = ReturnType<typeof createMessageQueueStore>
 
 export const messageQueueStore = createMessageQueueStore()
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY || event.key === null) messageQueueStore.reload()
+  })
+}
