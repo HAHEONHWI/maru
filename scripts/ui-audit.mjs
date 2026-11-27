@@ -523,6 +523,12 @@ export const STATES = [
     reveal: ".connector-signin",
   },
   {
+    id: "connectors-google",
+    scenario: "server",
+    enter: ["connectors", "google"],
+    reveal: ".connector-signin",
+  },
+  {
     id: "connectors-custom",
     scenario: "server",
     enter: ["connectors", "custom"],
@@ -2371,6 +2377,16 @@ export async function enterState(action, arg, mac) {
     if (arg === "error") globalThis.__maruConnectPace = "fail";
     if (arg === "toast") delete globalThis.__maruConnectPace;
     if (arg === "connecting" || arg === "error" || arg === "toast") {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      for (const [label, value] of [
+        ["Client ID", "test-client.apps.googleusercontent.com"],
+        ["Client secret", "test-secret"],
+      ]) {
+        const input = await wait(() => document.querySelector(`input[aria-label='${label}']`), label);
+        if (setter) setter.call(input, value);
+        else input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
       const connect = await wait(
         () => document.querySelector("button[aria-label='Connect Gmail']"),
         "Connect Gmail",
@@ -2432,6 +2448,14 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
         "client fields",
+      );
+    }
+    if (arg === "google") {
+      await press("button[aria-label='Add Google Drive account']", "Add Google Drive account");
+      await wait(() => document.querySelector(".connector-signin .google-client-guide"), "Google client guide");
+      await wait(
+        () => document.querySelectorAll(".connector-signin .settings-row").length === 3,
+        "Google client fields",
       );
     }
     if (arg === "remove") {

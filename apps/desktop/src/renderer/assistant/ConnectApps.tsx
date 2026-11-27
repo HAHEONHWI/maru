@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useRef, useState } from 'react'
+import { GOOGLE_PLUGINS } from '../../shared/google-workspace'
 import type {
   ServerCatalogPlugin,
   ServerConnector,
@@ -26,6 +27,7 @@ import {
   type ConnectWay,
 } from './connect-apps'
 import { connectStoreEmpty } from './connect-apps-empty'
+import { GoogleClientGuide } from './GoogleClientGuide'
 import { t as translate, useT } from '../i18n'
 import './connect-apps.css'
 import { usePortalContainer } from './context'
@@ -34,6 +36,13 @@ import { IconButton } from './ui'
 import { useServerConnectors } from './useServerConnectors'
 
 type Phase = 'idle' | 'connecting' | 'connected' | 'error'
+
+const GOOGLE_CLIENT_ID = 'google-client-id'
+const GOOGLE_CLIENT_SECRET = 'google-client-secret'
+
+function googleClient(plugin: ServerCatalogPlugin, auth: string | undefined): boolean {
+  return auth === 'oauth' && GOOGLE_PLUGINS.has(plugin.id)
+}
 
 type CatalogState =
   | { kind: 'loading' }
@@ -145,11 +154,20 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
       setError(t('connectors.apps.enterEveryField'))
       return
     }
+    const google = googleClient(plugin, connector.auth)
+    const clientId = values[GOOGLE_CLIENT_ID]?.trim() ?? ''
+    const clientSecret = values[GOOGLE_CLIENT_SECRET]?.trim() ?? ''
+    if (google && (clientId === '' || clientSecret === '')) {
+      setPhase('error')
+      setError(t('connectors.google.missing'))
+      return
+    }
     await run(plugin, {
       connector: connector.id,
       label: 'primary',
       plugin: plugin.id,
       ...(connector.auth === 'key' ? { fields: keyValues(connector, values) } : {}),
+      ...(google ? { clientId, clientSecret } : {}),
     })
   }
 
@@ -224,7 +242,9 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         onConnect={(plugin) =>
           openDetail(
             plugin,
-            macConnector(plugin, thisMac) === null && passwordConnector(plugin)?.auth !== 'key',
+            macConnector(plugin, thisMac) === null &&
+              passwordConnector(plugin)?.auth !== 'key' &&
+              !googleClient(plugin, passwordConnector(plugin)?.auth),
           )
         }
         onConnected={() => setView('connected')}
@@ -464,6 +484,34 @@ function AppDetail({
             </label>
           ))}
         </div>
+      ) : null}
+      {connector !== null && !connected && googleClient(plugin, connector.auth) ? (
+        <>
+          <GoogleClientGuide />
+          <div className="connect-apps-fields">
+            <label>
+              {t('connectors.clientId')}
+              <input
+                aria-label={t('connectors.clientId')}
+                autoComplete="off"
+                spellCheck={false}
+                value={fields[GOOGLE_CLIENT_ID] ?? ''}
+                onChange={(event) => onField(GOOGLE_CLIENT_ID, event.target.value)}
+              />
+            </label>
+            <label>
+              {t('connectors.clientSecret')}
+              <input
+                aria-label={t('connectors.clientSecret')}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={fields[GOOGLE_CLIENT_SECRET] ?? ''}
+                onChange={(event) => onField(GOOGLE_CLIENT_SECRET, event.target.value)}
+              />
+            </label>
+          </div>
+        </>
       ) : null}
       <button
         type="button"

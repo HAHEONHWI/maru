@@ -7030,6 +7030,42 @@ p.subscription-add-note {
   border-top: var(--hairline) solid var(--border-secondary-translucent);
 }
 
+.google-client-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border-secondary-translucent);
+  text-align: start;
+}
+
+.connect-card-form .google-client-guide {
+  padding: var(--space-3) 0;
+}
+
+.google-client-guide-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.google-client-guide-text,
+.google-client-guide-steps {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.google-client-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-4);
+}
+
 .connector-connection-row {
   align-items: flex-start;
 }

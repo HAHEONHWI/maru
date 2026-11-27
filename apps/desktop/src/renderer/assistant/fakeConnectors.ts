@@ -120,6 +120,27 @@ function seed(): ServerConnector[] {
       connections: [],
     },
     {
+      id: 'drive',
+      title: 'Google Drive',
+      plugin: 'google-drive',
+      transport: 'http',
+      target: 'https://drivemcp.googleapis.com/mcp/v1self',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: [
+        connection('drive', 'school', {
+          isDefault: true,
+          account: 'school@example.com',
+          tools: [
+            tool('search_files', 'read', 'Search Drive for files.'),
+            tool('read_file_content', 'read', 'Read the text of a file.'),
+            tool('trash_file', 'irreversible', 'Move a file to the trash.'),
+          ],
+        }),
+      ],
+    },
+    {
       id: 'wiki',
       title: 'Team wiki',
       plugin: null,
@@ -248,8 +269,9 @@ const CATALOG: ServerCatalogPlugin[] = [
   }),
   catalogPlugin('google-drive', 'Google Drive', 'Files.', {
     category: 'productivity',
-    description: 'Find files and share them.',
+    description: 'Find, read, and update files.',
     recommended: true,
+    installed: true,
     website: 'https://drive.google.com',
     icon: 'google-drive',
     connectors: [{ id: 'drive', title: 'Google Drive', auth: 'oauth', keyFields: [] }],

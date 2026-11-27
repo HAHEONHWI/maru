@@ -342,6 +342,63 @@ describe('Settings → Connectors on Maru Server', () => {
     )
   })
 
+  it('guides a Google account to its own agentic client and sends both values to the sign-in', async () => {
+    const server = await startServer()
+    server.setConnector(
+      testConnector('drive', {
+        title: 'Google Drive',
+        target: { transport: 'http', url: 'https://drivemcp.googleapis.com/mcp/v1self' },
+        connections: [testConnection('drive', 'home', { account: 'home@example.com' })],
+      }),
+    )
+    const seen: { clientId?: string; clientSecret?: string; serverUrl: string }[] = []
+    const view = await renderSettings(server, async (input) => {
+      seen.push({
+        serverUrl: input.serverUrl,
+        ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
+        ...(input.clientSecret === undefined ? {} : { clientSecret: input.clientSecret }),
+      })
+      return {
+        ok: true,
+        credential: {
+          issuer: 'https://accounts.google.com',
+          tokenEndpoint: 'https://oauth2.googleapis.com/token',
+          clientId: input.clientId ?? '',
+          accessToken: 'access-1',
+          refreshToken: 'refresh-1',
+          expiresAt: '2026-11-20T10:00:00.000Z',
+          scopes: ['https://www.googleapis.com/auth/drive.readonly'],
+          resource: input.serverUrl,
+          account: 'school@example.com',
+        },
+      }
+    })
+    const drive = card(view, 'Google Drive')
+    await click(drive.getByRole('button', { name: 'Add Google Drive account' }))
+    expect(drive.getByRole('region', { name: 'Your Google client' })).toBeTruthy()
+    const guide = drive.getByRole('link', { name: 'Open Google Cloud console' })
+    expect(guide.getAttribute('href')).toContain('isAgent=true')
+    expect(drive.queryByRole('switch', { name: 'Use my own app' })).toBeNull()
+    const signIn = drive.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement
+    fireEvent.change(drive.getByLabelText('Client ID'), {
+      target: { value: 'test-client.apps.googleusercontent.com' },
+    })
+    expect(signIn.disabled).toBe(true)
+    fireEvent.change(drive.getByLabelText('Client secret'), { target: { value: 'test-secret' } })
+    expect(signIn.disabled).toBe(false)
+    await click(signIn)
+    await vi.waitFor(() =>
+      expect(server.connectionAdds.at(-1)).toMatchObject({ id: 'drive-school', label: 'school' }),
+    )
+    expect(seen).toEqual([
+      {
+        serverUrl: 'https://drivemcp.googleapis.com/mcp/v1self',
+        clientId: 'test-client.apps.googleusercontent.com',
+        clientSecret: 'test-secret',
+      },
+    ])
+  })
+
   it('adds a key account, saves notes, and shows the tools with effects', async () => {
     const server = await startServer()
     server.setConnector(

@@ -49,10 +49,10 @@ const CREDENTIAL = {
   refreshToken: 'refresh-1',
   expiresAt: '2026-11-20T10:00:00.000Z',
   scopes: ['read'],
-  resource: 'https://google.maru.chaeyn.com/mcp/gmail',
+  resource: 'https://gmailmcp.googleapis.com/mcp/v1self',
 }
 
-const GMAIL_URL = 'https://google.maru.chaeyn.com/mcp/gmail'
+const GMAIL_URL = 'https://gmailmcp.googleapis.com/mcp/v1self'
 
 async function startServer() {
   const server = await FakeMaruServer.start()
@@ -92,7 +92,7 @@ async function startServer() {
       connectors: [
         testConnector('calendar', {
           title: 'Google Calendar',
-          target: { transport: 'http', url: 'https://google.maru.chaeyn.com/mcp/calendar' },
+          target: { transport: 'http', url: 'https://calendarmcp.googleapis.com/mcp/v1self' },
           auth: 'oauth',
         }),
       ],
@@ -189,10 +189,12 @@ async function click(element: HTMLElement) {
 describe('Connect apps dialog', () => {
   it('searches, filters, and connects Gmail', async () => {
     const urls: string[] = []
+    const clients: (string | undefined)[][] = []
     const server = await startServer()
     const api = apiOf(
       await openClient(server, async (input) => {
         urls.push(input.serverUrl)
+        clients.push([input.clientId, input.clientSecret])
         return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
       }),
     )
@@ -214,11 +216,19 @@ describe('Connect apps dialog', () => {
     expect(view.queryByRole('button', { name: 'Google Calendar' })).toBeNull()
 
     await click(view.getByRole('button', { name: 'Gmail' }))
+    expect(await view.findByRole('link', { name: 'Open Google Cloud console' })).toBeTruthy()
     await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    expect((await view.findByRole('alert')).textContent).toBe(
+      'Enter the client ID and client secret of your Google client.',
+    )
+    expect(urls).toEqual([])
+    fillGoogleClient(view)
+    await click(view.getByRole('button', { name: 'Retry Gmail' }))
     await vi.waitFor(() => {
       expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
     })
     expect(urls).toEqual([GMAIL_URL])
+    expect(clients).toEqual([['test-client.apps.googleusercontent.com', 'test-secret']])
     expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
     expect(view.getByRole('status').textContent).toContain('Added Gmail')
   })
@@ -236,8 +246,17 @@ describe('Connect apps dialog', () => {
     )
     await view.findByRole('button', { name: 'Gmail' })
     await click(view.getByRole('button', { name: 'Gmail' }))
+    await view.findByLabelText('Client ID')
+    fillGoogleClient(view)
     await click(await view.findByRole('button', { name: 'Connect Gmail' }))
     expect((await view.findByRole('alert')).textContent).toContain('The window was closed.')
     expect(view.getByRole('button', { name: 'Retry Gmail' })).toBeTruthy()
   })
 })
+
+function fillGoogleClient(view: { getByLabelText(text: string): HTMLElement }): void {
+  fireEvent.change(view.getByLabelText('Client ID'), {
+    target: { value: 'test-client.apps.googleusercontent.com' },
+  })
+  fireEvent.change(view.getByLabelText('Client secret'), { target: { value: 'test-secret' } })
+}

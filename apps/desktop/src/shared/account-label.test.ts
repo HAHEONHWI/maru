@@ -3,23 +3,26 @@ import {
   ACCOUNT_LABEL_REQUIRED,
   chooseAccountLabel,
   freeAccountLabel,
-  isGoogleGatewayUrl,
   labelFromEmail,
   type AccountLabelConnector,
 } from './account-label'
+import { isGoogleAccountUrl, isGoogleWorkspaceUrl } from './google-workspace'
 
 const gmail: AccountLabelConnector = {
   id: 'gmail',
   auth: 'oauth',
-  target: { transport: 'http', url: 'https://google.maru.chaeyn.com/mcp/gmail' },
+  target: { transport: 'http', url: 'https://gmailmcp.googleapis.com/mcp/v1self' },
   connections: [],
 }
 
 describe('Google account labels', () => {
   it('turns the mailbox into a free slug and keeps a typed label', () => {
-    expect(isGoogleGatewayUrl('https://google.maru.chaeyn.com/mcp/calendar')).toBe(true)
-    expect(isGoogleGatewayUrl('https://google.maru.chaeyn.com/mcp/gmail/')).toBe(true)
-    expect(isGoogleGatewayUrl('https://notes.example.com/mcp')).toBe(false)
+    expect(isGoogleWorkspaceUrl('https://calendarmcp.googleapis.com/mcp/v1self')).toBe(true)
+    expect(isGoogleWorkspaceUrl('https://people.googleapis.com/mcp/v1')).toBe(true)
+    expect(isGoogleWorkspaceUrl('https://gmailmcp.googleapis.com.example.com/mcp/v1')).toBe(false)
+    expect(isGoogleWorkspaceUrl('https://google.maru.chaeyn.com/mcp/gmail')).toBe(false)
+    expect(isGoogleAccountUrl('https://google.maru.chaeyn.com/mcp/gmail/')).toBe(true)
+    expect(isGoogleAccountUrl('https://notes.example.com/mcp')).toBe(false)
     expect(labelFromEmail('home.school@example.com')).toBe('home-school')
     expect(labelFromEmail('school@example.com')).toBe('school')
     expect(freeAccountLabel('a'.repeat(32), new Set(['a'.repeat(32)]))).toBe(`${'a'.repeat(30)}-2`)

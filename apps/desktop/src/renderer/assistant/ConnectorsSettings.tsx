@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { useId, useState, type FormEvent } from 'react'
-import { isGoogleGatewayUrl } from '../../shared/account-label'
+import { isGoogleAccountUrl, isGoogleWorkspaceUrl } from '../../shared/google-workspace'
 import { formatList, useT } from '../i18n'
 import {
   connectionAddress,
@@ -15,6 +15,7 @@ import { usePortalContainer } from './context'
 import { Icon } from './icons'
 import { ConnectAppsDialog } from './ConnectApps'
 import { ConnectorAddForms } from './ConnectorAddForms'
+import { GoogleClientGuide } from './GoogleClientGuide'
 import { ConnectionStateLine, StatusLine } from './connectorStatus'
 import { resultNotice, type Notice } from './connectorView'
 import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
@@ -333,14 +334,15 @@ export function SignInForm({
     existing === null &&
     target.label === undefined &&
     connector.auth === 'oauth' &&
-    isGoogleGatewayUrl(connector.target)
+    isGoogleAccountUrl(connector.target)
+  const googleClient = connector.auth === 'oauth' && isGoogleWorkspaceUrl(connector.target)
   const [label, setLabel] = useState(
     existing?.label ??
       target.label ??
       (googleNew || connector.connections.length > 0 ? '' : 'default'),
   )
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [ownApp, setOwnApp] = useState(target.ownApp ?? false)
+  const [ownApp, setOwnApp] = useState(googleClient || (target.ownApp ?? false))
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [busy, setBusy] = useState(false)
@@ -350,7 +352,11 @@ export function SignInForm({
   const missingKey =
     connector.auth === 'key' &&
     connector.keyFields.some((field) => field.secret && !(fields[field.id] ?? '').trim())
-  const ready = labelOk && !missingKey && (!ownApp || clientId.trim() !== '')
+  const ready =
+    labelOk &&
+    !missingKey &&
+    (!ownApp || clientId.trim() !== '') &&
+    (!googleClient || clientSecret.trim() !== '')
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -445,24 +451,27 @@ export function SignInForm({
             </div>
           </div>
         ))}
+      {googleClient && <GoogleClientGuide />}
       {connector.auth === 'oauth' && (
         <>
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <span className="settings-row-label">{t('connectors.ownApp')}</span>
-              <span className="settings-row-description">{t('connectors.ownAppHint')}</span>
+          {!googleClient && (
+            <div className="settings-row">
+              <div className="settings-row-text">
+                <span className="settings-row-label">{t('connectors.ownApp')}</span>
+                <span className="settings-row-description">{t('connectors.ownAppHint')}</span>
+              </div>
+              <div className="settings-row-control">
+                <Switch.Root
+                  className="switch"
+                  checked={ownApp}
+                  onCheckedChange={setOwnApp}
+                  aria-label={t('connectors.ownApp')}
+                >
+                  <Switch.Thumb className="switch-thumb" />
+                </Switch.Root>
+              </div>
             </div>
-            <div className="settings-row-control">
-              <Switch.Root
-                className="switch"
-                checked={ownApp}
-                onCheckedChange={setOwnApp}
-                aria-label={t('connectors.ownApp')}
-              >
-                <Switch.Thumb className="switch-thumb" />
-              </Switch.Root>
-            </div>
-          </div>
+          )}
           {ownApp && (
             <>
               <div className="settings-row">
@@ -489,7 +498,9 @@ export function SignInForm({
                     {t('connectors.clientSecret')}
                   </label>
                   <span className="settings-row-description">
-                    {t('connectors.clientSecretHint')}
+                    {googleClient
+                      ? t('connectors.google.secretHint')
+                      : t('connectors.clientSecretHint')}
                   </span>
                 </div>
                 <div className="settings-row-control">
