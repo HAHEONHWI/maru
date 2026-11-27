@@ -1,4 +1,5 @@
 import type { ApprovalRequest } from '../../shared/approvals'
+import { useT } from '../i18n'
 import { formatCountdown } from './countdown'
 import { useApprovals, useNow } from './useApprovals'
 import { useDecision } from './useDecision'
@@ -10,13 +11,14 @@ export function ApprovalDock({
   readonly sessionKey: string
   readonly botName: string | null
 }) {
+  const t = useT()
   const snapshot = useApprovals()
   const now = useNow(1000)
   const pending = (snapshot?.pending ?? []).filter((request) => request.sessionKey === sessionKey)
   if (pending.length === 0) return null
 
   return (
-    <div className="approval-dock" role="group" aria-label="Waiting for your approval">
+    <div className="approval-dock" role="group" aria-label={t('approvals.waiting')}>
       {pending.map((request) => (
         <ApprovalPrompt
           key={request.id}
@@ -41,6 +43,7 @@ function ApprovalPrompt({
   readonly canResolve: boolean
   readonly botName: string | null
 }) {
+  const t = useT()
   const { sending, confirming, error, destructive, decide } = useDecision(request)
   const expired = request.expiresAtMs !== null && request.expiresAtMs <= now
   const disabled = sending || expired || !canResolve
@@ -49,7 +52,7 @@ function ApprovalPrompt({
     <section className="approval-prompt" data-destructive={destructive || undefined}>
       <header className="approval-prompt-head">
         <span className="approval-prompt-title">
-          {botName ? `${botName} is waiting for your approval` : 'Waiting for your approval'}
+          {botName ? t('approvals.botWaiting', { name: botName }) : t('approvals.waiting')}
         </span>
         {request.expiresAtMs !== null && (
           <span className="approval-countdown">{formatCountdown(request.expiresAtMs, now)}</span>
@@ -58,9 +61,7 @@ function ApprovalPrompt({
       <pre className="approval-action approval-prompt-action">
         <code>{request.detail ?? request.action}</code>
       </pre>
-      {destructive && (
-        <p className="approval-warning">This looks destructive. Check it before approving.</p>
-      )}
+      {destructive && <p className="approval-warning">{t('approvals.destructive')}</p>}
       <div className="approval-prompt-actions">
         <button
           type="button"
@@ -68,7 +69,7 @@ function ApprovalPrompt({
           disabled={disabled}
           onClick={() => void decide('deny')}
         >
-          Deny
+          {t('approvals.deny')}
         </button>
         <button
           type="button"
@@ -77,7 +78,7 @@ function ApprovalPrompt({
           disabled={disabled}
           onClick={() => void decide('allow-once')}
         >
-          {confirming ? 'Approve anyway?' : 'Approve once'}
+          {confirming ? t('approvals.approveAnyway') : t('approvals.approveOnce')}
         </button>
       </div>
       {error && (

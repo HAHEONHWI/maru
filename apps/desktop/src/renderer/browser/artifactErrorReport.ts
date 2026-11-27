@@ -1,11 +1,11 @@
+import { t } from '../i18n'
 import type { ArtifactPageError } from './artifactPageErrors'
 
 export const MAX_REPORT_ERRORS = 5
 export const MAX_REPORT_CHARS = 2000
 
 function header(pageName: string, total: number): string {
-  const noun = total === 1 ? 'error' : 'errors'
-  return `The page "${pageName}" reported ${String(total)} ${noun}.`
+  return t('browser.errors.report', { page: pageName, count: total })
 }
 
 export function artifactErrorReport(

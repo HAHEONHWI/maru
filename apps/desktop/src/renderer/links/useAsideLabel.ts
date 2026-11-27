@@ -1,24 +1,29 @@
 import { useEffect, useState } from 'react'
+import { useT, type T } from '../i18n'
 
 let cachedBrowserName: string | null = null
 let inflight: Promise<string> | null = null
 
+export function asideLabelFor(t: T, browserName: string | null): string {
+  return browserName ? t('browser.openIn', { name: browserName }) : t('browser.openInBrowser')
+}
+
 function loadBrowserName(): Promise<string> {
-  if (cachedBrowserName) return Promise.resolve(cachedBrowserName)
+  if (cachedBrowserName !== null) return Promise.resolve(cachedBrowserName)
   if (inflight) return inflight
   const api = typeof window !== 'undefined' ? window.maru?.browser : undefined
   if (!api?.defaultBrowserName) {
-    cachedBrowserName = 'browser'
+    cachedBrowserName = ''
     return Promise.resolve(cachedBrowserName)
   }
   inflight = api
     .defaultBrowserName()
     .then((name) => {
-      cachedBrowserName = name || 'browser'
+      cachedBrowserName = name || ''
       return cachedBrowserName
     })
     .catch(() => {
-      cachedBrowserName = 'browser'
+      cachedBrowserName = ''
       return cachedBrowserName
     })
     .finally(() => {
@@ -28,19 +33,18 @@ function loadBrowserName(): Promise<string> {
 }
 
 export function useAsideLabel(): string {
-  const [label, setLabel] = useState(() =>
-    cachedBrowserName ? `Open in ${cachedBrowserName}` : 'Open in browser',
-  )
+  const t = useT()
+  const [name, setName] = useState<string | null>(() => cachedBrowserName)
   useEffect(() => {
     let live = true
-    void loadBrowserName().then((name) => {
-      if (live) setLabel(`Open in ${name}`)
+    void loadBrowserName().then((next) => {
+      if (live) setName(next)
     })
     return () => {
       live = false
     }
   }, [])
-  return label
+  return asideLabelFor(t, name)
 }
 
 export function resetAsideLabelCache(): void {

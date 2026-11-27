@@ -1,27 +1,29 @@
 import type { ServerApprovalsState } from '../../shared/approvals'
+import { t as translate, useT } from '../i18n'
 import { ApprovalCard } from './ApprovalCard'
 import { useApprovals, useNow } from './useApprovals'
 
 function statusText(state: ServerApprovalsState | undefined): string | null {
-  return state === 'offline' ? 'Maru Server is offline. Reconnecting…' : null
+  return state === 'offline' ? translate('approvals.offline') : null
 }
 
 export function ApprovalsSection() {
+  const t = useT()
   const snapshot = useApprovals()
   const now = useNow(1000)
   const pending = snapshot?.pending ?? []
   const status = statusText(snapshot?.state)
 
   return (
-    <section id="approvals" className="approvals" aria-label="Approvals">
-      <h2>Approvals</h2>
+    <section id="approvals" className="approvals" aria-label={t('approvals.title')}>
+      <h2>{t('approvals.title')}</h2>
       {status && (
         <p className="approvals-status" role="status">
           {status}
         </p>
       )}
       {pending.length === 0 ? (
-        <p className="approvals-empty">Nothing is waiting for your approval.</p>
+        <p className="approvals-empty">{t('approvals.empty')}</p>
       ) : (
         <ul className="approvals-list">
           {pending.map((request) => (

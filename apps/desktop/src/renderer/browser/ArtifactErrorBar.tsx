@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
+import { useT } from '../i18n'
 import type { ArtifactPageError } from './artifactPageErrors'
 import './ArtifactErrorBar.css'
 
@@ -13,16 +14,16 @@ export function ArtifactErrorBar({
   onAskFix(): void
   askUnavailableReason?: string | null
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const listId = useId()
   const count = errors.length
-  const noun = count === 1 ? 'error' : 'errors'
 
   return (
     <div className="artifact-error-bar">
       <div className="artifact-error-bar-row">
         <Icon name="alert" size={14} />
-        <span className="artifact-error-bar-count">{`This page reported ${String(count)} ${noun}`}</span>
+        <span className="artifact-error-bar-count">{t('browser.errors.count', { count })}</span>
         <div className="artifact-error-bar-actions">
           <button
             type="button"
@@ -31,22 +32,22 @@ export function ArtifactErrorBar({
             aria-controls={listId}
             onClick={() => setOpen((current) => !current)}
           >
-            {open ? 'Hide' : 'Show'}
+            {open ? t('browser.errors.hide') : t('browser.errors.show')}
           </button>
           {askUnavailableReason ? (
             <Hint label={askUnavailableReason} side="bottom">
               <button
                 type="button"
                 className="artifact-error-bar-button"
-                aria-label={`Ask the bot to fix it. ${askUnavailableReason}`}
+                aria-label={t('browser.errors.askFixUnavailable', { reason: askUnavailableReason })}
                 aria-disabled="true"
               >
-                Ask the bot to fix it
+                {t('browser.errors.askFix')}
               </button>
             </Hint>
           ) : (
             <button type="button" className="artifact-error-bar-button" onClick={onAskFix}>
-              Ask the bot to fix it
+              {t('browser.errors.askFix')}
             </button>
           )}
         </div>

@@ -1,14 +1,21 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { BrowserHistoryEntry } from '../../shared/browser'
+import { useT } from '../i18n'
+import { asideLabelFor } from '../links/useAsideLabel'
 
 export type BrowserChromeSnapshot = {
   readonly history: readonly BrowserHistoryEntry[]
   readonly asideLabel: string
 }
 
-let snapshot: BrowserChromeSnapshot = {
+type ChromeState = {
+  readonly history: readonly BrowserHistoryEntry[]
+  readonly browserName: string | null
+}
+
+let snapshot: ChromeState = {
   history: [],
-  asideLabel: 'Open in browser',
+  browserName: null,
 }
 const listeners = new Set<() => void>()
 let stopHistory: (() => void) | null = null
@@ -28,7 +35,7 @@ function ensureStarted(): void {
     emit()
   })
   void api.defaultBrowserName().then((name) => {
-    snapshot = { ...snapshot, asideLabel: `Open in ${name}` }
+    snapshot = { ...snapshot, browserName: name || null }
     emit()
   })
   stopHistory = api.onHistoryChange((history) => {
@@ -51,7 +58,12 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useBrowserChrome(): BrowserChromeSnapshot {
-  return useSyncExternalStore(subscribe, () => snapshot)
+  const t = useT()
+  const state = useSyncExternalStore(subscribe, () => snapshot)
+  return useMemo(
+    () => ({ history: state.history, asideLabel: asideLabelFor(t, state.browserName) }),
+    [state, t],
+  )
 }
 
 export function resetBrowserChromeStore(): void {
@@ -59,5 +71,5 @@ export function resetBrowserChromeStore(): void {
   stopHistory = null
   started = false
   listeners.clear()
-  snapshot = { history: [], asideLabel: 'Open in browser' }
+  snapshot = { history: [], browserName: null }
 }

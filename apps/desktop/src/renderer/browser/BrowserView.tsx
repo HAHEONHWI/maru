@@ -19,6 +19,7 @@ import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
+import { t as translate, useT, type T } from '../i18n'
 import { ArtifactControls } from './ArtifactControls'
 import { ArtifactErrorBar } from './ArtifactErrorBar'
 import { artifactErrorReport } from './artifactErrorReport'
@@ -80,23 +81,23 @@ type LoadFailureDetail = Event & {
 
 const CONSOLE_ERROR_LEVEL = 3
 
-function suggestionLabel(row: BrowserSuggestion): { title: string; detail: string } {
+function suggestionLabel(t: T, row: BrowserSuggestion): { title: string; detail: string } {
   if (row.kind === 'history') {
     return { title: row.title || displayHost(row.url), detail: row.url }
   }
   if (row.kind === 'navigate') {
-    return { title: `Go to ${row.label}`, detail: row.url }
+    return { title: t('browser.goTo', { label: row.label }), detail: row.url }
   }
-  return { title: `Search for ${row.query}`, detail: row.url }
+  return { title: t('browser.searchFor', { query: row.query }), detail: row.url }
 }
 
-function downloadProgress(row: BrowserDownloadRow): string {
-  if (row.state === 'completed') return 'Done'
-  if (row.state === 'cancelled') return 'Cancelled'
-  if (row.state === 'interrupted') return 'Interrupted'
-  if (row.totalBytes <= 0) return 'Downloading…'
+function downloadProgress(t: T, row: BrowserDownloadRow): string {
+  if (row.state === 'completed') return t('browser.download.done')
+  if (row.state === 'cancelled') return t('browser.download.cancelled')
+  if (row.state === 'interrupted') return t('browser.download.interrupted')
+  if (row.totalBytes <= 0) return t('browser.download.downloading')
   const pct = Math.min(100, Math.round((row.receivedBytes / row.totalBytes) * 100))
-  return `${pct}%`
+  return t('browser.download.percent', { percent: pct })
 }
 
 export function BrowserView({
@@ -104,7 +105,7 @@ export function BrowserView({
   src = '',
   zoom = 1,
   history = [],
-  asideLabel = 'Open in browser',
+  asideLabel,
   pointerPassthrough = false,
   active = false,
   downloads = [],
@@ -126,6 +127,8 @@ export function BrowserView({
   askFixUnavailableReason = null,
   onPagePrompt,
 }: BrowserViewProps) {
+  const t = useT()
+  const asideText = asideLabel ?? t('browser.openInBrowser')
   const webviewRef = useRef<ElectronWebview | null>(null)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const addressRef = useRef<HTMLInputElement | null>(null)
@@ -274,7 +277,7 @@ export function BrowserView({
     const onFail = (event: Event) => {
       const detail = event as LoadFailureDetail
       if (detail.isMainFrame !== false && detail.errorCode !== -3) {
-        const reason = detail.errorDescription || 'The page failed to load.'
+        const reason = detail.errorDescription || translate('browser.loadFailed')
         record('load', reason)
         setLoadError(reason)
       }
@@ -600,7 +603,7 @@ export function BrowserView({
     <div
       className={classes}
       role="region"
-      aria-label={artifact ? pageName : title || url || 'Browser'}
+      aria-label={artifact ? pageName : title || url || t('browser.browser')}
       data-passthrough={pointerPassthrough ? 'true' : 'false'}
       data-focused={focused ? 'true' : 'false'}
       tabIndex={-1}
@@ -612,12 +615,12 @@ export function BrowserView({
     >
       <div className="browser-view-header">
         <div className="browser-view-nav">
-          <Hint label="Back">
+          <Hint label={t('browser.back')}>
             <button
               type="button"
               className="icon-button"
               data-size="sm"
-              aria-label="Back"
+              aria-label={t('browser.back')}
               disabled={!canBack}
               onClick={() => webviewRef.current?.goBack()}
               onContextMenu={(event) => openHistoryMenu('back', event)}
@@ -625,12 +628,12 @@ export function BrowserView({
               <Icon name="chevronLeft" size={16} />
             </button>
           </Hint>
-          <Hint label="Forward">
+          <Hint label={t('browser.forward')}>
             <button
               type="button"
               className="icon-button"
               data-size="sm"
-              aria-label="Forward"
+              aria-label={t('browser.forward')}
               disabled={!canForward}
               onClick={() => webviewRef.current?.goForward()}
               onContextMenu={(event) => openHistoryMenu('forward', event)}
@@ -638,12 +641,12 @@ export function BrowserView({
               <Icon name="chevronRight" size={16} />
             </button>
           </Hint>
-          <Hint label={loadState === 'loading' ? 'Stop' : 'Reload'}>
+          <Hint label={loadState === 'loading' ? t('browser.stop') : t('browser.reload')}>
             <button
               type="button"
               className="icon-button"
               data-size="sm"
-              aria-label={loadState === 'loading' ? 'Stop' : 'Reload'}
+              aria-label={loadState === 'loading' ? t('browser.stop') : t('browser.reload')}
               onClick={() => {
                 if (loadState === 'loading') webviewRef.current?.stop()
                 else webviewRef.current?.reload()
@@ -669,7 +672,7 @@ export function BrowserView({
               role="combobox"
               data-editing={addressEditing ? 'true' : 'false'}
               value={addressEditing ? draft : displayHost(url) || draft}
-              aria-label="Address"
+              aria-label={t('browser.address')}
               aria-autocomplete="list"
               aria-controls={showSuggestions ? listId : undefined}
               aria-expanded={showSuggestions}
@@ -691,7 +694,7 @@ export function BrowserView({
             {showSuggestions && (
               <ul className="browser-view-suggestions" id={listId} role="listbox">
                 {suggestions.map((row, index) => {
-                  const label = suggestionLabel(row)
+                  const label = suggestionLabel(t, row)
                   return (
                     <li key={row.id} role="presentation">
                       <button
@@ -716,12 +719,12 @@ export function BrowserView({
 
         <div className="browser-view-actions">
           {artifact ? null : (
-            <Hint label={asideLabel}>
+            <Hint label={asideText}>
               <button
                 type="button"
                 className="icon-button"
                 data-size="sm"
-                aria-label={asideLabel}
+                aria-label={asideText}
                 disabled={!url}
                 onClick={() => url && onOpenInAside?.(url)}
               >
@@ -731,12 +734,12 @@ export function BrowserView({
           )}
           {poppedOut ? (
             onDockBack ? (
-              <Hint label="Dock back">
+              <Hint label={t('browser.dockBack')}>
                 <button
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label="Dock back"
+                  aria-label={t('browser.dockBack')}
                   onClick={onDockBack}
                 >
                   <Icon name="panelRight" size={16} />
@@ -744,12 +747,12 @@ export function BrowserView({
               </Hint>
             ) : null
           ) : onPopOut ? (
-            <Hint label="Pop out">
+            <Hint label={t('browser.popOut')}>
               <button
                 type="button"
                 className="icon-button"
                 data-size="sm"
-                aria-label="Pop out"
+                aria-label={t('browser.popOut')}
                 onClick={onPopOut}
               >
                 <Icon name="panelRight" size={16} />
@@ -757,12 +760,12 @@ export function BrowserView({
             </Hint>
           ) : null}
           {!poppedOut && onMaximize ? (
-            <Hint label="Maximize">
+            <Hint label={t('browser.maximize')}>
               <button
                 type="button"
                 className="icon-button"
                 data-size="sm"
-                aria-label="Maximize"
+                aria-label={t('browser.maximize')}
                 onClick={onMaximize}
               >
                 <Icon name="sidebar" size={16} />
@@ -770,12 +773,12 @@ export function BrowserView({
             </Hint>
           ) : null}
           {onClose && (
-            <Hint label="Close">
+            <Hint label={t('common.close')}>
               <button
                 type="button"
                 className="icon-button"
                 data-size="sm"
-                aria-label="Close"
+                aria-label={t('common.close')}
                 onClick={onClose}
               >
                 <Icon name="close" size={16} />
@@ -798,14 +801,14 @@ export function BrowserView({
         <div className="browser-view-download">
           <Icon name="download" size={14} />
           <span className="browser-view-download-name">{activeDownload.fileName}</span>
-          <span className="browser-view-download-meta">{downloadProgress(activeDownload)}</span>
+          <span className="browser-view-download-meta">{downloadProgress(t, activeDownload)}</span>
           <div className="browser-view-download-actions">
             {activeDownload.state === 'completed' && (
               <button
                 type="button"
                 className="icon-button"
                 data-size="sm"
-                aria-label="Show in folder"
+                aria-label={t('browser.showInFolder')}
                 onClick={() => onShowDownload?.(activeDownload.savePath)}
               >
                 <Icon name="file" size={14} />
@@ -815,7 +818,7 @@ export function BrowserView({
               type="button"
               className="icon-button"
               data-size="sm"
-              aria-label="Dismiss download"
+              aria-label={t('browser.dismissDownload')}
               onClick={() => onDismissDownload?.(activeDownload.id)}
             >
               <Icon name="close" size={14} />
@@ -837,7 +840,7 @@ export function BrowserView({
 
         {loadState === 'failed' && (
           <div className="browser-view-state">
-            <p>{loadError || 'Could not load this page.'}</p>
+            <p>{loadError || t('browser.couldNotLoad')}</p>
             {url && !artifact ? <p className="browser-view-state-url">{url}</p> : null}
             <button
               type="button"
@@ -846,14 +849,14 @@ export function BrowserView({
                 else navigateTo(url || draft)
               }}
             >
-              Retry
+              {t('common.retry')}
             </button>
           </div>
         )}
 
         {loadState === 'crashed' && (
           <div className="browser-view-state">
-            <p>This page stopped.</p>
+            <p>{t('browser.crashed')}</p>
             <button
               type="button"
               onClick={() => {
@@ -861,7 +864,7 @@ export function BrowserView({
                 webviewRef.current?.reload()
               }}
             >
-              Reload
+              {t('browser.reload')}
             </button>
           </div>
         )}

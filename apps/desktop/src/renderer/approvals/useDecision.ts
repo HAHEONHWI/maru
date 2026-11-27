@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import type { ApprovalDecision, ApprovalRequest, ResolveResult } from '../../shared/approvals'
+import { t, type MessageKey } from '../i18n'
 import { looksDestructive } from './destructive'
 
 type Failure = Extract<ResolveResult, { ok: false }>
 
-const FAILURE_TEXT: Record<Failure['reason'], string> = {
-  'not-pending': 'This request is no longer pending.',
-  'already-resolved': 'Another client already answered this request.',
-  failed: 'Could not send your decision.',
+const FAILURE_TEXT: Record<Failure['reason'], MessageKey> = {
+  'not-pending': 'approvals.failure.notPending',
+  'already-resolved': 'approvals.failure.alreadyResolved',
+  failed: 'approvals.failure.failed',
 }
 
 export function useDecision(request: ApprovalRequest) {
@@ -33,7 +34,7 @@ export function useDecision(request: ApprovalRequest) {
       }))
     setSending(false)
     if (!result.ok) {
-      setError([FAILURE_TEXT[result.reason], result.message].filter(Boolean).join(' '))
+      setError([t(FAILURE_TEXT[result.reason]), result.message].filter(Boolean).join(' '))
     }
   }
 
