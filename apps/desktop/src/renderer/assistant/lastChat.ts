@@ -59,6 +59,15 @@ export function createLastChatStore(storage: Storage | null): LastChatStore {
   }
 }
 
+/** The store for the main window, in this window's local storage. */
+export function windowLastChatStore(): LastChatStore {
+  try {
+    return createLastChatStore(window.localStorage)
+  } catch {
+    return createLastChatStore(null)
+  }
+}
+
 /**
  * Whether the roster is ready to decide on a restore: `wait` while the server is still connecting
  * or no bots have loaded, `skip` when the server refused this device or moved.
