@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { icloudEvents, zonedToUtc } from './caldav.mjs'
 import { expandHome, icloudCredentials, loadConfig } from './config.mjs'
-import { calendarEvents, googleAccounts, mailSearch } from './gog.mjs'
+import { calendarEvents, googleAccounts, mailSearch } from './gwscli.mjs'
 import { unseen } from './seen.mjs'
 
 export function dayWindow(tz, days = 1, date) {

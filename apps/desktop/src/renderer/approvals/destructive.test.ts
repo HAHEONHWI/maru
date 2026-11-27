@@ -25,6 +25,8 @@ describe('looksDestructive', () => {
     'kill -9 1234',
     'gog gmail send --to alex@example.com --subject Hi --body Hello',
     'gog -a me@example.com send --to alex@example.com --subject Hi',
+    'gwscli gmail send_message --to=["alex@example.com"] --subject=Hi',
+    'gwscli --oauth_token=x gmail reply --messageId=m1',
     'node skills/maru-mail-send/scripts/send.mjs --draft-json {"account":"me@example.com"}',
     'node /tmp/maru-mail-send/scripts/send.mjs --draft-json {}',
   ])('flags %s', (action) => {
@@ -44,6 +46,8 @@ describe('looksDestructive', () => {
     'echo pseudo',
     'node skills/maru-brief/scripts/collect.mjs brief',
     'gog --readonly --gmail-no-send gmail search is:unread',
+    'gwscli gmail search_threads --query=is:unread',
+    'gwscli gmail create_draft --to=["alex@example.com"]',
   ])('does not flag %s', (action) => {
     expect(check(action)).toBe(false)
   })

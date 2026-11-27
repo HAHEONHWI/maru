@@ -6,14 +6,17 @@ import { test } from 'node:test'
 import { appendAudit, auditLine, defaultAuditPath } from './audit.mjs'
 import { fingerprint, formatPreview, normalizeDraft, parseDraftJson, splitAddresses } from './draft.mjs'
 import {
-  FORBIDDEN_SEND_FLAGS,
-  assertSendableArgs,
+  ATTACHMENT_LIMIT,
   buildSendArgs,
   extractMessageId,
+  listAccounts,
   sendDraft,
-} from './gog-send.mjs'
+} from './gwscli-send.mjs'
 import { main, parseArgs, runSend } from './send.mjs'
-import { SAFETY as BRIEF_SAFETY } from '../../../../maru-brief/skills/maru-brief/scripts/gog.mjs'
+import { READ_COMMANDS as BRIEF_COMMANDS } from '../../../../maru-brief/skills/maru-brief/scripts/gwscli.mjs'
+
+const PDF = join(mkdtempSync(join(tmpdir(), 'maru-mail-send-')), 'notes.pdf')
+writeFileSync(PDF, 'pdf bytes')
 
 const SAMPLE = {
   account: 'sender@example.com',
@@ -22,12 +25,11 @@ const SAMPLE = {
   bcc: [],
   subject: 'Weekly notes',
   body: 'Hello Alice and Bob,\n\nHere are the notes.\n',
-  attachments: ['/tmp/notes.pdf'],
+  attachments: [PDF],
 }
 
-test('briefing gog keeps --readonly and --gmail-no-send (send path is separate)', () => {
-  assert.ok(BRIEF_SAFETY.includes('--readonly'))
-  assert.ok(BRIEF_SAFETY.includes('--gmail-no-send'))
+test('briefing gwscli runs only read commands (send path is separate)', () => {
+  assert.deepEqual([...BRIEF_COMMANDS].sort(), ['calendar list_events', 'gmail search_threads'])
 })
 
 test('splitAddresses accepts strings and arrays', () => {
@@ -87,38 +89,51 @@ test('formatPreview shows account, recipients, subject, body, fingerprint', () =
   assert.match(text, /To: alice@example.com, bob@example.com/)
   assert.match(text, /Cc: cc@example.com/)
   assert.match(text, /Subject: Weekly notes/)
-  assert.match(text, /Attachments: \/tmp\/notes\.pdf/)
+  assert.match(text, /Attachments: .*notes\.pdf/)
   assert.match(text, /Fingerprint: abc/)
   assert.match(text, /Here are the notes/)
 })
 
-test('buildSendArgs never includes readonly or gmail-no-send', () => {
-  const args = buildSendArgs(normalizeDraft(SAMPLE))
-  assert.equal(args.includes('--readonly'), false)
-  assert.equal(args.includes('--gmail-no-send'), false)
-  for (const flag of FORBIDDEN_SEND_FLAGS) {
-    assert.throws(() => assertSendableArgs(['gmail', 'send', flag]), new RegExp(flag))
-  }
-  assert.deepEqual(
-    args.slice(0, 10),
-    [
-      '-a',
-      'sender@example.com',
-      'gmail',
-      'send',
-      '--no-input',
-      '--color=never',
-      '--to',
-      'alice@example.com,bob@example.com',
-      '--subject',
-      'Weekly notes',
-    ],
+test('buildSendArgs sends JSON lists and base64 attachments to gwscli send_message', () => {
+  const args = buildSendArgs(normalizeDraft(SAMPLE), () => Buffer.from('pdf bytes'))
+  assert.deepEqual(args.slice(0, 6), [
+    'gmail',
+    'send_message',
+    '--to=["alice@example.com","bob@example.com"]',
+    '--subject=Weekly notes',
+    '--body=Hello Alice and Bob,\n\nHere are the notes.\n',
+    '--cc=["cc@example.com"]',
+  ])
+  assert.equal(args.some((arg) => arg.startsWith('--bcc=')), false)
+  assert.equal(
+    args.at(-1),
+    `--attachments=${JSON.stringify([{ filename: 'notes.pdf', content: Buffer.from('pdf bytes').toString('base64') }])}`,
   )
-  assert.ok(args.includes('--attach'))
-  assert.ok(args.includes('/tmp/notes.pdf'))
+  assert.throws(
+    () => buildSendArgs(normalizeDraft(SAMPLE), () => Buffer.alloc(ATTACHMENT_LIMIT + 1)),
+    /Drive link/,
+  )
 })
 
-test('sendDraft uses the injected mock and never calls gog', async () => {
+test('sendDraft refuses a draft from another account and confirms the approved send once', async () => {
+  const calls = []
+  const run = async (args, options) => {
+    calls.push({ args, options })
+    if (args[0] === 'auth') return { stdout: 'Signed in as Sender@Example.com\nScopes: gmail.compose' }
+    return { stdout: '{"id":"msg-2"}' }
+  }
+  const read = () => Buffer.from('pdf bytes')
+  const sent = await sendDraft(normalizeDraft(SAMPLE), { run, read })
+  assert.equal(sent.messageId, 'msg-2')
+  assert.deepEqual(calls[1].options, { confirm: true })
+  assert.deepEqual(await listAccounts({ run }), ['sender@example.com'])
+  await assert.rejects(
+    sendDraft(normalizeDraft({ ...SAMPLE, account: 'other@example.com' }), { run, read }),
+    /signed in as sender@example.com, not other@example.com/,
+  )
+})
+
+test('sendDraft uses the injected mock and never calls gwscli', async () => {
   const seen = []
   const result = await sendDraft(normalizeDraft(SAMPLE), {
     send: async (args) => {
@@ -128,7 +143,7 @@ test('sendDraft uses the injected mock and never calls gog', async () => {
   })
   assert.equal(result.messageId, 'msg-1')
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].includes('--gmail-no-send'), false)
+  assert.deepEqual(seen[0].slice(0, 2), ['gmail', 'send_message'])
 })
 
 test('extractMessageId reads JSON and plain forms', () => {
@@ -237,7 +252,7 @@ test('runSend records the exact error when the mock sender fails', async () => {
     draftJson: JSON.stringify(SAMPLE),
     auditPath,
     send: async () => {
-      throw new Error('gog gmail send failed: quota exceeded')
+      throw new Error('gwscli gmail send_message failed: quota exceeded')
     },
   })
   assert.equal(result.ok, false)

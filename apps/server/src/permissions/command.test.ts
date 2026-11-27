@@ -57,6 +57,20 @@ describe("classifyCommand", () => {
     expect(classifyCommand("node send.mjs --draft-json", root, root)).toEqual({ effect: "send", alwaysAsk: false });
     expect(classifyCommand("gog gmail send", root, root)).toEqual({ effect: "send", alwaysAsk: false });
     expect(classifyCommand("gog --gmail-no-send", root, root)).toEqual({ effect: "command", alwaysAsk: false });
+    expect(classifyCommand("gwscli gmail send_message --to=[]", root, root)).toEqual({ effect: "send", alwaysAsk: false });
+    expect(classifyCommand("~/.local/bin/gwscli --oauth_token=x gmail reply", root, root)).toEqual({
+      effect: "send",
+      alwaysAsk: false,
+    });
+    expect(classifyCommand("gwscli calendar respond_to_event --eventId=e1", root, root)).toEqual({
+      effect: "send",
+      alwaysAsk: false,
+    });
+    expect(classifyCommand("gwscli gmail search_threads --query=no-send", root, root)).toEqual({
+      effect: "command",
+      alwaysAsk: false,
+    });
+    expect(classifyCommand("gwscli gmail create_draft --to=[]", root, root)).toEqual({ effect: "command", alwaysAsk: false });
     expect(classifyCommand("send.mjs --preview --draft-json", root, root)).toEqual({
       effect: "command",
       alwaysAsk: false,

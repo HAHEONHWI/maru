@@ -2,33 +2,29 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-export const SAFETY = ['--readonly', '--gmail-no-send', '--no-input', '--color=never']
+export const READ_COMMANDS = new Set(['gmail search_threads', 'calendar list_events'])
 
-async function gog(args) {
+export async function gwscli(args, runner = run) {
+  const command = args.slice(0, 2).join(' ')
+  if (!READ_COMMANDS.has(command)) throw new Error(`gwscli ${command}: not a read command`)
   try {
-    const { stdout } = await run(process.env.MARU_GOG_BIN ?? 'gog', [...SAFETY, ...args], {
+    const { stdout } = await runner(process.env.MARU_GWSCLI_BIN ?? 'gwscli', args, {
       maxBuffer: 16 * 1024 * 1024,
       timeout: 90_000,
+      env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' },
     })
     return stdout
   } catch (error) {
     const reason = error.killed
       ? 'timed out'
       : error.stderr?.trim().split('\n')[0] || `exit ${error.code}`
-    throw new Error(
-      `gog ${args.find((arg) => !arg.startsWith('-') && !arg.includes('@')) ?? ''}: ${reason}`,
-    )
+    throw new Error(`gwscli ${command}: ${reason}`)
   }
 }
 
-export async function googleAccounts(config) {
-  if (config.google.length) return config.google
-  const out = await gog(['auth', 'list', '-p'])
-  return out
-    .split('\n')
-    .map((line) => line.split('\t')[0]?.trim())
-    .filter(Boolean)
-    .map((account) => ({ label: account, account }))
+export function googleAccounts(config) {
+  const [first] = config.google
+  return [{ label: first?.label ?? 'Google', account: first?.account ?? '' }]
 }
 
 export function calendarItem(event, label) {
@@ -46,54 +42,61 @@ export function calendarItem(event, label) {
   }
 }
 
-export function mailItem(message, { label, account }) {
+export function mailItem(thread, { label, account }) {
+  const messages = thread.messages ?? []
+  const latest = messages.at(-1) ?? {}
+  const box = account ? encodeURIComponent(account) : '0'
   return {
-    id: `gmail:${account}:${message.id}`,
+    id: `gmail:${account}:${thread.id}`,
     source: 'mail',
     account: label,
-    title: message.subject ?? '(제목 없음)',
-    from: message.from,
-    date: message.internalDateIso ?? message.date,
-    labels: message.labels ?? [],
-    link: `https://mail.google.com/mail/u/${encodeURIComponent(account)}/#all/${message.id}`,
+    title: latest.subject ?? '(제목 없음)',
+    from: sender(latest),
+    date: latest.date,
+    labels: latest.labelIds ?? [],
+    link: thread.viewUrl ?? `https://mail.google.com/mail/u/${box}/#all/${thread.id}`,
   }
 }
 
-export async function calendarEvents({ label, account }, window) {
-  const out = await gog([
-    '-a',
-    account,
-    'calendar',
-    'events',
-    '--all',
-    '--all-pages',
-    '--from',
-    window.from,
-    '--to',
-    window.to,
-    '--timezone',
-    window.tz,
-    '-j',
-    '--results-only',
-    '--max',
-    '250',
-  ])
-  return (JSON.parse(out || '[]') ?? [])
+function sender(message) {
+  const named = (message.addressDisplayNames ?? []).find(
+    (entry) => entry.emailAddress === message.sender,
+  )
+  return named ? `${named.displayName} <${message.sender}>` : message.sender
+}
+
+export function localBounds(window) {
+  const [y, m, d] = window.date.split('-').map(Number)
+  const days = Math.max(1, Math.round((Date.parse(window.to) - Date.parse(window.from)) / 86_400_000))
+  const day = (offset) => new Date(Date.UTC(y, m - 1, d + offset)).toISOString().slice(0, 10)
+  return { startTime: `${day(0)}T00:00:00`, endTime: `${day(days)}T00:00:00` }
+}
+
+export async function calendarEvents({ label }, window, runner) {
+  const { startTime, endTime } = localBounds(window)
+  const out = await gwscli(
+    [
+      'calendar',
+      'list_events',
+      `--startTime=${startTime}`,
+      `--endTime=${endTime}`,
+      `--timeZone=${window.tz}`,
+      '--orderBy=startTime',
+      '--pageSize=250',
+    ],
+    runner,
+  )
+  const parsed = JSON.parse(out || '{}') ?? {}
+  return (parsed.events ?? [])
     .filter((event) => event.status !== 'cancelled')
     .map((event) => calendarItem(event, label))
 }
 
-export async function mailSearch(target, query, max) {
-  const out = await gog([
-    '-a',
-    target.account,
-    'gmail',
-    'search',
-    query,
-    '-j',
-    '--results-only',
-    '--max',
-    String(max),
-  ])
-  return (JSON.parse(out || '[]') ?? []).map((message) => mailItem(message, target))
+export async function mailSearch(target, query, max, runner) {
+  const out = await gwscli(
+    ['gmail', 'search_threads', `--query=${query}`, `--pageSize=${max}`],
+    runner,
+  )
+  const parsed = JSON.parse(out || '{}') ?? {}
+  return (parsed.threads ?? []).map((thread) => mailItem(thread, target))
 }

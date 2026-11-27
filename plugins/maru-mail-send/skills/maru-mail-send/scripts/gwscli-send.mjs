@@ -1,78 +1,85 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 
-const run = promisify(execFile)
+export const SEND_COMMAND = ['gmail', 'send_message']
+export const ATTACHMENT_LIMIT = 1024 * 1024
 
-export const FORBIDDEN_SEND_FLAGS = new Set(['--readonly', '--gmail-no-send'])
+const EMAILS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 
-export function assertSendableArgs(args) {
-  for (const arg of args) {
-    const flag = arg.split('=')[0]
-    if (FORBIDDEN_SEND_FLAGS.has(flag)) {
-      throw new Error(`refusing to send with ${flag} (use maru-brief for read-only mail)`)
+export function buildSendArgs(draft, read = readFileSync) {
+  const args = [
+    ...SEND_COMMAND,
+    `--to=${JSON.stringify(draft.to)}`,
+    `--subject=${draft.subject}`,
+    `--body=${draft.body}`,
+  ]
+  if (draft.cc.length) args.push(`--cc=${JSON.stringify(draft.cc)}`)
+  if (draft.bcc.length) args.push(`--bcc=${JSON.stringify(draft.bcc)}`)
+  if (draft.attachments.length) {
+    let total = 0
+    const files = draft.attachments.map((path) => {
+      const content = read(path)
+      total += content.length
+      return { filename: basename(path), content: Buffer.from(content).toString('base64') }
+    })
+    if (total > ATTACHMENT_LIMIT) {
+      throw new Error('attachments over 1 MB: put a Drive link in the body instead')
     }
+    args.push(`--attachments=${JSON.stringify(files)}`)
   }
   return args
 }
 
-export function buildSendArgs(draft) {
-  const args = [
-    '-a',
-    draft.account,
-    'gmail',
-    'send',
-    '--no-input',
-    '--color=never',
-    '--to',
-    draft.to.join(','),
-    '--subject',
-    draft.subject,
-    '--body',
-    draft.body,
-  ]
-  if (draft.cc.length) args.push('--cc', draft.cc.join(','))
-  if (draft.bcc.length) args.push('--bcc', draft.bcc.join(','))
-  for (const path of draft.attachments) {
-    args.push('--attach', path)
-  }
-  return assertSendableArgs(args)
+export function runGwscli(args, { confirm = false, timeout = 120_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.env.MARU_GWSCLI_BIN ?? 'gwscli', args, {
+      env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error(`gwscli ${args.slice(0, 2).join(' ')}: timed out`))
+    }, timeout)
+    child.stdout.on('data', (chunk) => (stdout += chunk))
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) resolve({ stdout })
+      else {
+        const reason = stderr.trim().split('\n').at(-1) || `exit ${code}`
+        reject(new Error(`gwscli ${args.slice(0, 2).join(' ')} failed: ${reason}`))
+      }
+    })
+    child.stdin.end(confirm ? 'ALLOW_ONCE\n' : '')
+  })
 }
 
 export async function listAccounts(deps = {}) {
-  const runGog =
-    deps.runGog ??
-    (async (args) => {
-      const { stdout } = await run(process.env.MARU_GOG_BIN ?? 'gog', args, {
-        maxBuffer: 1024 * 1024,
-        timeout: 30_000,
-      })
-      return stdout
-    })
-  const out = await runGog(['--no-input', '--color=never', 'auth', 'list', '-p'])
-  return out
-    .split('\n')
-    .map((line) => line.split('\t')[0]?.trim())
-    .filter(Boolean)
+  const run = deps.run ?? runGwscli
+  const { stdout } = await run(['auth', 'status'], {})
+  return [...new Set(stdout.match(EMAILS) ?? [])].map((email) => email.toLowerCase())
 }
 
 export async function sendDraft(draft, deps = {}) {
-  const args = buildSendArgs(draft)
+  const args = buildSendArgs(draft, deps.read)
   if (deps.send) {
     const result = await deps.send(args)
     return { stdout: result.stdout ?? '', messageId: result.messageId ?? null }
   }
-  try {
-    const { stdout } = await run(process.env.MARU_GOG_BIN ?? 'gog', args, {
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 120_000,
-    })
-    return { stdout, messageId: extractMessageId(stdout) }
-  } catch (error) {
-    const reason = error.killed
-      ? 'timed out'
-      : error.stderr?.trim().split('\n')[0] || error.message || `exit ${error.code}`
-    throw new Error(`gog gmail send failed: ${reason}`)
+  const accounts = await listAccounts(deps)
+  if (accounts.length > 0 && !accounts.includes(draft.account.toLowerCase())) {
+    throw new Error(`gwscli is signed in as ${accounts.join(', ')}, not ${draft.account}`)
   }
+  const run = deps.run ?? runGwscli
+  const { stdout } = await run(args, { confirm: true })
+  return { stdout, messageId: extractMessageId(stdout) }
 }
 
 export function extractMessageId(stdout) {
@@ -83,6 +90,7 @@ export function extractMessageId(stdout) {
     if (typeof parsed?.id === 'string') return parsed.id
     if (typeof parsed?.messageId === 'string') return parsed.messageId
     if (typeof parsed?.result?.id === 'string') return parsed.result.id
+    if (typeof parsed?.message?.id === 'string') return parsed.message.id
   } catch {}
   const match = text.match(/\b(?:message[_ ]?id|id)[=:\s]+([A-Za-z0-9_<@.-]+)/i)
   return match?.[1] ?? null

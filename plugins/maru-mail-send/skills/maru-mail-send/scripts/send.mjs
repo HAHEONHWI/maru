@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { appendAudit, defaultAuditPath } from './audit.mjs'
 import { fingerprint, formatPreview, parseDraftJson } from './draft.mjs'
-import { listAccounts, sendDraft } from './gog-send.mjs'
+import { listAccounts, sendDraft } from './gwscli-send.mjs'
 
 export function parseArgs(argv) {
   const args = [...argv]
@@ -95,13 +95,13 @@ export async function runSend(options) {
 
 const HELP = `maru-mail-send — approval-gated Gmail send
 
-  node send.mjs --draft-json '<json>'     Send after Gateway exec approval of this exact draft
+  node send.mjs --draft-json '<json>'     Send after Maru approval of this exact draft
   node send.mjs --preview --draft-json …  Validate and print the preview only
-  node send.mjs --accounts                List gog accounts (no send)
+  node send.mjs --accounts                List the account gwscli is signed in as (no send)
 
 Draft JSON fields: account, to, subject, body; optional cc, bcc, attachments.
 Put the full draft on --draft-json so Maru Approvals shows it. Edits need a new approval.
-Briefings stay on maru-brief (gog --readonly --gmail-no-send) and never call this script.
+Briefings stay on maru-brief (gwscli read commands only) and never call this script.
 `
 
 export async function main(argv, deps = {}) {

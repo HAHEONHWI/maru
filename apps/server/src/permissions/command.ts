@@ -43,8 +43,23 @@ function segmentSends(argv: readonly string[]): boolean {
   if (argv.some((token) => basename(token) === "maru-mail-send")) return true;
   const script = argv.some((token) => basename(token) === "send.mjs");
   if (script && argv.includes("--draft-json") && !argv.includes("--preview")) return true;
+  if (gwscliSends(argv)) return true;
   if (argv.some((token) => token.includes("no-send"))) return false;
   return hasLaterSend(argv);
+}
+
+const GWSCLI_SENDS: ReadonlySet<string> = new Set([
+  "gmail send_message",
+  "gmail reply",
+  "gmail forward",
+  "calendar respond_to_event",
+]);
+
+function gwscliSends(argv: readonly string[]): boolean {
+  const start = argv.findIndex((token) => basename(token) === "gwscli");
+  if (start < 0) return false;
+  const words = argv.slice(start + 1).filter((token) => !token.startsWith("-"));
+  return GWSCLI_SENDS.has(words.slice(0, 2).join(" "));
 }
 
 function hasLaterSend(argv: readonly string[]): boolean {
