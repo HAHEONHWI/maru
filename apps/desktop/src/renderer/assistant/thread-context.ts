@@ -7,6 +7,8 @@ import type { SessionReactions } from './reactions'
 
 export const EMPTY_MENTION_MEMBERS: readonly GroupMemberName[] = []
 
+export type MentionTarget = { kind: 'agent' | 'team'; id: string }
+
 export const EMPTY_ARTIFACT_VERSIONS: ArtifactVersions = new Map()
 
 export type MessageActions = {
@@ -25,6 +27,10 @@ export type MessageActions = {
 export type ThreadServices = {
   actions: MessageActions | null
   mentionMembers: readonly GroupMemberName[]
+  /** Teams a sent message can mention; `id` is the team id. */
+  mentionTeams: readonly GroupMemberName[]
+  /** Opens a mentioned bot or team. Without it, mentions are marked but not clickable. */
+  openMention?(target: MentionTarget): void
   artifactVersions: ArtifactVersions
   has(messageId: string): boolean
   jumpTo(messageId: string): void
@@ -34,6 +40,7 @@ export type ThreadServices = {
 export const ThreadContext = createContext<ThreadServices>({
   actions: null,
   mentionMembers: EMPTY_MENTION_MEMBERS,
+  mentionTeams: EMPTY_MENTION_MEMBERS,
   artifactVersions: EMPTY_ARTIFACT_VERSIONS,
   has: () => false,
   jumpTo: () => undefined,

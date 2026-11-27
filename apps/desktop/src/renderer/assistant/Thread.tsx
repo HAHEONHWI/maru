@@ -33,6 +33,7 @@ import { SystemEvent } from './SystemEvent'
 import {
   EMPTY_MENTION_MEMBERS,
   ThreadContext,
+  type MentionTarget,
   type MessageActions,
   type ThreadServices,
 } from './thread-context'
@@ -70,7 +71,8 @@ const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.M
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
 
 function StreamingRun({ run }: { run: Run }) {
-  const { mentionMembers } = useContext(ThreadContext)
+  const { mentionMembers, mentionTeams } = useContext(ThreadContext)
+  const marks = mentionMembers.length > 0 || mentionTeams.length > 0
   return (
     <div className="message" data-role="assistant">
       <p className="run-progress">
@@ -82,7 +84,8 @@ function StreamingRun({ run }: { run: Run }) {
           <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
             <Markdown
               text={run.draft}
-              mentionMembers={mentionMembers.length > 0 ? mentionMembers : undefined}
+              mentionMembers={marks ? mentionMembers : undefined}
+              mentionTeams={marks ? mentionTeams : undefined}
             />
           </Suspense>
         </div>
@@ -500,6 +503,8 @@ export function Thread({
   label,
   actions = null,
   mentionMembers = EMPTY_MENTION_MEMBERS,
+  mentionTeams = EMPTY_MENTION_MEMBERS,
+  onOpenMention,
   onFollowingChange,
   older = 'hidden',
   onLoadOlder,
@@ -509,6 +514,8 @@ export function Thread({
   label: string
   actions?: MessageActions | null
   mentionMembers?: readonly GroupMemberName[]
+  mentionTeams?: readonly GroupMemberName[]
+  onOpenMention?(target: MentionTarget): void
   onFollowingChange?(following: boolean): void
   older?: OlderStatus
   onLoadOlder?(): void
@@ -661,6 +668,8 @@ export function Thread({
     return {
       actions,
       mentionMembers,
+      mentionTeams,
+      openMention: onOpenMention,
       artifactVersions,
       has: (id) => known.has(id),
       announce: setAnnouncement,
@@ -682,7 +691,16 @@ export function Thread({
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
     }
-  }, [actions, mentionMembers, artifactVersions, ids, mountAll, applyStick])
+  }, [
+    actions,
+    mentionMembers,
+    mentionTeams,
+    onOpenMention,
+    artifactVersions,
+    ids,
+    mountAll,
+    applyStick,
+  ])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement

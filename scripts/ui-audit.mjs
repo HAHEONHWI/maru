@@ -254,6 +254,12 @@ export const STATES = [
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
   { id: "group-mention", scenario: "default", enter: ["group-mention"] },
+  {
+    id: "sent-mention",
+    scenario: "group",
+    enter: ["sent-mention", "button[aria-label='Design review, 3 bots']"],
+    reveal: ".message[data-role='user']:has(button.mention-chip[data-team-id])",
+  },
   { id: "mention-uuid", scenario: "uuid-bots", enter: ["mention-uuid"] },
   {
     id: "chat-image-single",
@@ -1500,6 +1506,50 @@ export async function enterState(action, arg, mac) {
       return mark ? button : null;
     }, `${arg} avatar`).then(() => true);
   }
+  if (action === "sent-mention") {
+    await enterState("group", arg, mac);
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    const composer = await wait(
+      () => document.querySelector("textarea.composer-input"),
+      "team composer",
+    );
+    composer.focus();
+    setter?.call(
+      composer,
+      "@Research 얘 잘 작동하고 있는지 봐줘, @Writing 도 @Studio 에서 같이. @nobody 는 빼고",
+    );
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+    const send = await wait(
+      () =>
+        document.querySelector("button.send-button[type='submit']:not(:disabled)"),
+      "enabled send button",
+    );
+    send.click();
+    // The team's coordinator is still running, so the post waits in the queue.
+    const sendNow = await wait(
+      () =>
+        [...document.querySelectorAll("button")].find(
+          (button) => button.textContent.trim() === "Send now",
+        ) ??
+        document.querySelector(
+          ".message[data-role='user'] button.mention-chip[data-team-id]",
+        ),
+      "queued post",
+    );
+    if (sendNow.textContent.trim() === "Send now") sendNow.click();
+    const chip = await wait(
+      () =>
+        document.querySelector(
+          ".message[data-role='user'] button.mention-chip[data-team-id]",
+        ),
+      "sent team mention",
+    );
+    composer.blur();
+    return Boolean(chip);
+  }
   if (action === "group-mention") {
     const setReactValue = (el, value) => {
       const proto =
@@ -1564,7 +1614,7 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("textarea.composer-input"),
       "team composer",
     );
-    if (!document.querySelector(".mention-sent")) {
+    if (!document.querySelector(".message[data-role='user'] .mention-chip")) {
       composer.focus();
       setReactValue(
         composer,
@@ -1577,7 +1627,10 @@ export async function enterState(action, arg, mac) {
         "enabled send button",
       );
       sendButton.click();
-      await wait(() => document.querySelector(".mention-sent"), "sent mention");
+      await wait(
+        () => document.querySelector(".message[data-role='user'] button.mention-chip"),
+        "sent mention",
+      );
     }
     composer.focus();
     setReactValue(composer, "Hey @");

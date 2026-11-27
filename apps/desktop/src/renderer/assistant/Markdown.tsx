@@ -57,15 +57,24 @@ const baseComponents: Components = {
   table: MarkdownTable,
 }
 
-function renderWithMentions(children: ReactNode, members: readonly GroupMemberName[]): ReactNode {
+type Mentionable = {
+  members: readonly GroupMemberName[]
+  teams: readonly GroupMemberName[]
+}
+
+function renderWithMentions(children: ReactNode, { members, teams }: Mentionable): ReactNode {
   return Children.map(children, (child) =>
-    typeof child === 'string' ? <MentionText text={child} members={members} /> : child,
+    typeof child === 'string' ? (
+      <MentionText text={child} members={members} teams={teams} />
+    ) : (
+      child
+    ),
   )
 }
 
 function mentionNode<T extends 'p' | 'li' | 'td' | 'th' | 'strong' | 'em' | 'del'>(
   tag: T,
-  members: readonly GroupMemberName[],
+  mentionable: Mentionable,
 ) {
   return function MentionNode({
     children,
@@ -73,11 +82,11 @@ function mentionNode<T extends 'p' | 'li' | 'td' | 'th' | 'strong' | 'em' | 'del
     ...props
   }: ComponentPropsWithoutRef<T> & { node?: unknown }) {
     const quoted = useContext(BlockquoteContext)
-    return createElement(tag, props, quoted ? children : renderWithMentions(children, members))
+    return createElement(tag, props, quoted ? children : renderWithMentions(children, mentionable))
   }
 }
 
-function mentionComponents(members: readonly GroupMemberName[]): Components {
+function mentionComponents(mentionable: Mentionable): Components {
   return {
     ...baseComponents,
     blockquote: ({ children, node: _node, ...props }) => (
@@ -85,29 +94,31 @@ function mentionComponents(members: readonly GroupMemberName[]): Components {
         <BlockquoteContext.Provider value={true}>{children}</BlockquoteContext.Provider>
       </blockquote>
     ),
-    p: mentionNode('p', members),
-    li: mentionNode('li', members),
-    td: mentionNode('td', members),
-    th: mentionNode('th', members),
-    strong: mentionNode('strong', members),
-    em: mentionNode('em', members),
-    del: mentionNode('del', members),
+    p: mentionNode('p', mentionable),
+    li: mentionNode('li', mentionable),
+    td: mentionNode('td', mentionable),
+    th: mentionNode('th', mentionable),
+    strong: mentionNode('strong', mentionable),
+    em: mentionNode('em', mentionable),
+    del: mentionNode('del', mentionable),
   }
 }
 
 export const Markdown = memo(function Markdown({
   text,
   mentionMembers,
+  mentionTeams,
 }: {
   text: string
   mentionMembers?: readonly GroupMemberName[]
+  mentionTeams?: readonly GroupMemberName[]
 }) {
   const components = useMemo(
     () =>
-      mentionMembers && mentionMembers.length > 0
-        ? mentionComponents(mentionMembers)
+      (mentionMembers && mentionMembers.length > 0) || (mentionTeams && mentionTeams.length > 0)
+        ? mentionComponents({ members: mentionMembers ?? [], teams: mentionTeams ?? [] })
         : baseComponents,
-    [mentionMembers],
+    [mentionMembers, mentionTeams],
   )
   useEffect(() => retainCodeBlockSelectAll(), [])
   return (

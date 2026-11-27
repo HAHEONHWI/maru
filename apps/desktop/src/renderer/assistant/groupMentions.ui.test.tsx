@@ -292,119 +292,59 @@ describe('UUID mention insertion', () => {
   })
 })
 
-describe('Sent message mentions', () => {
-  it('renders group member mentions as plain inline text in sent user bubbles and leaves unknown @words and emails plain', async () => {
-    const items: ThreadItem[] = [
-      {
-        kind: 'bubble',
-        key: 'm1',
-        message: makeMessage(
-          'm1',
-          'user',
-          '@Scout and @Copy Desk check @nobody and ops@writer.example.com',
-        ),
-        delivery: { state: 'delivered' },
-      },
-      {
-        kind: 'bubble',
-        key: 'm2',
-        message: makeMessage(
-          'm2',
-          'assistant',
-          'Handing to @Scout (not `@Copy Desk` or @ghost).\n\n> @chief quoted',
-        ),
-        delivery: { state: 'delivered' },
-      },
-    ]
+const TEAMS: GroupMemberName[] = [
+  { id: 'team-launch', name: 'Launch Crew', displayName: 'Launch Crew' },
+]
 
-    const { container } = render(
-      <AssistantContext.Provider value={stubThreadEnvironment()}>
-        <UiProvider container={null}>
-          <Thread items={items} label="Conversation" mentionMembers={MEMBERS} />
-        </UiProvider>
-      </AssistantContext.Provider>,
-    )
+function renderThread(
+  items: ThreadItem[],
+  props: Partial<Parameters<typeof Thread>[0]> = { mentionMembers: MEMBERS },
+) {
+  return render(
+    <AssistantContext.Provider value={stubThreadEnvironment()}>
+      <UiProvider container={null}>
+        <Thread items={items} label="Conversation" {...props} />
+      </UiProvider>
+    </AssistantContext.Provider>,
+  )
+}
+
+function bubble(key: string, role: Message['role'], text: string): ThreadItem {
+  return {
+    kind: 'bubble',
+    key,
+    message: makeMessage(key, role, text),
+    delivery: { state: 'delivered' },
+  }
+}
+
+describe('Sent message mentions', () => {
+  it('marks known mentions in user and assistant bubbles with the avatar-coloured chip', async () => {
+    await agentAppearanceStore.set('research', { colorSlot: 1 })
+    await agentAppearanceStore.set('writer', { colorSlot: 5 })
+    const { container } = renderThread([
+      bubble('m1', 'user', '@Scout and @Copy Desk check @nobody and ops@writer.example.com'),
+      bubble(
+        'm2',
+        'assistant',
+        'Handing to @Scout (not `@Copy Desk` or @ghost).\n\n> @chief quoted',
+      ),
+    ])
 
     const userBubble = container.querySelector('[data-message-id="m1"] .bubble')
     if (!userBubble) throw new Error('expected user bubble')
-    expect(userBubble.querySelectorAll('.mention-chip')).toHaveLength(0)
-    const userMentions = Array.from(userBubble.querySelectorAll<HTMLElement>('.mention-sent'))
+    const userMentions = Array.from(userBubble.querySelectorAll<HTMLElement>('.mention-chip'))
     expect(
       userMentions.map((mention) => [mention.textContent, mention.getAttribute('data-agent-id')]),
     ).toEqual([
       ['@Scout', 'research'],
       ['@Copy Desk', 'writer'],
     ])
-    for (const mention of userMentions) {
-      expect(mention.style.getPropertyValue('--mention-color')).toBe('')
-    }
-    expect(userBubble.textContent).toContain('@nobody')
-    expect(userBubble.textContent).toContain('ops@writer.example.com')
-
-    await waitFor(() =>
-      expect(container.querySelector('[data-message-id="m2"] .markdown')).toBeTruthy(),
+    expect(userMentions[0]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(1).body)
+    expect(userMentions[1]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(5).body)
+    expect(userBubble.textContent).toBe(
+      '@Scout and @Copy Desk check @nobody and ops@writer.example.com',
     )
-    const assistantBubble = container.querySelector('[data-message-id="m2"] .bubble')
-    if (!assistantBubble) throw new Error('expected assistant bubble')
-    expect(assistantBubble.querySelectorAll('.mention-sent')).toHaveLength(0)
-    const assistantChips = Array.from(assistantBubble.querySelectorAll('.mention-chip'))
-    expect(assistantChips.map((chip) => chip.textContent)).toEqual(['@Scout'])
-    expect(assistantBubble.querySelector('code')?.textContent).toBe('@Copy Desk')
-    expect(assistantBubble.querySelector('blockquote .mention-chip')).toBeNull()
-  })
-
-  it('does not render mention marks in 1:1 threads', () => {
-    const items: ThreadItem[] = [
-      {
-        kind: 'bubble',
-        key: 'm1',
-        message: makeMessage('m1', 'user', '@Scout hello'),
-        delivery: { state: 'delivered' },
-      },
-    ]
-    const { container } = render(
-      <AssistantContext.Provider value={stubThreadEnvironment()}>
-        <UiProvider container={null}>
-          <Thread items={items} label="Conversation" />
-        </UiProvider>
-      </AssistantContext.Provider>,
-    )
-    expect(container.querySelectorAll('.mention-chip, .mention-sent')).toHaveLength(0)
-  })
-
-  it('styles sent user mentions as plain blue inline text, keeps assistant chips avatar-colored, and leaves composer ink unchanged', async () => {
-    await agentAppearanceStore.set('research', { colorSlot: 1 })
-    await agentAppearanceStore.set('writer', { colorSlot: 5 })
-    const items: ThreadItem[] = [
-      {
-        kind: 'bubble',
-        key: 'm1',
-        message: makeMessage('m1', 'user', '@Scout please ask @Copy Desk, not @nobody'),
-        delivery: { state: 'delivered' },
-      },
-      {
-        kind: 'bubble',
-        key: 'm2',
-        message: makeMessage('m2', 'assistant', 'Coordinating with @Scout and @Copy Desk'),
-        delivery: { state: 'delivered' },
-      },
-    ]
-    const { container } = render(
-      <AssistantContext.Provider value={stubThreadEnvironment()}>
-        <UiProvider container={null}>
-          <Thread items={items} label="Conversation" mentionMembers={MEMBERS} />
-        </UiProvider>
-      </AssistantContext.Provider>,
-    )
-
-    const userBubble = container.querySelector('[data-message-id="m1"] .bubble')
-    if (!userBubble) throw new Error('expected user bubble')
-    const sentMentions = Array.from(userBubble.querySelectorAll<HTMLElement>('.mention-sent'))
-    expect(userBubble.querySelectorAll('.mention-chip')).toHaveLength(0)
-    expect(sentMentions.map((mention) => mention.textContent)).toEqual(['@Scout', '@Copy Desk'])
-    expect(sentMentions[0]?.style.getPropertyValue('--mention-color')).toBe('')
-    expect(sentMentions[1]?.style.getPropertyValue('--mention-color')).toBe('')
-    expect(userBubble.textContent).toContain('@nobody')
 
     await waitFor(() =>
       expect(container.querySelector('[data-message-id="m2"] .markdown')).toBeTruthy(),
@@ -414,28 +354,100 @@ describe('Sent message mentions', () => {
     const assistantChips = Array.from(
       assistantBubble.querySelectorAll<HTMLElement>('.mention-chip'),
     )
-    expect(assistantChips.map((chip) => chip.textContent)).toEqual(['@Scout', '@Copy Desk'])
+    expect(assistantChips.map((chip) => chip.textContent)).toEqual(['@Scout'])
     expect(assistantChips[0]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(1).body)
-    expect(assistantChips[1]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(5).body)
-    expect(assistantChips[0]?.style.getPropertyValue('--mention-color')).not.toBe(
-      assistantChips[1]?.style.getPropertyValue('--mention-color'),
+    expect(assistantBubble.querySelector('code')?.textContent).toBe('@Copy Desk')
+    expect(assistantBubble.querySelector('blockquote .mention-chip')).toBeNull()
+  })
+
+  it('keeps Korean text after a mention and names with spaces', async () => {
+    const { container } = renderThread([
+      bubble('m1', 'user', '@Scout 얘 잘 작동하고 있는지 봐줘'),
+      bubble('m2', 'assistant', '@Copy Desk 확인했어요. **@Scout 님**께 넘길게요.'),
+    ])
+    const userBubble = container.querySelector('[data-message-id="m1"] .bubble')
+    if (!userBubble) throw new Error('expected user bubble')
+    expect(
+      Array.from(userBubble.querySelectorAll('.mention-chip')).map((chip) => chip.textContent),
+    ).toEqual(['@Scout'])
+    expect(userBubble.textContent).toBe('@Scout 얘 잘 작동하고 있는지 봐줘')
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-message-id="m2"] .markdown')).toBeTruthy(),
+    )
+    const assistantBubble = container.querySelector('[data-message-id="m2"] .bubble')
+    if (!assistantBubble) throw new Error('expected assistant bubble')
+    expect(
+      Array.from(assistantBubble.querySelectorAll('.mention-chip')).map((chip) => [
+        chip.textContent,
+        chip.getAttribute('data-agent-id'),
+      ]),
+    ).toEqual([
+      ['@Copy Desk', 'writer'],
+      ['@Scout', 'research'],
+    ])
+    expect(assistantBubble.querySelector('strong .mention-chip')?.textContent).toBe('@Scout')
+  })
+
+  it('opens the mentioned bot or team on click, and the chip is a button so Enter works', async () => {
+    const onOpenMention = vi.fn()
+    const { container } = renderThread(
+      [
+        bubble('m1', 'user', '@Scout 이거 봐줘, @Launch Crew 도'),
+        bubble('m2', 'assistant', 'Asking @Copy Desk now.'),
+      ],
+      { mentionMembers: MEMBERS, mentionTeams: TEAMS, onOpenMention },
     )
 
-    const sentRule = cssBlock(panelCss, '.mention-sent')
-    expect(sentRule).toContain('display: inline')
-    expect(sentRule).toContain('padding: 0')
-    expect(sentRule).toContain('border: 0')
-    expect(sentRule).toContain('border-radius: 0')
-    expect(sentRule).toContain('background: transparent')
-    expect(sentRule).toContain('box-shadow: none')
-    expect(sentRule).toContain('color: var(--accent-text)')
-    expect(sentRule).toContain('font-weight: var(--weight-medium)')
+    const scout = screen.getByRole('button', { name: '@Scout' })
+    expect(scout.tagName).toBe('BUTTON')
+    expect(scout.getAttribute('type')).toBe('button')
+    expect(scout.className).toBe('mention-chip')
+    fireEvent.click(scout)
+    expect(onOpenMention).toHaveBeenLastCalledWith({ kind: 'agent', id: 'research' })
+
+    const team = screen.getByRole('button', { name: '@Launch Crew' })
+    expect(team.getAttribute('data-team-id')).toBe('team-launch')
+    expect(team.style.getPropertyValue('--mention-color')).toBe('')
+    fireEvent.click(team)
+    expect(onOpenMention).toHaveBeenLastCalledWith({ kind: 'team', id: 'team-launch' })
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-message-id="m2"] .markdown')).toBeTruthy(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '@Copy Desk' }))
+    expect(onOpenMention).toHaveBeenLastCalledWith({ kind: 'agent', id: 'writer' })
+    expect(onOpenMention).toHaveBeenCalledTimes(3)
+  })
+
+  it('marks mentions without making them buttons when nothing can open them', () => {
+    const { container } = renderThread([bubble('m1', 'user', '@Scout hi')])
+    const chip = container.querySelector('.mention-chip')
+    expect(chip?.tagName).toBe('SPAN')
+    expect(screen.queryByRole('button', { name: '@Scout' })).toBeNull()
+  })
+
+  it('does not render mention marks without mentionable bots or teams', () => {
+    const { container } = renderThread([bubble('m1', 'user', '@Scout hello')], {})
+    expect(container.querySelectorAll('.mention-chip')).toHaveLength(0)
+  })
+
+  it('styles the chip for the dark user bubble and for forced colors, and leaves composer ink unchanged', () => {
+    const chipRule = cssBlock(panelCss, '.mention-chip')
+    expect(chipRule).toContain('color-mix(in srgb, var(--mention-color, var(--accent)) 20%')
+    expect(chipRule).toContain('font: inherit')
+    expect(chipRule).toContain('border: 0')
+    expect(cssBlock(panelCss, 'button.mention-chip')).toContain('cursor: pointer')
+
+    const userRule = cssBlock(panelCss, ".message[data-role='user'] .bubble .mention-chip")
+    expect(userRule).toContain('color: inherit')
+    expect(userRule).toContain('var(--mention-color, var(--accent)) 40%')
 
     const forcedColors = panelCss.match(/@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*?)\n\}/)
-    expect(forcedColors?.[1]).toContain('.mention-sent')
+    expect(forcedColors?.[1]).toContain('.mention-chip')
+    expect(forcedColors?.[1]).toContain('Highlight')
     expect(forcedColors?.[1]).toContain('color: LinkText')
-    expect(forcedColors?.[1]).toContain('border: 0')
-    expect(forcedColors?.[1]).toContain('box-shadow: none')
+    expect(panelCss).not.toContain('.mention-sent')
 
     const composerRule = cssBlock(panelCss, '.mention-ink')
     expect(composerRule).toContain('color: var(--mention-color)')
@@ -580,5 +592,69 @@ describe('Conversation group vs 1:1 mention wiring', () => {
     typeInto(groupInput, '@')
     const listbox = screen.getByRole('listbox', { name: 'Mention a team member' })
     expect(within(listbox).getAllByRole('option')).toHaveLength(3)
+  })
+
+  it('opens a mentioned bot or team from a sent message and leaves a removed bot plain', async () => {
+    const group = createBotGroup({
+      name: 'Launch',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'research', 'writer', 'gone'],
+    })
+    if (!group) throw new Error('expected created group')
+    const api = stubApi(makeIndex())
+    api.openSession = vi.fn(async (key: string | null) =>
+      key === group.sessionKey
+        ? [makeMessage('g1', 'user', '@Research 얘 잘 작동하고 있는지 봐줘, @gone 도 @Launch 에서')]
+        : key === 'agent:chief:main'
+          ? [makeMessage('d1', 'assistant', 'Posted in @Launch for you.')]
+          : [],
+    )
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+    store.dispatch({
+      type: 'select-group',
+      groupId: group.id,
+      coordinatorId: group.coordinatorId,
+      sessionKey: group.sessionKey,
+    })
+
+    const { container } = render(
+      <AssistantContext.Provider
+        value={{
+          store,
+          platform: 'linux',
+          versions: null,
+          hasApprovals: false,
+          connection: null,
+          memory: null,
+          workers: null,
+          workspaceLayout: null,
+        }}
+      >
+        <UiProvider container={null}>
+          <Conversation onOpenConnection={vi.fn()} />
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+
+    const research = await screen.findByRole('button', { name: '@Research' })
+    const sent = container.querySelector('[data-message-id="g1"] .bubble')
+    expect(sent?.textContent).toBe('@Research 얘 잘 작동하고 있는지 봐줘, @gone 도 @Launch 에서')
+    expect(
+      Array.from(sent?.querySelectorAll('.mention-chip') ?? []).map((chip) => chip.textContent),
+    ).toEqual(['@Research', '@Launch'])
+    expect(screen.queryByRole('button', { name: '@gone' })).toBeNull()
+
+    fireEvent.click(research)
+    await vi.waitFor(() =>
+      expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'research' }),
+    )
+
+    store.dispatch({ type: 'select-agent', agentId: 'chief' })
+    fireEvent.click(await screen.findByRole('button', { name: '@Launch' }))
+    await vi.waitFor(() =>
+      expect(store.getState().view).toMatchObject({ kind: 'group', groupId: group.id }),
+    )
   })
 })
