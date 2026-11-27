@@ -21,6 +21,8 @@ import {
 } from './memoryPrefs'
 import { runOptimisticMutation } from './optimisticMutation'
 import { ChoiceMenu } from './ChatControls'
+import { historyLabel, itemDetail, pickMemoryAgent } from './memorySettingsText'
+import { selectCurrentAgent } from './store'
 import { Group, Row } from './ui'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -43,6 +45,7 @@ function downloadText(filename: string, content: string): void {
 
 function ConfirmDelete({
   label,
+  path,
   confirmWord,
   extraCodeAck,
   busy,
@@ -50,6 +53,7 @@ function ConfirmDelete({
   onConfirm,
 }: {
   label: string
+  path?: string
   confirmWord: string
   extraCodeAck?: boolean
   busy: boolean
@@ -65,14 +69,17 @@ function ConfirmDelete({
     <Dialog.Root open onOpenChange={(open) => !open && onCancel()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
-          <Dialog.Content className="modal memory-confirm-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="modal-title">Delete {label}</Dialog.Title>
-            <p className="settings-row-description">
-              Type <strong>{confirmWord}</strong> to confirm. This deletes the files on Maru Server.
-              The shared profile is cleared instead.
-            </p>
+          <Dialog.Content className="confirm-dialog memory-confirm-dialog">
+            <Dialog.Title className="confirm-dialog-title memory-dialog-name">
+              Delete {label}?
+            </Dialog.Title>
+            {path && <code className="memory-confirm-path">{path}</code>}
+            <Dialog.Description className="confirm-dialog-description">
+              Type <strong className="memory-dialog-name">{confirmWord}</strong> to confirm. This
+              deletes the files on Maru Server. The shared profile is cleared instead.
+            </Dialog.Description>
             {extraCodeAck && (
-              <label className="settings-row">
+              <label className="memory-confirm-check">
                 <input
                   type="checkbox"
                   checked={codeAck}
@@ -82,14 +89,14 @@ function ConfirmDelete({
               </label>
             )}
             <input
-              className="url-input"
+              className="text-input memory-confirm-input"
               aria-label={`Type ${confirmWord} to confirm`}
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               autoComplete="off"
               spellCheck={false}
             />
-            <div className="inline-controls">
+            <div className="confirm-dialog-actions">
               <button type="button" className="text-button" onClick={onCancel} disabled={busy}>
                 Cancel
               </button>
@@ -177,34 +184,31 @@ function ItemEditor({
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
-          <Dialog.Content className="modal memory-editor-dialog" aria-describedby={undefined}>
-            <header className="modal-header">
-              <Dialog.Title className="modal-title">{file.name}</Dialog.Title>
-              <Dialog.Close asChild>
-                <button type="button" className="text-button">
-                  Close
+          <Dialog.Content className="memory-editor-dialog" aria-describedby={undefined}>
+            <header className="memory-editor-header">
+              <Dialog.Title className="memory-dialog-title memory-dialog-name">
+                {file.name}
+              </Dialog.Title>
+              <div className="filter-chips" role="group" aria-label="View mode">
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={mode === 'edit'}
+                  disabled={!canWrite}
+                  onClick={() => setMode('edit')}
+                >
+                  Edit
                 </button>
-              </Dialog.Close>
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={mode === 'preview'}
+                  onClick={() => setMode('preview')}
+                >
+                  Preview
+                </button>
+              </div>
             </header>
-            <div className="filter-chips" role="group" aria-label="View mode">
-              <button
-                type="button"
-                className="filter-chip"
-                aria-pressed={mode === 'edit'}
-                disabled={!canWrite}
-                onClick={() => setMode('edit')}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="filter-chip"
-                aria-pressed={mode === 'preview'}
-                onClick={() => setMode('preview')}
-              >
-                Preview
-              </button>
-            </div>
             {mode === 'edit' ? (
               <textarea
                 className="memory-editor"
@@ -214,18 +218,18 @@ function ItemEditor({
                 spellCheck={false}
               />
             ) : (
-              <Suspense fallback={<p className="runs-note">Loading preview…</p>}>
-                <div className="memory-preview">
+              <div className="memory-preview">
+                <Suspense fallback={<p className="runs-note">Loading preview…</p>}>
                   <Markdown text={content || '_Empty._'} />
-                </div>
-              </Suspense>
+                </Suspense>
+              </div>
             )}
             {status && (
-              <p className="settings-row-description" role={status.failed ? 'alert' : 'status'}>
+              <p className="memory-dialog-status" role={status.failed ? 'alert' : 'status'}>
                 {status.text}
               </p>
             )}
-            <div className="inline-controls">
+            <div className="memory-dialog-actions">
               <button type="button" className="text-button" onClick={onClose}>
                 Close
               </button>
@@ -269,6 +273,7 @@ function TypePanel({
   const [busy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const prefs = loadMemoryPrefs(agentId)
+  const presentCount = listed?.items.filter((item) => !item.missing).length ?? 0
 
   const reload = useCallback(async () => {
     const result = await api.listByType(agentId, type)
@@ -308,9 +313,10 @@ function TypePanel({
   }
 
   const exportAll = async () => {
-    if (!listed || listed.items.length === 0) return
+    if (!listed || presentCount === 0) return
     const chunks: string[] = []
     for (const item of listed.items) {
+      if (item.missing) continue
       const file = await api.read(agentId, item.name)
       if ('error' in file) continue
       chunks.push(`# ${item.name}\n\n${file.content}\n`)
@@ -425,51 +431,10 @@ function TypePanel({
   }
 
   const tabMeta = TYPE_TABS.find((tab) => tab.id === type)
+  const label = tabMeta?.label ?? type
 
   return (
     <div className="memory-settings-panel">
-      <div className="settings-card">
-        <Row
-          label={tabMeta?.label ?? type}
-          description={
-            listed
-              ? `${itemCount(listed.items.length)} · ${formatBytes(listed.totalBytes)}`
-              : 'Loading…'
-          }
-        >
-          <div className="settings-row-actions">
-            <button type="button" className="text-button" onClick={() => void reload()}>
-              Refresh
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              disabled={!listed || listed.items.length === 0}
-              onClick={() => void exportAll()}
-            >
-              Export
-            </button>
-            {canWrite && (
-              <button
-                type="button"
-                className="text-button"
-                data-variant="danger"
-                disabled={!listed || listed.items.length === 0}
-                onClick={() => setConfirm('all')}
-              >
-                Delete all
-              </button>
-            )}
-          </div>
-        </Row>
-        {!canWrite && writeReason && <p className="settings-card-note">{writeReason}</p>}
-        {type === 'profile' && (
-          <p className="settings-card-note">Every Maru Server bot reads this one profile.</p>
-        )}
-        {error && <p className="settings-card-note">{error}</p>}
-        {status && <p className="settings-card-note">{status}</p>}
-      </div>
-
       {type === 'episodic' && (
         <Group title="Retention">
           <Row
@@ -495,7 +460,7 @@ function TypePanel({
 
       {(type === 'artifacts-logs' || type === 'artifacts-cache') && (
         <Group title="Cleanup thresholds">
-          <p className="settings-row-description">
+          <p className="settings-card-note memory-settings-thresholds">
             Cache: drop unused after {prefs.cleanup.cacheUnusedDays} days or above{' '}
             {formatBytes(prefs.cleanup.cacheMaxBytes)}. Logs: keep {prefs.cleanup.logsKeepDays}{' '}
             days, max {formatBytes(prefs.cleanup.logsMaxBytes)}. Editable thresholds ship with the
@@ -504,44 +469,98 @@ function TypePanel({
         </Group>
       )}
 
-      <ul className="memory-settings-list">
-        {(listed?.items ?? []).map((item) => (
-          <li key={item.name} className="memory-settings-item">
-            <div className="memory-settings-item-text">
-              <div className="settings-row-label">{item.name}</div>
-              <div className="settings-row-description">
-                {formatBytes(item.size)} · {formatUpdatedAt(item.updatedAtMs)}
-                {item.missing ? ' · missing' : ''}
-              </div>
+      <section className="settings-group" aria-label={`${label} files`}>
+        <h4 className="settings-group-title">{label}</h4>
+        <div className="settings-card">
+          <div className="settings-row memory-settings-summary">
+            <div className="settings-row-text">
+              <span className="settings-row-label">
+                {listed ? itemCount(presentCount) : 'Loading…'}
+              </span>
+              <span className="settings-row-description">
+                {listed ? formatBytes(listed.totalBytes) : '—'}
+              </span>
             </div>
             <div className="settings-row-actions">
+              <button type="button" className="text-button" onClick={() => void reload()}>
+                Refresh
+              </button>
               <button
                 type="button"
                 className="text-button"
-                onClick={() => void openItem(item.name)}
+                disabled={presentCount === 0}
+                onClick={() => void exportAll()}
               >
-                View
+                Export
               </button>
-              {canWrite && !item.missing && (
+              {canWrite && (
                 <button
                   type="button"
                   className="text-button"
                   data-variant="danger"
-                  onClick={() => {
-                    setPendingName(item.name)
-                    setConfirm('item')
-                  }}
+                  disabled={presentCount === 0}
+                  onClick={() => setConfirm('all')}
                 >
-                  Delete
+                  Delete all
                 </button>
               )}
             </div>
-          </li>
-        ))}
-        {listed && listed.items.length === 0 && !listed.gap && (
-          <li className="settings-row-description">No files for this type yet.</li>
-        )}
-      </ul>
+          </div>
+          {!canWrite && writeReason && <p className="settings-card-note">{writeReason}</p>}
+          {type === 'profile' && (
+            <p className="settings-card-note">Every Maru Server bot reads this one profile.</p>
+          )}
+          {error && (
+            <p className="settings-card-note" role="alert">
+              {error}
+            </p>
+          )}
+          {status && (
+            <p className="settings-card-note" role="status">
+              {status}
+            </p>
+          )}
+          {listed && (
+            <ul className="memory-settings-list">
+              {listed.items.map((item) => (
+                <li key={item.name} className="settings-row memory-settings-item">
+                  <div className="settings-row-text">
+                    <span className="settings-row-label memory-settings-name">{item.name}</span>
+                    <span className="settings-row-description">{itemDetail(item)}</span>
+                  </div>
+                  <div className="settings-row-actions">
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => void openItem(item.name)}
+                    >
+                      View
+                    </button>
+                    {canWrite && !item.missing && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        data-variant="danger"
+                        onClick={() => {
+                          setPendingName(item.name)
+                          setConfirm('item')
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+              {listed.items.length === 0 && (
+                <li className="settings-row memory-settings-empty">
+                  {listed.gap ? 'Maru Server cannot list these files.' : 'No files yet.'}
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+      </section>
 
       {editing && (
         <ItemEditor
@@ -558,7 +577,8 @@ function TypePanel({
       )}
       {confirm === 'item' && pendingName && (
         <ConfirmDelete
-          label={pendingName}
+          label="this file"
+          path={pendingName}
           confirmWord={pendingName.split('/').pop() ?? pendingName}
           extraCodeAck={type === 'artifacts-code'}
           busy={busy}
@@ -571,8 +591,8 @@ function TypePanel({
       )}
       {confirm === 'all' && (
         <ConfirmDelete
-          label={`all ${tabMeta?.label ?? type}`}
-          confirmWord={tabMeta?.label ?? type}
+          label={`all ${label}`}
+          confirmWord={label}
           extraCodeAck={type === 'artifacts-code'}
           busy={busy}
           onCancel={() => setConfirm(null)}
@@ -635,46 +655,66 @@ function HistoryPanel({
 
   return (
     <div className="memory-settings-panel">
-      <p className="settings-row-description">
-        Maru records edits and clears made from this Settings page.
-      </p>
-      {status && <p className="settings-row-description">{status}</p>}
-      <ul className="memory-settings-list">
-        {entries.map((entry) => (
-          <li key={entry.id} className="memory-settings-item">
-            <div className="memory-settings-item-text">
-              <div className="settings-row-label">
-                {entry.action} · {entry.name}
-              </div>
-              <div className="settings-row-description">{formatUpdatedAt(entry.at)}</div>
-            </div>
-            {canWrite &&
-              entry.previousContent !== undefined &&
-              entry.name !== `*:${entry.type}` && (
-                <button type="button" className="text-button" onClick={() => void undo(entry)}>
-                  Undo
-                </button>
-              )}
-          </li>
-        ))}
-        {entries.length === 0 && (
-          <li className="settings-row-description">No local history for this bot yet.</li>
-        )}
-      </ul>
+      <section className="settings-group" aria-label="History">
+        <h4 className="settings-group-title">History</h4>
+        <p className="settings-lede">Maru records edits and clears made from this Settings page.</p>
+        <div className="settings-card">
+          {status && (
+            <p className="settings-card-note memory-settings-status" role="status">
+              {status}
+            </p>
+          )}
+          <ul className="memory-settings-list">
+            {entries.map((entry) => (
+              <li key={entry.id} className="settings-row memory-settings-item">
+                <div className="settings-row-text">
+                  <span className="settings-row-label memory-settings-name">
+                    {historyLabel(entry)}
+                  </span>
+                  <span className="settings-row-description">{formatUpdatedAt(entry.at)}</span>
+                </div>
+                {canWrite &&
+                  entry.previousContent !== undefined &&
+                  entry.name !== `*:${entry.type}` && (
+                    <div className="settings-row-actions">
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => void undo(entry)}
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  )}
+              </li>
+            ))}
+            {entries.length === 0 && (
+              <li className="settings-row memory-settings-empty">
+                No local history for this bot yet.
+              </li>
+            )}
+          </ul>
+        </div>
+      </section>
     </div>
   )
 }
 
-export function MemorySettings() {
+export function MemorySettings({ initialAgentId }: { initialAgentId?: string | undefined } = {}) {
   const { memory } = useAssistant()
-  const agents = useAssistantState().index.agents
-  const [agentId, setAgentId] = useState('')
+  const state = useAssistantState()
+  const agents = state.index.agents
+  const currentAgentId = selectCurrentAgent(state)?.id
+  const [agentId, setAgentId] = useState(initialAgentId ?? '')
   const [tab, setTab] = useState<MemorySettingsTab>('profile')
   const [writeReason, setWriteReason] = useState<string | null>(null)
   const [canWrite, setCanWrite] = useState(false)
 
-  const selectedAgentId =
-    agentId && agents.some((agent) => agent.id === agentId) ? agentId : (agents[0]?.id ?? '')
+  const selectedAgentId = pickMemoryAgent(
+    agents.map((agent) => agent.id),
+    agentId,
+    currentAgentId,
+  )
 
   useEffect(() => {
     if (!memory || !selectedAgentId) return
@@ -713,7 +753,7 @@ export function MemorySettings() {
 
   return (
     <section className="memory-settings" aria-label="Memory">
-      <Group title="Bot">
+      <Group title="Show">
         <Row label="Bot" description="Memory files live in the bot folder on Maru Server.">
           <ChoiceMenu
             name="Bot"

@@ -54,7 +54,7 @@ type Overlay =
   | { kind: 'palette' }
   | { kind: 'new-bot'; template?: string }
   | { kind: 'bot-info'; agentId: string }
-  | { kind: 'settings'; section: SettingsSection }
+  | { kind: 'settings'; section: SettingsSection; memoryAgentId?: string }
 
 function Panel() {
   const { store, platform, versions, connection, workspaceLayout } = useAssistant()
@@ -182,7 +182,8 @@ function Panel() {
   }, [store, platform])
 
   const openNewBot = () => setOverlay({ kind: 'new-bot' })
-  const openSettings = (section: SettingsSection) => setOverlay({ kind: 'settings', section })
+  const openSettings = (section: SettingsSection, memoryAgentId?: string) =>
+    setOverlay({ kind: 'settings', section, memoryAgentId })
 
   useEffect(() => bindSettingsNav(openSettings), [])
   useEffect(() => bindNewBotNav((template) => setOverlay({ kind: 'new-bot', template })), [])
@@ -265,6 +266,7 @@ function Panel() {
           <Suspense fallback={null}>
             <SettingsModal
               section={overlay.section}
+              memoryAgentId={overlay.memoryAgentId}
               versions={versions}
               connection={connection}
               onSectionChange={openSettings}
