@@ -23,6 +23,43 @@
           "effect": "irreversible"
         }
       }
+    },
+    "calendar-mcp": {
+      "server": "calendar-mcp",
+      "title": "Google Calendar (Google MCP)",
+      "auth": "oauth",
+      "guidelines": "List the events of the day before answering about a schedule, and confirm the person's time zone before creating an event. An event with attendees and a reply to an invitation reach other people. Events are not deleted from here.",
+      "fields": [],
+      "tools": {
+        "create_event": {
+          "effect": "write"
+        },
+        "get_event": {
+          "effect": "read"
+        },
+        "list_calendars": {
+          "effect": "read"
+        },
+        "list_events": {
+          "effect": "read"
+        },
+        "respond_to_event": {
+          "effect": "send",
+          "draft": {
+            "to": "eventId",
+            "body": "responseStatus"
+          }
+        },
+        "search_events": {
+          "effect": "read"
+        },
+        "suggest_time": {
+          "effect": "read"
+        },
+        "update_event": {
+          "effect": "write"
+        }
+      }
     }
   }
 }

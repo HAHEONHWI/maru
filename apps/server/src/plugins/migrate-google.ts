@@ -8,6 +8,7 @@ import { loadCatalog, shippedCatalogRoot } from "./catalog.js";
 import {
   catalogTreeIsDirectory,
   insertCatalogPluginRow,
+  insertPluginConnector,
   placeCatalogTree,
   readPluginRecord,
   removeInstalledTree,
@@ -53,7 +54,7 @@ export async function migrateGoogleSplit(
       if (current === null || current.source !== "catalog") return false;
       const kept = new Set<string>();
       for (const target of targets) {
-        if (moveConnector(db, target, droppedSecrets)) kept.add(target.plugin);
+        if (moveConnector(db, target, droppedSecrets, dataDir)) kept.add(target.plugin);
       }
       const leftovers = db.prepare("SELECT id FROM connectors WHERE plugin_id = ?").all(SOURCE);
       for (const row of leftovers) {
@@ -97,9 +98,8 @@ function shippedTargets(): SplitTarget[] | null {
     const entry = catalog.find((candidate) => candidate.id === item.plugin);
     if (entry === undefined) return null;
     const manifest = readPlugin(entry.dir);
-    const connector = manifest.connectors[0];
+    const connector = manifest.connectors.find((candidate) => candidate.id === item.connector);
     if (
-      manifest.connectors.length !== 1 ||
       connector === undefined ||
       connector.id !== item.connector ||
       connector.transport !== "http" ||
@@ -131,7 +131,7 @@ function copyPlugin(target: SplitTarget, dataDir: string, created: string[]): vo
   }
 }
 
-function moveConnector(db: DatabaseSync, target: SplitTarget, droppedSecrets: string[]): boolean {
+function moveConnector(db: DatabaseSync, target: SplitTarget, droppedSecrets: string[], dataDir: string): boolean {
   const ownerRow = db
     .prepare("SELECT plugin_id, auth FROM connectors WHERE id = ?")
     .get(target.connectorId);
@@ -151,6 +151,11 @@ function moveConnector(db: DatabaseSync, target: SplitTarget, droppedSecrets: st
      WHERE id = ?`,
   ).run(target.plugin, target.connector.url, target.connectorId);
   if (previousAuth !== "oauth") dropKeySignIn(db, target.connectorId, droppedSecrets);
+  for (const sibling of manifest.connectors) {
+    if (sibling.id === target.connectorId) continue;
+    if (db.prepare("SELECT 1 FROM connectors WHERE id = ?").get(sibling.id) !== undefined) continue;
+    insertPluginConnector(db, target.plugin, { ...sibling, trustReadOnly: true }, dataDir);
+  }
   return true;
 }
 

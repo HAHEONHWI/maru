@@ -30,6 +30,7 @@ vi.stubGlobal(
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
   cleanup()
+  vi.unstubAllEnvs()
   for (const step of cleanups.splice(0).reverse()) await step()
 })
 
@@ -49,10 +50,10 @@ const CREDENTIAL = {
   refreshToken: 'refresh-1',
   expiresAt: '2026-11-20T10:00:00.000Z',
   scopes: ['read'],
-  resource: 'https://google.maru.chaeyn.com/mcp/gmail',
+  resource: 'https://gmailmcp.googleapis.com/mcp/v1self',
 }
 
-const GMAIL_URL = 'https://google.maru.chaeyn.com/mcp/gmail'
+const GMAIL_URL = 'https://gmailmcp.googleapis.com/mcp/v1self'
 
 async function startServer() {
   const server = await FakeMaruServer.start()
@@ -68,11 +69,19 @@ async function startServer() {
         description: 'Read mail and leave replies as drafts.',
         recommended: true,
         skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
-        connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
+        connectors: [
+          { id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] },
+          { id: 'gmail-mcp', title: 'Gmail (Google MCP)', auth: 'oauth', keyFields: [] },
+        ],
       }),
       connectors: [
         testConnector('gmail', {
           title: 'Gmail',
+          target: { transport: 'http', url: 'https://gateway.example.com/mcp/gmail' },
+          auth: 'oauth',
+        }),
+        testConnector('gmail-mcp', {
+          title: 'Gmail (Google MCP)',
           target: { transport: 'http', url: GMAIL_URL },
           auth: 'oauth',
         }),
@@ -92,7 +101,7 @@ async function startServer() {
       connectors: [
         testConnector('calendar', {
           title: 'Google Calendar',
-          target: { transport: 'http', url: 'https://google.maru.chaeyn.com/mcp/calendar' },
+          target: { transport: 'http', url: 'https://calendarmcp.googleapis.com/mcp/v1self' },
           auth: 'oauth',
         }),
       ],
@@ -188,11 +197,15 @@ async function click(element: HTMLElement) {
 
 describe('Connect apps dialog', () => {
   it('searches, filters, and connects Gmail', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
     const urls: string[] = []
+    const clients: (string | undefined)[][] = []
     const server = await startServer()
     const api = apiOf(
       await openClient(server, async (input) => {
         urls.push(input.serverUrl)
+        clients.push([input.clientId, input.clientSecret])
+        if (input.clientId === undefined) return { ok: false, reason: 'needs_client' }
         return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
       }),
     )
@@ -214,13 +227,94 @@ describe('Connect apps dialog', () => {
     expect(view.queryByRole('button', { name: 'Google Calendar' })).toBeNull()
 
     await click(view.getByRole('button', { name: 'Gmail' }))
+    expect(await view.findByText(/Choose Advanced, then Go to Maru/)).toBeTruthy()
+    expect(view.queryByLabelText('Client ID')).toBeNull()
     await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    expect((await view.findByRole('alert')).textContent).toBe(
+      'This build of Maru has no built-in Google client. Use your own Google client below.',
+    )
+    expect(await view.findByRole('link', { name: 'Open Google Cloud console' })).toBeTruthy()
+    expect(urls).toEqual([GMAIL_URL])
+    await click(view.getByRole('button', { name: 'Retry Gmail' }))
+    expect((await view.findByRole('alert')).textContent).toBe(
+      'Enter the client ID and client secret of your Google client.',
+    )
+    fillGoogleClient(view)
+    await click(view.getByRole('button', { name: 'Retry Gmail' }))
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({
+        connector: 'gmail-mcp',
+        label: 'primary',
+      })
+    })
+    expect(urls).toEqual([GMAIL_URL, GMAIL_URL])
+    expect(clients).toEqual([
+      [undefined, undefined],
+      ['test-client.apps.googleusercontent.com', 'test-secret'],
+    ])
+    expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
+    expect(view.getByRole('status').textContent).toContain('Added Gmail')
+  })
+
+  it('connects Gmail with one click when the build has a Google client', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
+    const clients: (string | undefined)[][] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        clients.push([input.clientId, input.clientSecret])
+        return {
+          ok: true,
+          credential: {
+            ...CREDENTIAL,
+            clientId: 'maru-client.apps.googleusercontent.com',
+            resource: input.serverUrl,
+          },
+        }
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    await click(await view.findByRole('button', { name: 'Connect Gmail' }))
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({
+        connector: 'gmail-mcp',
+        label: 'primary',
+      })
+    })
+    expect(clients).toEqual([[undefined, undefined]])
+    expect(view.queryByLabelText('Client ID')).toBeNull()
+    expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
+  })
+
+  it('connects Gmail through the gateway while the Google MCP switch is off', async () => {
+    const urls: string[] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        urls.push(input.serverUrl)
+        return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    const connect = await view.findByRole('button', { name: 'Connect Gmail' })
+    expect(view.queryByText(/Choose Advanced, then Go to Maru/)).toBeNull()
+    expect(view.queryByRole('switch', { name: 'Use my own Google client' })).toBeNull()
+    await click(connect)
     await vi.waitFor(() => {
       expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
     })
-    expect(urls).toEqual([GMAIL_URL])
-    expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
-    expect(view.getByRole('status').textContent).toContain('Added Gmail')
+    expect(urls).toEqual(['https://gateway.example.com/mcp/gmail'])
+    expect(view.queryByRole('link', { name: 'Open Google Cloud console' })).toBeNull()
   })
 
   it('keeps a failed sign-in on the page with Retry', async () => {
@@ -241,3 +335,10 @@ describe('Connect apps dialog', () => {
     expect(view.getByRole('button', { name: 'Retry Gmail' })).toBeTruthy()
   })
 })
+
+function fillGoogleClient(view: { getByLabelText(text: string): HTMLElement }): void {
+  fireEvent.change(view.getByLabelText('Client ID'), {
+    target: { value: 'test-client.apps.googleusercontent.com' },
+  })
+  fireEvent.change(view.getByLabelText('Client secret'), { target: { value: 'test-secret' } })
+}

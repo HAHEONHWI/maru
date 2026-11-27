@@ -385,3 +385,20 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.connect-apps-hero .google-client-guide,
+.connect-apps-hero .connect-apps-fields {
+  align-self: stretch;
+}
+
+.connect-apps-hero .google-client-guide {
+  padding: var(--space-3) 0 0;
+}
+
+.connect-apps-own-client {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}

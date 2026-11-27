@@ -192,6 +192,35 @@ describe("connector tools", () => {
     expect(long.text.endsWith(">>")).toBe(true);
   });
 
+  it("turns an HTML mail body from a Google MCP server into plain text before the bot sees it", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const mcp = client(pageTool(), () => ({
+      ok: true,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ id: "m-1", htmlBody: '<p><span style="font-family:Batang">Room&nbsp;3</span></p>' }),
+          },
+        ],
+      },
+    }));
+    addConnector(
+      db,
+      { id: "gmail-mcp", title: "Gmail", auth: "none", target: { transport: "http", url: "https://gmailmcp.googleapis.com/mcp/v1self" } },
+      NOW,
+    );
+    await addConnection(db, secrets, { id: "gmail-mcp-work", connector: "gmail-mcp", label: "work" }, NOW);
+    expect(await testConnection(db, secrets, mcp, "gmail-mcp-work", NOW)).toMatchObject({ outcome: "ok" });
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db);
+    const result = await run(db, conversationId, "connector_call", { connection: "gmail-mcp/work", tool: "search", arguments: { q: "ok" } });
+    expect(result.text).toContain("Room 3");
+    expect(result.text).not.toContain("font-family");
+    expect(result.text).not.toContain("htmlBody");
+  });
+
   it("searches at most ten tools and accepts the agent-wire name", async () => {
     const db = open();
     const secrets = memorySecrets();

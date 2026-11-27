@@ -3,7 +3,6 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { icloudEvents, zonedToUtc } from './caldav.mjs'
 import { expandHome, icloudCredentials, loadConfig } from './config.mjs'
-import { calendarEvents, googleAccounts, mailSearch } from './gog.mjs'
 import { unseen } from './seen.mjs'
 
 export function dayWindow(tz, days = 1, date) {
@@ -74,28 +73,51 @@ export function when(item, tz) {
   return item.end ? `${start}–${time(item.end)}` : start
 }
 
+export function localBounds(window) {
+  const [y, m, d] = window.date.split('-').map(Number)
+  const days = Math.max(1, Math.round((Date.parse(window.to) - Date.parse(window.from)) / 86_400_000))
+  const day = (offset) => new Date(Date.UTC(y, m - 1, d + offset)).toISOString().slice(0, 10)
+  return { startTime: `${day(0)}T00:00:00`, endTime: `${day(days)}T00:00:00` }
+}
+
+export function googleCalls(mode, config, window) {
+  const query = mode === 'alerts' ? config.mail.alertQuery : config.mail.briefQuery
+  const max = Math.min(Math.max(1, Number(config.mail.max) || 20), 50)
+  const mail = {
+    'gmail-mcp': {
+      tool: 'search_threads',
+      arguments: { query, pageSize: max, view: 'THREAD_VIEW_SUMMARY' },
+    },
+    gmail: { tool: 'gmail_search_messages', arguments: { query, limit: max } },
+  }
+  if (mode === 'alerts') return { mail }
+  const { startTime, endTime } = localBounds(window)
+  return {
+    mail,
+    calendar: {
+      'calendar-mcp': {
+        tool: 'list_events',
+        arguments: { startTime, endTime, timeZone: window.tz, orderBy: 'startTime', pageSize: 250 },
+      },
+      calendar: {
+        tool: 'calendar_list_events',
+        arguments: { time_min: window.from, time_max: window.to, limit: 100 },
+      },
+    },
+  }
+}
+
 const byStart = (a, b) => String(a.start ?? a.date).localeCompare(String(b.start ?? b.date))
 
 export async function collect(mode, { config, days = 1, date } = {}) {
   const window = dayWindow(config.timezone, days, date)
-  const accounts = await googleAccounts(config)
-  const mailQuery = mode === 'alerts' ? config.mail.alertQuery : config.mail.briefQuery
-  const sources = [
-    ...accounts.map((target) => [
-      `mail:${target.label}`,
-      () => mailSearch(target, mailQuery, config.mail.max),
-    ]),
-    ...(mode === 'brief'
+  const sources =
+    mode === 'brief'
       ? [
-          ...accounts.map((target) => [
-            `calendar:${target.label}`,
-            () => calendarEvents(target, window),
-          ]),
           ['calendar:iCloud', () => icloudEvents(icloudCredentials(config), window, config.icloud)],
           ...(config.weather.location ? [['weather', () => weather(config.weather.location)]] : []),
         ]
-      : []),
-  ]
+      : []
   const results = await Promise.all(sources.map(([name, run]) => settle(name, run)))
   for (const result of results) {
     result.items?.sort(byStart)
@@ -112,7 +134,13 @@ export async function collect(mode, { config, days = 1, date } = {}) {
     for (const result of results)
       if (result.items) result.items = result.items.filter((item) => fresh.has(item.id))
   }
-  return { mode, generatedAt: new Date().toISOString(), window, sources: results }
+  return {
+    mode,
+    generatedAt: new Date().toISOString(),
+    window,
+    sources: results,
+    google: googleCalls(mode, config, window),
+  }
 }
 
 async function main() {

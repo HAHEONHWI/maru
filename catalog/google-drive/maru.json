@@ -20,6 +20,51 @@
           "effect": "irreversible"
         }
       }
+    },
+    "drive-mcp": {
+      "server": "drive-mcp",
+      "title": "Google Drive (Google MCP)",
+      "auth": "oauth",
+      "guidelines": "Search Drive before opening a file, and read a file before changing it. Moving a file to the trash is irreversible from here. Sharing and access requests are not made from here.",
+      "fields": [],
+      "tools": {
+        "copy_file": {
+          "effect": "write"
+        },
+        "create_file": {
+          "effect": "write"
+        },
+        "download_file_content": {
+          "effect": "read"
+        },
+        "get_file_metadata": {
+          "effect": "read"
+        },
+        "get_file_permissions": {
+          "effect": "read"
+        },
+        "get_shared_drive_metadata": {
+          "effect": "read"
+        },
+        "list_file_revisions": {
+          "effect": "read"
+        },
+        "list_recent_files": {
+          "effect": "read"
+        },
+        "read_file_content": {
+          "effect": "read"
+        },
+        "search_files": {
+          "effect": "read"
+        },
+        "trash_file": {
+          "effect": "irreversible"
+        },
+        "update_file": {
+          "effect": "write"
+        }
+      }
     }
   }
 }

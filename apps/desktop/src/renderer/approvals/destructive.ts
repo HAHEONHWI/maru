@@ -19,6 +19,7 @@ const DESTRUCTIVE_PATTERNS: readonly RegExp[] = [
   /\b(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/,
   /\bsudo\b/,
   /\bgog\b[\s\S]*\s(?:gmail\s+)?send(?:\s|$)/,
+  /\bgwscli\b[\s\S]*\s(?:gmail\s+(?:send_message|reply|forward)|calendar\s+respond_to_event)(?:\s|$)/,
   /\bmaru-mail-send\b/,
   /\bsend\.mjs\b[\s\S]*--draft-json\b/,
 ]

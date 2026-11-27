@@ -11,6 +11,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, pageReady } from "./bench-desktop.mjs";
+import { GOOGLE_MCP_ENABLED } from "../packages/protocol/src/google-mcp.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -523,6 +524,22 @@ export const STATES = [
     reveal: ".connector-signin",
   },
   {
+    id: "connectors-google",
+    scenario: "server",
+    enter: ["connectors", GOOGLE_MCP_ENABLED ? "google" : "google-gateway"],
+    reveal: ".connector-signin",
+  },
+  ...(GOOGLE_MCP_ENABLED
+    ? [
+        {
+          id: "connectors-google-own",
+          scenario: "server",
+          enter: ["connectors", "google-own"],
+          reveal: ".connector-signin",
+        },
+      ]
+    : []),
+  {
     id: "connectors-custom",
     scenario: "server",
     enter: ["connectors", "custom"],
@@ -551,9 +568,25 @@ export const STATES = [
   {
     id: "connect-apps-detail",
     scenario: "server",
-    enter: ["connect-apps", "detail"],
+    enter: ["connect-apps", GOOGLE_MCP_ENABLED ? "detail-google" : "detail"],
     reveal: ".connect-apps",
   },
+  ...(GOOGLE_MCP_ENABLED
+    ? [
+        {
+          id: "connect-apps-own-client",
+          scenario: "server",
+          enter: ["connect-apps", "own-client"],
+          reveal: ".connect-apps",
+        },
+        {
+          id: "connect-apps-needs-client",
+          scenario: "server",
+          enter: ["connect-apps", "needs-client"],
+          reveal: ".connect-apps",
+        },
+      ]
+    : []),
   {
     id: "connect-apps-icloud",
     scenario: "server",
@@ -2333,8 +2366,21 @@ export async function enterState(action, arg, mac) {
       row.click();
       await wait(() => document.querySelector("[data-view=detail]"), "app detail");
     };
-    if (arg === "detail" || arg === "connecting" || arg === "error" || arg === "toast") {
+    if (
+      ["detail", "detail-google", "connecting", "error", "toast", "own-client", "needs-client"].includes(arg)
+    ) {
       await openGmail();
+    }
+    if (arg === "detail-google") {
+      await wait(() => document.querySelector(".connect-apps-way-note"), "unverified app note");
+    }
+    if (arg === "own-client") {
+      const own = await wait(
+        () => document.querySelector("button[role=switch][aria-label='Use my own Google client']"),
+        "own Google client switch",
+      );
+      own.click();
+      await wait(() => document.querySelector(".connect-apps .google-client-guide"), "Google client guide");
     }
     if (arg === "icloud" || arg === "icloud-password" || arg === "icloud-allowed") {
       delete globalThis.__maruConnectPace;
@@ -2370,7 +2416,8 @@ export async function enterState(action, arg, mac) {
     if (arg === "connecting") globalThis.__maruConnectPace = "hang";
     if (arg === "error") globalThis.__maruConnectPace = "fail";
     if (arg === "toast") delete globalThis.__maruConnectPace;
-    if (arg === "connecting" || arg === "error" || arg === "toast") {
+    if (arg === "needs-client") globalThis.__maruConnectPace = "needs-client";
+    if (["connecting", "error", "toast", "needs-client"].includes(arg)) {
       const connect = await wait(
         () => document.querySelector("button[aria-label='Connect Gmail']"),
         "Connect Gmail",
@@ -2382,6 +2429,10 @@ export async function enterState(action, arg, mac) {
     }
     if (arg === "error") {
       await wait(() => document.querySelector(".connect-apps-error"), "connect error");
+    }
+    if (arg === "needs-client") {
+      await wait(() => document.querySelector(".connect-apps .google-client-guide"), "Google client guide");
+      delete globalThis.__maruConnectPace;
     }
     if (arg === "toast") {
       await wait(() => document.querySelector(".connect-apps-toast"), "added toast");
@@ -2432,6 +2483,27 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
         "client fields",
+      );
+    }
+    if (arg === "google-gateway") {
+      await press("button[aria-label='Add Google Drive account']", "Add Google Drive account");
+      await wait(() => document.querySelector(".connector-signin"), "Google sign-in form");
+    }
+    if (arg === "google") {
+      await press("button[aria-label='Add Google Drive (Google MCP) account']", "Add Google Drive (Google MCP) account");
+      await wait(() => document.querySelector(".connector-signin .connector-google-note"), "unverified app note");
+      await wait(
+        () => document.querySelectorAll(".connector-signin .settings-row").length === 2,
+        "one-click Google sign-in",
+      );
+    }
+    if (arg === "google-own") {
+      await press("button[aria-label='Add Google Drive (Google MCP) account']", "Add Google Drive (Google MCP) account");
+      await press("button[role=switch][aria-label='Use my own Google client']", "Use my own Google client");
+      await wait(() => document.querySelector(".connector-signin .google-client-guide"), "Google client guide");
+      await wait(
+        () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
+        "Google client fields",
       );
     }
     if (arg === "remove") {

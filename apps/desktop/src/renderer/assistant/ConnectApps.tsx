@@ -1,6 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
+import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useRef, useState } from 'react'
+import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-workspace'
 import type {
   ServerCatalogPlugin,
   ServerConnector,
@@ -26,6 +28,7 @@ import {
   type ConnectWay,
 } from './connect-apps'
 import { connectStoreEmpty } from './connect-apps-empty'
+import { GoogleClientGuide } from './GoogleClientGuide'
 import { t as translate, useT } from '../i18n'
 import './connect-apps.css'
 import { usePortalContainer } from './context'
@@ -34,6 +37,18 @@ import { IconButton } from './ui'
 import { useServerConnectors } from './useServerConnectors'
 
 type Phase = 'idle' | 'connecting' | 'connected' | 'error'
+
+const GOOGLE_CLIENT_ID = 'google-client-id'
+const GOOGLE_CLIENT_SECRET = 'google-client-secret'
+
+function googleClient(connector: { readonly id: string; readonly auth: string } | null): boolean {
+  return (
+    googleMcpEnabled() &&
+    connector !== null &&
+    connector.auth === 'oauth' &&
+    GOOGLE_MCP_CONNECTORS.has(connector.id)
+  )
+}
 
 type CatalogState =
   | { kind: 'loading' }
@@ -76,6 +91,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
+  const [ownClient, setOwnClient] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [thisMac, setThisMac] = useState<ServerThisMac | null>(null)
   const [way, setWay] = useState<ConnectWay>('mac')
@@ -145,11 +161,21 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
       setError(t('connectors.apps.enterEveryField'))
       return
     }
+    const google = googleClient(connector)
+    const clientId = values[GOOGLE_CLIENT_ID]?.trim() ?? ''
+    const clientSecret = values[GOOGLE_CLIENT_SECRET]?.trim() ?? ''
+    const own = google && ownClient
+    if (own && (clientId === '' || clientSecret === '')) {
+      setPhase('error')
+      setError(t('connectors.google.missing'))
+      return
+    }
     await run(plugin, {
       connector: connector.id,
       label: 'primary',
       plugin: plugin.id,
       ...(connector.auth === 'key' ? { fields: keyValues(connector, values) } : {}),
+      ...(own ? { clientId, clientSecret } : {}),
     })
   }
 
@@ -165,8 +191,13 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
     const result = await api.connect(input)
     if (ticket.current !== current) return
     if (!result.ok) {
+      const google =
+        result.needsClient === true &&
+        googleMcpEnabled() &&
+        GOOGLE_MCP_CONNECTORS.has(input.connector)
+      if (google) setOwnClient(true)
       setPhase('error')
-      setError(result.error)
+      setError(google ? t('connectors.google.noDefault') : result.error)
       return
     }
     setPhase('connected')
@@ -179,6 +210,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
     setPhase('idle')
     setError(null)
     setFields({})
+    setOwnClient(false)
     setWay('mac')
     if (connectNow) void start(plugin, {})
   }
@@ -198,6 +230,8 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         phase={phase}
         error={error}
         fields={fields}
+        ownClient={ownClient}
+        onOwnClient={setOwnClient}
         thisMac={thisMac}
         way={way}
         onWay={(next) => {
@@ -383,6 +417,8 @@ function AppDetail({
   phase,
   error,
   fields,
+  ownClient,
+  onOwnClient,
   thisMac,
   way,
   onWay,
@@ -394,6 +430,8 @@ function AppDetail({
   phase: Phase
   error: string | null
   fields: Record<string, string>
+  ownClient: boolean
+  onOwnClient(on: boolean): void
   thisMac: ServerThisMac | null
   way: ConnectWay
   onWay(way: ConnectWay): void
@@ -464,6 +502,53 @@ function AppDetail({
             </label>
           ))}
         </div>
+      ) : null}
+      {connector !== null && !connected && googleClient(connector) ? (
+        <label className="connect-apps-own-client">
+          <Switch.Root
+            className="switch"
+            checked={ownClient}
+            onCheckedChange={onOwnClient}
+            disabled={phase === 'connecting'}
+            aria-label={t('connectors.google.ownClient')}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+          <span>{t('connectors.google.ownClient')}</span>
+        </label>
+      ) : null}
+      {connector !== null && !connected && googleClient(connector) && !ownClient ? (
+        <p className="connect-apps-description connect-apps-way-note">
+          {t('connectors.google.unverified')}
+        </p>
+      ) : null}
+      {connector !== null && !connected && googleClient(connector) && ownClient ? (
+        <>
+          <GoogleClientGuide />
+          <div className="connect-apps-fields">
+            <label>
+              {t('connectors.clientId')}
+              <input
+                aria-label={t('connectors.clientId')}
+                autoComplete="off"
+                spellCheck={false}
+                value={fields[GOOGLE_CLIENT_ID] ?? ''}
+                onChange={(event) => onField(GOOGLE_CLIENT_ID, event.target.value)}
+              />
+            </label>
+            <label>
+              {t('connectors.clientSecret')}
+              <input
+                aria-label={t('connectors.clientSecret')}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={fields[GOOGLE_CLIENT_SECRET] ?? ''}
+                onChange={(event) => onField(GOOGLE_CLIENT_SECRET, event.target.value)}
+              />
+            </label>
+          </div>
+        </>
       ) : null}
       <button
         type="button"

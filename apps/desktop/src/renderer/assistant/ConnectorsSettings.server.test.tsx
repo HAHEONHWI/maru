@@ -38,6 +38,7 @@ vi.stubGlobal(
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
   cleanup()
+  vi.unstubAllEnvs()
   for (const step of cleanups.splice(0).reverse()) await step()
 })
 
@@ -340,6 +341,116 @@ describe('Settings → Connectors on Maru Server', () => {
     expect((gmail.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(
       false,
     )
+  })
+
+  it('shows no Google client guide while the Google MCP switch is off', async () => {
+    const server = await startServer()
+    server.setConnector(
+      testConnector('drive-mcp', {
+        title: 'Google Drive (Google MCP)',
+        target: { transport: 'http', url: 'https://drivemcp.googleapis.com/mcp/v1self' },
+        connections: [],
+      }),
+    )
+    const view = await renderSettings(server, async () => ({ ok: false, reason: 'needs_client' }))
+    const drive = card(view, 'Google Drive (Google MCP)')
+    await click(drive.getByRole('button', { name: 'Add Google Drive (Google MCP) account' }))
+    expect(drive.queryByText(/Choose Advanced, then Go to Maru/)).toBeNull()
+    expect(drive.queryByRole('switch', { name: 'Use my own Google client' })).toBeNull()
+    expect(drive.getByRole('switch', { name: 'Use my own app' })).toBeTruthy()
+    await click(drive.getByRole('button', { name: 'Sign in' }))
+    await vi.waitFor(() =>
+      expect(
+        drive.getByRole('switch', { name: 'Use my own app' }).getAttribute('aria-checked'),
+      ).toBe('true'),
+    )
+    expect(drive.queryByRole('region', { name: 'Your Google client' })).toBeNull()
+    expect(
+      drive.queryByText(
+        'This build of Maru has no built-in Google client. Use your own Google client below.',
+      ),
+    ).toBeNull()
+  })
+
+  it('signs a Google account in with one click and keeps its own client as an advanced option', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
+    const server = await startServer()
+    server.setConnector(
+      testConnector('drive-mcp', {
+        title: 'Google Drive (Google MCP)',
+        target: { transport: 'http', url: 'https://drivemcp.googleapis.com/mcp/v1self' },
+        connections: [testConnection('drive-mcp', 'home', { account: 'home@example.com' })],
+      }),
+    )
+    let builtIn = true
+    const seen: { clientId?: string; clientSecret?: string; serverUrl: string }[] = []
+    const view = await renderSettings(server, async (input) => {
+      seen.push({
+        serverUrl: input.serverUrl,
+        ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
+        ...(input.clientSecret === undefined ? {} : { clientSecret: input.clientSecret }),
+      })
+      if (input.clientId === undefined && !builtIn) return { ok: false, reason: 'needs_client' }
+      return {
+        ok: true,
+        credential: {
+          issuer: 'https://accounts.google.com',
+          tokenEndpoint: 'https://oauth2.googleapis.com/token',
+          clientId: input.clientId ?? 'maru-client.apps.googleusercontent.com',
+          accessToken: 'access-1',
+          refreshToken: 'refresh-1',
+          expiresAt: '2026-11-20T10:00:00.000Z',
+          scopes: ['https://www.googleapis.com/auth/drive.readonly'],
+          resource: input.serverUrl,
+          account: builtIn ? 'school@example.com' : 'work@example.com',
+        },
+      }
+    })
+    const drive = card(view, 'Google Drive (Google MCP)')
+    await click(drive.getByRole('button', { name: 'Add Google Drive (Google MCP) account' }))
+    expect(drive.getByText(/Choose Advanced, then Go to Maru/)).toBeTruthy()
+    expect(drive.queryByRole('region', { name: 'Your Google client' })).toBeNull()
+    expect(drive.queryByLabelText('Client ID')).toBeNull()
+    await click(drive.getByRole('button', { name: 'Sign in' }))
+    await vi.waitFor(() =>
+      expect(server.connectionAdds.at(-1)).toMatchObject({
+        id: 'drive-mcp-school',
+        label: 'school',
+      }),
+    )
+    expect(seen).toEqual([{ serverUrl: 'https://drivemcp.googleapis.com/mcp/v1self' }])
+
+    builtIn = false
+    const again = card(view, 'Google Drive (Google MCP)')
+    await click(await again.findByRole('button', { name: 'Add Google Drive (Google MCP) account' }))
+    await click(again.getByRole('button', { name: 'Sign in' }))
+    expect(
+      await again.findByText(
+        'This build of Maru has no built-in Google client. Use your own Google client below.',
+      ),
+    ).toBeTruthy()
+    expect(again.getByRole('region', { name: 'Your Google client' })).toBeTruthy()
+    const guide = again.getByRole('link', { name: 'Open Google Cloud console' })
+    expect(guide.getAttribute('href')).toContain('isAgent=true')
+    expect(
+      again.getByRole('switch', { name: 'Use my own Google client' }).getAttribute('aria-checked'),
+    ).toBe('true')
+    const signIn = again.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement
+    fireEvent.change(again.getByLabelText('Client ID'), {
+      target: { value: 'test-client.apps.googleusercontent.com' },
+    })
+    expect(signIn.disabled).toBe(true)
+    fireEvent.change(again.getByLabelText('Client secret'), { target: { value: 'test-secret' } })
+    expect(signIn.disabled).toBe(false)
+    await click(signIn)
+    await vi.waitFor(() =>
+      expect(server.connectionAdds.at(-1)).toMatchObject({ id: 'drive-mcp-work', label: 'work' }),
+    )
+    expect(seen.at(-1)).toEqual({
+      serverUrl: 'https://drivemcp.googleapis.com/mcp/v1self',
+      clientId: 'test-client.apps.googleusercontent.com',
+      clientSecret: 'test-secret',
+    })
   })
 
   it('adds a key account, saves notes, and shows the tools with effects', async () => {

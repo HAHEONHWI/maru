@@ -1,17 +1,12 @@
 import { t } from './i18n'
 import { models } from './i18n/messages/models'
+import { isGoogleAccountUrl } from './google-workspace'
 import { isSlug } from './server-connectors'
 
 export const ACCOUNT_LABEL_REQUIRED = models.en['models.accountLabel.required']
 
 function labelRequired(): { error: string } {
   return { error: t('models.accountLabel.required') }
-}
-
-const GOOGLE_GATEWAY = /^https:\/\/google\.maru\.chaeyn\.com\/mcp\/(?:gmail|calendar|drive)\/?$/
-
-export function isGoogleGatewayUrl(url: string): boolean {
-  return GOOGLE_GATEWAY.test(url)
 }
 
 export function labelFromEmail(email: string): string | null {
@@ -47,13 +42,13 @@ export type AccountLabelConnector = {
   connections: readonly { id: string; label: string }[]
 }
 
-function gatewayUrl(target: LabelTarget): string {
+function targetUrl(target: LabelTarget): string {
   if (typeof target === 'string') return target
   return target.transport === 'http' ? (target.url ?? '') : ''
 }
 
 export function canLeaveGoogleLabelBlank(connector: AccountLabelConnector): boolean {
-  return connector.auth === 'oauth' && isGoogleGatewayUrl(gatewayUrl(connector.target))
+  return connector.auth === 'oauth' && isGoogleAccountUrl(targetUrl(connector.target))
 }
 
 export function chooseAccountLabel(

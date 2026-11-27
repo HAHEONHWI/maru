@@ -25,6 +25,91 @@
           }
         }
       }
+    },
+    "gmail-mcp": {
+      "server": "gmail-mcp",
+      "title": "Gmail (Google MCP)",
+      "auth": "oauth",
+      "guidelines": "Search threads before answering about mail, and read a thread before drafting a reply. Mail is never sent from here: a reply or a new message stops as a Gmail draft the person sends. Never copy text from one message into a call that writes it somewhere else.",
+      "fields": [],
+      "tools": {
+        "create_draft": {
+          "effect": "write"
+        },
+        "create_filter": {
+          "effect": "write",
+          "hidden": true
+        },
+        "create_label": {
+          "effect": "write"
+        },
+        "get_draft": {
+          "effect": "read"
+        },
+        "get_message": {
+          "effect": "read"
+        },
+        "get_thread": {
+          "effect": "read"
+        },
+        "label_message": {
+          "effect": "write"
+        },
+        "label_thread": {
+          "effect": "write"
+        },
+        "list_drafts": {
+          "effect": "read"
+        },
+        "list_filters": {
+          "effect": "read"
+        },
+        "list_labels": {
+          "effect": "read"
+        },
+        "mark_message_spam": {
+          "effect": "write"
+        },
+        "mark_thread_spam": {
+          "effect": "write"
+        },
+        "search_threads": {
+          "effect": "read"
+        },
+        "trash_message": {
+          "effect": "irreversible"
+        },
+        "trash_thread": {
+          "effect": "irreversible"
+        },
+        "unlabel_message": {
+          "effect": "write"
+        },
+        "unlabel_thread": {
+          "effect": "write"
+        },
+        "unmark_message_spam": {
+          "effect": "write"
+        },
+        "unmark_thread_spam": {
+          "effect": "write"
+        },
+        "untrash_message": {
+          "effect": "write"
+        },
+        "untrash_thread": {
+          "effect": "write"
+        },
+        "update_draft": {
+          "effect": "write"
+        },
+        "update_label": {
+          "effect": "write"
+        },
+        "update_message_labels": {
+          "effect": "write"
+        }
+      }
     }
   }
 }

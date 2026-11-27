@@ -18,6 +18,7 @@ export type EnvOverrides = {
   readonly fetchImpl?: typeof fetch;
   readonly issuer?: string;
   readonly now?: () => number;
+  readonly retiredAt?: number;
   readonly clientId?: string;
   readonly clientSecret?: string;
   readonly cookieKey?: string;
@@ -41,6 +42,7 @@ export function testEnv(overrides: EnvOverrides = {}): { readonly env: GatewayEn
     userInfoUrl: overrides.userInfoUrl ?? "https://oauth2.example/userinfo",
     fetch: overrides.fetchImpl ?? refuseNetwork,
     now,
+    retiredAt: overrides.retiredAt ?? Number.POSITIVE_INFINITY,
     kv,
   };
   return { env, kv };

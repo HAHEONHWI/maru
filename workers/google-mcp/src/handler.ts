@@ -15,11 +15,15 @@ import {
 import { homePage, privacyPage } from "./pages.js";
 
 const NOT_CONFIGURED = "the gateway is not configured";
+const RETIRED = "Google connectors moved to Google's own MCP servers. Update Maru and sign in again.";
 
 export async function handle(request: Request, env: GatewayEnv): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   if (request.method === "OPTIONS" && allowsCors(path)) return corsPreflight();
+  if (retired(path, env)) {
+    return finish(path, path === "/token" ? oauthError("invalid_grant", RETIRED, 400) : oauthError("invalid_request", RETIRED, 410));
+  }
   if (needsConfiguration(path) && !configured(env)) {
     return finish(path, oauthError("server_error", NOT_CONFIGURED, 503));
   }
@@ -59,6 +63,11 @@ function allowsCors(path: string): boolean {
     path.startsWith("/.well-known/") ||
     path.startsWith("/mcp/")
   );
+}
+
+function retired(path: string, env: GatewayEnv): boolean {
+  if (env.now() < env.retiredAt) return false;
+  return needsConfiguration(path) || path === "/.well-known/oauth-authorization-server" || path.startsWith("/.well-known/oauth-protected-resource");
 }
 
 function needsConfiguration(path: string): boolean {

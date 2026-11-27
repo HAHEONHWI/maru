@@ -63,6 +63,7 @@ describe("shipped bridges", () => {
     ];
     const argued: Readonly<Record<string, Record<string, unknown>>> = {
       gmail_send_message: { to: "ada@example.com", subject: "Hello", body: "A note" },
+      respond_to_event: { eventId: "synthetic-event", responseStatus: "accepted" },
       figma_post_comment: { file_key: "synthetic-file", message: "A note" },
     };
     const sendRules = connectors.flatMap((connector) =>

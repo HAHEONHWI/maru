@@ -54,6 +54,27 @@ export const connectors = defineMessages(
     'connectors.clientIdHint': 'From the app you created.',
     'connectors.clientSecret': 'Client secret',
     'connectors.clientSecretHint': 'Optional. Sealed on Maru Server with the sign-in.',
+    'connectors.google.title': 'Your Google client',
+    'connectors.google.intro':
+      "Instead of Maru's built-in client, a Google account can sign in with a client you create once in your own Google Cloud project. It is free and needs no app review.",
+    'connectors.google.step1':
+      'In the Google Cloud console, signed in as the account you want to connect, open the personal client page.',
+    'connectors.google.step2':
+      'Keep Desktop app and keep Use this client for an AI-powered agent selected.',
+    'connectors.google.step3':
+      'Create the client, then paste its client ID and client secret here.',
+    'connectors.google.open': 'Open Google Cloud console',
+    'connectors.google.oneAccount':
+      'A personal client serves only the account that created it. For another Google account, create its own client.',
+    'connectors.google.secretHint': 'Required. Sealed on Maru Server with the sign-in.',
+    'connectors.google.missing': 'Enter the client ID and client secret of your Google client.',
+    'connectors.google.ownClient': 'Use my own Google client',
+    'connectors.google.ownClientHint':
+      "Advanced. Sign in with a client from your own Google Cloud project instead of Maru's.",
+    'connectors.google.unverified':
+      "Until Google verifies Maru, Google's sign-in page warns that it has not verified this app. Choose Advanced, then Go to Maru, once for each account.",
+    'connectors.google.noDefault':
+      'This build of Maru has no built-in Google client. Use your own Google client below.',
     'connectors.waitingBrowser': 'Waiting for browser…',
     'connectors.checking': 'Checking…',
     'connectors.sourceCustom': 'Custom · {target}',
@@ -251,6 +272,27 @@ export const connectors = defineMessages(
     'connectors.clientSecret': '클라이언트 시크릿',
     'connectors.clientSecretHint':
       '선택 사항이에요. 로그인 정보와 함께 Maru Server에 암호화해 보관해요.',
+    'connectors.google.title': '내 Google 클라이언트',
+    'connectors.google.intro':
+      'Maru에 들어 있는 클라이언트 대신, 내 Google Cloud 프로젝트에서 한 번 만든 클라이언트로 로그인할 수 있어요. 무료이고 앱 검토도 필요 없어요.',
+    'connectors.google.step1':
+      '연결할 계정으로 Google Cloud 콘솔에 로그인한 다음 개인용 클라이언트 페이지를 여세요.',
+    'connectors.google.step2':
+      '데스크톱 앱과 Use this client for an AI-powered agent 선택을 그대로 두세요.',
+    'connectors.google.step3':
+      '클라이언트를 만든 다음 클라이언트 ID와 시크릿을 여기에 붙여 넣으세요.',
+    'connectors.google.open': 'Google Cloud 콘솔 열기',
+    'connectors.google.oneAccount':
+      '개인용 클라이언트는 만든 계정에서만 쓸 수 있어요. 다른 Google 계정은 그 계정으로 클라이언트를 따로 만드세요.',
+    'connectors.google.secretHint': '필수예요. 로그인 정보와 함께 Maru Server에 암호화해 보관해요.',
+    'connectors.google.missing': 'Google 클라이언트의 클라이언트 ID와 시크릿을 입력하세요.',
+    'connectors.google.ownClient': '내 Google 클라이언트 사용',
+    'connectors.google.ownClientHint':
+      '고급 설정이에요. Maru의 클라이언트 대신 내 Google Cloud 프로젝트의 클라이언트로 로그인해요.',
+    'connectors.google.unverified':
+      'Google이 Maru를 확인하기 전까지 Google 로그인 화면에 확인되지 않은 앱이라는 경고가 나와요. 계정마다 한 번, 고급을 누른 다음 Maru(으)로 이동을 고르세요.',
+    'connectors.google.noDefault':
+      '이 Maru 빌드에는 기본 Google 클라이언트가 없어요. 아래에서 내 Google 클라이언트를 사용하세요.',
     'connectors.waitingBrowser': '브라우저 기다리는 중…',
     'connectors.checking': '확인 중…',
     'connectors.sourceCustom': '사용자 지정 · {target}',

@@ -4,7 +4,6 @@ import { join } from 'node:path'
 
 export const DEFAULTS = {
   timezone: 'Asia/Seoul',
-  google: [],
   icloud: { envFile: '~/.config/maru/icloud.env', calendars: [] },
   mail: {
     briefQuery: 'is:unread newer_than:1d -category:promotions -category:social -category:forums',

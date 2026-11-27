@@ -27,6 +27,7 @@ import { MethodError } from "../protocol/errors.js";
 import type { FetchLike } from "../providers/types.js";
 import type { SecretStore } from "../secrets/store.js";
 import { STDIO_START_ERROR } from "./client.js";
+import { forgetWorkspaceConnection, forgetWorkspaceConnector } from "./workspace-data.js";
 import {
   assertOAuthCredential,
   encodeOAuthSeal,
@@ -242,6 +243,7 @@ export async function removeConnector(
   if (current === null) return {};
   const ids = current.connections.map((connection) => connection.id);
   await deleteSealed(secrets, ids, sealsCredential(current));
+  withTransaction(db, () => forgetWorkspaceConnector(db, id, now));
   const deleted = withTransaction(db, () => {
     if (readConnector(db, id) === null) return false;
     db.prepare("UPDATE connectors SET default_connection_id = NULL WHERE id = ?").run(id);
@@ -367,6 +369,7 @@ export async function removeConnection(
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
   await deleteSealed(secrets, [id], sealsCredential(connector));
+  withTransaction(db, () => forgetWorkspaceConnection(db, current.connector, current.label, now));
   const deleted = withTransaction(db, () => {
     const row = readConnection(db, id);
     if (row === null) return false;

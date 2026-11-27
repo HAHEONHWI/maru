@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseEventData } from "@chaeyn/maru-protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { addConnection, listConnectors } from "../connectors/connectors.js";
 import { eventsAfter, migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
@@ -33,6 +33,7 @@ const databases: DatabaseSync[] = [];
 const directories: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const db of databases.splice(0)) db.close();
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
   removeTempDirs();
@@ -303,7 +304,28 @@ describe("plugins", () => {
     ]);
   });
 
+  it("hides Google's MCP connectors from the catalog while the switch is off", () => {
+    const root = shippedCatalogRoot();
+    if (root === null) throw new Error("shipped catalog missing");
+    const catalog = loadCatalog(root);
+    const products = { gmail: "gmail", "google-calendar": "calendar", "google-drive": "drive" } as const;
+    for (const [id, product] of Object.entries(products)) {
+      const manifest = readPlugin(catalogDir(catalog, id));
+      expect(manifest.connectors.map((item) => item.id), id).toEqual([product]);
+      const connector = manifest.connectors[0];
+      if (connector?.transport === "http") expect(connector.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      vi.stubEnv("MARU_GOOGLE_MCP", "1");
+      const on = readPlugin(catalogDir(catalog, id));
+      vi.unstubAllEnvs();
+      expect(on.connectors.map((item) => item.id), id).toEqual([product, `${product}-mcp`]);
+      expect(on.hash, id).not.toBe(manifest.hash);
+    }
+    const listed = catalogPlugins(open(), "").plugins.filter((plugin) => plugin.id in products);
+    expect(listed.flatMap((plugin) => plugin.connectors.map((connector) => connector.id))).toEqual(["gmail", "calendar", "drive"]);
+  });
+
   it("installs a shipped catalog plugin without using the network", () => {
+    vi.stubEnv("MARU_GOOGLE_MCP", "1");
     const root = shippedCatalogRoot();
     if (root === null) throw new Error("shipped catalog missing");
     const catalog = loadCatalog(root);
@@ -319,8 +341,14 @@ describe("plugins", () => {
       "notion",
       "slack",
     ]);
-    const bumped = new Set(["cloudflare", "figma"]);
-    expect(catalog.every((entry) => entry.version === (bumped.has(entry.id) ? "1.1.0" : "1.0.0"))).toBe(true);
+    const bumped = new Map([
+      ["cloudflare", "1.1.0"],
+      ["figma", "1.1.0"],
+      ["gmail", "1.1.0"],
+      ["google-calendar", "1.1.0"],
+      ["google-drive", "1.1.0"],
+    ]);
+    expect(catalog.every((entry) => entry.version === (bumped.get(entry.id) ?? "1.0.0"))).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);
       expect(manifest.id).toBe(entry.id);
@@ -332,16 +360,19 @@ describe("plugins", () => {
     }
     for (const id of ["gmail", "google-calendar", "google-drive"] as const) {
       const manifest = readPlugin(catalogDir(catalog, id));
-      expect(manifest.connectors, id).toHaveLength(1);
-      const connector = manifest.connectors[0];
-      if (connector === undefined) throw new Error(`missing connector ${id}`);
       const product = id === "gmail" ? "gmail" : id === "google-drive" ? "drive" : "calendar";
-      expect(connector.id).toBe(product);
-      expect(connector.auth).toBe("oauth");
-      expect(connector.transport).toBe("http");
-      if (connector.transport === "http") expect(connector.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
-      expect(connector.toolRules.length).toBeGreaterThan(0);
-      expect(connector.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
+      expect(manifest.connectors.map((item) => item.id), id).toEqual([product, `${product}-mcp`]);
+      const [gateway, google] = manifest.connectors;
+      if (gateway === undefined || google === undefined) throw new Error(`missing connector ${id}`);
+      for (const connector of [gateway, google]) {
+        expect(connector.auth).toBe("oauth");
+        expect(connector.transport).toBe("http");
+        expect(connector.toolRules.some((rule) => rule.effect === "read")).toBe(true);
+      }
+      if (gateway.transport === "http") expect(gateway.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      expect(gateway.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
+      if (google.transport === "http") expect(google.url).toBe(`https://${product}mcp.googleapis.com/mcp/v1self`);
+      expect(google.toolRules.some((rule) => rule.name.startsWith(`${product}_`))).toBe(false);
     }
     for (const id of ["cloudflare", "figma", "flow"] as const) {
       const connector = readPlugin(catalogDir(catalog, id)).connectors.find((item) => item.id === id);

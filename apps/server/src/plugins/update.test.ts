@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addConnection, listConnectors } from "../connectors/connectors.js";
 import { encodeOAuthSeal } from "../connectors/oauth.js";
 import { run } from "../cli/run.js";
@@ -24,12 +24,20 @@ const CANARY = "synthetic-key-do-not-log-0123456789";
 const GMAIL = "https://google.maru.chaeyn.com/mcp/gmail";
 const CALENDAR = "https://google.maru.chaeyn.com/mcp/calendar";
 const DRIVE = "https://google.maru.chaeyn.com/mcp/drive";
+const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1self";
+const CALENDAR_MCP = "https://calendarmcp.googleapis.com/mcp/v1self";
+const DRIVE_MCP = "https://drivemcp.googleapis.com/mcp/v1self";
 
 const databases: DatabaseSync[] = [];
 const directories: string[] = [];
 const daemons: RunningDaemon[] = [];
 
+beforeEach(() => {
+  vi.stubEnv("MARU_GOOGLE_MCP", "1");
+});
+
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const daemon of daemons.splice(0)) await daemon.close();
   for (const db of databases.splice(0)) db.close();
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -98,9 +106,9 @@ describe("catalog plugin update", () => {
     const listedPlugins = await run(["plugin", "ls"], { env, home });
     expect(listedPlugins.exitCode).toBe(0);
     const lines = listedPlugins.stdout.split("\n");
-    expect(lines).toContain("gmail  Gmail  Mail.  installed 1.0.0  shipped 1.0.0");
-    expect(lines).toContain("google-calendar  Google Calendar  Calendar.  installed 1.0.0  shipped 1.0.0");
-    expect(lines).toContain("google-drive  Google Drive  Files.  installed 1.0.0  shipped 1.0.0");
+    expect(lines).toContain("gmail  Gmail  Mail.  installed 1.1.0  shipped 1.1.0");
+    expect(lines).toContain("google-calendar  Google Calendar  Calendar.  installed 1.1.0  shipped 1.1.0");
+    expect(lines).toContain("google-drive  Google Drive  Files.  installed 1.1.0  shipped 1.1.0");
     expect(lines).not.toContain("google  Google  Mail, calendar, and files.  installed 1.1.0  shipped 1.1.0");
     expect(lines).toContain("slack  Slack  Team chat.  installed 1.0.0  shipped 1.0.0");
     expect(lines).toContain("notion  Notion  Notes and docs.  shipped 1.0.0");
@@ -133,14 +141,16 @@ describe("catalog plugin update", () => {
       expect(listed(after, "gmail").defaultConnection).toBe("gmail-home");
       expect(connection(after, "gmail-home")).toMatchObject({ state: "needs_auth", notes: "kept note", settings: [] });
       expect(connection(after, "gmail-off")).toMatchObject({ state: "disabled", notes: "left off", settings: [] });
-      expect(pluginRow(after, "gmail")).toEqual({ version: "1.0.0", source: "catalog", installedAt: NOW });
-      expect(pluginRow(after, "google-calendar")).toEqual({ version: "1.0.0", source: "catalog", installedAt: NOW });
-      expect(pluginRow(after, "google-drive")).toEqual({ version: "1.0.0", source: "catalog", installedAt: NOW });
+      expect(pluginRow(after, "gmail")).toEqual({ version: "1.1.0", source: "catalog", installedAt: NOW });
+      expect(pluginRow(after, "google-calendar")).toEqual({ version: "1.1.0", source: "catalog", installedAt: NOW });
+      expect(pluginRow(after, "google-drive")).toEqual({ version: "1.1.0", source: "catalog", installedAt: NOW });
       expect(countSql(after, "SELECT count(*) AS n FROM plugins WHERE id = 'google'")).toBe(0);
       expect(existsSync(join(dataDir, "plugins", "google"))).toBe(false);
       expect(existsSync(join(dataDir, "skills", "google-workspace"))).toBe(false);
-      expect(readFileSync(join(dataDir, "plugins", "gmail", "plugin.json"), "utf8")).toContain("\"version\": \"1.0.0\"");
+      expect(readFileSync(join(dataDir, "plugins", "gmail", "plugin.json"), "utf8")).toContain("\"version\": \"1.1.0\"");
       expect(readFileSync(join(dataDir, "skills", "gmail", "SKILL.md"), "utf8")).toContain("gateway");
+      expect(listed(after, "gmail-mcp")).toMatchObject({ plugin: "gmail", connections: [] });
+      expect(listed(after, "gmail-mcp").target).toEqual({ transport: "http", url: GMAIL_MCP });
       expect(existsSync(join(dataDir, "plugins", "gmail", "server", "google.mjs"))).toBe(false);
       expect(existsSync(join(dataDir, "plugins", "google-calendar", "plugin.json"))).toBe(true);
       expect(existsSync(join(dataDir, "plugins", "google-drive", "plugin.json"))).toBe(true);
@@ -274,6 +284,64 @@ describe("catalog plugin update", () => {
     });
     expect(await secrets.get("connection/box-stale")).toBeNull();
     expect(connection(world.db, "box-stale")).toMatchObject({ state: "needs_auth", issuer: null, clientId: null, settings: [] });
+  });
+
+  it("keeps a gateway Google connection signed in and adds the Google MCP connector beside it", async () => {
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const oldDir = join(world.root, "old-gmail");
+    writePluginDir(oldDir, {
+      id: "gmail",
+      version: "1.0.0",
+      title: "Gmail",
+      connectors: [{ id: "gmail", title: "Gmail", auth: "oauth", url: GMAIL }],
+    });
+    installCopied(world.db, world.data, oldDir, "gmail", "catalog");
+    const seal = encodeOAuthSeal({
+      issuer: "https://google.maru.chaeyn.com",
+      tokenEndpoint: "https://google.maru.chaeyn.com/token",
+      clientId: "https://google.maru.chaeyn.com/oauth/client-metadata.json",
+      accessToken: "access-token",
+      refreshToken: "refresh-token",
+      expiresAt: "2026-01-02T04:04:05.000Z",
+      scopes: ["gmail"],
+      resource: GMAIL,
+    });
+    insertConnection(world.db, "gmail-home", "gmail", "connected", "https://google.maru.chaeyn.com", "client-1");
+    await secrets.put("connection/gmail-home", seal);
+    const shipped = shippedCatalogRoot();
+    if (shipped === null) throw new Error("shipped catalog missing");
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: shipped });
+    expect(pluginRow(world.db, "gmail").version).toBe("1.1.0");
+    expect(listed(world.db, "gmail").target).toEqual({ transport: "http", url: GMAIL });
+    expect(connection(world.db, "gmail-home")).toMatchObject({ state: "connected", issuer: "https://google.maru.chaeyn.com" });
+    expect(await secrets.get("connection/gmail-home")).toBe(seal);
+    expect(listed(world.db, "gmail-mcp")).toMatchObject({ plugin: "gmail", auth: "oauth", connections: [] });
+    expect(listed(world.db, "gmail-mcp").target).toEqual({ transport: "http", url: GMAIL_MCP });
+    expect(listed(world.db, "gmail-mcp").toolRules.map((rule) => rule.name)).toContain("get_message");
+  });
+
+  it("adds the Google MCP connectors only once the switch is on", async () => {
+    vi.stubEnv("MARU_GOOGLE_MCP", "");
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const oldDir = join(world.root, "old-gmail");
+    writePluginDir(oldDir, {
+      id: "gmail",
+      version: "1.0.0",
+      title: "Gmail",
+      connectors: [{ id: "gmail", title: "Gmail", auth: "oauth", url: GMAIL }],
+    });
+    installCopied(world.db, world.data, oldDir, "gmail", "catalog");
+    const shipped = shippedCatalogRoot();
+    if (shipped === null) throw new Error("shipped catalog missing");
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: shipped });
+    expect(pluginRow(world.db, "gmail").version).toBe("1.1.0");
+    expect(listConnectors(world.db).connectors.map((item) => item.id)).toEqual(["gmail"]);
+    vi.stubEnv("MARU_GOOGLE_MCP", "1");
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: shipped });
+    expect(listed(world.db, "gmail-mcp").target).toEqual({ transport: "http", url: GMAIL_MCP });
+    expect(listed(world.db, "gmail").target).toEqual({ transport: "http", url: GMAIL });
   });
 
   it("does not downgrade a newer install, and updates when the same version's files differ", async () => {
@@ -672,6 +740,8 @@ function expectGateway(db: DatabaseSync): void {
   expect(listed(db, "gmail").target).toEqual({ transport: "http", url: GMAIL });
   expect(listed(db, "calendar").target).toEqual({ transport: "http", url: CALENDAR });
   expect(listed(db, "drive").target).toEqual({ transport: "http", url: DRIVE });
+  expect(listed(db, "calendar-mcp").target).toEqual({ transport: "http", url: CALENDAR_MCP });
+  expect(listed(db, "drive-mcp").target).toEqual({ transport: "http", url: DRIVE_MCP });
 }
 
 function listed(db: DatabaseSync, id: string) {

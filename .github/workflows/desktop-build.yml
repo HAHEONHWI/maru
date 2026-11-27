@@ -64,6 +64,11 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: bash scripts/ci-mac-signing-prepare.sh
+      - name: Fill the default Google client
+        env:
+          MARU_GOOGLE_CLIENT_ID: ${{ secrets.MARU_GOOGLE_CLIENT_ID }}
+          MARU_GOOGLE_CLIENT_SECRET: ${{ secrets.MARU_GOOGLE_CLIENT_SECRET }}
+        run: node scripts/google-client.mjs
       - name: Package macOS arm64
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
