@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export type MemoryType =
   | 'profile'
   | 'facts'
@@ -203,17 +205,20 @@ export function assessTurnLoading(parts: {
   const warnings: string[] = []
   if (warn && !exceedsBudget) {
     warnings.push(
-      `Per-turn memory loading is at ${Math.round(ratio * 100)}% of the ${MEMORY_TURN_BUDGET_CHARS} character budget.`,
+      t('memory.budget.near', {
+        percent: Math.round(ratio * 100),
+        budget: MEMORY_TURN_BUDGET_CHARS,
+      }),
     )
   }
   if (exceedsBudget) {
-    warnings.push(
-      `Per-turn memory loading needs ${totalChars} characters; the budget is ${MEMORY_TURN_BUDGET_CHARS}. Maru will not silently truncate.`,
-    )
+    warnings.push(t('memory.budget.over', { total: totalChars, budget: MEMORY_TURN_BUDGET_CHARS }))
   }
   for (const row of scored) {
     if (row.overSoftCap && row.softCap !== null) {
-      warnings.push(`${row.name} is ${row.chars} characters (soft cap ${row.softCap}).`)
+      warnings.push(
+        t('memory.budget.softCap', { name: row.name, chars: row.chars, cap: row.softCap }),
+      )
     }
   }
   return {

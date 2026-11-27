@@ -1,3 +1,5 @@
+import { formatDateTime, type MessageKey } from './i18n'
+
 export type EpisodicRetention = 'never' | '30' | '90'
 
 export type MemoryCleanupThresholds = {
@@ -41,16 +43,16 @@ export const MEMORY_AGENT_PREFS_DEFAULTS: MemoryAgentPrefs = {
 }
 
 export const MEMORY_TYPE_TABS = [
-  { id: 'profile', label: 'Profile' },
-  { id: 'facts', label: 'Facts' },
-  { id: 'episodic', label: 'Episodic' },
-  { id: 'site', label: 'Site memory' },
-  { id: 'work', label: 'Work files' },
-  { id: 'artifacts-code', label: 'Artifacts: Code' },
-  { id: 'artifacts-logs', label: 'Artifacts: Logs' },
-  { id: 'artifacts-cache', label: 'Artifacts: Cache' },
-  { id: 'history', label: 'History' },
-] as const
+  { id: 'profile', label: 'memory.tab.profile' },
+  { id: 'facts', label: 'memory.tab.facts' },
+  { id: 'episodic', label: 'memory.tab.episodic' },
+  { id: 'site', label: 'memory.tab.site' },
+  { id: 'work', label: 'memory.tab.work' },
+  { id: 'artifacts-code', label: 'memory.tab.artifactsCode' },
+  { id: 'artifacts-logs', label: 'memory.tab.artifactsLogs' },
+  { id: 'artifacts-cache', label: 'memory.tab.artifactsCache' },
+  { id: 'history', label: 'memory.tab.history' },
+] as const satisfies readonly { id: string; label: MessageKey }[]
 
 export type MemorySettingsTab = (typeof MEMORY_TYPE_TABS)[number]['id']
 
@@ -69,7 +71,14 @@ export function formatBytes(bytes: number | null | undefined): string {
 export function formatUpdatedAt(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return '—'
   try {
-    return new Date(ms).toLocaleString()
+    return formatDateTime(ms, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    })
   } catch {
     return '—'
   }

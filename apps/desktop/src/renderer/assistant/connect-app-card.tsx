@@ -1,4 +1,5 @@
 import type { ServerCatalogPlugin } from '../../shared/server-connectors'
+import { useT } from '../i18n'
 import { AppMark } from './app-marks'
 import { cardLine } from './connect-app-line'
 
@@ -13,6 +14,7 @@ export function ConnectAppCard({
   onOpen(): void
   onConnect?: () => void
 }) {
+  const t = useT()
   return (
     <article className="connect-app-card">
       <button type="button" className="connect-app-open" aria-label={plugin.title} onClick={onOpen}>
@@ -30,10 +32,10 @@ export function ConnectAppCard({
           disabled={connected}
           onClick={onConnect}
         >
-          {connected ? '✓ Connected' : 'Connect'}
+          {connected ? t('connectors.apps.checkConnected') : t('common.connect')}
         </button>
       ) : (
-        <p className="connect-app-state">✓ Connected</p>
+        <p className="connect-app-state">{t('connectors.apps.checkConnected')}</p>
       )}
     </article>
   )

@@ -1,4 +1,5 @@
-import { CONNECTION_STATE_LABEL, type ServerConnection } from '../../shared/server-connectors'
+import { CONNECTION_STATE_KEY, type ServerConnection } from '../../shared/server-connectors'
+import { useT } from '../i18n'
 import { connectionSummary, STATE_TONE, type Notice } from './connectorView'
 
 export function StatusLine({ notice }: { notice: Notice }) {
@@ -15,6 +16,7 @@ export function StatusLine({ notice }: { notice: Notice }) {
 }
 
 export function ConnectionStateLine({ connection }: { connection: ServerConnection }) {
+  const t = useT()
   return (
     <span className="connector-state" data-state={connection.state}>
       <span
@@ -23,7 +25,7 @@ export function ConnectionStateLine({ connection }: { connection: ServerConnecti
         aria-hidden="true"
       />
       {connection.state === 'loading' && <span className="spinner" aria-hidden="true" />}
-      <span className="connector-state-label">{CONNECTION_STATE_LABEL[connection.state]}</span>
+      <span className="connector-state-label">{t(CONNECTION_STATE_KEY[connection.state])}</span>
       <span className="connector-state-detail">{connectionSummary(connection)}</span>
     </span>
   )

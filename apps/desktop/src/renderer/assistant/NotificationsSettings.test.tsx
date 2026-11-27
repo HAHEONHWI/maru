@@ -7,6 +7,7 @@ import {
   type NotificationSettings,
   type NotificationsApi,
 } from '../../shared/notifications'
+import { setCurrentLanguage } from '../../shared/i18n'
 import { AssistantContext } from './context'
 import { notificationSettingsStore } from './notificationPrefs'
 import { NotificationsSettings } from './NotificationsSettings'
@@ -54,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   stop()
   cleanup()
+  setCurrentLanguage('en')
 })
 
 async function renderSettings(initial: NotificationSettings = NOTIFICATION_DEFAULTS) {
@@ -126,5 +128,12 @@ describe('NotificationsSettings', () => {
     await act(async () => undefined)
     expect(save).toHaveBeenLastCalledWith({ ...NOTIFICATION_DEFAULTS, mutedAgents: ['research'] })
     expect(switchNamed('Mute Chief').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('shows Korean labels when the language is Korean', async () => {
+    setCurrentLanguage('ko', ['ko-KR'])
+    await renderSettings()
+    expect(switchNamed('알림 표시').getAttribute('aria-checked')).toBe('true')
+    expect(switchNamed('Research 알림 끄기')).toBeTruthy()
   })
 })

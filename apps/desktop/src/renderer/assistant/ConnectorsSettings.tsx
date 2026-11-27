@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { useId, useState, type FormEvent } from 'react'
 import { isGoogleGatewayUrl } from '../../shared/account-label'
+import { formatList, useT } from '../i18n'
 import {
   connectionAddress,
   isSlug,
@@ -31,24 +32,32 @@ function ConfirmDialog({
   onCancel(): void
   onConfirm(confirm: Confirm): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   let title = ''
   let description = ''
   let action = ''
   if (confirm?.kind === 'remove') {
     const others = confirm.siblings.filter((item) => item.id !== confirm.connector.id)
-    title = `Remove ${confirm.connector.title}?`
-    action = 'Remove'
+    title = t('connectors.confirm.removeTitle', { name: confirm.connector.title })
+    action = t('common.remove')
     description =
       confirm.connector.plugin === null
-        ? 'Every account of this connector is signed out and its keys are deleted from Maru Server. Bots can no longer reach it.'
-        : `This removes the ${confirm.connector.plugin} plugin${others.length > 0 ? ` with ${others.map((item) => item.title).join(', ')}` : ''}, every account and key of its connectors, and its skills. Bots can no longer reach them.`
+        ? t('connectors.confirm.removeCustom')
+        : others.length > 0
+          ? t('connectors.confirm.removePluginWith', {
+              plugin: confirm.connector.plugin,
+              others: formatList(others.map((item) => item.title)),
+            })
+          : t('connectors.confirm.removePlugin', { plugin: confirm.connector.plugin })
   } else if (confirm?.kind === 'sign-out') {
-    title = `Sign out ${connectionAddress(confirm.connection)}?`
-    action = 'Sign out'
+    title = t('connectors.confirm.signOutTitle', {
+      address: connectionAddress(confirm.connection),
+    })
+    action = t('connectors.signOut')
     description = confirm.connection.isDefault
-      ? 'Its credential is deleted from Maru Server. Calls without a label move to the oldest remaining account.'
-      : 'Its credential is deleted from Maru Server. Sign in again to use it.'
+      ? t('connectors.confirm.signOutDefault')
+      : t('connectors.confirm.signOutOther')
   }
   return (
     <Dialog.Root open={confirm !== null} onOpenChange={(open) => !open && onCancel()}>
@@ -65,7 +74,7 @@ function ConfirmDialog({
             <div className="confirm-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="text-button">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -101,6 +110,7 @@ function ConnectionDetails({
   onSignOut(): void
   onNotice(notice: Notice): void
 }) {
+  const t = useT()
   const address = connectionAddress(connection)
   const [notes, setNotes] = useState(connection.notes)
   const [saving, setSaving] = useState(false)
@@ -115,38 +125,35 @@ function ConnectionDetails({
       <div className="inline-controls connector-details-head">
         <span className="settings-row-description">
           {connection.isDefault
-            ? 'Calls that name only the connector use this account.'
-            : `Calls that name only ${connector.id} use another account.`}
+            ? t('connectors.defaultAccountHint')
+            : t('connectors.otherAccountHint', { connector: connector.id })}
         </span>
         {!connection.isDefault && (
           <button
             type="button"
             className="text-button"
-            aria-label={`Make ${address} the default`}
+            aria-label={t('connectors.makeDefaultFor', { address })}
             disabled={disabled}
             onClick={onDefault}
           >
-            Make default
+            {t('connectors.makeDefault')}
           </button>
         )}
         <button
           type="button"
           className="text-button"
           data-variant="danger"
-          aria-label={`Sign out ${address}`}
+          aria-label={t('connectors.signOutFor', { address })}
           disabled={disabled}
           onClick={onSignOut}
         >
-          Sign out
+          {t('connectors.signOut')}
         </button>
       </div>
       <label className="settings-row-label" htmlFor={notesId}>
-        Notes for bots
+        {t('connectors.notes')}
       </label>
-      <span className="settings-row-description">
-        What this account is for, such as “the company workspace”. Bots read it when they search
-        this connector.
-      </span>
+      <span className="settings-row-description">{t('connectors.notesHint')}</span>
       <textarea
         id={notesId}
         className="connector-notes"
@@ -162,16 +169,14 @@ function ConnectionDetails({
           disabled={disabled || saving || notes === connection.notes}
           onClick={() => void save()}
         >
-          {saving ? 'Saving…' : 'Save notes'}
+          {saving ? t('common.saving') : t('connectors.saveNotes')}
         </button>
       </div>
-      <span className="settings-row-label">Tools</span>
+      <span className="settings-row-label">{t('connectors.tools')}</span>
       {connection.tools.length === 0 ? (
-        <span className="settings-row-description">
-          No tools listed yet. Test the account to list them.
-        </span>
+        <span className="settings-row-description">{t('connectors.noTools')}</span>
       ) : (
-        <ul className="connector-tools" aria-label={`${address} tools`}>
+        <ul className="connector-tools" aria-label={t('connectors.toolsFor', { address })}>
           {connection.tools.map((tool) => (
             <li key={tool.name} className="connector-tool">
               <span className="connector-tool-text">
@@ -205,6 +210,7 @@ function ConnectionRow({
   onSignOut(connection: ServerConnection): void
   onNotice(notice: Notice): void
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const address = connectionAddress(connection)
@@ -226,7 +232,9 @@ function ConnectionRow({
         <div className="settings-row-text">
           <span className="settings-row-label">
             {address}
-            {connection.isDefault && <span className="devices-badge">Default</span>}
+            {connection.isDefault && (
+              <span className="devices-badge">{t('connectors.defaultBadge')}</span>
+            )}
           </span>
           {connection.account && <span className="connector-account">{connection.account}</span>}
           <ConnectionStateLine connection={connection} />
@@ -238,43 +246,47 @@ function ConnectionRow({
                 type="button"
                 className="text-button"
                 data-variant="primary"
-                aria-label={`Sign in ${address}`}
+                aria-label={t('connectors.signInFor', { address })}
                 disabled={off}
                 onClick={() => onSignIn(connection)}
               >
-                {connector.auth === 'key' ? 'Enter key' : 'Sign in'}
+                {connector.auth === 'key' ? t('connectors.enterKey') : t('connectors.signIn')}
               </button>
             )}
             {connection.state === 'error' && (
               <button
                 type="button"
                 className="text-button"
-                aria-label={`Retry ${address}`}
+                aria-label={t('connectors.retryFor', { address })}
                 disabled={off}
                 onClick={() => void run(() => api.test(connection.id))}
               >
-                Retry
+                {t('common.retry')}
               </button>
             )}
             {connection.state === 'connected' && (
               <button
                 type="button"
                 className="text-button"
-                aria-label={`Test ${address}`}
+                aria-label={t('connectors.testFor', { address })}
                 disabled={off}
                 onClick={() => void run(() => api.test(connection.id))}
               >
-                {busy ? 'Testing…' : 'Test'}
+                {busy ? t('connectors.testing') : t('connectors.test')}
               </button>
             )}
             <button
               type="button"
               className="text-button"
               aria-expanded={open}
-              aria-label={`${open ? 'Hide' : 'Show'} details for ${address}`}
+              aria-label={
+                open
+                  ? t('connectors.hideDetailsFor', { address })
+                  : t('connectors.showDetailsFor', { address })
+              }
               onClick={() => setOpen((value) => !value)}
             >
-              Details
+              {t('connectors.details')}
             </button>
           </div>
         </div>
@@ -315,6 +327,7 @@ export function SignInForm({
   disabled: boolean
   onDone(notice: Notice | null): void
 }) {
+  const t = useT()
   const existing = target.connection
   const googleNew =
     existing === null &&
@@ -345,8 +358,11 @@ export function SignInForm({
     setBusy(true)
     setNotice(
       connector.auth === 'oauth'
-        ? { tone: 'pending', text: `Finish signing in to ${connector.title} in your browser…` }
-        : { tone: 'pending', text: `Checking ${connector.id}/${label}…` },
+        ? { tone: 'pending', text: t('connectors.finishSignIn', { name: connector.title }) }
+        : {
+            tone: 'pending',
+            text: t('connectors.checkingAddress', { address: `${connector.id}/${label}` }),
+          },
     )
     const result = await api.connect({
       connector: connector.id,
@@ -383,13 +399,11 @@ export function SignInForm({
         <div className="settings-row-text">
           <label className="settings-row-label" htmlFor={ids.label}>
             {existing
-              ? `Sign in ${connectionAddress(existing)}`
-              : `Add a ${connector.title} account`}
+              ? t('connectors.signInFor', { address: connectionAddress(existing) })
+              : t('connectors.addAccountTitle', { name: connector.title })}
           </label>
           <span className="settings-row-description">
-            {googleNew
-              ? 'Leave this blank to name the account from the part before @, or type a label such as work. Lowercase letters, digits, and hyphens.'
-              : 'A short label bots use to name this account, such as work or personal. Lowercase letters, digits, and hyphens.'}
+            {googleNew ? t('connectors.labelHintGoogle') : t('connectors.labelHint')}
           </span>
         </div>
         <div className="settings-row-control">
@@ -415,9 +429,7 @@ export function SignInForm({
                 {field.label}
               </label>
               <span className="settings-row-description">
-                {field.secret
-                  ? 'Sealed on Maru Server. It is never shown again or sent to a bot.'
-                  : 'Saved as a setting of this account.'}
+                {field.secret ? t('connectors.secretHint') : t('connectors.settingHint')}
               </span>
             </div>
             <div className="settings-row-control">
@@ -437,18 +449,15 @@ export function SignInForm({
         <>
           <div className="settings-row">
             <div className="settings-row-text">
-              <span className="settings-row-label">Use my own app</span>
-              <span className="settings-row-description">
-                For a service that needs an app you created, such as a Slack app or a Google Cloud
-                client.
-              </span>
+              <span className="settings-row-label">{t('connectors.ownApp')}</span>
+              <span className="settings-row-description">{t('connectors.ownAppHint')}</span>
             </div>
             <div className="settings-row-control">
               <Switch.Root
                 className="switch"
                 checked={ownApp}
                 onCheckedChange={setOwnApp}
-                aria-label="Use my own app"
+                aria-label={t('connectors.ownApp')}
               >
                 <Switch.Thumb className="switch-thumb" />
               </Switch.Root>
@@ -459,9 +468,9 @@ export function SignInForm({
               <div className="settings-row">
                 <div className="settings-row-text">
                   <label className="settings-row-label" htmlFor={ids.client}>
-                    Client ID
+                    {t('connectors.clientId')}
                   </label>
-                  <span className="settings-row-description">From the app you created.</span>
+                  <span className="settings-row-description">{t('connectors.clientIdHint')}</span>
                 </div>
                 <div className="settings-row-control">
                   <input
@@ -477,10 +486,10 @@ export function SignInForm({
               <div className="settings-row">
                 <div className="settings-row-text">
                   <label className="settings-row-label" htmlFor={ids.secret}>
-                    Client secret
+                    {t('connectors.clientSecret')}
                   </label>
                   <span className="settings-row-description">
-                    Optional. Sealed on Maru Server with the sign-in.
+                    {t('connectors.clientSecretHint')}
                   </span>
                 </div>
                 <div className="settings-row-control">
@@ -501,7 +510,7 @@ export function SignInForm({
       )}
       <div className="inline-controls connector-form-actions">
         <button type="button" className="text-button" onClick={cancel}>
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           type="submit"
@@ -511,11 +520,11 @@ export function SignInForm({
         >
           {busy
             ? connector.auth === 'oauth'
-              ? 'Waiting for browser…'
-              : 'Checking…'
+              ? t('connectors.waitingBrowser')
+              : t('connectors.checking')
             : connector.auth === 'oauth'
-              ? 'Sign in'
-              : 'Save'}
+              ? t('connectors.signIn')
+              : t('common.save')}
         </button>
       </div>
       {notice && <StatusLine notice={notice} />}
@@ -536,6 +545,7 @@ function ConnectorCard({
   onRemove(connector: ServerConnector): void
   onSignOut(connection: ServerConnection): void
 }) {
+  const t = useT()
   const [signIn, setSignIn] = useState<SignInTarget | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [toggling, setToggling] = useState(false)
@@ -546,8 +556,8 @@ function ConnectorCard({
   }
   const source =
     connector.plugin === null
-      ? `Custom · ${connector.target}`
-      : `${connector.plugin} plugin · ${connector.target}`
+      ? t('connectors.sourceCustom', { target: connector.target })
+      : t('connectors.sourcePlugin', { plugin: connector.plugin, target: connector.target })
   return (
     <section
       className="settings-card connector-card"
@@ -566,7 +576,11 @@ function ConnectorCard({
               checked={connector.enabled}
               disabled={disabled || toggling}
               onCheckedChange={(enabled) => void toggle(enabled)}
-              aria-label={`Turn ${connector.title} ${connector.enabled ? 'off' : 'on'}`}
+              aria-label={
+                connector.enabled
+                  ? t('connectors.turnOff', { name: connector.title })
+                  : t('connectors.turnOn', { name: connector.title })
+              }
             >
               <Switch.Thumb className="switch-thumb" />
             </Switch.Root>
@@ -574,11 +588,11 @@ function ConnectorCard({
               type="button"
               className="text-button"
               data-variant="danger"
-              aria-label={`Remove ${connector.title}`}
+              aria-label={t('connectors.removeFor', { name: connector.title })}
               disabled={disabled}
               onClick={() => onRemove(connector)}
             >
-              Remove
+              {t('common.remove')}
             </button>
           </div>
         </div>
@@ -586,8 +600,8 @@ function ConnectorCard({
       {connector.connections.length === 0 && signIn === null && (
         <p className="settings-empty connector-empty">
           {connector.auth === 'local'
-            ? `${connector.title} keeps its own sign-in. Sign in from a terminal on the server host.`
-            : 'No account yet. Add one so bots can use it.'}
+            ? t('connectors.localSignIn', { name: connector.title })
+            : t('connectors.noAccount')}
         </p>
       )}
       {connector.connections.map((connection) => (
@@ -620,14 +634,14 @@ function ConnectorCard({
             <button
               type="button"
               className="text-button"
-              aria-label={`Add ${connector.title} account`}
+              aria-label={t('connectors.addAccountFor', { name: connector.title })}
               disabled={disabled || !connector.enabled}
               onClick={() => {
                 setNotice(null)
                 setSignIn({ connection: null })
               }}
             >
-              Add account
+              {t('connectors.addAccount')}
             </button>
           </div>
         )
@@ -638,6 +652,7 @@ function ConnectorCard({
 }
 
 export function ConnectorsSettings({ api: given }: { api?: ServerConnectorsApi | null }) {
+  const t = useT()
   const fallback = useServerConnectorsApi()
   const api = given === undefined ? fallback : given
   const snapshot = useServerConnectors(api)
@@ -666,29 +681,30 @@ export function ConnectorsSettings({ api: given }: { api?: ServerConnectorsApi |
   if (snapshot.state === 'loading')
     body = (
       <div className="settings-card">
-        <p className="settings-empty">Loading connectors from Maru Server…</p>
+        <p className="settings-empty">{t('connectors.loading')}</p>
       </div>
     )
   else if (snapshot.state === 'failed')
     body = (
       <div className="settings-card">
         <StatusLine
-          notice={{ tone: 'error', text: `Couldn’t list connectors: ${snapshot.error}` }}
+          notice={{
+            tone: 'error',
+            text: t('connectors.listFailed', { error: snapshot.error }),
+          }}
         />
       </div>
     )
   else if (!connectors)
     body = (
       <div className="settings-card">
-        <p className="settings-empty">Maru Server is not connected.</p>
+        <p className="settings-empty">{t('connectors.serverOff')}</p>
       </div>
     )
   else if (connectors.length === 0)
     body = (
       <div className="settings-card">
-        <p className="settings-empty">
-          No connectors yet. Install one from the catalog below or add your own.
-        </p>
+        <p className="settings-empty">{t('connectors.empty')}</p>
       </div>
     )
   else
@@ -713,30 +729,26 @@ export function ConnectorsSettings({ api: given }: { api?: ServerConnectorsApi |
 
   return (
     <div className="connectors-settings">
-      <p className="settings-lede">
-        Connectors let Maru Server bots use your services. They belong to the server account, so
-        every server bot shares them. Sign-in runs on this computer and the credential is sealed on
-        Maru Server.
-      </p>
+      <p className="settings-lede">{t('connectors.lede')}</p>
       <button
         type="button"
         className="text-button connect-apps-settings"
         data-variant="primary"
         onClick={() => setConnectAppsOpen(true)}
       >
-        Connect apps
+        {t('connectors.connectApps')}
       </button>
       <ConnectAppsDialog api={api} open={connectAppsOpen} onOpenChange={setConnectAppsOpen} />
       <section className="settings-group" aria-labelledby="connectors-installed-title">
         <h4 className="settings-group-title" id="connectors-installed-title">
-          Connectors
+          {t('connectors.title')}
         </h4>
         <div className="connector-list">{body}</div>
         {snapshot.state === 'offline' && connectors && (
           <StatusLine
             notice={{
               tone: 'error',
-              text: 'Maru Server is not connected. Reconnect to change connectors.',
+              text: t('connectors.offlineNotice'),
             }}
           />
         )}
