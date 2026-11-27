@@ -44,12 +44,14 @@ export class Hub {
   }
 
   flush(): void {
-    for (const subscriber of this.#subscribers) this.#pump(subscriber);
+    const batch = this.#batch();
+    for (const subscriber of this.#subscribers) this.#sendBatch(subscriber, batch);
   }
 
   pass(frame: EventFrame): void {
+    const batch = this.#batch();
     for (const subscriber of this.#subscribers) {
-      this.#pump(subscriber);
+      this.#sendBatch(subscriber, batch);
       subscriber.send(frame);
     }
   }
@@ -68,6 +70,26 @@ export class Hub {
       setImmediate(() => {
         subscriber.close(CLOSE_REVOKED, "revoked");
       });
+    }
+  }
+
+  #batch(): readonly { readonly seq: number; readonly frame: EventFrame | null }[] {
+    let oldest = Number.POSITIVE_INFINITY;
+    for (const subscriber of this.#subscribers) {
+      if (subscriber.sentSeq < oldest) oldest = subscriber.sentSeq;
+    }
+    if (!Number.isFinite(oldest)) return [];
+    return eventsAfter(this.#db, oldest).map((event) => ({
+      seq: event.seq,
+      frame: renderEvent(this.#db, event, this.#runs),
+    }));
+  }
+
+  #sendBatch(subscriber: Subscriber, batch: readonly { readonly seq: number; readonly frame: EventFrame | null }[]): void {
+    for (const item of batch) {
+      if (item.seq <= subscriber.sentSeq) continue;
+      if (item.frame !== null) subscriber.send(item.frame);
+      subscriber.sentSeq = item.seq;
     }
   }
 
