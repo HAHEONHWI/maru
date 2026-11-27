@@ -5,8 +5,6 @@ import {
   deviceActionInput,
   filterConnectItems,
   nextAccountId,
-  planStepReady,
-  providerCards,
   providerRowNames,
   rowMeter,
   signInTarget,
@@ -301,57 +299,5 @@ describe('connect catalog', () => {
     ).toBe(true)
     expect(nextAccountId('Anthropic', new Set(['anthropic']))).toBe('anthropic-2')
     expect(nextAccountId('ChatGPT', new Set())).toBe('chatgpt')
-  })
-})
-
-describe('ChatGPT card', () => {
-  it("puts ChatGPT accounts and Codex sign-ins in one card at the first one's place", () => {
-    const cards = providerCards(
-      groupsOf([
-        entry('claude', {
-          kind: 'subscription',
-          id: 'claude',
-          label: 'Claude Pro',
-          engine: 'claude',
-          status: 'signed-in',
-          skipUntil: null,
-          error: null,
-        }),
-        entry('home-primary', {
-          kind: 'subscription',
-          id: 'home-primary',
-          label: 'Codex',
-          engine: 'codex',
-          status: 'signed-in',
-          skipUntil: null,
-          error: null,
-        }),
-        entry('chatgpt', {
-          kind: 'chatgpt',
-          id: 'chatgpt',
-          label: 'ChatGPT',
-          status: 'needs-sign-in',
-          skipUntil: null,
-          error: null,
-          clientId: 'oaiapp_synthetic',
-        }),
-      ]),
-    )
-    const plans = cards.filter((card) => card.kind === 'chatgpt')
-    expect(plans).toHaveLength(1)
-    const plan = must(plans[0], 'plan')
-    if (plan.kind !== 'chatgpt') throw new Error('not a plan card')
-    expect(plan.chats.map((row) => row.menuTitle)).toEqual(['ChatGPT'])
-    expect(plan.workers.map((row) => row.title)).toEqual(['Codex'])
-    expect(planStepReady(plan.chats)).toBe(false)
-    expect(planStepReady(plan.workers)).toBe(true)
-    expect(cards.filter((card) => card.kind === 'row')).toHaveLength(1)
-  })
-
-  it('lists no Codex item in Connect and finds ChatGPT by Codex', () => {
-    expect(CONNECT_ITEMS.some((item) => item.engine === 'codex')).toBe(false)
-    expect(filterConnectItems(CONNECT_ITEMS, 'codex').map((item) => item.label)).toEqual([
-      'ChatGPT',
-    ])
   })
 })

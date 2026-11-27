@@ -225,8 +225,8 @@ function initialEntries(): ServerAccountEntry[] {
   ]
 }
 
-function codexOnlyEntries(): ServerAccountEntry[] {
-  return [
+function planEntries(withChatGpt: boolean): ServerAccountEntry[] {
+  const entries: ServerAccountEntry[] = [
     {
       serverId: 'local',
       deviceName: 'This Mac',
@@ -240,20 +240,51 @@ function codexOnlyEntries(): ServerAccountEntry[] {
         error: null,
       },
     },
-    {
+  ]
+  if (withChatGpt) {
+    entries.push({
       serverId: 'home',
       deviceName: 'Home server',
       account: {
-        kind: 'subscription',
-        id: 'home-primary',
-        label: 'Codex',
-        engine: 'codex',
+        kind: 'chatgpt',
+        id: 'chatgpt',
+        label: 'alex@example.com',
         status: 'signed-in',
         skipUntil: null,
         error: null,
+        clientId: 'oaiapp_synthetic_home',
       },
+    })
+  }
+  entries.push({
+    serverId: 'home',
+    deviceName: 'Home server',
+    account: {
+      kind: 'subscription',
+      id: 'home-primary',
+      label: 'Codex',
+      engine: 'codex',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
     },
-  ]
+  })
+  return entries
+}
+
+export type FakeSubscriptionSet = 'default' | 'empty' | 'codex-only' | 'chatgpt-single'
+
+export function fakeSubscriptionSetOf(value: string | null): FakeSubscriptionSet {
+  return value === 'empty' || value === 'codex-only' || value === 'chatgpt-single'
+    ? value
+    : 'default'
+}
+
+function entriesOf(set: FakeSubscriptionSet): ServerAccountEntry[] {
+  if (set === 'empty') return []
+  if (set === 'codex-only') return planEntries(false)
+  if (set === 'chatgpt-single') return planEntries(true)
+  return initialEntries()
 }
 
 export type FakeSignIn = 'code' | 'preparing' | 'device-code' | 'check-timeout' | 'codex-failed'
@@ -322,14 +353,12 @@ function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignI
 }
 
 export function createFakeSubscriptions(
-  options: { empty?: boolean; codexOnly?: boolean; signIn?: FakeSignIn } = {},
+  options: { empty?: boolean; set?: FakeSubscriptionSet; signIn?: FakeSignIn } = {},
 ): SubscriptionsApi {
   const fakeSignIn = options.signIn ?? 'code'
-  let entries: ServerAccountEntry[] = options.empty
-    ? []
-    : options.codexOnly
-      ? codexOnlyEntries()
-      : initialEntries()
+  let entries: ServerAccountEntry[] = entriesOf(
+    options.empty ? 'empty' : (options.set ?? 'default'),
+  )
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const waiting = new Map<string, (result: SubscriptionActionResult) => void>()
   const codes = new Map<string, SignInProgress>()

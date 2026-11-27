@@ -63,7 +63,6 @@ export type ConnectItem = {
   readonly engine?: SubscriptionEngine
   readonly provider?: HttpProvider
   readonly needsBaseUrl: boolean
-  readonly keywords?: readonly string[]
 }
 
 export function shortProviderName(provider: string): string {
@@ -182,82 +181,19 @@ const API_PROVIDERS: readonly { readonly id: HttpProvider; readonly needsBaseUrl
   { id: 'openai-compatible', needsBaseUrl: true },
 ]
 
-export type ProviderCard =
-  | {
-      readonly kind: 'row'
-      readonly group: SubscriptionAccountGroup
-      readonly name: ProviderRowName
-    }
-  | {
-      readonly kind: 'chatgpt'
-      readonly key: string
-      readonly chats: readonly PlanAccountRow[]
-      readonly workers: readonly PlanAccountRow[]
-    }
-
-export type PlanAccountRow = {
-  readonly group: SubscriptionAccountGroup
-  readonly title: string
-  readonly menuTitle: string
-  readonly detail: string
+export function shownInModels(group: SubscriptionAccountGroup): boolean {
+  return !(group.kind === 'subscription' && group.provider === 'codex')
 }
 
-export function isChatGptPlanGroup(group: SubscriptionAccountGroup): boolean {
-  return group.kind === 'chatgpt' || (group.kind === 'subscription' && group.provider === 'codex')
-}
-
-export function providerCards(groups: readonly SubscriptionAccountGroup[]): ProviderCard[] {
-  const names = providerRowNames(groups)
-  const cards: ProviderCard[] = []
-  const chats: PlanAccountRow[] = []
-  const workers: PlanAccountRow[] = []
-  let planAt = -1
-  groups.forEach((group, index) => {
-    const name = names[index]
-    if (!name) return
-    if (!isChatGptPlanGroup(group)) {
-      cards.push({ kind: 'row', group, name })
-      return
-    }
-    if (planAt < 0) planAt = cards.length
-    const devices = group.devices.map((device) => device.deviceName).join(', ')
-    if (group.kind === 'chatgpt') {
-      chats.push({
-        group,
-        title: name.qualifier ?? name.title,
-        menuTitle: name.qualifier ? `${name.title} · ${name.qualifier}` : name.title,
-        detail: devices,
-      })
-    } else {
-      workers.push({
-        group,
-        title: name.qualifier ? `${name.title} · ${name.qualifier}` : name.title,
-        menuTitle: name.qualifier ? `${name.title} · ${name.qualifier}` : name.title,
-        detail: devices,
-      })
-    }
-  })
-  if (planAt >= 0) cards.splice(planAt, 0, { kind: 'chatgpt', key: 'chatgpt-plan', chats, workers })
-  return cards
-}
-
-export function planStepReady(rows: readonly PlanAccountRow[]): boolean {
-  return rows.some((row) => row.group.devices.some((device) => READY_STATUS.has(device.status)))
-}
-
-export function idlePlanDevice(
+export function codexSignInDevice(
   snapshot: SubscriptionsSnapshot,
-  match: (group: SubscriptionAccountGroup) => boolean,
+  deviceId: string | undefined,
 ): SubscriptionDeviceState | null {
+  if (deviceId === undefined) return null
   for (const group of snapshot.accounts) {
-    if (!match(group)) continue
-    const idle = group.devices.find(
-      (device) =>
-        device.status !== 'signed-in' &&
-        device.status !== 'ok' &&
-        device.status !== 'usage-limit-reached',
-    )
-    if (idle) return idle
+    if (group.kind !== 'subscription' || group.provider !== 'codex') continue
+    const device = group.devices.find((candidate) => candidate.accountId === deviceId)
+    if (device) return device
   }
   return null
 }
@@ -281,7 +217,6 @@ function subscriptionItems(): ConnectItem[] {
         label: 'ChatGPT',
         kind: 'chatgpt',
         needsBaseUrl: false,
-        keywords: ['codex', 'gpt'],
       })
     }
   }
@@ -306,7 +241,6 @@ export function filterConnectItems(items: readonly ConnectItem[], query: string)
   return items.filter(
     (item) =>
       item.label.toLowerCase().includes(needle) ||
-      (item.keywords ?? []).some((word) => word.includes(needle)) ||
       shortProviderName(item.provider ?? item.engine ?? item.id)
         .toLowerCase()
         .includes(needle),
