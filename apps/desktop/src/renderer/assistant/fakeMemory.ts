@@ -1,9 +1,7 @@
 import {
   assessTurnLoading,
-  gapForUnreachableType,
   memoryTypeOfPath,
   planMemoryMigration,
-  typeReachableViaAgentsFiles,
   type MemoryApi,
   type MemoryDeleteInput,
   type MemoryDeleteTypeInput,
@@ -40,11 +38,67 @@ function file(name: string, kind: MemoryFile['kind'], content: string, hash: str
   }
 }
 
-const seeds: Record<string, MutableSnapshot> = {
-  chief: {
-    agentId: 'chief',
-    workspace: '/workspace/chief',
-    access: { canWrite: true },
+export type FakeMemoryVariant = 'few' | 'empty' | 'many' | 'korean'
+
+export function fakeMemoryVariantOf(value: string | null): FakeMemoryVariant {
+  return value === 'empty' || value === 'many' || value === 'korean' ? value : 'few'
+}
+
+const FEW: MutableSnapshot = {
+  agentId: 'chief',
+  workspace: '/workspace/chief',
+  access: { canWrite: true },
+  profile: file(
+    'USER.md',
+    'profile',
+    [
+      '# Profile',
+      '',
+      'Call the user Test Person.',
+      'Prefer short answers in plain language.',
+      '<!-- observed: 2030-01-01 | status: active -->',
+      '',
+    ].join('\n'),
+    HASH(1),
+  ),
+  notes: file(
+    'MEMORY.md',
+    'notes',
+    [
+      '# Memory',
+      '',
+      '- Staging server hostname is test-box. (2030-01-01)',
+      '- Weekly plan draft is due Wednesday. (2030-01-10)',
+      '',
+    ].join('\n'),
+    HASH(2),
+  ),
+  journals: [
+    file(
+      'memory/2030-01-10.md',
+      'journal',
+      '- 09:00 weekly-brief exit 0 12s: Sent the morning summary.\n',
+      HASH(3),
+    ),
+    file(
+      'memory/2030-01-03.md',
+      'journal',
+      '- 18:30 sync exit 0 4s: Refreshed the parts list.\n',
+      HASH(4),
+    ),
+  ],
+  extras: [],
+}
+
+function manySnapshot(): MutableSnapshot {
+  const longLine = `https://example.com/${'very-long-path-segment-'.repeat(12)}end`
+  const facts = Array.from(
+    { length: 60 },
+    (_, at) =>
+      `- Fact ${at + 1}: the parts list for the north site keeps the spare pump, the filter set, and the gauge that reads the river level every hour. (2030-01-${String((at % 28) + 1).padStart(2, '0')})`,
+  )
+  return {
+    ...structuredClone(FEW),
     profile: file(
       'USER.md',
       'profile',
@@ -52,8 +106,66 @@ const seeds: Record<string, MutableSnapshot> = {
         '# Profile',
         '',
         'Call the user Test Person.',
-        'Prefer short answers in plain language.',
-        '<!-- observed: 2030-01-01 | status: active -->',
+        `Reference: ${longLine}`,
+        '',
+        '| Topic | Preference |',
+        '| --- | --- |',
+        '| Answers | Short, plain language, no jargon unless asked for it |',
+        '| Reports | A table first, then the details below it |',
+        '',
+        ...Array.from({ length: 30 }, (_, at) => `- Preference ${at + 1}: keep it brief.`),
+        '',
+      ].join('\n'),
+      HASH(1),
+    ),
+    notes: file('MEMORY.md', 'notes', ['# Memory', '', ...facts, ''].join('\n'), HASH(2)),
+    journals: Array.from({ length: 40 }, (_, at) => {
+      const day = new Date(Date.UTC(2030, 0, 40 - at)).toISOString().slice(0, 10)
+      const suffix = at % 3 === 0 ? `-${'quarterly-planning-review-with-the-whole-team'}` : ''
+      return file(
+        `memory/${day}${suffix}.md`,
+        'journal',
+        `- 09:00 weekly-brief exit 0 12s: Sent the morning summary for ${day}.\n`,
+        HASH(100 + at),
+      )
+    }),
+    extras: [
+      ...Array.from({ length: 12 }, (_, at) =>
+        file(
+          `work/${at % 2 === 0 ? 'migrate-the-north-site-inventory-to-the-new-parts-catalog' : `task-${at}`}-${at}/${at % 3 === 0 ? 'decisions' : 'brief'}.md`,
+          'notes',
+          `# Task ${at}\n\nKeep the old catalog until the new one is checked.\n`,
+          HASH(200 + at),
+        ),
+      ),
+      file(
+        `artifacts/code/${'nested-folder/'.repeat(6)}generate_the_weekly_inventory_report_for_every_site.py`,
+        'notes',
+        'print("report")\n',
+        HASH(300),
+      ),
+      file('artifacts/logs/2030-01-10-weekly-brief.log', 'notes', 'exit 0\n', HASH(301)),
+      file(
+        `memory/sites/${'north-river-gauge-station-'.repeat(3)}.md`,
+        'notes',
+        '# Site\n',
+        HASH(302),
+      ),
+    ],
+  }
+}
+
+function koreanSnapshot(): MutableSnapshot {
+  return {
+    ...structuredClone(FEW),
+    profile: file(
+      'USER.md',
+      'profile',
+      [
+        '# 프로필',
+        '',
+        '사용자를 테스트 사용자라고 부른다.',
+        '답은 짧고 쉬운 말로 한다. 표가 필요하면 표를 먼저 보여 주고 자세한 설명은 아래에 쓴다.',
         '',
       ].join('\n'),
       HASH(1),
@@ -62,35 +174,40 @@ const seeds: Record<string, MutableSnapshot> = {
       'MEMORY.md',
       'notes',
       [
-        '# Memory',
+        '# 메모',
         '',
-        '- Staging server hostname is test-box. (2030-01-01)',
-        '- Weekly plan draft is due Wednesday. (2030-01-10)',
+        '- 주간 계획 초안은 수요일까지 낸다. (2030-01-10)',
+        '- 스테이징 서버 이름은 test-box 이다. 배포 전에 항상 상태 점검을 먼저 돌리고 결과를 채널에 남긴다. (2030-01-01)',
         '',
       ].join('\n'),
       HASH(2),
     ),
     journals: [
       file(
-        'memory/2030-01-10.md',
+        'memory/2030-01-10-주간-회의-정리.md',
         'journal',
-        '- 09:00 weekly-brief exit 0 12s: Sent the morning summary.\n',
+        '- 09:00 주간 요약 exit 0 12s: 아침 요약을 보냈다.\n',
         HASH(3),
       ),
       file(
         'memory/2030-01-03.md',
         'journal',
-        '- 18:30 sync exit 0 4s: Refreshed the parts list.\n',
+        '- 18:30 동기화 exit 0 4s: 부품 목록을 새로 고쳤다.\n',
         HASH(4),
       ),
     ],
-    extras: [],
-  },
+    extras: [
+      file(
+        'work/주간-일정-정리와-회의록-요약/brief.md',
+        'notes',
+        '# 주간 일정 정리\n\n회의록을 요약해서 월요일 아침에 보낸다.\n',
+        HASH(5),
+      ),
+    ],
+  }
 }
 
-function snapshotFor(agentId: string): MutableSnapshot {
-  const seeded = seeds[agentId]
-  if (seeded) return structuredClone(seeded)
+function emptySnapshot(agentId: string): MutableSnapshot {
   return {
     agentId,
     workspace: `/workspace/${agentId}`,
@@ -118,6 +235,13 @@ function snapshotFor(agentId: string): MutableSnapshot {
     journals: [],
     extras: [],
   }
+}
+
+function snapshotFor(agentId: string, variant: FakeMemoryVariant): MutableSnapshot {
+  if (agentId !== 'chief' || variant === 'empty') return emptySnapshot(agentId)
+  if (variant === 'many') return manySnapshot()
+  if (variant === 'korean') return koreanSnapshot()
+  return structuredClone(FEW)
 }
 
 function allFiles(current: MutableSnapshot): MemoryFile[] {
@@ -162,15 +286,6 @@ function writeFile(current: MutableSnapshot, next: MemoryFile): void {
 }
 
 function toList(agentId: string, type: MemoryType, files: MemoryFile[]): MemoryTypeList {
-  if (!typeReachableViaAgentsFiles(type) && type !== 'history') {
-    return {
-      agentId,
-      type,
-      items: [],
-      gap: gapForUnreachableType(type),
-      totalBytes: 0,
-    }
-  }
   const items: MemoryItemSummary[] = files
     .filter((entry) => memoryTypeOfPath(entry.name) === type)
     .map((entry) => ({
@@ -190,13 +305,13 @@ function toList(agentId: string, type: MemoryType, files: MemoryFile[]): MemoryT
   }
 }
 
-export function createFakeMemory(): MemoryApi {
+export function createFakeMemory(variant: FakeMemoryVariant = 'few'): MemoryApi {
   const store = new Map<string, MutableSnapshot>()
 
   const get = (agentId: string) => {
     const existing = store.get(agentId)
     if (existing) return existing
-    const created = snapshotFor(agentId)
+    const created = snapshotFor(agentId, variant)
     store.set(agentId, created)
     return created
   }

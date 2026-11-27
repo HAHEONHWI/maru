@@ -75,7 +75,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   }
   const [
     { createFakeAssistant },
-    { createFakeMemory },
+    { createFakeMemory, fakeMemoryVariantOf },
     { createFakeJobs },
     { createFakeSubscriptions, fakeSignInOf },
     { createFakeConnectors },
@@ -106,7 +106,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     versions: bridge?.versions ?? null,
     hasApprovals,
     connection: createFakeConnection(fakeConnectionState(query)),
-    memory: createFakeMemory(),
+    memory: createFakeMemory(fakeMemoryVariantOf(query.get('fakeMemory'))),
     workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1' }),
     subscriptions: createFakeSubscriptions({
       empty: query.get('fakeSubscriptions') === 'empty',

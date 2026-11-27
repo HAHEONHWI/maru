@@ -62,6 +62,12 @@ test("every state has a unique id and a known scenario", () => {
     "artifacts-search-offline",
     "artifacts-empty",
     "artifacts-math",
+    "settings-memory",
+    "memory-empty",
+    "memory-many-episodic",
+    "memory-many-view",
+    "memory-korean",
+    "memory-from-bot-info",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -102,6 +108,9 @@ test("every state has a unique id and a known scenario", () => {
         "update-ready",
         "update-server-behind",
         "uuid-bots",
+        "memory-empty",
+        "memory-many",
+        "memory-korean",
       ].includes(state.scenario),
       state.id,
     );
