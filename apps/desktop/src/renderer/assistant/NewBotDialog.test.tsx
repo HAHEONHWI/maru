@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
+import type { ReactNode } from 'react'
+import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { SAMPLE_BOT_TEMPLATES } from '../../shared/bot-templates'
 import { NO_OVERRIDES } from '../../shared/session-settings'
 import { agentAppearanceStore } from './agentAppearance'
 import { AssistantContext } from './context'
+import { EditAgentDialog } from './EditAgentDialog'
 import { NewBotDialog } from './NewBotDialog'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -67,7 +69,12 @@ function stubApi(overrides: Partial<AssistantApi> = {}): AssistantApi {
   }
 }
 
-function renderDialog(api: AssistantApi, onClose = vi.fn(), initialTemplate?: string) {
+function renderDialog(
+  api: AssistantApi,
+  onClose = vi.fn(),
+  initialTemplate?: string,
+  dialog?: ReactNode,
+) {
   const store = createAssistantStore(api)
   store.start()
   render(
@@ -84,7 +91,7 @@ function renderDialog(api: AssistantApi, onClose = vi.fn(), initialTemplate?: st
       }}
     >
       <UiProvider container={document.body}>
-        <NewBotDialog onClose={onClose} initialTemplate={initialTemplate} />
+        {dialog ?? <NewBotDialog onClose={onClose} initialTemplate={initialTemplate} />}
       </UiProvider>
     </AssistantContext.Provider>,
   )
@@ -294,5 +301,75 @@ describe('NewBotDialog', () => {
     await vi.waitFor(() =>
       expect(listToasts()[0]?.message).toContain('This server does not advertise agents.create.'),
     )
+  })
+})
+
+describe('EditAgentDialog', () => {
+  const [chief] = index.agents
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  const layout = () => {
+    const dialog = screen.getByRole('dialog')
+    return {
+      preview: dialog.querySelector('.new-bot-preview .avatar') !== null,
+      name: dialog.querySelector('input.new-bot-name') !== null,
+      shapes: screen.getByRole('radiogroup', { name: 'Avatar' }).className,
+      colors: screen.getByRole('radiogroup', { name: 'Color' }).className,
+      actions: [...dialog.querySelectorAll('.new-bot-actions button')].map(
+        (button) => button.textContent,
+      ),
+    }
+  }
+
+  it('uses the same form as New bot, with the fields edit needs', async () => {
+    renderDialog(stubApi())
+    await screen.findByRole('heading', { name: 'New bot' })
+    const created = layout()
+    cleanup()
+
+    const onClose = vi.fn()
+    renderDialog(
+      stubApi(),
+      onClose,
+      undefined,
+      <EditAgentDialog agent={chief as Agent} onClose={onClose} />,
+    )
+    expect(screen.getByRole('heading', { name: 'Edit agent' })).toBeTruthy()
+    const edited = layout()
+
+    expect(edited).toEqual({ ...created, actions: ['Reset', 'Cancel', 'Save'] })
+    expect(created.actions).toEqual(['Cancel', 'Create'])
+    expect(edited).toMatchObject({ preview: true, name: true })
+    const name = screen.getByRole('textbox', { name: 'Display name' }) as HTMLInputElement
+    expect(name.value).toBe('Chief')
+    expect(name.getAttribute('placeholder')).toBe('Chief')
+    expect(screen.queryByRole('radiogroup', { name: 'Start from' })).toBeNull()
+  })
+
+  it('saves the edited appearance on Enter', async () => {
+    const setAppearance = vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+    const onClose = vi.fn()
+    renderDialog(
+      stubApi(),
+      onClose,
+      undefined,
+      <EditAgentDialog agent={chief as Agent} onClose={onClose} />,
+    )
+
+    const name = screen.getByRole('textbox', { name: 'Display name' })
+    fireEvent.change(name, { target: { value: 'Boss' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Star' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Color 4' }))
+    fireEvent.keyDown(name, { key: 'Enter' })
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(setAppearance).toHaveBeenCalledWith('chief', {
+      avatarId: 'star',
+      colorSlot: 4,
+      displayName: 'Boss',
+    })
   })
 })

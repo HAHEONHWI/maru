@@ -165,6 +165,8 @@ export const STATES = [
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
   },
+  { id: "edit-bot", scenario: "default", enter: ["edit-bot", "Chief"] },
+  { id: "edit-bot-server", scenario: "server", enter: ["edit-bot", "Operations"] },
   {
     id: "new-team",
     scenario: "default",
@@ -1996,6 +1998,33 @@ export async function enterState(action, arg, mac) {
       "bot info routines",
     );
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "edit-bot") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith(arg),
+        ),
+      `${arg} sidebar bot`,
+    );
+    bot.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 24,
+        clientY: 24,
+      }),
+    );
+    const item = await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find(
+          (el) => el.textContent.trim() === "Edit agent",
+        ),
+      "Edit agent menu item",
+    );
+    item.click();
+    await wait(() => document.querySelector(".new-bot-dialog .new-bot-preview"), "bot edit dialog");
     return true;
   }
   if (action === "routine-card" || action === "routine-dialog") {
