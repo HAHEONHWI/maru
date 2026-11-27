@@ -2451,7 +2451,7 @@ export async function enterState(action, arg, mac) {
       );
     }
     if (arg === "google") {
-      await press("button[aria-label='Add Google Drive account']", "Add Google Drive account");
+      await press("button[aria-label='Add Google Drive (Google MCP) account']", "Add Google Drive (Google MCP) account");
       await wait(() => document.querySelector(".connector-signin .google-client-guide"), "Google client guide");
       await wait(
         () => document.querySelectorAll(".connector-signin .settings-row").length === 3,

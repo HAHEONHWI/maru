@@ -157,7 +157,7 @@ async function planConnection(
     };
   }
   if (next.auth === "key") return planKey(secrets, next.keyFields, connection);
-  if (next.auth === "oauth") return planOAuth(secrets, connection, next.transport === "http" ? next.url : null);
+  if (next.auth === "oauth") return planOAuth(secrets, connection);
   return { secret: null, patch: null };
 }
 
@@ -187,11 +187,10 @@ async function planKey(
 async function planOAuth(
   secrets: SecretStore,
   connection: ConnectionRow,
-  url: string | null,
 ): Promise<{ readonly secret: SecretOp | null; readonly patch: ConnectionPatch | null }> {
   if (secrets.locked()) return { secret: null, patch: null };
   const blob = await readSecret(secrets, connection.id);
-  if (blob === null || sealFits(blob, url)) return { secret: null, patch: null };
+  if (blob === null || parseOAuthSeal(blob) !== null) return { secret: null, patch: null };
   return { secret: { kind: "delete", id: secretId(connection.id) }, patch: dropped(connection) };
 }
 
@@ -228,13 +227,13 @@ async function applySecrets(secrets: SecretStore, ops: readonly SecretOp[]): Pro
 async function dropStaleSecrets(db: DatabaseSync, secrets: SecretStore, pluginId: string, now: string): Promise<void> {
   if (secrets.locked()) return;
   const connectors = db
-    .prepare("SELECT id, auth, url FROM connectors WHERE plugin_id = ? ORDER BY id")
+    .prepare("SELECT id, auth FROM connectors WHERE plugin_id = ? ORDER BY id")
     .all(pluginId)
-    .map((row) => ({ id: text(row, "id"), auth: text(row, "auth"), url: textOrNull(row, "url") }));
+    .map((row) => ({ id: text(row, "id"), auth: text(row, "auth") }));
   for (const connector of connectors) {
     for (const connection of connectionRows(db, connector.id)) {
       const blob = await readSecret(secrets, connection.id);
-      if (blob === null || credentialApplies(connector.auth, connector.url, blob)) continue;
+      if (blob === null || credentialApplies(connector.auth, blob)) continue;
       await secrets.delete(secretId(connection.id));
       const patch =
         connector.auth === "key"
@@ -247,24 +246,10 @@ async function dropStaleSecrets(db: DatabaseSync, secrets: SecretStore, pluginId
   }
 }
 
-function credentialApplies(auth: string, url: string | null, blob: string): boolean {
-  if (auth === "oauth") return sealFits(blob, url);
+function credentialApplies(auth: string, blob: string): boolean {
+  if (auth === "oauth") return parseOAuthSeal(blob) !== null;
   if (auth === "key") return readKeyBlob(blob) !== null;
   return false;
-}
-
-function sealFits(blob: string, url: string | null): boolean {
-  const seal = parseOAuthSeal(blob);
-  if (seal === null) return false;
-  return url === null || originOf(seal.resource) === originOf(url);
-}
-
-function originOf(value: string): string | null {
-  try {
-    return new URL(value).origin;
-  } catch {
-    return null;
-  }
 }
 
 function writePluginRow(db: DatabaseSync, manifest: PluginManifest, skills: readonly string[]): void {

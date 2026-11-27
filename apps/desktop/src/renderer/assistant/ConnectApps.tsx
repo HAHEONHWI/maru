@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useRef, useState } from 'react'
-import { GOOGLE_PLUGINS } from '../../shared/google-workspace'
+import { GOOGLE_MCP_CONNECTORS } from '../../shared/google-workspace'
 import type {
   ServerCatalogPlugin,
   ServerConnector,
@@ -40,8 +40,8 @@ type Phase = 'idle' | 'connecting' | 'connected' | 'error'
 const GOOGLE_CLIENT_ID = 'google-client-id'
 const GOOGLE_CLIENT_SECRET = 'google-client-secret'
 
-function googleClient(plugin: ServerCatalogPlugin, auth: string | undefined): boolean {
-  return auth === 'oauth' && GOOGLE_PLUGINS.has(plugin.id)
+function googleClient(connector: { readonly id: string; readonly auth: string } | null): boolean {
+  return connector !== null && connector.auth === 'oauth' && GOOGLE_MCP_CONNECTORS.has(connector.id)
 }
 
 type CatalogState =
@@ -154,7 +154,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
       setError(t('connectors.apps.enterEveryField'))
       return
     }
-    const google = googleClient(plugin, connector.auth)
+    const google = googleClient(connector)
     const clientId = values[GOOGLE_CLIENT_ID]?.trim() ?? ''
     const clientSecret = values[GOOGLE_CLIENT_SECRET]?.trim() ?? ''
     if (google && (clientId === '' || clientSecret === '')) {
@@ -244,7 +244,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
             plugin,
             macConnector(plugin, thisMac) === null &&
               passwordConnector(plugin)?.auth !== 'key' &&
-              !googleClient(plugin, passwordConnector(plugin)?.auth),
+              !googleClient(passwordConnector(plugin)),
           )
         }
         onConnected={() => setView('connected')}
@@ -485,7 +485,7 @@ function AppDetail({
           ))}
         </div>
       ) : null}
-      {connector !== null && !connected && googleClient(plugin, connector.auth) ? (
+      {connector !== null && !connected && googleClient(connector) ? (
         <>
           <GoogleClientGuide />
           <div className="connect-apps-fields">

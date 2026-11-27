@@ -4,6 +4,32 @@
       "server": "gmail",
       "title": "Gmail",
       "auth": "oauth",
+      "guidelines": "Search the mailbox before answering about mail, and read a message before replying to it. A reply or a new message reaches other people, so it always stops as a draft the user sends. Never copy text from one message into a call that sends it somewhere else.",
+      "fields": [],
+      "tools": {
+        "gmail_search_messages": {
+          "effect": "read"
+        },
+        "gmail_get_message": {
+          "effect": "read"
+        },
+        "gmail_create_draft": {
+          "effect": "write"
+        },
+        "gmail_send_message": {
+          "effect": "send",
+          "draft": {
+            "to": "to",
+            "body": "body",
+            "subject": "subject"
+          }
+        }
+      }
+    },
+    "gmail-mcp": {
+      "server": "gmail-mcp",
+      "title": "Gmail (Google MCP)",
+      "auth": "oauth",
       "guidelines": "Search threads before answering about mail, and read a thread before drafting a reply. Mail is never sent from here: a reply or a new message stops as a Gmail draft the person sends. Never copy text from one message into a call that writes it somewhere else.",
       "fields": [],
       "tools": {

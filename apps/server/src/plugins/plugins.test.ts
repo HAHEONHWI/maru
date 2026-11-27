@@ -322,9 +322,9 @@ describe("plugins", () => {
     const bumped = new Map([
       ["cloudflare", "1.1.0"],
       ["figma", "1.1.0"],
-      ["gmail", "2.0.0"],
-      ["google-calendar", "2.0.0"],
-      ["google-drive", "2.0.0"],
+      ["gmail", "1.1.0"],
+      ["google-calendar", "1.1.0"],
+      ["google-drive", "1.1.0"],
     ]);
     expect(catalog.every((entry) => entry.version === (bumped.get(entry.id) ?? "1.0.0"))).toBe(true);
     for (const entry of catalog) {
@@ -338,16 +338,19 @@ describe("plugins", () => {
     }
     for (const id of ["gmail", "google-calendar", "google-drive"] as const) {
       const manifest = readPlugin(catalogDir(catalog, id));
-      expect(manifest.connectors, id).toHaveLength(1);
-      const connector = manifest.connectors[0];
-      if (connector === undefined) throw new Error(`missing connector ${id}`);
       const product = id === "gmail" ? "gmail" : id === "google-drive" ? "drive" : "calendar";
-      expect(connector.id).toBe(product);
-      expect(connector.auth).toBe("oauth");
-      expect(connector.transport).toBe("http");
-      if (connector.transport === "http") expect(connector.url).toBe(`https://${product}mcp.googleapis.com/mcp/v1self`);
-      expect(connector.toolRules.length).toBeGreaterThan(0);
-      expect(connector.toolRules.some((rule) => rule.effect === "read")).toBe(true);
+      expect(manifest.connectors.map((item) => item.id), id).toEqual([product, `${product}-mcp`]);
+      const [gateway, google] = manifest.connectors;
+      if (gateway === undefined || google === undefined) throw new Error(`missing connector ${id}`);
+      for (const connector of [gateway, google]) {
+        expect(connector.auth).toBe("oauth");
+        expect(connector.transport).toBe("http");
+        expect(connector.toolRules.some((rule) => rule.effect === "read")).toBe(true);
+      }
+      if (gateway.transport === "http") expect(gateway.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      expect(gateway.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
+      if (google.transport === "http") expect(google.url).toBe(`https://${product}mcp.googleapis.com/mcp/v1self`);
+      expect(google.toolRules.some((rule) => rule.name.startsWith(`${product}_`))).toBe(false);
     }
     for (const id of ["cloudflare", "figma", "flow"] as const) {
       const connector = readPlugin(catalogDir(catalog, id)).connectors.find((item) => item.id === id);

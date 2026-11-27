@@ -4,6 +4,30 @@
       "server": "calendar",
       "title": "Google Calendar",
       "auth": "oauth",
+      "guidelines": "List the events of the day before answering about a schedule, and confirm the user's time zone before creating an event. Deleting an event cannot be undone from here.",
+      "fields": [],
+      "tools": {
+        "calendar_list_calendars": {
+          "effect": "read"
+        },
+        "calendar_list_events": {
+          "effect": "read"
+        },
+        "calendar_create_event": {
+          "effect": "write"
+        },
+        "calendar_update_event": {
+          "effect": "write"
+        },
+        "calendar_delete_event": {
+          "effect": "irreversible"
+        }
+      }
+    },
+    "calendar-mcp": {
+      "server": "calendar-mcp",
+      "title": "Google Calendar (Google MCP)",
+      "auth": "oauth",
       "guidelines": "List the events of the day before answering about a schedule, and confirm the person's time zone before creating an event. An event with attendees and a reply to an invitation reach other people. Events are not deleted from here.",
       "fields": [],
       "tools": {

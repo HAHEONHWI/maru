@@ -4,6 +4,27 @@
       "server": "drive",
       "title": "Google Drive",
       "auth": "oauth",
+      "guidelines": "Search Drive before opening a file, and read the file before changing who can see it. Sharing and deleting are irreversible, so name the file and the person first.",
+      "fields": [],
+      "tools": {
+        "drive_search_files": {
+          "effect": "read"
+        },
+        "drive_get_file": {
+          "effect": "read"
+        },
+        "drive_share_file": {
+          "effect": "irreversible"
+        },
+        "drive_delete_file": {
+          "effect": "irreversible"
+        }
+      }
+    },
+    "drive-mcp": {
+      "server": "drive-mcp",
+      "title": "Google Drive (Google MCP)",
+      "auth": "oauth",
       "guidelines": "Search Drive before opening a file, and read a file before changing it. Moving a file to the trash is irreversible from here. Sharing and access requests are not made from here.",
       "fields": [],
       "tools": {

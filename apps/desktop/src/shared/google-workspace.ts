@@ -3,10 +3,10 @@ const GOOGLE_WORKSPACE_MCP =
 
 const RETIRED_GATEWAY = /^https:\/\/google\.maru\.chaeyn\.com\/mcp\/(?:gmail|calendar|drive)\/?$/
 
-export const GOOGLE_PLUGINS: ReadonlySet<string> = new Set([
-  'gmail',
-  'google-calendar',
-  'google-drive',
+export const GOOGLE_MCP_CONNECTORS: ReadonlySet<string> = new Set([
+  'gmail-mcp',
+  'calendar-mcp',
+  'drive-mcp',
 ])
 
 export const GOOGLE_PERSONAL_CLIENT_URL =

@@ -120,8 +120,8 @@ function seed(): ServerConnector[] {
       connections: [],
     },
     {
-      id: 'drive',
-      title: 'Google Drive',
+      id: 'drive-mcp',
+      title: 'Google Drive (Google MCP)',
       plugin: 'google-drive',
       transport: 'http',
       target: 'https://drivemcp.googleapis.com/mcp/v1self',
@@ -129,7 +129,7 @@ function seed(): ServerConnector[] {
       enabled: true,
       keyFields: [],
       connections: [
-        connection('drive', 'school', {
+        connection('drive-mcp', 'school', {
           isDefault: true,
           account: 'school@example.com',
           tools: [
@@ -257,7 +257,10 @@ const CATALOG: ServerCatalogPlugin[] = [
     recommended: true,
     website: 'https://mail.google.com',
     skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
-    connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
+    connectors: [
+      { id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] },
+      { id: 'gmail-mcp', title: 'Gmail (Google MCP)', auth: 'oauth', keyFields: [] },
+    ],
   }),
   catalogPlugin('google-calendar', 'Google Calendar', 'Calendar.', {
     category: 'productivity',
@@ -265,16 +268,22 @@ const CATALOG: ServerCatalogPlugin[] = [
     recommended: true,
     website: 'https://calendar.google.com',
     icon: 'google-calendar',
-    connectors: [{ id: 'calendar', title: 'Google Calendar', auth: 'oauth', keyFields: [] }],
+    connectors: [
+      { id: 'calendar', title: 'Google Calendar', auth: 'oauth', keyFields: [] },
+      { id: 'calendar-mcp', title: 'Google Calendar (Google MCP)', auth: 'oauth', keyFields: [] },
+    ],
   }),
   catalogPlugin('google-drive', 'Google Drive', 'Files.', {
     category: 'productivity',
-    description: 'Find, read, and update files.',
+    description: 'Find, read, and share files.',
     recommended: true,
     installed: true,
     website: 'https://drive.google.com',
     icon: 'google-drive',
-    connectors: [{ id: 'drive', title: 'Google Drive', auth: 'oauth', keyFields: [] }],
+    connectors: [
+      { id: 'drive', title: 'Google Drive', auth: 'oauth', keyFields: [] },
+      { id: 'drive-mcp', title: 'Google Drive (Google MCP)', auth: 'oauth', keyFields: [] },
+    ],
   }),
   catalogPlugin('icloud', 'iCloud', 'iCloud Mail, Calendar, Reminders, and Contacts.', {
     category: 'productivity',

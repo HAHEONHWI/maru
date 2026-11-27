@@ -5,6 +5,7 @@ import type {
   ServerConnectorAuth,
   ServerThisMac,
 } from '../../shared/server-connectors'
+import { GOOGLE_MCP_CONNECTORS } from '../../shared/google-workspace'
 import { t, type MessageKey } from '../i18n'
 
 export const CONNECT_APP_CHIPS = [
@@ -239,7 +240,11 @@ export function macConnector(
 }
 
 export function passwordConnector(plugin: ServerCatalogPlugin): CatalogConnector | null {
-  return plugin.connectors.find((connector) => connector.id !== MAC_CONNECTOR) ?? null
+  return (
+    plugin.connectors.find((connector) => GOOGLE_MCP_CONNECTORS.has(connector.id)) ??
+    plugin.connectors.find((connector) => connector.id !== MAC_CONNECTOR) ??
+    null
+  )
 }
 
 export function macLabel(name: string): string {

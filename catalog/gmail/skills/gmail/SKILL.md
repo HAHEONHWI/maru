@@ -4,16 +4,25 @@ description: Read mail and leave replies as drafts.
 
 # Gmail
 
-Connect Gmail from the catalog. Maru calls Google's own Gmail MCP server, `https://gmailmcp.googleapis.com/mcp/v1self`, with the person's own Google client (below).
+Gmail has two connectors until 2027-02-01:
 
-The default account is the first connection. Call it `gmail`. Another account is `gmail/<label>`, for example `gmail/school`. When a request says every Gmail account, list the Connectors lines and read each one.
+- `gmail-mcp` calls Google's own MCP server, `https://gmailmcp.googleapis.com/mcp/v1self`, with the person's own Google client (below). Prefer it when it is connected.
+- `gmail` calls Google's REST APIs through Maru's gateway, with the one-click sign-in of earlier releases. It keeps working until 2027-02-01. From that date Google's terms for AI tools do not let an agent call the REST APIs, the gateway answers `410`, and only `gmail-mcp` works.
 
-## Tools
+The default account of a connector is its first connection. Call it `gmail-mcp` or `gmail`. Another account is `gmail-mcp/<label>`, for example `gmail-mcp/school`. When a request says every Gmail account, list the Connectors lines and read each one, once per account: when the same account is on both connectors, read it through `gmail-mcp`.
 
-- `search_threads`, `get_thread`, `get_message`, `list_drafts`, `get_draft`, `list_labels`, and `list_filters` read.
-- `create_draft` and `update_draft` write a draft the person sends in Gmail. Mail is never sent from here: Google asks for a confirmation that Maru cannot show yet, so this endpoint has no send, reply, or forward tool.
-- Labels, spam, and trash changes write. `trash_thread` and `trash_message` are irreversible from here.
+## Tools on `gmail-mcp`
+
+- `search_threads`, `get_thread`, `get_message`, `list_drafts`, `get_draft`, `list_labels`, and `list_filters` read. Maru turns an HTML body into plain text and cuts a body longer than 20,000 characters, saying how much remains.
+- `create_draft` and `update_draft` write a draft the person sends in Gmail. This endpoint has no send, reply, or forward tool: Google asks for a confirmation that Maru cannot show yet.
+- Labels, spam, and untrash changes write. `trash_thread` and `trash_message` move to the trash and are marked irreversible; nothing deletes mail permanently from here.
 - `create_filter` is hidden. It needs a settings scope Maru does not ask for.
+
+## Tools on `gmail` (until 2027-02-01)
+
+- `gmail_search_messages` reads message ids, and `gmail_get_message` reads one message: subject, from, to, cc, date, the body as plain text, and attachment names and sizes. A long body is cut, and `bodyCut` names the `offset` to read on from.
+- `gmail_create_draft` writes a draft the person sends in Gmail.
+- `gmail_send_message` reaches other mailboxes, so it stops as a draft card.
 
 ## Reporting
 
@@ -29,10 +38,14 @@ Google's Workspace MCP servers take no registration from Maru, so each Google ac
 1. Sign in to the Google Cloud console with the Google account you want to connect, and open the personal-mode client page: `https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true`. It creates a project if you have none and needs no app review.
 2. Keep the type **Desktop app** and keep **Use this client for an AI-powered agent** selected. Without that box Google answers every call with `invalid token`. Use this client only for Maru.
 3. Create the client and copy its client ID and client secret.
-4. In Maru, open Settings, then Connectors, then Add account, paste both values, and sign in. The browser comes back to Maru on `127.0.0.1`.
+4. In Maru, open Settings, then Connectors, then the `Gmail (Google MCP)` connector, then Add account, paste both values, and sign in. The browser comes back to Maru on `127.0.0.1`.
 
 A personal-mode client serves only the account that created it. For a second Google account, repeat the steps while signed in to that account. One client works for Gmail, Calendar, and Drive of the same account.
 
 ## What Maru keeps
 
 Workspace data a tool returns is kept in the chat for at most 30 days, then removed. Signing out or removing this connection removes it at once. Google's own terms for AI tools set those limits.
+
+## Before 2027-02-01
+
+Connect `gmail-mcp` for every account that is on `gmail`, then sign the `gmail` connection out. Routines and skills that name `gmail/<label>` move to `gmail-mcp/<label>`; Google's tool names differ from the gateway's.

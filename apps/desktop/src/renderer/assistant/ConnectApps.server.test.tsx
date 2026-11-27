@@ -68,11 +68,19 @@ async function startServer() {
         description: 'Read mail and leave replies as drafts.',
         recommended: true,
         skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
-        connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
+        connectors: [
+          { id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] },
+          { id: 'gmail-mcp', title: 'Gmail (Google MCP)', auth: 'oauth', keyFields: [] },
+        ],
       }),
       connectors: [
         testConnector('gmail', {
           title: 'Gmail',
+          target: { transport: 'http', url: 'https://gateway.example.com/mcp/gmail' },
+          auth: 'oauth',
+        }),
+        testConnector('gmail-mcp', {
+          title: 'Gmail (Google MCP)',
           target: { transport: 'http', url: GMAIL_URL },
           auth: 'oauth',
         }),
@@ -225,7 +233,10 @@ describe('Connect apps dialog', () => {
     fillGoogleClient(view)
     await click(view.getByRole('button', { name: 'Retry Gmail' }))
     await vi.waitFor(() => {
-      expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
+      expect(server.connectionAdds.at(-1)).toMatchObject({
+        connector: 'gmail-mcp',
+        label: 'primary',
+      })
     })
     expect(urls).toEqual([GMAIL_URL])
     expect(clients).toEqual([['test-client.apps.googleusercontent.com', 'test-secret']])

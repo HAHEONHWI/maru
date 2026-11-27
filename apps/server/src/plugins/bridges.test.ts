@@ -30,14 +30,20 @@ afterEach(async () => {
 describe("shipped bridges", () => {
   it("announces exactly the tools the catalog declares", async () => {
     const root = catalogRoot();
+    const gmail = readPlugin(join(root, "gmail"));
+    const calendar = readPlugin(join(root, "google-calendar"));
+    const drive = readPlugin(join(root, "google-drive"));
     const figma = readPlugin(join(root, "figma"));
     const cases: readonly { readonly connector: ParsedConnector; readonly bridge: Bridge }[] = [
+      { connector: connectorOf(gmail.connectors, "gmail"), bridge: googleBridge(root, "gmail") },
+      { connector: connectorOf(calendar.connectors, "calendar"), bridge: googleBridge(root, "calendar") },
+      { connector: connectorOf(drive.connectors, "drive"), bridge: googleBridge(root, "drive") },
       { connector: connectorOf(figma.connectors, "figma-token"), bridge: { script: join(root, "figma", "server", "figma.mjs"), args: [] } },
     ];
     for (const item of cases) {
       const exchange = await speak(item.bridge, [
         listRequest(1),
-      ], 1, { FIGMA_TOKEN: CANARY });
+      ], 1, { FIGMA_TOKEN: CANARY, GOOGLE_REFRESH_TOKEN: CANARY });
       const listed = toolsOf(exchange, 1);
       const names = listed.map((tool) => tool.name).sort();
       const declared = item.connector.toolRules.map((rule) => rule.name).sort();
@@ -56,6 +62,7 @@ describe("shipped bridges", () => {
       ...readPlugin(join(root, "figma")).connectors,
     ];
     const argued: Readonly<Record<string, Record<string, unknown>>> = {
+      gmail_send_message: { to: "ada@example.com", subject: "Hello", body: "A note" },
       respond_to_event: { eventId: "synthetic-event", responseStatus: "accepted" },
       figma_post_comment: { file_key: "synthetic-file", message: "A note" },
     };
@@ -92,10 +99,10 @@ describe("shipped bridges", () => {
       settingsChange: false,
       review: null,
       connector: {
-        connectorId: "calendar",
-        tool: "respond_to_event",
-        address: "calendar/work",
-        arguments: { eventId: "synthetic-event", responseStatus: "accepted" },
+        connectorId: "gmail",
+        tool: "gmail_send_message",
+        address: "gmail/work",
+        arguments: { to: "ada@example.com", body: "A note" },
       },
     };
     for (const mode of RESOLVED_MODES) {
@@ -106,18 +113,36 @@ describe("shipped bridges", () => {
 
   it("never writes a token to its output when the API rejects the call", async () => {
     const root = catalogRoot();
+    const api = await fakeApi((request, response) => {
+      const url = request.url ?? "";
+      if (url.startsWith("/token")) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ access_token: ACCESS, expires_in: 3600 }));
+        return;
+      }
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: `rejected ${CANARY} with ${ACCESS}` } }));
+    });
     const figma = await fakeApi((_request, response) => {
       response.writeHead(401, { "content-type": "application/json" });
       response.end(JSON.stringify({ err: `rejected ${CANARY}` }));
     });
     const env = {
+      GOOGLE_API_BASE: api.base,
+      GOOGLE_TOKEN_URL: `${api.base}/token`,
+      GOOGLE_CLIENT_ID: "synthetic-client-id",
+      GOOGLE_CLIENT_SECRET: CANARY,
+      GOOGLE_REFRESH_TOKEN: CANARY,
       FIGMA_API_BASE: figma.base,
       FIGMA_TOKEN: CANARY,
     };
+    const googleCall = await speak(googleBridge(root, "gmail"), [
+      callRequest(1, "gmail_search_messages", { query: "newer_than:7d" }),
+    ], 1, env);
     const figmaCall = await speak({ script: join(root, "figma", "server", "figma.mjs"), args: [] }, [
       callRequest(1, "figma_get_file", { file_key: "synthetic-file" }),
     ], 1, env);
-    for (const exchange of [figmaCall]) {
+    for (const exchange of [googleCall, figmaCall]) {
       expect(exchange.stdout).not.toContain(CANARY);
       expect(exchange.stdout).not.toContain(ACCESS);
       expect(exchange.stderr).not.toContain(CANARY);
@@ -133,6 +158,10 @@ function catalogRoot(): string {
   const root = shippedCatalogRoot();
   if (root === null) throw new Error("shipped catalog missing");
   return root;
+}
+
+function googleBridge(root: string, mode: string): Bridge {
+  return { script: join(root, "google", "server", "google.mjs"), args: [mode] };
 }
 
 function connectorOf(connectors: readonly ParsedConnector[], id: string): ParsedConnector {
