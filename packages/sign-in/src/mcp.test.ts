@@ -2,9 +2,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CLIENT_METADATA_URL,
+  GOOGLE_PERSONAL_CLIENT_URL,
   OAuthError,
   SignInError,
   clientMetadataUrl,
+  googleScope,
+  googleWorkspaceProduct,
   parseClientMetadata,
   refreshConnector,
   reportedAccount,
@@ -242,6 +245,149 @@ describe("connector sign-in", () => {
     }
   });
 });
+
+describe("Google Workspace MCP", () => {
+  it("knows only the official endpoints", () => {
+    expect(googleWorkspaceProduct("https://gmailmcp.googleapis.com/mcp/v1")).toBe("gmail");
+    expect(googleWorkspaceProduct("https://calendarmcp.googleapis.com/mcp/v1self")).toBe("calendar");
+    expect(googleWorkspaceProduct("https://drivemcp.googleapis.com/mcp/v1/")).toBe("drive");
+    expect(googleWorkspaceProduct("https://people.googleapis.com/mcp/v1")).toBe("people");
+    expect(googleWorkspaceProduct("http://gmailmcp.googleapis.com/mcp/v1")).toBeNull();
+    expect(googleWorkspaceProduct("https://gmailmcp.googleapis.com.example.com/mcp/v1")).toBeNull();
+    expect(googleWorkspaceProduct("https://gmailmcp.googleapis.com/other")).toBeNull();
+    expect(googleWorkspaceProduct("https://google.maru.chaeyn.com/mcp/gmail")).toBeNull();
+    expect(new URL(GOOGLE_PERSONAL_CLIENT_URL).searchParams.get("isAgent")).toBe("true");
+    expect(new URL(GOOGLE_PERSONAL_CLIENT_URL).searchParams.get("clientType")).toBe("desktop");
+  });
+
+  it("asks for the product's scopes and keeps earlier Google scopes only", () => {
+    const scope = googleScope("drive", "gmail https://www.googleapis.com/auth/drive.metadata.readonly openid");
+    expect(scope.split(" ")).toEqual([
+      "openid",
+      "email",
+      "https://www.googleapis.com/auth/drive.readonly",
+      "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/drive.metadata.readonly",
+    ]);
+  });
+
+  it("needs the person's own client, because Google offers no registration", async () => {
+    const google = fakeGoogle();
+    let opened = false;
+    const result = await signInConnector({
+      serverUrl: GMAIL_MCP,
+      fetch: google.fetch,
+      now: NOW,
+      open: () => {
+        opened = true;
+        return true;
+      },
+    });
+    expect(result).toEqual({ ok: false, reason: "needs_client" });
+    expect(opened).toBe(false);
+    expect(google.tokenRequests).toHaveLength(0);
+  });
+
+  it("signs in with an agentic client for offline access and names the account from the id token", async () => {
+    const google = fakeGoogle();
+    let authorize: URL | undefined;
+    const result = await signInConnector({
+      serverUrl: GMAIL_MCP,
+      fetch: google.fetch,
+      now: NOW,
+      clientId: "test-client.apps.googleusercontent.com",
+      clientSecret: "test-secret",
+      open: async (authorizeUrl) => {
+        authorize = new URL(authorizeUrl);
+        await fetch(callbackUrl(authorizeUrl, GOOGLE_ISSUER, "google-code"));
+        return true;
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || authorize === undefined) return;
+    expect(authorize.origin + authorize.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    expect(authorize.searchParams.get("access_type")).toBe("offline");
+    expect(authorize.searchParams.get("prompt")).toBe("select_account consent");
+    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorize.searchParams.get("resource")).toBe(GMAIL_MCP);
+    expect(authorize.searchParams.get("scope")?.split(" ")).toEqual([
+      "openid",
+      "email",
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.compose",
+      "https://www.googleapis.com/auth/gmail.modify",
+    ]);
+    expect(google.tokenRequests[0]?.get("client_secret") ?? google.tokenAuthorization[0]).toBeTruthy();
+    expect(result.client).toBe("typed");
+    expect(result.credential).toMatchObject({
+      issuer: GOOGLE_ISSUER,
+      tokenEndpoint: "https://oauth2.googleapis.com/token",
+      clientId: "test-client.apps.googleusercontent.com",
+      clientSecret: "test-secret",
+      refreshToken: "google-refresh",
+      resource: GMAIL_MCP,
+      account: "school@example.com",
+    });
+    const refreshed = await refreshConnector(result.credential, { fetch: google.fetch, now: NOW });
+    expect(refreshed).toMatchObject({
+      ok: true,
+      credential: { accessToken: "google-access-2", refreshToken: "google-refresh", account: "school@example.com" },
+    });
+  });
+});
+
+const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1";
+const GOOGLE_ISSUER = "https://accounts.google.com";
+
+function fakeGoogle(): { fetch: typeof fetch; tokenRequests: URLSearchParams[]; tokenAuthorization: string[] } {
+  const tokenRequests: URLSearchParams[] = [];
+  const tokenAuthorization: string[] = [];
+  const idToken = [
+    Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url"),
+    Buffer.from(JSON.stringify({ iss: GOOGLE_ISSUER, email: "School@Example.com", email_verified: true })).toString("base64url"),
+    "signature",
+  ].join(".");
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.hostname === "127.0.0.1") return fetch(input, init);
+    if (url.href === "https://gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp/v1") {
+      return Response.json({
+        resource: GMAIL_MCP,
+        authorization_servers: [`${GOOGLE_ISSUER}/`],
+        bearer_methods_supported: ["header"],
+        scopes_supported: ["https://mail.google.com/", "https://www.googleapis.com/auth/gmail.readonly"],
+      });
+    }
+    if (url.hostname === "accounts.google.com" && url.pathname.startsWith("/.well-known/")) {
+      return Response.json({
+        issuer: GOOGLE_ISSUER,
+        authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+        token_endpoint: "https://oauth2.googleapis.com/token",
+        response_types_supported: ["code"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["plain", "S256"],
+        token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic"],
+        authorization_response_iss_parameter_supported: true,
+      });
+    }
+    if (url.href === "https://oauth2.googleapis.com/token" && init?.method === "POST") {
+      const params = new URLSearchParams(typeof init.body === "string" ? init.body : init.body instanceof URLSearchParams ? init.body.toString() : "");
+      tokenRequests.push(params);
+      tokenAuthorization.push(new Headers(init.headers).get("authorization") ?? "");
+      const refresh = params.get("grant_type") === "refresh_token";
+      return Response.json({
+        access_token: refresh ? "google-access-2" : "google-access-1",
+        token_type: "Bearer",
+        expires_in: 3599,
+        ...(refresh ? {} : { refresh_token: "google-refresh" }),
+        scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly",
+        id_token: idToken,
+      });
+    }
+    return new Response("", { status: 404 });
+  };
+  return { fetch: fakeFetch, tokenRequests, tokenAuthorization };
+}
 
 describe("client metadata document fallback", () => {
   it("signs in with a served document at a Notion-like server", async () => {

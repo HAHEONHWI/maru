@@ -347,4 +347,5 @@ export type { ConnectorCredential, RefreshResult, SignInClient, SignInResult } f
 
 export * from "./chatgpt.js";
 export * from "./github.js";
+export * from "./google.js";
 export * from "./host-id.js";

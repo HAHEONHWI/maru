@@ -6,6 +6,7 @@ import type {
   StoredOAuthClientInformation,
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
+import { GOOGLE_AUTHORIZE_PARAMS, googleScope, googleWorkspaceProduct } from "./google.js";
 import { OAuthError, checkState, createState, listenLoopback } from "./index.js";
 
 export const DEFAULT_CLIENT_METADATA_URL = "https://google.maru.chaeyn.com/oauth/client-metadata.json";
@@ -113,11 +114,15 @@ type Attempt = {
   readonly discovered: OAuthDiscoveryState;
   readonly metadata: AuthorizationServerMetadata;
   readonly account: { current: string | null };
+  readonly authorizeParams: Readonly<Record<string, string>>;
 };
 
 const refusedErrors = new WeakSet<Error>();
 
-export async function signInConnector(input: SignInInput): Promise<SignInResult> {
+export async function signInConnector(request: SignInInput): Promise<SignInResult> {
+  const google = googleWorkspaceProduct(request.serverUrl);
+  const input: SignInInput = google === null ? request : { ...request, scope: googleScope(google, request.scope) };
+  const authorizeParams = google === null ? {} : GOOGLE_AUTHORIZE_PARAMS;
   const sdk = await loadSdk();
   const account = { current: null as string | null };
   const fetchFn = watchAccount(bindSignal(input.fetch, input.signal), account);
@@ -132,7 +137,7 @@ export async function signInConnector(input: SignInInput): Promise<SignInResult>
   if (input.clientId === undefined && metadataUrl === undefined && !registers) {
     return { ok: false, reason: "needs_client" };
   }
-  const attempt: Attempt = { sdk, input, fetchFn, discovered, metadata, account };
+  const attempt: Attempt = { sdk, input, fetchFn, discovered, metadata, account, authorizeParams };
   if (metadataUrl === undefined || !registers) return signInOnce(attempt, metadataUrl);
   try {
     return await signInOnce(attempt, metadataUrl);
@@ -167,6 +172,9 @@ async function signInOnce(attempt: Attempt, metadataUrl: string | undefined): Pr
       });
       if (result !== "REDIRECT" || provider.authorizeUrl === undefined) {
         throw new OAuthError("redirect", "the authorization server did not redirect");
+      }
+      for (const [key, value] of Object.entries(attempt.authorizeParams)) {
+        provider.authorizeUrl.searchParams.set(key, value);
       }
       if (input.open === undefined) return false;
       return input.open(provider.authorizeUrl.href);
@@ -467,7 +475,20 @@ async function accountFromToken(response: Response): Promise<string | null> {
     if (!type.includes("json")) return null;
     const parsed: unknown = await copy.json();
     if (!isRecord(parsed) || typeof parsed.access_token !== "string" || parsed.access_token.length === 0) return null;
-    return reportedAccount(parsed.email);
+    return reportedAccount(parsed.email) ?? idTokenEmail(parsed.id_token);
+  } catch {
+    return null;
+  }
+}
+
+function idTokenEmail(idToken: unknown): string | null {
+  if (typeof idToken !== "string") return null;
+  const payload = idToken.split(".")[1];
+  if (payload === undefined || payload.length === 0) return null;
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!isRecord(claims) || claims.email_verified === false) return null;
+    return reportedAccount(claims.email);
   } catch {
     return null;
   }
