@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { applyAgentReport } from "../agents/agents.js";
+import type { UsageLimit, UsageReading } from "@chaeyn/maru-protocol";
+import { applyAgentReport, listAgents } from "../agents/agents.js";
 import type { SshScript } from "../agents/ssh.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
-import { listUsage, USAGE_CACHE_MS } from "./list.js";
+import { listUsage, USAGE_CACHE_MS, type UsageServices } from "./list.js";
 import type { UsageDeps } from "./read.js";
 
 const START = Date.parse("2026-03-10T09:00:00.000Z");
@@ -212,8 +213,8 @@ describe("listUsage", () => {
     });
   });
 
-  it("keeps the primary reading when Grok is signed in there too", async () => {
-    const { services, runs } = setup(
+  it("reads Grok on both the primary and the gpu device when it is signed in on each", async () => {
+    const { services } = setup(
       ["grok"],
       {},
       {},
@@ -231,23 +232,33 @@ describe("listUsage", () => {
     const primary = requirePrimary(services.db);
     report(services.db, primary, "grok", true);
     report(services.db, "dev-gpu", "grok", true);
-    const calls: string[] = [];
-    const { agents } = await listUsage({ ...services, ssh: grokHost(calls) }, {});
-    expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({ device: "primary", limits: [{ usedPercent: 10 }] });
-    expect(calls).toEqual([]);
-    expect(runs).not.toContain("/fake/grok usage --json");
+    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    expect(agents.filter((agent) => agent.agent === "grok")).toMatchObject([
+      { device: "primary", limits: [{ usedPercent: 10 }] },
+      { device: "gpu", limits: [{ usedPercent: 34 }] },
+    ]);
   });
 
-  it("does not fall through after a real Grok failure on the primary", async () => {
+  it("keeps a real Grok failure on the primary beside the gpu reading", async () => {
     const { services } = setup(["grok"]);
     addSsh(services.db);
     const primary = requirePrimary(services.db);
     report(services.db, primary, "grok", true);
     report(services.db, "dev-gpu", "grok", true);
-    const calls: string[] = [];
-    const { agents } = await listUsage({ ...services, ssh: grokHost(calls) }, {});
-    expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe("Couldn't read Grok usage: failed");
-    expect(calls).toEqual([]);
+    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    expect(agents.filter((agent) => agent.agent === "grok")).toMatchObject([
+      { device: "primary", unknown: "Couldn't read Grok usage: failed" },
+      { device: "gpu", unknown: null },
+    ]);
+  });
+
+  it("drops a seat that turns out not to be installed when another seat has the agent", async () => {
+    const { services } = setup([]);
+    addSsh(services.db);
+    report(services.db, requirePrimary(services.db), "grok", true);
+    report(services.db, "dev-gpu", "grok", true);
+    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    expect(agents.filter((agent) => agent.agent === "grok")).toMatchObject([{ device: "gpu", unknown: null }]);
   });
 
   it("says Grok is not installed when detection ran and no device has it", async () => {
@@ -266,17 +277,68 @@ describe("listUsage", () => {
     expect(runs.some((run) => run.includes("grok"))).toBe(false);
   });
 
-  it("names a joined device that cannot run a usage read", async () => {
+  it("names a client device that cannot run a usage read", async () => {
     const { services } = setup(["grok"]);
-    services.db
-      .prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES ('dev-joined', 'other', 'joined', NULL, ?)")
-      .run(new Date(START).toISOString());
-    report(services.db, "dev-joined", "grok", true);
+    addDevice(services.db, "dev-client", "other", "client");
+    report(services.db, "dev-client", "grok", true);
     const { agents } = await listUsage(services, {});
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
       device: "other",
       unknown: "Couldn't read Grok usage: that device cannot run a usage read",
     });
+  });
+
+  it("shows three Claude seats on the primary, an ssh device, and a joined device, each with its own account", async () => {
+    const { services } = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(claudeControl(11)) });
+    const primary = requirePrimary(services.db);
+    addSsh(services.db);
+    addDevice(services.db, "dev-mac", "mac", "joined");
+    report(services.db, primary, "claude", true, "home@example.com");
+    report(services.db, "dev-gpu", "claude", true, "gpu@example.com");
+    report(services.db, "dev-mac", "claude", true, "mac@example.com");
+    const asks = fakeAsks({ "dev-mac": { plan: "Pro", limits: [limit(55)], unknown: null } });
+    const { agents } = await listUsage({ ...services, ssh: claudeHost(33), asks }, {});
+    expect(agents.filter((agent) => agent.agent === "claude")).toEqual([
+      expect.objectContaining({ device: "primary", account: "home@example.com", plan: "Max", limits: [expect.objectContaining({ usedPercent: 11 })] }),
+      expect.objectContaining({ device: "gpu", account: "gpu@example.com", plan: null, limits: [expect.objectContaining({ usedPercent: 33 })] }),
+      expect.objectContaining({ device: "mac", account: "mac@example.com", plan: "Pro", limits: [expect.objectContaining({ usedPercent: 55 })] }),
+    ]);
+    expect(asks.calls).toEqual([["dev-mac", "usage.read", { agent: "claude" }]]);
+    expect(agents.some((agent) => agent.devices !== undefined || agent.offline !== undefined)).toBe(false);
+  });
+
+  it("merges two devices signed in to the same Claude account into one row that names both", async () => {
+    const { services } = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(claudeControl(11)) });
+    const primary = requirePrimary(services.db);
+    addDevice(services.db, "dev-mac", "mac", "joined");
+    report(services.db, primary, "claude", true, "Person@Example.com");
+    report(services.db, "dev-mac", "claude", true, "person@example.com");
+    const asks = fakeAsks({ "dev-mac": { plan: "Max", limits: [limit(12)], unknown: null } });
+    const { agents } = await listUsage({ ...services, asks }, {});
+    const claude = agents.filter((agent) => agent.agent === "claude");
+    expect(claude).toHaveLength(1);
+    expect(claude[0]).toMatchObject({ device: "primary", devices: ["primary", "mac"], account: "Person@Example.com" });
+  });
+
+  it("shows an offline joined device's last reading with its time, or says the device is offline", async () => {
+    const { services, advance } = setup([]);
+    addDevice(services.db, "dev-mac", "mac", "joined");
+    report(services.db, "dev-mac", "claude", true, "mac@example.com");
+    const asks = fakeAsks({ "dev-mac": { plan: "Pro", limits: [limit(55)], unknown: null } });
+    const first = await listUsage({ ...services, asks }, {});
+    expect(first.agents.find((agent) => agent.agent === "claude")).toMatchObject({ device: "mac", limits: [{ usedPercent: 55 }] });
+    asks.online = () => false;
+    report(services.db, "dev-mac", "codex", true);
+    advance(60_000);
+    const later = await listUsage({ ...services, asks }, { refresh: true });
+    expect(later.agents.find((agent) => agent.agent === "claude")).toMatchObject({
+      device: "mac",
+      offline: true,
+      limits: [{ usedPercent: 55 }],
+      checkedAt: first.checkedAt,
+    });
+    expect(later.agents.find((agent) => agent.agent === "codex")).toMatchObject({ device: "mac", offline: true, unknown: "Device offline", limits: [] });
+    expect(later.checkedAt).not.toBe(first.checkedAt);
   });
 });
 
@@ -299,8 +361,53 @@ function addSsh(db: ReturnType<typeof openDatabase>): void {
   ).run(new Date(START).toISOString());
 }
 
-function report(db: ReturnType<typeof openDatabase>, device: string, name: string, signedIn: boolean | null): void {
-  applyAgentReport(db, device, [{ name, version: "1", signedIn }], new Date(START).toISOString(), true);
+function addDevice(db: ReturnType<typeof openDatabase>, id: string, name: string, kind: "joined" | "client"): void {
+  db.prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, ?, NULL, ?)").run(id, name, kind, new Date(START).toISOString());
+}
+
+/** Adds one agent to what the device already reported. */
+function report(db: ReturnType<typeof openDatabase>, device: string, name: string, signedIn: boolean | null, identity?: string): void {
+  const before = listAgents(db, device)
+    .filter((agent) => agent.name !== name)
+    .map((agent) => ({ name: agent.name, version: agent.version, signedIn: agent.signedIn, ...(agent.identity === undefined ? {} : { identity: agent.identity }) }));
+  const entry = { name, version: "1", signedIn, ...(identity === undefined ? {} : { identity }) };
+  applyAgentReport(db, device, [...before, entry], new Date(START).toISOString(), true);
+}
+
+function limit(usedPercent: number): UsageLimit {
+  return { name: "All models", usedPercent, resetsAt: null, window: 300 };
+}
+
+function claudeControl(utilization: number): unknown {
+  return { subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour: { utilization } } };
+}
+
+type FakeAsks = NonNullable<UsageServices["asks"]> & {
+  readonly calls: unknown[][];
+  online: (device: string) => boolean;
+};
+
+/** A joined device that answers `usage.read` with the given reading. No real link is opened. */
+function fakeAsks(readings: Readonly<Record<string, UsageReading>>): FakeAsks {
+  const calls: unknown[][] = [];
+  return {
+    calls,
+    online: (device) => readings[device] !== undefined,
+    ask: ((device: string, name: string, params: unknown) => {
+      calls.push([device, name, params]);
+      const reading = readings[device];
+      return reading === undefined ? Promise.reject(new Error("offline")) : Promise.resolve(reading);
+    }) as FakeAsks["ask"],
+  };
+}
+
+/** An ssh host whose `claude -p /usage` reports the given percent for the session. */
+function claudeHost(used: number): SshScript {
+  return (_host, script) => {
+    if (script.includes("command -v")) return Promise.resolve({ ok: true, stdout: "/opt/claude\n", stderr: "" });
+    if (script.includes("/usage")) return Promise.resolve({ ok: true, stdout: `Current session: ${String(used)}% used\n`, stderr: "" });
+    return Promise.resolve({ ok: true, stdout: "", stderr: "" });
+  };
 }
 
 function grokHost(calls: string[]): SshScript {

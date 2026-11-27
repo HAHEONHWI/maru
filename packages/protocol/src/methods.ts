@@ -103,7 +103,7 @@ import {
   collectionRow,
   collectionSort,
   usageAgent,
-  USAGE_AGENTS,
+  MAX_USAGE_ROWS,
 } from "./model.js";
 import { DESKTOP_METHODS } from "./desktop-methods.js";
 import { DEVICE_WORK_METHODS } from "./device-work.js";
@@ -988,10 +988,10 @@ export const METHODS = {
       warning: nullable(text),
     }),
   },
-  /** Plan usage of each agent CLI on the server's device, cached for five minutes. `refresh` reads again. */
+  /** Plan usage of each agent CLI on every device where it is signed in, cached for five minutes. `refresh` reads again. */
   "usage.list": {
     params: object({}, { refresh: onlyTrue }),
-    result: object({ agents: array(usageAgent, { max: USAGE_AGENTS.length }), checkedAt: timestamp }),
+    result: object({ agents: array(usageAgent, { max: MAX_USAGE_ROWS }), checkedAt: timestamp }),
   },
   "document.move": {
     params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),

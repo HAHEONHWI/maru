@@ -1,6 +1,6 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { execAskParams, execAskPart, execResult } from "./exec.js";
-import { id, importSourceName, permissionMode, timestamp, workerPrompt } from "./model.js";
+import { USAGE_AGENTS, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
 import { DEVICE_WORK_REQUESTS } from "./device-work.js";
 import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
 
@@ -143,6 +143,12 @@ export const DEVICE_REQUESTS = {
     params: object({ bot: id, remove: boolean }),
     part: object({}),
     result: object({}),
+  },
+  /** One agent's plan usage, read by the device's own CLI (spec 0027 §2.14). */
+  "usage.read": {
+    params: object({ agent: oneOf(USAGE_AGENTS) }),
+    part: object({}),
+    result: usageReading,
   },
 };
 
