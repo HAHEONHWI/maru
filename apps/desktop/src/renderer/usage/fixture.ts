@@ -84,12 +84,79 @@ export function unknownPreview(now: number): UsageListView {
   }
 }
 
+/**
+ * Claude on three devices, each with its own account: the home server, an ssh GPU box, and a
+ * joined Mac that is offline and shows its last reading. Codex is one account on two devices.
+ */
+export function seatsPreview(now: number): UsageListView {
+  const base = previewUsage(now)
+  const checkedAt = base.checkedAt
+  const soon = iso(now, 1 * HOUR + 5 * 60 * 1000)
+  const week = iso(now, 4 * DAY + 2 * HOUR)
+  const claude: UsageListView['agents'] = [
+    {
+      agent: 'claude',
+      device: 'Home server',
+      account: 'home@example.com',
+      plan: 'Max',
+      unknown: null,
+      checkedAt,
+      limits: [
+        { name: 'All models', usedPercent: 42, resetsAt: soon, window: 300 },
+        { name: 'All models', usedPercent: 18, resetsAt: week, window: 10_080 },
+      ],
+    },
+    {
+      agent: 'claude',
+      device: 'GPU box',
+      account: 'lab@example.com',
+      plan: 'Team',
+      unknown: null,
+      checkedAt,
+      limits: [
+        { name: 'All models', usedPercent: 91, resetsAt: soon, window: 300 },
+        { name: 'All models', usedPercent: 64, resetsAt: week, window: 10_080 },
+      ],
+    },
+    {
+      agent: 'claude',
+      device: 'Mac',
+      account: 'me@example.com',
+      plan: 'Pro',
+      offline: true,
+      unknown: null,
+      checkedAt: iso(now, -2 * HOUR),
+      limits: [
+        { name: 'All models', usedPercent: 7, resetsAt: soon, window: 300 },
+        { name: 'All models', usedPercent: 30, resetsAt: week, window: 10_080 },
+      ],
+    },
+  ]
+  const codex: UsageListView['agents'][number] = {
+    agent: 'codex',
+    device: 'Home server',
+    devices: ['Home server', 'Mac'],
+    account: 'home@example.com',
+    plan: 'Pro',
+    unknown: null,
+    checkedAt,
+    limits: [
+      { name: 'Codex', usedPercent: 23, resetsAt: soon, window: 300 },
+      { name: 'Codex', usedPercent: 51, resetsAt: week, window: 10_080 },
+    ],
+  }
+  const rest = base.agents.filter((agent) => agent.agent !== 'claude' && agent.agent !== 'codex')
+  return { ...base, agents: [...claude, codex, ...rest] }
+}
+
 export function readFakeUsage(search: string, now: number): UsageLoad | null {
   const params = new URLSearchParams(search)
   if (params.get('fake') !== '1') return null
-  if (params.get('fakeUsage') === 'error') {
+  const kind = params.get('fakeUsage')
+  if (kind === 'error') {
     return { ok: false, reason: "Couldn't read Grok usage: the CLI exited" }
   }
-  const list = params.get('fakeUsage') === 'unknown' ? unknownPreview(now) : previewUsage(now)
+  if (kind === 'seats') return { ok: true, list: seatsPreview(now) }
+  const list = kind === 'unknown' ? unknownPreview(now) : previewUsage(now)
   return { ok: true, list }
 }

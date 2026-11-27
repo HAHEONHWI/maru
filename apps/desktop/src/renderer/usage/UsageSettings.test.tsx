@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UiProvider } from '../assistant/ui'
-import { previewUsage, unknownPreview, type UsageLoad } from './fixture'
+import { previewUsage, seatsPreview, unknownPreview, type UsageLoad } from './fixture'
 import { UsageSettings, type UsageSource } from './UsageSettings'
 
 const NOW = Date.parse('2026-03-10T09:00:00.000Z')
@@ -126,6 +126,37 @@ describe('UsageSettings', () => {
     renderUsage({ list: async () => ({ ok: true, list: { ...list, agents } }) })
     const anti = await screen.findByRole('button', { name: 'Antigravity usage' })
     expect(anti.textContent ?? '').not.toMatch(/resets now/i)
+  })
+
+  it('groups seats by agent, one row per device or account, and names an offline device', async () => {
+    renderUsage({ list: async () => ({ ok: true, list: seatsPreview(NOW) }) })
+    const group = await screen.findByRole('group', { name: 'Claude' })
+    const rows = within(group).getAllByRole('button')
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Claude usage on GPU box',
+      'Claude usage on Home server',
+      'Claude usage on Mac',
+    ])
+    expect(rows[0]?.textContent).toContain('lab@example.com · GPU box')
+    expect(rows[1]?.querySelector('.usage-mark svg')).toBeNull()
+    const mac = screen.getByRole('button', { name: 'Claude usage on Mac' })
+    expect(mac.textContent).toContain('Device offline · read 2h ago')
+    expect(mac.textContent).not.toContain('Resets in')
+    const codex = screen.getByRole('button', { name: 'Codex usage' })
+    expect(codex.textContent).toContain('home@example.com · Home server, Mac')
+    fireEvent.click(screen.getByRole('radio', { name: 'Compact' }))
+    expect(
+      within(screen.getByRole('group', { name: 'Claude' })).getAllByRole('button'),
+    ).toHaveLength(3)
+  })
+
+  it('opens an agent with one card per account', async () => {
+    renderUsage({ list: async () => ({ ok: true, list: seatsPreview(NOW) }) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude usage on Mac' }))
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.getByRole('heading', { name: 'home@example.com' })).toBeTruthy()
+    expect(screen.getByText('Max · Home server')).toBeTruthy()
+    expect(screen.getByText('Device offline · read 2h ago')).toBeTruthy()
   })
 
   it('keeps a failed read on screen', async () => {

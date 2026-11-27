@@ -11,9 +11,16 @@ export type UsageLimitView = {
   readonly window: number | null
 }
 
+/** One seat of an agent: a device, or several devices signed in to the same account. */
 export type UsageAgentView = {
   readonly agent: UsageAgentName
   readonly device: string
+  /** Every device of a merged seat. Absent when the seat is one device. */
+  readonly devices?: readonly string[]
+  /** The sign-in the CLI reported, when known. */
+  readonly account?: string
+  /** A joined device that did not answer: `checkedAt` is its last reading. */
+  readonly offline?: boolean
   readonly plan: string | null
   readonly limits: readonly UsageLimitView[]
   readonly unknown: string | null

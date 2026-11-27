@@ -197,3 +197,42 @@ function usedRank(agent: UsageAgentView): number {
 function resetRank(agent: UsageAgentView, now: number): number {
   return soonestNext(agent.limits, now) ?? Number.POSITIVE_INFINITY
 }
+
+/** The device names of one seat, joined. A merged seat names every device. */
+export function seatDevices(seat: UsageAgentView): string {
+  const names = seat.devices && seat.devices.length > 0 ? seat.devices : [seat.device]
+  return names.join(', ')
+}
+
+/** The account and devices of one seat, such as "me@example.com · Mac, Home server". */
+export function seatWhere(seat: UsageAgentView): string {
+  const devices = seatDevices(seat)
+  return seat.account ? `${seat.account} · ${devices}` : devices
+}
+
+/** "Device offline · read 2h ago" for a seat that shows its last reading. Null while online. */
+export function offlineLabel(seat: UsageAgentView, now: number): string | null {
+  if (seat.offline !== true) return null
+  if (seat.unknown !== null && seat.limits.length === 0) return null
+  const at = Date.parse(seat.checkedAt)
+  const age = Number.isFinite(at) ? Math.max(0, now - at) : 0
+  if (age < MINUTE) return 'Device offline · read just now'
+  const left = countdown(new Date(now + age).toISOString(), now)
+  return left ? `Device offline · read ${left} ago` : 'Device offline'
+}
+
+export type UsageGroup = {
+  readonly agent: UsageAgentName
+  readonly seats: readonly UsageAgentView[]
+}
+
+/** Seats grouped by agent, in the order the agent's first seat appears. */
+export function groupSeats(seats: readonly UsageAgentView[]): UsageGroup[] {
+  const groups = new Map<UsageAgentName, UsageAgentView[]>()
+  for (const seat of seats) {
+    const group = groups.get(seat.agent)
+    if (group) group.push(seat)
+    else groups.set(seat.agent, [seat])
+  }
+  return [...groups].map(([agent, list]) => ({ agent, seats: list }))
+}

@@ -11,9 +11,13 @@ import {
   AGENT_LABEL,
   WARNING_AT,
   barLabel,
+  groupSeats,
   limitCaption,
+  offlineLabel,
   resetsIn,
   roundPercent,
+  seatDevices,
+  seatWhere,
   sortAgents,
   topLimit,
   updatedLabel,
@@ -96,14 +100,14 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
   const load = fetched ?? preview ?? (connected ? null : { ok: false as const, reason: OFFLINE })
   const failed = load !== null && !load.ok
   const list = load?.ok ? load.list : null
-  const opened = list?.agents.find((agent) => agent.agent === openAgent) ?? null
-  const mode = opened ? 'detail' : failed ? 'error' : list ? view : 'loading'
+  const opened = list?.agents.filter((agent) => agent.agent === openAgent) ?? []
+  const mode = opened.length > 0 ? 'detail' : failed ? 'error' : list ? view : 'loading'
 
   return (
     <section className="usage-panel" data-view={mode} aria-label="Usage">
-      {opened ? (
+      {opened.length > 0 ? (
         <AgentDetail
-          agent={opened}
+          seats={opened}
           clock={clock}
           onBack={() => setOpenAgent(null)}
           onAdd={manage}
@@ -159,14 +163,26 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
           {!load && <p className="usage-note">Reading usage…</p>}
           {list && (
             <div className="usage-body">
-              {sortAgents(list.agents, sort, clock).map((agent) => (
-                <AgentRow
-                  key={agent.agent}
-                  agent={agent}
-                  clock={clock}
-                  view={view}
-                  onOpen={() => setOpenAgent(agent.agent)}
-                />
+              {groupSeats(sortAgents(list.agents, sort, clock)).map((group) => (
+                <div
+                  key={group.agent}
+                  className="usage-group"
+                  role="group"
+                  aria-label={AGENT_LABEL[group.agent]}
+                  data-seats={group.seats.length}
+                >
+                  {group.seats.map((seat, index) => (
+                    <AgentRow
+                      key={`${seat.agent}-${index}`}
+                      agent={seat}
+                      clock={clock}
+                      view={view}
+                      shared={group.seats.length > 1}
+                      continued={index > 0}
+                      onOpen={() => setOpenAgent(seat.agent)}
+                    />
+                  ))}
+                </div>
               ))}
             </div>
           )}
@@ -180,28 +196,39 @@ function AgentRow({
   agent,
   clock,
   view,
+  shared,
+  continued,
   onOpen,
 }: {
   agent: UsageAgentView
   clock: number
   view: 'detailed' | 'compact'
+  shared: boolean
+  continued: boolean
   onOpen: () => void
 }) {
   const name = AGENT_LABEL[agent.agent]
   const blocked = agent.unknown !== null || agent.limits.length === 0
   const top = topLimit(agent)
   const topPercent = top ? roundPercent(top.usedPercent) : null
-  const reset = !blocked && view === 'detailed' ? resetsIn(agent.limits, clock) : null
+  const away = offlineLabel(agent, clock)
+  const reset = !blocked && !away && view === 'detailed' ? resetsIn(agent.limits, clock) : null
   return (
     <button
       type="button"
       className="usage-row"
       data-agent={agent.agent}
-      aria-label={`${name} usage`}
+      data-continued={continued ? 'true' : undefined}
+      data-offline={agent.offline ? 'true' : undefined}
+      aria-label={shared ? `${name} usage on ${seatDevices(agent)}` : `${name} usage`}
       onClick={onOpen}
     >
       <span className="usage-line">
-        <AgentMark agent={agent.agent} />
+        {continued ? (
+          <span className="usage-mark" aria-hidden="true" />
+        ) : (
+          <AgentMark agent={agent.agent} />
+        )}
         <span className="usage-id">
           <span className="usage-name">{name}</span>
           {agent.plan && (
@@ -211,7 +238,8 @@ function AgentRow({
             </>
           )}
         </span>
-        <span className="usage-device">{agent.device}</span>
+        <span className="usage-device">{seatWhere(agent)}</span>
+        {away && <span className="usage-reset">{away}</span>}
         {reset && <span className="usage-reset">{reset}</span>}
         {blocked && <span className="usage-note">{agent.unknown ?? 'unknown'}</span>}
         {!blocked && view === 'compact' && top && topPercent !== null && (
@@ -247,18 +275,22 @@ function AgentRow({
 }
 
 function AgentDetail({
-  agent,
+  seats,
   clock,
   onBack,
   onAdd,
 }: {
-  agent: UsageAgentView
+  seats: readonly UsageAgentView[]
   clock: number
   onBack: () => void
   onAdd: () => void
 }) {
-  const name = AGENT_LABEL[agent.agent]
-  const blocked = agent.unknown !== null || agent.limits.length === 0
+  const first = seats[0] as UsageAgentView
+  const name = AGENT_LABEL[first.agent]
+  const newest = seats.reduce(
+    (latest, seat) => (Date.parse(seat.checkedAt) > Date.parse(latest) ? seat.checkedAt : latest),
+    first.checkedAt,
+  )
   return (
     <div className="usage-detail">
       <header className="usage-head">
@@ -271,34 +303,53 @@ function AgentDetail({
         />
         <div className="usage-title-block">
           <h2 className="usage-title">
-            <AgentMark agent={agent.agent} />
+            <AgentMark agent={first.agent} />
             {name}
           </h2>
-          <p className="usage-checked">{updatedLabel(agent.checkedAt, clock)}</p>
+          <p className="usage-checked">{updatedLabel(newest, clock)}</p>
         </div>
       </header>
-      <article className="usage-account">
-        <h3 className="usage-account-title">{agent.plan ?? agent.device}</h3>
-        {agent.plan && <p className="usage-device">{agent.device}</p>}
-        {blocked ? (
-          <p className="usage-note">{agent.unknown ?? 'unknown'}</p>
-        ) : (
-          <div className="usage-limits">
-            {agent.limits.map((limit, index) => (
-              <LimitLine
-                key={`${limit.name}-${limit.window ?? 'none'}-${index}`}
-                limit={limit}
-                siblings={agent.limits}
-                caption={limitCaption(limit, agent.limits, clock)}
-              />
-            ))}
-          </div>
-        )}
-      </article>
+      {seats.map((seat, index) => (
+        <SeatCard key={`${seat.agent}-${index}`} seat={seat} clock={clock} />
+      ))}
       <button type="button" className="usage-add" onClick={onAdd}>
         Add another account…
       </button>
     </div>
+  )
+}
+
+/** One account of an agent: its plan, account, devices, and every limit. */
+function SeatCard({ seat, clock }: { seat: UsageAgentView; clock: number }) {
+  const blocked = seat.unknown !== null || seat.limits.length === 0
+  const title = seat.account ?? seat.plan ?? seatDevices(seat)
+  const meta = [
+    seat.account ? seat.plan : null,
+    title === seatDevices(seat) ? null : seatDevices(seat),
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ')
+  const away = offlineLabel(seat, clock)
+  return (
+    <article className="usage-account" data-offline={seat.offline ? 'true' : undefined}>
+      <h3 className="usage-account-title">{title}</h3>
+      {meta && <p className="usage-device">{meta}</p>}
+      {away && <p className="usage-note">{away}</p>}
+      {blocked ? (
+        <p className="usage-note">{seat.unknown ?? 'unknown'}</p>
+      ) : (
+        <div className="usage-limits">
+          {seat.limits.map((limit, index) => (
+            <LimitLine
+              key={`${limit.name}-${limit.window ?? 'none'}-${index}`}
+              limit={limit}
+              siblings={seat.limits}
+              caption={limitCaption(limit, seat.limits, clock)}
+            />
+          ))}
+        </div>
+      )}
+    </article>
   )
 }
 
