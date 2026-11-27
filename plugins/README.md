@@ -13,8 +13,8 @@ A plugin installed from a folder is not trusted the way a catalog plugin is: the
 |---|---|---|
 | [`documents`](documents/) | A connector and the `documents` skill for searching, reading, and writing documents through `maru mcp`. | Nothing. The connector runs `maru mcp` on this device. |
 | [`flow`](flow/) | A connector that reads the tasks assigned to you in the flow collaboration service. | The address of a flow MCP server for your workspace. The plugin does not provide one. |
-| [`maru-brief`](maru-brief/skills/maru-brief/SKILL.md) | The `maru-brief` skill: morning and evening briefings and new-item alerts from Google Calendar, Gmail and, when configured, iCloud Calendar and flow tasks. | Google's Workspace CLI `gwscli`, signed in with the owner's agentic Desktop client (read-only bundle). |
-| [`maru-mail-send`](maru-mail-send/skills/maru-mail-send/SKILL.md) | The `maru-mail-send` skill: sends a mail draft through `gwscli gmail send_message` after the draft is approved in Maru. | Google's Workspace CLI `gwscli`, signed in with Gmail send access. |
+| [`maru-brief`](maru-brief/skills/maru-brief/SKILL.md) | The `maru-brief` skill: morning and evening briefings and new-item alerts from Google Calendar, Gmail and, when configured, iCloud Calendar and flow tasks. | Maru's Gmail and Google Calendar connections (Google MCP, or the gateway until 2027-02-01). |
+| [`maru-mail-send`](maru-mail-send/skills/maru-mail-send/SKILL.md) | The `maru-mail-send` skill: sends a mail draft through `gwscli gmail send_message` after the draft is approved in Maru. | Google's Workspace CLI `gwscli`, signed in with Gmail send access and the People profile tool. |
 
 `maru-brief` and `maru-mail-send` are written in Korean and produce Korean output. The briefing uses the `Asia/Seoul` time zone unless `brief.json` sets another one. They were built for one setup and are kept here as working examples; adapt them before relying on them elsewhere.
 
