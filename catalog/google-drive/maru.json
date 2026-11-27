@@ -4,20 +4,44 @@
       "server": "drive",
       "title": "Google Drive",
       "auth": "oauth",
-      "guidelines": "Search Drive before opening a file, and read the file before changing who can see it. Sharing and deleting are irreversible, so name the file and the person first.",
+      "guidelines": "Search Drive before opening a file, and read a file before changing it. Moving a file to the trash is irreversible from here. Sharing and access requests are not made from here.",
       "fields": [],
       "tools": {
-        "drive_search_files": {
+        "copy_file": {
+          "effect": "write"
+        },
+        "create_file": {
+          "effect": "write"
+        },
+        "download_file_content": {
           "effect": "read"
         },
-        "drive_get_file": {
+        "get_file_metadata": {
           "effect": "read"
         },
-        "drive_share_file": {
+        "get_file_permissions": {
+          "effect": "read"
+        },
+        "get_shared_drive_metadata": {
+          "effect": "read"
+        },
+        "list_file_revisions": {
+          "effect": "read"
+        },
+        "list_recent_files": {
+          "effect": "read"
+        },
+        "read_file_content": {
+          "effect": "read"
+        },
+        "search_files": {
+          "effect": "read"
+        },
+        "trash_file": {
           "effect": "irreversible"
         },
-        "drive_delete_file": {
-          "effect": "irreversible"
+        "update_file": {
+          "effect": "write"
         }
       }
     }

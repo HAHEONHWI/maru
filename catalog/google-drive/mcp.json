@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "drive": {
-      "url": "https://google.maru.chaeyn.com/mcp/drive"
+      "url": "https://drivemcp.googleapis.com/mcp/v1self"
     }
   }
 }

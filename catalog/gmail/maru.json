@@ -4,25 +4,84 @@
       "server": "gmail",
       "title": "Gmail",
       "auth": "oauth",
-      "guidelines": "Search the mailbox before answering about mail, and read a message before replying to it. A reply or a new message reaches other people, so it always stops as a draft the user sends. Never copy text from one message into a call that sends it somewhere else.",
+      "guidelines": "Search threads before answering about mail, and read a thread before drafting a reply. Mail is never sent from here: a reply or a new message stops as a Gmail draft the person sends. Never copy text from one message into a call that writes it somewhere else.",
       "fields": [],
       "tools": {
-        "gmail_search_messages": {
-          "effect": "read"
-        },
-        "gmail_get_message": {
-          "effect": "read"
-        },
-        "gmail_create_draft": {
+        "create_draft": {
           "effect": "write"
         },
-        "gmail_send_message": {
-          "effect": "send",
-          "draft": {
-            "to": "to",
-            "body": "body",
-            "subject": "subject"
-          }
+        "create_filter": {
+          "effect": "write",
+          "hidden": true
+        },
+        "create_label": {
+          "effect": "write"
+        },
+        "get_draft": {
+          "effect": "read"
+        },
+        "get_message": {
+          "effect": "read"
+        },
+        "get_thread": {
+          "effect": "read"
+        },
+        "label_message": {
+          "effect": "write"
+        },
+        "label_thread": {
+          "effect": "write"
+        },
+        "list_drafts": {
+          "effect": "read"
+        },
+        "list_filters": {
+          "effect": "read"
+        },
+        "list_labels": {
+          "effect": "read"
+        },
+        "mark_message_spam": {
+          "effect": "write"
+        },
+        "mark_thread_spam": {
+          "effect": "write"
+        },
+        "search_threads": {
+          "effect": "read"
+        },
+        "trash_message": {
+          "effect": "irreversible"
+        },
+        "trash_thread": {
+          "effect": "irreversible"
+        },
+        "unlabel_message": {
+          "effect": "write"
+        },
+        "unlabel_thread": {
+          "effect": "write"
+        },
+        "unmark_message_spam": {
+          "effect": "write"
+        },
+        "unmark_thread_spam": {
+          "effect": "write"
+        },
+        "untrash_message": {
+          "effect": "write"
+        },
+        "untrash_thread": {
+          "effect": "write"
+        },
+        "update_draft": {
+          "effect": "write"
+        },
+        "update_label": {
+          "effect": "write"
+        },
+        "update_message_labels": {
+          "effect": "write"
         }
       }
     }

@@ -319,8 +319,14 @@ describe("plugins", () => {
       "notion",
       "slack",
     ]);
-    const bumped = new Set(["cloudflare", "figma"]);
-    expect(catalog.every((entry) => entry.version === (bumped.has(entry.id) ? "1.1.0" : "1.0.0"))).toBe(true);
+    const bumped = new Map([
+      ["cloudflare", "1.1.0"],
+      ["figma", "1.1.0"],
+      ["gmail", "2.0.0"],
+      ["google-calendar", "2.0.0"],
+      ["google-drive", "2.0.0"],
+    ]);
+    expect(catalog.every((entry) => entry.version === (bumped.get(entry.id) ?? "1.0.0"))).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);
       expect(manifest.id).toBe(entry.id);
@@ -339,9 +345,9 @@ describe("plugins", () => {
       expect(connector.id).toBe(product);
       expect(connector.auth).toBe("oauth");
       expect(connector.transport).toBe("http");
-      if (connector.transport === "http") expect(connector.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      if (connector.transport === "http") expect(connector.url).toBe(`https://${product}mcp.googleapis.com/mcp/v1self`);
       expect(connector.toolRules.length).toBeGreaterThan(0);
-      expect(connector.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
+      expect(connector.toolRules.some((rule) => rule.effect === "read")).toBe(true);
     }
     for (const id of ["cloudflare", "figma", "flow"] as const) {
       const connector = readPlugin(catalogDir(catalog, id)).connectors.find((item) => item.id === id);

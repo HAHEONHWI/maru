@@ -86,7 +86,7 @@ describe("google catalog split", () => {
     expect(connector(db, "gmail")).toMatchObject({
       plugin_id: "gmail",
       transport: "http",
-      url: "https://google.maru.chaeyn.com/mcp/gmail",
+      url: "https://gmailmcp.googleapis.com/mcp/v1self",
       auth: "oauth",
       key_fields: "[]",
       guidelines: "keep-gmail",
@@ -97,14 +97,14 @@ describe("google catalog split", () => {
     expect(connector(db, "calendar")).toMatchObject({
       plugin_id: "google-calendar",
       transport: "http",
-      url: "https://google.maru.chaeyn.com/mcp/calendar",
+      url: "https://calendarmcp.googleapis.com/mcp/v1self",
       command: null,
       auth: "oauth",
       key_fields: "[]",
       guidelines: "keep-calendar",
       enabled: 0,
     });
-    expect(connector(db, "drive").url).toBe("https://google.maru.chaeyn.com/mcp/drive");
+    expect(connector(db, "drive").url).toBe("https://drivemcp.googleapis.com/mcp/v1self");
     expect(connection(db, "gmail-primary")).toEqual({
       state: "connected",
       issuer: "https://accounts.google.com",
