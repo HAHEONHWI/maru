@@ -13,6 +13,8 @@ const HEAVY = [
   "@modelcontextprotocol/server",
   "yaml",
   "@lezer/markdown",
+  "node:sqlite",
+  "yjs",
 ];
 
 const STATIC_IMPORT =
