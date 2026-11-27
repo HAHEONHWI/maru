@@ -36,8 +36,6 @@ export function MacComputerSettings() {
   if (state.kind === 'failed') return <p>{state.reason}</p>
 
   const status = state.status
-  // The install command lives in the reason note under the row, so the control column only says
-  // what is on this Mac.
   const version = status.cuaDriver.installed
     ? (status.cuaDriver.version ?? 'installed')
     : 'not installed'

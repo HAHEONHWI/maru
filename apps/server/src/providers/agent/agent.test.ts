@@ -367,7 +367,6 @@ describe("agent wire", () => {
     const fixture = await harness({
       permission: "full",
       idleMs: 60_000,
-      // Above the time a busy machine needs to start the fake CLI, and below the tool.
       streamIdleMs: 2_000,
       wait: () => Promise.resolve(),
     });
@@ -390,7 +389,6 @@ describe("agent wire", () => {
     const fixture = await harness({
       permission: "full",
       idleMs: 60_000,
-      // The writing beat is 100ms. Idle stays above a stalled beat and below this write.
       streamIdleMs: 2_000,
       wait: () => Promise.resolve(),
     });
@@ -565,7 +563,6 @@ describe("agent wire", () => {
       execute,
     });
     expect(first.isError).toBe(false);
-    // The model is told why it stopped; the stored step keeps the short reason.
     expect(second).toEqual({ text: STEP_LIMIT_NOTE, isError: true });
     expect(ran).toBe(1);
     const failed = listStoredMessages(db, conversationId).find(

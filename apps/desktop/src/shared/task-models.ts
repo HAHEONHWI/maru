@@ -132,7 +132,6 @@ export function parseTaskPatch(raw: unknown): TaskPatch | null {
   return parsed.ok ? parsed.value : null
 }
 
-/** `undefined` means the value is not a chain entry or null. */
 export function parseTaskImage(raw: unknown): ChainEntry | null | undefined {
   if (raw === null) return null
   const parsed = parse(chainEntry, raw)

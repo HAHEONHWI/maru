@@ -9,10 +9,6 @@ export function contactsStore(client) {
   return new DavStore(client, CARDDAV_NS, "addressbook-home-set");
 }
 
-/**
- * A phone number is written many ways, so a phone-like query asks the server for its last four digits
- * and the full number is compared digit by digit here.
- */
 function serverText(query) {
   const digits = query.replace(/\D/g, "");
   if (/^[\d\s+().-]+$/.test(query) && digits.length >= 4) return digits.slice(-4);
@@ -85,7 +81,6 @@ function matches(contact, nickname, query) {
   return contact.phones.some((item) => item.value.replace(/\D/g, "").includes(digits));
 }
 
-/** The server filters; the result is filtered again here, so a server that ignores the filter still gives a short list. */
 export async function searchContacts(store, query, limit) {
   const books = (await store.collections("addressbook")).map((item) => item.id);
   const found = await store.report(books, searchBody(serverText(query)), CARDDAV_NS, "address-data");

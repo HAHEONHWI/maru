@@ -4,7 +4,6 @@ import { join } from 'node:path'
 export const DEVICE_FILE = 'device.json'
 export const CONNECTION_FILE = 'connection.json'
 
-/** Previous names. Read once so an upgraded app keeps pairing and Cloudflare Access. */
 const LEGACY_DEVICE_FILE = 'gateway-device.json'
 const LEGACY_CONNECTION_FILE = 'gateway-connection.json'
 

@@ -571,14 +571,10 @@ function alive(pid: number): boolean {
 function killPid(pid: number): void {
   try {
     process.kill(-pid, "SIGKILL");
-  } catch {
-    // not a process-group leader
-  }
+  } catch {} // oxlint-disable-line no-empty
   try {
     process.kill(pid, "SIGKILL");
-  } catch {
-    // already exited
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 async function waitFor(ready: () => boolean, message: string): Promise<void> {

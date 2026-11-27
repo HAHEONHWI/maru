@@ -10,7 +10,6 @@ import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { CHECK_IN_PROMPT, followUpPrompt, GREETING_PROMPT, skillNoticePrompt } from "./prompts.js";
 
-/** Spec 0037 limits. */
 export const WAITING_LIMIT = 10;
 export const MINUTE_MS = 60_000;
 export const MAX_AHEAD_MS = 30 * 24 * 60 * MINUTE_MS;
@@ -97,7 +96,6 @@ export function cancelWake(db: DatabaseSync, caller: Caller, params: Params<"wak
   });
 }
 
-/** Spec 0037: a new bot says hello first, once, when a turn could run. */
 export function greetNewBot(host: LoopHost, botId: string): void {
   const conversationId = mainConversationOf(host.db, botId);
   if (conversationId === null) return;
@@ -116,11 +114,6 @@ export function greetNewBot(host: LoopHost, botId: string): void {
 
 const NOTICE_DESCRIPTION_LIMIT = 300;
 
-/**
- * Spec 0036 §Notice: after the skill loop applied a create, the bot of
- * `conversationId` says so there in its own words. Returns the wake turn, or
- * null when the conversation is gone or has no model. Writes no wake row.
- */
 export function announceSkill(
   host: LoopHost,
   input: { readonly conversationId: string; readonly skill: string; readonly description: string },
@@ -140,7 +133,6 @@ export function announceSkill(
   }
 }
 
-/** Fires every follow-up and check-in that is due now. */
 export function fireDueWakes(host: LoopHost): void {
   const now = host.now();
   const nowIso = now.toISOString();
@@ -169,7 +161,6 @@ export function fireDueWakes(host: LoopHost): void {
     .run(new Date(now.getTime() - KEPT_MS).toISOString());
 }
 
-/** At start-up a check-in that came due while the server was off is skipped to its next interval. */
 export function skipMissedCheckIns(db: DatabaseSync, now: Date): void {
   const rows = db
     .prepare(
@@ -186,7 +177,6 @@ export function skipMissedCheckIns(db: DatabaseSync, now: Date): void {
   }
 }
 
-/** The soonest follow-up or check-in after now, for the scheduler's timer. */
 export function nextWakeAt(db: DatabaseSync, nowIso: string): string | null {
   const followUp = db
     .prepare("SELECT min(due_at) AS at FROM wakes WHERE state = 'waiting' AND kind = 'follow-up' AND due_at > ?")
@@ -232,9 +222,7 @@ function launchWake(host: LoopHost, wakeId: string, conversationId: string, prom
   try {
     const { turn } = startTurn(host, { conversationId, trigger: "wake", prompt });
     host.db.prepare("UPDATE wakes SET turn_id = ? WHERE id = ?").run(turn, wakeId);
-  } catch {
-    // The conversation is gone. The wake stays fired with no turn.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function insertFired(

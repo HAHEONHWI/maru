@@ -46,11 +46,6 @@ export async function agentsReady(host: DetectHost): Promise<void> {
   await current?.catch(() => undefined);
 }
 
-/**
- * Looks once more when the primary has no row for an engine a job asks for. A
- * version check that timed out when the daemon started would otherwise leave an
- * installed CLI "not installed" until the next restart.
- */
 export async function recheckMissingAgent(host: DetectHost, engine: string | null | undefined): Promise<void> {
   const name = workerEngineName(engine ?? null);
   const own = readPrimary(host.db);

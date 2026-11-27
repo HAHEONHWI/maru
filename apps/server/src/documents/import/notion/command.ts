@@ -25,7 +25,6 @@ export interface NotionImportOptions {
   readonly now?: string;
 }
 
-/** `maru import notion` (spec 0040 §7.3). The secret is sealed, never printed. */
 export async function runNotionImport(options: NotionImportOptions): Promise<CliResult> {
   if (!validLabel(options.label)) throw new UsageError(NOTION_USAGE);
   if (options.dryRun && options.forget) throw new UsageError(NOTION_USAGE);
@@ -80,7 +79,6 @@ export async function runNotionImport(options: NotionImportOptions): Promise<Cli
   }
 }
 
-/** Tests point this at a fake server. It is not a public flag. */
 export function notionOrigin(value: string | undefined): string {
   const raw = value === undefined || value.trim().length === 0 ? NOTION_API_ORIGIN : value.trim();
   let url: URL;

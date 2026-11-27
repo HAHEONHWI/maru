@@ -5,7 +5,6 @@ export type DocumentTreeNode = {
   readonly children: readonly DocumentTreeNode[]
 }
 
-/** Append-only sibling order. The first child is `a0`; each later one adds a `0`. */
 export function positionAfter(position: string | null): string {
   if (position === null || position.length === 0) return 'a0'
   return `${position}0`
@@ -68,7 +67,6 @@ function byPosition(a: DocumentRecord, b: DocumentRecord): number {
   return 0
 }
 
-/** Live documents, nested by parent. A live child of a trashed parent stays visible at the root. */
 export function documentTree(documents: readonly DocumentRecord[]): DocumentTreeNode[] {
   const live = documents.filter((document) => !isTrashed(document))
   const liveIds = new Set(live.map((document) => document.id))

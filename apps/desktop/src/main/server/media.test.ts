@@ -118,7 +118,6 @@ function sentMediaName(init: RequestInit): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-/** Central-directory names of a stored zip, in archive order. */
 function zipEntryNames(bytes: Uint8Array): string[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let eocd = -1

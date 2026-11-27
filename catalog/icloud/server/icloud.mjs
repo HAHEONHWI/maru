@@ -401,7 +401,6 @@ function drop() {
 let calendarCache = null;
 let contactsCache = null;
 
-/** One Apple ID and app-specific password for every service. A store is built on first use and kept. */
 async function calendars() {
   if (calendarCache === null) calendarCache = calendarStore(new DavClient(davEndpoint(process.env, "caldav"), davCredentials(process.env)));
   return calendarCache;
@@ -422,7 +421,6 @@ const CHECKS = [
   { name: "iCloud Contacts", run: async () => (await contacts()).ensureHome() },
 ];
 
-/** The connection test: every service signs in, and the error names each one that did not. */
 async function checkServices() {
   const failures = new Map();
   for (const check of CHECKS) {

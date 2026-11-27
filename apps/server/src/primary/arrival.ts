@@ -32,10 +32,8 @@ const arrivalRecord = object({
   sealKey: nullable(base64url),
 });
 
-/** The target's record of a move it received. While `held`, it answers reads only and fires nothing. */
 export type ArrivalRecord = Infer<typeof arrivalRecord>;
 
-/** Where prepare keeps the move key and receive keeps the sealed blob until the held daemon opens it. */
 export function arriveStage(dataDir: string): string {
   return `${resolve(dataDir)}.arrive`;
 }
@@ -59,7 +57,6 @@ export function readArrival(file: string): ArrivalRecord | null {
   return parsed.value;
 }
 
-/** Synchronous, so the gate and the file agree before the caller is answered. */
 export function writeArrival(file: string, record: ArrivalRecord): void {
   const temporary = `${file}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, {
@@ -69,12 +66,6 @@ export function writeArrival(file: string, record: ArrivalRecord): void {
   renameSync(temporary, file);
 }
 
-/**
- * At the held daemon's start: opens the sealed blob with the prepare key and
- * writes each entry into this daemon's own store, which seals it under its own
- * key. Only the running service has that key, so receive leaves this step to it.
- * Returns the number of entries written.
- */
 export async function importArrivedSecrets(input: {
   readonly dataDir: string;
   readonly arrival: ArrivalRecord;

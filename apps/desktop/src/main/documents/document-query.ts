@@ -19,7 +19,6 @@ export function cachedDocument(record: DocumentRecord, bytes: Uint8Array | null)
   }
 }
 
-/** Server rows when the call worked. Mentions always come from cached bodies. */
 export function backlinksFrom(
   id: string,
   documents: readonly CachedDocument[],

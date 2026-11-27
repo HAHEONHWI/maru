@@ -8,7 +8,6 @@ const DOCUMENT_URL = "maru://document/";
 const MEDIA_URL = "maru://media/";
 const DOCUMENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
-/** A document a `[[title]]` can resolve to. Resolution uses the title, then aliases. */
 export interface LinkTarget {
   readonly id: string;
   readonly title: string;
@@ -38,10 +37,6 @@ interface Replacement {
   readonly text: string;
 }
 
-/**
- * `[[Title]]` is not Markdown. The extension runs before the link parser so
- * `[[Title]]` stays one node, the same shape the editor can share.
- */
 const wikiLinks: MarkdownConfig = {
   defineNodes: ["WikiLink", "WikiEmbed"],
   parseInline: [
@@ -70,10 +65,6 @@ export function aliasesOf(props: unknown): readonly string[] {
   return aliases;
 }
 
-/**
- * Exact title, then case-insensitive title, then the aliases property.
- * Two candidates at one step leave the link unresolved.
- */
 export function resolveTitle(title: string, documents: readonly LinkTarget[]): string | null {
   if (title.length === 0) return null;
   const folded = title.toLowerCase();
@@ -91,7 +82,6 @@ export function resolveTitle(title: string, documents: readonly LinkTarget[]): s
   return null;
 }
 
-/** Links, embeds, unresolved wiki links, and media ids in one Markdown body. */
 export function linksIn(body: string, documents: readonly LinkTarget[]): ParsedBody {
   const ids = new Set(documents.map((document) => document.id));
   const links: ParsedLink[] = [];
@@ -133,11 +123,6 @@ export function linksIn(body: string, documents: readonly LinkTarget[]): ParsedB
   return { links, media };
 }
 
-/**
- * Replaces each `[[…]]` that resolves to one document with `[label](maru://document/<id>)`.
- * An unresolved wiki link stays as written. `maru artifact write` calls this before
- * it applies the body. A later MCP write uses the same function.
- */
 export function resolveWikiLinks(body: string, documents: readonly LinkTarget[]): string {
   const edits: Replacement[] = [];
   documentParser.parse(body).iterate({
@@ -161,12 +146,6 @@ export function resolveWikiLinks(body: string, documents: readonly LinkTarget[])
   return next;
 }
 
-/**
- * Writes this document's link and media rows from its stored body, then points
- * other documents' id links and wiki links at the current titles. Relation rows
- * are left for collections. Pass the indexed text from before this update, or
- * null when the document was just inserted.
- */
 export function recordDerivedRows(
   db: DatabaseSync,
   id: string,

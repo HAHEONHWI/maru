@@ -8,7 +8,6 @@ import type { DeviceRequestHandlers } from "./requests.js";
 
 export const WORKER_WATCH_MS = 5_000;
 
-/** One answer stays under the one-megabyte frame, so a batch stops around here and the next pull continues. */
 const EVENT_FRAME_BUDGET = 700_000;
 
 export type WorkerWatchTimer = (run: () => void, intervalMs: number) => () => void;
@@ -116,7 +115,6 @@ export function forgetWatchedWorker(db: DatabaseSync, worker: string): void {
   forgetDeviceWorker(db, worker);
 }
 
-/** Keeps at least one event. A shorter batch ends this pull; the next one continues from the cursor. */
 export function limitWorkerEvents<T>(events: readonly T[]): T[] {
   const kept: T[] = [];
   let size = 2;

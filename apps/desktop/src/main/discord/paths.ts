@@ -13,11 +13,6 @@ function directory(value: string | undefined, fallback: string): string {
   return value !== undefined && value !== '' ? value : fallback
 }
 
-/**
- * Discord's local IPC sockets, slot 0 through 9.
- * macOS uses `$TMPDIR`. Linux uses `$XDG_RUNTIME_DIR` (or the temp dir when that is unset).
- * Windows uses the named pipe.
- */
 export function discordIpcPaths(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv = process.env,

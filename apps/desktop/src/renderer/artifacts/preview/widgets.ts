@@ -3,7 +3,6 @@ import { EditorView, WidgetType } from '@codemirror/view'
 
 export const toggleDetails = StateEffect.define<number>()
 
-/** Block starts (document positions) whose details widget is open. Closed is the default. */
 export const detailsOpen = StateField.define<ReadonlySet<number>>({
   create: () => new Set(),
   update(open, transaction) {

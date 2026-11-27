@@ -21,18 +21,10 @@ import { reachText } from "../join/primary.js";
 import type { TargetService } from "./receive.js";
 import { joinedKeyFile, moveRecordFile, readMoveRecord } from "./record.js";
 
-/** Where the old main device keeps its data after the hand-over, for Go back. */
 export function movedCopy(dataDir: string): string {
   return `${resolve(dataDir)}.moved`;
 }
 
-/**
- * `maru primary retire`: the old main device becomes a joined device of the
- * new one. It stops the service, keeps the data directory as the copy, writes
- * a joined data directory with the reach and the key from the carry, and
- * starts the joined service. The old sealing key stays for Go back. Safe to
- * repeat: each step reads what is on disk first.
- */
 export async function retireSource(input: {
   readonly dataDir: string;
   readonly service: TargetService;
@@ -78,7 +70,6 @@ async function writeJoined(
   if (device === null)
     throw new DaemonError("internal", "the copy names no primary device");
   await mkdir(dataDir, { recursive: true, mode: DIRECTORY_MODE });
-  // The same port, so an app that dials this computer gets the moved answer.
   if (await fileExists(join(copy, CONFIG_FILENAME)))
     await copyFile(join(copy, CONFIG_FILENAME), join(dataDir, CONFIG_FILENAME));
   await writeDeviceKey(dataDir, privateKey);
@@ -93,11 +84,6 @@ async function writeJoined(
   return joined;
 }
 
-/**
- * Starts `maru primary retire` so that it outlives the daemon it stops. On
- * Linux it runs as its own transient user unit, because stopping the service
- * ends every process in the service's group.
- */
 export function startRetire(options: {
   readonly dataDir: string;
   readonly platform: NodeJS.Platform;

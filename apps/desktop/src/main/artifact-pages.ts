@@ -97,10 +97,8 @@ function page(body: string): string {
   ].join('\n')
 }
 
-/** Only `~~text~~` strikes through: a single `~` is a range ("3~5"), not markup. */
 const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
 
-/** Raw HTML in the file is escaped, never rendered: no `rehype-raw` here, on purpose. */
 export function markdownPage(bytes: Uint8Array): string {
   const html = renderToStaticMarkup(
     createElement(ReactMarkdown, { remarkPlugins }, new TextDecoder('utf-8').decode(bytes)),
@@ -110,7 +108,6 @@ export function markdownPage(bytes: Uint8Array): string {
 
 const LOAD_ERROR = 'This page could not be loaded.'
 
-/** A failed load: the reason as text, and Retry, which reloads this page. Nothing in the reason is markup. */
 export function artifactLoadErrorPage(reason: string): string {
   const text = reason.trim() || LOAD_ERROR
   return page(
@@ -118,7 +115,6 @@ export function artifactLoadErrorPage(reason: string): string {
   )
 }
 
-/** The bytes travel as a `data:` URL in an `<img>`, so a script inside the file is never markup. */
 export function svgPage(bytes: Uint8Array): string {
   const src = `data:image/svg+xml;base64,${Buffer.from(bytes).toString('base64')}`
   return page(`<figure class="drawing"><img src="${src}" alt="Drawing"></figure>`)

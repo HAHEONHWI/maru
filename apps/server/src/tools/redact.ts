@@ -15,7 +15,6 @@ export function redactStoredText(text: string): string {
     .join("\n");
 }
 
-/** Whether any line of `text` matches the stored-text secret patterns. */
 export function containsSecret(text: string): boolean {
   return text.split("\n").some((line) => looksLikeSecret(line));
 }

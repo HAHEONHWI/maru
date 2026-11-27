@@ -29,7 +29,6 @@ export async function writeBody(
   );
   const doc = await pullDoc(socketPath, args.id, env);
   const text = doc.getText("body");
-  // Yjs encodes "nothing changed" as bytes, so an equal body must not be pushed.
   if (text.toJSON() !== body) {
     const before = Y.encodeStateVector(doc);
     applyTextDiff(text, body);

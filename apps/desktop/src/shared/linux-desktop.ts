@@ -32,7 +32,6 @@ export function desktopPaneTitle(ref: string): string {
   return bot.length > 0 ? bot : 'Desktop'
 }
 
-/** Turn the server reach into an HTTP URL for the noVNC path. An ssh reach has no page URL. */
 export function desktopViewUrl(serverUrl: string | null, viewPath: string | null): string {
   if (
     serverUrl === null ||

@@ -2,7 +2,6 @@ import type { DocumentSaveLevel } from '../../../shared/documents'
 
 export type SaveMark = 'Saved' | 'Saving…' | 'Offline'
 
-/** The quiet pane-header mark. Offline wins, then changes still on this device. */
 export function saveMarkLabel(input: {
   offline: boolean
   pending: number

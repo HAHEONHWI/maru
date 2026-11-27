@@ -18,7 +18,6 @@ const MARKS: Record<ProviderMarkId, ParsedMark> = Object.fromEntries(
   PROVIDER_MARK_IDS.map((id) => [id, parseMark(source(id))]),
 ) as Record<ProviderMarkId, ParsedMark>
 
-/** Real agent mark, one size, filled with the icon/secondary token. */
 export function ProviderMark({ id }: { id: ProviderMarkId }) {
   const mark = MARKS[id]
   return (

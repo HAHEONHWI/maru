@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react'
 import { artifactMediaId, artifactUrl } from '../../shared/artifacts'
 import { composerFill } from './composerFill'
 
-// Renderer memory only: a page opened before a restart has no origin and its Ask button stays disabled.
 const origins = new Map<string, string>()
 const listeners = new Set<() => void>()
 

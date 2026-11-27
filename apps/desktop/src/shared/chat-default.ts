@@ -1,4 +1,3 @@
-/** Matches catalog/models.json defaultChat. A node test checks the file. */
 export const MANIFEST_DEFAULT_CHAT = {
   slug: 'claude-opus-5-5',
   name: 'Claude Opus 5.5',
@@ -17,7 +16,6 @@ export function compactModelName(name: string): string {
 
 type ListedModel = { ref: string; unavailable: string | null }
 
-/** The model a chat is using: override, bot, manifest default, or the only usable model. */
 export function shownModelRef(
   settingsModel: string | null,
   botModel: string | null,
@@ -50,7 +48,6 @@ function closestListedEffort(levels: readonly string[]): string {
   return indexed[0]?.level ?? DEFAULT_EFFORT
 }
 
-/** Conversation effort, then the bot's, then medium or the closest level the model lists. */
 export function shownEffort(
   conversation: string | null,
   bot: string | null,

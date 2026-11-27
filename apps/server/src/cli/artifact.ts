@@ -75,7 +75,6 @@ export function formatArtifacts(artifacts: readonly ArtifactListEntry[]): string
   return formatArtifactList(artifacts, []);
 }
 
-/** Newest first. A trashed document is left out. Two spaces separate each field. */
 export function formatArtifactList(
   artifacts: readonly ArtifactListEntry[],
   documents: readonly {
@@ -162,7 +161,6 @@ interface Placed {
   readonly position: string;
 }
 
-/** The next sibling position. The first sibling is `a0`; each later one appends `0`. */
 export function nextPosition(documents: readonly { readonly parent: string | null; readonly position: string }[], parent: string | null): string {
   const siblings = documents.filter((document) => document.parent === parent);
   siblings.sort((left, right) => {
@@ -551,7 +549,6 @@ function readFlag(
   return { value, next: index + 1 };
 }
 
-// Yjs and the Markdown parser load only for commands that read or write a document body.
 function loadBody() {
   return import("./artifact-body.js");
 }

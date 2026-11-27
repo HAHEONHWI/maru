@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 
 const DATA_ID_KEY = "data.id";
 
-/** The random id of this data directory (spec 0040 §2.2). The migration inserts it. */
 export function readDataId(db: DatabaseSync): string {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(DATA_ID_KEY);
   const value = row?.value;

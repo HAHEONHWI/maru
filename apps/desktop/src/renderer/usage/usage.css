@@ -20,10 +20,6 @@
   background: var(--bg-elevated);
 }
 
-/*
- * A sticky box stops below its scroller's top padding, so rows would show in that strip above the
- * stuck header. This band fills the strip. It matches `.modal-body`'s top padding at each width.
- */
 .usage-head::before {
   position: absolute;
   right: 0;
@@ -34,7 +30,6 @@
   content: '';
 }
 
-/* A row scrolled into view, such as by keyboard focus, stops below the stuck header. */
 .usage-row {
   scroll-margin-top: calc(var(--space-3) + var(--space-8) + var(--space-3));
 }
@@ -142,7 +137,6 @@
   min-width: 0;
 }
 
-/* Seats of one agent read as one block: only the last seat draws the rule under the group. */
 .usage-group > .usage-row:not(:last-child) {
   border-bottom-color: transparent;
 }
@@ -320,7 +314,6 @@
   font-size: var(--text-sm);
 }
 
-/* Scrolled into view, the detail stops at the body's top padding, where its sticky header sits. */
 .usage-detail {
   display: flex;
   flex-direction: column;

@@ -256,7 +256,6 @@ describe('tokenizeGroupMentions', () => {
       },
       { kind: 'text', text: '.' },
     ])
-    // Routing does not read a particle glued to the name as a mention, so neither does the mark.
     expect(tokenizeGroupMentions('@Scout가 봐줘', members)).toEqual([
       { kind: 'text', text: '@Scout가 봐줘' },
     ])

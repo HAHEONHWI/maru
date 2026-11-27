@@ -39,7 +39,6 @@ function LiveSubagentButton({
   )
 }
 
-/** One mounted row for Thinking and for a tool step, so its spinner never restarts. */
 function LiveStepLine({ liveStep }: { liveStep: LiveStepSummary | null }) {
   const thinking = liveStep === null
   return (

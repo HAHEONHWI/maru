@@ -118,35 +118,25 @@ export interface Services {
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
   readonly tickets: TicketStore;
-  /** The source's side of a move of the main device (spec 0038). */
   readonly move: MoveLock;
-  /** How the source carries a move to its target. Absent in tests that build `Services` by hand. */
   readonly carry?: {
     readonly targets: CarryTargets;
     readonly bundle: BundleOffer;
     readonly port: () => number;
-    /** Starts `maru primary retire` apart from the daemon after the hand-over. */
     readonly retire: () => void;
     readonly dial?: DialReach;
   };
   readonly mediaLimitBytes?: number;
-  /** Import upload tickets. Absent when a test builds `Services` without a daemon. */
   readonly uploads?: UploadStore;
   readonly importUploadLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly loadProvider?: ProviderSource;
   readonly log?: AccountLog;
-  /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
   readonly deviceOf?: DeviceOf;
-  /** Reads an ssh device's capacity before placement. Tests pass fixed values. The default runs a script over ssh. */
   readonly probeCapacity?: CapacityProbe;
-  /** How `usage.list` runs the agent CLIs. Tests pass fakes. The default runs the installed CLIs. */
   readonly usage?: UsageDeps;
-  /** How desktop lifecycle runs Docker. Tests pass a fake. The default spawns `docker`. */
   readonly desktopRun?: CommandRunner;
-  /** Host platform. A darwin daemon starts a Mac session instead of Docker. */
   readonly platform?: NodeJS.Platform;
-  /** Installs a release and restarts this server (spec 0048). Absent in tests that build `Services` by hand. */
   readonly selfUpdate?: SelfUpdate;
 }
 
@@ -233,7 +223,6 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "device.add": async (services, _caller, params) => {
     if (params.kind === "ssh") {
       const device = await addSshDevice(services.db, params, services.now().toISOString(), services.dataDir, services.runEnv);
-      // A repeated add with the same key answers the same device: look at its agents once.
       void refreshSshAgents(services, device.id, undefined, { firstTimeOnly: true });
       return { kind: "ssh", device };
     }
@@ -544,7 +533,6 @@ function refuseMcpTokenCaller(caller: Caller): void {
   if (caller.kind === "bot") throw new MethodError("forbidden", "a bot cannot manage MCP tokens");
 }
 
-/** Only the person updates the server: the local CLI or a paired app, never a bot or a joined computer. */
 function refuseUnlessPerson(db: DatabaseSync, caller: Caller): void {
   if (caller.kind === "local") return;
   if (caller.kind === "device" && readDevice(db, caller.id)?.kind === "client") return;

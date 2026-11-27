@@ -220,8 +220,6 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     )
     if (at < 0) at = to
   }
-  // A live run sits below the newest message the person sent, so messages queued
-  // while it runs never stack under it.
   if (run.state === 'running') {
     const lastUser = entries.findLastIndex((entry) => entry.message.role === 'user')
     if (lastUser >= at) at = lastUser + 1

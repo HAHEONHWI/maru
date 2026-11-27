@@ -4,7 +4,6 @@ import { DEVICE_OFFLINE } from "../usage/place.js";
 import { READ_TIMEOUT_MS } from "../usage/read.js";
 import { callMethod } from "./client.js";
 
-/** Longer than one agent CLI read. The default RPC wait is 2 seconds, which returns no usage. */
 export const USAGE_CALL_TIMEOUT_MS = READ_TIMEOUT_MS + 15_000;
 
 export const USAGE_COMMAND_USAGE = "  usage [--refresh]                    print each agent's plan usage, one line per device or account\n";
@@ -23,10 +22,6 @@ export async function runUsage(refresh: boolean, socketPath: string, env?: NodeJ
   );
 }
 
-/**
- * One line per seat: the agent, its device names, the plan and account when known, then every limit,
- * or the `unknown` phrase. An offline device says so, with the time of its last reading when it has one.
- */
 export function formatUsage(result: Result<"usage.list">): string {
   const lines = result.agents.map((agent) => {
     const head = [agent.agent, (agent.devices ?? [agent.device]).join(", "), agent.plan, agent.account ?? null]

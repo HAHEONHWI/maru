@@ -1,7 +1,6 @@
 import type { Subscriber } from "../protocol/hub.js";
 import type { Caller } from "../protocol/dispatch.js";
 
-/** Who wrote a document update: a device id, `local`, or `bot:<id>`. */
 export function originOf(caller: Caller): string {
   if (caller.kind === "local") return "local";
   if (caller.kind === "device") return caller.id;

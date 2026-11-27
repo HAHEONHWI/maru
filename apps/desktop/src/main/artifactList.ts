@@ -22,10 +22,6 @@ export type ArtifactListDeps = {
 
 type Support = 'yes' | 'no'
 
-/**
- * Asks the paired server for artifacts. A server without `artifact.list` is
- * remembered as unsupported. A dropped connection is not remembered and is not logged.
- */
 export function createArtifactList(deps: ArtifactListDeps): {
   support(): Promise<ArtifactListSupport>
   list(query: ArtifactListQuery): Promise<ArtifactListResult>

@@ -8,7 +8,6 @@ interface Entry {
   used: number;
 }
 
-/** The in-memory copies of documents. Eviction does not write back: the database is the source of truth. */
 export class DocCache {
   readonly #docs = new Map<string, Entry>();
 
@@ -22,7 +21,6 @@ export class DocCache {
     return doc;
   }
 
-  /** The cached document, or null when it is missing or idle. Does not load. */
   peek(id: string, now: number): Y.Doc | null {
     return this.#fresh(id, now);
   }
@@ -71,7 +69,6 @@ export class DocCache {
   }
 }
 
-/** A document whose content is `ystate` then each update, with garbage collection on. */
 export function loadDocumentDoc(ystate: Uint8Array, updates: readonly Uint8Array[]): Y.Doc {
   const doc = new Y.Doc({ gc: true });
   if (ystate.byteLength > 0) Y.applyUpdate(doc, ystate);

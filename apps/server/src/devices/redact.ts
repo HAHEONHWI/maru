@@ -11,15 +11,9 @@ const TOKENS: readonly RegExp[] = [
   /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
 ];
-/** A piped line shorter than this is not masked on its own: it would hide ordinary words. */
 const LITERAL_MIN = 6;
-/** The most piped pieces masked in one text, longest first, so a large piped file stays cheap. */
 const PIECES_MAX = 500;
 
-/**
- * Text from a device before a bot may read it. A key block is dropped whole, a known token shape is
- * masked, a line that names a secret is dropped, and every `literal` (the bytes piped into a command) is masked.
- */
 export function redactDeviceText(text: string, literals: readonly string[] = []): string {
   let next = maskLiterals(text, literals);
   next = next.replace(PEM_BLOCK, REDACTED);
@@ -34,10 +28,6 @@ function maskLiterals(text: string, literals: readonly string[]): string {
   return maskCutPrefixes(next, pieces);
 }
 
-/**
- * A stream keeps a byte cap, so the end of a piped value can be cut off before the whole value matches.
- * A prefix of a piped value that runs to the end of the text is masked too.
- */
 function maskCutPrefixes(text: string, pieces: readonly string[]): string {
   let next = text;
   for (const piece of pieces) {
@@ -60,7 +50,6 @@ function maskCutPrefixes(text: string, pieces: readonly string[]): string {
   return next;
 }
 
-/** Each piped value whole, then its lines, longest first so a line never breaks a longer match. */
 function piecesOf(literals: readonly string[]): string[] {
   const pieces = new Set<string>();
   for (const literal of literals) {

@@ -2,10 +2,6 @@ import { DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqli
 import { rewriteDocumentAddresses } from "./document-addresses.js";
 import { MIGRATIONS, type Migration } from "./schema.js";
 
-/**
- * How long a writer waits for the WAL lock. `node:sqlite` defaults this to 0,
- * which makes a second writer fail immediately.
- */
 export const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 
 export const APPEND_EVENT_SQL =
@@ -22,18 +18,15 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 )`;
 
 export interface OpenDatabaseOptions {
-  /** Milliseconds to wait for a write lock. Defaults to {@link DEFAULT_BUSY_TIMEOUT_MS}. */
   readonly timeoutMs?: number;
 }
 
-/** A row to append. `seq` is assigned when the insert commits. */
 export interface NewEvent {
   readonly type: string;
   readonly ref?: string | null;
   readonly createdAt?: string;
 }
 
-/** One committed outbound event. `seq` is the server-wide resume cursor. */
 export interface StoredEvent {
   readonly seq: number;
   readonly type: string;
@@ -44,10 +37,6 @@ export interface StoredEvent {
 const insertEvents = new WeakMap<DatabaseSync, StatementSync>();
 const eventsAfterStatements = new WeakMap<DatabaseSync, StatementSync>();
 
-/**
- * Open `filename`, creating it if needed. Each call is its own connection.
- * Do not share the returned object across threads; open another connection instead.
- */
 export function openDatabase(filename: string, options?: OpenDatabaseOptions): DatabaseSync {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
@@ -61,11 +50,6 @@ export function openDatabase(filename: string, options?: OpenDatabaseOptions): D
   return db;
 }
 
-/**
- * Apply pending migrations. Each migration commits on its own, so a failed
- * one leaves the previous version in place. Running this twice is a no-op
- * once every migration in `migrations` is recorded.
- */
 export function migrate(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): void {
   if (db.isTransaction) {
     throw new Error("migrate must run outside a transaction");
@@ -95,7 +79,6 @@ export function migrate(db: DatabaseSync, migrations: readonly Migration[] = MIG
   }
 }
 
-/** Run `fn` in an immediate write transaction. Joins a transaction already open on `db`. */
 export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   if (db.isTransaction) {
     return fn();
@@ -115,10 +98,6 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-/**
- * Append one event and return it, including the assigned `seq`.
- * A caller that already holds a transaction decides when the row becomes visible.
- */
 export function appendEvent(db: DatabaseSync, event: NewEvent): StoredEvent {
   if (event.type.length === 0) {
     throw new Error("event type must not be empty");
@@ -134,17 +113,12 @@ export function appendEvent(db: DatabaseSync, event: NewEvent): StoredEvent {
   return readEvent(row);
 }
 
-/**
- * The newest `seq` ever assigned, including rows the trim removed.
- * `sqlite_sequence` keeps it when `events` is empty.
- */
 export function newestSeq(db: DatabaseSync): number {
   const row = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'events'").get();
   const value = row?.seq;
   return typeof value === "number" ? value : 0;
 }
 
-/** Events with `seq` greater than `seq`, in ascending order. `0` reads the whole log. */
 export function eventsAfter(db: DatabaseSync, seq: number): StoredEvent[] {
   if (!Number.isSafeInteger(seq) || seq < 0) {
     throw new Error("seq must be a non-negative integer");

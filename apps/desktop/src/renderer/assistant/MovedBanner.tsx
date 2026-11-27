@@ -5,10 +5,6 @@ import {
   type MaruServerMoved,
 } from '../../shared/connection'
 
-/**
- * The old main device answered `moved`. The app follows only after this one press, and saves the
- * address only after a hello on it succeeds (spec 0038, How other paired apps learn the new address).
- */
 export function MovedBanner({
   moved,
   api,

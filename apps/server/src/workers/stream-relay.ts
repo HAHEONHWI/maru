@@ -12,7 +12,6 @@ export interface WorkerDelta {
 interface Slot {
   readonly worker: string;
   tmux: string;
-  /** Text a pull may return. Older chunks are overwritten, never queued. */
   text: string;
   pending: string;
   shownAt: number;
@@ -21,10 +20,6 @@ interface Slot {
 
 const slots = new Map<string, Slot>();
 
-/**
- * Remembers the latest assistant text for one joined Worker.
- * Nothing is written to the outbox. A pull while the link is down never sees a queue of old chunks.
- */
 export function noteWorkerDelta(worker: string, tmux: string, text: string): void {
   const next = redactStoredText(text).slice(0, TEXT_MAX);
   if (next.length === 0) return;

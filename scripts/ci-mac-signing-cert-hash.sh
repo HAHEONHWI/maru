@@ -14,7 +14,6 @@ if [ ! -f "${P12_PATH}" ]; then
   exit 1
 fi
 
-# OpenSSL 3 may need -legacy for older bags.
 extract_pem() {
   openssl pkcs12 -in "${P12_PATH}" -passin "pass:${PASSWORD}" -nokeys -clcerts "$@" 2>/dev/null
 }
@@ -28,7 +27,6 @@ if [ -z "${PEM}" ]; then
   exit 1
 fi
 
-# OpenSSL 1.x: "SHA1 Fingerprint=AB:CD:…"; OpenSSL 3: "sha1 Fingerprint=…"
 FP_LINE="$(printf '%s\n' "${PEM}" | openssl x509 -noout -fingerprint -sha1)"
 HASH="$(
   printf '%s\n' "${FP_LINE}" \

@@ -19,9 +19,7 @@ export function setWorkerViewMode(next: WorkerViewMode): void {
   mode = next
   try {
     localStorage.setItem(KEY, next)
-  } catch {
-    // The choice still holds for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
   for (const listener of listeners) listener()
 }
 

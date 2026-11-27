@@ -204,7 +204,6 @@ function ok<M extends MethodName>(frame: ResponseFrame): Result<M> {
   return frame.result as Result<M>;
 }
 
-/** The first model call asks with a tool call; every later call replies with plain text. */
 function provider(): Provider {
   let calls = 0;
   return {

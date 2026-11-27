@@ -177,13 +177,6 @@ export function metaTxt(plan: Pick<LaunchPlan, 'engine' | 'ownerSession' | 'noti
 
 
 
-/**
- * Claude Code asks once per folder whether to trust it. A run Maru launches is in
- * a folder the person chose, so the launch records that trust in Claude Code's
- * own config (`projects.<folder>.hasTrustDialogAccepted`) when node is there to
- * edit it. Any failure leaves the file as it was; the Worker watcher still
- * answers the question on screen.
- */
 const TRUST_CLAUDE_JS = [
   'const fs=require("fs"),path=require("path"),os=require("os");',
   'const file=path.join(process.env.CLAUDE_CONFIG_DIR||os.homedir(),".claude.json"),folder=process.argv[1];',

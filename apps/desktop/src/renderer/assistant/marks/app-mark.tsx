@@ -17,7 +17,6 @@ const LOGOS: Record<string, string> = Object.fromEntries(
   }),
 )
 
-/** Colour service logo when one is vendored. Otherwise a small drawing or a letter. */
 export function AppMark({ id }: { id: string }) {
   const logo = LOGOS[id]
   if (logo) {

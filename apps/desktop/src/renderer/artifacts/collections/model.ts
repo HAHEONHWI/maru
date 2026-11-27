@@ -185,7 +185,6 @@ export function boardColumns(property: PropertyDef, rows: readonly CollectionRow
   return grouped
 }
 
-/** The rows a table paints. A few thousand logical rows stay a short window. */
 export function visibleRange(
   scrollTop: number,
   viewport: number,
@@ -202,7 +201,6 @@ export function visibleRange(
   return { start, end: Math.min(count, start + visible) }
 }
 
-/** Values implied by `eq` filters, so New adds a row that already matches the view. */
 export function propsFromFilters(
   properties: readonly PropertyDef[],
   filters: readonly FilterDef[],
@@ -422,7 +420,6 @@ function compareRows(
   return 0
 }
 
-/** Nulls stay first, matching `collection.query`, then the value, then the id. */
 function sortKey(
   property: PropertyDef,
   row: CollectionRow,

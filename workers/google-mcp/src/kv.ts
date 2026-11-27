@@ -41,7 +41,6 @@ export class MemoryKv implements Kv {
     return Promise.resolve();
   }
 
-  /** Every stored key and value, including rows past their ttl. */
   dump(): readonly string[] {
     const out: string[] = [];
     for (const [key, row] of this.rows) {

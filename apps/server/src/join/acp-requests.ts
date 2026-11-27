@@ -54,7 +54,6 @@ export function acpRequestHandlers(deps: AcpDeps): DeviceRequestHandlers {
   };
 }
 
-/** Ends live ACP agents without an outbox row. The next start of this daemon settles the sessions it left behind. */
 export async function closeJoinedAcp(): Promise<void> {
   const lives = [...bySession.values()];
   for (const live of lives) {

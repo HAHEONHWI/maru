@@ -18,7 +18,6 @@ import { draftOf, reachOf, REACH_KINDS, type ReachDraft } from './reachDraft'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
 
-/** The four steps of spec 0038, Settings → Devices: Check, Move, Reconnect, Confirm. */
 type Step =
   | { kind: 'check' }
   | { kind: 'confirm'; check: MainDeviceCheck }
@@ -174,7 +173,6 @@ function CheckResult({ check, target }: { check: MainDeviceCheck; target: string
   )
 }
 
-/** Asks once and names everything that will not carry over. */
 function Confirmation({ check, target }: { check: MainDeviceCheck; target: string }) {
   const lost = check.secrets.carry ? [] : check.secrets.lost
   const signIns = check.signIns.filter((row) => row.signInAfter)
@@ -242,7 +240,6 @@ function Rows({ rows }: { rows: readonly { label: string; state: RowState; line:
   )
 }
 
-/** One row per phase of the move, from the `move` events, plus the reconnect of this app. */
 function progressRows(
   move: Move | null,
   reached: number,
@@ -379,9 +376,7 @@ export function MainDeviceMove({
 }: {
   device: ServerDevice
   api: ServerDevicesApi
-  /** The move the server reports, from `primary.status` and the `move` events. */
   move: Move | null
-  /** The old main device answered `moved`: the hand-over is done even if its event was lost. */
   moved: boolean
   onGoBack(): void
   onClose(): void
@@ -394,7 +389,6 @@ export function MainDeviceMove({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [after, setAfter] = useState<MainDeviceTally | null>(null)
-  // The furthest phase seen: a cancelled move keeps the rows it reached.
   const [reached, setReached] = useState(-1)
   const reach = reachOf(draft)
   const reachError = maruServerReachError(reach)

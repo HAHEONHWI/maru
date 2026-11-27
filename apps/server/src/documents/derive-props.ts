@@ -4,7 +4,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** JSON with object keys sorted, so a derived props column compares as text. */
 export function stableJson(value: unknown): string {
   return JSON.stringify(sorted(value));
 }
@@ -34,7 +33,6 @@ function toShared(value: unknown): unknown {
   return null;
 }
 
-/** Walk a Yjs value back to JSON. Shared types become objects, arrays, or strings. */
 export function yToJson(value: unknown): unknown {
   if (value instanceof Y.Map) {
     const out: Record<string, unknown> = {};
@@ -54,25 +52,21 @@ export function yToJson(value: unknown): unknown {
   return value;
 }
 
-/** Replace every key of a props map. One top-level key is replaced as a whole. */
 export function replaceProps(map: Y.Map<unknown>, props: Record<string, unknown>): void {
   for (const key of [...map.keys()]) map.delete(key);
   for (const [key, item] of Object.entries(props)) map.set(key, toShared(item));
 }
 
-/** Replace one property. The value is stored as JSON shared types. */
 export function setProp(map: Y.Map<unknown>, key: string, value: unknown): void {
   map.set(key, toShared(value));
 }
 
-/** Replace a Y.Array with JSON values, in order. */
 export function replaceJsonArray(array: Y.Array<unknown>, items: readonly unknown[]): void {
   if (array.length > 0) array.delete(0, array.length);
   if (items.length === 0) return;
   array.push(items.map((item) => toShared(item)));
 }
 
-/** The props column: stable JSON of the props map. */
 export function deriveProps(map: Y.Map<unknown>): string {
   return stableJson(yToJson(map));
 }

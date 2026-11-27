@@ -12,7 +12,6 @@ function isMedia(mimeType: string): boolean {
   return /^(image|video|audio)\//.test(mimeType)
 }
 
-/** Files shared in this chat. The conversation menu opens it without a header button. */
 export function ChatLibraryMenu({
   open: openProp,
   onOpenChange,

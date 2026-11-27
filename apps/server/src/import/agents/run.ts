@@ -54,9 +54,7 @@ export interface RunAgentImportInput {
   readonly root: string | null;
   readonly exportDir: string | null;
   readonly bundle?: string | null;
-  /** `bundle` was the upload sentinel `bundle.zip`. Resolved after the ticket folder is claimed. */
   readonly uploadBundle?: boolean;
-  /** `export` was the upload sentinel `export`. The files are already inside the ticket folder. */
   readonly uploadExport?: boolean;
   readonly dryRun: boolean;
   readonly botId: string | null;
@@ -153,7 +151,6 @@ async function placeForImport(
 
 export async function runAgentImport(input: RunAgentImportInput): Promise<{ report: string; folder: string }> {
   if (held !== null) throw new MethodError("conflict", `${held} import is already running`);
-  // Taken before the first await so two calls cannot both pass the check.
   held = input.source.name;
   try {
     return await perform(input);

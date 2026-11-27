@@ -17,7 +17,6 @@ export type DocumentsIpcDeps = {
   ipc: IpcMainLike
   documents: DocumentsSync
   getWindow: () => BrowserWindow | null
-  /** Opens a save dialog. Omitted in tests that do not export. */
   pickSavePath?: (name: string) => Promise<string | null>
 }
 
@@ -36,7 +35,6 @@ function fallback(getWindow: () => BrowserWindow | null): WebContents | null {
   return main && !main.isDestroyed() ? main.webContents : null
 }
 
-/** Renderer access to the documents cache. Bytes cross the bridge as `Uint8Array`. */
 export function registerDocumentsIpc({
   ipc,
   documents,

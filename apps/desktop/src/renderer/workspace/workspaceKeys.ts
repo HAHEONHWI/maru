@@ -21,7 +21,6 @@ function isMac(platform: string): boolean {
 
 export type ZoomStep = 'in' | 'out' | 'reset'
 
-/** ⌘+, ⌘−, ⌘0 on macOS. Ctrl+Shift+=, −, 0 elsewhere, as the browser pane already uses. */
 export function matchZoomKey(event: KeyFields, platform: string): ZoomStep | null {
   if (event.altKey) return null
   if (

@@ -5,13 +5,8 @@ import { fileURLToPath } from "node:url";
 import { MethodError } from "../../protocol/errors.js";
 import { installPlugin } from "../../plugins/install.js";
 
-/** Set after the first attempt, so removing the plugin does not install it again. */
 const SEEDED = "documents.plugin.seeded";
 
-/**
- * Installs `plugins/documents` once, on the first start after the update that ships it.
- * A missing folder leaves the flag unset. A name conflict is recorded and not retried.
- */
 export function seedDocumentsPlugin(db: DatabaseSync, dataDir: string, now: string, from: string = import.meta.url): void {
   if (flagSet(db)) return;
   const folder = shippedDocumentsPlugin(from);

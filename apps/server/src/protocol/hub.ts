@@ -56,7 +56,6 @@ export class Hub {
     }
   }
 
-  /** Stored events first, then one live frame. A subscriber that already left gets nothing. */
   deliver(subscriber: Subscriber, frame: EventFrame): void {
     if (!this.#subscribers.has(subscriber)) return;
     this.#pump(subscriber);

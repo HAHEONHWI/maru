@@ -6,7 +6,6 @@ export interface PageFile {
   readonly body: string;
 }
 
-/** A document as one Markdown file: the title is the file name, properties are front matter. */
 export function pageMarkdown(page: PageFile): {
   readonly fileName: string;
   readonly markdown: string;
@@ -28,7 +27,6 @@ function pageFileName(title: string): string {
   return base.toLowerCase().endsWith(".md") ? base : `${base}.md`;
 }
 
-/** Values the vault importer turns back into the same properties. A `{ start }` date is a date string. */
 function exportedProps(props: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(props).sort()) {

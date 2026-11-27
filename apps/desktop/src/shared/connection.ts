@@ -12,17 +12,11 @@ export type MaruServerStatus =
   | { kind: 'refused'; code: MaruServerRefusal; reason: string }
   | { kind: 'moved'; moved: MaruServerMoved }
 
-/**
- * The old main device answered `moved` (spec 0038). `address` is null when the new main device is
- * reached over ssh, which means nothing to this app, so the person chooses how to reach it.
- */
 export type MaruServerMoved = { name: string; address: string | null; at: string }
 
-/** How this app dials its paired server: a base URL, or an ssh port forward to a host's loopback port. */
 export type MaruServerReach =
   { kind: 'address'; url: string } | { kind: 'ssh'; host: string; port: number }
 
-/** The day of an ISO time, as the Devices rows and the moved banner show it. */
 export function isoDay(at: string): string {
   return at.slice(0, 10)
 }
@@ -46,10 +40,6 @@ export interface MaruServerApi {
   get(): Promise<MaruServerView>
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
   remove(): Promise<MaruServerView>
-  /**
-   * Points the paired server at a new reach and keeps this device's key, so no new pairing is
-   * needed. The reach must pass a hello before it is saved.
-   */
   move(reach: MaruServerReach): Promise<MaruServerPairResult>
   onChange(listener: (view: MaruServerView) => void): () => void
 }
@@ -92,7 +82,6 @@ export function maruServerReachError(reach: MaruServerReach): string | null {
     : (sshHostError(reach.host) ?? serverPortError(reach.port))
 }
 
-/** Reads a reach from a file or an IPC call; null when it is not one. */
 export function parseMaruServerReach(raw: unknown): MaruServerReach | null {
   if (typeof raw !== 'object' || raw === null) return null
   const { kind, url, host, port } = raw as Record<string, unknown>
@@ -111,7 +100,6 @@ export function maruServerReachLabel(reach: MaruServerReach): string {
     : `ssh to ${reach.host}${reach.port === MARU_SERVER_PORT ? '' : `, port ${String(reach.port)}`}`
 }
 
-/** A stable URL that names the reach, for labels and keys. An ssh reach is `ssh://<host>:<port>`. */
 export function maruServerReachUrl(reach: MaruServerReach): string {
   return reach.kind === 'address' ? reach.url : `ssh://${reach.host}:${String(reach.port)}`
 }

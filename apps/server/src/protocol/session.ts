@@ -85,7 +85,6 @@ export class Session {
     deviceAsks(this.#services.db).receive(state.connection, value);
   }
 
-  /** Returns the device that was live on this connection, or null if hello never passed. */
   closed(): string | null {
     const state = this.#state;
     this.#state = { kind: "closed" };

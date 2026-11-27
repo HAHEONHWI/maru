@@ -6,7 +6,6 @@ import { PrimaryLink } from "../join/link.js";
 
 const DIAL_MS = 30_000;
 
-/** A reach that this process can open a WebSocket to, and how to close what it started. */
 export interface Dialed {
   readonly url: string;
   readonly stop: () => void;
@@ -14,7 +13,6 @@ export interface Dialed {
 
 export type DialReach = (reach: Reach) => Promise<Dialed>;
 
-/** An address is dialed as it is. An ssh reach gets its own port forward until `stop`. */
 export async function dialReach(reach: Reach, ssh?: string): Promise<Dialed> {
   if (reach.kind === "address")
     return { url: reach.url, stop: () => undefined };
@@ -48,10 +46,6 @@ export interface DeviceIdentity {
   readonly privateKey: KeyObject;
 }
 
-/**
- * Opens one link to the server at `url` as a paired device, and settles once
- * its `hello` is answered. The caller stops the link.
- */
 export async function connectAs(
   url: string,
   identity: DeviceIdentity,
@@ -92,7 +86,6 @@ export async function connectAs(
   throw error;
 }
 
-/** Checks that `reach` answers a `hello` from this device. */
 export async function checkReach(
   reach: Reach,
   identity: DeviceIdentity,

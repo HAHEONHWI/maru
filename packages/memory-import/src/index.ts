@@ -22,13 +22,11 @@ export {
 export { render, type Rendered } from "./render.js";
 export { run, UsageError } from "./cli.js";
 
-/** Conversion plus the files the CLI would write. Nothing is written to disk. */
 export interface MaterializedImport {
   readonly conversion: Conversion;
   readonly files: Rendered;
 }
 
-/** In-memory result of `parseExport` files. The CLI still writes the same map itself. */
 export function materialize(files: readonly ExportFile[]): MaterializedImport {
   const conversion = convert(files);
   return { conversion, files: render(conversion) };

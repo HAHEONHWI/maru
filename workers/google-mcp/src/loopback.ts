@@ -1,6 +1,5 @@
 const CALLBACK_PATH = "/oauth/callback";
 
-/** Maru's sign-in redirect: http on 127.0.0.1 or localhost, any port, path /oauth/callback. */
 export function loopbackCallback(value: string): boolean {
   let url: URL;
   try {

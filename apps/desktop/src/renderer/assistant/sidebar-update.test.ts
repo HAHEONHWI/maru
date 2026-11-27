@@ -18,7 +18,6 @@ function view(
   return { status, gate, currentVersion: '0.1.0', server }
 }
 
-/** The tooltip, or null when the button is hidden. */
 function sidebarUpdateVersion(snapshot: Parameters<typeof sidebarUpdate>[0]): string | null {
   const update = sidebarUpdate(snapshot)
   return update ? sidebarUpdateLabel(update) : null

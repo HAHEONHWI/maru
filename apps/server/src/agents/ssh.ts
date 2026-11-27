@@ -22,7 +22,6 @@ class SshUnanswered extends Error {}
 
 const MARK = "maru-agent";
 const NOT_FOUND = 127;
-/** The same places a Worker launched over ssh looks for an agent CLI. */
 const PATH_PRELUDE = `${remoteAgentPathPrelude()}\n`;
 
 const refreshing = new WeakMap<DatabaseSync, Map<string, Promise<void>>>();
@@ -48,7 +47,6 @@ export function parseAgentCheck(stdout: string, bin: string): RunResult | null {
   return { code, stdout: lines.join("\n") };
 }
 
-/** Runs an agent CLI on an ssh host, one command at a time. A host that does not answer throws. */
 export function sshEngineRunner(host: string, run: SshScript): Runner {
   let last: Promise<unknown> = Promise.resolve();
   let unanswered: SshUnanswered | null = null;
@@ -68,10 +66,6 @@ export function sshEngineRunner(host: string, run: SshScript): Runner {
   };
 }
 
-/**
- * Reads which agent CLIs each ssh device has, so `agent.list` shows them. A device that does not answer keeps the
- * agents it had.
- */
 export async function refreshSshAgents(
   host: SshAgentsHost,
   only?: string,

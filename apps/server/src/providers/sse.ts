@@ -12,7 +12,6 @@ export class SseParser {
     while (newline !== -1) {
       const line = this.#buffer.slice(0, newline);
       const width = this.#buffer.startsWith("\r\n", newline) ? 2 : 1;
-      // A lone \r at the end of a chunk may be the first half of \r\n.
       if (width === 1 && this.#buffer[newline] === "\r" && newline === this.#buffer.length - 1) break;
       this.#buffer = this.#buffer.slice(newline + width);
       const frame = this.#line(line);

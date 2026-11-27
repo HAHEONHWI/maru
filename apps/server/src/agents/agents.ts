@@ -28,7 +28,6 @@ export function listAgentsFor(db: DatabaseSync, params: Params<"agent.list">): A
   return listAgents(db, params.device);
 }
 
-/** `connectNew` stores an agent seen for the first time as connected: the primary's own, and those the primary read on an ssh device. */
 export function applyAgentReport(
   db: DatabaseSync,
   device: string,
@@ -68,7 +67,6 @@ export function disconnectAgent(db: DatabaseSync, params: Params<"agent.disconne
 }
 
 export function agentProblem(db: DatabaseSync, device: Device, engine: string | null): string | null {
-  // What the primary read on an ssh device may be old, so it never stops a job: the launch itself reports a CLI that is not there.
   if (device.kind === "ssh") return null;
   const name = workerEngineName(engine);
   if (name === null) return null;

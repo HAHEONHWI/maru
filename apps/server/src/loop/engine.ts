@@ -73,7 +73,6 @@ import {
 
 export { MODEL_TOOLS };
 
-/** The most tool calls one turn may make. A bot that merges, builds, and starts Workers in one turn needs more than 20. */
 export const STEP_LIMIT = 50;
 
 export interface StoredToolCall {
@@ -95,7 +94,6 @@ export interface ToolOutcome {
   readonly summary: string;
   readonly text: string;
   readonly connect?: ConnectIntent;
-  /** Blocks a tool hands the model beyond the text, such as an image it read. */
   readonly content?: readonly ContentBlock[];
 }
 
@@ -196,7 +194,6 @@ type TurnSettled = (host: LoopHost, turnId: string) => void;
 
 let turnSettled: TurnSettled | null = null;
 
-/** A turn that ran to its end through the model (answered, or ended by a tool such as maru ask). */
 export function onTurnSettled(next: TurnSettled): void {
   turnSettled = next;
 }
@@ -212,7 +209,6 @@ type DirectPostListener = (host: LoopHost, post: DirectPost) => void;
 
 let directPostListener: DirectPostListener | null = null;
 
-/** A user post that was stored for the first time. Runs after that transaction commits. */
 export function onDirectPost(next: DirectPostListener): void {
   directPostListener = next;
 }
@@ -224,7 +220,6 @@ export interface PartialNotice {
 
 let partialNotice: PartialNotice | null = null;
 
-/** Hears streamed text and the moment that text is dropped for a tool call. */
 export function onPartial(next: PartialNotice): void {
   partialNotice = next;
 }
@@ -233,7 +228,6 @@ type ContextExtra = (db: DatabaseSync, turnId: string) => string | null;
 
 let contextExtra: ContextExtra | null = null;
 
-/** Extra user text appended to one turn's model request. Empty means none. */
 export function onContextExtra(next: ContextExtra): void {
   contextExtra = next;
 }
@@ -242,11 +236,6 @@ type TurnEndListener = (turnId: string, conversationId: string) => void;
 
 const turnEndListeners = new WeakMap<DatabaseSync, TurnEndListener>();
 
-/**
- * Hear every turn of `db` that ends through the agent loop. The listener runs
- * after the turn row is written and must return at once (spec 0036). Returns
- * a function that removes it.
- */
 export function onTurnEnded(db: DatabaseSync, listener: TurnEndListener): () => void {
   turnEndListeners.set(db, listener);
   return () => {
@@ -536,7 +525,6 @@ function launch(host: LoopHost, turnId: string): void {
   controllerMap(host.db).set(turnId, controller);
   setImmediate(() => {
     void runTurn(host, turnId, controller.signal).catch(() => {
-      // A closed database on shutdown rejects the write. The next start marks the turn interrupted.
     });
   });
 }
@@ -810,18 +798,12 @@ function agentCall(
 type AgentCall = {
   readonly cwd: string;
   readonly work: StreamWork;
-  /** The engine took the streamed text as a tool call's narration; `draft` is the message id it streamed under. */
   readonly textTaken: (draft: string | null) => void;
   readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult>;
 };
 
-/** How long a tool call waits for the engine to hand over the draft its narration streamed under. */
 const DRAFT_WAIT_MS = 5_000;
 
-/**
- * Hands the id of a streamed draft from the engine, which reads the stream in order, to the tool call
- * that took the draft's text as its narration. A call that waits too long, or a stopped turn, gets none.
- */
 function draftHandoff(signal: AbortSignal): { readonly give: (draft: string | null) => void; readonly take: () => Promise<string | null> } {
   const given: (string | null)[] = [];
   const waiting: ((draft: string | null) => void)[] = [];
@@ -1023,7 +1005,6 @@ interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
   readonly byUser?: boolean;
   readonly hush?: boolean;
-  /** The choice card this turn posted with `maru ask`. The card is the reply, so no reply row follows. */
   readonly asked?: string;
   readonly message?: string;
   readonly entry?: ChainEntry | null;
@@ -1039,9 +1020,7 @@ interface EndOptions {
 function endQuiet(host: LoopHost, turnId: string, options: EndOptions): void {
   try {
     endTurn(host, turnId, options);
-  } catch {
-    // The database may already be closed. Startup marks a leftover running turn interrupted.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = true): void {
@@ -1051,9 +1030,7 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
   if (claim) claimNext(host, ended.conversationId);
   try {
     turnEndListeners.get(host.db)?.(turnId, ended.conversationId);
-  } catch {
-    // A listener never fails a turn.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function replyToSender(host: LoopHost, turnId: string): void {
@@ -1069,13 +1046,11 @@ function replyToSender(host: LoopHost, turnId: string): void {
   botTurnEnded(host, turnId, body);
 }
 
-/** Ends a turn that posted a choice card. The person's answer starts the next turn (spec 0039). */
 export function endTurnWithChoice(host: LoopHost, turnId: string, messageId: string): void {
   endTurn(host, turnId, { state: "done", asked: messageId });
   controllerFor(host.db, turnId)?.abort();
 }
 
-/** Ends a routine or wake turn that has nothing to say: no reply row, no unread (spec 0037). */
 export function hushRoutineTurn(host: LoopHost, turnId: string): void {
   endTurn(host, turnId, { state: "done", hush: true });
   controllerFor(host.db, turnId)?.abort();
@@ -1628,7 +1603,6 @@ function nowIso(host: LoopHost): string {
   return host.now().toISOString();
 }
 
-/** Read through a function so a check is not narrowed to false across an await. */
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }

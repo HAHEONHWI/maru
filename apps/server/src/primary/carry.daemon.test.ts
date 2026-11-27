@@ -244,7 +244,6 @@ describe("carrying the main device to a target", () => {
   });
 });
 
-/** A plugin's stdio connector whose folder is stored relative to the data directory. */
 async function addPluginConnector(source: Daemon): Promise<void> {
   const pluginDir = join(source.services.dataDir, "plugins", "sample");
   mkdirSync(pluginDir, { recursive: true });
@@ -273,7 +272,6 @@ async function addPluginConnector(source: Daemon): Promise<void> {
   );
 }
 
-/** An MCP server that writes the folder it runs in, so the test sees where it started. */
 function serveScript(): string {
   const server = import.meta.resolve("@modelcontextprotocol/server");
   const stdio = import.meta.resolve("@modelcontextprotocol/server/stdio");
@@ -297,7 +295,6 @@ function filesUnder(dir: string): string[] {
     .filter((path) => statSync(path).isFile());
 }
 
-/** Flips one byte of the sealed blob's ciphertext, found by the container's magic. */
 function flipSealedByte(bytes: Buffer): Buffer {
   const at = bytes.indexOf("MRSE");
   if (at < 0) throw new Error("the bundle has no sealed blob");

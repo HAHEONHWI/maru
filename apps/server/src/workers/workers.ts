@@ -286,11 +286,6 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
   return { worker, start: ENDED.has(worker.status) ? { conversationId: worker.conversation, prompt: endedLine(worker) } : null };
 }
 
-/**
- * A Worker cancelled on purpose (a stop, or a stop or dismiss of one that never
- * started) ends quietly: no notice and no wake-up turn, because the
- * one who would be told is the one who did it.
- */
 function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now: string, ownCancel = false): Begun {
   const status = patch.status ?? current.status;
   const title = patch.title ?? current.title;
@@ -451,7 +446,6 @@ function ownWorker(): MethodError {
   return new MethodError("forbidden", "a bot can only use its own workers");
 }
 
-/** Waiting on a person with no run and no capability: nothing ever started, so a stop or a dismiss cancels it. */
 function neverStarted(worker: Worker): boolean {
   return worker.status === "needs-input" && worker.tmux === null && worker.capabilities.length === 0;
 }

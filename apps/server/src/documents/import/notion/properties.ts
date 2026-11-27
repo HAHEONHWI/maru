@@ -2,12 +2,6 @@ import { sourceLink } from "../links.js";
 import { escapePlain, safeLabel } from "./blocks.js";
 import { asString, notionId, recordOf } from "./client.js";
 
-/**
- * Notion property mapping (spec 0040 §7.3). Title becomes the document title.
- * Formula, rollup, people, and the by-line types are snapshots of the current
- * value. The caller stores that raw value; the collection writer wraps it.
- */
-
 const PATH_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const MAPPED = new Set([
@@ -76,7 +70,6 @@ interface Assigned {
   readonly notionType: string;
 }
 
-/** A key `collection.query` can put in `json_extract`. */
 export function propertyKey(notionPropertyId: string, name: string, used: Set<string>): string {
   const fromId = PATH_KEY.test(notionPropertyId) ? notionPropertyId : "";
   const fromName = slug(name);
@@ -91,7 +84,6 @@ export function propertyKey(notionPropertyId: string, name: string, used: Set<st
   return key;
 }
 
-/** Map every data source together so a paired relation uses the other side's key. */
 export function mapSources(sources: readonly SourceSchema[]): MappedSource[] {
   const assigned = new Map<string, Map<string, Assigned>>();
   for (const source of sources) {
@@ -123,10 +115,6 @@ export function mapSources(sources: readonly SourceSchema[]): MappedSource[] {
   });
 }
 
-/**
- * Read one property. `paged` replaces a truncated list from the page property
- * endpoint. Pass null when the page object already holds the whole value.
- */
 export function readProperty(
   field: MappedField,
   property: Record<string, unknown> | null,

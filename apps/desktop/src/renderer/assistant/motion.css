@@ -24,8 +24,6 @@
   animation: none;
 }
 
-/* Overlays: Radix Presence keeps the node until data-state=closed finishes */
-
 .menu[data-state='open'],
 .mention-picker,
 .palette[data-state='open'],

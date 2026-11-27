@@ -254,8 +254,6 @@ function buildRootSections(
   const openActions = idle ? [] : allActions.filter((action) => action.group === 'open')
   const settingsActions = idle ? [] : allActions.filter((action) => action.group === 'settings')
 
-  // The catalog lives outside React state. documentsRevision is its clock, and a
-  // negative clock never happens, so this only keeps the list in the memo inputs.
   const documentItems: PaletteItem[] =
     actionsOnly || !query || documentsRevision < 0
       ? []
@@ -333,7 +331,6 @@ function buildNestedSections(
   const query = rawQuery.trim().toLowerCase()
   const labels = paneShortcutLabels(platform)
 
-  // Tab names live outside React state. artifactNames is their clock.
   if (artifactNames < 0) return []
 
   if (nested === 'focus-pane') {

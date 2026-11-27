@@ -1,6 +1,5 @@
 import type { McpToolList } from "../connectors/connectors.js";
 
-/** The services macOS asks about one by one (spec 0049, This Mac). */
 export const ICLOUD_SERVICES = ["calendar", "reminders", "contacts", "mail"] as const;
 export type ICloudService = (typeof ICLOUD_SERVICES)[number];
 
@@ -23,10 +22,6 @@ function tool(service: ICloudService, name: string, description: string, inputSc
   return { service, name, title: "", description, inputSchema };
 }
 
-/**
- * The tools of an iCloud connection on a Mac. The names and arguments are the ones of the
- * app-specific password bridge in catalog/icloud, so a skill or routine works with either.
- */
 export const MAC_TOOLS: readonly MacTool[] = [
   tool("mail", "icloud_mail_list_mailboxes", "List the mailboxes of the iCloud account in Mail on the Mac. This does not change the mailbox.", NONE),
   tool(
@@ -156,7 +151,6 @@ export function macTool(name: string): MacTool | undefined {
   return BY_NAME.get(name);
 }
 
-/** The listing the connection stores. The service tag stays on this side. */
 export function macToolList(): McpToolList[] {
   return MAC_TOOLS.map((entry) => ({ name: entry.name, title: entry.title, description: entry.description, inputSchema: entry.inputSchema }));
 }

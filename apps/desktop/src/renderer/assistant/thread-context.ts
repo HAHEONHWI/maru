@@ -27,9 +27,7 @@ export type MessageActions = {
 export type ThreadServices = {
   actions: MessageActions | null
   mentionMembers: readonly GroupMemberName[]
-  /** Teams a sent message can mention; `id` is the team id. */
   mentionTeams: readonly GroupMemberName[]
-  /** Opens a mentioned bot or team. Without it, mentions are marked but not clickable. */
   openMention?(target: MentionTarget): void
   artifactVersions: ArtifactVersions
   has(messageId: string): boolean

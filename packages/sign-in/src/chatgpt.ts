@@ -56,7 +56,6 @@ export class ChatGptRefreshError extends Error {
   override name = "ChatGptRefreshError";
 
   readonly code: string;
-  /** The refresh token must not be sent again. `invalid_client` is not final. */
   readonly final: boolean;
 
   constructor(code: string, final: boolean, message: string) {

@@ -13,11 +13,6 @@ export type FileArtifactOpen =
   | { readonly type: 'fill'; readonly paneId: string; readonly ref: string }
   | { readonly type: 'create'; readonly ref: string; readonly beside: string | null }
 
-/**
- * Where a file artifact opens. The same media focuses the pane that already shows it.
- * Another version of that file replaces the pane that shows a sibling. A new file opens
- * beside the source, fills a New pane, or opens as a tab.
- */
 export function planFileArtifactOpen(input: {
   readonly panes: readonly OpenPane[]
   readonly focusedPaneId: string | null

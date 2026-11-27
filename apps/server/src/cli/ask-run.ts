@@ -11,10 +11,6 @@ export function isRunRequest(args: { readonly question?: string; readonly comman
   return typeof args.command === "string";
 }
 
-/**
- * `maru ask --run "<command>" [--device <device>] "<why>"`. The command is one argv token, quotes
- * included. With `--device`, it may be any program, and Run starts it in a terminal on that device.
- */
 export function parseRunAsk(argv: readonly string[]): RunRequest {
   if (argv.some((token) => token === "--option" || token.startsWith("--option="))) {
     throw new UsageError("maru ask --run cannot be combined with --option");

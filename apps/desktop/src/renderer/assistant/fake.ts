@@ -818,7 +818,6 @@ function writingExchange(): Message[] {
     fromResearch('Please cut the second section.', at(0, 15, 4)),
     msg('assistant', 'Cut. It is three pages now.', at(0, 15, 5), { exchange: writingExchangeId }),
     msg('assistant', 'I shortened the draft with Research. It is three pages.', at(0, 15, 6)),
-    // No reply yet, so this stays a Message from row instead of an exchange fold.
     fromResearch('The figures need a caption.', at(0, 15, 7), {
       id: 'ex-writing-solo',
       bots: ['research', 'writing'],

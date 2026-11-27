@@ -128,10 +128,6 @@ export async function deleteHook(store: HookStore, caller: Caller, params: Param
   remember(state.deleteKeys, params.key, params.id);
 }
 
-/**
- * Refuses while the store is locked. The returned call deletes the secrets, and runs once the bot's rows are gone,
- * so a delete that fails leaves every hook with its secret.
- */
 export function botHookSecrets(store: HookStore, botId: string): () => Promise<void> {
   const ids = store.db
     .prepare("SELECT id FROM hooks WHERE bot_id = ? ORDER BY id")

@@ -24,15 +24,10 @@ import { APPROVAL_TTL_MS, TURN_TOKEN_ENV } from "./constants.js";
 
 type RunApproval = Extract<Approval, { kind: "run" }>;
 
-/** A host that can both end the turn and run the command as the person. */
 export type RunHost = LoopHost & { readonly dataDir: string; readonly runEnv: NodeJS.ProcessEnv };
 
 const CHANGED = "the command on this card changed";
 
-/**
- * Posts the card and its approval row. The row is not a `requestApproval`: that waiter
- * denies itself when the turn ends, and a run card ends the turn immediately.
- */
 export function postRun(
   host: LoopHost,
   caller: Extract<Caller, { kind: "bot" }>,
@@ -103,11 +98,6 @@ export function postRun(
   return { message: params.id };
 }
 
-/**
- * Refuses Run when the stored command no longer matches the hash taken at post time.
- * Dismiss does not call this. `invalid_params` keeps the card pending on the desktop,
- * which treats `conflict` as already resolved.
- */
 export function assertRunBinding(db: DatabaseSync, id: string): void {
   const row = db.prepare("SELECT kind, detail, binding, status FROM approvals WHERE id = ?").get(id);
   if (row === undefined || text(row, "kind") !== "run" || text(row, "status") !== "pending") return;
@@ -120,13 +110,11 @@ export function assertRunBinding(db: DatabaseSync, id: string): void {
   }
 }
 
-/** Runs the bound command once, as the person, then posts the output and locks the card. */
 export async function finishRunApproval(host: RunHost, approval: RunApproval): Promise<void> {
   if (approval.conversation === null) return;
   const device = readRunCard(host.db, approval.id)?.device ?? null;
   if (runBindingOf(approval.command, device ?? undefined) !== approval.binding) return;
   if (device !== null) {
-    // The person answers in a terminal, which can take minutes: Run returns now, and the output posts later.
     void runCardOnDevice(host, { id: approval.id, conversation: approval.conversation, command: approval.command }, device);
     return;
   }
@@ -135,9 +123,7 @@ export async function finishRunApproval(host: RunHost, approval: RunApproval): P
   const now = host.now().toISOString();
   try {
     sendConversation(host, { conversation: approval.conversation, id: randomUUID(), text: output });
-  } catch {
-    // The command already ran. The card still locks below.
-  }
+  } catch {} // oxlint-disable-line no-empty
   const outcome =
     executed.exitCode === 0
       ? { by: "ran" as const, exitCode: executed.exitCode }
@@ -173,7 +159,6 @@ function prepareOrThrow(command: string, reason: string, device?: string): Retur
   }
 }
 
-/** A card's device must exist and run commands now; Run checks it again. */
 function requireCardDevice(host: LoopHost, device: string): void {
   try {
     requireExecDevice(host.db, device);
@@ -183,7 +168,6 @@ function requireCardDevice(host: LoopHost, device: string): void {
   }
 }
 
-/** The person's environment: the daemon's env, this data dir, and no bot turn token. */
 function personEnv(host: RunHost): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { MARU_HOME: host.dataDir };
   for (const [key, value] of Object.entries(host.runEnv)) {

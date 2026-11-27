@@ -92,7 +92,6 @@ html:lang(ko)
   -webkit-app-region: no-drag;
 }
 
-/* Icons fill the hit target; keep events on the control so macOS drag regions do not steal clicks. */
 .assistant[data-platform='darwin'] .titlebar button .icon,
 .assistant[data-platform='darwin'] .titlebar .context-chip .icon {
   pointer-events: none;
@@ -134,7 +133,6 @@ html:lang(ko)
   list-style: none;
 }
 
-/* Radix hides inactive tab panels with [hidden]; component display rules must not undo it. */
 .assistant [hidden] {
   display: none;
 }
@@ -144,7 +142,6 @@ html:lang(ko)
   outline-offset: var(--focus-ring-offset);
 }
 
-/* Text fields take a hairline and fill, not the accent ring. Placeholders stay on the UI face. */
 .assistant
   :where(input, textarea, select):not(
     [type='checkbox'],
@@ -370,9 +367,6 @@ html:lang(ko)
   box-shadow: var(--shadow-popup);
 }
 
-/* A menu opened inside a modal (Settings, dialogs) is portaled after its scrim.
-   Radix copies this z-index onto the popper wrapper, so the menu sits above the
-   scrim instead of behind it. */
 .scrim ~ [data-radix-popper-content-wrapper] > .menu {
   z-index: calc(var(--z-overlay) + 1);
 }
@@ -1267,7 +1261,6 @@ button.context-chip:active {
 .thread-scroll {
   position: relative;
   flex: 1;
-  /* A long code line must not become this scroller's min-content width. */
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -1654,8 +1647,6 @@ button.mention-chip:hover {
   background: color-mix(in srgb, var(--mention-color, var(--accent)) 32%, transparent);
 }
 
-/* The user bubble is a dark fill in both themes, so the bubble's own light text stays and the
-   avatar colour carries the fill and the edge. */
 .message[data-role='user'] .bubble .mention-chip {
   background: color-mix(in srgb, var(--mention-color, var(--accent)) 40%, transparent);
   box-shadow: inset 0 0 0 var(--hairline)
@@ -2214,7 +2205,6 @@ button.mention-chip:hover {
 }
 
 .markdown pre code {
-  /* One block as wide as the longest line, so the line scrolls here and not in the thread. */
   display: block;
   width: max-content;
   min-width: 100%;
@@ -3140,9 +3130,6 @@ button.mention-chip:hover {
   min-width: 0;
 }
 
-/* Explicit typography shared by the textarea and group mention mirror so UA textarea
-   defaults (letter-spacing: normal, overflow-wrap: break-word) and font shorthand resets
-   never cause the two layers to disagree. */
 .composer-highlight,
 .composer-input {
   box-sizing: border-box;
@@ -5360,7 +5347,6 @@ button.library-row:hover {
   overflow-y: auto;
 }
 
-/* File paths have no spaces, so let them break anywhere instead of pushing the dialog wide. */
 .memory-dialog-name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -5524,12 +5510,10 @@ button.library-row:hover {
   overflow-wrap: anywhere;
 }
 
-/* A note under a row belongs to that row, so the next row still gets its divider. */
 .settings-card-note + .settings-row {
   border-top: var(--hairline) solid var(--border-secondary-translucent);
 }
 
-/* A radio choice with its name, and an optional short value beside it that never wraps. */
 .settings-radio {
   display: inline-flex;
   align-items: center;

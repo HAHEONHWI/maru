@@ -95,11 +95,6 @@ async function waitForListener(port: number, alive: () => boolean): Promise<bool
   return false
 }
 
-/**
- * Keeps `ssh -N -L` running to a Maru Server that listens on loopback on `host`. Each start takes a
- * new free local port and reports it once the port accepts connections; an exit restarts it with
- * back-off.
- */
 export function startSshForward(options: SshForwardOptions): SshForward {
   const delay = options.delay ?? forwardDelay
   let stopped = false

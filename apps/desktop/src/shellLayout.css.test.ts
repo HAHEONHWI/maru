@@ -92,7 +92,6 @@ describe('shell layout CSS contracts', () => {
       /\.workspace-pane\[data-focused\]:focus-within\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
     )
 
-    // The focused pane is not outlined: a border around the chat pane reads as a frame.
     expect(squashed).not.toMatch(
       /\.workspace-pane\[data-focused\]:focus-within\s*\{\s*outline:\s*var\(--hairline\)/,
     )
@@ -140,7 +139,6 @@ describe('shell layout CSS contracts', () => {
 
   it("pads the sidebar scroller so the first bot's focus ring is not clipped in either layout", () => {
     const clearance = 'var(--focus-ring-clearance)'
-    // The expanded list keeps a visible gap above the first bot, pinned or not.
     expect(blockBody(panelCss, '.sidebar-scroll')).toContain('padding: var(--space-3) ')
     expect(blockBody(panelCss, ".assistant[data-sidebar='collapsed'] .sidebar-scroll")).toContain(
       `padding: ${clearance} `,

@@ -11,7 +11,6 @@ export const AGENT_LABEL: Record<UsageAgentName, string> = {
 export const USAGE_SORTS = ['used', 'resets', 'name'] as const
 export type UsageSort = (typeof USAGE_SORTS)[number]
 
-/** A bar at or above this percent uses the warning colour. */
 export const WARNING_AT = 90
 
 const GENERIC = new Set(['all models', 'claude', 'codex', 'cursor', 'grok', 'antigravity', 'usage'])
@@ -40,7 +39,6 @@ export function countdown(resetsAt: string | null, now: number): string | null {
   const mins = Math.floor((ms % HOUR) / MINUTE)
   if (ms < DAY_MS) return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`
   let days = Math.floor(ms / DAY_MS)
-  // Round the leftover hour. Flooring it shows 6d 18h when 6d 19h remains.
   let hrs = Math.round((ms % DAY_MS) / HOUR)
   if (hrs === 24) {
     days += 1
@@ -60,7 +58,6 @@ export function windowLabel(minutes: number | null): string | null {
   return `${minutes} min`
 }
 
-/** A generic limit is named by its window. A name shared by two windows keeps both. */
 export function barLabel(limit: UsageLimitView, siblings: readonly UsageLimitView[]): string {
   const family = limit.name.replace(/ and /gi, '/')
   const win = shortWindow(limit.window)
@@ -75,7 +72,6 @@ export function topLimit(agent: UsageAgentView): UsageLimitView | null {
   return fullest(agent.limits)
 }
 
-/** The next reset strictly after `now`. A known window rolls a past reset forward. */
 export function nextResetAt(
   resetsAt: string | null,
   windowMinutes: number | null,
@@ -198,19 +194,16 @@ function resetRank(agent: UsageAgentView, now: number): number {
   return soonestNext(agent.limits, now) ?? Number.POSITIVE_INFINITY
 }
 
-/** The device names of one seat, joined. A merged seat names every device. */
 export function seatDevices(seat: UsageAgentView): string {
   const names = seat.devices && seat.devices.length > 0 ? seat.devices : [seat.device]
   return names.join(', ')
 }
 
-/** The account and devices of one seat, such as "me@example.com · Mac, Home server". */
 export function seatWhere(seat: UsageAgentView): string {
   const devices = seatDevices(seat)
   return seat.account ? `${seat.account} · ${devices}` : devices
 }
 
-/** "Device offline · read 2h ago" for a seat that shows its last reading. Null while online. */
 export function offlineLabel(seat: UsageAgentView, now: number): string | null {
   if (seat.offline !== true) return null
   if (seat.unknown !== null && seat.limits.length === 0) return null
@@ -226,7 +219,6 @@ export type UsageGroup = {
   readonly seats: readonly UsageAgentView[]
 }
 
-/** Seats grouped by agent, in the order the agent's first seat appears. */
 export function groupSeats(seats: readonly UsageAgentView[]): UsageGroup[] {
   const groups = new Map<UsageAgentName, UsageAgentView[]>()
   for (const seat of seats) {

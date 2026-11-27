@@ -5,7 +5,6 @@ const DOCUMENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/
 const WIKI = /(!?)\[\[([^[\]\n]+)\]\]/g
 const MARU_LINK = /(!?)\[([^\]]*)\]\(maru:\/\/document\/([A-Za-z0-9][A-Za-z0-9._:-]*)(#[^)\s]*)?\)/g
 
-/** A document a `[[title]]` can resolve to. Comparison uses NFC. */
 export type LinkTarget = {
   readonly id: string
   readonly title: string
@@ -75,10 +74,6 @@ export function linkTargetsFrom(
   return targets
 }
 
-/**
- * Exact title, then case-insensitive title, then aliases.
- * Two candidates at one step leave the link unresolved. Titles are NFC.
- */
 export function matchTitle(title: string, documents: readonly LinkTarget[]): TitleMatch {
   const wanted = nfc(title).trim()
   if (wanted.length === 0) return { status: 'none' }
@@ -107,7 +102,6 @@ export function resolveTitle(title: string, documents: readonly LinkTarget[]): s
   return match.status === 'one' ? match.id : null
 }
 
-/** Markdown id link. The label drops characters that would break the link. */
 export function documentLink(label: string, id: string, heading?: string | null): string {
   const safe = label.replace(/[[\]\r\n]/g, '').trim()
   const text = safe.length > 0 ? safe : 'Untitled'
@@ -115,7 +109,6 @@ export function documentLink(label: string, id: string, heading?: string | null)
   return `[${text}](maru://document/${id}${fragment})`
 }
 
-/** One link the editor can draw. `wiki` is set for `[[title]]`; `id` for an id link. */
 export type DrawnLink = {
   readonly from: number
   readonly to: number
@@ -124,7 +117,6 @@ export type DrawnLink = {
   readonly wiki: string | null
 }
 
-/** Id links and wiki links in `body`, in order, without overlaps. */
 export function findDocumentLinks(body: string): DrawnLink[] {
   const found: DrawnLink[] = []
   for (const match of body.matchAll(MARU_LINK)) {
@@ -186,7 +178,6 @@ export function documentPath(
   return titles.join('/')
 }
 
-/** Title-only matches. Comparison is NFC and case-insensitive. A prefix ranks first. */
 export function titleHits(
   documents: readonly DocumentRecord[],
   query: string,
@@ -212,11 +203,6 @@ export function titleHits(
   }))
 }
 
-/**
- * A local stand-in for `document.search` (fake mode and tests).
- * Words of three or more characters match case-insensitively. A shorter word
- * matches the title and body as written, after NFC. A title match ranks first.
- */
 export function searchCached(
   documents: readonly CachedDocument[],
   query: string,
@@ -251,7 +237,6 @@ export function searchCached(
   }))
 }
 
-/** Id links to `id`, plus wiki links that name its title and do not resolve. */
 export function backlinksIn(
   id: string,
   documents: readonly CachedDocument[],

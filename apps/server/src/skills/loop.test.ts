@@ -147,7 +147,6 @@ function memorySecrets(): SecretStore {
   };
 }
 
-/** A finished turn with a user request and an assistant reply. */
 function turn(f: Fixture, request = "write the release notes"): string {
   const turnId = randomUUID();
   f.db.prepare(
@@ -214,7 +213,6 @@ function loopOff(f: Fixture): void {
   setLoop(f.db, { key: randomUUID(), enabled: false }, NOW);
 }
 
-/** Make an auto skill through the real path: a verified create, applied by the run. */
 async function seedAuto(f: Fixture, name: string): Promise<void> {
   const first = turn(f);
   const second = turn(f);

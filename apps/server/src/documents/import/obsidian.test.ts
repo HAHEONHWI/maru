@@ -145,7 +145,6 @@ function restamp(root: string, when: Date): void {
   utimesSync(root, when, when);
 }
 
-/** A vault with every §7.4 case: tree, front matter, links, media, and skipped files. */
 function exampleVault(): string {
   const root = mkdtempSync(join(tmpdir(), "maru-vault-"));
   vaults.push(root);

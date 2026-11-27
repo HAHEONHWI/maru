@@ -12,7 +12,6 @@ type WorkName = "device.find" | "device.read";
 
 const AUDIT_MAX = 500;
 
-/** A device that cannot be reached now, in words a bot can pass on. */
 export function deviceOffline(device: Pick<Device, "name">): MethodError {
   return new MethodError(
     "unavailable",
@@ -34,7 +33,6 @@ export async function readOnAnyDevice(services: WorkServices, caller: Caller, pa
   return place(services, device, waitSeconds, "device.read", ask, undefined, (world) => readOnDevice(ask, world));
 }
 
-/** Waits until a joined device has a connection, for at most `waitSeconds`. */
 export async function untilOnline(asks: DeviceAsks, device: Pick<Device, "id" | "name">, waitSeconds: number | undefined): Promise<void> {
   if (asks.online(device.id)) return;
   if (waitSeconds === undefined) throw deviceOffline(device);

@@ -5,7 +5,6 @@ import {
   type SetupPlaceApi,
 } from '../../shared/setup'
 
-/** `connected` runs every stage; `checking` stops in Check; `fail` fails Install. */
 export type FakePlaceMode = 'connected' | 'checking' | 'fail'
 
 const FAIL_REASON =
@@ -68,7 +67,6 @@ export function createFakePlace(mode: FakePlaceMode): SetupPlaceApi {
   }
 }
 
-/** The setup bridge of the desktop app, a fake in fake mode, or null in a browser preview. */
 export function resolvePlaceApi(): SetupPlaceApi | null {
   const query = new URLSearchParams(window.location.search)
   if (query.get('fake') === '1') return createFakePlace(fakePlaceMode(query))

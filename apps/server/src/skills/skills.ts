@@ -171,14 +171,12 @@ export function descriptionFrom(raw: string): string {
   return "";
 }
 
-/** What is at `skills/<name>` (spec 0036 §Activation). */
 export type SkillFileState =
   | { readonly kind: "none" }
   | { readonly kind: "link" }
   | { readonly kind: "other" }
   | { readonly kind: "file"; readonly content: string; readonly hash: string };
 
-/** The newest version the loop recorded for a skill, when it is not a retire. */
 export interface OwnedVersion {
   readonly version: number;
   readonly hash: string;
@@ -230,18 +228,10 @@ export function skillFileState(dataDir: string, name: string): SkillFileState {
   return { kind: "file", content, hash: skillHash(content) };
 }
 
-/** Whether the file on disk is still the version the loop wrote last. */
 export function isLoopMade(state: SkillFileState, owned: OwnedVersion | null): boolean {
   return owned !== null && state.kind === "file" && state.hash === owned.hash;
 }
 
-/**
- * The only write path for skills. It never writes through a link (every
- * shipped skill is one), never touches a skill the loop did not make, and
- * keeps every version in `<dataDir>/skill-versions/<name>/`.
- * `owned` is the newest non-retire version the loop recorded, `version` the
- * number the new version gets.
- */
 export function applySkillChange(
   dataDir: string,
   change: SkillChange,

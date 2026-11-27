@@ -15,7 +15,6 @@ const CLOSE_NORMAL = 1000;
 const CLOSE_REFUSED = 4401;
 const ANSWER_MS = 10_000;
 
-/** Where the main device went, from the old main device's record. */
 export function movedTo(record: MoveRecord): MovedTo | null {
   if (record.phase !== "handed-over" || record.handedOverAt === null)
     return null;
@@ -26,11 +25,6 @@ export function movedTo(record: MoveRecord): MovedTo | null {
   };
 }
 
-/**
- * On the old main device, now a joined device: answers each `hello` on its
- * port with `moved`, but only to a device whose signature matches a key that
- * was paired at the move (spec 0038). Every other WebSocket use is refused.
- */
 export function answerMoved(
   server: HttpServer,
   record: MoveRecord,

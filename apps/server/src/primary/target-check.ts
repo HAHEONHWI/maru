@@ -22,10 +22,6 @@ export interface FullCheckSource extends CheckSource {
   readonly targets: CarryTargets | null;
 }
 
-/**
- * `primary.check` with the target section: the facts the target reports about
- * itself, and what happens to the secrets. Changes nothing on either machine.
- */
 export async function checkWithTarget(
   source: FullCheckSource,
   params: Params<"primary.check">,
@@ -70,7 +66,6 @@ export async function checkWithTarget(
   };
 }
 
-/** The target blockers of spec 0038, Check, from what the target reports. */
 export function factBlockers(
   name: string,
   facts: TargetFacts,
@@ -104,7 +99,6 @@ export function factBlockers(
   return blockers.map(on);
 }
 
-/** The name of each stored secret that would need its key or sign-in again. */
 export function lostSecretNames(
   db: DatabaseSync,
   ids: readonly string[],

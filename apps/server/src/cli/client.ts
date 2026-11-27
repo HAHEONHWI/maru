@@ -16,7 +16,6 @@ import { JOIN_STATES, type DaemonStatus } from "../daemon/status.js";
 import { DaemonError } from "../daemon/errors.js";
 
 const REQUEST_TIMEOUT_MS = 2_000;
-/** worker.start and worker.rerun wait on an ssh capacity probe (up to 15s) and the launch. */
 const LAUNCH_TIMEOUT_MS = 30_000;
 const LAUNCH_METHODS = new Set<MethodName>(["worker.start", "worker.rerun"]);
 

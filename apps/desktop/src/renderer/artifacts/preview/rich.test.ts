@@ -35,7 +35,6 @@ function installCodeMirrorDom(): void {
       },
     }) as unknown as DOMRectList
   document.elementFromPoint = () => null
-  // jsdom has no SVG text metrics. Mermaid needs them to lay out a diagram.
   const svgProto = SVGElement.prototype as SVGElement & {
     getComputedTextLength(): number
     getBBox(): DOMRect

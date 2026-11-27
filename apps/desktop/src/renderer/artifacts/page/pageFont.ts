@@ -5,7 +5,6 @@ import { registerDocumentEditorExtension } from '../extensions'
 
 const codeFont = Decoration.mark({ class: 'cm-page-code' })
 
-/** Monospace only on code spans and fenced code. The rest of the page stays the UI font. */
 const pageCodeFont = StateField.define<DecorationSet>({
   create: buildCodeFont,
   update(decorations, transaction) {

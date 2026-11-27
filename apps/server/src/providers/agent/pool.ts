@@ -38,13 +38,7 @@ export function statusTimeoutText(ms: number): string {
     ms >= 1_000 ? `${String(Math.round(ms / 1_000))}s` : `${String(ms)}ms`;
   return `the engine did not answer the status check in ${amount}`;
 }
-/**
- * While the model writes a tool call's input, Claude Code sends nothing: the adapter announces the call
- * when it starts and sends the input only when it is complete. A long file can take minutes. The turn
- * hears from such a call this often, so the stream's idle timer does not end it.
- */
 export const WRITING_BEAT_MS = 20_000;
-/** The longest one turn's tool input is written before the idle timer counts again. */
 export const WRITING_MAX_MS = 15 * 60_000;
 
 let writingBeatMs: number | null = null;
@@ -53,7 +47,6 @@ export function setAgentWritingBeatMs(next: number | null): void {
   writingBeatMs = next;
 }
 
-/** Tool calls a model may still make after the step limit, each refused with the note, before the turn is cut. */
 const CALLS_AFTER_LIMIT = 2;
 
 const CANCEL_GRACE_MS = 200;
@@ -81,9 +74,7 @@ export type AgentSession = AgentCommand & {
   readonly request: ModelRequest;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly onActivity: () => void;
-  /** Each piece of the reply as Claude Code sends it. */
   readonly onText?: (text: string) => void;
-  /** The text sent so far became a tool call's narration. */
   readonly onTextTaken?: () => void;
   readonly onUsage?: (windows: readonly UsageWindow[]) => void;
 };
@@ -105,9 +96,7 @@ type Entry = {
   onText: (text: string) => void;
   onTextTaken: () => void;
   onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
-  /** Whether the adapter said it takes image blocks in a prompt. */
   imagesInPrompt: boolean;
-  /** Tool calls whose input the model is still writing, by ACP tool call id. */
   writing: Set<string>;
   writingSince: number;
   writingBeat: ReturnType<typeof setInterval> | undefined;
@@ -405,8 +394,6 @@ async function startEntry(
     if (field(initialized, "protocolVersion") !== 1) {
       throw new AgentError("the agent protocol is not version 1", null, null);
     }
-    // The adapter's own answer decides whether a prompt may carry images; an adapter that stays silent
-    // gets the text fallback rather than blocks it would reject.
     entry.imagesInPrompt =
       field(initialized, "agentCapabilities", "promptCapabilities", "image") === true;
     if (entry.stopped)
@@ -496,7 +483,6 @@ function onNotify(entry: Entry, method: string, params: unknown): void {
   if (sessionId === undefined || sessionId !== entry.sessionId) return;
   const update = field(params, "update");
   const kind = text(field(update, "sessionUpdate"));
-  // Every update of the session shows the agent at work: thinking, a tool call, a plan, as well as text.
   entry.onActivity();
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
@@ -517,7 +503,6 @@ function onNotify(entry: Entry, method: string, params: unknown): void {
     noteToolCall(entry, kind, update);
 }
 
-/** A tool call is being written from its `tool_call` until it runs (`tools/call`) or an update says it ended. */
 function noteToolCall(entry: Entry, kind: string, update: unknown): void {
   const id = text(field(update, "toolCallId"));
   if (id === undefined) return;
@@ -610,14 +595,12 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
   entry.pendingText = "";
   if (narration.length > 0) entry.onTextTaken();
   if (entry.limited) {
-    // The model was told to stop and answer. It gets the note again a few times before the turn is cut.
     entry.callsAfterLimit += 1;
     if (entry.callsAfterLimit <= CALLS_AFTER_LIMIT) return toolContent(STEP_LIMIT_NOTE, true);
     cancelSession(entry);
     scheduleKill(entry);
     return toolContent(STEP_LIMIT_NOTE, true);
   }
-  // The call's input is complete once it runs.
   stopWriting(entry);
   entry.onActivity();
   const run = entry.runTool;

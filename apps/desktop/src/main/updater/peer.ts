@@ -2,7 +2,6 @@ import { MIN_SERVER_VERSION } from '@chaeyn/maru-protocol'
 import type { MaruServerService } from '../server/service'
 import type { ServerPeer } from './joint'
 
-/** The paired server through the live connection. A server that is not connected has no version. */
 export function maruServerPeer(
   server: Pick<MaruServerService, 'view' | 'call'>,
   appVersion: string,

@@ -4,7 +4,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** JSON with sorted object keys, so two devices compare a property the same way. */
 export function stableJson(value: unknown): string {
   return JSON.stringify(sorted(value))
 }
@@ -17,7 +16,6 @@ function sorted(value: unknown): unknown {
   return out
 }
 
-/** A Yjs value a map or array can store. Objects and arrays become shared types. */
 export function toShared(value: unknown): unknown {
   if (
     value === null ||
@@ -40,7 +38,6 @@ export function toShared(value: unknown): unknown {
   return null
 }
 
-/** Walk a Yjs value back to JSON. */
 export function yToJson(value: unknown): unknown {
   if (value instanceof Y.Map) {
     const out: Record<string, unknown> = {}

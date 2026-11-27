@@ -6,18 +6,12 @@ export const OSASCRIPT = "/usr/bin/osascript";
 
 export type HelperAccess = Readonly<Record<ICloudService, string>>;
 
-/** What the helper prints: one JSON line. */
 export type HelperAnswer =
   | { readonly ok: true; readonly result: unknown }
   | { readonly ok: false; readonly denied: ICloudService; readonly state: string }
   | { readonly ok: false; readonly missing: ICloudService }
   | { readonly ok: false; readonly error: string };
 
-/**
- * Runs the helper with `osascript -l JavaScript`. The request is a JSON literal in front of the
- * script on stdin, so no value is a process argument. Nothing here needs an entitlement of its own:
- * macOS asks the person once per service, and Mail is reached through Apple Events.
- */
 export async function runHelper(run: CommandRunner, request: Readonly<Record<string, unknown>>): Promise<HelperAnswer> {
   const script = `var REQUEST = ${JSON.stringify(request)};\n${HELPER_SOURCE}`;
   let output: Awaited<ReturnType<CommandRunner>>;
@@ -39,11 +33,6 @@ export async function runHelper(run: CommandRunner, request: Readonly<Record<str
   return parsed as HelperAnswer;
 }
 
-/**
- * JavaScript for Automation. EventKit for Calendar and Reminders, the Contacts framework for
- * Contacts, and Mail's scripting dictionary for the iCloud account in Mail (read only).
- * Requests arrive already checked by plan.ts; this script only reads and writes.
- */
 export const HELPER_SOURCE = String.raw`
 ObjC.import("Foundation");
 ObjC.import("EventKit");

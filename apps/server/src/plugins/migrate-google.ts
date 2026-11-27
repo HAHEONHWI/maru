@@ -32,13 +32,6 @@ type SplitTarget = {
 
 type SplitSecrets = Pick<SecretStore, "locked" | "delete">;
 
-/**
- * Turn one installed catalog plugin named `google` into Gmail, Google Calendar,
- * and Google Drive. Connector ids stay, so connections and tool rules stay.
- * A key sign-in does not apply to the gateway, so those rows become `needs_auth`
- * and an unlocked store drops the secret. A folder plugin named `google` is left
- * alone. A second start does nothing.
- */
 export async function migrateGoogleSplit(
   db: DatabaseSync,
   dataDir: string,

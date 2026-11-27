@@ -1,10 +1,5 @@
 import type { MethodName } from "./methods.js";
 
-/**
- * Methods that change nothing on the server. While the main device is moving,
- * the server answers these and refuses every other method, so a method that is
- * added later is refused until it is listed here (spec 0038, Lock).
- */
 export const READ_METHODS = [
   "app.version",
   "bot.list",

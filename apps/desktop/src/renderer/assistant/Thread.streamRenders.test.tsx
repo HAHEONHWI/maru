@@ -7,8 +7,6 @@ import type { AssistantState, AssistantStore } from './store'
 import { Thread, type ThreadItem } from './Thread'
 import { UiProvider } from './ui'
 
-// A bubble with no speaker asks for the appearance of '' once per render, so these calls count
-// bubble renders.
 const bubbleRenders = vi.hoisted(() => ({ count: 0 }))
 
 vi.mock('./agentAppearance', async (importOriginal) => {

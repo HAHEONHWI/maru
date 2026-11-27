@@ -89,11 +89,6 @@ net
   .listen(Number(local), '127.0.0.1')
 `
 
-/**
- * Writes an executable `ssh` stand-in that serves `-L 127.0.0.1:<local>:127.0.0.1:<remote>` by
- * proxying to the remote port on this machine. `FAKE_SSH_MODE=password` makes it refuse like a
- * host that only offers a password; `FAKE_SSH_PIDS` names a file that collects each start's pid.
- */
 export async function writeFakeSsh(dir: string): Promise<string> {
   const path = join(dir, 'ssh')
   await writeFile(path, `#!${process.execPath}\n${FAKE_SSH}`, { mode: 0o755 })

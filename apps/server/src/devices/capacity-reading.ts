@@ -1,8 +1,6 @@
 import { availableParallelism, freemem, loadavg, totalmem } from "node:os";
 import type { DeviceCapacity } from "@chaeyn/maru-protocol";
 
-// Kept apart from capacity.ts so `maru device` can read and print capacity without loading the database code.
-
 const BYTES_PER_GIGABYTE = 1024 ** 3;
 
 export type CapacityReading = Omit<DeviceCapacity, "reportedAt">;

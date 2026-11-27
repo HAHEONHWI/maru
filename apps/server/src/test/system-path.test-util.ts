@@ -7,11 +7,6 @@ const SYSTEM_DIRS = ["/usr/bin", "/bin"];
 
 let cached: string | undefined;
 
-/**
- * The folders a test PATH ends with. Where tmux is not in one of them
- * (Homebrew on macOS), a temporary folder that holds only a link to tmux is
- * added, so the rest of that folder's tools stay off the PATH.
- */
 export function systemPath(): string {
   cached ??= [...SYSTEM_DIRS, ...tmuxDir()].join(delimiter);
   return cached;

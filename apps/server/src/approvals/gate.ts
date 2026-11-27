@@ -47,7 +47,6 @@ const WORKER_METHODS: ReadonlySet<string> = new Set([
   "worker.dismiss",
 ]);
 
-/** A bot's desktop, here or on a joined device. Full access covers it, and an action that sends still stops in `desktop.call`. */
 const DESKTOP_METHODS: ReadonlySet<string> = new Set([
   "desktop.list",
   "desktop.start",

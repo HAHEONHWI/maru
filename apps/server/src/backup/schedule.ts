@@ -26,7 +26,6 @@ const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const NOTICE_ID = "backup";
 const EPOCH = "1970-01-01T00:00:00.000Z";
 
-/** Device number of a path, or null when it cannot be read. Tests pass a fake. */
 export type DeviceOf = (path: string) => Promise<number | null>;
 
 export interface BackupHost {
@@ -50,7 +49,6 @@ interface StoredSchedule {
   readonly at: string;
   readonly keep: number;
   readonly sameDisk: boolean;
-  /** When the owner set this schedule. A slot at or before this instant has not come due. */
   readonly armedAt: string;
 }
 
@@ -75,10 +73,6 @@ export function hasBackupFolder(db: DatabaseSync): boolean {
   return readStored(db) !== null;
 }
 
-/**
- * What `document.list` reports. A folder on the same disk never counts, and neither
- * does a copy that was taken while the folder was on that disk.
- */
 export function readBackupState(db: DatabaseSync): { at: string | null; documentSeq: number } {
   if (readStored(db)?.sameDisk === true) return { at: null, documentSeq: 0 };
   const hidden = new Set(sameDiskIds(db));
@@ -154,12 +148,10 @@ export async function setBackupSchedule(
   return { schedule, warning: warningOf(schedule) };
 }
 
-/** One backup now, when a schedule is stored. A failure writes the error and one notice. */
 export async function runScheduledBackup(host: BackupHost): Promise<void> {
   await exclusive(host.db, () => attemptBackup(host));
 }
 
-/** Runs the backup when today's scheduled time has passed and this slot has not been tried. */
 export async function runDueBackup(host: BackupHost): Promise<void> {
   await exclusive(host.db, async () => {
     if (!isDue(host.db, host.now())) return;

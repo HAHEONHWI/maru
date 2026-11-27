@@ -29,7 +29,6 @@ interface RememberedAdd {
   readonly id: string;
 }
 
-/** The plaintext exists only here, so a replay of the same key in this process can show it again. */
 const rememberedAdds = new WeakMap<DatabaseSync, Map<string, RememberedAdd>>();
 const rememberedRemoves = new WeakMap<DatabaseSync, Set<string>>();
 
@@ -82,10 +81,6 @@ export function removeMcpToken(db: DatabaseSync, now: string, id: string, key: s
   memory.add(key);
 }
 
-/**
- * A missing, wrong, or revoked bearer is null, with no way to tell those apart.
- * A match records last use before the request is served.
- */
 export function authenticateMcpToken(db: DatabaseSync, now: string, token: string): McpTokenAuth | null {
   if (!TOKEN_PATTERN.test(token)) return null;
   const row = db.prepare("SELECT id, name, scope, revoked FROM mcp_tokens WHERE hash = ?").get(hashMcpToken(token));

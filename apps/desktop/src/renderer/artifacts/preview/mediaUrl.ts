@@ -9,7 +9,6 @@ import {
 const MEDIA_ID = /^[0-9a-f]{64}$/
 const MEDIA_REF = /^maru:\/\/media\/([0-9a-f]{64})$/
 
-/** Parts of a short-lived signed `GET /media/<id>` query. The editor does not sign. */
 export type MediaSignature = {
   readonly origin: string
   readonly device: string
@@ -25,7 +24,6 @@ export function mediaIdFromMarkdown(url: string): string | null {
   return MEDIA_REF.exec(url)?.[1] ?? null
 }
 
-/** `origin/media/<id>?device&expires&signature`, or null when the parts are not usable. */
 export function signedMediaUrl(id: string, sign: MediaSignature): string | null {
   if (!MEDIA_ID.test(id)) return null
   if (sign.device.trim() === '' || sign.signature.trim() === '') return null
@@ -45,7 +43,6 @@ export function signedMediaUrl(id: string, sign: MediaSignature): string | null 
   return url.toString()
 }
 
-/** Image address the preview may put on an `img`. Other schemes stay source text. */
 export function previewImageSource(raw: string, sign: MediaSignature | null): string | null {
   const id = mediaIdFromMarkdown(raw)
   if (id) return mediaPreviewUrl(id) ?? (sign ? signedMediaUrl(id, sign) : null)

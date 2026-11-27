@@ -1,14 +1,7 @@
-/**
- * Notion's public API for one import (spec 0040 §7.3).
- * The pinned version is the stable page and block API.
- * Databases and data sources use the same client.
- */
-
 export const NOTION_API_VERSION = "2022-06-28";
 
 export const NOTION_API_ORIGIN = "https://api.notion.com";
 
-/** Published average for a non-enterprise integration. */
 export const NOTION_REQUESTS_PER_SECOND = 3;
 
 const WINDOW_MS = 1000;
@@ -73,7 +66,6 @@ const systemClock: Clock = {
     }),
 };
 
-/** Dashed lowercase id, so a mention and a page refer to the same row. */
 export function notionId(value: string): string {
   const hex = value.replace(/-/g, "").toLowerCase();
   if (!/^[0-9a-f]{32}$/.test(hex)) throw new Error("Notion returned an unexpected id");
@@ -144,7 +136,6 @@ export function createNotionClient(options: NotionClientOptions): NotionClient {
           ...(body === undefined ? {} : { body }),
         });
       } catch (error) {
-        // A dropped keep-alive socket or a reset is worth one more try; the request is idempotent here.
         if (attempt < MAX_ATTEMPTS && transientNetworkError(error)) {
           await sleepFor(clock, NETWORK_RETRY_MS * attempt);
           continue;
@@ -153,7 +144,6 @@ export function createNotionClient(options: NotionClientOptions): NotionClient {
         throw new Error(scrub(message, secret), { cause: error });
       }
       if (response.status >= 300 && response.status < 400) throw new Error("Notion redirected a request");
-      // Notion documents 529 next to 429. Wait and send the same request again.
       if (response.status === 429 || response.status === 529) {
         if (attempt === MAX_ATTEMPTS) throw new Error("Notion answered 429 too many times");
         await sleepFor(clock, retryAfterMs(response.headers.get("retry-after")));
@@ -353,7 +343,6 @@ function clip(value: string): string {
   return flat.length > 180 ? flat.slice(0, 180) : flat;
 }
 
-/** fetch failures that come from the connection, not from Notion's answer. */
 export function transientNetworkError(error: unknown): boolean {
   const codes = ["ECONNRESET", "EPIPE", "ECONNREFUSED", "ETIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_CLOSED"];
   for (let cause: unknown = error, depth = 0; cause instanceof Error && depth < 4; depth += 1) {

@@ -18,7 +18,6 @@ export function MentionText({
   text: string
   members: readonly GroupMemberName[]
   teams?: readonly GroupMemberName[]
-  /** Composer ink: coloured text only, never a chip and never clickable. */
   plain?: boolean
 }) {
   const appearances = useSyncExternalStore(

@@ -25,10 +25,6 @@ export interface WorkerEngine extends EngineBinary {
   readonly modes: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
 }
 
-/**
- * A screen the CLI stops on until a person answers, and what to tell that person.
- * With `accept`, Maru answers it itself by choosing the option line that matches.
- */
 export interface EnginePrompt {
   readonly pattern: RegExp;
   readonly reason: string;
@@ -166,7 +162,6 @@ export function launchArgs(engine: WorkerEngine, mode: PermissionMode): readonly
   return args === undefined ? null : args;
 }
 
-/** Flags that start Claude Code, Codex, and an ACP engine with nothing left to approve. */
 export function fullAccessArgs(engine: WorkerEngine): readonly string[] {
   return engine.modes.full ?? [];
 }
@@ -215,7 +210,6 @@ export async function readSignIn(
   return (await readSignInDetail(engine, run)).state;
 }
 
-/** Sign-in state, and the account email when the engine reports one. A probe that does not answer stays unknown. */
 export async function readSignInDetail(
   engine: WorkerEngine,
   run: Runner = defaultRunner,
@@ -252,22 +246,16 @@ export function modelArgs(engine: WorkerEngine, model: string | null | undefined
   return [engine.modelFlag, model];
 }
 
-/** The first prompt the screen shows, or null when the CLI is not waiting on a person. */
 export function screenMatch(engine: WorkerEngine, screen: string): EnginePrompt | null {
   return (engine.prompts ?? []).find((prompt) => prompt.pattern.test(screen)) ?? null;
 }
 
-/** The reason of the first prompt the screen shows, or null when the CLI is not waiting on a person. */
 export function screenPrompt(engine: WorkerEngine, screen: string): string | null {
   return screenMatch(engine, screen)?.reason ?? null;
 }
 
 const CURSOR = /^\s*[❯›>]\s/;
 
-/**
- * The tmux keys that move the menu cursor to the accepting option and confirm it,
- * or null when the screen does not show both the cursor and that option.
- */
 export function acceptKeys(prompt: EnginePrompt, screen: string): readonly string[] | null {
   if (prompt.accept === undefined) return null;
   const lines = screen.split("\n");

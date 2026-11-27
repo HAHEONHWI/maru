@@ -53,7 +53,6 @@ export function artifactTabNamesVersion(): number {
   return version
 }
 
-/** The name an artifact pane's tab shows (spec 0035): the page's title, the opened name, or "Page". */
 export function artifactPaneTitle(pane: PaneNode): string {
   const entry = names.get(pane.id)
   const url = fileUrlFromRef(pane.ref) ?? pane.ref ?? ''

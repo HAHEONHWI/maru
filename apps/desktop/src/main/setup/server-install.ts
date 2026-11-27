@@ -98,7 +98,6 @@ export interface PairCodeDeps {
   readonly sleep?: (ms: number) => Promise<void>
 }
 
-/** Asks Maru Server for a pairing code, retrying while a service that just started comes up. */
 export async function issuePairCode(deps: PairCodeDeps): Promise<string | null> {
   const sleep = deps.sleep ?? wait
   for (let attempt = 0; attempt < PAIR_ATTEMPTS; attempt += 1) {

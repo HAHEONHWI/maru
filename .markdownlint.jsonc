@@ -1,5 +1,4 @@
 {
-  // Docs are prose-heavy and partly Korean; keep only structural rules.
   "default": true,
   "MD013": false,
   "MD033": false,

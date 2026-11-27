@@ -1,7 +1,3 @@
-/**
- * Family ranks for task models (spec 0043). A new family is one row.
- * More specific ids are listed before the family they would otherwise match.
- */
 const FAMILIES: readonly { readonly rank: number; readonly test: (id: string) => boolean }[] = [
   { rank: 100, test: (id) => id.startsWith("claude-mythos") },
   { rank: 97, test: (id) => id.startsWith("claude-fable") },
@@ -41,7 +37,6 @@ export function familyRank(id: string): number {
   return FAMILIES.find((family) => family.test(id))?.rank ?? 0;
 }
 
-/** Newest version inside a family. Stays smaller than the gap between family ranks. */
 export function versionScore(id: string): number {
   const numbers = [...id.matchAll(/\d+/g)].map((match) => Number(match[0])).slice(0, 3);
   let score = 0;
@@ -58,10 +53,6 @@ export function strengthOf(id: string): number {
   return familyRank(id) * 1_000_000 + versionScore(id);
 }
 
-/**
- * `medium` when the model lists it, otherwise the closest ladder step.
- * A list with none of those steps uses its middle entry. No levels means null.
- */
 export function closestEffort(levels: readonly string[]): string | null {
   if (levels.length === 0) return null;
   if (levels.includes("medium")) return "medium";
@@ -74,7 +65,6 @@ export function closestEffort(levels: readonly string[]): string | null {
   return indexed[0]?.level ?? null;
 }
 
-/** One account's picks. Standard is the mid family; one family uses its strongest model. */
 export function pickRoles(models: readonly RankedModel[]): RolePick {
   if (models.length === 0) return { deep: null, standard: null, fast: null, visual: null };
   const bestByFamily = new Map<number, string>();

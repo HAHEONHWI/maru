@@ -64,9 +64,7 @@ export async function runMeasurePanesFixture(lean: boolean): Promise<void> {
     slot.appendChild(guest)
     try {
       guest.src = 'about:blank'
-    } catch {
-      // Guest may not accept src until attached in Electron.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
 
   const burst = 'line of output from a busy agent run\r\n'.repeat(20)

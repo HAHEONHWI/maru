@@ -43,7 +43,6 @@ function suggestedName(raw: unknown): string {
   return name.toLowerCase().endsWith('.zip') ? name : `${name}.zip`
 }
 
-/** Saves the folder registered for an entry media id. A page that is not a folder is skipped. */
 export function registerArtifactFolderSave(deps: ArtifactFolderSaveDeps): () => void {
   const read = deps.readFile ?? readFile
   deps.ipc.handle(

@@ -91,13 +91,6 @@ export const WORKER_CAPABILITIES = [
 
 export type WorkerCapability = (typeof WORKER_CAPABILITIES)[number];
 
-/**
- * How Desktop delivers steer/stop/rerun to the worker.
- * - `file`: launcher polls `work/jobs/<id>.control.json` (local tmux/background agents).
- * - `session`: Gateway `sessions.send` / `sessions.abort` on the child session (subagents).
- * - `provider`: the Cursor Cloud / GitHub adapter drains the same inbox file and
- *   calls the provider's follow-up, stop, cancel, or re-run API.
- */
 export type WorkerControlChannel =
   | { readonly kind: "file"; readonly path: string }
   | { readonly kind: "session"; readonly sessionKey: string }
@@ -107,10 +100,6 @@ export type WorkerControlChannel =
       readonly remoteId: string;
     };
 
-/**
- * One step of a Worker's own conversation, parsed by its writer from what the
- * agent emits (for example Claude Code's session JSONL), never from scrollback.
- */
 export type WorkerTurn =
   | { readonly kind: "user" | "assistant"; readonly text: string }
   | {
@@ -122,10 +111,6 @@ export type WorkerTurn =
 
 export type WorkerAttach = { readonly kind: "tmux"; readonly target: string };
 
-/**
- * Canonical worker record written under `work/jobs/<id>.json`.
- * No secrets, tokens, or personal payloads.
- */
 export type WorkerRecord = {
   readonly version: typeof WORKER_RECORD_VERSION;
   readonly id: string;
@@ -138,9 +123,7 @@ export type WorkerRecord = {
   readonly progress?: string;
   readonly instruction?: string;
   readonly engine?: string;
-  /** Redacted tail of the worker's terminal output, newest last. */
   readonly output?: string;
-  /** The worker's conversation, oldest first, when its engine emits one Maru can parse. */
   readonly transcript?: readonly WorkerTurn[];
   readonly attach?: WorkerAttach;
   readonly links?: WorkerLinks;

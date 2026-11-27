@@ -58,7 +58,6 @@ function reportFile(db: DatabaseSync, dataDir: string): { readonly path: string;
   return { path, markdown: readFileSync(join(dataDir, path, "report.md"), "utf8") };
 }
 
-/** Compare documents across databases. Document ids become titles, and the report document is left out. */
 function snapshot(db: DatabaseSync): string {
   const rows = listDocumentRows(db).filter((row) => row.trashedAt === null && row.title !== "Import report");
   const titles = new Map(rows.map((row) => [row.id, row.title]));

@@ -3,7 +3,6 @@ import { isPlainObject, parse, runCard, type RunCard, type RunOutcome } from "@c
 import { appendEvent } from "../db/database.js";
 import { text, type Row } from "../db/rows.js";
 
-/** The stored run card of an assistant row, or null when the row has none or it does not parse. */
 export function runOf(value: unknown): RunCard | null {
   if (value === undefined || value === null) return null;
   const parsed = parse(runCard, value);
@@ -30,7 +29,6 @@ export function readRunCard(db: DatabaseSync, approvalId: string): StoredRunCard
   };
 }
 
-/** Records the terminal a device card's command runs in, so the card can show it. */
 export function markRunExec(db: DatabaseSync, approvalId: string, exec: string, now: string): void {
   const found = findCard(db, approvalId);
   if (found === null || found.card.outcome !== undefined) return;
@@ -39,12 +37,10 @@ export function markRunExec(db: DatabaseSync, approvalId: string, exec: string, 
   appendEvent(db, { type: "message", ref: found.messageId, createdAt: now });
 }
 
-/** Locks the card with an exit code. A card that already has an outcome stays as it is. */
 export function writeRunOutcome(db: DatabaseSync, approvalId: string, outcome: RunOutcome, now: string): void {
   storeOutcome(db, approvalId, outcome, now);
 }
 
-/** An unanswered run card becomes Dismissed. Expiry and a person's Dismiss both land here. */
 export function markRunDismissed(db: DatabaseSync, approvalId: string, now: string): void {
   storeOutcome(db, approvalId, { by: "dismissed" }, now);
 }

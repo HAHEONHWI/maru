@@ -11,21 +11,16 @@ import {
 import { MethodError } from "../protocol/errors.js";
 import { redactDeviceText } from "./redact.js";
 
-/** How long a command may run when the caller names no limit, in seconds. */
 export const EXEC_DEFAULT_SECONDS = 60;
-/** The most bytes of `stdinFrom` that are piped into a command. */
 export const STDIN_MAX_BYTES = 8 * 1024 * 1024;
 export const FIND_DEFAULT_LIMIT = 100;
 export const FIND_BUDGET_MS = 10_000;
 
-/** Bytes kept of one stream before redaction. The result keeps `DEVICE_TEXT_MAX` characters of them. */
 const KEEP_BYTES = DEVICE_TEXT_MAX * 4;
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", ".git"]);
 
 export interface WorkWorld {
-  /** The environment a command gets. Its `HOME` is where `~` and a relative path start. */
   readonly env: NodeJS.ProcessEnv;
-  /** Replaces the `HOME` of `env`. */
   readonly home?: string;
   readonly findBudgetMs?: number;
 }
@@ -62,7 +57,6 @@ export interface LocalExecResult {
   readonly truncated: boolean;
 }
 
-/** Runs one command on this device. Text piped from `stdinFrom` reaches the command and nothing else. */
 export async function execOnDevice(params: LocalExec, world: WorkWorld, signal?: AbortSignal): Promise<LocalExecResult> {
   const cwd = await folderOf(world, params.cwd ?? undefined);
   const seconds = params.timeoutSeconds ?? EXEC_DEFAULT_SECONDS;
@@ -87,7 +81,6 @@ export async function execOnDevice(params: LocalExec, world: WorkWorld, signal?:
   return { exitCode: ran.code, stdout: stdout.text, stderr: stderr.text, truncated: ran.cut || stdout.cut || stderr.cut };
 }
 
-/** Paths on this device that match a glob. A relative glob starts at the home folder. */
 export async function findOnDevice(params: DeviceParams<"device.find">, world: WorkWorld): Promise<DeviceResult<"device.find">> {
   const home = homeOf(world);
   const limit = params.limit ?? FIND_DEFAULT_LIMIT;
@@ -113,7 +106,6 @@ export async function findOnDevice(params: DeviceParams<"device.find">, world: W
   return { paths: paths.filter((path) => path.length <= 4096).sort(), truncated: more || late };
 }
 
-/** The start of one text file on this device, with secrets masked. */
 export async function readOnDevice(params: DeviceParams<"device.read">, world: WorkWorld): Promise<DeviceResult<"device.read">> {
   const path = expand(homeOf(world), params.path);
   const size = await fileSize(path, params.path);
@@ -294,7 +286,6 @@ function homeOf(world: WorkWorld): string {
   return home !== undefined && home !== "" ? home : homedir();
 }
 
-/** `~` and a relative path start at the home folder. */
 function expand(home: string, path: string): string {
   if (path === "~") return home;
   if (path.startsWith("~/")) return resolve(home, path.slice(2));

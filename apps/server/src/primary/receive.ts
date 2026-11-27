@@ -18,7 +18,6 @@ import { takeMoveMembers, type Manifest } from "./bundle.js";
 import { moveKeyFromPem, openEntries } from "./seal.js";
 import { holding } from "./target.js";
 
-/** Stops and starts Maru Server on the target. `start` installs the service and waits until it answers. */
 export interface TargetService {
   readonly stop: () => Promise<void>;
   readonly start: () => Promise<void>;
@@ -27,18 +26,12 @@ export interface TargetService {
 export interface ReceiveInput {
   readonly dataDir: string;
   readonly move: string;
-  /** `GET /move/<id>/bundle` on the source, reached through the reverse forward. */
   readonly from: string;
   readonly token: string;
   readonly service: TargetService;
   readonly fetch?: typeof fetch;
 }
 
-/**
- * `maru primary receive`: pulls the bundle, checks it as `maru restore` does,
- * restores it with the two device row changes and `arrival.json` with the hold,
- * then starts the service. A second run replaces the held copy.
- */
 export async function receiveBundle(
   input: ReceiveInput,
 ): Promise<ArrivalRecord> {
@@ -120,7 +113,6 @@ async function download(input: ReceiveInput, file: string): Promise<void> {
   });
 }
 
-/** Opens the blob once in memory to refuse a changed one, then keeps it sealed for the held daemon. */
 async function keepSealed(
   stage: string,
   manifest: Manifest,
@@ -134,7 +126,6 @@ async function keepSealed(
   await writeFile(join(stage, STAGE_SEALED), sealed, { mode: FILE_MODE });
 }
 
-/** The target's row becomes the primary and the source's row a joined device with its new key. No id changes. */
 function applyRowChanges(database: string, manifest: Manifest): void {
   const db = new DatabaseSync(database);
   try {

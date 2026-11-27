@@ -3,13 +3,11 @@ import { whitespaceNormalize } from "./plaintext.js";
 const SOURCE_LINK = /\[([^\]]*)\]\(maru:\/\/source\/([^)#\s]+)(#[^)\s]*)?\)/g;
 const DOCUMENT_LINK = /\[([^\]]*)\]\(maru:\/\/document\/([^)#\s]+)(#[^)\s]*)?\)/g;
 
-/** A Markdown link whose target is still a source id. */
 export function sourceLink(label: string, sourceId: string, heading?: string): string {
   const suffix = heading === undefined || heading.length === 0 ? "" : `#${heading}`;
   return `[${label}](maru://source/${encodeURIComponent(sourceId)}${suffix})`;
 }
 
-/** The stored id form (spec 0040 §2.4). */
 export function documentLink(label: string, documentId: string, heading?: string): string {
   const suffix = heading === undefined || heading.length === 0 ? "" : `#${heading}`;
   return `[${label}](maru://document/${documentId}${suffix})`;
@@ -28,7 +26,6 @@ function headingOf(raw: string | undefined): string | undefined {
   return raw.slice(1);
 }
 
-/** Rewrite imported targets to `maru://document/<id>`. Unknown targets stay. */
 export function resolveSourceLinks(body: string, sourceToDocument: ReadonlyMap<string, string>): string {
   SOURCE_LINK.lastIndex = 0;
   return body.replace(SOURCE_LINK, (full, label: string, encoded: string, hash: string | undefined) => {
@@ -40,10 +37,6 @@ export function resolveSourceLinks(body: string, sourceToDocument: ReadonlyMap<s
   });
 }
 
-/**
- * Source links and document links of known targets both become `maru://document/<id>`,
- * then whitespace is collapsed. Two imports of the same words compare equal.
- */
 export function canonicalBody(body: string, sourceToDocument: ReadonlyMap<string, string>): string {
   const resolved = resolveSourceLinks(body, sourceToDocument);
   DOCUMENT_LINK.lastIndex = 0;
@@ -55,7 +48,6 @@ export interface UnresolvedLink {
   readonly target: string;
 }
 
-/** Source links still in a body after resolution. */
 export function unresolvedSourceLinks(body: string): UnresolvedLink[] {
   const found: UnresolvedLink[] = [];
   SOURCE_LINK.lastIndex = 0;
@@ -68,7 +60,6 @@ export function unresolvedSourceLinks(body: string): UnresolvedLink[] {
   return found;
 }
 
-/** Document links and leftover source links, for the report's internal-link count. */
 export function internalLinkCount(body: string): number {
   const documents = body.match(/maru:\/\/document\//g);
   const sources = body.match(/maru:\/\/source\//g);

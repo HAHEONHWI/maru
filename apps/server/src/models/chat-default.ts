@@ -1,7 +1,3 @@
-/**
- * Default chat model and effort levels shipped in catalog/models.json.
- * The manifest parser ignores these fields, so this module reads them itself.
- */
 import { readFileSync } from "node:fs";
 import {
   bundledManifest,
@@ -78,15 +74,10 @@ function firstCurrent(manifest: ModelManifest): CatalogModel | null {
   return null;
 }
 
-/** Effort levels the catalog lists for a model id. Empty when the catalog is silent. */
 export function manifestEfforts(id: string): readonly string[] {
   return readBundle().efforts[id] ?? [];
 }
 
-/**
- * The catalog's default chat model, when that slug is in the active manifest.
- * Otherwise the first current model. Null when the manifest has none.
- */
 export function manifestChatDefault(): ChatDefault | null {
   const manifest = currentManifest();
   const wanted = readBundle().slug;
@@ -101,7 +92,6 @@ export function manifestChatDefault(): ChatDefault | null {
   };
 }
 
-/** The shipped catalog, ignoring a manifest installed only for a test. */
 export function bundledChatDefault(): ChatDefault | null {
   const manifest = bundledManifest();
   const wanted = readBundle().slug;

@@ -83,9 +83,7 @@ export function finishHookTurn(db: DatabaseSync, nowIso: string, end: HookEnd): 
     try {
       drain(host, hookId);
       host.hub.flush();
-    } catch {
-      // The database may already be closed. The next start runs what is still queued.
-    }
+    } catch {} // oxlint-disable-line no-empty
   });
 }
 

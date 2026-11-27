@@ -5,7 +5,6 @@ import { text } from "../db/rows.js";
 import { loadDocumentDoc } from "./docs.js";
 import { readDocumentRow, readDocumentUpdates } from "./record.js";
 
-/** Author `maru artifact write` sends on `document.push`. A push with no author stores no revision. */
 export const DOCUMENT_WRITE_AUTHOR = "local";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,7 +24,6 @@ interface RevisionInput {
   readonly props: string;
   readonly author: string;
   readonly at: string;
-  /** `document_updates.seq` of the write this snapshot precedes. The id is `rev-<writeSeq>`. */
   readonly writeSeq: number;
 }
 
@@ -37,11 +35,6 @@ interface Span {
   readonly suffix: string;
 }
 
-/**
- * Store the body and props from before an agent, bot, or import write.
- * Callers that already hold a transaction commit with their write.
- * The id records `writeSeq` so revert can tell that write from later typing.
- */
 export function storeDocumentRevision(db: DatabaseSync, input: RevisionInput): string {
   if (input.author.length === 0) throw new Error("revision author is empty");
   const id = `rev-${String(input.writeSeq)}`;
@@ -81,7 +74,6 @@ export function readDocumentRevision(db: DatabaseSync, documentId: string, revis
   };
 }
 
-/** Delete revisions older than `days`. Returns how many rows went away. */
 export function trimDocumentRevisions(db: DatabaseSync, now: Date, days = 30): number {
   const cutoff = new Date(now.getTime() - days * DAY_MS).toISOString();
   return withTransaction(db, () => {
@@ -90,7 +82,6 @@ export function trimDocumentRevisions(db: DatabaseSync, now: Date, days = 30): n
   });
 }
 
-/** The oldest write a revision still points at, so compaction can leave that update in place. */
 export function keptUpdateSeq(db: DatabaseSync, documentId: string): number | null {
   const rows = db.prepare("SELECT id FROM document_revisions WHERE document = ?").all(documentId);
   let oldest: number | null = null;
@@ -110,10 +101,6 @@ export function revisionWriteSeq(id: string): number | null {
   return seq;
 }
 
-/**
- * The body just after the write this revision stored, or null when that update
- * was compacted away and the span can no longer be separated from later typing.
- */
 export function bodyAfterWrite(db: DatabaseSync, documentId: string, revisionId: string): string | null {
   const seq = revisionWriteSeq(revisionId);
   if (seq === null) return null;
@@ -128,11 +115,6 @@ export function bodyAfterWrite(db: DatabaseSync, documentId: string, revisionId:
   return doc.getText("body").toJSON();
 }
 
-/**
- * The body after undoing the write from `before` to `after`.
- * Typing in `current` that sits outside that write's span is kept.
- * `after` null means the write can no longer be located, so the result is `before`.
- */
 export function textAfterRevert(before: string, after: string | null, current: string): string {
   if (after === null) return before;
   if (before === after) return current;

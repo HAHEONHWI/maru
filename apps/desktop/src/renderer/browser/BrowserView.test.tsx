@@ -10,7 +10,6 @@ import { resetGuestRegistry } from './guestRegistry'
 
 beforeEach(() => {
   resetGuestRegistry()
-  // jsdom reports no window focus; the app window has it unless a test says otherwise.
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   const original = document.createElement.bind(document)
   vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
@@ -164,7 +163,6 @@ describe('BrowserView', () => {
     fireEvent.keyDown(address, { key: 'Enter' })
     expect(loadURL).not.toHaveBeenCalled()
     fireEvent.change(address, { target: { value: 'ftp://example.com/file' } })
-    // The only row is a search, so Enter searches instead of refusing.
     fireEvent.keyDown(address, { key: 'Enter' })
     expect(loadURL).toHaveBeenCalledWith(
       'https://www.google.com/search?q=ftp%3A%2F%2Fexample.com%2Ffile',

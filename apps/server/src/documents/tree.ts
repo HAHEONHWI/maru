@@ -6,12 +6,6 @@ import { readDocumentRow, type DocumentRow } from "./record.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Move `id` under `parent` at `position`.
- * A cycle, including a move into the document's own subtree, is `conflict`.
- * A row whose parent is a collection cannot leave that collection.
- * A missing document or parent is `not_found`.
- */
 export function moveDocument(
   db: DatabaseSync,
   id: string,
@@ -38,22 +32,14 @@ export function moveDocument(
   });
 }
 
-/** Set `trashed_at` on `id` and every descendant that is not already trashed. */
 export function trashSubtree(db: DatabaseSync, id: string, at: string, updatedBy: string): DocumentRow {
   return setTrash(db, id, at, updatedBy, true);
 }
 
-/** Clear `trashed_at` on `id` and every descendant that is trashed. */
 export function restoreSubtree(db: DatabaseSync, id: string, at: string, updatedBy: string): DocumentRow {
   return setTrash(db, id, at, updatedBy, false);
 }
 
-/**
- * Delete documents trashed for at least `days`, children first.
- * A child that is still live is reparented onto the nearest ancestor that stays,
- * so the expired document can go. Updates, links, revisions, and media references go with it.
- * Returns the deleted ids. Each one has a `document` event, which replays as a delete.
- */
 export function purgeTrashedDocuments(db: DatabaseSync, now: Date, days = 30): string[] {
   const cutoff = new Date(now.getTime() - days * DAY_MS).toISOString();
   return withTransaction(db, () => {
@@ -217,11 +203,6 @@ function deleteDocument(db: DatabaseSync, id: string, at: string): void {
   appendEvent(db, { type: "document", ref: id, createdAt: at });
 }
 
-/**
- * External-content FTS5 answers a rowid query from the documents table even when
- * that row was never indexed. Deleting it then reports the database as malformed,
- * so membership is read from the index itself.
- */
 function dropSearch(db: DatabaseSync, id: string): void {
   const located = db.prepare("SELECT rowid FROM documents WHERE id = ?").get(id);
   const rowid = located?.rowid;

@@ -31,7 +31,6 @@ export type SaveModelChainInput = {
   agentId: string
   primary: string
   fallbacks: string[]
-  /** Omitted leaves the bot's effort unchanged. Null clears it. */
   effort?: string | null
 }
 

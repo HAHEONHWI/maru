@@ -99,7 +99,6 @@ function removePane(root: LayoutNode, id: string): LayoutNode | null {
   return { ...root, children, sizes: normalizeSizes(sizes) }
 }
 
-/** The chat is already the whole layout, or the left column of the root row. */
 export function fixedChatPane(tree: LayoutNode): PaneNode | null {
   const chats = listChats(tree)
   if (chats.length !== 1) return null
@@ -168,10 +167,6 @@ function placeChat(
   }
 }
 
-/**
- * A saved layout kept the chat as a normal pane. Open it with that chat fixed
- * on the left and every other pane beside it. A popped-out chat docks back.
- */
 export function fixSavedLayout<T extends SavedLayout>(doc: T): T {
   const poppedChats = doc.poppedOut.filter((entry) => entry.pane.kind === 'chat')
   const poppedRest = doc.poppedOut.filter((entry) => entry.pane.kind !== 'chat')

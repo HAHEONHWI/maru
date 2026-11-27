@@ -33,9 +33,7 @@ function resolvePaneUrl(ref: string | null): string {
   try {
     const url = new URL(shown)
     if (url.protocol === 'http:' || url.protocol === 'https:') return shown
-  } catch {
-    // not a URL
-  }
+  } catch {} // oxlint-disable-line no-empty
   return ''
 }
 

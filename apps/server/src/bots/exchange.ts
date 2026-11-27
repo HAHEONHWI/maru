@@ -5,14 +5,12 @@ import { text } from "../db/rows.js";
 
 export type { Exchange };
 
-/** A stored exchange object, or null when the row is not part of one. */
 export function readExchange(value: unknown): Exchange | null {
   if (value === undefined || value === null) return null;
   const parsed = parse(exchange, value);
   return parsed.ok ? parsed.value : null;
 }
 
-/** The exchange already on a bot turn, or null when that turn has none. */
 export function exchangeOnTurn(db: DatabaseSync, turnId: string): Exchange | null {
   const rows = db.prepare("SELECT data FROM messages WHERE turn_id = ? AND kind = 'event'").all(turnId);
   for (const row of rows) {
@@ -24,10 +22,6 @@ export function exchangeOnTurn(db: DatabaseSync, turnId: string): Exchange | nul
   return null;
 }
 
-/**
- * Continues the exchange of the turn named by a `reply:` key.
- * A first message starts a new one. `bots` is sorted so both chats agree.
- */
 export function exchangeForDelivery(db: DatabaseSync, key: string, senderId: string, recipientId: string): Exchange {
   if (key.startsWith("reply:")) {
     const found = exchangeOnTurn(db, key.slice("reply:".length));

@@ -1,12 +1,3 @@
-/**
- * One image as a model can receive it: the media type and the base64 bytes. A file is an image by its
- * magic bytes, never by its name, so a PNG saved as `.txt` is still sent as a picture and a text file
- * named `.png` is still read as text.
- *
- * The limit keeps a single image inside a provider's per-image allowance (5 MB for Anthropic) and keeps
- * one base64 payload from turning a JSON-RPC line into hundreds of megabytes. An image over the limit is
- * refused with a message that tells the model what to do, never by failing the turn.
- */
 export const IMAGE_LIMIT_BYTES = 5 * 1024 * 1024;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -17,7 +8,6 @@ export type ImagePayload =
   | { readonly kind: "too-large"; readonly mediaType: string; readonly bytes: number }
   | { readonly kind: "not-an-image" };
 
-/** An image content block: ACP prompt and MCP tool result use the same fields. */
 export function imageContent(media: { readonly mediaType: string; readonly data: string }): {
   readonly type: "image";
   readonly mimeType: string;
@@ -26,7 +16,6 @@ export function imageContent(media: { readonly mediaType: string; readonly data:
   return { type: "image", mimeType: media.mediaType, data: media.data };
 }
 
-/** The media type of an image file, or null when the bytes are not a PNG, JPEG, GIF, or WebP. */
 export function imageMediaType(bytes: Uint8Array): string | null {
   if (startsWith(bytes, PNG_SIGNATURE)) return "image/png";
   if (startsWith(bytes, JPEG_SIGNATURE)) return "image/jpeg";
@@ -43,7 +32,6 @@ export function imagePayload(bytes: Uint8Array): ImagePayload {
   return { kind: "image", mediaType, data: Buffer.from(bytes).toString("base64"), bytes: bytes.length };
 }
 
-/** How many bytes a base64 payload stands for, near enough for the size limit. */
 export function base64Bytes(data: string): number {
   const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
   return Math.max(0, Math.floor((data.length * 3) / 4) - padding);

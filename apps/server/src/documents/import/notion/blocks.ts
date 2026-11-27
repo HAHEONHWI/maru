@@ -27,7 +27,6 @@ const LIST_TYPES = new Set(["bulleted_list_item", "numbered_list_item", "to_do"]
 const MEDIA_TYPES = new Set(["image", "file", "pdf", "video", "audio"]);
 const LINK_TYPES = new Set(["bookmark", "embed", "link_preview"]);
 
-/** Convert one page's blocks to Markdown (spec 0040 §7.3). */
 export async function renderBlocks(
   blocks: readonly NotionBlock[],
   ctx: RenderContext,

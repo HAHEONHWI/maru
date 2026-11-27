@@ -9,7 +9,6 @@ export interface TerminalGrant {
   readonly sshAlias: string | null;
   readonly actor: string;
   readonly joined: boolean;
-  /** Receives what the person types, for a command's terminal whose output must not show it. */
   readonly typed?: (text: string) => void;
 }
 

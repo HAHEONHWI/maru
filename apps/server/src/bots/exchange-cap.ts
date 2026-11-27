@@ -11,7 +11,6 @@ export { EXCHANGE_CAP, EXCHANGE_CAP_REASON, formatBotMessageResult } from "./exc
 const EXCHANGE_LIMIT_TYPE = "exchange-limit";
 const SKIPPED_EVENT = "bot-message.skipped";
 
-/** Bot turns already started for this exchange, in either bot's chat. */
 export function exchangeTurnCount(db: DatabaseSync, exchangeId: string): number {
   const row = db
     .prepare(
@@ -26,7 +25,6 @@ export function exchangeTurnCount(db: DatabaseSync, exchangeId: string): number 
   return int(row, "n");
 }
 
-/** A system row the recipient sees when this delivery starts no turn. */
 export function insertExchangeLimit(db: DatabaseSync, conversationId: string, createdAt: string): string {
   const id = randomUUID();
   insertMessage(db, {

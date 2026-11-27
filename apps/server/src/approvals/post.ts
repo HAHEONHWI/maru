@@ -77,7 +77,6 @@ export async function postConversation(
   return { message: stored };
 }
 
-/** Posts a choice card and ends the turn. The person's answer starts the next one (spec 0039). */
 function ask(
   services: Services,
   caller: Extract<Caller, { kind: "bot" }>,
@@ -143,7 +142,6 @@ function quiet(
   return { message: id };
 }
 
-/** Copies the file, or a folder with index.html, into the media store. */
 async function storeFile(services: Services, botId: string, file: string | undefined): Promise<Attachment> {
   const source = await locatePostPath(services, botId, file);
   if (source.info.isDirectory()) return storeArtifactFolder(services, source.path);

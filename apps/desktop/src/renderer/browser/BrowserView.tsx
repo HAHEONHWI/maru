@@ -61,7 +61,6 @@ export type BrowserViewProps = {
   onGuestReady?: (webContentsId: number | null) => void
   onAskFix?: (report: string) => void
   askFixUnavailableReason?: string | null
-  /** Puts the page's text in the conversation it was opened from. False when that conversation is not open. */
   onPagePrompt?: (text: string) => boolean
 }
 
@@ -79,7 +78,6 @@ type LoadFailureDetail = Event & {
   errorDescription: string
 }
 
-/** The console levels Electron numbers 0..3; only the last one is an error. */
 const CONSOLE_ERROR_LEVEL = 3
 
 function suggestionLabel(row: BrowserSuggestion): { title: string; detail: string } {
@@ -138,7 +136,6 @@ export function BrowserView({
 
   const [url, setUrl] = useState(src)
   const [title, setTitle] = useState('')
-  // Editing lasts only while the field has focus, so the suggestion list can never outlive it.
   const [editing, setEditing] = useState(false)
   const [addressFocused, setAddressFocused] = useState(false)
   const [draft, setDraft] = useState(src)
@@ -168,7 +165,6 @@ export function BrowserView({
   editingRef.current = editing
   loadStateRef.current = loadState
 
-  // An artifact page has no address to edit: the pane shows the page's name instead (spec 0035).
   const artifact = isArtifactUrl(url || src)
   const pageName = artifact ? artifactPageName(title, url || src) : ''
   useArtifactPageTitle(paneId, artifact ? title : '')
@@ -182,7 +178,6 @@ export function BrowserView({
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
-    // A pane keeps the session it was attached with; spec 0035 allows an artifact in no other.
     artifactGuestRef.current = isArtifactUrl(src ?? '')
     const guest = attachGuest(
       paneId,
@@ -207,7 +202,6 @@ export function BrowserView({
       detachGuest(paneId)
       if (webviewRef.current === guest) webviewRef.current = null
     }
-    // Intentional: attach once per paneId; src changes go through navigate below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneId])
 
@@ -216,9 +210,7 @@ export function BrowserView({
     if (!guest) return
     try {
       guest.setZoomFactor(zoomFactor)
-    } catch {
-      // Guest may not be attached yet.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }, [zoomFactor])
 
   const srcRef = useRef(src)
@@ -227,11 +219,9 @@ export function BrowserView({
     srcRef.current = src
     if (!src) return
     const artifactSrc = isArtifactUrl(src)
-    // The artifact session holds artifacts only, and no other session may hold one.
     if (artifactSrc !== artifactGuestRef.current) return
     if (artifactSrc) loadArtifact(src)
     else navigateTo(src)
-    // External src updates from the pane host.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
 
@@ -270,7 +260,6 @@ export function BrowserView({
       if (loadStateRef.current !== 'crashed') setLoadState('idle')
       syncNav()
       if (!artifactRef.current || typeof guest.executeJavaScript !== 'function') return
-      // A 404 from the artifact handler still finishes loading, so the failure is the page it served.
       void guest
         .executeJavaScript('document.querySelector(".load-error p")?.textContent ?? ""')
         .then((read) => {
@@ -284,8 +273,6 @@ export function BrowserView({
     }
     const onFail = (event: Event) => {
       const detail = event as LoadFailureDetail
-      // A subframe that fails is the page's own problem; the page itself still loaded.
-      // ERR_ABORTED (-3) is what a reload or a followed link reports; the page did load.
       if (detail.isMainFrame !== false && detail.errorCode !== -3) {
         const reason = detail.errorDescription || 'The page failed to load.'
         record('load', reason)
@@ -354,9 +341,7 @@ export function BrowserView({
       if (!reply || typeof guest.send !== 'function') return
       try {
         guest.send(ARTIFACT_PROMPT_CHANNEL, reply)
-      } catch {
-        // The guest is gone.
-      }
+      } catch {} // oxlint-disable-line no-empty
     }
 
     guest.addEventListener('new-window', onGuestNewWindow)
@@ -410,11 +395,9 @@ export function BrowserView({
       }
       if (shortcut === 'zoom-reset') changeZoom(1)
     })
-    // focusAddress reads the latest render through its ref; changeZoom needs only zoomFactor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, zoomFactor])
 
-  /** Whether the address loaded. A refused address leaves the field as it is. */
   function navigateTo(raw: string): boolean {
     const result = normalizeAddress(raw)
     if (result.kind === 'refuse') return false
@@ -444,15 +427,11 @@ export function BrowserView({
     setProgress(18)
     try {
       webviewRef.current?.loadURL(next)
-    } catch {
-      // An unattached guest picks the URL up from src.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
 
-  /** Show another artifact page in the artifact guest, which never takes an http(s) address. */
   function loadArtifact(raw: string): void {
     const guest = webviewRef.current
-    // The pane's ref follows the guest, so the address it just reached comes back here as src.
     if (!guest || raw === url) return
     setLoadState('loading')
     setProgress(18)
@@ -476,7 +455,6 @@ export function BrowserView({
       applySuggestion(chosen)
       return
     }
-    // A draft that is no address and no search stays in the field; Esc or a click elsewhere leaves it.
     navigateTo(draft)
   }
 
@@ -484,7 +462,6 @@ export function BrowserView({
     if (!navigateTo(row.url)) cancelEdit()
   }
 
-  /** The field took focus: show the full address, selected, with suggestions. */
   function beginEdit(): void {
     if (artifact) return
     setAddressFocused(true)
@@ -496,7 +473,6 @@ export function BrowserView({
     requestAnimationFrame(() => addressRef.current?.select())
   }
 
-  /** ⌘L. Edit mode follows the field's focus, so a guest that keeps focus leaves nothing open. */
   function focusAddress(): void {
     if (artifact) return
     const input = addressRef.current
@@ -509,7 +485,6 @@ export function BrowserView({
 
   function endEdit(): void {
     setAddressFocused(false)
-    // Switching to another app blurs the field too; keep the draft for when the window comes back.
     if (!document.hasFocus()) return
     setEditing(false)
     setDraft(url ? displayHost(url) : '')
@@ -521,7 +496,6 @@ export function BrowserView({
     leaveAddress(Boolean(url))
   }
 
-  /** Move focus out of the field, to the page when there is one. */
   function leaveAddress(toPage: boolean): void {
     const input = addressRef.current
     if (!input || document.activeElement !== input) return
@@ -609,7 +583,6 @@ export function BrowserView({
     event: ReactMouseEvent<HTMLButtonElement>,
   ): void {
     event.preventDefault()
-    // An artifact's history holds only its own page, which the address list cannot load.
     if (artifact) return
     const entries =
       side === 'back' ? [...localTrail].reverse().slice(1, 9) : [...localTrail].slice(-8)
@@ -860,7 +833,6 @@ export function BrowserView({
       )}
 
       <div className="browser-view-body">
-        {/* Guest is attached from the registry; partition forced in main. */}
         <div ref={mountRef} className="browser-view-guest-slot" />
 
         {loadState === 'failed' && (

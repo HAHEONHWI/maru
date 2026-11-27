@@ -5,11 +5,6 @@ export interface TextPiece {
   readonly words: string;
 }
 
-/**
- * Pack block pieces into bodies of at most `limit` UTF-8 bytes (spec 0040 §3.4).
- * Pieces join with a blank line. A piece that is already over the limit is split
- * on a byte boundary, and that slice's words are its own plain text.
- */
 export function packPieces(pieces: readonly TextPiece[], limit: number): TextPiece[] {
   const flat = pieces.flatMap((piece) => hardSplit(piece, limit));
   const packed: TextPiece[] = [];

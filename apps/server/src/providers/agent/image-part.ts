@@ -1,12 +1,5 @@
 import { base64Bytes, imageContent, IMAGE_LIMIT_BYTES, sizeText } from "../../tools/image-file.js";
 
-/**
- * The content blocks one `session/prompt` sends for attachments.
- *
- * An image goes as bytes only when the adapter said it takes images in a prompt and the payload is within
- * the limit. Otherwise it goes as a line naming the file and where it is, so the model can still reach it
- * with its own tools instead of losing the attachment.
- */
 export type PromptBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly mimeType: string; readonly data: string };
@@ -14,7 +7,6 @@ export type PromptBlock =
 export type PromptImage = {
   readonly mediaType: string;
   readonly data: string;
-  /** The attachment's name and stored path, for the fallback line; a tool's image has neither. */
   readonly name?: string;
   readonly path?: string;
 };
@@ -34,7 +26,6 @@ export function fileLines(files: readonly PromptFile[]): PromptBlock[] {
   return files.map((file) => ({ type: "text", text: fileLine(file) }));
 }
 
-/** One line naming an image from an earlier turn, so the model can read it without the bytes. */
 export function imageNameLine(image: PromptImage): string {
   const { name, where } = imagePlace(image);
   return `Attached image ${name} (${image.mediaType})${where}`;

@@ -108,7 +108,6 @@ import { maruServerPeer } from './updater/peer'
 
 app.setName(APP_NAME)
 registerArtifactScheme(protocol)
-/** Go back stops one service and starts another on the old main device. */
 const OLD_MAIN_TIMEOUT_MS = 180_000
 const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)

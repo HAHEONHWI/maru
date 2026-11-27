@@ -29,7 +29,6 @@ interface World {
   joined: RunningDaemon;
 }
 
-/** A primary that stands for the home server and a joined daemon that stands for the person's Mac. */
 async function world(): Promise<World> {
   const server = tempHome();
   const logs: string[] = [];

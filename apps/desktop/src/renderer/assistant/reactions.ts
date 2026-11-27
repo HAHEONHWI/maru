@@ -91,9 +91,7 @@ export function createLocalReactionStore(storage: Storage | null): LocalReaction
     memory = saved
     try {
       storage?.setItem(STORAGE_KEY, JSON.stringify(saved))
-    } catch {
-      // Full or blocked storage keeps the reaction for this run only.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
   return {
     read: (sessionKey) => load()[sessionKey] ?? {},

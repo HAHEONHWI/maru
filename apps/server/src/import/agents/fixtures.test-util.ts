@@ -2,7 +2,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { crc32 } from "node:zlib";
 
-/** Synthetic secrets. Each matches the stored-text pattern and, where a digit is required, the export scanner. */
 export const SECRET = {
   claudeUser: "token=fixture9claudeuser",
   claudeAssist: "token=fixture9claudeassist",
@@ -85,7 +84,6 @@ export interface CountExpectation {
   readonly imported: number;
 }
 
-/** Counts the rehearsal locks to the fixture. */
 export const claudeCounts: readonly CountExpectation[] = [
   { kind: "sessions", source: 2, imported: 1 },
   { kind: "messages", source: 4, imported: 4 },

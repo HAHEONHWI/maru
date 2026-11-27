@@ -48,11 +48,6 @@ type ConnectionPatch = {
   readonly clearSignIn: boolean;
 };
 
-/**
- * A shipped catalog copy replaces an installed one when its version is greater,
- * or when the version is not greater and the plugin files differ.
- * An installed version that is already greater is left alone.
- */
 export async function updateInstalledCatalogPlugins(
   db: DatabaseSync,
   secrets: SecretStore,

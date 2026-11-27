@@ -21,7 +21,6 @@ const workerEventChange = object({
   row: workerEventRow,
 });
 
-/** What macOS allows Maru on a Mac, per iCloud service (spec 0049, This Mac). */
 export const ICLOUD_ACCESS_STATES = ["granted", "denied", "restricted", "not_determined", "no_account", "unknown"] as const;
 const icloudAccess = oneOf(ICLOUD_ACCESS_STATES);
 
@@ -33,7 +32,6 @@ export const DEVICE_REQUESTS = {
   },
   "import.files": {
     params: object({ source: importSourceName }, { from: string({ min: 1, max: 4096 }) }),
-    // Base64 of at most 512 KiB. 512 KiB is 699052 characters, under the 1 MB frame limit.
     part: object({ data: string({ min: 1, max: 699_052 }) }),
     result: object({ files: integer({ min: 0 }), bytes: integer({ min: 0 }) }),
   },
@@ -139,7 +137,6 @@ export const DEVICE_REQUESTS = {
   ...DEVICE_WORK_REQUESTS,
   "desktop.call": {
     params: object({ bot: id, name: string({ min: 1, max: 64, pattern: /^[a-z0-9_]+$/ }) }, { arguments: jsonValue }),
-    // Base64 of a screenshot, in pieces of at most 512 KiB.
     part: object({ data: string({ min: 1, max: 699_052 }) }),
     result: object({ ok: boolean, text: string({ max: 100_000 }), image: boolean }),
   },
@@ -148,7 +145,6 @@ export const DEVICE_REQUESTS = {
     part: object({}),
     result: object({}),
   },
-  /** One agent's plan usage, read by the device's own CLI (spec 0027 §2.14). */
   "usage.read": {
     params: object({ agent: oneOf(USAGE_AGENTS) }),
     part: object({}),

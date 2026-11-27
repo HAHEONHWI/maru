@@ -76,9 +76,7 @@ export function createMainLog({
       }
       if (size > 0 && size + line.length > maxBytes) renameSync(file, join(dir, 'main.1.log'))
       appendFileSync(file, line, { mode: 0o600 })
-    } catch {
-      // A log that cannot be written must not take the app down with it.
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
 
   return {

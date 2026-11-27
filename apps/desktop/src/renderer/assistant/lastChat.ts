@@ -3,9 +3,7 @@ import type { BotGroup } from '../../shared/groups'
 
 export const LAST_CHAT_KEY = 'maru.last-chat'
 
-/** The conversation that was open last, kept on this device so a restart can open it again. */
 export type LastChat = {
-  /** The server's data id when it was saved; a different server must not reuse it. */
   dataId: string | null
   target:
     { kind: 'agent'; agentId: string; sessionKey: string } | { kind: 'group'; groupId: string }
@@ -52,14 +50,11 @@ export function createLastChatStore(storage: Storage | null): LastChatStore {
       written = raw
       try {
         storage?.setItem(LAST_CHAT_KEY, raw)
-      } catch {
-        // Storage can be unavailable; the app then opens the default chat next time.
-      }
+      } catch {} // oxlint-disable-line no-empty
     },
   }
 }
 
-/** The store for the main window, in this window's local storage. */
 export function windowLastChatStore(): LastChatStore {
   try {
     return createLastChatStore(window.localStorage)
@@ -68,10 +63,6 @@ export function windowLastChatStore(): LastChatStore {
   }
 }
 
-/**
- * Whether the roster is ready to decide on a restore: `wait` while the server is still connecting
- * or no bots have loaded, `skip` when the server refused this device or moved.
- */
 export function restoreReadiness(index: AssistantIndex): 'wait' | 'ready' | 'skip' {
   const server = index.server
   if (server?.kind === 'refused' || server?.kind === 'moved') return 'skip'
@@ -79,7 +70,6 @@ export function restoreReadiness(index: AssistantIndex): 'wait' | 'ready' | 'ski
   return index.agents.length > 0 ? 'ready' : 'wait'
 }
 
-/** The selection that reopens `chat`, or null when its bot, conversation, or server is gone. */
 export function lastChatSelect(
   chat: LastChat,
   index: AssistantIndex,

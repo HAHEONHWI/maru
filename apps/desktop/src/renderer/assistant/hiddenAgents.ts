@@ -30,9 +30,7 @@ export function saveHiddenAgents(ids: readonly string[]): void {
   cached = [...ids]
   try {
     window.localStorage.setItem(HIDDEN_AGENTS_KEY, JSON.stringify(cached))
-  } catch {
-    // Storage can be unavailable; the hide still applies for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
   emit()
 }
 

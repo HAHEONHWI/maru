@@ -35,7 +35,6 @@ interface Inbound {
   readonly relay: Relay;
 }
 
-/** The user message a turn answers, with the bots it mentioned. */
 interface Mentions {
   readonly messageId: string;
   readonly conversationId: string;
@@ -46,7 +45,6 @@ type HandoffResult = { readonly message: string; readonly turn: string | null; r
 
 let registered = false;
 
-/** Wires direct-chat mentions into the send path. Safe to call more than once. */
 export function registerHandoffs(): void {
   if (registered) return;
   registered = true;
@@ -68,10 +66,6 @@ export function registerHandoffs(): void {
   });
 }
 
-/**
- * Stores the bots a direct-chat post mentions on that post. Nothing is sent: the
- * bot of the chat reads the message and decides (issue 1036).
- */
 export function noteMentions(host: LoopHost, post: DirectPost): void {
   const conversation = conversationOf(host.db, post.conversationId);
   if (conversation === null || conversation.kind !== "main") return;
@@ -86,10 +80,6 @@ export function noteMentions(host: LoopHost, post: DirectPost): void {
   );
 }
 
-/**
- * `maru bot message --handoff`: the current bot sends its own brief to a bot the
- * user mentioned in the message this turn answers. One decision per bot per message.
- */
 export function handOff(host: LoopHost, caller: Caller, botId: string, brief: string): HandoffResult {
   const mentions = requireMentioned(host.db, caller, botId);
   if (brief.trim().length === 0) throw new MethodError("invalid_params", "a handoff needs a brief");
@@ -113,7 +103,6 @@ export function handOff(host: LoopHost, caller: Caller, botId: string, brief: st
   return result;
 }
 
-/** `maru bot message --no-handoff`: records that the bot chose not to hand off, with its reason. */
 export function declineHandoff(host: LoopHost, caller: Caller, botId: string, reason: string): HandoffResult {
   const mentions = requireMentioned(host.db, caller, botId);
   const senderId = caller.kind === "bot" ? caller.botId : "";
@@ -142,7 +131,6 @@ function requireMentioned(db: DatabaseSync, caller: Caller, botId: string): Ment
   return mentions;
 }
 
-/** After a turn that answered a mention, notes each mentioned bot it did not hand to. */
 function settleHandoffs(host: LoopHost, turnId: string): void {
   const turn = host.db.prepare("SELECT status FROM turns WHERE id = ?").get(turnId);
   if (turn === undefined || text(turn, "status") !== "done") return;
@@ -200,7 +188,6 @@ function handoffKey(messageId: string, botId: string): string {
   return `handoff:${messageId}:${botId}`;
 }
 
-/** True when this message already handed to the bot, or the bot already declined it. */
 function decided(db: DatabaseSync, mentions: Mentions, botId: string): boolean {
   const sent = db
     .prepare(
@@ -307,10 +294,6 @@ function cueForTurn(db: DatabaseSync, turnId: string): string | null {
   return open.length === 0 ? null : handoffCue(open);
 }
 
-/**
- * The user message a user or retry turn answers, when it mentioned other bots.
- * A retry answers the newest user message of its conversation.
- */
 function mentionsForTurn(db: DatabaseSync, turnId: string): Mentions | null {
   const turn = db.prepare("SELECT conversation_id, trigger FROM turns WHERE id = ?").get(turnId);
   if (turn === undefined) return null;

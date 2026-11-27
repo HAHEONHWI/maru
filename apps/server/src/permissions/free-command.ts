@@ -2,17 +2,14 @@ import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export interface FreeCommandContext {
-  /** The folder the shell starts in. */
   readonly cwd: string;
   readonly home: string;
-  /** The sealed store. A command that names it is never free. */
   readonly secrets: string;
 }
 
 interface Stage {
   readonly argv: readonly string[];
   readonly piped: boolean;
-  /** An unquoted word the shell may expand into file names. */
   readonly expands: boolean;
 }
 
@@ -22,10 +19,6 @@ const WORD_END = new Set([" ", "\t", "\r", "\n", ";", "|", "&", "<", ">"]);
 const EXPANDING = new Set(["*", "?", "[", "{"]);
 const NUMBER = /^[-+]?\d+$/;
 
-/**
- * True when a shell command needs no approval in any mode: it runs only `maru` and programs that read.
- * Nothing in it can write a file, start another program, or read the sealed store, so it is a read (spec 0027 §2.6).
- */
 export function runsFree(command: string, context: FreeCommandContext): boolean {
   if (command.includes("$") || command.includes("`")) return false;
   const stages = parseStages(command);
@@ -53,7 +46,6 @@ export function runsFree(command: string, context: FreeCommandContext): boolean 
   return true;
 }
 
-/** Every file a word could name: under each folder a `cd` may have left the shell in, with and without `~`. */
 function places(word: string, folders: readonly string[], home: string): string[] | null {
   const found = folders.map((folder) => resolve(folder, word));
   if (word === "~") found.push(home);
@@ -74,7 +66,6 @@ function offLimits(place: string, secrets: string): boolean {
 
 type Reader = (args: readonly string[]) => string[] | null;
 
-/** Programs that only read. Each returns the files its arguments name, or null for an argument it does not know. */
 const READERS: Readonly<Record<string, Reader>> = {
   ls: operands(/^-[A-Za-z1@%,]+$/),
   cat: operands(/^-[benstuv]+$/),
@@ -254,7 +245,6 @@ function parseStages(command: string): Stage[] | null {
   return stages;
 }
 
-/** The index of the redirect's last character, or null when it could read or write a file. */
 function safeRedirect(command: string, start: number): number | null {
   let index = start;
   let duplicate = false;

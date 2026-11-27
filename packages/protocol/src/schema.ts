@@ -154,7 +154,6 @@ export function array<T>(
   };
 }
 
-/** A closed object: a field that is not in either shape is an error. */
 export function object<R extends Shape>(required: R): RequiredOnlySchema<R>;
 export function object<R extends Shape, O extends Shape>(required: R, optional: O): ObjectSchema<R, O>;
 export function object(required: Shape, optional: Shape = {}): ObjectSchema<Shape, Shape> {
@@ -207,7 +206,6 @@ export function tagged<const K extends string, V extends Variants>(
 const MAX_JSON_DEPTH = 20;
 const MAX_JSON_BYTES = 32_768;
 
-/** Any JSON value, at most 20 nested arrays or objects and `maxBytes` UTF-8 bytes of JSON.stringify. */
 export function jsonValueOf(maxBytes: number): Schema<unknown> & { readonly json: true } {
   return {
     json: true,
@@ -230,7 +228,6 @@ export function jsonValueOf(maxBytes: number): Schema<unknown> & { readonly json
   };
 }
 
-/** Any JSON value, at most 20 nested arrays or objects and 32768 UTF-8 bytes of JSON.stringify. */
 export const jsonValue = jsonValueOf(MAX_JSON_BYTES);
 
 function utf8Bytes(value: string): number {

@@ -8,7 +8,6 @@ import { conversationMarkdown, exportConversationFile } from './conversationExpo
 import { selectTranscript } from './store'
 import { IconButton } from './ui'
 
-/** Export, Library, and Artifacts. They used to live on the chat pane header. */
 export function ConversationMenu() {
   const { store } = useAssistant()
   const state = useAssistantState()

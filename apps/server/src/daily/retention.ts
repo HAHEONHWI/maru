@@ -50,7 +50,6 @@ export function collectMedia(db: DatabaseSync, dataDir: string, now: Date, grace
   return ids.length;
 }
 
-/** Drop documents that have been in the trash for 30 days, and revisions older than that. */
 export function retainDocuments(db: DatabaseSync, now: Date, days = DOCUMENT_RETENTION_DAYS): readonly string[] {
   trimDocumentRevisions(db, now, days);
   const removed = purgeTrashedDocuments(db, now, days);

@@ -12,7 +12,6 @@ export const KEYCHAIN_RESOLUTION_ENV = "MARU_KEYCHAIN_RESOLUTION_FILE";
 
 export const KEYCHAIN_EXPECT_ENV = "MARU_KEYCHAIN_GUARD_EXPECT";
 
-/** `security` has no stdin for the password field, so the sealing key goes on its command line. */
 export interface Keychain {
   get(): Promise<Buffer | null>;
   set(key: Buffer): Promise<void>;

@@ -36,7 +36,6 @@ function runningSubagentSummary(work: Work): LiveStepSummary | null {
   }
 }
 
-/** The step or subagent actually in progress. A finished step is not a live line. */
 export function traceLiveStep(work: Work): LiveStepSummary | null {
   const runningStep = [...visibleSteps(work)].reverse().find((step) => step.status === 'running')
   if (runningStep) return stepSummary(runningStep)

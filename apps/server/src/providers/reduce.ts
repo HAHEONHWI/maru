@@ -6,7 +6,6 @@ export type ToolCall = {
   readonly id: string;
   readonly name: string;
   readonly arguments: string;
-  /** Fields the provider put on the call that the next request must echo (Gemini's thought signature). */
   readonly extra?: Readonly<Record<string, unknown>>;
 };
 
@@ -25,7 +24,6 @@ export type Turn = {
 
 export type ModelEvent =
   | { readonly type: "text"; readonly text: string }
-  /** The text so far became a tool step's narration, so it is not part of the reply (the `agent` wire). */
   | { readonly type: "text_taken" }
   | { readonly type: "tool_call"; readonly call: ToolCall }
   | { readonly type: "usage"; readonly input: number; readonly output: number }
@@ -314,7 +312,6 @@ class ChatReduce {
     this.turn.rawStop = this.#finish;
     if (this.turn.error) this.turn.stop = "error";
     else if (this.#finish) {
-      // xAI documents no `tool_calls` finish reason, so a finished turn with calls is a tool turn.
       const stop = CHAT_STOP[this.#finish] ?? "end";
       this.turn.stop = stop !== "end" ? stop : this.turn.refusal ? "refusal" : this.turn.toolCalls.length > 0 ? "tool_use" : "end";
     }

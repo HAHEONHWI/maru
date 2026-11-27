@@ -10,11 +10,6 @@ type Span = {
   readonly suffix: string
 }
 
-/**
- * The body after undoing the write from `before` to `after`.
- * Typing in `current` that sits outside that write's span is kept.
- * `after` null means the write can no longer be located, so the result is `before`.
- */
 export function textAfterRevert(before: string, after: string | null, current: string): string {
   if (after === null) return before
   if (before === after) return current
@@ -25,7 +20,6 @@ export function textAfterRevert(before: string, after: string | null, current: s
   return current.slice(0, range.start) + span.oldMid + current.slice(range.end)
 }
 
-/** Replace a Y.Text with `next`, deleting and inserting only the span that changed. */
 export function applyTextDiff(text: Y.Text, next: string): void {
   const current = text.toString()
   if (current === next) return

@@ -16,7 +16,6 @@ export interface RemoteTailTarget {
   readonly env: NodeJS.ProcessEnv;
 }
 
-/** Called with whole lines only, in order. `end` is the byte offset just after them. */
 export type RemoteLines = (text: string, end: number) => void;
 
 interface Tail {
@@ -24,7 +23,6 @@ interface Tail {
   readonly target: RemoteTailTarget;
   readonly onLines: RemoteLines;
   child: ChildProcess | null;
-  /** The first byte not yet handed on; a reconnect reads from here, so no line is lost or repeated. */
   received: number;
   pending: Buffer;
   delay: number;
@@ -32,9 +30,7 @@ interface Tail {
 }
 
 export interface RemoteRun {
-  /** What the first user message must contain (the run folder's result path). */
   readonly marker: string;
-  /** The run folder on the remote host. */
   readonly dir?: string;
 }
 
@@ -45,7 +41,6 @@ interface RemotePlace {
 
 const tails = new WeakMap<DatabaseSync, Map<string, Tail>>();
 
-/** The engine's session folder on the remote host, as a shell word, and how deep the files sit under it. */
 export function remoteTranscriptPlace(engine: string | null): RemotePlace | null {
   const name = workerEngineName(engine);
   if (name === "claude") return { root: '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"', depth: 1 };
@@ -53,10 +48,6 @@ export function remoteTranscriptPlace(engine: string | null): RemotePlace | null
   return null;
 }
 
-/**
- * The same rule as on the primary: a session file under the engine's folder, changed since the run
- * started (newer than the run's `started_at`), whose first user message names the run folder.
- */
 export function remoteFindScript(place: RemotePlace, run: RemoteRun): string {
   const depth = String(place.depth + 1);
   const since = run.dir === undefined ? null : remotePath(posix.join(run.dir, "started_at"));
@@ -100,7 +91,6 @@ export function parseRemoteFind(stdout: string): readonly { readonly path: strin
   return found;
 }
 
-/** `owns` checks a head with the engine's follower, as on the primary; the grep only narrows the files sent back. */
 export async function findRemoteTranscript(
   exec: ShellExec,
   engine: string | null,
@@ -114,11 +104,6 @@ export async function findRemoteTranscript(
   return parseRemoteFind(result.stdout).find((item) => owns(item.head))?.path ?? null;
 }
 
-/**
- * Keeps one `tail -c +<offset> -F` reader over ssh for a Worker's session file.
- * A reader that ended (a dropped link, a closed session) starts again after a back-off of
- * 1 second doubling to 30 seconds, from the first byte not yet handed on.
- */
 export function armRemoteTail(
   db: DatabaseSync,
   workerId: string,

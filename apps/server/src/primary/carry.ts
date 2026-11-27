@@ -13,11 +13,9 @@ import { joinedKeyFile } from "./record.js";
 import { sealEntries } from "./seal.js";
 import type { Prepared, TargetFacts } from "./target.js";
 
-/** The target side of a move, as the source drives it: over ssh, or in a test in-process. */
 export interface CarryTarget {
   readonly probe: () => Promise<TargetFacts>;
   readonly prepare: (move: string) => Promise<Prepared>;
-  /** Runs receive on the target, which pulls `path` from the source's loopback `port` with `token`. */
   readonly receive: (request: {
     readonly move: string;
     readonly port: number;
@@ -26,14 +24,12 @@ export interface CarryTarget {
   }) => Promise<void>;
 }
 
-/** The carry target for a device, or null when Maru cannot carry to that kind of device yet. */
 export type CarryTargets = (device: Device) => CarryTarget | null;
 
 function bundlePath(move: string): string {
   return `/move/${move}/bundle`;
 }
 
-/** The one bundle the source serves at `GET /move/<id>/bundle`, with a one-time token. */
 export class BundleOffer {
   #offer: {
     readonly move: string;
@@ -47,7 +43,6 @@ export class BundleOffer {
     return token;
   }
 
-  /** The bundle file for a matching move and token. The token works once. */
   take(move: string, token: string): string | null {
     const offer = this.#offer;
     if (offer?.move !== move || !timingSafeEqual(offer.hash, digest(token)))
@@ -73,11 +68,6 @@ export interface CarrySource {
   readonly bundle: BundleOffer;
 }
 
-/**
- * The Carry step on the source (spec 0038): prepare the target, write the
- * bundle with the secrets sealed for the target's key, and let the target pull
- * it once. Secrets carry only when the target can seal them unattended.
- */
 export async function carryMove(
   source: CarrySource,
   move: Move,
@@ -145,10 +135,6 @@ async function readEntries(secrets: SecretStore): Promise<Map<string, string>> {
   return entries;
 }
 
-/**
- * The key the source will use as a joined device after the hand-over. The
- * private part waits beside the data directory, like the move record.
- */
 async function joinedKey(dataDir: string): Promise<string> {
   const key = newDeviceKey();
   await writeFile(

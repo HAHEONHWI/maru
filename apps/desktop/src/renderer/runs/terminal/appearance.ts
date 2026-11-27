@@ -76,7 +76,6 @@ type Rgb = readonly [number, number, number]
 
 let probe: CanvasRenderingContext2D | null = null
 
-/** Any CSS color as sRGB, composited over `under` (ghostty-web takes only hex). */
 function toRgb(color: string, under: string): Rgb {
   probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   if (!probe) return [0, 0, 0]
@@ -97,7 +96,6 @@ const mix = ([r1, g1, b1]: Rgb, [r2, g2, b2]: Rgb, t: number): Rgb => [
 ]
 const luminance = ([r, g, b]: Rgb) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
 
-/** Puts the Korean fallbacks ahead of a trailing generic family, which would end the search. */
 function withKoreanFallbacks(family: string): string {
   const generic = /,\s*(monospace|sans-serif|serif)\s*$/.exec(family)
   return generic

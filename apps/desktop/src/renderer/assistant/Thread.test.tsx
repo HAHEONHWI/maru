@@ -142,7 +142,6 @@ function renderThread(
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
-  // jsdom does not move scrollTop for a smooth scrollTo. Record the call and apply the end position.
   Element.prototype.scrollTo = vi.fn(function scrollTo(
     this: HTMLElement,
     options?: ScrollToOptions | number,
@@ -848,7 +847,6 @@ describe('Thread scroll-to-bottom bar', () => {
     expect(bar).toBeInstanceOf(HTMLElement)
     expect(screen.queryByRole('button', { name: 'Scroll to bottom' })).toBeNull()
 
-    // A modal hides the nodes next to its own branch once, when it opens.
     bar?.setAttribute('aria-hidden', 'true')
     box._clientHeight = 148
     box._scrollHeight = 1800
@@ -934,12 +932,10 @@ describe('Thread scroll-to-bottom distance', () => {
     const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
     box._clientHeight = 1000
     box._scrollHeight = 3000
-    // Half of 1000 is 500, so a 400px gap stays inside the jump distance.
     scrollUp(box, 400)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     box._clientHeight = 400
-    // Keep a 400px gap. The threshold is now 320, so the same gap is past it.
     box._scrollTop = box.scrollHeight - box.clientHeight - 400
     act(() => {
       notify?.([], {} as ResizeObserver)
@@ -1452,7 +1448,6 @@ describe('Thread following report', () => {
   })
 })
 
-/** Laid-out rows, so a prepend changes offsetTop the way a browser would. */
 function installRowLayout(box: ScrollBox, rowHeight: number) {
   const rowSelector = '.message, .history-older, .history-start, .new-divider'
   const previous = {
@@ -1483,7 +1478,6 @@ function installRowLayout(box: ScrollBox, rowHeight: number) {
     get() {
       if (this !== box) return (this as ScrollBox)._scrollHeight ?? 2000
       const count = rowsOf().length
-      // Momentum applied while the thread measures the growth.
       if (armed && seen >= 0 && count > seen) {
         this._scrollTop += 37
         drifts += 1
@@ -1547,7 +1541,6 @@ describe('Thread long history', () => {
       box._scrollTop = 300
       box._scrollHeight = 2000
       await allRows(150)
-      // jsdom has no layout, so the height never grows and the position is left alone.
       expect(box.scrollTop).toBe(300)
     },
   )

@@ -43,12 +43,6 @@ import {
 } from "./model.js";
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
-/**
- * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
- * 0028, with its `data`. `challenge`, `message.delta`, `account.signIn`, `move`, `import`, and `document.update` are never stored:
- * their frame carries the latest stored `seq` instead of a new one, and resume
- * does not replay them.
- */
 export const EVENTS = {
   challenge: object({ nonce: base64url, protocol: integer({ min: 1 }) }),
   reset: object({}),

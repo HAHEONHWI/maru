@@ -24,7 +24,6 @@ export type LoadedFile =
   | { readonly kind: "file"; readonly name: string; readonly bytes: Uint8Array; readonly type: string }
   | { readonly kind: "failed"; readonly name: string; readonly reason: string };
 
-/** The file object on an image, file, pdf, video, or audio block. */
 export function readFileLink(block: NotionBlock): FileLink | null {
   const caption = Array.isArray(block.data.caption) ? block.data.caption : [];
   const kind = asString(block.data.type);
@@ -47,10 +46,6 @@ export function readFileLink(block: NotionBlock): FileLink | null {
   };
 }
 
-/**
- * Download a hosted file. An expiry, or a failed download, reads the block
- * again and uses the fresh URL. The first expiry is not a failure.
- */
 export async function loadHostedFile(input: {
   readonly blockId: string;
   readonly link: HostedFileLink;
@@ -78,7 +73,6 @@ export async function loadHostedFile(input: {
   return { kind: "file", name: link.name, bytes: result.bytes, type: result.type };
 }
 
-/** Fetch a file URL. The integration secret is not sent. Redirects are not followed. */
 export async function downloadFile(url: string, fetchImpl: typeof fetch): Promise<DownloadResult> {
   let parsed: URL;
   try {

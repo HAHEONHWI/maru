@@ -12,7 +12,6 @@ function shownOf(card: ChoiceCardData, sent: string | null): Shown {
   return sent === null ? { state: 'open' } : { state: 'picked', key: sent }
 }
 
-/** A key press answers only from an empty, focused composer, so typing a message is never hijacked. */
 function choiceKeyFrom(
   event: KeyboardEvent,
   options: readonly ChoiceOption[],

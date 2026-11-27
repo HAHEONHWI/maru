@@ -275,7 +275,6 @@ export function updateConversationSettings(
   return conversation;
 }
 
-/** Spec 0037: the next check-in is due one interval from the change. */
 function writeCheckIn(db: DatabaseSync, botId: string, minutes: number | null, now: string): void {
   const nextAt = minutes === null ? null : new Date(Date.parse(now) + minutes * 60_000).toISOString();
   db.prepare("UPDATE bots SET check_in_minutes = ?, check_in_next_at = ? WHERE id = ?").run(minutes, nextAt, botId);

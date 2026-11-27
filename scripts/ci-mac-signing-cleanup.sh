@@ -26,10 +26,8 @@ done < <(find "${RUNNER_TEMP}" -maxdepth 2 \( -name '*.p8' -o -name '*.p12' -o -
 
 SNAPSHOT="${KEYCHAIN_SNAPSHOT:-${RUNNER_TEMP}/keychain-list-before.txt}"
 if [ -f "${SNAPSHOT}" ]; then
-  # Bash 3.2 on macOS has no mapfile.
   RESTORE_ARGS=()
   while IFS= read -r line || [ -n "${line}" ]; do
-    # `security list-keychains` prints indented, quoted paths: trim first, then unquote.
     path="$(printf '%s' "${line}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
     path="${path#\"}"
     path="${path%\"}"

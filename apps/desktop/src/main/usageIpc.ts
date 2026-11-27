@@ -12,7 +12,6 @@ export type UsageIpcDeps = {
 
 const REASON_MAX = 200
 
-/** A failed `usage.list`, as a short phrase with no file path. */
 export function usageReason(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   const cleaned = message

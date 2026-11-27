@@ -41,7 +41,6 @@ const TOOLS = new Set([
 ]);
 
 const LIVE = new Set(["snapshot", "act", "screenshot", "click", "drag", "type", "key", "scroll", "shell", "file_put", "file_get", "task"]);
-/** A task handed to Aside may take minutes, and an action on a joined device waits on that device. Neither holds the sessions lock. */
 const TASK_NEEDS_MAC = "desktop_task hands a browser task to Aside on a Mac. Start this bot's desktop on a Mac: maru desktop start <bot> --device <mac>";
 const FALLBACK = new Set(["screenshot", "click", "drag", "type", "key", "scroll"]);
 const OPEN_WHILE_PAUSED = new Set(["handback", "status", "view", "fallback", "takeover"]);
@@ -69,12 +68,10 @@ export async function callDesktop(
   return withSessions(() => finishLive(ctx, params.bot, params.name, args, reply));
 }
 
-/** Whether `name` acts on the desktop itself. A joined device answers only these for the primary. */
 export function isLiveDesktopTool(name: string): boolean {
   return LIVE.has(name);
 }
 
-/** Work that runs after the sessions lock is released, and is stored under it again. */
 type Deferred = { readonly reply: () => Promise<ToolReply> };
 
 async function runCall(
@@ -155,7 +152,6 @@ async function macReply(ctx: DesktopContext, bot: string, name: string, args: Re
   return { ...reply, text: `screenshot scale ${String(reply.scale ?? 1)}` };
 }
 
-/** Stores what a deferred action answered. The session may have changed while it ran, so it is read again. */
 async function finishLive(
   ctx: DesktopContext,
   bot: string,

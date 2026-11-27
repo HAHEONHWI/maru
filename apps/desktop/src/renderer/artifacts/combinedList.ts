@@ -1,7 +1,6 @@
 import type { ListedArtifact } from '../../shared/artifactList'
 import { nfc } from '../../shared/nfc'
 
-/** A document row the artifact list can show. Trashed rows are left out. */
 export type ChoiceDocument = {
   readonly id: string
   readonly title: string
@@ -32,11 +31,6 @@ export type ArtifactChoice =
 
 export type ArtifactChoiceScope = 'account' | { readonly conversationId: string | null }
 
-/**
- * File artifacts and documents, newest first.
- * An account scope keeps every document that is not trashed, including one with no conversation.
- * A conversation scope keeps only documents of that conversation.
- */
 export function artifactChoices(input: {
   readonly files: readonly ListedArtifact[]
   readonly documents: readonly ChoiceDocument[]

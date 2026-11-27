@@ -17,11 +17,6 @@ export interface DeviceRunCard {
   readonly command: string;
 }
 
-/**
- * Run on a device card: the command starts in a terminal on that device, the card shows the
- * terminal, and when the command ends its exit code and the tail of the terminal, with what the
- * person typed hidden, arrive as the person's next message. The card's approval id names the terminal.
- */
 export async function runCardOnDevice(host: DeviceRunHost, card: DeviceRunCard, deviceId: string): Promise<void> {
   let exitCode = 1;
   let output: string;
@@ -49,9 +44,7 @@ export async function runCardOnDevice(host: DeviceRunHost, card: DeviceRunCard, 
   }
   try {
     sendConversation(host, { conversation: card.conversation, id: randomUUID(), text: output });
-  } catch {
-    // The command already ran. The card still locks below.
-  }
+  } catch {} // oxlint-disable-line no-empty
   const outcome = exitCode === 0 ? { by: "ran" as const, exitCode } : { by: "failed" as const, exitCode };
   withTransaction(host.db, () => {
     writeRunOutcome(host.db, card.id, outcome, host.now().toISOString());

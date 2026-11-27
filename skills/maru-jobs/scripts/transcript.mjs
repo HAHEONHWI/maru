@@ -9,10 +9,6 @@ const TITLE_CHARS = 200
 const JSONL_TAIL_BYTES = 1024 * 1024
 const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
 
-/**
- * A `--bin` wrapper can set its own `CLAUDE_CONFIG_DIR` that this process
- * never sees, so the default dir is searched too.
- */
 function claudeProjectDirs(env) {
   const dirs = [env.CLAUDE_CONFIG_DIR, join(homedir(), '.claude')].filter((dir) => typeof dir === 'string' && dir)
   return [...new Set(dirs)].map((dir) => join(dir, 'projects'))
@@ -24,7 +20,6 @@ export function claudeSessionPath(cwd, sessionId, env = process.env) {
     const expected = join(projects, cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`)
     if (existsSync(expected)) return expected
   }
-  // The folder name is Claude Code's own encoding of the cwd; the session id is unique on its own.
   for (const projects of roots) {
     try {
       for (const folder of readdirSync(projects)) {

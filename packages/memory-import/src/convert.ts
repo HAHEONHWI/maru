@@ -30,9 +30,7 @@ export type RoutinePlan = {
   source: Source;
   automation: Automation;
   scheduleText: string;
-  /** First sentence, for the review file. The server stores `instruction` instead. */
   prompt: string | null;
-  /** Full instruction when that field holds no secret. Null withholds the routine. */
   instruction: string | null;
   skills: string[];
 };

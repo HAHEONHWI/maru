@@ -61,7 +61,6 @@ function createPaneHosts(): PaneHosts {
       if (!host) {
         host = document.createElement('div')
         host.className = 'workspace-slot-host'
-        // Portal content does not bubble React events through the slot, so focus on press here.
         host.addEventListener('pointerdown', () => focusPane(paneId))
         hosts.set(paneId, host)
       }
@@ -284,8 +283,6 @@ export function Workspace({
   const root = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
 
-  // The tree needs its leaves at --pane-min-width; below that it cannot divide the space, so it
-  // shows the focused pane alone instead of letting tracks paint over each other (#835).
   useLayoutEffect(() => {
     const element = root.current
     if (!element || typeof ResizeObserver !== 'function') return

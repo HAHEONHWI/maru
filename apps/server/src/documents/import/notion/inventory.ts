@@ -1,11 +1,6 @@
 import type { ImportRole, MissingItem } from "../types.js";
 import { notionId } from "./client.js";
 
-/**
- * Notion's Markdown and CSV export, used only as an inventory (spec 0040 §7.3).
- * File names carry the page id. The archive's contents are not imported.
- */
-
 const NAME = /^(.*) ([0-9a-fA-F]{32})(\.[^.]*)?$/;
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
@@ -18,7 +13,6 @@ export interface InventoryEntry {
   readonly role: Extract<ImportRole, "page" | "collection">;
 }
 
-/** Page ids and titles from the central directory. ZIP64 is rejected. */
 export function readInventory(bytes: Uint8Array): InventoryEntry[] {
   const eocd = findEocd(bytes);
   const entries = u16(bytes, eocd + 10);
@@ -48,7 +42,6 @@ export function readInventory(bytes: Uint8Array): InventoryEntry[] {
   return [...found.values()];
 }
 
-/** Ids in the export that the API did not return. */
 export function inventoryGaps(entries: readonly InventoryEntry[], seen: ReadonlySet<string>): MissingItem[] {
   const missing: MissingItem[] = [];
   for (const entry of entries) {

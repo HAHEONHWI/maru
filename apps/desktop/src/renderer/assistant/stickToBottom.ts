@@ -2,10 +2,6 @@ export const STICK_THRESHOLD_PX = 96
 
 export const BOTTOM_SLOP_PX = 4
 
-/**
- * Scroll to bottom stays quiet until the gap is larger than this or half the
- * scroller height, whichever is larger. A badge or dot can show it sooner.
- */
 export const JUMP_DISTANCE_PX = 320
 
 export function jumpDistancePx(clientHeight: number): number {
@@ -48,15 +44,10 @@ export function isAtTrueBottom(metrics: StickMetrics, slopPx = BOTTOM_SLOP_PX): 
   return distanceFromBottom(metrics) <= slopPx
 }
 
-/** True when Scroll to bottom is far enough to show without a new-message cue. */
 export function isPastJumpDistance(metrics: StickMetrics): boolean {
   return distanceFromBottom(metrics) > jumpDistancePx(metrics.clientHeight)
 }
 
-/**
- * Live following turns back on only at the true bottom.
- * The 96px near-bottom band is not close enough: a short scroll up must stay paused.
- */
 export function resumesFollowing(metrics: StickMetrics): boolean {
   return isAtTrueBottom(metrics)
 }

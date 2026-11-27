@@ -70,13 +70,6 @@ function lineDelta(
   return { added: after.slice(before.length), changed };
 }
 
-/**
- * Feed `follower` one complete line at a time.
- * `lines` matches `splitLines(start.rest, text).lines`, one entry per newline-terminated line.
- * A line that adds nothing is still an entry. `added` is what that line appended.
- * `changed` is a row replaced in place, so a caller keeps its first time.
- * An unfinished tail stays in `state.rest` and has no entry.
- */
 export function followLines(
   follower: TranscriptFollower,
   text: string,

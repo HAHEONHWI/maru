@@ -3,7 +3,6 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-/** Previous colour names. Renderer rules use the semantic tokens instead. */
 const OLD_NAMES = [
   '--accent-line',
   '--accent-soft',
@@ -74,7 +73,6 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '')
 }
 
-/** Raw hex colours and pre-#872 variable names. Comments are ignored. */
 export function tokenSweepHits(css: string): string[] {
   const source = stripComments(css)
   return [...source.matchAll(HEX), ...source.matchAll(OLD_NAME)].map((match) => match[0])

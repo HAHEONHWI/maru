@@ -15,13 +15,10 @@ import { runCommand, type CommandRunner } from "../secrets/command.js";
 import { arrivalFile, arriveStage, readArrival, STAGE_KEY } from "./arrival.js";
 import { moveKeyToPem, newMoveKey } from "./seal.js";
 
-/** What the data directory on the target holds now. Only `primary` stops a move: that data is never overwritten. */
 export type Holding = "nothing" | "empty" | "joined" | "held" | "primary";
 
-/** A sealing source that works with nobody at the keyboard, or `none`. */
 export type UnattendedSealing = "systemd" | "keychain" | "none";
 
-/** What the target reports to the source's check and to prepare (spec 0038, Check and Carry). */
 export interface TargetFacts {
   readonly platform: string;
   readonly node: string;
@@ -34,7 +31,6 @@ export interface TargetFacts {
 }
 
 export interface Prepared extends TargetFacts {
-  /** The target's X25519 key for this move, raw in base64url. */
   readonly publicKey: string;
 }
 
@@ -44,7 +40,6 @@ export interface ProbeInput {
   readonly run?: CommandRunner;
 }
 
-/** Changes nothing. */
 export async function probeTarget(input: ProbeInput): Promise<TargetFacts> {
   const platform = input.platform ?? process.platform;
   const run = input.run ?? runCommand;
@@ -60,10 +55,6 @@ export async function probeTarget(input: ProbeInput): Promise<TargetFacts> {
   };
 }
 
-/**
- * Makes `<data directory>.arrive` (mode 0700) with a new X25519 key in it and
- * reports the facts and the public key. A second run replaces the stage.
- */
 export async function prepareArrival(input: ProbeInput): Promise<Prepared> {
   const facts = await probeTarget(input);
   const stage = arriveStage(input.dataDir);

@@ -153,7 +153,6 @@ async function secretsRealPath(dataDir: string): Promise<string> {
   }
 }
 
-/** The media type a file name's extension stands for, or a plain byte stream. */
 export function typeForName(name: string): string {
   const dot = name.lastIndexOf(".");
   const ext = dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();

@@ -1,34 +1,21 @@
 import { shellJoin, shellQuote } from "@chaeyn/maru-runner";
 
-/** Printed on stderr by the script when the program is not on the device's login PATH. */
 export const NOT_FOUND_MARK = "maru-exec: command not found";
-/** Printed on stderr by the script when the folder to run in does not exist. */
 export const NO_FOLDER_MARK = "maru-exec: no such folder";
 
 export const NOT_FOUND_EXIT = 127;
 export const NO_FOLDER_EXIT = 126;
-/** Printed on stderr when `--stdin-from` is not a file and its command fails. The secret is already masked. */
 export const STDIN_FAILED_MARK = "maru-exec: stdin-from failed";
-/** Printed on stderr when the piped value is larger than 8 MiB. */
 export const STDIN_LARGE_MARK = "maru-exec: stdin-from too large";
 
-/** 8 MiB. A piped value larger than this is refused before the command runs. */
 const STDIN_MAX_BYTES = 8 * 1024 * 1024;
 
-/**
- * The POSIX sh script that runs one argv: it changes to `cwd`, checks that the program exists,
- * then `exec`s it, or, in `check` mode, stops there. No word of `argv` is read by the shell.
- */
 export function execScript(argv: readonly string[], cwd: string | null, mode: "run" | "check"): string {
   const lines = prepareLines(argv, cwd);
   lines.push(mode === "check" ? "exit 0" : `exec ${shellJoin(argv)}`);
   return lines.join("\n");
 }
 
-/**
- * Runs `argv` on the device with stdin produced there. A file is copied; anything else runs as `sh -c`.
- * The piped bytes are replaced in both streams before they are printed, so they never leave the device.
- */
 export function pipedScript(argv: readonly string[], cwd: string | null, stdinFrom: string): string {
   const lines = prepareLines(argv, cwd);
   lines.push("tmp=$(mktemp) || exit 70", "out=$(mktemp) || exit 70", "err=$(mktemp) || exit 70", "clean=$(mktemp) || exit 70");
@@ -79,10 +66,7 @@ function prepareLines(argv: readonly string[], cwd: string | null): string[] {
   return lines;
 }
 
-/** Replaces the piped bytes in one file. The first argument is the text; the second is the secret file. Both stay on the device. */
 function redactFunction(): string {
-  // A command-line awk variable is unset during BEGIN, so the secret file is the first input.
-  // The inserted marker is not scanned again, so a secret that sits inside it cannot loop.
   return `redact() {
   awk '
     NR == FNR {
@@ -109,7 +93,6 @@ function redactFunction(): string {
 }`;
 }
 
-/** `~` and `~/…` stand for the home folder of the device; any other folder is quoted as given. */
 function folderWord(cwd: string): string {
   if (cwd === "~") return '"$HOME"';
   if (cwd.startsWith("~/")) return `"$HOME"/${shellQuote(cwd.slice(2))}`;

@@ -30,7 +30,6 @@ export interface CodexSessionLanding {
   readonly sessions: readonly ImportSessionPlan[];
 }
 
-/** Plans finished Workers. The caller writes them, and only when the import is not a dry run. */
 export async function planCodexSessions(input: AgentReadInput): Promise<CodexSessionLanding> {
   const skipped: CountSkip[] = [];
   const titles = await readTitles(input.root, skipped);
@@ -74,7 +73,6 @@ async function planRollout(
     skipped.push({ kind: "session", item: relativePath, reason: "unsupported format" });
     return null;
   }
-  // One session id is one Worker. A later rollout with the same id is not imported again.
   if (seen.has(meta.id)) {
     skipped.push({ kind: "session", item: meta.id, reason: "duplicate session" });
     return null;
@@ -107,7 +105,6 @@ async function planRollout(
   };
 }
 
-/** Source id `codex:<session id>:<line number>:<n>`, where n counts the rows that one line adds, from 0. */
 function rowsOf(
   sessionId: string,
   fileLines: readonly string[],

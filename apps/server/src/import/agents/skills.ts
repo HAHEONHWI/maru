@@ -37,7 +37,6 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** `commands/<group>/<name>.md` and `prompts/<name>.md` become `<group>-<name>`. */
 export function commandSkillName(relativePath: string): string {
   const parts = relativePath.split("/");
   const file = parts.at(-1) ?? "";

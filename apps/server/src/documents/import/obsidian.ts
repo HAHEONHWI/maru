@@ -12,7 +12,6 @@ import { internalLinkCount, sourceLink } from "./links.js";
 import { plainText } from "./plaintext.js";
 import type { AttachmentFailure, ConvertedDocument, DocumentImportReader, ImportCounts, MissingItem, SkippedItem } from "./types.js";
 
-/** The page that holds vault files no document links to (spec 0040 §7.4). */
 export const UNLINKED_TITLE = "Vault files not linked from any document";
 
 const ATTACHMENT_CAP = 100;
@@ -77,16 +76,11 @@ interface BuiltVault {
 
 type SkipRule = ".obsidian" | ".trash" | "hidden" | "symlink";
 
-/**
- * Read a vault folder into a document-import reader (spec 0040 §7.4).
- * The folder is only read. Media bytes are returned for the caller to store.
- */
 export async function readObsidianVault(from: string, label: string): Promise<ObsidianVault> {
   const built = await loadVault(from);
   return { reader: readerOf(label, built), media: built.media };
 }
 
-/** Copy vault media into the data directory. Does nothing when the daemon has not created the database yet. */
 export async function storeVaultMedia(dataDir: string, media: readonly VaultMedia[], now: string): Promise<void> {
   const database = dataPaths(dataDir).databasePath;
   if (!existsSync(database) || media.length === 0) return;
@@ -107,7 +101,6 @@ export async function storeVaultMedia(dataDir: string, media: readonly VaultMedi
   }
 }
 
-/** Counts and skipped rules for `--dry-run`. No documents are written. */
 export function formatObsidianDryRun(reader: DocumentImportReader): string {
   const counts = reader.sourceCounts();
   const lines = [
@@ -131,7 +124,6 @@ function readerOf(label: string, built: BuiltVault): DocumentImportReader {
   return {
     kind: "obsidian",
     label,
-    // The dry run is the preview. Importing without it is the owner's confirmation (spec 0040 §7.6).
     ownerConfirmed: true,
     sourceCounts: () => built.counts,
     skipped: () => built.skipped,

@@ -701,7 +701,6 @@ export function splitFocusedPane(direction: 'row' | 'column'): string | null {
   const focus = findPane(state.tree, state.focusedPaneId)
   if (!focus) return null
   const incoming = createPane('new', null)
-  // The chat stays one column. A split from it opens the new pane beside it.
   const tree = splitPane(
     state.tree,
     focus.id,

@@ -116,27 +116,22 @@ export type ChoiceKey = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'
 
 export type ChoiceOption = { key: ChoiceKey; label: string; description?: string }
 
-/** A bot's one-pick question (spec 0039). `answer` is null while the card is open. */
 export type ChoiceCard = {
   question: string
   options: readonly ChoiceOption[]
   answer: { by: 'option'; key: ChoiceKey } | { by: 'text' } | null
 }
 
-/** How a run card ended. Null while the person has not answered (spec 0042). */
 export type RunOutcome =
   { by: 'ran'; exitCode: number } | { by: 'failed'; exitCode: number } | { by: 'dismissed' }
 
-/** A command the person can run with one press. `outcome` is null while the card is open. */
 export type RunCard = {
   command: string
   reason: string
   binding: string
   approval: string
   outcome: RunOutcome | null
-  /** The device a device card's command runs on, in a terminal the person types into. */
   device: string | null
-  /** The terminal the command runs in while it runs (`terminal.open` target `exec`). */
   exec: string | null
 }
 
@@ -171,7 +166,6 @@ export type AssistantIndex = {
   serverPaired?: boolean
   serverTeams?: ServerTeam[]
   server?: MaruServerStatus
-  /** The paired server's data id from its hello; absent when the server sends none. */
   serverDataId?: string
 }
 
@@ -238,7 +232,6 @@ export type AttachmentInfo = {
   ref?: string
   localPath?: string
   alt?: string
-  /** Set when this attachment is a document the bot sent. Open uses `doc:<id>`. */
   document?: string
 }
 
@@ -284,15 +277,10 @@ export type Message = {
   connect?: ConnectCard
   draft?: DraftCard
   choice?: ChoiceCard
-  /** A command the person can run with one press (spec 0042). */
   run?: RunCard
-  /** Set on rows that belong to one bot-to-bot exchange. `bots` is the two bot ids, sorted. */
   exchange?: BotExchange
-  /** A direct-chat handoff the user asked this bot to send. */
   handoff?: { bot: string; name: string; brief: string; conversation: string }
-  /** The mentioned bot's reply, linked back into this chat. */
   handoffReply?: { bot: string; name: string; conversation: string }
-  /** A bot-message that a direct-chat handoff delivered for the user. */
   handoffInbound?: boolean
 }
 
@@ -401,7 +389,6 @@ export type CreateAgentInput = {
   instructions?: string | null
   emoji?: string | null
   template?: string | null
-  /** Spec 0037: the new bot says hello first. */
   greet?: boolean
 }
 

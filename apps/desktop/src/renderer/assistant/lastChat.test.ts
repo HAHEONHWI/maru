@@ -66,7 +66,6 @@ function memoryStorage(): Storage {
   }
 }
 
-/** One app launch: a store wired to `storage`, with a handle to push server events into it. */
 function launch(storage: Storage) {
   let push: (event: AssistantPush) => void = () => undefined
   const api = {

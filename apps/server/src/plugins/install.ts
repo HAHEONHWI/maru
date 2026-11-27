@@ -330,7 +330,6 @@ export function insertPluginConnector(db: DatabaseSync, pluginId: string, connec
   );
 }
 
-/** A folder inside the data directory is stored relative to it, so a restored backup finds it under another home. */
 export function storedCwd(cwd: string | null, dataDir: string, pluginId: string): string {
   const pluginDir = join(dataDir, "plugins", pluginId);
   const resolved = cwd === null ? pluginDir : isAbsolute(cwd) ? cwd : resolve(pluginDir, cwd);

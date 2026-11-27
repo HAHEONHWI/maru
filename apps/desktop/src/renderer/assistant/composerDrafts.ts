@@ -24,9 +24,7 @@ function load(): Map<string, string> {
         if (typeof value === 'string' && value) drafts.set(key, value)
       }
     }
-  } catch {
-    // A broken or blocked store starts empty.
-  }
+  } catch {} // oxlint-disable-line no-empty
   return drafts
 }
 
@@ -34,9 +32,7 @@ function save(): void {
   saveTimer = null
   try {
     storage()?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(load())))
-  } catch {
-    // Quota or blocked storage: drafts still live in memory for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function scheduleSave(): void {

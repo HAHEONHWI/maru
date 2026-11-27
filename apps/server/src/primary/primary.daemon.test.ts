@@ -170,7 +170,6 @@ describe("a move of the main device on the source", () => {
   });
 });
 
-/** A target that reports itself ready and is never carried to here. */
 const readyTarget: CarryTarget = {
   probe: () =>
     Promise.resolve({
@@ -187,7 +186,6 @@ const readyTarget: CarryTarget = {
   receive: () => Promise.reject(new Error("not carried in this test")),
 };
 
-/** A daemon with a systemd credential, so its secret store is open. */
 async function serve(
   dataDir: string,
   home: string,

@@ -365,7 +365,6 @@ function addDevice(db: ReturnType<typeof openDatabase>, id: string, name: string
   db.prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, ?, NULL, ?)").run(id, name, kind, new Date(START).toISOString());
 }
 
-/** Adds one agent to what the device already reported. */
 function report(db: ReturnType<typeof openDatabase>, device: string, name: string, signedIn: boolean | null, identity?: string): void {
   const before = listAgents(db, device)
     .filter((agent) => agent.name !== name)
@@ -387,7 +386,6 @@ type FakeAsks = NonNullable<UsageServices["asks"]> & {
   online: (device: string) => boolean;
 };
 
-/** A joined device that answers `usage.read` with the given reading. No real link is opened. */
 function fakeAsks(readings: Readonly<Record<string, UsageReading>>): FakeAsks {
   const calls: unknown[][] = [];
   return {
@@ -401,7 +399,6 @@ function fakeAsks(readings: Readonly<Record<string, UsageReading>>): FakeAsks {
   };
 }
 
-/** An ssh host whose `claude -p /usage` reports the given percent for the session. */
 function claudeHost(used: number): SshScript {
   return (_host, script) => {
     if (script.includes("command -v")) return Promise.resolve({ ok: true, stdout: "/opt/claude\n", stderr: "" });

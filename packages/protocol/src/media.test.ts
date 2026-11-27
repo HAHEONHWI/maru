@@ -33,7 +33,6 @@ describe("content disposition", () => {
   });
 });
 
-/** A Content-Disposition value must be ASCII or `setHeader` throws. */
 function headerIsAscii(header: string): boolean {
   for (let index = 0; index < header.length; index += 1) {
     if (header.charCodeAt(index) > 0x7e) return false;

@@ -119,9 +119,7 @@ async function pruneDrops(root: string, now: number): Promise<void> {
       try {
         const info = await stat(dir)
         if (now - info.mtimeMs >= DROP_TTL_MS) await rm(dir, { recursive: true, force: true })
-      } catch {
-        // A drop that vanished between the list and the stat is already gone.
-      }
+      } catch {} // oxlint-disable-line no-empty
     }),
   )
 }

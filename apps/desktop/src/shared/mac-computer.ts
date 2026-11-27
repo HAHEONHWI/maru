@@ -45,7 +45,6 @@ function isBackend(value: unknown): value is MacBackend {
   return value === 'cua-driver' || value === 'aside'
 }
 
-/** First JSON line from `mac_status`. Permission states only; other fields are ignored. */
 export function macStatusFromText(text: string): Omit<MacComputerReady, 'ok' | 'connected'> | null {
   const line = text.split('\n')[0] ?? ''
   let parsed: unknown

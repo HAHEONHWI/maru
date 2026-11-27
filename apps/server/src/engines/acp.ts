@@ -32,17 +32,11 @@ export type AcpEngineConfig = {
   readonly status?: AcpStatus;
   readonly authMethod?: string;
   readonly authMethods?: readonly string[];
-  /** Stay awake for an agent request that arrives after the prompt reply (t3code, MIT: wakeOnDetachedRequest). */
   readonly detachedRequests?: boolean;
-  /** Keep the turn open after the reply so a later update can arrive (t3code, MIT: enablePostSettleContinuation). */
   readonly continueAfterSettle?: boolean;
-  /** Do not end the turn while a tool that was still running at the reply is running (t3code, MIT: deferFinalizeForBackgroundWork). */
   readonly deferWhileBackground?: boolean;
-  /** A reply is complete only after a usage_update (t3code, MIT: replyEndsWithUsageUpdate). */
   readonly replyEndsWithUsage?: boolean;
-  /** inputTokens leaves out cached reads; outputTokens already includes thoughts (t3code, MIT: geminiPromptUsage). */
   readonly usageOmitsCachedReads?: boolean;
-  /** "Running <tool>" and "Run mcp_<server>_<tool>?" are stored as the tool name (t3code, MIT). */
   readonly runningToolTitles?: boolean;
 };
 
@@ -64,7 +58,6 @@ export type AcpWorkerOptions = {
   readonly mode?: PermissionMode;
   readonly env?: NodeJS.ProcessEnv;
   readonly authMethod?: string;
-  /** When set, the session uses this process instead of spawning the CLI on the primary. */
   readonly transport?: AcpTransport;
 };
 
@@ -87,9 +80,7 @@ export type AcpWorker = {
   readonly rows: readonly TranscriptRow[];
   readonly first: Promise<AcpTurn>;
   readonly exited: Promise<number | null>;
-  /** Why the link failed, when that is not the agent's own exit. Null for a normal exit. */
   linkFailure(): string | null;
-  /** Why the link finished. Null while it is still up, including during a reconnect. */
   endSignal(): AcpEndSignal | null;
   steer(prompt: string): Promise<AcpTurn>;
   stop(): Promise<void>;
@@ -266,7 +257,6 @@ async function openSession(peer: Peer, state: AcpState, folder: string, authMeth
     clientInfo: { name: "maru", version: "0.0.0" },
   });
   if (field(initialized, "protocolVersion") !== 1) throw new Error("the agent protocol is not version 1");
-  // The configured method is authoritative, even when initialize does not list it (t3code, MIT).
   if (authMethod !== undefined) await authenticate(peer, authMethod);
   const opened = await peer.request("session/new", { cwd: folder, mcpServers: [] }).catch((error: unknown) => {
     throw signInNeededOr(error);

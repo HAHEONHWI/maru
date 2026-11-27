@@ -23,10 +23,6 @@ export type LocalFilesApi = {
   reveal(path: string): Promise<boolean>
   thumbnail(path: string, maxEdge?: number): Promise<LocalFileThumbnailResult>
   save(path: string, name: string): Promise<LocalFileOpenResult>
-  /**
-   * Absolute path for a File from the file picker or drop (Electron 32+ removed
-   * `File.path`; preload uses `webUtils.getPathForFile`).
-   */
   pathForFile(file: File): string | null
 }
 
@@ -43,7 +39,6 @@ export function parseLocalFilePath(raw: unknown): string | null {
       const url = new URL(raw)
       if (url.protocol !== 'file:') return null
       path = decodeURIComponent(url.pathname)
-      // Windows file URLs look like /C:/Users/...
       if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)
     } catch {
       return null

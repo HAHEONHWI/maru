@@ -102,14 +102,8 @@ import { serverVersion } from "../release/version.js";
 export { STOP_DEADLINE_MS } from "./listen.js";
 
 export interface ServeOptions {
-  /** Data directory. `MARU_HOME` is resolved by the CLI before this is called. */
   readonly dataDir: string;
-  /** Defaults to 127.0.0.1. Any host that is not a loopback literal is refused. */
   readonly host?: string;
-  /**
-   * Overrides `config.json` when it is from 1 to 65535, and is saved.
-   * `0` asks the OS for a port and is not saved.
-   */
   readonly port?: number;
   readonly join?: string;
   readonly code?: string;
@@ -117,65 +111,35 @@ export interface ServeOptions {
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
-  /** Home directory used only to recognize the OpenClaw state directory. */
   readonly home?: string;
-  /** Receives the same JSON lines as `logs/daemon.log`. Defaults to stderr. */
   readonly stderr?: (line: string) => void;
-  /** WebSocket ping interval. Defaults to 25 seconds (spec §2.10); tests shorten it. */
   readonly pingIntervalMs?: number;
-  /**
-   * Environment the sealing key is read from. Defaults to `process.env`.
-   * Tests pass `CREDENTIALS_DIRECTORY` here and do not install a service.
-   */
   readonly env?: NodeJS.ProcessEnv;
   readonly runEnv?: NodeJS.ProcessEnv;
-  /**
-   * Sealing platform for the sealed store. Tests pass `linux`, or a fake
-   * `keychain`, so this process never runs the `security` command.
-   */
   readonly platform?: NodeJS.Platform;
-  /** How desktop lifecycle runs Docker, cua-driver, and aside. Tests pass a fake. */
   readonly desktopRun?: CommandRunner;
-  /** How a Mac primary runs osascript for iCloud on this Mac (spec 0049). Tests pass a fake. */
   readonly icloudRun?: CommandRunner;
-  /** Replaces the macOS Keychain. Tests pass a fake. Production omits this. */
   readonly keychain?: Keychain;
-  /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
   readonly mediaLimitBytes?: number;
-  /** Clock for upload tickets and media signatures. Tests move it forward. */
   readonly now?: () => Date;
-  /** Replaces the 2 GB import upload cap. Tests pass a small number. */
   readonly importUploadLimitBytes?: number;
-  /** Tool listing. Tests pass a fake. The default connects when a connection is used. */
   readonly mcp?: McpClient;
-  /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
   readonly ready?: (services: Services) => void;
-  /** How the source reaches a move's target. Tests pass an in-process target. The default runs ssh. */
   readonly carryTargets?: CarryTargets;
-  /** Starts `maru primary retire` after the hand-over. Tests pass their own. The default outlives the service. */
   readonly retire?: () => void;
-  /** How the source dials a move's reach. The default runs an ssh forward for an ssh reach. */
   readonly dialReach?: DialReach;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly workerWatchMs?: number;
-  /** Reads an ssh device's capacity. Tests pass fixed values. The default runs a script over ssh. */
   readonly probeCapacity?: CapacityProbe;
-  /** Device numbers for the backup same-disk check. Tests pass a fake. The default reads `stat`. */
   readonly deviceOf?: DeviceOf;
-  /**
-   * When true, exit the process if shutdown is still running after
-   * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
-   * The `maru` binary sets this. In-process tests leave it unset.
-   */
   readonly exitProcess?: boolean;
 }
 
 export interface RunningDaemon extends DaemonStatus {
   readonly secrets: SecretStore;
   close(): Promise<void>;
-  /** Present on a primary. Ends device sockets without stopping the daemon. */
   dropClients?(): void;
 }
 
@@ -194,10 +158,6 @@ interface Started {
   readonly stopWorkers: () => Promise<void>;
 }
 
-/**
- * Start `maru serve` in this process: data directory, `config.json`, the
- * database, a mode 0600 Unix socket, and loopback HTTP and WebSocket on one port.
- */
 export async function startDaemon(options: ServeOptions): Promise<RunningDaemon> {
   if (options.join !== undefined) return startJoinedDaemon({ ...options, join: options.join });
   if (await fileExists(joinFile(options.dataDir))) {
@@ -541,7 +501,6 @@ interface LiveStatus {
   startedAt: string;
 }
 
-/** After the commit point a restart finishes the hand-over (spec 0038, When a step fails). */
 function finishHandOver(services: Services, logger: Logger): void {
   const record = services.move.handedOver();
   if (record === null) return;
@@ -550,7 +509,6 @@ function finishHandOver(services: Services, logger: Logger): void {
   });
 }
 
-/** A held target seals the carried secrets under its own key at its first start (spec 0038, Secrets). */
 async function importArrival(services: Services, logger: Logger): Promise<void> {
   const arrival = services.move.arrival();
   if (arrival === null) return;

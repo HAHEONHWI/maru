@@ -6,7 +6,6 @@ import { openDocumentTab } from '../commands'
 
 const EMPTY: DocumentBacklinkAnswer = { links: [], mentions: [] }
 
-/** Linked from N documents, then unresolved mentions of this title. */
 export function DocumentBacklinks({ documentId }: { documentId: string }) {
   const snapshot = useDocumentsSnapshot()
   const [answer, setAnswer] = useState<DocumentBacklinkAnswer>(EMPTY)

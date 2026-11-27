@@ -62,7 +62,6 @@ const IDLE_CHARS = new Set([
 const HARD_EXIT: ReadonlySet<RunFact> = new Set(["succeeded", "failed", "stopped"]);
 const INTERRUPT = /esc to interrupt/i;
 
-/** The visible pane: a spinner means the CLI is still working; an empty input box means it is idle. */
 export function readClaudeScreen(text: string): ClaudeScreen {
   const lines = visible(text).split("\n");
   if (lines.some((line) => isSpinnerLine(line))) return "working";
@@ -70,10 +69,6 @@ export function readClaudeScreen(text: string): ClaudeScreen {
   return "unknown";
 }
 
-/**
- * A Claude Code turn ends on result files, or on an idle prompt together with
- * end_turn. A spinner, or an end_turn the screen does not agree with, leaves it running.
- */
 export function claudeWatch(input: ClaudeWatch): ClaudeDecision {
   const resumed = nextResumed(input);
   if (HARD_EXIT.has(input.run)) {

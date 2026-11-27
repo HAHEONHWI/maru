@@ -44,7 +44,6 @@ export type ServerDevicesService = {
 export type ServerDevicesServiceDeps = {
   source: ServerSettingsSource
   server: Pick<MaruServerService, 'stored' | 'move' | 'forgetHandover'>
-  /** A shell on the old main device: this computer, or its ssh host. */
   exec: (way: Exclude<OldMainWay, { kind: 'manual' }>) => ShellExec
   newId?: () => string
   now?: () => Date
@@ -75,7 +74,6 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
   let generation = 0
   let connected = false
   let move: Move | null = null
-  /** The main device when this app started a move, which becomes the old main device. */
   let moving: { id: string; source: { id: string; name: string } } | null = null
   const now = deps.now ?? (() => new Date())
 

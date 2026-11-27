@@ -2,7 +2,6 @@ import { serverMediaRef } from '../../shared/local-files'
 
 const NAME_MAX = 80
 
-/** The name offered when a folder artifact is saved. */
 export function artifactZipName(title: string): string {
   const cleaned = cleanFileName(title)
   return `${cleaned || 'page'}.zip`
@@ -19,10 +18,6 @@ function cleanFileName(title: string): string {
   return out.trim()
 }
 
-/**
- * Saves a folder artifact as a zip. A single file, or an app that has no folder save,
- * falls through to saving the stored file itself.
- */
 export async function saveArtifactDownload(
   mediaId: string,
   fileName: string,

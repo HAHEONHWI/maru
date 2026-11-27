@@ -31,10 +31,6 @@ import { pairWithServer, type PairInput } from './pair'
 
 export type PairedServer = { reach: MaruServerReach; device: string }
 
-/**
- * The reach before the last move is kept as `previous`, so the old main device can be found again.
- * `handover` names the old main device after a move this app made, while its copy is kept.
- */
 export type StoredServer = PairedServer & {
   previous: MaruServerReach | null
   handover: MainDeviceHandover | null
@@ -42,7 +38,6 @@ export type StoredServer = PairedServer & {
 
 type StoredFile = { version: 2; server: StoredServer | null }
 
-/** Reads the paired-server file. A version 1 file holds a `url`, which is read as an `address` reach. */
 export function readPairedServer(file: SettingsFile): StoredServer | null {
   const text = file.read()
   if (text === null) return null
@@ -105,7 +100,6 @@ function verdictOf(link: ReachLink, reach: MaruServerReach): Verdict | null {
   }
 }
 
-/** Waits for the first hello on a new link: connected, refused, or the first failure. */
 function checkLink(link: ReachLink, reach: MaruServerReach, ms: number): Promise<Verdict> {
   const now = verdictOf(link, reach)
   if (now) return Promise.resolve(now)
@@ -133,7 +127,6 @@ function checkLink(link: ReachLink, reach: MaruServerReach, ms: number): Promise
 
 type PairingWay = { ok: true; url: string; stop: () => void } | { ok: false; error: string }
 
-/** The base URL a pairing request goes to: the address itself, or a forward that lasts for one request. */
 function pairingWay(
   reach: MaruServerReach,
   forward: NonNullable<ReachLinkOptions['forward']>,
@@ -183,7 +176,6 @@ export type MaruServerServiceDeps = {
   deviceName: string
   log: (message: string) => void
   client?: Pick<MaruServerClientOptions, 'delay' | 'silenceMs' | 'appVersion' | 'minServer'>
-  /** This app's release version, sent on `app.version` after hello. */
   appVersion?: string
   forward?: ReachLinkOptions['forward']
   checkMs?: number
@@ -192,25 +184,16 @@ export type MaruServerServiceDeps = {
 export type MaruServerService = {
   view(): MaruServerView
   paired(): PairedServer | null
-  /** The URL and device the app dials right now, or null while there is no way to the server. */
   target(): { url: string; device: string } | null
   roster(): ServerRoster
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
-  /** Pairs with a code through any reach; nothing is saved until a hello on that reach succeeds. */
   pairAt(reach: MaruServerReach, code: string): Promise<MaruServerPairResult>
-  /** The saved file, with the reach before the last move and the old main device. */
   stored(): StoredServer | null
   remove(): MaruServerView
-  /**
-   * Checks `reach` with a hello and keeps this device's key. A move of the main device passes
-   * `handover`; any other change keeps the saved one.
-   */
   move(reach: MaruServerReach, handover?: MainDeviceHandover | null): Promise<MaruServerPairResult>
-  /** Drops the old main device from the saved file once its copy is gone. */
   forgetHandover(): void
   wake(): void
   stop(): void
-  /** The last hello on the live connection, or null before the first one succeeds. */
   hello(): Result<'hello'> | null
   onView(listener: (view: MaruServerView) => void): () => void
   onRoster(listener: (roster: ServerRoster) => void): () => void
@@ -290,7 +273,6 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
     }
   }
 
-  /** Pairs through `reach` and saves it only after the first hello on the new link succeeds. */
   const pairAt = async (input: MaruServerReach, rawCode: string): Promise<MaruServerPairResult> => {
     const reach = parseMaruServerReach(input)
     if (!reach) {
@@ -327,7 +309,6 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
       return { ok: false, error: `Paired, but the setting could not be saved: ${failed}` }
     }
     if (paired) {
-      // Listeners see the old pairing end before the new one, already connected, arrives.
       disconnect()
       paired = null
       emitView()

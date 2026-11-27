@@ -43,14 +43,12 @@ const offerField = StateField.define<ReadonlySet<number>>({
 
 type Choice = { readonly label: string; readonly id: string | null }
 
-/** Pushes the titles completion and the link widgets can resolve. */
 export function setDocumentLinkTargets(view: EditorView, targets: readonly LinkTarget[]): void {
   const current = view.state.field(linkTargetsField, false) ?? []
   if (sameLinkTargets(current, targets)) return
   view.dispatch({ effects: setLinkTargets.of(targets) })
 }
 
-/** Draws id links and wiki links, and completes `[[`. */
 export function documentLinks(): Extension {
   return [linkTargetsField, offerField, linkPlugin, linkCompletion()]
 }

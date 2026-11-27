@@ -38,7 +38,6 @@ function createGuestElement(partition: string): BrowserGuestElement {
   return element
 }
 
-/** A guest keeps the session it was made with. A pane that shows an artifact asks for the artifact session. */
 export function acquireGuest(paneId: string, partition = BROWSER_PARTITION): BrowserGuestElement {
   const existing = guests.get(paneId)
   if (existing) return existing.element

@@ -22,18 +22,12 @@ function isTextField(node: EventTarget | null): boolean {
   return node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
 }
 
-/** Cmd+A or Ctrl+A, and not both, and not with Shift or Alt. */
 export function isSelectAllChord(event: SelectAllKey): boolean {
   if (event.isComposing || event.altKey || event.shiftKey) return false
   if (event.metaKey === event.ctrlKey) return false
   return event.key === 'a' || event.key === 'A' || event.code === 'KeyA'
 }
 
-/**
- * The code block that should take select-all, or null to leave the chord alone.
- * A text field (the composer) always wins. Otherwise the focused block, or the
- * block that already contains the whole selection.
- */
 export function codeBlockForSelectAll(
   target: EventTarget | null,
   active: Element | null,
@@ -68,13 +62,11 @@ function onSelectAllKey(event: KeyboardEvent): void {
   event.preventDefault()
   event.stopPropagation()
   selectCodeText(block)
-  // The Edit menu's select-all role can run after this event and select the page.
   queueMicrotask(() => {
     if (block.isConnected) selectCodeText(block)
   })
 }
 
-/** One document listener, shared by every Markdown view. */
 export function retainCodeBlockSelectAll(): () => void {
   holders += 1
   if (!stopListening) {

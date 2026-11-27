@@ -16,7 +16,6 @@ type Chord = {
   shiftKey: boolean
 }
 
-/** Cmd+S, and Ctrl+S on the other desktops. */
 export function isSaveChord(event: Chord): boolean {
   if (event.altKey || event.shiftKey) return false
   if (!event.metaKey && !event.ctrlKey) return false
@@ -35,7 +34,6 @@ export function pageFromDoc(doc: Y.Doc): PageFile {
   }
 }
 
-/** Write or copy the open document. The server copy is unchanged. */
 export async function exportOpenPage(documentId: string, mode: PageExportMode): Promise<boolean> {
   const api = getDocumentsApi()
   const handle = await retainDocument(documentId, api)

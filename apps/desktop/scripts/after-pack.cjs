@@ -1,20 +1,10 @@
 'use strict'
 
-/**
- * electron-builder afterPack hook: the packaged app must be able to open a terminal.
- *
- * node-pty loads lazily with the first terminal, so a package without its native files still
- * starts and only fails when a terminal opens. This hook fails the build instead, and makes every
- * node-pty `spawn-helper` executable: the npm tarball ships the macOS prebuild helpers without
- * the execute bit, and node-pty on macOS spawns every shell through the helper next to the
- * `pty.node` it loaded.
- */
 // oxlint-disable-next-line typescript/no-require-imports
 const { chmodSync, existsSync, readFileSync, readdirSync, statSync } = require('node:fs')
 // oxlint-disable-next-line typescript/no-require-imports
 const path = require('node:path')
 
-/** electron-builder's `Arch` enum. */
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64']
 
 /**

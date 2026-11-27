@@ -15,7 +15,6 @@ type MenuList = {
   readonly files: readonly ListedArtifact[]
 }
 
-/** Artifacts of the open conversation. Hidden until the server answers `artifact.list`. */
 export function ChatArtifactsMenu({
   sessionKey,
   open: openProp,
@@ -25,7 +24,6 @@ export function ChatArtifactsMenu({
   sessionKey: string | null
   open?: boolean
   onOpenChange?: (open: boolean) => void
-  /** False when a parent menu opens the dialog, so this stays mounted after that menu closes. */
   trigger?: boolean
 }) {
   const support = useArtifactListSupport()

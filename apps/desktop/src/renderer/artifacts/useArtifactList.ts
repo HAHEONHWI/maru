@@ -31,7 +31,6 @@ export function useArtifactListSupport(): ArtifactListSupport {
   return value
 }
 
-/** Loads the palette's artifact page while the nested list is open. */
 export function useArtifactPaletteItems(active: boolean): ListedArtifact[] | null {
   const request = active ? 'open' : 'closed'
   const [loaded, setLoaded] = useState<{ request: string; rows: ListedArtifact[] | null }>({

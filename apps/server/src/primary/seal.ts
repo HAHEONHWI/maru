@@ -17,7 +17,6 @@ import {
 
 const INFO = "maru-move-secrets-v1";
 
-/** An X25519 key pair made for one move. The public part is the raw 32 bytes in base64url. */
 export interface MoveKey {
   readonly publicKey: string;
   readonly privateKey: KeyObject;
@@ -39,10 +38,6 @@ export function moveKeyFromPem(pem: string): MoveKey {
   return { publicKey: rawPublic(createPublicKey(privateKey)), privateKey };
 }
 
-/**
- * Seals every entry for the target's prepare key, in the container format of
- * `secrets.enc`. Returns the blob and the source's public key for the manifest.
- */
 export function sealEntries(
   entries: ReadonlyMap<string, string>,
   targetKey: string,
@@ -63,7 +58,6 @@ export function sealEntries(
   }
 }
 
-/** Opens a sealed blob in memory. A changed blob, another move, or another key is refused. */
 export function openEntries(
   blob: Buffer,
   sourceKey: string,

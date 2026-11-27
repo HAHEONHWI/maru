@@ -23,7 +23,6 @@ export const DEVICE_EXEC_USAGE = `  device exec <device> [--cwd <dir>] [--timeou
 
 const USAGE = "usage: maru device exec <device> [--cwd <dir>] [--timeout <s>] [--stdin-from <command or file>] [--wait <s>] [--interactive] -- <command…>";
 
-/** Extra time the CLI waits past the command's own timeout, for the device to answer. */
 const ANSWER_GRACE_MS = 60_000;
 
 export function parseDeviceExecArgs(argv: readonly string[]): DeviceExecArgs {
@@ -87,7 +86,6 @@ function timeoutOf(value: string): number {
   return seconds;
 }
 
-/** Prints the command's stdout and stderr as they came back and exits with its exit code. */
 export async function runDeviceExec(args: DeviceExecArgs, socketPath: string, env: NodeJS.ProcessEnv): Promise<CliResult> {
   const device = await deviceIdFor(socketPath, env, args.device);
   const waitS = (args.timeout ?? (args.interactive ? EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S : 60)) + (args.waitSeconds ?? 0);

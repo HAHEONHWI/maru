@@ -13,10 +13,6 @@ type FetchHandler = {
 
 const handlers = new WeakMap<Services, FetchHandler>();
 
-/**
- * Streamable HTTP at `/mcp`. A browser Origin is refused before the token is
- * checked. Missing, wrong, and revoked tokens share one empty 401.
- */
 export async function handleDocumentsMcp(req: IncomingMessage, res: ServerResponse, services: Services): Promise<void> {
   const origin = headerValue(req, "origin");
   if (origin !== null && origin.length > 0) {

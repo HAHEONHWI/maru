@@ -3,7 +3,6 @@ import type { DocumentSearchHit } from '../../../shared/document-links'
 import { openDocumentTab } from '../commands'
 import type { DocumentSearchState } from './query'
 
-/** Path and snippet sit outside the button so its name stays the title. */
 export function SearchResults({ state }: { state: DocumentSearchState }) {
   if (state.status === 'idle') return null
   return (

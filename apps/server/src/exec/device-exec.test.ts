@@ -59,7 +59,6 @@ async function startPrimary(): Promise<Primary> {
   return { daemon, services: held.services, url: `http://127.0.0.1:${String(daemon.port)}` };
 }
 
-/** A joined device whose PATH holds `fake-gh`, a stand-in for a CLI that asks for a secret. */
 async function startJoined(primary: Primary, tmux?: FakeTmux): Promise<Joined> {
   const { home, dataDir } = tempHome();
   const bin = join(home, "bin");
@@ -121,7 +120,6 @@ function auditTargets(primary: Primary): string[] {
     .map((row) => String(row["target"]));
 }
 
-/** Every stored text a bot or a client can read later: messages, events, audit, approvals. */
 function storedText(primary: Primary): string {
   const tables = ["messages", "events", "audit", "approvals", "turns"];
   return tables
@@ -190,7 +188,6 @@ describe("a bot runs an interactive command the person answers in a terminal", (
     const grant = primary.services.tickets.redeem(opened.ticket);
     expect(grant).toMatchObject({ device: joined.device, tmuxTarget: "maru-exec:@1", joined: true, mode: "control" });
 
-    // The terminal session hands each typed chunk to the grant, then to the pane on the device.
     for (const chunk of [...SECRET.split(""), "\r"]) {
       grant?.typed?.(chunk);
       tmux.panes.get("maru-exec:@1")?.input(chunk);

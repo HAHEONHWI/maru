@@ -1,6 +1,5 @@
 import type { ArtifactListEntry } from "@chaeyn/maru-protocol";
 
-/** Fields `maru artifact ls` prints for a document. A missing conversation is account-wide. */
 export type ArtifactLineDocument = {
   readonly id: string;
   readonly title: string;
@@ -12,15 +11,9 @@ export type ArtifactLineDocument = {
 export type ArtifactLineScope = {
   readonly conversation?: string;
   readonly bot?: string;
-  /** Conversation ids owned by `--bot`. Used only when `bot` is set. */
   readonly conversations?: readonly string[];
 };
 
-/**
- * Documents that belong on `maru artifact ls`.
- * With no scope, every document that is not trashed is kept, including one with no conversation.
- * `--conversation` or `--bot` drops a document that has no conversation.
- */
 export function selectArtifactDocuments(
   documents: readonly ArtifactLineDocument[],
   scope: ArtifactLineScope,
@@ -38,7 +31,6 @@ export function selectArtifactDocuments(
   });
 }
 
-/** Newest first. A trashed document is left out. Two spaces separate each field. */
 export function formatCombinedArtifactLines(
   artifacts: readonly ArtifactListEntry[],
   documents: readonly ArtifactLineDocument[],

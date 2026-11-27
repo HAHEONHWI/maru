@@ -6,20 +6,16 @@ import { MethodError } from "../protocol/errors.js";
 import { SERVICE_TITLE, settingsPath, type ICloudAccess, type MacICloud } from "./device.js";
 import { ICLOUD_SERVICES, macTool, macToolList } from "./tools.js";
 
-/** The catalog connector whose connections run on a Mac (spec 0049, This Mac). */
 export const MAC_CONNECTOR = "icloud-mac";
 export const MAC_PLUGIN = "icloud";
-/** The plain field that names the Mac: a joined device, or the primary when the primary is a Mac. */
 export const MAC_FIELD = "mac";
 
-/** The person answers the macOS prompts while this waits. */
 const ACCESS_ANSWER_MS = 300_000;
 const CALL_ANSWER_MS = 120_000;
 
 export interface MacICloudRoute {
   readonly db: () => DatabaseSync | null;
   readonly asks: () => DeviceAsks | null;
-  /** iCloud on the machine the server runs on, when that machine is a Mac. */
   readonly local: MacICloud | null;
 }
 
@@ -29,10 +25,6 @@ type Way =
   | { readonly ok: true; readonly name: string; readonly access: (prompt: boolean) => Promise<ICloudAccess>; readonly call: (tool: string, args: unknown) => Promise<{ ok: boolean; text: string }> }
   | { readonly ok: false; readonly message: string };
 
-/**
- * Sends the calls of an iCloud connection on a Mac to that Mac, and every other connection to the
- * MCP client it wraps. The tool names and effects are the ones of the app-specific password connector.
- */
 export function withMacICloud(inner: McpClient, route: MacICloudRoute): McpClient {
   const callTool = inner.callTool?.bind(inner);
   return {
@@ -78,7 +70,6 @@ export function withMacICloud(inner: McpClient, route: MacICloudRoute): McpClien
   };
 }
 
-/** A failed call is a tool result with isError, so the connection stays usable once the Mac is back. */
 function toolResult(ok: boolean, text: string): CallToolOutcome {
   return { ok: true, result: { content: [{ type: "text", text }], ...(ok ? {} : { isError: true }) } };
 }
@@ -144,7 +135,6 @@ function failureText(error: unknown, name: string): string {
   return `${name} could not reach iCloud.`;
 }
 
-/** One line per connection test: what macOS allows, and where to change what it does not. */
 export function accessReport(name: string, access: ICloudAccess): string | null {
   const parts = ICLOUD_SERVICES.map((service) => `${SERVICE_TITLE[service]} ${stateWord(access[service])}`);
   const blocked = ICLOUD_SERVICES.filter((service) => access[service] === "denied" || access[service] === "restricted");

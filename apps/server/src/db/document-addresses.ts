@@ -4,11 +4,6 @@ import * as Y from "yjs";
 const FROM = "maru://note/";
 const TO = "maru://document/";
 
-/**
- * Rewrite addresses inside each document's Yjs state.
- * A SQL `replace` turns the blob into text and changes the string length, which
- * breaks the Yjs update. This loads the document and edits the text in place.
- */
 export function rewriteDocumentAddresses(db: DatabaseSync): void {
   const rows = db.prepare("SELECT id, ystate FROM documents").all();
   const update = db.prepare("UPDATE documents SET ystate = ? WHERE id = ?");
@@ -21,7 +16,6 @@ export function rewriteDocumentAddresses(db: DatabaseSync): void {
   }
 }
 
-/** Returns the rewritten state, or null when the document has no old address. */
 export function rewriteYState(bytes: Uint8Array): Uint8Array | null {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, bytes);

@@ -75,7 +75,6 @@ export function readTaskModels(db: DatabaseSync): TaskModels {
   return present(readStored(db) ?? emptyStored());
 }
 
-/** Re-picks automatic tiers from the current model lists. Returns whether settings changed. */
 export function syncTaskModels(db: DatabaseSync, now: string): boolean {
   const stored = readStored(db) ?? emptyStored();
   const listed = loadListed(db);
@@ -94,7 +93,6 @@ export function syncTaskModels(db: DatabaseSync, now: string): boolean {
   return true;
 }
 
-/** Applies one tier patch. The caller appends the settings event when this returns true. */
 export function applyTaskUpdate(db: DatabaseSync, patch: TaskPatch): boolean {
   const stored = readStored(db) ?? emptyStored();
   const current = stored[patch.tier];
@@ -105,7 +103,6 @@ export function applyTaskUpdate(db: DatabaseSync, patch: TaskPatch): boolean {
   return true;
 }
 
-/** Stores the image generation model. The caller appends the settings event. */
 export function applyImageModel(db: DatabaseSync, image: ChainEntry | null): boolean {
   if (image !== null) requireChoice(db, image);
   const stored = readStored(db) ?? emptyStored();
@@ -115,10 +112,6 @@ export function applyImageModel(db: DatabaseSync, image: ChainEntry | null): boo
   return true;
 }
 
-/**
- * The last model chosen in a chat becomes Default when that tier is still
- * automatic and followChat is on. A hand-set Default is left alone.
- */
 export function rememberChatModel(db: DatabaseSync, entry: ChainEntry, now: string): boolean {
   const stored = readStored(db) ?? emptyStored();
   if (!stored.default.followChat || stored.default.source !== "auto") return false;
@@ -180,7 +173,6 @@ export function resolveTurn(db: DatabaseSync, conversationId: string): ResolvedT
   return { chain, effort };
 }
 
-/** Fast's primary, when one is set. Compaction and check-in triage use it. */
 export function backgroundTarget(
   db: DatabaseSync,
 ): { readonly account: string; readonly model: string; readonly effort: string | null } | null {
@@ -193,7 +185,6 @@ export function effortFor(db: DatabaseSync, conversationId: string): string | nu
   return resolveTurn(db, conversationId).effort;
 }
 
-/** A tier name resolves to that tier's model id. Any other string is returned as a model id. */
 export function resolveWorkerModel(db: DatabaseSync, model: string | null | undefined): string | null | undefined {
   if (model === null || model === undefined) return model;
   if (!(TASK_TIERS as readonly string[]).includes(model)) return model;

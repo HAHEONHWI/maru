@@ -75,10 +75,6 @@ async function reopenEndedTerminal(
   return null
 }
 
-/**
- * Puts the newest closed tab back in its group and index.
- * A terminal that is no longer listed opens again in the same folder.
- */
 export async function reopenClosedTab(
   options: ReopenClosedTabOptions = {},
 ): Promise<string | null> {

@@ -24,7 +24,6 @@ const ID_PATTERN = /^[A-Za-z0-9._~%@+=,!$'()*&-]+(\/[A-Za-z0-9._~%@+=,!$'()*&-]+
 const PRODID = "-//Maru//iCloud connector 1.0//EN";
 const NOTE_CAP = 8_000;
 
-/** An id is a path under the home collection. Anything else, or anything that climbs out of it, is refused. */
 export function resolveId(home, id, field) {
   if (typeof id !== "string" || id.length === 0 || id.length > 512 || !ID_PATTERN.test(id)) throw new Error(`${field}: ${NOT_OURS}`);
   if (id.split("/").some((part) => part === "." || part === "..")) throw new Error(`${field}: ${NOT_OURS}`);
@@ -42,7 +41,6 @@ export function idOf(home, url) {
   return rest.length === 0 ? null : rest;
 }
 
-/** Collections and objects under one DAV home: shared by calendars, reminder lists, and address books. */
 export class DavStore {
   constructor(client, homeNs, homeLocal) {
     this.client = client;
@@ -96,7 +94,6 @@ export class DavStore {
     return url;
   }
 
-  /** REPORT on each collection; returns objects with their id, collection id, and parsed data. */
   async report(collectionIds, body, dataNs, dataLocal) {
     const home = await this.ensureHome();
     const out = [];
@@ -165,7 +162,6 @@ function master(root, kind) {
   return all.find((item) => firstProp(item, "RECURRENCE-ID") === null) ?? all[0] ?? null;
 }
 
-/** Code-unit order: ISO dates sort by time, and "~" sorts after every date. */
 function byText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }

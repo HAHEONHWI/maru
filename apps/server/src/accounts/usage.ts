@@ -2,14 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_USAGE_WINDOWS, type AccountUsage, type UsageWindow } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 
-/** A window that came with no reset time is forgotten after this long without a new report. */
 export const UNDATED_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const ORDER = ["primary", "secondary", "five-hour", "seven-day", "seven-day-opus", "seven-day-sonnet"];
 
 type Held = { readonly window: UsageWindow; readonly seenAt: number };
 
-/** Held in memory only: a restart forgets every snapshot (spec 0034). */
 const stores = new WeakMap<DatabaseSync, Map<string, Map<string, Held>>>();
 
 export function readAccountUsage(db: DatabaseSync, id: string, now: Date): AccountUsage | null {
@@ -18,7 +16,6 @@ export function readAccountUsage(db: DatabaseSync, id: string, now: Date): Accou
   return present(live(held, now.getTime()));
 }
 
-/** Merges the reported windows into the snapshot. Returns true when an `account` event was written. */
 export function recordAccountUsage(db: DatabaseSync, id: string, windows: readonly UsageWindow[], now: string): boolean {
   const at = Date.parse(now);
   if (!Number.isFinite(at) || windows.length === 0) return false;
@@ -44,7 +41,6 @@ export function clearAccountUsage(db: DatabaseSync, id: string): void {
   stores.get(db)?.delete(id);
 }
 
-/** A change a person would see: a window came or went, or its whole percent, reset minute, or label moved. */
 export function usageChanged(before: AccountUsage | null, after: AccountUsage | null): boolean {
   if (before === null || after === null) return before !== after;
   if (before.windows.length !== after.windows.length) return true;

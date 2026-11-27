@@ -12,8 +12,6 @@ permissions:
 
 jobs:
   release-please:
-    # ubuntu-latest does not start while GitHub-hosted billing or the spending
-    # limit is blocked. This is the same Linux runner as CI.
     runs-on: [self-hosted, Linux, X64, maru-ci-linux]
     steps:
       - uses: googleapis/release-please-action@v5
@@ -22,7 +20,6 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           skip-github-pull-request: ${{ github.event_name != 'workflow_dispatch' }}
-      # GITHUB_TOKEN release:published does not start other workflows; dispatch instead.
       - name: Dispatch desktop-build for the new tag
         if: ${{ steps.release.outputs.release_created == 'true' }}
         env:

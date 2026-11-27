@@ -36,7 +36,6 @@ export interface LinkOptions {
   readonly onConnected?: (resumed: boolean) => void;
   readonly onAsk?: (value: unknown, send: (frame: object) => void) => void;
   readonly onDropped?: () => void;
-  /** The link stopped dialing for good. `moved` is set when the old main device answered that it moved. */
   readonly onHalted?: (state: JoinState, moved: MovedTo | null) => void;
   readonly retryMs?: number;
   readonly maxRetryMs?: number;
@@ -99,7 +98,6 @@ export class PrimaryLink {
     this.#dial();
   }
 
-  /** Dials `url` from now on: after a move, or when an ssh forward restarts on a new local port. */
   retarget(url: string): void {
     this.#socketUrl = url;
     if (this.#stopped) return;
@@ -165,7 +163,6 @@ export class PrimaryLink {
     this.#idle.unref();
   }
 
-  /** Ends `socket` and dials again now, without waiting for `ws` to report the close. */
   #drop(socket: WebSocket, reason: string): void {
     socket.terminate();
     this.#closed(socket, CLOSE_ABNORMAL, reason);

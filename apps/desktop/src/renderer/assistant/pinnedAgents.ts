@@ -53,9 +53,7 @@ export function savePinnedAgents(ids: readonly string[]): void {
   }
   try {
     window.localStorage.setItem(PINNED_AGENTS_KEY, JSON.stringify(cached))
-  } catch {
-    // Storage can be unavailable; the pin still applies for this session.
-  }
+  } catch {} // oxlint-disable-line no-empty
   emit()
 }
 

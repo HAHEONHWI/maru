@@ -11,7 +11,6 @@ import { BODY_LIMIT_BYTES, BODY_LIMIT_REASON } from "../limits.js";
 import { readDocumentRow, readDocumentUpdates, type DocumentRow } from "../record.js";
 import { storeDocumentRevision } from "../revisions.js";
 
-/** Columns an import wants on one document. Dates come from the source. */
 export interface DocumentDraft {
   readonly id: string;
   readonly kind: "page" | "collection";
@@ -37,12 +36,6 @@ export interface ShapedDocument {
 
 export type WriteEffect = "created" | "updated" | "rewritten" | "unchanged";
 
-/**
- * Insert or update one imported document. A caller that already holds a transaction
- * commits this write with the rest of the batch. `revise` stores a revision
- * when an existing document's body or props change. Link rewrites pass `revise`
- * false: the row changes, and created/updated counts do not move.
- */
 export function writeImportedDocument(
   db: DatabaseSync,
   draft: DocumentDraft,
@@ -52,7 +45,6 @@ export function writeImportedDocument(
   return withTransaction(db, () => writeDocument(db, draft, options));
 }
 
-/** The columns `writeImportedDocument` would store, without writing. */
 export function documentShape(db: DatabaseSync, draft: DocumentDraft): ShapedDocument {
   const docs: Y.Doc[] = [];
   try {
@@ -238,7 +230,6 @@ function shape(
 }
 
 function applyPlan(db: DatabaseSync, draft: DocumentDraft, plan: CollectionPlan, at: string): string {
-  // The paired list is derived. Stamping `updated` would make the next import look edited.
   return applyCollectionPlan(
     db,
     { id: draft.id, parent: draft.parent },
@@ -327,7 +318,6 @@ function destroyAll(docs: readonly Y.Doc[]): void {
   for (const doc of docs) doc.destroy();
 }
 
-/** Stable JSON of a plain object. Non-objects become `{}`. */
 export function propsJson(value: unknown): string {
   return stableJson(recordOf(value));
 }

@@ -1,6 +1,5 @@
 import type { Subscriber } from "../protocol/hub.js";
 
-/** Connections that have a document open. Live `document.update` frames go only to these. */
 export class DocumentAudience {
   readonly #byDocument = new Map<string, Set<Subscriber>>();
   readonly #byConnection = new Map<Subscriber, Set<string>>();

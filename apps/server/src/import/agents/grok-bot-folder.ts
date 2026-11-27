@@ -77,11 +77,9 @@ interface Landing {
 interface Placement {
   readonly id: string;
   readonly reused: boolean;
-  /** False when the bot is already mapped under a different source id. One row id allows one source id. */
   readonly record: boolean;
 }
 
-/** Reads the app folder, the older export JSON, and a bundle when one was staged. */
 export function readGrokBot(input: AgentReadInput): AgentPlan {
   const claimed = new Set<string>();
   const folder = planFolder(input, claimed);
@@ -527,7 +525,6 @@ function routineRowId(db: DatabaseSync, botId: string, hash: string, claimed: Se
   return null;
 }
 
-/** Twelve hex characters of the name, a NUL, and the instruction. The NUL keeps the two fields apart. */
 function routineHash(name: string, instruction: string): string {
   return createHash("sha256").update(name, "utf8").update("\0").update(instruction, "utf8").digest("hex").slice(0, 12);
 }

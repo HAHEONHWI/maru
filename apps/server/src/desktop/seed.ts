@@ -10,7 +10,6 @@ import type { SecretStore } from "../secrets/store.js";
 const SEEDED = "desktop.plugin.seeded";
 const CONNECTOR = "desktop";
 
-/** Installs `plugins/desktop` once. A missing folder leaves the flag unset. */
 export function seedDesktopPlugin(db: DatabaseSync, dataDir: string, now: string, from: string = import.meta.url): void {
   if (flagSet(db)) return;
   const folder = shippedDesktopPlugin(from);
@@ -39,7 +38,6 @@ export function shippedDesktopPlugin(from: string = import.meta.url): string | n
   return null;
 }
 
-/** Adds the auth-none connection so the address exists. Does not start the tool process. */
 export async function ensureDesktopConnection(db: DatabaseSync, secrets: SecretStore, now: string): Promise<void> {
   const connector = db.prepare("SELECT id FROM connectors WHERE id = ?").get(CONNECTOR);
   if (connector === undefined) return;

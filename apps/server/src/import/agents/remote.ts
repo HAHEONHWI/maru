@@ -17,7 +17,6 @@ import { MethodError } from "../../protocol/errors.js";
 import { agentSource, chooseRoot, matchesAllowlist, type AgentSource, type AllowRule } from "./registry.js";
 import { listAllowlisted } from "./stage.js";
 
-/** Raw bytes in one `import.files` part. Base64 of this stays under the 1 MB frame limit. */
 export const IMPORT_PART_BYTES = 512 * 1024;
 
 export type RemotePlace =
@@ -67,7 +66,6 @@ export function importFilesHandler(
   };
 }
 
-/** Refuse a tar member that is absolute or contains `..`, then unpack with the system tar. */
 export async function unpackTar(bytes: Buffer, dest: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const temp = join(dirname(dest), `.archive-${randomUUID()}.tar`);
   await writeFile(temp, bytes, { mode: FILE_MODE });
@@ -79,7 +77,6 @@ export async function unpackTar(bytes: Buffer, dest: string, env: NodeJS.Process
   }
 }
 
-/** Unpack one tar file after refusing a member that is absolute or contains `..`. */
 export async function unpackTarFile(file: string, dest: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const names = await listTarMembers(file, env);
   if (names.some(unsafeTarMember)) {

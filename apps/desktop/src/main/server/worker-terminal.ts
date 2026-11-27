@@ -9,7 +9,6 @@ import type {
   WorkerTerminalStatus,
 } from '../../shared/jobs'
 
-/** The most lines one scroll message asks for; the server refuses more. */
 const SCROLL_MAX_LINES = 500
 
 const MIN_SIZE = 2

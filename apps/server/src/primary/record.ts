@@ -24,14 +24,12 @@ const moveRecord = object({
   devices: array(object({ id, publicKey: base64url }), { max: 10_000 }),
 });
 
-/** The source's record of a move, kept beside the data directory because the move renames the directory. */
 export type MoveRecord = Infer<typeof moveRecord>;
 
 export function moveRecordFile(dataDir: string): string {
   return `${resolve(dataDir)}.move.json`;
 }
 
-/** The key the source will use as a joined device after the hand-over, written by the carry. */
 export function joinedKeyFile(dataDir: string): string {
   return `${resolve(dataDir)}.move.key`;
 }
@@ -51,7 +49,6 @@ export function readMoveRecord(file: string): MoveRecord | null {
   return parsed.value;
 }
 
-/** Synchronous, so the gate and the file agree before the caller is answered. */
 export function writeMoveRecord(file: string, record: MoveRecord): void {
   const temporary = `${file}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, {

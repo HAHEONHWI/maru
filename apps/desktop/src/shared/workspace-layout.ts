@@ -139,12 +139,10 @@ function migratedPane(
   kind: string,
   ref: string | null,
 ): { kind: PaneKind; ref: string | null } | null {
-  // A browser pane whose address is a maru-artifact: URL becomes a file ref. A web page stays a browser pane.
   if (kind === 'browser' && ref !== null && isArtifactUrl(ref)) {
     return { kind: 'artifact', ref: fileArtifactRef(ref) }
   }
   if (PANE_KINDS.has(kind)) return { kind: kind as PaneKind, ref }
-  // Versions 2 and 3 stored the old document pane kinds.
   if (kind === 'notes') return { kind: 'artifact', ref: 'list' }
   if (kind === 'note') {
     if (ref === null || ref.length === 0) return { kind: 'artifact', ref: null }
@@ -359,10 +357,6 @@ export function parseWorkspaceLayoutDocument(
     if (!v1.tree || !isLayoutNodeV1(v1.tree)) return { error: 'invalid tree' }
     return parseCurrent(v1, true)
   }
-  // Version 2 is the tab-group file. Version 3 adds the old document panes.
-  // Version 4 reads them as artifact panes, and a maru-artifact: browser address as a file ref.
-  // Versions through 4 also place the chat alone or first in the top row.
-  // Version 5 stores the tree the workspace saved.
   if (doc.version === 2 || doc.version === 3 || doc.version === 4) {
     return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>, true)
   }

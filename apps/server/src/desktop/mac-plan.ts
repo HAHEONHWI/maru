@@ -1,6 +1,5 @@
 import type { MacBackend } from "./mac-setting.js";
 
-/** Repeated on every CLI process. cua-driver does not keep a session unless the label matches. */
 export const CUA_SESSION = "maru";
 
 export type CuaCall = {
@@ -50,7 +49,6 @@ type Built =
 
 type Field = { readonly kind: "none" } | { readonly kind: "bad" } | { readonly kind: "set"; readonly value: string };
 
-/** A browser task is a url, or an app that is a browser. */
 export function isBrowserTask(args: Record<string, unknown>): boolean {
   if (typeof args["url"] === "string" && args["url"].trim().length > 0) return true;
   const app = typeof args["app"] === "string" ? args["app"].trim() : "";

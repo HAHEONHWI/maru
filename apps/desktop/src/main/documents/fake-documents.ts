@@ -24,16 +24,13 @@ type StoredRevision = {
 
 export type FakeDocumentsHost = {
   now(): string
-  /** The newest stored event seq. The next `store` uses one more. */
   eventSeq(): number
-  /** Stores a frame and returns the seq it was given. */
   store(frame: EventFrame): number
   deliver(socket: WebSocket, frame: EventFrame): void
   device(): string
   socket: WebSocket | null
 }
 
-/** The document methods a desktop test server has to answer. */
 export class FakeDocuments {
   dataId = 'data-1'
   backup: { at: string | null; documentSeq: number } = { at: null, documentSeq: 0 }

@@ -41,7 +41,6 @@ export function parseArgs(argv) {
   return options;
 }
 
-/** True for tmux 3.2 and newer, which Maru's viewers need (`attach-session -f`). */
 export function tmuxSupported(versionLine) {
   const match = /tmux (?:next-)?(\d+)\.(\d+)/.exec(versionLine);
   if (!match) return false;
@@ -70,7 +69,6 @@ function setUp(listDelay) {
   if (!tmuxSupported(version))
     throw new Error(`needs tmux 3.2 or newer, found ${version.trim()}`);
   const home = mkdtempSync(path.join(tmpdir(), "maru-term-e2e-"));
-  // tmux socket paths are short; a deep tmpdir would not fit.
   const socketDir = mkdtempSync("/tmp/maru-e2e-");
   const shimDir = path.join(home, "shim");
   mkdirSync(shimDir);
@@ -312,7 +310,6 @@ async function typeAndSee(world, cdp, marker) {
       button: "left",
       clickCount: 1,
     });
-  // Key by key: the terminal reads key events, not text insertion.
   for (const char of `echo ${marker}-$((6*7))`) {
     await cdp.send("Input.dispatchKeyEvent", {
       type: "keyDown",

@@ -115,7 +115,6 @@ const JUST_OPENED_MS = 60_000
 const RAW_LOG_LINES = 3
 const RAW_LOG_CHARS = 200
 
-/** Which locale variables the app has; tmux prints tabs as `_` without a UTF-8 one. */
 function localeOf(env: NodeJS.ProcessEnv): string {
   return ['LC_ALL', 'LC_CTYPE', 'LANG'].map((name) => `${name}=${env[name] ?? 'unset'}`).join(' ')
 }
@@ -332,9 +331,6 @@ export function registerRunsIpc({
     return { settings, sources }
   }
 
-  // The login PATH updates `deps.env` when it arrives. Opening a terminal
-  // does not wait for it: fallback directories are already on PATH, and the
-  // shell inside the new tmux window has its own startup files.
   let registry: Promise<Registry> = deps.settings.load().then((stored) => build(stored.settings))
   const tmuxVersions = createTmuxVersionCache()
 
@@ -717,7 +713,6 @@ export function registerRunsIpc({
     }
   })
 
-  // A reload drops the page without unmounting it, so its subscriptions go too.
   const onNavigate = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {
     if (details.isMainFrame && !details.isSameDocument) {
       attachments.detachAll(contents.id)

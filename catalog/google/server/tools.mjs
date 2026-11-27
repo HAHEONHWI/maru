@@ -1,11 +1,5 @@
-/**
- * Tool definitions shared by the local stdio bridge and the Cloudflare Worker.
- * Names, arguments, and Google REST calls live here so the two cannot drift.
- */
-
 export const PRODUCTS = ["gmail", "calendar", "drive"];
 
-/** Narrowest Google scopes that cover each product's tools, plus the email claim. */
 export const SCOPES = {
   gmail: [
     "openid",

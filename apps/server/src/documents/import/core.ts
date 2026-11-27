@@ -31,14 +31,12 @@ import { emptyTallies, parseTallies, type PossibleDocument, type Tallies } from 
 import type { ConvertedDocument, ImportCounts, ImportKind, ImportRole, DocumentImportReader } from "./types.js";
 import { listOf, documentShape, propsJson, recordOf, writeImportedDocument, type DocumentDraft } from "./write.js";
 
-/** The protocol allows at most 50 documents in one `document.import` batch. */
 export const DOCUMENT_IMPORT_BATCH = 50;
 
 export type ImportCall = (params: Params<"document.import">) => Promise<Result<"document.import">>;
 
 export interface RunDocumentImportOptions {
   readonly batchSize?: number;
-  /** Called after a batch has committed. Index 0 is the first batch. */
   readonly afterBatch?: (index: number) => void;
 }
 
@@ -67,11 +65,6 @@ interface DocumentIn {
 
 const remembered = new WeakMap<DatabaseSync, Map<string, Result<"document.import">>>();
 
-/**
- * `document.import`: open a run, write one batch, or finish it (spec 0040 §7.2).
- * A repeated `key` returns the first result. An unfinished run for the same
- * kind and label is resumed instead of started again.
- */
 export function documentImport(
   db: DatabaseSync,
   dataDir: string,
@@ -96,7 +89,6 @@ export function documentImport(
   return result;
 }
 
-/** Send a reader's documents through `document.import` in topological batches. */
 export async function runDocumentImport(
   reader: DocumentImportReader,
   call: ImportCall,
@@ -136,7 +128,6 @@ export async function runDocumentImport(
   });
 }
 
-/** Parents before children. A cycle is rejected. */
 export function orderDocuments<T extends { readonly sourceId: string; readonly parentSourceId: string | null }>(
   documents: readonly T[],
 ): T[] {

@@ -1,5 +1,3 @@
-/** The fixed text of a wake turn's hidden prompt (spec 0037). */
-
 export const FOLLOW_UP_PROMPT =
   "This is the follow-up you scheduled earlier with maru later. It is not a message from the user. Your note: {note}\n\nIf there is something to tell the user now, say it. If not, run maru send --quiet and say nothing.";
 
@@ -13,7 +11,6 @@ export function followUpPrompt(note: string): string {
   return FOLLOW_UP_PROMPT.replace("{note}", () => note);
 }
 
-/** Spec 0036: the bot says that the skill loop made it a skill. */
 export const SKILL_NOTICE_PROMPT =
   "This is a note from Maru, not a message from the user. From earlier turns of your conversations, Maru just made you a new skill, skill:{name}. Its description: {description}\n\nTell the user in one short sentence, in the language they use with you, that you made a skill and what it is for. Do not ask them to approve it, do not read or change the skill, and do nothing else.";
 

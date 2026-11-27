@@ -7,7 +7,6 @@ function publish(): void {
   for (const listener of listeners) listener()
 }
 
-// Keys are composer draft keys (`chat:<conversationId>`) so a page report never lands in another chat.
 export const composerFill = {
   bind(key: string, target: ComposerFillTarget): () => void {
     targets.set(key, target)

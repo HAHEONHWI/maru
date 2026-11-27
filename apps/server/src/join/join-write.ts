@@ -1,8 +1,3 @@
-/**
- * One queue for `join.json`. A cursor save and a follow run one at a time,
- * and a cursor save copies the record as it is when that save runs, so it
- * cannot put an older primary back.
- */
 export interface JoinWriter<T extends { readonly lastSeq: number | null }> {
   readonly current: () => T;
   readonly saveSeq: (seq: number) => Promise<void>;

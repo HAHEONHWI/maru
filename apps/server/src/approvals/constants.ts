@@ -1,6 +1,5 @@
 export const TURN_TOKEN_ENV = "MARU_TURN_TOKEN";
 
-/** Node lowercases header names. */
 export const TURN_TOKEN_HEADER = "x-maru-turn-token";
 
 export const APPROVAL_TTL_MS = 10 * 60 * 1000;

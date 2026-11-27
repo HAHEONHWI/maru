@@ -164,7 +164,6 @@ function PaneShell({
   secondary?: ReactNode
   leadingActions?: ReactNode
   onClose: () => void
-  /** The chat is fixed in the layout, so it has no pane header. */
   header?: boolean
   children: ReactNode
 }) {

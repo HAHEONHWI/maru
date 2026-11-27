@@ -1627,7 +1627,6 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
       fireEvent.click(button(card, 'Submit code'))
     })
 
-    // The email becomes the card key, so wait on the document, then take the new card.
     expect((await view.findAllByText('Signed in as person@example.com')).length).toBeGreaterThan(0)
     const signedIn = await cardOf(view, 'Antigravity')
     expect(within(signedIn).queryByText('Signed in to Antigravity.')).toBeNull()

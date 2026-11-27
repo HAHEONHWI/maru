@@ -1,6 +1,5 @@
 import type { Tmux, TmuxResult } from "@chaeyn/maru-runner";
 
-/** One window of the fake tmux: what it shows, whether its program ended, and with what code. */
 export interface FakePane {
   readonly target: string;
   args: readonly string[];
@@ -8,23 +7,17 @@ export interface FakePane {
   dead: boolean;
   status: number;
   killed: boolean;
-  /** Bytes the person typed into this window. The test's program decides what they do. */
   input(text: string): void;
 }
 
 export interface FakeTmux {
   readonly tmux: Tmux;
   readonly calls: (readonly string[])[];
-  /** Windows by target, including closed ones. */
   readonly panes: Map<string, FakePane>;
 }
 
 type Program = (pane: FakePane) => (text: string) => void;
 
-/**
- * A tmux that keeps windows in memory. `program` starts when a window's pane is respawned with the
- * command, and returns what the pane does with typed input.
- */
 export function fakeTmux(program: Program): FakeTmux {
   const calls: (readonly string[])[] = [];
   const panes = new Map<string, FakePane>();
@@ -81,10 +74,6 @@ export function fakeTmux(program: Program): FakeTmux {
   return { tmux, calls, panes };
 }
 
-/**
- * A program that prints a prompt, reads one line the way a terminal does (echoing what is typed),
- * then prints what it got and exits 0.
- */
 export function readsOneLine(pane: FakePane): (text: string) => void {
   pane.screen = "Paste your secret: ";
   let line = "";

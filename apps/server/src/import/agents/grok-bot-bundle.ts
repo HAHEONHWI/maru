@@ -84,7 +84,6 @@ interface AcceptedBot {
   readonly raw: Record<string, unknown>;
 }
 
-/** The text of `skills/grok-bot-export/SKILL.md`, for Settings and `--save-skill`. */
 export function grokBotExportSkillText(): string {
   const root = shippedSkillsRoot();
   const file = root === null ? null : join(root, "grok-bot-export", "SKILL.md");
@@ -97,7 +96,6 @@ export function grokBotExportSkillText(): string {
   }
 }
 
-/** Writes `SKILL.md` into `dir`. The bytes match the repository skill. */
 export async function writeGrokExportSkill(dir: string): Promise<string> {
   const textBody = grokBotExportSkillText();
   await mkdir(dir, { recursive: true, mode: 0o755 });

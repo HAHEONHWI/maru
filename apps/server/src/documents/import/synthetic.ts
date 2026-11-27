@@ -14,7 +14,6 @@ const SCHEMA = {
 
 const VIEWS = [{ id: "all", name: "All", type: "table" }];
 
-/** Which §7.6 check the synthetic source breaks. Absent means the happy path. */
 export type SyntheticBreak =
   | "missing"
   | "counts"
@@ -30,11 +29,6 @@ export interface SyntheticOptions {
   readonly break?: SyntheticBreak;
 }
 
-/**
- * A fixed source for the import core (spec 0040 §7.2). Notion and the vault
- * implement the same reader. `documents` is stable until the next call; `rerun`
- * changes one sentence on that next call.
- */
 export function syntheticReader(options: SyntheticOptions): DocumentImportReader {
   const kind = options.kind ?? "notion";
   const broken = options.break;

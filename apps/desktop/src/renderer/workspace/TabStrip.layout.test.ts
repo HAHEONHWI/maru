@@ -29,7 +29,6 @@ function electronBinary(): string {
   return resolved
 }
 
-/** The Linux CI image cannot apt-get (`no-new-privileges`), so a missing shared library skips this instead of failing the suite. */
 function missingElectronLibraries(binary: string): string | null {
   if (process.platform !== 'linux') return null
   const result = spawnSync('ldd', [binary], { encoding: 'utf8' })
@@ -178,7 +177,6 @@ app.whenReady().then(async () => {
 `,
   )
   const electron = electronBinary()
-  // One Electron process measures every width. Headless ozone runs without a display server.
   const electronArgs = [
     '--no-sandbox',
     '--disable-gpu',

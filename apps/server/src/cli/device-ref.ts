@@ -3,10 +3,6 @@ import { callMethod } from "./client.js";
 
 const PRIMARY = "primary";
 
-/**
- * The id of the device a command names. An id is used as given; a name stands for the one device that has it,
- * and `primary`, when no device has that name, for the primary.
- */
 export async function deviceIdFor(socketPath: string, env: NodeJS.ProcessEnv | undefined, ref: string): Promise<string> {
   const { devices } = await callMethod(socketPath, "device.list", {}, undefined, env);
   if (devices.some((device) => device.id === ref)) return ref;

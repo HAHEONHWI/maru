@@ -4,7 +4,6 @@ import type { LoopHost } from "../loop/engine.js";
 import { pullWorkerEvents } from "./joined-events.js";
 import { WORKER_DELTA_MS } from "./stream.js";
 
-/** How often the primary asks a joined device for live assistant text while an ACP Worker is running. */
 export const JOINED_STREAM_PULL_MS = WORKER_DELTA_MS;
 
 export function startJoinedStreamPull(host: LoopHost): () => void {
@@ -22,7 +21,6 @@ export function startJoinedStreamPull(host: LoopHost): () => void {
   };
 }
 
-/** Keeps the fast pull running only while a joined ACP Worker is `running`. */
 export function syncJoinedStreamPull(host: LoopHost, current: (() => void) | null): (() => void) | null {
   if (devicesWithStreamingAcp(host.db).length === 0) {
     current?.();

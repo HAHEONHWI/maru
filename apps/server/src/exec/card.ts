@@ -14,10 +14,6 @@ export interface ExecCard {
   readonly reason: string;
 }
 
-/**
- * Posts the card of a command a bot started in a terminal: it has no Run button, and shows the
- * terminal (`exec`) until the command ends. Its approval id is the command's id; no approval row backs it.
- */
 export function postExecCard(db: DatabaseSync, card: ExecCard, now: string): void {
   const command = card.command.slice(0, RUN_COMMAND_MAX);
   const reason = card.reason.replace(/\s+/g, " ").trim().slice(0, RUN_REASON_MAX);

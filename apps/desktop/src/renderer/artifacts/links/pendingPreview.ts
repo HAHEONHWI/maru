@@ -3,14 +3,12 @@ import type { EditorView } from '@codemirror/view'
 
 const urls = new Map<string, string>()
 
-/** Asks the image preview to draw again after a local media URL arrives. */
 export const previewRefresh = StateEffect.define<null>()
 
 export function mediaPreviewUrl(id: string): string | null {
   return urls.get(id) ?? null
 }
 
-/** Shows pasted bytes before the server has the same media id. */
 export function rememberMediaPreview(id: string, bytes: Uint8Array, type: string): void {
   const previous = urls.get(id)
   if (previous) URL.revokeObjectURL(previous)

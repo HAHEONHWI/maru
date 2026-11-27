@@ -124,7 +124,6 @@ async function respond(
 
 const MOVE_BUNDLE = /^\/move\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/bundle$/;
 
-/** The move bundle, once, to the bearer of the one-time token, while the move is `locked` (spec 0038, Carry). */
 function getBundle(req: IncomingMessage, res: ServerResponse, services: Services, path: string): void {
   const move = MOVE_BUNDLE.exec(path)?.[1] ?? "";
   const bundle = services.carry?.bundle;
@@ -142,7 +141,6 @@ function getBundle(req: IncomingMessage, res: ServerResponse, services: Services
   createReadStream(file).on("error", () => res.destroy()).pipe(res);
 }
 
-/** While the main device is moving, a hook delivery or a pairing is refused, and the sender may try again later. */
 function refuseWhileMoving(res: ServerResponse, services: Services): boolean {
   const refusal = services.move.refusal();
   if (refusal === null) return false;
@@ -310,7 +308,6 @@ export function pathnameOf(url: string | undefined): string | null {
   }
 }
 
-/** Streamable HTTP for documents. The Unix socket keeps serving `/rpc` only. */
 function isMcp(req: IncomingMessage): boolean {
   const method = req.method ?? "";
   if (method !== "GET" && method !== "POST" && method !== "DELETE") return false;

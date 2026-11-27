@@ -113,10 +113,6 @@ function event(
   return { kind, label, rawText: message.text, ...extra }
 }
 
-/**
- * Name after `Message from`. An appearance that only restates the id waits,
- * so a header such as `Lead and you` is kept.
- */
 export function messageFromName(input: {
   senderName?: string | null
   sourceAgentId?: string | null

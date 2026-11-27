@@ -24,10 +24,6 @@ type StoredBundle = {
 
 const bundles = new Map<string, StoredBundle>()
 
-/**
- * Remembers a folder artifact from a message. A later message with the same entry id replaces it.
- * An older one does not, so loading earlier history leaves the newest list in place.
- */
 export function noteArtifactAttachment(
   mediaId: string,
   files: readonly ArtifactFile[] | undefined,
@@ -64,11 +60,6 @@ type FileDeps = {
   read?: (path: string) => Promise<Uint8Array>
 }
 
-/**
- * Serves one listed file of a folder artifact. Returns null for `/`, `/markdown`, `/svg`, and `/source`,
- * which stay the entry file's own pages. A path that contains `..` is refused even when the URL
- * would collapse onto a listed file.
- */
 export async function artifactFileResponse(url: string, deps: FileDeps): Promise<Response | null> {
   if (pathHasDotDot(url)) return textResponse(403, "A path may not contain '..'.")
   const id = artifactMediaId(url)
@@ -121,7 +112,6 @@ function contentType(mime: string): string {
   return textual ? `${type}; charset=utf-8` : type
 }
 
-/** True when the raw URL path has a `..` segment, including one hidden by one or two rounds of percent-encoding. */
 export function pathHasDotDot(raw: string): boolean {
   const scheme = raw.indexOf('://')
   const rest = scheme === -1 ? raw : raw.slice(scheme + 3)

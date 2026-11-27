@@ -7,10 +7,6 @@ const SLOTS = ["primary", "secondary"] as const;
 
 type Slot = (typeof SLOTS)[number];
 
-/**
- * The plan windows a ChatGPT plan response carries in its headers (spec 0034).
- * A header that is absent or does not read as a number leaves its window out.
- */
 export function planUsageFromHeaders(headers: Headers, now: Date): UsageWindow[] {
   const windows: UsageWindow[] = [];
   for (const slot of SLOTS) {
@@ -48,7 +44,6 @@ export function clampPercent(value: number): number {
   return value;
 }
 
-/** A reset that already passed, or lies further out than any plan window, is not shown. */
 export function resetFromEpochSeconds(seconds: number, now: Date): string | null {
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   const at = Math.floor(seconds) * 1000;

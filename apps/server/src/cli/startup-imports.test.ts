@@ -6,8 +6,6 @@ import { describe, expect, it } from "vitest";
 const here = dirname(fileURLToPath(import.meta.url));
 const packagesDir = resolve(here, "../../../../packages");
 
-// Each of these took 40 to 340 ms to load and is needed only by a few commands, so it loads with
-// that command, not with every `maru` start.
 const HEAVY = [
   "@modelcontextprotocol/client",
   "@modelcontextprotocol/server",

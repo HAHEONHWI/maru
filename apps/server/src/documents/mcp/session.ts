@@ -11,7 +11,6 @@ import { backlinksFor, searchDocuments } from "../search.js";
 import { documentStore } from "../store.js";
 import type { PathDocument } from "./paths.js";
 
-/** Author stored on a revision written through `maru mcp`. */
 export const DOCUMENTS_CONNECTOR_AUTHOR = "documents connector";
 
 export interface McpDocument extends PathDocument {
@@ -21,12 +20,10 @@ export interface McpDocument extends PathDocument {
   readonly updated: string;
 }
 
-/** The six tools talk to this. HTTP uses the document store; stdio uses the socket. */
 export interface DocumentsMcpSession {
   readonly canWrite: boolean;
   readonly author: string;
   now(): string;
-  /** Set while the main device is moving. Writes through the store skip the protocol gate. */
   refusal(): string | null;
   documents(): Promise<readonly McpDocument[]>;
   search(query: string, limit: number, within?: string): Promise<Result<"document.search">>;
@@ -34,7 +31,6 @@ export interface DocumentsMcpSession {
   query(params: Params<"collection.query">): Promise<Result<"collection.query">>;
   create(params: Params<"document.create">): Promise<McpDocument>;
   sync(id: string): Promise<Y.Doc>;
-  /** An empty update is not pushed. Yjs encodes "nothing changed" as bytes. */
   push(id: string, update: Uint8Array): Promise<void>;
   move(id: string, parent: string | null, position: string): Promise<void>;
   audit(documentId: string): Promise<void>;

@@ -5,9 +5,7 @@ import type { ExecHost, ShellRun } from "./host.js";
 import { tailOf } from "./output.js";
 import { NO_FOLDER_EXIT, NO_FOLDER_MARK, NOT_FOUND_EXIT, NOT_FOUND_MARK, STDIN_FAILED_MARK, STDIN_LARGE_MARK, execScript, pipedScript } from "./script.js";
 
-/** The tmux session interactive commands open their windows in, on every device. */
 export const EXEC_SESSION = "maru-exec";
-/** Lines of the pane's scrollback an interactive command returns. */
 export const PANE_TAIL_LINES = 200;
 
 const POLL_MS = 500;
@@ -18,20 +16,17 @@ export interface ExecRequest {
   readonly command: readonly string[];
   readonly cwd: string | null;
   readonly timeoutMs: number;
-  /** A file or a command on the device whose output is the command's stdin. Null runs with no stdin. */
   readonly stdinFrom: string | null;
   readonly signal?: AbortSignal;
 }
 
 export interface PaneOptions {
-  /** Called once with the tmux target of the window, before the command starts. */
   readonly onTarget: (tmux: string) => void;
   readonly pollMs?: number;
   readonly wait?: (ms: number) => Promise<void>;
   readonly clock?: () => number;
 }
 
-/** Runs the command with no terminal and returns its exit code and the tail of each stream. */
 export async function execOnce(host: ExecHost, request: ExecRequest): Promise<ExecResult> {
   const ran = await host.run(execScript(request.command, request.cwd, "run"), request.timeoutMs, request.signal);
   if (request.signal?.aborted === true) throw new MethodError("unavailable", "the command was cancelled");
@@ -40,10 +35,6 @@ export async function execOnce(host: ExecHost, request: ExecRequest): Promise<Ex
   return { exitCode: ran.code, stdout: tailOf(ran.stdout), stderr: tailOf(ran.stderr) };
 }
 
-/**
- * Pipes on an ssh device. The script redacts the piped bytes before printing them, so the secret
- * never comes back over ssh. The primary and a joined device pipe in process instead.
- */
 export async function execPiped(host: ExecHost, request: ExecRequest): Promise<ExecResult> {
   const source = request.stdinFrom ?? "";
   const ran = await host.run(pipedScript(request.command, request.cwd, source), request.timeoutMs, request.signal);
@@ -59,10 +50,6 @@ export async function execPiped(host: ExecHost, request: ExecRequest): Promise<E
   return { exitCode: ran.code, stdout: tailOf(ran.stdout), stderr: tailOf(ran.stderr) };
 }
 
-/**
- * Runs the command in a new tmux window the person types into. The answer is the exit code and the
- * tail of the pane; the window is closed once the command ended, timed out, or was cancelled.
- */
 export async function execInteractive(host: ExecHost, request: ExecRequest, options: PaneOptions): Promise<ExecResult> {
   const checked = await host.run(execScript(request.command, request.cwd, "check"), CHECK_TIMEOUT_MS, request.signal);
   if (checked.timedOut) throw new MethodError("unavailable", "the device did not answer in time");

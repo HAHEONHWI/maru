@@ -18,7 +18,6 @@ export type ExchangeItem = {
   kind: 'exchange'
   key: string
   at: number
-  /** Plain names, "{bot} ↔ {bot}", with no count. The row draws an avatar beside each name. */
   label: string
   parties: readonly ExchangeParty[]
   lines: readonly ExchangeLine[]
@@ -47,11 +46,6 @@ function shownName(id: string, byId: Readonly<Record<string, string>>): string {
   return botDisplayName(byId[id], isHumanSlug(id) ? id : undefined)
 }
 
-/**
- * One closed row per exchange that already has a reply (two or more messages),
- * placed where its first message sat. A single message stays as its own row.
- * Messages to the person stay where they are. Empty rows are absorbed.
- */
 export function foldExchanges(
   items: readonly ConversationItem[],
   names: ExchangeNames,

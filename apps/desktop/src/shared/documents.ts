@@ -27,10 +27,6 @@ export type DocumentIdInput = {
 export type DocumentMutation =
   { ok: true; document: DocumentRecord } | { ok: false; message: string }
 
-/**
- * Desktop documents cache (spec 0040 §3.2, §3.3, §3.6, §3.7).
- * `apply` is the IPC test hook: an edit passed here is on disk before the call returns.
- */
 export const DOCUMENTS_CHANNELS = {
   state: 'documents:state',
   apply: 'documents:apply',
@@ -56,13 +52,11 @@ export const DOCUMENTS_CHANNELS = {
   indexChanged: 'documents:index-changed',
 } as const
 
-/** How far the newest edit of one document has reached. The header shows this level. */
 export type DocumentSaveLevel = 'device' | 'server' | 'backed-up'
 
 export type DocumentsBackup = {
   readonly at: string | null
   readonly documentSeq: number
-  /** A copy on the data disk does not count as backed up (spec 0040 §4.1). */
   readonly sameDisk?: boolean
 }
 
@@ -71,11 +65,9 @@ export type DocumentSave = {
   readonly level: DocumentSaveLevel
   readonly pending: number
   readonly offline: boolean
-  /** Set when this device still holds edits of a document trashed somewhere else. */
   readonly trashedOn?: string | null
 }
 
-/** One stored agent, bot, or import write. Newest first from `document.revisions`. */
 export type DocumentRevision = {
   readonly id: string
   readonly author: string
@@ -105,7 +97,6 @@ export type DocumentsSnapshot = {
   readonly saves: readonly DocumentSave[]
 }
 
-/** A pending log the server refused, or one left behind by a different install. */
 export type QuarantinedDocument = {
   readonly dataId: string
   readonly id: string
@@ -113,9 +104,7 @@ export type QuarantinedDocument = {
 }
 
 export interface DocumentsApi {
-  /** Full Yjs state (state file plus pending), or null when this device has none yet. */
   state(id: string): Promise<Uint8Array | null>
-  /** Append one local update. Resolves after the pending log is on disk. */
   apply(id: string, update: Uint8Array): Promise<DocumentSave>
   save(id: string): Promise<DocumentSave>
   index(): Promise<DocumentsSnapshot>
@@ -125,21 +114,14 @@ export interface DocumentsApi {
   move(input: DocumentMoveInput): Promise<DocumentMutation>
   trash(input: DocumentIdInput): Promise<DocumentMutation>
   restore(input: DocumentIdInput): Promise<DocumentMutation>
-  /** Hash the bytes, store them under media-pending, and return the sha256 id. */
   stageMedia(name: string, type: string, bytes: Uint8Array): Promise<string>
-  /** `document.search` while online. `{ offline: true }` when the server cannot answer. */
   search(query: string): Promise<DocumentSearchAnswer>
-  /** Server links when online, plus unresolved mentions from cached bodies. */
   backlinks(id: string): Promise<DocumentBacklinkAnswer>
-  /** Pending media bytes for a preview before upload, or null. */
   readPendingMedia(id: string): Promise<{ bytes: Uint8Array; type: string } | null>
   quarantine(): Promise<QuarantinedDocument[]>
-  /** State plus pending for a quarantined document, for a later Markdown export. */
   quarantineState(dataId: string, id: string): Promise<Uint8Array | null>
   revisions(id: string): Promise<DocumentRevision[]>
-  /** `document.revert`. Later typing outside the agent's write is kept. */
   revert(input: DocumentRevertInput): Promise<DocumentRevertResult>
-  /** Write a Markdown export. Resolves false when the person cancels the save dialog. */
   exportMarkdown(name: string, markdown: string): Promise<boolean>
   onUpdate(listener: (id: string, update: Uint8Array) => void): () => void
   onSave(listener: (save: DocumentSave) => void): () => void
@@ -148,14 +130,9 @@ export interface DocumentsApi {
 
 const EMPTY_BACKUP: DocumentsBackup = { at: null, documentSeq: 0 }
 
-/**
- * The furthest level that is true. Pending edits stay "on this device" until the server
- * acknowledges them, and a backup counts only when one has succeeded.
- */
 export function documentSaveLevel(input: {
   readonly pending: number
   readonly updateSeq: number
-  /** Seq of the newest push this device saw acknowledged. Higher than a stale row seq. */
   readonly ackedSeq?: number
   readonly backup: DocumentsBackup
 }): DocumentSaveLevel {

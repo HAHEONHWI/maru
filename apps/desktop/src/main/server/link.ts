@@ -30,14 +30,11 @@ export type ReachLinkOptions = {
   forward?: (options: SshForwardOptions) => SshForward
 }
 
-/** One way to the paired server: a client, plus the ssh forward it dials through for an ssh reach. */
 export type ReachLink = {
   status(): MaruServerStatus
-  /** The URL the client dials now; for an ssh reach it changes with each start of the forward. */
   url(): string | null
   roster(): ServerRoster
   client(): MaruServerClient | null
-  /** Sends what happens from now on to `sink`; nothing is sent before the first attach. */
   attach(sink: LinkSink): void
   wake(): void
   stop(): void

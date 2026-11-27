@@ -54,7 +54,6 @@ export function setSubscriptionSignInReader(next: SignInReader | null): void {
   signInReader = next;
 }
 
-/** One refresh writer per account. A rotated refresh token is presented once. */
 const refreshTail = new Map<string, Promise<void>>();
 
 export function listAccounts(db: DatabaseSync): { accounts: Account[] } {

@@ -9,14 +9,12 @@ import { ICLOUD_SERVICES, macTool, type ICloudService } from "./tools.js";
 export type ICloudAccess = DeviceResult<"icloud.access">;
 export type ICloudCallResult = DeviceResult<"icloud.call">;
 
-/** iCloud through macOS itself, on the Mac this daemon runs on. */
 export interface MacICloud {
   access(prompt: boolean): Promise<ICloudAccess>;
   call(tool: string, args: unknown): Promise<ICloudCallResult>;
 }
 
 export interface MacICloudOptions {
-  /** How osascript runs. Tests pass a fake. */
   readonly run?: CommandRunner;
   readonly platform?: NodeJS.Platform;
   readonly now?: () => Date;
@@ -31,7 +29,6 @@ export const SERVICE_TITLE: Readonly<Record<ICloudService, string>> = {
   mail: "Mail",
 };
 
-/** Where the person changes the answer in System Settings. Mail is an Automation answer, not a privacy list of its own. */
 export function settingsPath(service: ICloudService): string {
   if (service === "mail") return "System Settings → Privacy & Security → Automation, and allow Maru to control Mail";
   const pane = service === "calendar" ? "Calendars" : SERVICE_TITLE[service];
@@ -105,7 +102,6 @@ function clip(text: string): string {
   return text.length <= TEXT_MAX ? text : `${text.slice(0, TEXT_MAX - 40)} … (cut at ${String(TEXT_MAX)} characters)`;
 }
 
-/** The asking of a permission waits for the person at the macOS prompt. */
 export function icloudRequestHandlers(mac: MacICloud): DeviceRequestHandlers {
   return {
     "icloud.access": (params) => mac.access(params.prompt),

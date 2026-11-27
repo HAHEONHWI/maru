@@ -5,7 +5,6 @@ const CENTRAL = 0x02014b50
 const EOCD = 0x06054b50
 const FLAG_UTF8 = 0x0800
 const VERSION = 20
-/** 1980-01-01 in DOS date bits, so the same files always produce the same archive. */
 const DOS_DATE = 0x0021
 
 export type ZipEntry = {
@@ -13,7 +12,6 @@ export type ZipEntry = {
   readonly bytes: Uint8Array
 }
 
-/** A stored (uncompressed) zip archive. Paths stay inside the folder. */
 export function zipStore(files: readonly ZipEntry[]): Uint8Array {
   const entries = files.map((file) => {
     assertZipPath(file.path)

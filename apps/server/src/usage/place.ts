@@ -1,6 +1,3 @@
-/** Where `usage.list` reads one agent: every device where it is installed and signed in, primary first. */
-
-/** The phrase of a joined device that is not connected and has no earlier reading. */
 export const DEVICE_OFFLINE = "Device offline";
 
 export type UsageDeviceKind = "primary" | "joined" | "ssh" | "client";
@@ -16,11 +13,9 @@ export type UsageInstall = {
   readonly deviceId: string;
   readonly name: string;
   readonly signedIn: boolean | null;
-  /** The sign-in the CLI reported, such as an email. Null when unknown. */
   readonly identity: string | null;
 };
 
-/** One device to read. A client device, or an ssh device with no alias, cannot run the read. */
 export type UsageSeat = {
   readonly id: string;
   readonly name: string;
@@ -35,12 +30,6 @@ export type UsageTarget =
   | { readonly kind: "unsigned"; readonly device: string }
   | { readonly kind: "seats"; readonly seats: readonly UsageSeat[] };
 
-/**
- * Picks where to read one agent.
- * No install rows at all means detection has not run, so the primary is read directly.
- * Every signed-in install, and every install whose sign-in is unknown, is a seat. Signed out
- * is not a place to read. The primary comes first, then the other devices in paired order.
- */
 export function usageTarget(
   agent: string,
   primaryId: string | null,

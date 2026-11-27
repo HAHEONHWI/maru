@@ -667,7 +667,6 @@ async function readTool(target: string, offset: number, limit: number, signal: A
     return outcome("done", text, text);
   }
   if (isAborted(signal)) return stopped();
-  // A picture over the limit is refused from its header, so a large file is not loaded into the turn.
   if (info.size > IMAGE_LIMIT_BYTES) {
     const head = await readPrefix(target, 12);
     if (imageMediaType(head) !== null) return outcome("failed", "Image too large", tooLargeText(info.size));
@@ -942,9 +941,7 @@ function childList(pid: number): string | null {
 function signalPid(pid: number): void {
   try {
     process.kill(pid, "SIGKILL");
-  } catch {
-    // already exited
-  }
+  } catch {} // oxlint-disable-line no-empty
 }
 
 function killGroup(pid: number | undefined): void {
@@ -954,9 +951,7 @@ function killGroup(pid: number | undefined): void {
   } catch {
     try {
       process.kill(pid, "SIGKILL");
-    } catch {
-      // already exited
-    }
+    } catch {} // oxlint-disable-line no-empty
   }
 }
 
@@ -1019,7 +1014,6 @@ function capText(text: string): string {
   return `${text.slice(0, TEXT_LIMIT)}${TRUNCATED}`;
 }
 
-/** A direct `.aborted` read stays narrowed after the first check. */
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }

@@ -85,7 +85,6 @@ interface DirtyText {
   readonly reason: "text" | "secret";
 }
 
-/** Plans facts, episodes, profile, group memory, and disabled routines from a bundle manifest. */
 export function planBundleMemory(input: BundleMemoryRequest): BundleMemoryLanding {
   const bag = emptyBag();
   planProfile(input, bag);
@@ -99,12 +98,10 @@ export function planBundleMemory(input: BundleMemoryRequest): BundleMemoryLandin
   return bag;
 }
 
-/** Writes `profile.md` when the plan says it is absent. Other profile bytes stay where they are. */
 export async function writePlannedProfiles(dataDir: string, profiles: readonly PlannedProfileWrite[]): Promise<void> {
   for (const profile of profiles) await writeAbsentFile(dataDir, "profile.md", profile.bytes);
 }
 
-/** Inserts disabled routines through the routine store. A row that already exists is left as it is. */
 export function writePlannedRoutines(db: DatabaseSync, now: string, routines: readonly PlannedRoutineWrite[]): void {
   if (routines.length === 0) return;
   const at = new Date(now);
@@ -561,7 +558,6 @@ function routineSourceId(botName: string, name: string, prompt: string): string 
   return `grok-bot:bundle:${botName.toLowerCase()}:routine:${routineHash(name, prompt)}`;
 }
 
-/** Twelve hex characters of the name, a NUL, and the prompt. The NUL keeps the two fields apart. */
 function routineHash(name: string, prompt: string): string {
   return createHash("sha256").update(name, "utf8").update("\0").update(prompt, "utf8").digest("hex").slice(0, 12);
 }

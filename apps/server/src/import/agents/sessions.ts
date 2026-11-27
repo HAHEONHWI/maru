@@ -22,7 +22,6 @@ export interface ImportSessionRow {
   readonly row: StoredRow;
 }
 
-/** One finished Worker. `title` and `prompt` are clipped and redacted here. `rows` are already redacted. */
 export interface ImportSessionPlan {
   readonly sourceId: string;
   readonly sessionId: string;
@@ -44,10 +43,6 @@ export interface WriteSessionsInput {
   readonly sessions: readonly ImportSessionPlan[];
 }
 
-/**
- * A session a Maru Worker already ran.
- * The first user row names a folder under `dataDir/runs/`, or a stored transcript already owns that run.
- */
 export function isMaruWorkerSession(db: DatabaseSync | null, dataDir: string | null, firstUserText: string | null): boolean {
   if (firstUserText === null || firstUserText.length === 0) return false;
   if (dataDir !== null && namesRunsFolder(firstUserText, dataDir)) return true;
@@ -55,11 +50,6 @@ export function isMaruWorkerSession(db: DatabaseSync | null, dataDir: string | n
   return false;
 }
 
-/**
- * One transaction per session.
- * A second call appends rows whose source id is new and settles a stored step.
- * The worker's updated time moves only when a row is appended or a step settles.
- */
 export function writeImportSessions(input: WriteSessionsInput): void {
   for (const session of input.sessions) writeSession(input, session);
 }

@@ -171,10 +171,6 @@ export function startDesktopIdleLoop(ctx: DesktopContext, intervalMs = 60_000): 
   };
 }
 
-/**
- * Tells the joined device to stop its side, after the sessions lock is released: the answer crosses the link.
- * A device that is offline keeps its session until it is asked again.
- */
 async function stopRemote(ctx: DesktopContext, record: DesktopRecord, remove: boolean): Promise<void> {
   if (record.backend !== "remote" || record.device === null) return;
   await ctx.remote?.stop(record.device, record.bot, remove).catch(() => undefined);

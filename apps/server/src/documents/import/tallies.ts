@@ -30,7 +30,6 @@ export interface LinkFailure {
   label: string;
 }
 
-/** Persisted on `import_runs.counts` so a stopped run can continue. */
 export interface Tallies {
   created: number;
   updated: number;

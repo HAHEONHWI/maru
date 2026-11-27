@@ -3,7 +3,6 @@ import { formatCountdown } from './countdown'
 import { useApprovals, useNow } from './useApprovals'
 import { useDecision } from './useDecision'
 
-/** The requests waiting in the open conversation, above the composer, so they can be answered with the side panel closed. */
 export function ApprovalDock({
   sessionKey,
   botName,

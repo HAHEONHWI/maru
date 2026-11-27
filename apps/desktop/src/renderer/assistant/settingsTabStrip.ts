@@ -24,11 +24,6 @@ export type TabEdge = {
   right: number
 }
 
-/**
- * Scroll delta that puts a tab's left edge on the strip's left edge.
- * The chosen edge is the rightmost tab start that still keeps the selected tab fully in view,
- * so the strip never opens on a cut-off icon.
- */
 export function horizontalTabDelta(
   tabs: readonly TabEdge[],
   selected: number,
