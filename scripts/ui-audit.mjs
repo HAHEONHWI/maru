@@ -30,7 +30,6 @@ const SETTINGS_TABS = [
   "Connection",
   "Models",
   "Memory",
-  "Briefings",
   "Workspaces",
   "Setup check",
   "Cleanup",
@@ -273,7 +272,7 @@ export const STATES = [
   },
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
-  { id: "group-mention", scenario: "default", enter: ["group-mention"] },
+  { id: "group-mention", scenario: "group", enter: ["group-mention"] },
   {
     id: "sent-mention",
     scenario: "group",
@@ -1125,9 +1124,17 @@ export async function enterState(action, arg, mac) {
       "a field in the chat pane",
     );
     field.focus();
-    chord("=", "Equal");
-    chord("=", "Equal");
-    chord("=", "Equal");
+    for (let step = 0; step < 3; step += 1)
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "=",
+          code: "Equal",
+          bubbles: true,
+          metaKey: mac,
+          ctrlKey: !mac,
+          shiftKey: !mac,
+        }),
+      );
     return wait(
       () =>
         [...document.querySelectorAll(".workspace-pane-body")].some(
@@ -1137,9 +1144,7 @@ export async function enterState(action, arg, mac) {
     );
   }
   if (action === "terminal-maximized") {
-    [...document.querySelectorAll("button")]
-      .find((button) => button.textContent.trim() === "New terminal")
-      ?.click();
+    await enterState("terminal-tab", undefined, mac);
     const maximize = await wait(
       () =>
         document.querySelector(
@@ -1333,8 +1338,8 @@ export async function enterState(action, arg, mac) {
     const writing = action === "group-live-reply";
     const team = writing ? "Studio, 2 bots" : "Desk, 2 bots";
     const name = writing
-      ? "Writing: Read launch brief"
-      : "Chief of Staff: Search shared notes";
+      ? 'Writing: Searching memory for "launch brief"'
+      : 'Chief of Staff: Searching memory for "shared notes decision"';
     const prompt = writing
       ? "Draft the launch note from the brief."
       : "What did we decide about the shared notes?";
@@ -1359,7 +1364,7 @@ export async function enterState(action, arg, mac) {
           return writing
             ? dots === 3 && label === ""
             : dots === 0 &&
-                label.includes("Search shared notes") &&
+                label.includes("shared notes decision") &&
                 !label.includes("is typing");
         });
         return activity && text.includes(prompt) ? true : null;
@@ -1616,49 +1621,20 @@ export async function enterState(action, arg, mac) {
       else el.value = value;
       el.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    const existingGroup = () =>
-      [...document.querySelectorAll(".sidebar button")].find((button) =>
-        (button.getAttribute("aria-label") || "").startsWith("Launch,"),
-      );
-    let groupButton = existingGroup();
-    if (groupButton) {
-      groupButton.click();
-    } else {
-      const newGroup = await wait(
-        () => document.querySelector("button[aria-label='New team']"),
-        "New team button",
-      );
-      newGroup.click();
-      const dialog = await wait(
-        () => document.querySelector("[role='dialog']"),
-        "New team dialog",
-      );
-      const nameInput = await wait(
-        () => dialog.querySelector("input[type='text'], input:not([type])"),
-        "team name input",
-      );
-      setReactValue(nameInput, "Launch");
-      for (const label of ["Research", "Writing", "Study"]) {
-        const checkbox = [
-          ...dialog.querySelectorAll("input[type='checkbox']"),
-        ].find((input) =>
-          (input.closest("label")?.textContent || "").includes(label),
-        );
-        if (checkbox && !checkbox.checked) checkbox.click();
-      }
-      const submit = [...dialog.querySelectorAll("button")].find(
-        (button) => button.textContent.trim() === "Create team",
-      );
-      if (!submit) throw new Error("missing Create team button");
-      submit.click();
-      await wait(
-        () => document.querySelector("[role='dialog']") == null,
-        "New team dialog closed",
-      );
-    }
+    const groupButton = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Design review,"),
+        ),
+      "Design review team",
+    );
+    groupButton.click();
     await wait(
-      () => (document.querySelector(".titlebar")?.textContent || "").includes("Launch"),
-      "Launch team open",
+      () =>
+        (document.querySelector(".titlebar")?.textContent || "").includes(
+          "Design review",
+        ),
+      "Design review team open",
     );
     const frame = () =>
       new Promise((resolve) =>
@@ -1835,7 +1811,13 @@ export async function enterState(action, arg, mac) {
         "Claude Sonnet 5.5",
       );
       item.click();
-      await wait(() => document.querySelector(".composer-model-reset"), "reset model");
+      await wait(
+        () =>
+          [...document.querySelectorAll(".composer-row .control-chip")].some((chip) =>
+            (chip.textContent || "").includes("Sonnet"),
+          ),
+        "overridden model chip",
+      );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
@@ -1911,7 +1893,12 @@ export async function enterState(action, arg, mac) {
         "finished work",
       );
       toggle.click();
-      await wait(() => document.querySelector(".step-list .step"), "open steps");
+      await wait(() => {
+        const work = document.querySelector(".work[data-run='done']");
+        if (work?.dataset.state === "closed")
+          work.querySelector(".work-toggle")?.click();
+        return document.querySelector(".step-list .step");
+      }, "open steps");
       const row = document.querySelector(".step-list .step-row");
       if (row instanceof HTMLElement && row.getAttribute("aria-expanded") !== "true" && !row.disabled) {
         row.click();
@@ -2953,7 +2940,7 @@ export async function enterState(action, arg, mac) {
         },
       ]);
       await hook.openDocument("document-plan");
-      await wait(() => textHas("Linked from 1 documents"), "backlinks");
+      await wait(() => textHas("Linked from 1 document"), "backlinks");
     } else if (arg === "search-results") {
       hook.seed([
         { id: "document-other", title: "Other", body: "padding" },
@@ -3544,7 +3531,11 @@ function emptyPageReady() {
 }
 
 async function reload(cdp, empty = false) {
-  await cdp.evaluate(() => localStorage.removeItem("maru.last-chat"));
+  await cdp.evaluate(() => {
+    localStorage.removeItem("maru.last-chat");
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("maru.composerDrafts.")) localStorage.removeItem(key);
+  });
   await cdp.send("Page.reload", { ignoreCache: false });
   await sleep(150);
   await cdp.evaluate(empty ? emptyPageReady : pageReady);

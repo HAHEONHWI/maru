@@ -174,7 +174,7 @@ test("every state has a unique id and a known scenario", () => {
     assert.deepEqual(state?.enter, ["avatar-roster", kind], id);
   }
   const mention = STATES.find((state) => state.id === "group-mention");
-  assert.equal(mention?.scenario, "default");
+  assert.equal(mention?.scenario, "group");
   assert.deepEqual(mention?.enter, ["group-mention"]);
   const mentionUuid = STATES.find((state) => state.id === "mention-uuid");
   assert.equal(mentionUuid?.scenario, "uuid-bots");
@@ -289,14 +289,14 @@ test("group-live waits for the group activity row instead of data-streaming", as
   };
   const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? "Chief of Staff: Search shared notes" : null,
-    textContent: "Search shared notes",
+      name === "aria-label" ? 'Chief of Staff: Searching memory for "shared notes decision"' : null,
+    textContent: 'Searching memory for "shared notes decision"',
     querySelector: () => null,
   };
   const thread = {
     get textContent() {
       return activityReady
-        ? "What did we decide about the shared notes? Search shared notes"
+        ? 'What did we decide about the shared notes? Searching memory for "shared notes decision"'
         : "What did we decide about the shared notes?";
     },
     querySelectorAll: (selector) =>
@@ -323,7 +323,7 @@ test("group-live waits for the group activity row instead of data-streaming", as
 test("group-live-reply waits for a dots-only activity row while the bot writes", async () => {
   let clicked = false;
   let dots = 0;
-  let label = "Read launch brief";
+  let label = 'Searching memory for "launch brief"';
   const button = {
     getAttribute: (name) => (name === "aria-label" ? "Studio, 2 bots" : null),
     click: () => {
@@ -338,7 +338,7 @@ test("group-live-reply waits for a dots-only activity row while the bot writes",
   };
   const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? "Writing: Read launch brief" : null,
+      name === "aria-label" ? 'Writing: Searching memory for "launch brief"' : null,
     get textContent() {
       return label;
     },
