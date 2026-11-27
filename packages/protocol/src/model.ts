@@ -21,10 +21,8 @@ export const id = string({
   message: "must be an id: letters, digits, and . _ : -",
 });
 
-/** A client-made key that lets the server apply a changing call once. */
 export const idempotencyKey = id;
 
-/** Server-wide event sequence, or a message's position in its conversation. */
 export const seq = integer({ min: 0 });
 
 export const count = integer({ min: 0 });
@@ -57,7 +55,6 @@ export const modelId = string({ min: 1, max: 200 });
 export const effort = string({ min: 1, max: 32 });
 export const emoji = string({ min: 1, max: 32 });
 
-/** Required wherever Full access is chosen (spec 0027 §2.6). */
 export const fullAccessConfirmation = oneOf(["full-access"]);
 
 export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as const;
@@ -67,11 +64,9 @@ export type PermissionMode = Infer<typeof permissionMode>;
 export const chainEntry = object({ account: id, model: modelId });
 export type ChainEntry = Infer<typeof chainEntry>;
 
-/** One primary and up to 8 fallbacks; a new bot may start with none. */
 export const MAX_CHAIN_ENTRIES = 9;
 export const chain = array(chainEntry, { max: MAX_CHAIN_ENTRIES });
 
-/** Shared model slots. A bot, routine, or worker may name one instead of a model id. */
 export const TASK_TIERS = ["default", "fast", "standard", "deep", "visual"] as const;
 export const taskTierName = oneOf(TASK_TIERS);
 export type TaskTierName = Infer<typeof taskTierName>;
@@ -86,10 +81,6 @@ export const taskTier = object({
 });
 export type TaskTier = Infer<typeof taskTier>;
 
-/**
- * Task models returned by settings. `imageTool` is derived. `image` is omitted
- * until an image generation tool exists and a model is chosen for it.
- */
 export const taskModels = object(
   {
     default: taskTier,
@@ -103,7 +94,6 @@ export const taskModels = object(
 );
 export type TaskModels = Infer<typeof taskModels>;
 
-/** One tier change. `reset` returns that tier to automatic. */
 export const taskPatch = object(
   { tier: taskTierName },
   {
@@ -129,7 +119,6 @@ export type Appearance = Infer<typeof appearance>;
 
 export const allowlist = array(string({ min: 1, max: 500 }), { max: 500 });
 
-/** Minutes between a bot's check-ins (spec 0037). */
 export const checkInMinutes = integer({ min: 15, max: 1440 });
 
 export const bot = object({
@@ -170,22 +159,13 @@ export const conversation = object(
     unread: count,
   },
   {
-    /**
-     * Time of the newest row that is not a step and not replaced; null for an
-     * empty chat. Optional for older senders; Maru Server always sends it.
-     */
     lastAt: nullable(timestamp),
-    /** First line of that row, at most 200 characters. Sent with `lastAt`. */
     preview: nullable(string({ max: 200 })),
     members: teamMembers,
   },
 );
 export type Conversation = Infer<typeof conversation>;
 
-/**
- * A path inside a folder artifact, relative to that folder. No leading slash,
- * no `..` or `.` segment, and no backslash. A name such as `..hidden` is allowed.
- */
 export const artifactPath = string({
   min: 1,
   max: 1024,
@@ -193,7 +173,6 @@ export const artifactPath = string({
   message: "must be a relative path inside the folder",
 });
 
-/** One file of a folder artifact. `mediaId` is the stored bytes; `path` is where the page fetches it. */
 export const artifactFile = object({
   path: artifactPath,
   mediaId: id,
@@ -202,7 +181,6 @@ export const artifactFile = object({
 });
 export type ArtifactFile = Infer<typeof artifactFile>;
 
-/** How many files one folder artifact may list. */
 export const ARTIFACT_FILE_LIMIT = 200;
 
 export const attachment = object(
@@ -213,33 +191,18 @@ export const attachment = object(
     size: count,
   },
   {
-    /**
-     * Present only for a folder artifact. Omitted for a single file, so an older
-     * app still accepts that message. An older app rejects a message that includes
-     * this field until it is updated; the app ships before a server that sends it.
-     */
     files: array(artifactFile, { min: 1, max: ARTIFACT_FILE_LIMIT }),
-    /**
-     * The document this file revises, when a bot sent Markdown as a document
-     * (spec 0035). Omitted for a file artifact. An older app rejects a message
-     * that includes this field until it is updated; the app ships first.
-     */
     document: id,
   },
 );
 export type Attachment = Infer<typeof attachment>;
 
-/** Who attached an artifact: the signed-in user, or a bot. */
 export const artifactSender = tagged("kind", {
   user: object({}),
   bot: object({ id }),
 });
 export type ArtifactSender = Infer<typeof artifactSender>;
 
-/**
- * One artifact in `artifact.list`. The fields are the stored attachment plus
- * where it sits, so an older app that never calls the method is unchanged.
- */
 export const artifactListEntry = object({
   media: id,
   name: label,
@@ -295,21 +258,18 @@ const choiceDescription = string({ min: 1, max: 200 });
 export const choiceOption = object({ key: choiceKey, label: choiceLabel }, { description: choiceDescription });
 export type ChoiceOption = Infer<typeof choiceOption>;
 
-/** How the person answered a choice card: a row, or a typed message instead (spec 0039). */
 export const choiceAnswer = tagged("by", {
   option: object({ key: choiceKey }),
   text: object({}),
 });
 export type ChoiceAnswer = Infer<typeof choiceAnswer>;
 
-/** A question with two to six options. The message's `text` carries a plain-text copy for older clients. */
 export const choice = object(
   { question: choiceQuestion, options: array(choiceOption, { min: 2, max: 6 }) },
   { answer: choiceAnswer },
 );
 export type Choice = Infer<typeof choice>;
 
-/** What `maru ask` sends: the server keys the options A, B, C, … in order. */
 export const choiceRequest = object({
   question: choiceQuestion,
   options: array(object({ label: choiceLabel }, { description: choiceDescription }), { min: 2, max: 6 }),
@@ -328,7 +288,6 @@ const runBindingText = string({
   message: "must be a sha256 hex digest",
 });
 
-/** How a run card ended. Absent while the person has not answered (spec 0042). */
 export const runOutcome = tagged("by", {
   ran: object({ exitCode: integer({ min: 0, max: 255 }) }),
   failed: object({ exitCode: integer({ min: 0, max: 255 }) }),
@@ -336,39 +295,24 @@ export const runOutcome = tagged("by", {
 });
 export type RunOutcome = Infer<typeof runOutcome>;
 
-/**
- * A command the person can run with one press. `text` carries a plain-text copy for older clients.
- * `device`, when present, is the device the command runs on in a terminal the person types into, and
- * `exec` is the id of that terminal while the command runs (`terminal.open` target `exec`).
- */
 export const runCard = object(
   { command: runCommandText, reason: runReasonText, binding: runBindingText, approval: id },
   { outcome: runOutcome, device: id, exec: id },
 );
 export type RunCard = Infer<typeof runCard>;
 
-/**
- * What `maru ask --run` sends. The server stores the binding hash of `command`. With `device`, the
- * command may be any program, and Run starts it in a terminal on that device.
- */
 export const runRequest = object({ command: runCommandText, reason: runReasonText }, { device: id });
 export type RunRequest = Infer<typeof runRequest>;
 
-/**
- * One bot-to-bot back-and-forth. `bots` is the two bot ids, sorted, so every
- * client groups the same rows. Absent on a message to the person.
- */
 export const exchange = object({
   id,
   bots: array(id, { min: 2, max: 2 }),
 });
 export type Exchange = Infer<typeof exchange>;
 
-/** A direct-chat handoff shown in the source chat. `brief` is the text that was sent. */
 export const handoffBrief = object({ bot: id, name: label, conversation: id }, { brief: text });
 export type HandoffBrief = Infer<typeof handoffBrief>;
 
-/** Where a handoff reply card opens. */
 export const handoffLink = object({ bot: id, name: label, conversation: id });
 export type HandoffLink = Infer<typeof handoffLink>;
 
@@ -523,7 +467,6 @@ const accountCommon = {
 
 export const MAX_USAGE_WINDOWS = 8;
 
-/** One allowance window of a plan, as the vendor reported it (spec 0034). */
 export const usageWindow = object({
   id: slug,
   label,
@@ -538,10 +481,8 @@ export const accountUsage = object({
 });
 export type AccountUsage = Infer<typeof accountUsage>;
 
-/** Absent or null means the usage is not known. Optional for older senders. */
 const accountOptional = { usage: nullable(accountUsage) };
 
-/** An account as clients see it: never the secret. */
 export const account = tagged("kind", {
   "api-key": object(
     { ...accountCommon, status: oneOf(API_KEY_STATUSES), provider: oneOf(HTTP_PROVIDERS), baseUrl: nullable(url) },
@@ -575,7 +516,6 @@ const modelListCommon = {
   fetchedAt: nullable(timestamp),
 };
 
-/** A failed or stale list carries its reason, never a bare empty list. */
 export const modelList = tagged("state", {
   fresh: object(modelListCommon),
   refreshing: object(modelListCommon),
@@ -681,7 +621,6 @@ export type BotTemplate = Infer<typeof botTemplate>;
 
 export const NOTICE_KINDS = ["reply", "failed", "worker", "input", "approval", "backup"] as const;
 
-/** A time of day for `backup.schedule`, `HH:MM` in 24-hour local time. */
 export const backupClock = string({
   pattern: /^([01]\d|2[0-3]):[0-5]\d$/,
   message: "must be a time of day HH:MM",
@@ -695,7 +634,6 @@ export const backupSchedule = object({
 });
 export type BackupSchedule = Infer<typeof backupSchedule>;
 
-/** One `backups` row. `documentSeq` is the highest `document_updates.seq` in that copy. */
 export const backupRun = object({
   id,
   started: timestamp,
@@ -770,7 +708,6 @@ export const definitionHash = string({
 
 export const CONNECTION_TOOL_TITLE_MAX = 200;
 export const CONNECTION_TOOL_DESCRIPTION_MAX = 8000;
-/** Four times other JSON fields: real servers send schemas of tens of kilobytes, and Korean text is 3 bytes a character. */
 export const CONNECTION_TOOL_SCHEMA_BYTES = 131_072;
 
 export const connectionTool = object(
@@ -794,12 +731,10 @@ export type SettingValue = Infer<typeof settingValue>;
 
 export const settingValues = array(settingValue, { max: 32 });
 
-/** Cloudflare's authorization server alone offers 405 scopes, and a token can grant all of them. */
 export const OAUTH_SCOPES_MAX = 1024;
 export const OAUTH_SCOPE_CHARS_MAX = 256;
 const grantedScopes = array(string({ min: 1, max: OAUTH_SCOPE_CHARS_MAX }), { max: OAUTH_SCOPES_MAX });
 
-/** Lowercase mailbox the service reports for one sign-in. Not a secret. */
 const accountEmail = string({
   min: 3,
   max: 320,
@@ -1036,7 +971,6 @@ export const hookEvent = string({
 
 export const hookEvents = array(hookEvent, { max: 32 });
 
-/** A signing secret the sending service issued. It is a param only and is never returned. */
 export const hookSecret = string({
   min: 16,
   max: 256,
@@ -1066,7 +1000,6 @@ export const WAKE_KINDS = ["follow-up", "check-in", "greeting"] as const;
 export const WAKE_STATES = ["waiting", "fired", "cancelled"] as const;
 export const wakeNote = string({ min: 1, max: 1000 });
 
-/** A turn the bot starts by itself: a follow-up, a check-in, or a greeting (spec 0037). */
 export const wake = object({
   id,
   bot: id,
@@ -1132,7 +1065,6 @@ const adapterRepo = string({
 const adapterNumber = string({ min: 1, max: 64, pattern: /^[0-9]+$/, message: "must be a number" });
 const adapterEvery = integer({ min: 1, max: 3600 });
 
-/** How the daemon watches a cloud or CI Worker. `github` needs `runId` or `pr`, not both. */
 export const workerAdapter = tagged("name", {
   "cursor-cloud": object({ agentId: string({ min: 1, max: 200 }) }, { everySeconds: adapterEvery }),
   github: object({ repo: adapterRepo }, { runId: adapterNumber, pr: adapterNumber, everySeconds: adapterEvery }),
@@ -1217,7 +1149,6 @@ export const clientPrefs = object({
 });
 export type ClientPrefs = Infer<typeof clientPrefs>;
 
-/** Skill improvement loop (spec 0036). */
 export const SKILL_ORIGINS = ["shipped", "user", "auto"] as const;
 export const SKILL_EVIDENCE_KINDS = ["skill-load", "tool-failed", "tool-denied", "correction"] as const;
 export const SKILL_PROPOSAL_ACTIONS = ["create", "update", "retire"] as const;
@@ -1252,7 +1183,6 @@ export type SkillEvidence = Infer<typeof skillEvidence>;
 export const skillCheck = object({ name: slug, ok: boolean, message: text });
 export type SkillCheck = Infer<typeof skillCheck>;
 
-/** `skill` and `retire` keep the name the model gave, so the format check can reject a bad one. */
 export const skillProposal = object({
   id,
   run: id,
@@ -1294,7 +1224,6 @@ export const skillLoop = object({
 });
 export type SkillLoop = Infer<typeof skillLoop>;
 
-/** How a process dials the main device (spec 0038, The reach record). */
 export const reach = tagged("kind", {
   address: object({
     url: string({ min: 1, max: 2048, pattern: /^wss?:\/\/\S+$/, message: "must be a ws or wss URL" }),
@@ -1306,7 +1235,6 @@ export type Reach = Infer<typeof reach>;
 export const MOVE_PHASES = ["locked", "carried", "handed-over", "cancelled", "reverted"] as const;
 export type MovePhase = (typeof MOVE_PHASES)[number];
 
-/** A move of the main device as `primary.status` and the `move` event show it (spec 0038, The move). */
 export const move = object({
   id,
   target: object({ device: id, name: label }),
@@ -1319,17 +1247,14 @@ export const move = object({
 });
 export type Move = Infer<typeof move>;
 
-/** One reason a move cannot start now, and which machine or link it is about. */
 export const moveBlocker = object({ on: oneOf(["source", "target", "reach"] as const), text });
 export type MoveBlocker = Infer<typeof moveBlocker>;
 
 const agentSide = nullable(object({ version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) }));
 
-/** One agent CLI on the source and on the target. `signInAfter` marks a sign-in that will not carry over. */
 export const moveSignIn = object({ name: slug, source: agentSide, target: agentSide, signInAfter: boolean });
 export type MoveSignIn = Infer<typeof moveSignIn>;
 
-/** A Yjs update or state vector, base64url without padding. Empty is a fresh document. */
 export const yjsUpdate = string({
   min: 0,
   max: 2_000_000,
@@ -1339,10 +1264,6 @@ export const yjsUpdate = string({
 
 export const DOCUMENT_KINDS = ["page", "collection"] as const;
 
-/**
- * The list row of a document (spec 0040 §3.1). The body stays in the Yjs document
- * and is read with `document.sync`, so a stored event stays small.
- */
 export const documentRecord = object(
   {
     id,
@@ -1358,12 +1279,6 @@ export const documentRecord = object(
     trashedAt: nullable(timestamp),
   },
   {
-    /**
-     * The conversation and NFC file name of a document a bot sent (spec 0040 §2.2).
-     * Null for a document the person created. Optional so an older row still
-     * parses. Maru Server always sends both. An older app rejects a row that
-     * includes them until it is updated; the app ships before that server.
-     */
     conversation: nullable(id),
     name: nullable(label),
   },
@@ -1397,12 +1312,10 @@ export const collectionGroup = object({
   rows: array(id, { max: 10_000 }),
 });
 
-/** The agent CLIs whose plan usage `usage.list` reads (spec 0027, Usage). */
 export const USAGE_AGENTS = ["claude", "codex", "cursor", "grok", "antigravity"] as const;
 export type UsageAgentName = (typeof USAGE_AGENTS)[number];
 export const MAX_USAGE_LIMITS = 16;
 
-/** One limit as the agent CLI reported it. `window` is its length in minutes, when known. */
 export const usageLimit = object({
   name: label,
   usedPercent: number({ min: 0, max: 100 }),
@@ -1411,10 +1324,8 @@ export const usageLimit = object({
 });
 export type UsageLimit = Infer<typeof usageLimit>;
 
-/** At most this many rows in one `usage.list`: one per agent and per device or account. */
 export const MAX_USAGE_ROWS = 80;
 
-/** What one agent CLI said on one device. `unknown` is set when it gave no figure. */
 export const usageReading = object({
   plan: nullable(label),
   limits: array(usageLimit, { max: MAX_USAGE_LIMITS }),
@@ -1422,19 +1333,12 @@ export const usageReading = object({
 });
 export type UsageReading = Infer<typeof usageReading>;
 
-/**
- * One seat of an agent: a device, or several devices signed in to the same account.
- * An agent with no limits it could report is `unknown`: Maru never guesses a figure.
- * `devices` lists every device of a merged seat, `account` is the sign-in the CLI reported,
- * and `offline` marks a joined device that did not answer (its last reading, or none).
- */
 export const usageAgent = object(
   {
     agent: oneOf(USAGE_AGENTS),
     device: label,
     plan: nullable(label),
     limits: array(usageLimit, { max: MAX_USAGE_LIMITS }),
-    /** Why the limits are missing, in a short phrase. Null when the agent reported them. */
     unknown: nullable(label),
     checkedAt: timestamp,
   },

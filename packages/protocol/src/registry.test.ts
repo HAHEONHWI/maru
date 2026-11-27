@@ -39,7 +39,6 @@ function unwrap(schema: Schema<unknown>): Schema<unknown> {
   return unwrap(schema.inner);
 }
 
-/** Object paths that sit inside an open JSON value. Unknown keys there are valid. */
 function jsonRoots(schema: Schema<unknown>, sample: unknown, path: Path = []): Path[] {
   const current = unwrap(schema);
   if ("json" in current && current.json === true) return [path];

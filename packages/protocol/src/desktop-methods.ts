@@ -29,7 +29,6 @@ export const desktopSession = object({
   viewPort: integer({ min: 0, max: 65535 }),
 });
 
-/** Linux desktop lifecycle and tool calls (spec 0045). */
 export const DESKTOP_METHODS = {
   "desktop.list": {
     params: empty,

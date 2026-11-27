@@ -17,7 +17,6 @@ import {
   type Schema,
 } from "./schema.js";
 
-/** Checked once in `hello`; there is no capability negotiation. */
 export const PROTOCOL_VERSION = 1;
 
 export const ERROR_CODES = [
@@ -39,10 +38,6 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-/**
- * Where the main device went, as the old main device answers a `hello` after a
- * move (spec 0038). `address` is null when the new main device is reached over ssh.
- */
 export const movedTo = object({ name: label, address: nullable(string({ min: 1, max: 2048 })), at: timestamp });
 export type MovedTo = Infer<typeof movedTo>;
 
@@ -143,10 +138,6 @@ export function parseRequestFrame(value: unknown): { readonly ok: true; readonly
   return { ok: true, value: { id, method, params: checked.value } as RequestFrame };
 }
 
-/**
- * Client side: one server frame. `methodOf` maps a pending request id to the
- * method it called, so the result is checked against that method.
- */
 export function parseServerFrame(value: unknown, methodOf: (id: number) => MethodName | undefined): Parsed<ServerFrame> {
   if (isPlainObject(value) && Object.hasOwn(value, "event")) {
     const envelope = parse(eventEnvelope, value);

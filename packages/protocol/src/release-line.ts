@@ -1,24 +1,8 @@
-/**
- * One release line for the desktop and the server. While the line is 0.x,
- * a bug fix bumps PATCH and a feature or a data-format change bumps MINOR.
- * 1.0.0 is a separate decision. Prerelease order matches the updater:
- * `X.Y.Z-beta.N` < `X.Y.Z-dev.N` < `X.Y.Z-nightly.M` < `X.Y.Z`.
- */
 export const RELEASE_VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(beta|nightly|dev)\.(0|[1-9]\d*))?$/;
 
-/**
- * Oldest desktop this server will keep talking to. The floor is the first
- * Beta of the line, because a Beta sorts below its stable release and the
- * 0.1.0 line ships as Betas first.
- */
 export const MIN_DESKTOP_VERSION = "0.1.0-beta.1";
 
-/**
- * Oldest server this desktop will keep talking to. One below the first Beta,
- * because a server built from a checkout with no release stamp reports
- * `X.Y.Z-beta.0` (below every Beta build) and must still connect.
- */
 export const MIN_SERVER_VERSION = "0.1.0-beta.0";
 
 export type ReleaseChannel = "beta" | "dev" | "nightly";
@@ -56,7 +40,6 @@ function channelOf(value: string | undefined): ReleaseChannel | null {
   return null;
 }
 
-/** Negative when `left` is older. Null when either side is not a release version. */
 export function compareReleaseVersions(left: string, right: string): -1 | 0 | 1 | null {
   const a = parseReleaseVersion(left);
   const b = parseReleaseVersion(right);
@@ -99,10 +82,6 @@ export type PeerCheck = {
 
 export type PeerVerdict = { readonly kind: "ok" } | { readonly kind: "update"; readonly text: string };
 
-/**
- * The desktop message wins when both sides are too old, so the person updates
- * the app they are looking at first.
- */
 export function checkPeers(input: PeerCheck): PeerVerdict {
   const desktop = parseReleaseVersion(input.desktop);
   const server = parseReleaseVersion(input.server);

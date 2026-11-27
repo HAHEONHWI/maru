@@ -195,7 +195,6 @@ const onlyTrue: Schema<true> = {
   },
 };
 
-/** A bearer token for the documents MCP endpoint. Shown once; the server stores only its hash. */
 const mcpTokenSecret = string({
   min: 52,
   max: 52,
@@ -223,11 +222,6 @@ const botSettings = {
   tier: nullable(taskTierName),
 };
 
-/**
- * Every method phases 0 and 1 of spec 0027 use, plus the connector methods of
- * spec 0028. A method that changes something takes a client-made `key`, or the
- * new row's `id` when it creates one, so a resend is applied once.
- */
 export const METHODS = {
   hello: {
     params: object({ protocol: integer({ min: 1 }), device: id, signature: base64url, lastSeq: nullable(seq) }),
@@ -237,7 +231,6 @@ export const METHODS = {
     params: object({ version: releaseVersion, minServer: releaseVersion }),
     result: object({ version: releaseVersion, minDesktop: releaseVersion }),
   },
-  /** The person's app asks the server to install release `version` and restart (spec 0048). */
   "server.update": {
     params: object({ version: releaseVersion }),
     result: object({ from: releaseVersion, to: releaseVersion }),
@@ -855,7 +848,6 @@ export const METHODS = {
       blockers: array(moveBlocker, { max: 1000 }),
       notes: array(text, { max: 1000 }),
       signIns: array(moveSignIn, { max: 100 }),
-      /** Whether the secrets carry sealed, and otherwise every account, connection, and hook that needs its key again. */
       secrets: object({ carry: boolean, lost: array(text, { max: 1000 }) }),
     }),
   },
@@ -976,7 +968,6 @@ export const METHODS = {
     params: empty,
     result: object({
       schedule: nullable(backupSchedule),
-      /** Set when the folder is on the data directory's file system. */
       warning: nullable(text),
       run: nullable(backupRun),
     }),
@@ -988,7 +979,6 @@ export const METHODS = {
       warning: nullable(text),
     }),
   },
-  /** Plan usage of each agent CLI on every device where it is signed in, cached for five minutes. `refresh` reads again. */
   "usage.list": {
     params: object({}, { refresh: onlyTrue }),
     result: object({ agents: array(usageAgent, { max: MAX_USAGE_ROWS }), checkedAt: timestamp }),
@@ -1013,7 +1003,6 @@ export const METHODS = {
     params: object({ id, revision: id, key }),
     result: object({ seq }),
   },
-  /** Agent tokens for the documents MCP endpoint (spec 0040 §6.2). `add` returns the token once. */
   "mcp.token.list": {
     params: empty,
     result: object({ tokens: array(mcpToken, { max: 10_000 }) }),
@@ -1026,7 +1015,6 @@ export const METHODS = {
     params: object({ id, key }),
     result: empty,
   },
-  /** Open, write one batch, or finish a document import (spec 0040 §7.2). */
   "document.import": {
     params: object(
       { key, kind: importKind, label, phase: oneOf(["open", "batch", "finish"] as const) },
@@ -1069,7 +1057,6 @@ export function isMethodName(value: unknown): value is MethodName {
   return typeof value === "string" && Object.hasOwn(METHODS, value);
 }
 
-/** `POST /pair`: a one-time code from `device.add` and the device's Ed25519 public key. */
 export const pairRequest = object(
   { code: string({ min: 6, max: 64 }), publicKey: base64url, name: label },
   { kind: oneOf(["joined", "client"]) },
@@ -1079,11 +1066,6 @@ export type PairRequest = Infer<typeof pairRequest>;
 export const pairResponse = object({ device: id });
 export type PairResponse = Infer<typeof pairResponse>;
 
-/**
- * The text a device signs with its Ed25519 key to answer a `challenge`, as
- * UTF-8 bytes. The prefix keeps a signature made for Maru from being valid
- * anywhere else the same key is used.
- */
 export function helloSignedText(nonce: string): string {
   return `maru-hello-v1:${nonce}`;
 }
