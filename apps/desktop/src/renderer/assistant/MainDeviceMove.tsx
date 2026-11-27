@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   MARU_SERVER_PORT,
   maruServerReachError,
-  maruServerReachLabel,
   type MaruServerReach,
 } from '../../shared/connection'
 import type {
@@ -17,6 +16,8 @@ import type {
 import { draftOf, reachOf, REACH_KINDS, type ReachDraft } from './reachDraft'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
+import { reachLabel } from './connection'
+import { t, useT, type MessageKey } from '../i18n'
 
 type Step =
   | { kind: 'check' }
@@ -27,11 +28,18 @@ type Step =
 
 type RowState = 'waiting' | 'running' | 'done' | 'failed'
 
-const PHASE_ROWS: readonly { phase: Move['phase']; label: string }[] = [
-  { phase: 'locked', label: 'Lock' },
-  { phase: 'carried', label: 'Carry' },
-  { phase: 'handed-over', label: 'Hand over' },
+const PHASE_ROWS: readonly { phase: Move['phase']; label: MessageKey }[] = [
+  { phase: 'locked', label: 'system.move.phase.lock' },
+  { phase: 'carried', label: 'system.move.phase.carry' },
+  { phase: 'handed-over', label: 'system.move.phase.handOver' },
 ]
+
+const ROW_STATE: Record<RowState, MessageKey> = {
+  waiting: 'system.move.state.waiting',
+  running: 'system.move.state.running',
+  done: 'system.move.state.done',
+  failed: 'system.move.state.failed',
+}
 
 function defaultDraft(device: ServerDevice): ReachDraft {
   return draftOf({ kind: 'ssh', host: device.sshAlias ?? '', port: MARU_SERVER_PORT })
@@ -46,13 +54,14 @@ export function ReachFields({
   disabled: boolean
   onChange(draft: ReachDraft): void
 }) {
+  const t = useT()
   const ids = { url: useId(), host: useId(), port: useId() }
   const edit = (change: Partial<ReachDraft>) => onChange({ ...draft, ...change })
   return (
     <>
       <RadioGroup.Root
         className="segmented"
-        aria-label="How Maru reaches the new main device"
+        aria-label={t('system.move.reachAria')}
         orientation="horizontal"
         value={draft.kind}
         onValueChange={(value) => {
@@ -68,7 +77,7 @@ export function ReachFields({
       {draft.kind === 'ssh' ? (
         <div className="main-move-fields">
           <label className="place-field" htmlFor={ids.host}>
-            ssh host
+            {t('system.connection.sshHost')}
             <input
               id={ids.host}
               className="text-input"
@@ -80,7 +89,7 @@ export function ReachFields({
             />
           </label>
           <label className="place-field" htmlFor={ids.port}>
-            Port
+            {t('system.move.port')}
             <input
               id={ids.port}
               className="text-input connection-port-input"
@@ -93,7 +102,7 @@ export function ReachFields({
         </div>
       ) : (
         <label className="place-field" htmlFor={ids.url}>
-          Address
+          {t('system.move.address')}
           <input
             id={ids.url}
             className="text-input"
@@ -111,21 +120,26 @@ export function ReachFields({
 }
 
 function side(entry: MoveSignIn['source']): string {
-  if (entry === null) return 'Not installed'
+  if (entry === null) return t('system.move.notInstalled')
   const state =
-    entry.signedIn === null ? 'not reported' : entry.signedIn ? 'signed in' : 'signed out'
-  return `${entry.version}, ${state}`
+    entry.signedIn === null
+      ? t('system.move.notReported')
+      : entry.signedIn
+        ? t('system.move.signedIn')
+        : t('system.move.signedOut')
+  return t('system.move.versionState', { version: entry.version, state })
 }
 
 function SignInTable({ rows, target }: { rows: readonly MoveSignIn[]; target: string }) {
+  const t = useT()
   if (rows.length === 0) return null
   return (
     <table className="main-move-signins">
-      <caption>Agent CLI sign-ins</caption>
+      <caption>{t('system.move.signIns')}</caption>
       <thead>
         <tr>
-          <th scope="col">Agent CLI</th>
-          <th scope="col">Main device now</th>
+          <th scope="col">{t('system.move.agentCli')}</th>
+          <th scope="col">{t('system.move.mainNow')}</th>
           <th scope="col">{target}</th>
         </tr>
       </thead>
@@ -137,7 +151,7 @@ function SignInTable({ rows, target }: { rows: readonly MoveSignIn[]; target: st
             <td>
               {side(row.target)}
               {row.signInAfter && (
-                <span className="main-move-flag">Sign in on {target} after the move</span>
+                <span className="main-move-flag">{t('system.move.signInAfter', { target })}</span>
               )}
             </td>
           </tr>
@@ -148,10 +162,11 @@ function SignInTable({ rows, target }: { rows: readonly MoveSignIn[]; target: st
 }
 
 function CheckResult({ check, target }: { check: MainDeviceCheck; target: string }) {
+  const t = useT()
   return (
     <div className="main-move-check">
       {check.blockers.length > 0 && (
-        <ul className="main-move-blockers" role="alert" aria-label="Blockers">
+        <ul className="main-move-blockers" role="alert" aria-label={t('system.move.blockers')}>
           {check.blockers.map((blocker) => (
             <li key={`${blocker.on}:${blocker.text}`}>{blocker.text}</li>
           ))}
@@ -164,8 +179,7 @@ function CheckResult({ check, target }: { check: MainDeviceCheck; target: string
       ))}
       {!check.secrets.carry && check.secrets.lost.length > 0 && (
         <p className="place-note" role="note">
-          {target} cannot keep secrets sealed while no one is signed in, so these need their key or
-          sign-in again after the move: {check.secrets.lost.join(', ')}.
+          {t('system.move.secretsLost', { target, list: check.secrets.lost.join(', ') })}
         </p>
       )}
       <SignInTable rows={check.signIns} target={target} />
@@ -176,16 +190,14 @@ function CheckResult({ check, target }: { check: MainDeviceCheck; target: string
 function Confirmation({ check, target }: { check: MainDeviceCheck; target: string }) {
   const lost = check.secrets.carry ? [] : check.secrets.lost
   const signIns = check.signIns.filter((row) => row.signInAfter)
+  const t = useT()
   return (
     <div className="main-move-confirm">
-      <p className="runs-dialog-description">
-        Move the main device to {target}? While it moves, Maru Server takes no changes and runs no
-        routines. This app reconnects when it is done.
-      </p>
+      <p className="runs-dialog-description">{t('system.move.confirm', { target })}</p>
       {lost.length > 0 && (
         <>
-          <p className="runs-dialog-description">These do not carry over and need it again:</p>
-          <ul className="place-plan" aria-label="Does not carry over">
+          <p className="runs-dialog-description">{t('system.move.notCarried')}</p>
+          <ul className="place-plan" aria-label={t('system.move.notCarriedAria')}>
             {lost.map((name) => (
               <li key={name}>{name}</li>
             ))}
@@ -194,8 +206,8 @@ function Confirmation({ check, target }: { check: MainDeviceCheck; target: strin
       )}
       {signIns.length > 0 && (
         <>
-          <p className="runs-dialog-description">Sign in on {target} after the move:</p>
-          <ul className="place-plan" aria-label={`Sign in on ${target}`}>
+          <p className="runs-dialog-description">{t('system.move.signInAfterList', { target })}</p>
+          <ul className="place-plan" aria-label={t('system.move.signInOn', { target })}>
             {signIns.map((row) => (
               <li key={row.name}>{row.name}</li>
             ))}
@@ -203,7 +215,7 @@ function Confirmation({ check, target }: { check: MainDeviceCheck; target: strin
         </>
       )}
       {check.notes.length > 0 && (
-        <ul className="place-plan" aria-label="Notes">
+        <ul className="place-plan" aria-label={t('system.move.notes')}>
           {check.notes.map((note) => (
             <li key={note}>{note}</li>
           ))}
@@ -214,6 +226,7 @@ function Confirmation({ check, target }: { check: MainDeviceCheck; target: strin
 }
 
 function Rows({ rows }: { rows: readonly { label: string; state: RowState; line: string }[] }) {
+  const t = useT()
   return (
     <ol className="place-stages">
       {rows.map((row) => (
@@ -227,7 +240,7 @@ function Rows({ rows }: { rows: readonly { label: string; state: RowState; line:
           </span>
           <span className="place-stage-label">
             {row.label}
-            <span className="sr-only">, {row.state}</span>
+            <span className="sr-only">, {t(ROW_STATE[row.state])}</span>
           </span>
           {row.line ? (
             <span className="place-stage-line" role={row.state === 'failed' ? 'alert' : undefined}>
@@ -254,11 +267,11 @@ function progressRows(
     else if (index === reached + 1) state = cancelled ? 'failed' : 'running'
     const line =
       state === 'failed'
-        ? (move?.reason ?? 'The move was cancelled. Nothing changed.')
+        ? (move?.reason ?? t('system.move.cancelled'))
         : state === 'done' && entry.phase === 'handed-over'
-          ? `${target} is the main device.`
+          ? t('system.move.isMain', { target })
           : ''
-    return { label: entry.label, state, line }
+    return { label: t(entry.label), state, line }
   })
   const reconnect: RowState =
     step.kind === 'done'
@@ -271,31 +284,32 @@ function progressRows(
   return [
     ...rows,
     {
-      label: 'Reconnect',
+      label: t('system.move.reconnect'),
       state: reconnect,
       line:
         step.kind === 'reconnect' && step.error
           ? step.error
-          : `This app switches to ${maruServerReachLabel(reach)} and keeps its device key.`,
+          : t('system.move.switches', { reach: reachLabel(reach) }),
     },
   ]
 }
 
 function Tally({ before, after }: { before: MainDeviceTally | null; after: MainDeviceTally }) {
+  const t = useT()
   const rows = [
-    ['Bots', before?.bots.length, after.bots.length],
-    ['Conversations', before?.conversations, after.conversations],
-    ['Routines', before?.routines, after.routines],
-    ['Skills', before?.skills, after.skills],
+    [t('system.move.tally.bots'), before?.bots.length, after.bots.length],
+    [t('system.move.tally.conversations'), before?.conversations, after.conversations],
+    [t('system.move.tally.routines'), before?.routines, after.routines],
+    [t('system.move.tally.skills'), before?.skills, after.skills],
   ] as const
   return (
     <table className="main-move-signins main-move-tally">
-      <caption>What moved</caption>
+      <caption>{t('system.move.whatMoved')}</caption>
       <thead>
         <tr>
           <th scope="col" />
-          <th scope="col">Before</th>
-          <th scope="col">Now</th>
+          <th scope="col">{t('system.move.before')}</th>
+          <th scope="col">{t('system.move.now')}</th>
         </tr>
       </thead>
       <tbody>
@@ -312,6 +326,7 @@ function Tally({ before, after }: { before: MainDeviceTally | null; after: MainD
 }
 
 function TestMessage({ api, tally }: { api: ServerDevicesApi; tally: MainDeviceTally }) {
+  const t = useT()
   const [bot, setBot] = useState(tally.bots[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
@@ -328,7 +343,7 @@ function TestMessage({ api, tally }: { api: ServerDevicesApi; tally: MainDeviceT
     <div className="main-move-test">
       <div className="inline-controls">
         <label className="sr-only" htmlFor={id}>
-          Bot
+          {t('system.move.bot')}
         </label>
         <select
           id={id}
@@ -349,7 +364,7 @@ function TestMessage({ api, tally }: { api: ServerDevicesApi; tally: MainDeviceT
           disabled={busy || bot === ''}
           onClick={() => void send()}
         >
-          {busy ? 'Waiting for the reply…' : 'Send a test message'}
+          {busy ? t('system.move.waitingReply') : t('system.move.sendTest')}
         </button>
       </div>
       {result && (
@@ -357,7 +372,7 @@ function TestMessage({ api, tally }: { api: ServerDevicesApi; tally: MainDeviceT
           className="main-move-reply"
           data-ok={result.ok}
           role={result.ok ? 'status' : 'alert'}
-          aria-label={result.ok ? 'Reply' : undefined}
+          aria-label={result.ok ? t('system.move.reply') : undefined}
         >
           {result.text}
         </p>
@@ -381,6 +396,7 @@ export function MainDeviceMove({
   onGoBack(): void
   onClose(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const titleId = useId()
   const [step, setStep] = useState<Step>({ kind: 'check' })
@@ -462,11 +478,13 @@ export function MainDeviceMove({
           data-step={step.kind}
         >
           <Dialog.Title className="runs-dialog-title" id={titleId}>
-            Make {device.name} the main device
+            {t('system.move.title', { name: device.name })}
           </Dialog.Title>
           {step.kind === 'check' && (
             <>
-              <p className="runs-dialog-description">How will Maru reach {device.name}?</p>
+              <p className="runs-dialog-description">
+                {t('system.move.howReach', { name: device.name })}
+              </p>
               <ReachFields
                 draft={draft}
                 disabled={busy}
@@ -486,7 +504,7 @@ export function MainDeviceMove({
           {step.kind === 'reconnect' && step.error && (
             <>
               <p className="runs-dialog-description">
-                {device.name} is the main device now. Choose how this app reaches it.
+                {t('system.move.chooseReach', { name: device.name })}
               </p>
               <ReachFields draft={draft} disabled={false} onChange={setDraft} />
             </>
@@ -494,7 +512,7 @@ export function MainDeviceMove({
           {step.kind === 'done' && (
             <>
               <p className="runs-dialog-description" role="status">
-                Connected to {device.name}.
+                {t('system.move.connectedTo', { name: device.name })}
               </p>
               {after && <Tally before={step.before} after={after} />}
               {after && <TestMessage api={api} tally={after} />}
@@ -509,7 +527,7 @@ export function MainDeviceMove({
             {step.kind === 'check' && (
               <>
                 <button type="button" className="runs-button" onClick={onClose}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -517,7 +535,11 @@ export function MainDeviceMove({
                   disabled={busy || reachError !== null}
                   onClick={() => void runCheck()}
                 >
-                  {busy ? 'Checking…' : check ? 'Check again' : 'Check'}
+                  {busy
+                    ? t('system.connection.checking')
+                    : check
+                      ? t('system.move.checkAgain')
+                      : t('system.move.check')}
                 </button>
                 <button
                   type="button"
@@ -525,7 +547,7 @@ export function MainDeviceMove({
                   disabled={busy || blocked}
                   onClick={() => check && setStep({ kind: 'confirm', check })}
                 >
-                  Move
+                  {t('system.move.move')}
                 </button>
               </>
             )}
@@ -537,7 +559,7 @@ export function MainDeviceMove({
                   disabled={busy}
                   onClick={() => setStep({ kind: 'check' })}
                 >
-                  Back
+                  {t('common.back')}
                 </button>
                 <button
                   type="button"
@@ -546,19 +568,19 @@ export function MainDeviceMove({
                   disabled={busy}
                   onClick={() => void start(step.check)}
                 >
-                  {busy ? 'Starting…' : 'Move'}
+                  {busy ? t('system.move.starting') : t('system.move.move')}
                 </button>
               </>
             )}
             {step.kind === 'move' && cancelled && (
               <button type="button" className="runs-button" onClick={onClose}>
-                Close
+                {t('common.close')}
               </button>
             )}
             {step.kind === 'reconnect' && step.error && (
               <>
                 <button type="button" className="runs-button" onClick={onClose}>
-                  Close
+                  {t('common.close')}
                 </button>
                 <button
                   type="button"
@@ -566,17 +588,17 @@ export function MainDeviceMove({
                   disabled={reachError !== null}
                   onClick={() => void reconnect(step.id, step.before, reach)}
                 >
-                  Try again
+                  {t('common.tryAgain')}
                 </button>
               </>
             )}
             {step.kind === 'done' && (
               <>
                 <button type="button" className="runs-button" onClick={onGoBack}>
-                  Go back…
+                  {t('system.move.goBack')}
                 </button>
                 <button type="button" className="runs-button runs-button-primary" onClick={onClose}>
-                  Done
+                  {t('common.done')}
                 </button>
               </>
             )}

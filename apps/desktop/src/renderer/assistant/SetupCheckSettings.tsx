@@ -11,6 +11,14 @@ import type {
 import { usePortalContainer } from './context'
 import { createFakeServerInstall, fakeServerInstallMode } from './fakeServerInstall'
 import { getStartedApi, reopenGetStarted } from './getStartedPrefs'
+import type { ToolId } from '../../shared/required-tools'
+import { t, useT, type MessageKey } from '../i18n'
+
+const TOOL_WHY: Record<ToolId, MessageKey> = {
+  tmux: 'system.setup.why.tmux',
+  'claude-code': 'system.setup.why.engine',
+  cursor: 'system.setup.why.engine',
+}
 
 type Status =
   | { kind: 'loading' }
@@ -28,6 +36,7 @@ function ToolRow({
   homebrewInstallCommand: string
   onChanged(): void
 }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -41,9 +50,9 @@ function ToolRow({
     setMessage(null)
     try {
       await window.maru.setup.copy(copyTarget)
-      setMessage('Copied.')
+      setMessage(t('system.setup.copied'))
     } catch {
-      setMessage('Could not copy.')
+      setMessage(t('system.setup.copyFailed'))
     }
   }
 
@@ -59,11 +68,11 @@ function ToolRow({
       })
       if (!result.ok) setMessage(result.reason)
       else {
-        setMessage('Installed.')
+        setMessage(t('system.setup.installedDone'))
         onChanged()
       }
     } catch {
-      setMessage('Could not run the install command.')
+      setMessage(t('system.setup.installFailed'))
     } finally {
       setBusy(false)
     }
@@ -75,16 +84,16 @@ function ToolRow({
         <div className="setup-tool-title">
           <span className="settings-row-label">{row.label}</span>
           <span className="setup-tool-badge" data-level={row.level}>
-            {row.level === 'required' ? 'Required' : 'Optional'}
+            {row.level === 'required' ? t('system.setup.required') : t('system.setup.optional')}
           </span>
           <span className="setup-tool-badge" data-state={row.present ? 'ok' : 'missing'}>
-            {row.present ? 'Present' : 'Missing'}
+            {row.present ? t('system.setup.present') : t('system.setup.missing')}
           </span>
         </div>
-        <p className="settings-row-description">{row.why}</p>
+        <p className="settings-row-description">{t(TOOL_WHY[row.id])}</p>
         {row.needsHomebrew ? (
           <p className="runs-note" role="status">
-            Homebrew is not installed. Copy the Homebrew install command, then install {row.label}.
+            {t('system.setup.needsHomebrew', { tool: row.label })}
           </p>
         ) : null}
         {copyTarget ? <pre className="setup-tool-command">{copyTarget}</pre> : null}
@@ -97,7 +106,7 @@ function ToolRow({
       <div className="setup-tool-actions">
         {copyTarget ? (
           <button type="button" className="runs-button" onClick={() => void copy()} disabled={busy}>
-            Copy command
+            {t('system.setup.copyCommand')}
           </button>
         ) : null}
         {row.command && !row.present ? (
@@ -108,23 +117,23 @@ function ToolRow({
               onClick={() => setConfirmOpen(true)}
               disabled={busy}
             >
-              {busy ? 'Installing…' : 'Install'}
+              {busy ? t('system.setup.installing') : t('system.setup.install')}
             </button>
             <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
               <Dialog.Portal container={container}>
                 <Dialog.Overlay className="runs-dialog-overlay" />
                 <Dialog.Content className="runs-dialog" aria-labelledby={titleId}>
                   <Dialog.Title className="runs-dialog-title" id={titleId}>
-                    Run install on {location.label}?
+                    {t('system.setup.runInstallTitle', { location: location.label })}
                   </Dialog.Title>
                   <Dialog.Description className="runs-dialog-description">
-                    Maru will run this exact command on {location.label}:
+                    {t('system.setup.runInstallDescription', { location: location.label })}
                   </Dialog.Description>
                   <pre className="setup-tool-command">{row.command}</pre>
                   <div className="runs-dialog-actions">
                     <Dialog.Close asChild>
                       <button type="button" className="runs-button">
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                     </Dialog.Close>
                     <button
@@ -163,14 +172,14 @@ function outcomeText(outcome: ServerInstallOutcome): string {
   switch (outcome.kind) {
     case 'paired':
       return outcome.installed
-        ? 'Installed and paired. Bots on this server appear in the sidebar.'
-        : 'Paired with Maru Server on this computer.'
+        ? t('system.setup.outcome.installedPaired')
+        : t('system.setup.outcome.paired')
     case 'already-paired':
-      return `Maru Server is installed. This computer stays paired with ${outcome.url}.`
+      return t('system.setup.outcome.alreadyPaired', { url: outcome.url })
     case 'installed-remote':
-      return `Installed on ${outcome.label}. It listens on loopback there, so give it an address this computer can reach, run maru device pair on ${outcome.label}, and pair in Settings → Connection.`
+      return t('system.setup.outcome.installedRemote', { label: outcome.label })
     case 'cancelled':
-      return 'Install cancelled. A previous install stays as it was.'
+      return t('system.setup.outcome.cancelled')
     case 'failed':
       return outcome.reason
   }
@@ -185,6 +194,7 @@ function ServerRow({
   location: SetupLocationView
   pairedServer: string | null
 }) {
+  const t = useT()
   const [run, setRun] = useState<ServerRun>({ kind: 'idle' })
   const [log, setLog] = useState<readonly string[]>([])
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -215,7 +225,7 @@ function ServerRow({
     } catch {
       setRun({
         kind: 'done',
-        outcome: { kind: 'failed', reason: 'Could not run the Maru Server installer.' },
+        outcome: { kind: 'failed', reason: t('system.setup.serverInstallFailed') },
       })
     } finally {
       stop()
@@ -223,8 +233,8 @@ function ServerRow({
   }
 
   const description = local
-    ? 'Runs your bots on this computer. Install builds it from the release source with the installer that ships with Maru, starts the user service, and pairs this computer. It needs Node 24 and npm.'
-    : `Runs your bots on ${location.label}. Install runs the installer that ships with Maru there over ssh and starts the user service. It needs Node 24 and npm on ${location.label}.`
+    ? t('system.setup.serverLocal')
+    : t('system.setup.serverRemote', { location: location.label })
 
   return (
     <div className="setup-tool-row" data-present={installed || undefined}>
@@ -232,7 +242,7 @@ function ServerRow({
         <div className="setup-tool-title">
           <span className="settings-row-label">Maru Server</span>
           <span className="setup-tool-badge" data-state={installed ? 'ok' : undefined}>
-            {installed ? 'Installed' : 'Not installed'}
+            {installed ? t('system.setup.installed') : t('system.mac.notInstalled')}
           </span>
           {location.server.version ? (
             <span className="setup-tool-badge">{location.server.version}</span>
@@ -240,15 +250,18 @@ function ServerRow({
         </div>
         <p className="settings-row-description">{description}</p>
         {local && paired && run.kind === 'idle' ? (
-          <p className="runs-note">This computer is paired with {paired}.</p>
+          <p className="runs-note">{t('system.setup.pairedWith', { url: paired })}</p>
         ) : null}
         {running ? (
           <p className="runs-note" role="status">
-            {run.pairOnly ? 'Pairing…' : 'Installing Maru Server. This can take a few minutes.'}
+            {run.pairOnly ? t('system.connection.pairing') : t('system.setup.installingServer')}
           </p>
         ) : null}
         {log.length > 0 ? (
-          <pre className="setup-tool-command setup-server-log" aria-label="Installer output">
+          <pre
+            className="setup-tool-command setup-server-log"
+            aria-label={t('system.setup.installerOutput')}
+          >
             {log.join('\n')}
           </pre>
         ) : null}
@@ -271,7 +284,7 @@ function ServerRow({
             className="runs-button"
             onClick={() => void api.cancelServerInstall()}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
         ) : null}
         {!running && !installed ? (
@@ -281,28 +294,28 @@ function ServerRow({
               className="runs-button runs-button-primary"
               onClick={() => setConfirmOpen(true)}
             >
-              Install Maru Server
+              {t('system.setup.installServer')}
             </button>
             <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
               <Dialog.Portal container={container}>
                 <Dialog.Overlay className="runs-dialog-overlay" />
                 <Dialog.Content className="runs-dialog" aria-labelledby={titleId}>
                   <Dialog.Title className="runs-dialog-title" id={titleId}>
-                    Install Maru Server on {location.label}?
+                    {t('system.setup.installServerTitle', { location: location.label })}
                   </Dialog.Title>
                   <Dialog.Description className="runs-dialog-description">
-                    Maru will run its installer on {location.label}:
+                    {t('system.setup.installServerDescription', { location: location.label })}
                   </Dialog.Description>
                   <pre className="setup-tool-command">{SERVER_INSTALL_COMMAND}</pre>
                   <p className="runs-dialog-description">
                     {local
-                      ? 'It installs into your home folder without sudo, starts the user service, and then pairs this computer.'
-                      : 'It installs into your home folder there without sudo and starts the user service.'}
+                      ? t('system.setup.installNoteLocal')
+                      : t('system.setup.installNoteRemote')}
                   </p>
                   <div className="runs-dialog-actions">
                     <Dialog.Close asChild>
                       <button type="button" className="runs-button">
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                     </Dialog.Close>
                     <button
@@ -310,7 +323,7 @@ function ServerRow({
                       className="runs-button runs-button-primary"
                       onClick={() => void start(false)}
                     >
-                      Install
+                      {t('system.setup.install')}
                     </button>
                   </div>
                 </Dialog.Content>
@@ -324,7 +337,7 @@ function ServerRow({
             className="runs-button runs-button-primary"
             onClick={() => void start(true)}
           >
-            Pair this computer
+            {t('system.setup.pairThisComputer')}
           </button>
         ) : null}
       </div>
@@ -375,16 +388,17 @@ function LocationCard({
 }
 
 export function SetupCheckSettings() {
+  const t = useT()
   const [serverApi] = useState(resolveServerApi)
   const [status, setStatus] = useState<Status>(() =>
     window.maru?.setup
       ? { kind: 'loading' }
-      : { kind: 'failed', reason: 'Setup check needs the desktop app.' },
+      : { kind: 'failed', reason: t('system.setup.needsDesktop') },
   )
 
   const load = useCallback(async () => {
     if (!window.maru?.setup) {
-      setStatus({ kind: 'failed', reason: 'Setup check needs the desktop app.' })
+      setStatus({ kind: 'failed', reason: t('system.setup.needsDesktop') })
       return
     }
     setStatus({ kind: 'loading' })
@@ -392,9 +406,9 @@ export function SetupCheckSettings() {
       const snapshot = await window.maru.setup.snapshot()
       setStatus({ kind: 'ready', snapshot })
     } catch {
-      setStatus({ kind: 'failed', reason: 'Could not read host tools.' })
+      setStatus({ kind: 'failed', reason: t('system.setup.readFailed') })
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (!window.maru?.setup) return
@@ -404,13 +418,13 @@ export function SetupCheckSettings() {
         if (live) setStatus({ kind: 'ready', snapshot })
       },
       () => {
-        if (live) setStatus({ kind: 'failed', reason: 'Could not read host tools.' })
+        if (live) setStatus({ kind: 'failed', reason: t('system.setup.readFailed') })
       },
     )
     return () => {
       live = false
     }
-  }, [])
+  }, [t])
 
   async function dismiss() {
     if (!window.maru?.setup) return
@@ -418,7 +432,8 @@ export function SetupCheckSettings() {
     await load()
   }
 
-  if (status.kind === 'loading') return <p className="settings-value">Checking host tools…</p>
+  if (status.kind === 'loading')
+    return <p className="settings-value">{t('system.setup.checking')}</p>
   if (status.kind === 'failed') {
     return (
       <p className="runs-error" role="alert">
@@ -434,10 +449,7 @@ export function SetupCheckSettings() {
 
   return (
     <div className="setup-check">
-      <p className="settings-lede">
-        Maru Server and the required and optional tools for this computer and each runs location.
-        Install runs the exact command after you confirm it.
-      </p>
+      <p className="settings-lede">{t('system.setup.lede')}</p>
       {snapshot.locations.map((location) => (
         <LocationCard
           key={location.location}
@@ -451,18 +463,18 @@ export function SetupCheckSettings() {
       {missingRequired && snapshot.openOnLaunch ? (
         <div className="setup-check-footer">
           <button type="button" className="runs-button" onClick={() => void dismiss()}>
-            Don&apos;t show on launch
+            {t('system.setup.dontShow')}
           </button>
         </div>
       ) : null}
       <div className="setup-check-footer">
         {getStartedApi() ? (
           <button type="button" className="runs-button" onClick={() => void reopenGetStarted()}>
-            Show Get started
+            {t('system.setup.showGetStarted')}
           </button>
         ) : null}
         <button type="button" className="runs-button" onClick={() => void load()}>
-          Recheck
+          {t('system.setup.recheck')}
         </button>
       </div>
     </div>

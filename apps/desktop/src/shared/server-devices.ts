@@ -1,6 +1,7 @@
 import type { Move, Result } from '@chaeyn/maru-protocol'
 import { isLoopbackUrl, parseMaruServerReach, type MaruServerReach } from './connection'
 import { isSshHost } from './runs'
+import { t, type MessageKey } from './i18n'
 
 export const SERVER_DEVICE_KINDS = ['primary', 'joined', 'client', 'ssh'] as const
 
@@ -148,11 +149,11 @@ export type ServerDevicesApi = {
 
 export const DEVICE_NAME_MAX = 200
 
-export const DEVICE_KIND_LABEL: Record<ServerDeviceKind, string> = {
-  primary: 'Primary',
-  joined: 'Joined',
-  client: 'App',
-  ssh: 'SSH',
+export const DEVICE_KIND_LABEL: Record<ServerDeviceKind, MessageKey> = {
+  primary: 'system.devices.kind.primary',
+  joined: 'system.devices.kind.joined',
+  client: 'system.devices.kind.client',
+  ssh: 'system.devices.kind.ssh',
 }
 
 export type ServerLocation = {
@@ -180,20 +181,20 @@ export function probeFailure(message: string): { problem: SshProbeProblem | null
 export function probeFixHint(problem: SshProbeProblem, host: string): string {
   switch (problem) {
     case 'no-key':
-      return 'Load a key into the ssh agent on the server host or set IdentityFile for this host there. Maru never asks for or stores a password.'
+      return t('system.devices.hint.noKey')
     case 'host-key-unknown':
-      return `Run ssh ${host} once on the server host and accept its host key, then add it again.`
+      return t('system.devices.hint.hostKeyUnknown', { host })
     case 'host-key-changed':
-      return 'Make sure the machine is the one you expect, then update known_hosts on the server host.'
+      return t('system.devices.hint.hostKeyChanged')
     case 'unknown-host':
-      return 'Use a name the server host can resolve, or a Host alias from its ~/.ssh/config.'
+      return t('system.devices.hint.unknownHost')
     case 'unreachable':
     case 'timeout':
-      return 'Check that the machine is on, sshd runs there, and the server host can reach it.'
+      return t('system.devices.hint.unreachable')
     case 'no-ssh':
-      return 'Install the OpenSSH client on the server host.'
+      return t('system.devices.hint.noSsh')
     case 'other':
-      return `Try ssh ${host} in a terminal on the server host to see what it needs.`
+      return t('system.devices.hint.other', { host })
   }
 }
 

@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export const IMPORT_SOURCES = ['claude-code', 'codex', 'grok-bot'] as const
 
 export type ImportSourceId = (typeof IMPORT_SOURCES)[number]
@@ -55,7 +57,7 @@ export function importPlaces(
   const readable = devices.filter((device) => READABLE_KINDS.has(device.kind))
   const places = readable.map((device) => ({ id: device.id, label: device.name }))
   if (!readable.some((device) => device.self)) {
-    places.push({ id: IMPORT_COMPUTER, label: 'This computer' })
+    places.push({ id: IMPORT_COMPUTER, label: t('system.thisComputer') })
   }
   return places
 }
@@ -67,15 +69,11 @@ export function importPathLabel(path: string): string {
 }
 
 export function importProgressLine(stage: string, done: number, total: number): string {
-  const label =
-    stage === 'staging'
-      ? 'Staging'
-      : stage === 'reading'
-        ? 'Reading'
-        : stage === 'writing'
-          ? 'Writing'
-          : stage
-  return `${label} ${String(done)} of ${String(total)}`
+  const params = { done: String(done), total: String(total) }
+  if (stage === 'staging') return t('system.import.progress.staging', params)
+  if (stage === 'reading') return t('system.import.progress.reading', params)
+  if (stage === 'writing') return t('system.import.progress.writing', params)
+  return t('system.import.progress.other', { stage, ...params })
 }
 
 export function parseImportRunRequest(value: unknown): ImportRunRequest | null {

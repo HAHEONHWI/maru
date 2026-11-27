@@ -16,6 +16,7 @@ import { ChoiceMenu } from '../assistant/ChatControls'
 import { Hint } from '../assistant/ui'
 import { locationControlKind } from './locationControl'
 import { refreshRuns } from './useRuns'
+import { useT } from '../i18n'
 
 type Status =
   | { kind: 'loading' }
@@ -97,14 +98,15 @@ function RemoteHost({
   onChange: (patch: Partial<RemoteSettings>) => void
   onRemove: () => void
 }) {
+  const t = useT()
   const ids = { host: useId(), session: useId(), root: useId() }
-  const name = remote.host.trim() || 'new host'
+  const name = remote.host.trim() || t('system.workspaces.newHost')
   return (
     <fieldset className="settings-card runs-host">
       <legend className="runs-visually-hidden">{name}</legend>
       <Row
-        label="ssh host"
-        description="A host or ~/.ssh/config alias that logs in with a key, without a prompt."
+        label={t('system.connection.sshHost')}
+        description={t('system.workspaces.sshHostDescription')}
         htmlFor={ids.host}
       >
         <Field
@@ -115,8 +117,8 @@ function RemoteHost({
         />
       </Row>
       <Row
-        label="tmux session"
-        description="Runs and terminals are windows in this session."
+        label={t('system.workspaces.tmuxSession')}
+        description={t('system.workspaces.tmuxSessionRemote')}
         htmlFor={ids.session}
       >
         <Field
@@ -126,15 +128,15 @@ function RemoteHost({
         />
       </Row>
       <Row
-        label="Runs folder"
-        description="One folder per run. ~/ is the home folder on that host."
+        label={t('system.workspaces.runsFolder')}
+        description={t('system.workspaces.runsFolderRemote')}
         htmlFor={ids.root}
       >
         <Field id={ids.root} value={remote.root} onChange={(root) => onChange({ root })} />
       </Row>
       <div className="runs-host-actions">
         <button type="button" className="runs-button runs-button-danger" onClick={onRemove}>
-          Remove {name}
+          {t('system.workspaces.removeHost', { name })}
         </button>
       </div>
     </fieldset>
@@ -142,8 +144,9 @@ function RemoteHost({
 }
 
 export function WorkspacesSettings() {
+  const t = useT()
   const [draft, setDraft] = useState<Settings | null>(null)
-  const [localLabel, setLocalLabel] = useState('This computer')
+  const [serverLocalLabel, setLocalLabel] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
   const ids = {
     session: useId(),
@@ -155,9 +158,7 @@ export function WorkspacesSettings() {
     void window.maru?.runs.settings().then((view) => {
       if (!live) return
       setDraft(view.settings)
-      setLocalLabel(
-        view.locations.find((location) => location.kind === 'local')?.label ?? 'This computer',
-      )
+      setLocalLabel(view.locations.find((location) => location.kind === 'local')?.label ?? null)
       setStatus({ kind: 'editing', fromEnv: view.fromEnv })
     })
     return () => {
@@ -165,8 +166,11 @@ export function WorkspacesSettings() {
     }
   }, [])
 
-  if (!window.maru?.runs) return <p className="settings-value">Workspaces need the desktop app.</p>
-  if (!draft) return <p className="settings-value">Loading…</p>
+  if (!window.maru?.runs) {
+    return <p className="settings-value">{t('system.workspaces.needsDesktop')}</p>
+  }
+  if (!draft) return <p className="settings-value">{t('common.loading')}</p>
+  const localLabel = serverLocalLabel ?? t('system.thisComputer')
 
   const edit = (next: Settings) => {
     setDraft(next)
@@ -221,8 +225,8 @@ export function WorkspacesSettings() {
         <h4 className="settings-group-title">{localLabel}</h4>
         <div className="settings-card">
           <Row
-            label="tmux session"
-            description="Runs and kept terminals are windows in this session."
+            label={t('system.workspaces.tmuxSession')}
+            description={t('system.workspaces.tmuxSessionLocal')}
             htmlFor={ids.session}
           >
             <Field
@@ -232,8 +236,8 @@ export function WorkspacesSettings() {
             />
           </Row>
           <Row
-            label="Runs folder"
-            description="One folder per run. ~/ is your home folder."
+            label={t('system.workspaces.runsFolder')}
+            description={t('system.workspaces.runsFolderLocal')}
             htmlFor={ids.root}
           >
             <Field
@@ -245,12 +249,10 @@ export function WorkspacesSettings() {
         </div>
       </section>
       <section className="settings-group">
-        <h4 className="settings-group-title">Remote hosts</h4>
+        <h4 className="settings-group-title">{t('system.workspaces.remoteHosts')}</h4>
         {draft.remotes.length === 0 && (
           <div className="settings-card">
-            <p className="settings-empty">
-              No remote hosts. Add one to open its terminals, runs, and Worker terminals over ssh.
-            </p>
+            <p className="settings-empty">{t('system.workspaces.noRemotes')}</p>
           </div>
         )}
         {draft.remotes.map((remote, index) => (
@@ -268,18 +270,21 @@ export function WorkspacesSettings() {
             disabled={draft.remotes.length >= REMOTES_MAX}
             onClick={addRemote}
           >
-            Add host
+            {t('system.workspaces.addHost')}
           </button>
         </div>
       </section>
       <section className="settings-group">
-        <h4 className="settings-group-title">New terminals</h4>
+        <h4 className="settings-group-title">{t('system.workspaces.newTerminals')}</h4>
         <div className="settings-card">
-          <Row label="Default location" description="Preselected in New terminal.">
+          <Row
+            label={t('system.defaults.location')}
+            description={t('system.workspaces.defaultLocationDescription')}
+          >
             {locationControlKind(choices.map((choice) => choice.label)) === 'segmented' ? (
               <RadioGroup.Root
                 className="segmented"
-                aria-label="Default location"
+                aria-label={t('system.defaults.location')}
                 orientation="horizontal"
                 value={draft.defaultLocation}
                 onValueChange={(raw) => {
@@ -297,7 +302,7 @@ export function WorkspacesSettings() {
               </RadioGroup.Root>
             ) : (
               <ChoiceMenu
-                name="Default location"
+                name={t('system.defaults.location')}
                 text={
                   choices.find((choice) => choice.id === draft.defaultLocation)?.label ?? localLabel
                 }
@@ -316,18 +321,18 @@ export function WorkspacesSettings() {
         </div>
         <div className="runs-settings-actions">
           <button type="submit" className="runs-button">
-            Save
+            {t('common.save')}
           </button>
           <p
             className="runs-settings-result"
             role="status"
             data-ok={status.kind === 'invalid' ? 'false' : undefined}
           >
-            {status.kind === 'saved' && 'Saved. Open terminals reconnect from the Workers tab.'}
+            {status.kind === 'saved' && t('system.workspaces.saved')}
             {status.kind === 'invalid' && status.reason}
             {status.kind === 'editing' &&
               status.fromEnv.length > 0 &&
-              `Defaults from ${status.fromEnv.join(', ')}. Saving here overrides them.`}
+              t('system.workspaces.fromEnv', { names: status.fromEnv.join(', ') })}
           </p>
         </div>
       </section>

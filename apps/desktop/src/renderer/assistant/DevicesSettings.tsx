@@ -1,11 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import {
-  isoDay,
-  maruServerReachLabel,
-  type MaruServerApi,
-  type MaruServerReach,
-} from '../../shared/connection'
+import { isoDay, type MaruServerApi, type MaruServerReach } from '../../shared/connection'
 import { isSshHost } from '../../shared/runs'
 import {
   canBecomeMain,
@@ -22,13 +17,14 @@ import {
   type ServerDevicesApi,
   type ServerDeviceResult,
 } from '../../shared/server-devices'
-import { useMaruServerView } from './connection'
+import { reachLabel, useMaruServerView } from './connection'
 import { ChangeReach } from './ConnectionSettings'
 import { useNow, usePortalContainer } from './context'
 import { Icon } from './icons'
 import { MainDeviceMove } from './MainDeviceMove'
 import { Group } from './ui'
 import { serverDevicesApi, useServerDevices } from './useServerDevices'
+import { t, useT, type MessageKey } from '../i18n'
 
 type Notice = { tone: 'ok' | 'pending' | 'error'; text: string; hint?: string }
 
@@ -48,22 +44,39 @@ function StatusLine({ notice }: { notice: Notice }) {
   )
 }
 
+const MARKER = '\u0001'
+
+function withCode(text: string, code: string) {
+  const [before = '', after = ''] = text.split(MARKER)
+  return (
+    <>
+      {before}
+      <code className="old-main-command">{code}</code>
+      {after}
+    </>
+  )
+}
+
 function describe(device: ServerDevice): string {
-  const kind = DEVICE_KIND_LABEL[device.kind]
+  const kind = t(DEVICE_KIND_LABEL[device.kind])
   switch (device.kind) {
     case 'primary':
-      return 'Holds the bots, the conversations, and the settings, and runs Maru Server'
+      return t('system.devices.describe.primary')
     case 'ssh':
-      return `${kind} · ssh ${device.sshAlias ?? ''} from the server host`
+      return t('system.devices.describe.ssh', { kind, alias: device.sshAlias ?? '' })
     case 'joined':
-      return `${kind} · runs Workers for the server`
+      return t('system.devices.describe.joined', { kind })
     case 'client':
-      return `${kind} · paired to use Maru`
+      return t('system.devices.describe.client', { kind })
   }
 }
 
-function failureText(result: Extract<ServerDeviceResult, { ok: false }>, action: string): Notice {
-  return { tone: 'error', text: `Couldn’t ${action}: ${result.error}` }
+function failureText(
+  result: Extract<ServerDeviceResult, { ok: false }>,
+  key: MessageKey,
+  name: string,
+): Notice {
+  return { tone: 'error', text: t(key, { name, error: result.error }) }
 }
 
 function RevokeDialog({
@@ -75,6 +88,7 @@ function RevokeDialog({
   onCancel(): void
   onConfirm(device: ServerDevice): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   return (
     <Dialog.Root open={device !== null} onOpenChange={(open) => !open && onCancel()}>
@@ -83,19 +97,19 @@ function RevokeDialog({
           <Dialog.Content className="confirm-dialog" role="alertdialog">
             <Dialog.Title className="confirm-dialog-title">
               <Icon name="alert" size={16} />
-              Revoke {device?.name}?
+              {t('system.devices.revokeTitle', { name: device?.name ?? '' })}
             </Dialog.Title>
             <Dialog.Description className="confirm-dialog-description">
               {device?.self
-                ? 'This app is disconnected from Maru Server at once. Pair it again with a new code to reconnect.'
+                ? t('system.devices.revokeSelf')
                 : device?.kind === 'ssh'
-                  ? 'Maru Server stops running Workers and terminals on this host. Add it again to use it.'
-                  : 'The device is disconnected at once and cannot reconnect. Pair it again with a new code to use it.'}
+                  ? t('system.devices.revokeSsh')
+                  : t('system.devices.revokeOther')}
             </Dialog.Description>
             <div className="confirm-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="text-button">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </Dialog.Close>
               <button
@@ -104,7 +118,7 @@ function RevokeDialog({
                 data-variant="danger"
                 onClick={() => device && onConfirm(device)}
               >
-                Revoke
+                {t('system.devices.revoke')}
               </button>
             </div>
           </Dialog.Content>
@@ -115,14 +129,15 @@ function RevokeDialog({
 }
 
 function ReachLine({ reach, onChange }: { reach: MaruServerReach; onChange: (() => void) | null }) {
+  const t = useT()
   const address = reach.kind === 'address' ? reach.url : null
   const overSsh =
-    address === null ? `This app reaches it over ${maruServerReachLabel(reach)}` : null
+    address === null ? t('system.devices.reachOver', { reach: reachLabel(reach) }) : null
   return (
     <span className="settings-row-description devices-reach">
       {address ? (
         <>
-          <span className="devices-reach-lead">This app reaches it at</span>
+          <span className="devices-reach-lead">{t('system.devices.reachAt')}</span>
           <span className="devices-address" title={address}>
             {address}
           </span>
@@ -134,7 +149,7 @@ function ReachLine({ reach, onChange }: { reach: MaruServerReach; onChange: (() 
       )}
       {onChange && (
         <button type="button" className="link-button" onClick={onChange}>
-          Change
+          {t('system.devices.change')}
         </button>
       )}
     </span>
@@ -162,6 +177,7 @@ function DeviceRow({
   onMakeMain(): void
   onOldMain(action: OldMainAction): void
 }) {
+  const t = useT()
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const inputId = useId()
@@ -183,7 +199,7 @@ function DeviceRow({
       <form className="settings-row devices-row" onSubmit={(event) => void save(event)}>
         <div className="settings-row-text">
           <label className="settings-row-label" htmlFor={inputId}>
-            Rename {device.name}
+            {t('system.devices.renameNamed', { name: device.name })}
           </label>
           <span className="settings-row-description">{describe(device)}</span>
         </div>
@@ -200,7 +216,7 @@ function DeviceRow({
           />
           <div className="inline-controls">
             <button type="button" className="text-button" onClick={() => setDraft(null)}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -208,7 +224,7 @@ function DeviceRow({
               data-variant="primary"
               disabled={disabled || saving || draft.trim() === ''}
             >
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? t('common.saving') : t('common.save')}
             </button>
           </div>
         </div>
@@ -222,17 +238,19 @@ function DeviceRow({
           {device.name}
           {device.kind === 'primary' && (
             <span className="devices-badge" data-tone="main">
-              Main device
+              {t('system.devices.mainDevice')}
             </span>
           )}
-          {device.self && <span className="devices-badge">This device</span>}
+          {device.self && <span className="devices-badge">{t('system.devices.thisDevice')}</span>}
         </span>
         <span className="settings-row-description">{describe(device)}</span>
         {device.kind === 'primary' && reach && <ReachLine reach={reach} onChange={onChangeReach} />}
         {handover && (
           <span className="settings-row-description devices-reach">
-            Was the main device until {isoDay(handover.at)}. Its copy is kept until{' '}
-            {isoDay(handover.keepUntil)}.
+            {t('system.devices.handover', {
+              at: isoDay(handover.at),
+              keepUntil: isoDay(handover.keepUntil),
+            })}
           </span>
         )}
       </div>
@@ -243,50 +261,50 @@ function DeviceRow({
               <button
                 type="button"
                 className="text-button"
-                aria-label={`Go back to ${device.name}`}
+                aria-label={t('system.devices.goBackTo', { name: device.name })}
                 onClick={() => onOldMain('back')}
               >
-                Go back
+                {t('system.devices.goBack')}
               </button>
               <button
                 type="button"
                 className="text-button"
                 data-variant="danger"
-                aria-label={`Delete the copy on ${device.name}`}
+                aria-label={t('system.devices.deleteCopyOn', { name: device.name })}
                 onClick={() => onOldMain('forget')}
               >
-                Delete copy
+                {t('system.devices.deleteCopy')}
               </button>
             </>
           )}
           {canBecomeMain(device) && (
             <button type="button" className="text-button" disabled={disabled} onClick={onMakeMain}>
-              Make this the main device…
+              {t('system.devices.makeMain')}
             </button>
           )}
           <button
             type="button"
             className="text-button"
-            aria-label={`Rename ${device.name}`}
+            aria-label={t('system.devices.renameNamed', { name: device.name })}
             disabled={disabled}
             onClick={() => setDraft(device.name)}
           >
-            Rename
+            {t('common.rename')}
           </button>
           {device.kind !== 'primary' ? (
             <button
               type="button"
               className="text-button"
               data-variant="danger"
-              aria-label={`Revoke ${device.name}`}
+              aria-label={t('system.devices.revokeNamed', { name: device.name })}
               disabled={disabled}
               onClick={onRevoke}
             >
-              Revoke
+              {t('system.devices.revoke')}
             </button>
           ) : (
             <span className="text-button devices-action-spacer" aria-hidden="true">
-              Revoke
+              {t('system.devices.revoke')}
             </span>
           )}
         </div>
@@ -296,6 +314,7 @@ function DeviceRow({
 }
 
 function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: boolean }) {
+  const t = useT()
   const [host, setHost] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -308,18 +327,18 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
     event.preventDefault()
     if (!valid) return
     setBusy(true)
-    setNotice({ tone: 'pending', text: `Checking ${trimmed} from the server host…` })
+    setNotice({ tone: 'pending', text: t('system.devices.checkingHost', { host: trimmed }) })
     const result = await api.add({ host: trimmed, name: name.trim() })
     setBusy(false)
     if (result.ok) {
-      setNotice({ tone: 'ok', text: `Added ${name.trim() || trimmed}.` })
+      setNotice({ tone: 'ok', text: t('system.devices.added', { name: name.trim() || trimmed }) })
       setHost('')
       setName('')
       return
     }
     setNotice({
       tone: 'error',
-      text: `Couldn’t add ${trimmed}: ${result.error}`,
+      text: t('system.devices.couldntAdd', { host: trimmed, error: result.error }),
       ...(result.problem ? { hint: probeFixHint(result.problem, trimmed) } : {}),
     })
   }
@@ -327,17 +346,16 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
   return (
     <section className="settings-group" aria-labelledby={`${ids.host}-title`}>
       <h4 className="settings-group-title" id={`${ids.host}-title`}>
-        Add an ssh device
+        {t('system.devices.addSsh')}
       </h4>
       <form className="settings-card" onSubmit={(event) => void submit(event)}>
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor={ids.host}>
-              ssh host
+              {t('system.connection.sshHost')}
             </label>
             <span className="settings-row-description">
-              A host or ~/.ssh/config alias on the server host that logs in with a key. Maru Server
-              checks it before adding it.
+              {t('system.devices.sshHostDescription')}
             </span>
           </div>
           <div className="settings-row-control">
@@ -356,9 +374,9 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor={ids.name}>
-              Name
+              {t('system.devices.name')}
             </label>
-            <span className="settings-row-description">Optional. The host is used when empty.</span>
+            <span className="settings-row-description">{t('system.devices.nameDescription')}</span>
           </div>
           <div className="settings-row-control">
             <input
@@ -366,7 +384,7 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
               className="text-input"
               autoComplete="off"
               maxLength={DEVICE_NAME_MAX}
-              placeholder={trimmed || 'Build box'}
+              placeholder={trimmed || t('system.devices.namePlaceholder')}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
@@ -379,7 +397,7 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
             data-variant="primary"
             disabled={disabled || busy || !valid}
           >
-            {busy ? 'Checking…' : 'Add device'}
+            {busy ? t('system.connection.checking') : t('system.devices.addDevice')}
           </button>
         </div>
         {notice && <StatusLine notice={notice} />}
@@ -390,16 +408,16 @@ function AddSshDevice({ api, disabled }: { api: ServerDevicesApi; disabled: bool
 
 type OldMainAsk = { action: OldMainAction; handover: MainDeviceHandover }
 
-const OLD_MAIN_TEXT: Record<OldMainAction, { title: (name: string) => string; verb: string }> = {
-  back: { title: (name) => `Go back to ${name}?`, verb: 'Go back' },
-  forget: { title: (name) => `Delete the copy on ${name}?`, verb: 'Delete copy' },
+const OLD_MAIN_TEXT: Record<OldMainAction, { title: MessageKey; verb: MessageKey }> = {
+  back: { title: 'system.devices.oldMain.backTitle', verb: 'system.devices.goBack' },
+  forget: { title: 'system.devices.oldMain.forgetTitle', verb: 'system.devices.deleteCopy' },
 }
 
 function oldMainWarning(ask: OldMainAsk, current: string): string {
   const { name, at } = ask.handover
   return ask.action === 'back'
-    ? `${name} becomes the main device again with its copy from ${isoDay(at)}. Everything done on ${current} since then is lost. Document edits this app still holds are kept and sent back. To keep other work, move the main device back to ${name} instead.`
-    : `The copy of the main device on ${name} is deleted. After that you cannot go back to ${name}.`
+    ? t('system.devices.oldMain.backWarning', { name, day: isoDay(at), current })
+    : t('system.devices.oldMain.forgetWarning', { name })
 }
 
 function OldMainDialog({
@@ -415,6 +433,7 @@ function OldMainDialog({
   api: ServerDevicesApi
   onClose(): void
 }) {
+  const t = useT()
   const container = usePortalContainer()
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<OldMainResult | null>(null)
@@ -440,21 +459,26 @@ function OldMainDialog({
           <Dialog.Content className="confirm-dialog old-main-dialog" role="alertdialog">
             <Dialog.Title className="confirm-dialog-title">
               <Icon name="alert" size={16} />
-              {ask && OLD_MAIN_TEXT[ask.action].title(ask.handover.name)}
+              {ask && t(OLD_MAIN_TEXT[ask.action].title, { name: ask.handover.name })}
             </Dialog.Title>
             <Dialog.Description className="confirm-dialog-description">
               {ask && oldMainWarning(ask, current)}
             </Dialog.Description>
             {manual ? (
               <p className="confirm-dialog-description">
-                This app cannot run it there. Run this on {ask?.handover.name}:{' '}
-                <code className="old-main-command">{command}</code>
+                {withCode(
+                  t('system.devices.oldMain.manual', {
+                    name: ask?.handover.name ?? '',
+                    command: MARKER,
+                  }),
+                  command,
+                )}
               </p>
             ) : (
               <p className="confirm-dialog-description">
                 {way.kind === 'ssh'
-                  ? `This app runs ${command} over ssh to ${way.host}.`
-                  : `This app runs ${command} on this computer.`}
+                  ? t('system.devices.oldMain.runsSsh', { command, host: way.host })
+                  : t('system.devices.oldMain.runsLocal', { command })}
               </p>
             )}
             {result?.state === 'failed' && (
@@ -463,8 +487,13 @@ function OldMainDialog({
                 {result.command && (
                   <>
                     {' '}
-                    Run <code className="old-main-command">{result.command}</code> on{' '}
-                    {ask?.handover.name} to finish.
+                    {withCode(
+                      t('system.devices.oldMain.finish', {
+                        command: MARKER,
+                        name: ask?.handover.name ?? '',
+                      }),
+                      result.command,
+                    )}
                   </>
                 )}
               </p>
@@ -472,7 +501,7 @@ function OldMainDialog({
             <div className="confirm-dialog-actions">
               <Dialog.Close asChild>
                 <button type="button" className="text-button" disabled={busy}>
-                  {manual ? 'Close' : 'Cancel'}
+                  {manual ? t('common.close') : t('common.cancel')}
                 </button>
               </Dialog.Close>
               {!manual && ask && (
@@ -483,7 +512,7 @@ function OldMainDialog({
                   disabled={busy}
                   onClick={() => void run()}
                 >
-                  {busy ? 'Working…' : OLD_MAIN_TEXT[ask.action].verb}
+                  {busy ? t('system.devices.working') : t(OLD_MAIN_TEXT[ask.action].verb)}
                 </button>
               )}
             </div>
@@ -501,6 +530,7 @@ export function DevicesSettings({
   api?: ServerDevicesApi | null
   connection?: MaruServerApi | null
 }) {
+  const t = useT()
   const snapshot = useServerDevices(api)
   const connectionView = useMaruServerView(connection)
   const [revoking, setRevoking] = useState<ServerDevice | null>(null)
@@ -522,7 +552,7 @@ export function DevicesSettings({
 
   const rename = async (device: ServerDevice, name: string) => {
     const result = await api.rename({ id: device.id, name })
-    setNotice(result.ok ? null : failureText(result, `rename ${device.name}`))
+    setNotice(result.ok ? null : failureText(result, 'system.devices.couldntRename', device.name))
     return result.ok
   }
 
@@ -531,16 +561,16 @@ export function DevicesSettings({
     const result = await api.revoke(device.id)
     setNotice(
       result.ok
-        ? { tone: 'ok', text: `Revoked ${device.name}.` }
-        : failureText(result, `revoke ${device.name}`),
+        ? { tone: 'ok', text: t('system.devices.revoked', { name: device.name }) }
+        : failureText(result, 'system.devices.couldntRevoke', device.name),
     )
   }
 
   let body
   if (snapshot.state === 'loading')
-    body = <p className="settings-empty">Loading devices from Maru Server…</p>
+    body = <p className="settings-empty">{t('system.devices.loading')}</p>
   else if (snapshot.state === 'failed') body = <p className="settings-empty">{snapshot.error}</p>
-  else if (!devices) body = <p className="settings-empty">Maru Server is not connected.</p>
+  else if (!devices) body = <p className="settings-empty">{t('system.devices.notConnected')}</p>
   else
     body = devices.map((device) => (
       <DeviceRow
@@ -559,11 +589,8 @@ export function DevicesSettings({
 
   return (
     <>
-      <p className="settings-lede">
-        Machines registered with Maru Server. Server bots can use the main device and every ssh
-        device as a location.
-      </p>
-      <Group title="Devices">
+      <p className="settings-lede">{t('system.devices.lede')}</p>
+      <Group title={t('system.devices.title')}>
         {changing && connection && main?.reach ? (
           <ChangeReach api={connection} current={main.reach} onDone={() => setChanging(false)} />
         ) : (
@@ -573,7 +600,7 @@ export function DevicesSettings({
           <StatusLine
             notice={{
               tone: 'error',
-              text: 'Maru Server is not connected. Reconnect to change devices.',
+              text: t('system.devices.offline'),
             }}
           />
         )}
@@ -596,7 +623,7 @@ export function DevicesSettings({
       {main && (
         <OldMainDialog
           ask={oldMain}
-          current={primary?.name ?? 'the new main device'}
+          current={primary?.name ?? t('system.devices.newMainFallback')}
           view={main}
           api={api}
           onClose={() => setOldMain(null)}

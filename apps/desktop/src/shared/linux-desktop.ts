@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export const LINUX_DESKTOP_CHANNELS = {
   view: 'linux-desktop:view',
   takeover: 'linux-desktop:takeover',
@@ -29,7 +31,7 @@ export function desktopRef(bot: string): string {
 
 export function desktopPaneTitle(ref: string): string {
   const bot = desktopBotFromRef(ref)
-  return bot.length > 0 ? bot : 'Desktop'
+  return bot.length > 0 ? bot : t('system.desktop')
 }
 
 export function desktopViewUrl(serverUrl: string | null, viewPath: string | null): string {

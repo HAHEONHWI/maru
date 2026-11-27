@@ -1,7 +1,15 @@
 import * as Switch from '@radix-ui/react-switch'
 import { useCallback, useEffect, useState } from 'react'
 import type { CleanupItem, CleanupPlan, CleanupSettings } from '../../shared/cleanup'
-import { CLEANUP_DEFAULTS } from '../../shared/cleanup'
+import { CLEANUP_DEFAULTS, type CleanupKind } from '../../shared/cleanup'
+import { t, useT, type MessageKey } from '../i18n'
+
+const KIND_LABEL: Record<CleanupKind, MessageKey> = {
+  worktree: 'system.cleanup.kind.worktree',
+  'run-dir': 'system.cleanup.kind.runDir',
+  cache: 'system.cleanup.kind.cache',
+  'tmux-window': 'system.cleanup.kind.tmuxWindow',
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -13,23 +21,24 @@ function formatBytes(bytes: number): string {
 function refuseLabel(item: CleanupItem): string {
   switch (item.refuse) {
     case 'dirty-worktree':
-      return 'Has uncommitted changes'
+      return t('system.cleanup.refuse.dirty')
     case 'unpushed-commits':
-      return 'Has unpushed commits'
+      return t('system.cleanup.refuse.unpushed')
     case 'no-upstream':
-      return 'No upstream branch'
+      return t('system.cleanup.refuse.noUpstream')
     case 'running-run':
-      return 'Run is still running'
+      return t('system.cleanup.refuse.running')
     case 'too-new':
-      return 'Younger than the age threshold'
+      return t('system.cleanup.refuse.tooNew')
     case 'protected':
-      return 'Protected'
+      return t('system.cleanup.refuse.protected')
     case null:
       return ''
   }
 }
 
 export function CleanupSettings() {
+  const t = useT()
   const [settings, setSettings] = useState<CleanupSettings | null>(null)
   const [plan, setPlan] = useState<CleanupPlan | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -55,11 +64,11 @@ export function CleanupSettings() {
       setPlan(next)
       setSelected(new Set(next.items.filter((item) => item.refuse === null).map((item) => item.id)))
     } catch {
-      setMessage('Could not scan for leftovers.')
+      setMessage(t('system.cleanup.scanFailed'))
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [t])
 
   async function save(patch: Partial<CleanupSettings>) {
     if (!settings || !window.maru?.cleanup) return
@@ -67,9 +76,9 @@ export function CleanupSettings() {
     setSettings(next)
     try {
       setSettings(await window.maru.cleanup.saveSettings(next))
-      setMessage('Saved.')
+      setMessage(t('system.cleanup.saved'))
     } catch {
-      setMessage('Could not save cleanup settings.')
+      setMessage(t('system.cleanup.saveFailed'))
     }
   }
 
@@ -81,21 +90,26 @@ export function CleanupSettings() {
       const result = await window.maru.cleanup.apply(plan.scannedAt, [...selected])
       if (!result.ok) setMessage(result.reason)
       else {
-        setMessage(`Removed ${result.removed.length} item(s), ${formatBytes(result.bytes)}.`)
+        setMessage(
+          t('system.cleanup.removed', {
+            count: result.removed.length,
+            size: formatBytes(result.bytes),
+          }),
+        )
         setPlan(null)
         setSelected(new Set())
       }
     } catch {
-      setMessage('Could not apply cleanup.')
+      setMessage(t('system.cleanup.applyFailed'))
     } finally {
       setBusy(false)
     }
   }
 
   if (!window.maru?.cleanup) {
-    return <p className="settings-value">Cleanup needs the desktop app.</p>
+    return <p className="settings-value">{t('system.cleanup.needsDesktop')}</p>
   }
-  if (!settings) return <p className="settings-value">Loading…</p>
+  if (!settings) return <p className="settings-value">{t('common.loading')}</p>
 
   const safeCount = plan?.items.filter((item) => item.refuse === null).length ?? 0
 
@@ -103,20 +117,16 @@ export function CleanupSettings() {
     <div className="cleanup-settings">
       <section className="settings-group" aria-labelledby="cleanup-rules-title">
         <h4 className="settings-group-title" id="cleanup-rules-title">
-          Agent leftovers
+          {t('system.cleanup.title')}
         </h4>
-        <p className="settings-lede">
-          Dry-run first. Maru never deletes dirty or unpushed worktrees, or runs that are still
-          working. Confirm before anything is removed.
-        </p>
+        <p className="settings-lede">{t('system.cleanup.lede')}</p>
         <div className="settings-row">
           <div className="settings-row-text">
             <label className="settings-row-label" htmlFor="cleanup-age">
-              Age threshold
+              {t('system.cleanup.age')}
             </label>
             <span className="settings-row-description">
-              Finished runs and caches younger than this stay. Default {CLEANUP_DEFAULTS.maxAgeDays}{' '}
-              days.
+              {t('system.cleanup.ageDescription', { count: CLEANUP_DEFAULTS.maxAgeDays })}
             </span>
           </div>
           <div className="settings-row-control">
@@ -136,10 +146,9 @@ export function CleanupSettings() {
         </div>
         <div className="settings-row">
           <div className="settings-row-text">
-            <span className="settings-row-label">Auto-clean</span>
+            <span className="settings-row-label">{t('system.cleanup.auto')}</span>
             <span className="settings-row-description">
-              After the age gate, remove safe items when reclaimable size is at least{' '}
-              {formatBytes(settings.autoMinBytes)}.
+              {t('system.cleanup.autoDescription', { size: formatBytes(settings.autoMinBytes) })}
             </span>
           </div>
           <div className="settings-row-control">
@@ -147,7 +156,7 @@ export function CleanupSettings() {
               className="switch"
               checked={settings.autoEnabled}
               onCheckedChange={(autoEnabled) => void save({ autoEnabled })}
-              aria-label="Enable scheduled auto-clean"
+              aria-label={t('system.cleanup.autoAria')}
             >
               <Switch.Thumb className="switch-thumb" />
             </Switch.Root>
@@ -157,11 +166,11 @@ export function CleanupSettings() {
 
       <section className="settings-group" aria-labelledby="cleanup-scan-title">
         <h4 className="settings-group-title" id="cleanup-scan-title">
-          Dry-run
+          {t('system.cleanup.dryRun')}
         </h4>
         <div className="cleanup-actions">
           <button type="button" className="runs-button" disabled={busy} onClick={() => void scan()}>
-            {busy ? 'Working…' : 'Scan'}
+            {busy ? t('system.devices.working') : t('system.cleanup.scan')}
           </button>
           <button
             type="button"
@@ -169,13 +178,17 @@ export function CleanupSettings() {
             disabled={busy || !plan || selected.size === 0}
             onClick={() => void apply()}
           >
-            Delete selected ({selected.size})
+            {t('system.cleanup.deleteSelected', { count: selected.size })}
           </button>
         </div>
         {plan && (
           <p className="settings-lede">
-            {plan.items.length} item(s). Reclaimable {formatBytes(plan.reclaimableBytes)} · refused{' '}
-            {formatBytes(plan.refusedBytes)} · {safeCount} safe to delete.
+            {t('system.cleanup.summary', {
+              count: plan.items.length,
+              reclaimable: formatBytes(plan.reclaimableBytes),
+              refused: formatBytes(plan.refusedBytes),
+              safe: safeCount,
+            })}
           </p>
         )}
         {plan && plan.items.length > 0 && (
@@ -205,7 +218,7 @@ export function CleanupSettings() {
                     />
                     <label htmlFor={`cleanup-${item.id}`} className="cleanup-item-text">
                       <span className="cleanup-item-path">
-                        {item.kind}: {item.path}
+                        {t(KIND_LABEL[item.kind])}: {item.path}
                       </span>
                       <span className="cleanup-item-meta">
                         {formatBytes(item.bytes)} · {item.detail}

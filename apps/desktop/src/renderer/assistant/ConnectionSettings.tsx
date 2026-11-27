@@ -2,7 +2,6 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useState } from 'react'
 import {
   maruServerReachError,
-  maruServerReachLabel,
   maruServerUrlError,
   sameReach,
   serverPortError,
@@ -11,10 +10,11 @@ import {
   type MaruServerApi,
   type MaruServerReach,
 } from '../../shared/connection'
-import { maruServerSummary, useMaruServerView, type Summary } from './connection'
+import { maruServerSummary, reachLabel, useMaruServerView, type Summary } from './connection'
 import { draftOf, REACH_KINDS, reachOf, type ReachDraft } from './reachDraft'
 import { ProblemDetail } from './ProblemDetail'
 import { Group, Row } from './ui'
+import { useT } from '../i18n'
 
 function StatusLine({ summary }: { summary: Summary }) {
   return (
@@ -37,6 +37,7 @@ export function ChangeReach({
   current: MaruServerReach
   onDone: () => void
 }) {
+  const t = useT()
   const [draft, setDraft] = useState(() => draftOf(current))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -65,22 +66,22 @@ export function ChangeReach({
         disabled={busy || reachError !== null || sameReach(reach, current)}
         onClick={() => void save()}
       >
-        {busy ? 'Checking…' : 'Save'}
+        {busy ? t('system.connection.checking') : t('common.save')}
       </button>
       <button type="button" className="text-button" disabled={busy} onClick={onDone}>
-        Cancel
+        {t('common.cancel')}
       </button>
     </>
   )
   return (
     <>
       <Row
-        label="Reach the server"
-        description="This device stays paired. Maru checks the new way before it saves it."
+        label={t('system.connection.reachServer')}
+        description={t('system.connection.reachServerDescription')}
       >
         <RadioGroup.Root
           className="segmented"
-          aria-label="How this app reaches the server"
+          aria-label={t('system.connection.reachAria')}
           orientation="horizontal"
           value={draft.kind}
           onValueChange={(value) => {
@@ -95,11 +96,14 @@ export function ChangeReach({
         </RadioGroup.Root>
       </Row>
       {draft.kind === 'address' ? (
-        <Row label="New server address" description="A ws:// or wss:// address that reaches it.">
+        <Row
+          label={t('system.connection.newAddress')}
+          description={t('system.connection.newAddressDescription')}
+        >
           <div className="inline-controls">
             <input
               className="text-input"
-              aria-label="New server address"
+              aria-label={t('system.connection.newAddress')}
               spellCheck={false}
               autoComplete="off"
               placeholder="wss://maru.example.com"
@@ -113,12 +117,12 @@ export function ChangeReach({
       ) : (
         <>
           <Row
-            label="ssh host"
-            description="A host or an alias from your ssh config. It must sign in with a key, not a password."
+            label={t('system.connection.sshHost')}
+            description={t('system.connection.sshHostDescription')}
           >
             <input
               className="text-input"
-              aria-label="ssh host"
+              aria-label={t('system.connection.sshHost')}
               spellCheck={false}
               autoComplete="off"
               placeholder="my-server"
@@ -128,13 +132,13 @@ export function ChangeReach({
             />
           </Row>
           <Row
-            label="Server port"
-            description="Where Maru Server listens on loopback on that host."
+            label={t('system.connection.serverPort')}
+            description={t('system.connection.serverPortDescription')}
           >
             <div className="inline-controls">
               <input
                 className="text-input connection-port-input"
-                aria-label="Server port"
+                aria-label={t('system.connection.serverPort')}
                 inputMode="numeric"
                 spellCheck={false}
                 autoComplete="off"
@@ -157,18 +161,19 @@ export function ChangeReach({
 }
 
 function MaruServer({ api }: { api: MaruServerApi }) {
+  const t = useT()
   const view = useMaruServerView(api)
   const [url, setUrl] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Summary | null>(null)
   const [moving, setMoving] = useState<boolean | null>(null)
-  if (!view) return <p className="settings-value">Loading…</p>
+  if (!view) return <p className="settings-value">{t('common.loading')}</p>
 
   const urlError = maruServerUrlError(url.trim())
   const pair = async () => {
     setBusy(true)
-    setResult({ tone: 'pending', text: 'Pairing…' })
+    setResult({ tone: 'pending', text: t('system.connection.pairing') })
     try {
       const paired = await api.pair({ url, code })
       if (paired.ok) {
@@ -185,10 +190,13 @@ function MaruServer({ api }: { api: MaruServerApi }) {
   if (view.reach === null) {
     return (
       <Group title="Maru Server">
-        <Row label="Server address" description="Off. Pair a Maru Server to list its bots.">
+        <Row
+          label={t('system.connection.serverAddress')}
+          description={t('system.connection.serverAddressDescription')}
+        >
           <input
             className="text-input"
-            aria-label="Maru Server address"
+            aria-label={t('system.connection.serverAddressAria')}
             spellCheck={false}
             autoComplete="off"
             placeholder="wss://maru.example.com"
@@ -198,13 +206,13 @@ function MaruServer({ api }: { api: MaruServerApi }) {
           />
         </Row>
         <Row
-          label="Pairing code"
-          description="Run maru device pair on the server. The code works once, for ten minutes."
+          label={t('system.connection.pairingCode')}
+          description={t('system.connection.pairingCodeDescription')}
         >
           <div className="inline-controls">
             <input
               className="text-input"
-              aria-label="Pairing code"
+              aria-label={t('system.connection.pairingCode')}
               spellCheck={false}
               autoComplete="off"
               value={code}
@@ -216,7 +224,7 @@ function MaruServer({ api }: { api: MaruServerApi }) {
               disabled={busy || urlError !== null || code.trim() === ''}
               onClick={() => void pair()}
             >
-              {busy ? 'Pairing…' : 'Pair'}
+              {busy ? t('system.connection.pairing') : t('system.connection.pair')}
             </button>
           </div>
         </Row>
@@ -239,11 +247,14 @@ function MaruServer({ api }: { api: MaruServerApi }) {
 
   return (
     <Group title="Maru Server">
-      <Row label="Server" description="Every bot in the sidebar runs on this server.">
+      <Row
+        label={t('system.connection.server')}
+        description={t('system.connection.serverDescription')}
+      >
         <div className="inline-controls">
-          <span className="settings-value">{maruServerReachLabel(view.reach)}</span>
+          <span className="settings-value">{reachLabel(view.reach)}</span>
           <button type="button" className="text-button" onClick={() => setMoving(true)}>
-            Change address
+            {t('system.connection.changeAddress')}
           </button>
           <button
             type="button"
@@ -253,11 +264,11 @@ function MaruServer({ api }: { api: MaruServerApi }) {
               void api.remove()
             }}
           >
-            Remove
+            {t('common.remove')}
           </button>
         </div>
       </Row>
-      <Row label="Live connection" description="What Maru sees right now.">
+      <Row label={t('system.connection.live')} description={t('system.connection.liveDescription')}>
         <StatusLine summary={maruServerSummary(view.status)} />
       </Row>
     </Group>
@@ -265,11 +276,15 @@ function MaruServer({ api }: { api: MaruServerApi }) {
 }
 
 export function ConnectionSettings({ api }: { api: ConnectionApi | null }) {
+  const t = useT()
   if (!api) {
     return (
       <Group title="Maru Server">
-        <Row label="Connection" description="Pairing a Maru Server needs the desktop app.">
-          <span className="settings-value">Browser preview</span>
+        <Row
+          label={t('system.connection.connection')}
+          description={t('system.connection.needsDesktop')}
+        >
+          <span className="settings-value">{t('system.connection.browserPreview')}</span>
         </Row>
       </Group>
     )

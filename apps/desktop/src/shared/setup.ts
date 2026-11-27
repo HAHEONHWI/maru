@@ -1,4 +1,5 @@
 import { maruServerUrlError, sshHostError } from './connection'
+import { t } from './i18n'
 import type { GetStartedOutcome, GetStartedPrefs } from './get-started'
 import type { LocationId } from './runs'
 import type { PackageManager, SetupProbeResult, SetupToolRow, ToolId } from './required-tools'
@@ -99,7 +100,7 @@ export function placeError(place: ServerPlace): string | null {
   if (place.kind === 'address') {
     return (
       maruServerUrlError(place.url) ??
-      (place.code === '' ? 'Enter the pairing code from maru device pair.' : null)
+      (place.code === '' ? t('system.setup.pairingCodeEmpty') : null)
     )
   }
   return null
