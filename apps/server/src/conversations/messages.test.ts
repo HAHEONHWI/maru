@@ -3,7 +3,14 @@ import type { Message } from "@chaeyn/maru-protocol";
 import { createBot, listBots } from "../bots/bots.js";
 import { appendEvent, eventsAfter, migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
-import { insertMessage, PAGE_LIMIT, readConversationPage, type ReadPage } from "./messages.js";
+import {
+  CONVERSATION_PAGE_BEFORE_SQL,
+  CONVERSATION_PAGE_NEWEST_SQL,
+  insertMessage,
+  PAGE_LIMIT,
+  readConversationPage,
+  type ReadPage,
+} from "./messages.js";
 
 afterEach(() => {
   removeTempDirs();
@@ -126,6 +133,22 @@ describe("conversation.read", () => {
       const again = apply(after, eventsAfter(db, after.eventSeq).map((event) => ({ seq: event.seq, ref: event.ref })));
       expect(again.filter((id) => id === "msg-reply")).toEqual(["msg-reply"]);
       expect(PAGE_LIMIT).toBe(50);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("reads an older page through the conversation seq index", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(db);
+      const newest = db.prepare(`EXPLAIN QUERY PLAN ${CONVERSATION_PAGE_NEWEST_SQL}`).all("conversation", 50);
+      const older = db.prepare(`EXPLAIN QUERY PLAN ${CONVERSATION_PAGE_BEFORE_SQL}`).all("conversation", 40, 50);
+      const plan = (rows: readonly Record<string, unknown>[]) => rows.map((row) => String(row.detail)).join("\n");
+      expect(plan(newest)).toContain("conversation_id=?");
+      expect(plan(newest)).not.toContain("SCAN messages");
+      expect(plan(older)).toContain("seq<?");
+      expect(plan(older)).not.toContain("SCAN messages");
     } finally {
       db.close();
     }

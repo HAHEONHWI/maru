@@ -128,6 +128,20 @@ export interface ReadPage {
   readonly more: boolean;
 }
 
+export const CONVERSATION_PAGE_NEWEST_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
+  SELECT ${MESSAGE_COLUMNS} FROM messages
+  WHERE conversation_id = ?
+  ORDER BY seq DESC
+  LIMIT ?
+) ORDER BY seq ASC`;
+
+export const CONVERSATION_PAGE_BEFORE_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
+  SELECT ${MESSAGE_COLUMNS} FROM messages
+  WHERE conversation_id = ? AND seq < ?
+  ORDER BY seq DESC
+  LIMIT ?
+) ORDER BY seq ASC`;
+
 export function readConversationPage(
   db: DatabaseSync,
   params: { readonly conversation: string; readonly before?: number; readonly limit?: number },
@@ -137,17 +151,11 @@ export function readConversationPage(
     if (exists === undefined) throw new MethodError("not_found", `no conversation ${params.conversation}`);
     const eventSeq = newestSeq(db);
     const limit = pageLimit(params.limit);
-    const before = params.before ?? null;
-    const rows = db
-      .prepare(
-        `SELECT ${MESSAGE_COLUMNS} FROM (
-          SELECT ${MESSAGE_COLUMNS} FROM messages
-          WHERE conversation_id = ? AND (? IS NULL OR seq < ?)
-          ORDER BY seq DESC
-          LIMIT ?
-        ) ORDER BY seq ASC`,
-      )
-      .all(params.conversation, before, before, limit);
+    const before = params.before;
+    const rows =
+      before === undefined
+        ? db.prepare(CONVERSATION_PAGE_NEWEST_SQL).all(params.conversation, limit)
+        : db.prepare(CONVERSATION_PAGE_BEFORE_SQL).all(params.conversation, before, limit);
     const messages = rows.map((row) => toMessage(row));
     const oldest = messages[0]?.seq;
     const more =
