@@ -121,4 +121,43 @@ describe('messageQueue persistence', () => {
     store.enqueue('s', 'c')
     expect(ticks).toBe(3)
   })
+
+  it('lists stored and in-memory sessions that hold items', () => {
+    window.localStorage.setItem(
+      'maru.messageQueue',
+      JSON.stringify({ 'agent:test:main': [{ id: '1', text: 'stored' }] }),
+    )
+    const store = createMessageQueueStore()
+    store.enqueue('agent:other:main', '', [new File(['x'], 'a.txt')])
+    store.enqueue('agent:empty:main', 'gone')
+    store.takeNext('agent:empty:main')
+    expect(store.sessions().sort()).toEqual(['agent:other:main', 'agent:test:main'])
+  })
+
+  it('reloads queues written by another window and keeps local files', () => {
+    const store = createMessageQueueStore()
+    const file = new File(['x'], 'a.txt')
+    const kept = store.enqueue('agent:test:main', 'mine', [file])
+    store.enqueue('agent:test:main', '', [file])
+    const stored = JSON.parse(window.localStorage.getItem('maru.messageQueue') ?? '{}') as Record<
+      string,
+      { id: string; text: string }[]
+    >
+    window.localStorage.setItem(
+      'maru.messageQueue',
+      JSON.stringify({
+        'agent:test:main': [...(stored['agent:test:main'] ?? []), { id: 'x', text: 'theirs' }],
+      }),
+    )
+    let ticks = 0
+    store.subscribe(() => {
+      ticks += 1
+    })
+    store.reload()
+    const items = store.get('agent:test:main')
+    expect(items.map((item) => item.text)).toEqual(['mine', 'theirs', ''])
+    expect(items[0]?.id).toBe(kept?.id)
+    expect(items[0]?.files).toEqual([file])
+    expect(ticks).toBe(1)
+  })
 })

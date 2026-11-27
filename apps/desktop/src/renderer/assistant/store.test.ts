@@ -479,6 +479,32 @@ describe('applyPush', () => {
     ])
   })
 
+  it('keeps a new chat open when a queued message goes to another bot', () => {
+    const opened: AssistantState = {
+      ...initialState,
+      view: { kind: 'agent', agentId: 'fresh', session: null },
+    }
+
+    const elsewhere = applyPush(opened, {
+      type: 'outbox-add',
+      sessionKey: 'agent:chief:main',
+      message: message('local-1', 'user', 'queued', 100),
+    })
+    expect(elsewhere.view).toMatchObject({ agentId: 'fresh', session: null })
+
+    const own = applyPush(opened, {
+      type: 'outbox-add',
+      sessionKey: 'agent:fresh:main',
+      message: message('local-2', 'user', 'hello', 100),
+    })
+    expect(own.view?.session).toEqual({ kind: 'draft', key: 'agent:fresh:main' })
+  })
+
+  it('marks the store synced once the first snapshot lands', () => {
+    expect(initialState.synced).toBe(false)
+    expect(reduce({ type: 'snapshot', index, runs: [] }).synced).toBe(true)
+  })
+
   it('shows a sent message immediately and once after the server echoes it', () => {
     const key = 'agent:chief:main'
     const pending = reduce({ type: 'index', index }, transcript(key, []), {
@@ -687,6 +713,32 @@ describe('createAssistantStore', () => {
     expect(api.readSession.mock.calls.map(([key]) => key)).toEqual([childKey])
     expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey])
     expect(store.getState().view?.session?.key).toBe(mainKey)
+  })
+
+  it('sends to another session and keeps the open chat and its compose intent', async () => {
+    const { api, store } = await started()
+    store.dispatch({
+      type: 'compose',
+      intent: { kind: 'edit', sessionKey: mainKey, message: task },
+    })
+
+    await store.send('queued', [], 'agent:research:scan', { keepCompose: true })
+    await store.send('also queued', [], mainKey, { keepCompose: true })
+
+    expect(
+      (api.send.mock.calls as unknown as [SendInput][]).map(([input]) => input.sessionKey),
+    ).toEqual(['agent:research:scan', mainKey])
+    expect(store.getState().view?.session?.key).toBe(mainKey)
+    expect(store.getState().compose).toMatchObject({ kind: 'edit', sessionKey: mainKey })
+  })
+
+  it('sends to a named session before any chat is open', async () => {
+    const api = stubApi()
+    const store = createAssistantStore(api)
+    await store.send('queued', [], mainKey)
+    expect(
+      (api.send.mock.calls as unknown as [SendInput][]).map(([input]) => input.sessionKey),
+    ).toEqual([mainKey])
   })
 
   it('shows a bot reply in the open chat while the Worker pane shows a Worker conversation', async () => {
