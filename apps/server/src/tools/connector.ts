@@ -16,6 +16,7 @@ import { catalogPluginsForSearch } from "../plugins/search.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { ConnectionLine } from "../loop/context.js";
 import { connectIntent, type ConnectIntent } from "../connectors/card.js";
+import { readableGoogleResult } from "../connectors/google-mail.js";
 import { redactStoredText } from "./redact.js";
 
 const RESULT_LIMIT = 40_000;
@@ -281,7 +282,11 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promi
     }
     return wrapped(
       inspected.address,
-      JSON.stringify({ connection: inspected.address, tool: inspected.tool.name, result: outcome.result }),
+      JSON.stringify({
+        connection: inspected.address,
+        tool: inspected.tool.name,
+        result: readableGoogleResult(inspected.connector, outcome.result),
+      }),
     );
   } catch (error) {
     if (error instanceof MethodError) return fail(error.message);

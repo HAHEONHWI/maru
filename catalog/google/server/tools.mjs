@@ -1,3 +1,5 @@
+import { readableMessage } from "./message.mjs";
+
 export const PRODUCTS = ["gmail", "calendar", "drive"];
 
 export const SCOPES = {
@@ -78,6 +80,13 @@ function countArg(args, name, fallback, max) {
   return Math.min(value, max);
 }
 
+function offsetArg(args, name) {
+  const value = args?.[name];
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) fail(`the argument ${name} must be a whole number from 0`);
+  return value;
+}
+
 function headerSafe(value) {
   return String(value).replace(/[\r\n]+/g, " ").trim();
 }
@@ -146,15 +155,21 @@ const gmailTools = [
   },
   {
     name: "gmail_get_message",
-    description: "Read one message by id, including its headers and body parts.",
+    description:
+      "Read one message by id: subject, from, to, cc, date, the body as plain text, and attachment names and sizes. A long body is cut; bodyCut then names the offset to read on from.",
     inputSchema: {
       type: "object",
-      properties: { message_id: { type: "string" } },
+      properties: {
+        message_id: { type: "string" },
+        offset: { type: "integer", minimum: 0, description: "Character offset in the body to start from, from bodyCut of an earlier call" },
+      },
       required: ["message_id"],
     },
     handler: async (args, api) => {
       const id = stringArg(args, "message_id");
-      return api(`/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`);
+      const offset = offsetArg(args, "offset");
+      const message = await api(`/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`);
+      return readableMessage(message, { offset });
     },
   },
   {
