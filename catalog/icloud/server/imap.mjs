@@ -1,7 +1,7 @@
 import tls from "node:tls";
 
 const REJECTED = "The app-specific password was rejected. Open https://appleid.apple.com, then Sign-In and Security, then App-Specific Passwords. Do not use the Apple ID password.";
-const NEEDS = "iCloud Mail needs an Apple ID email and an app-specific password.";
+const NEEDS = "iCloud needs an Apple ID email and an app-specific password.";
 const HOST = "iCloud Mail only connects to imap.mail.me.com.";
 const READ = "iCloud Mail could not read the mailbox.";
 const CONNECT = "iCloud Mail could not connect.";

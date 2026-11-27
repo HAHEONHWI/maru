@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "icloud-mail": {
-      "command": "node",
-      "args": ["server/icloud-mail.mjs"]
-    }
-  }
-}

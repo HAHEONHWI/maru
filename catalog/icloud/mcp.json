@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "icloud": {
+      "command": "node",
+      "args": ["server/icloud.mjs"]
+    }
+  }
+}
