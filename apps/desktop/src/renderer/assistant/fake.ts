@@ -1406,6 +1406,7 @@ export type FakeAssistantOptions = {
   server?: MaruServerStatus
   workSteps?: boolean
   wideReply?: boolean
+  lineBreaks?: boolean
   uuidBots?: boolean
 }
 
@@ -1464,6 +1465,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     transcripts[LONG_THREAD_KEY] = [
       msg('user', 'Can you show a long code line, a wide table, and a long link?', at(0, 18, 2)),
       msg('assistant', WIDE_REPLY, at(0, 18, 3)),
+    ]
+  }
+  if (!empty && options.lineBreaks === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg(
+        'user',
+        'What: send the launch checklist\nDue: Friday 5 pm\nLink: https://example.com/launch',
+        at(0, 18, 2),
+      ),
+      msg(
+        'assistant',
+        'What: launch checklist is ready\nDue: Friday 5 pm\nLink: https://example.com/launch/checklist',
+        at(0, 18, 3),
+      ),
     ]
   }
   const timers = new Map<string, number[]>()

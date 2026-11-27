@@ -86,6 +86,7 @@ function StreamingRun({ run }: { run: Run }) {
           <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
             <Markdown
               text={run.draft}
+              breaks
               mentionMembers={marks ? mentionMembers : undefined}
               mentionTeams={marks ? mentionTeams : undefined}
             />

@@ -99,6 +99,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       serverBot: query.get('fakeServer') === '1',
       workSteps: query.get('fakeWork') === '1',
       wideReply: query.get('fakeWide') === '1',
+      lineBreaks: query.get('fakeLines') === '1',
       uuidBots: query.get('fakeUuidBots') === '1',
       server: fakeServerStatus(query),
     }),

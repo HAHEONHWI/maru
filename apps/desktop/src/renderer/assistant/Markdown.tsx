@@ -16,8 +16,10 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
 import { retainCodeBlockSelectAll } from './codeBlockSelect'
 import { MentionText } from './MentionText'
+import { remarkSoftBreaks } from './softBreaks'
 
 const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
+const chatRemarkPlugins: Options['remarkPlugins'] = [...remarkPlugins, remarkSoftBreaks]
 const highlight = rehypeHighlight()
 const rehypePlugins = [() => highlight]
 
@@ -102,10 +104,12 @@ export const Markdown = memo(function Markdown({
   text,
   mentionMembers,
   mentionTeams,
+  breaks = false,
 }: {
   text: string
   mentionMembers?: readonly GroupMemberName[]
   mentionTeams?: readonly GroupMemberName[]
+  breaks?: boolean
 }) {
   const components = useMemo(
     () =>
@@ -118,7 +122,7 @@ export const Markdown = memo(function Markdown({
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={remarkPlugins}
+        remarkPlugins={breaks ? chatRemarkPlugins : remarkPlugins}
         rehypePlugins={rehypePlugins}
         components={components}
       >
