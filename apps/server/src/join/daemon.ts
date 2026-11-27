@@ -72,6 +72,7 @@ import { terminalRequestHandlers } from "./terminal-requests.js";
 import { execRequestHandlers } from "../exec/requests.js";
 import { reportOwnAgents } from "./agents.js";
 import { importFilesHandler } from "../import/agents/remote.js";
+import { usageRequestHandlers } from "../usage/device.js";
 import { createJoinWriter, type JoinWriter } from "./join-write.js";
 
 export const SEQ_WRITE_MS = 1_000;
@@ -145,6 +146,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       ...(options.loadPty === undefined ? {} : { loadPty: options.loadPty }),
     }),
     ...execRequestHandlers({ runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...usageRequestHandlers({ runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...deviceWorkHandlers({
       env: runEnvOf(options.runEnv ?? process.env),
       ...(options.home === undefined ? {} : { home: options.home }),

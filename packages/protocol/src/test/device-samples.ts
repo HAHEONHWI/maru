@@ -185,4 +185,12 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "usage.read": {
+    params: [{ agent: "claude" }],
+    part: [{}],
+    result: [
+      { plan: "Max", limits: [{ name: "All models", usedPercent: 46, resetsAt: "2026-03-10T23:00:00.000Z", window: 300 }], unknown: null },
+      { plan: null, limits: [], unknown: "Not signed in" },
+    ],
+  },
 };

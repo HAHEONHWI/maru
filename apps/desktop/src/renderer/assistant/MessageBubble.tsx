@@ -4,6 +4,8 @@ import {
   memo,
   Suspense,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactElement,
@@ -144,12 +146,15 @@ function Toolbar({ items }: { items: ToolbarItem[] }) {
 
 function useCopy(announce: (text: string) => void) {
   const [copied, setCopied] = useState<string | null>(null)
+  const reset = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(reset.current), [])
   const copy = (text: string, what: string) => {
     void writeClipboardText(text)
       .then(() => {
         setCopied(what)
         announce(`Copied ${what}`)
-        window.setTimeout(() => setCopied(null), 1200)
+        window.clearTimeout(reset.current)
+        reset.current = window.setTimeout(() => setCopied(null), 1200)
       })
       .catch(() => {
         showToast("Couldn't copy")

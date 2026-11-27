@@ -1075,8 +1075,10 @@ export function Thread({
             {announcement}
           </p>
         </div>
-        {showScrollButton && (
-          <div className="scroll-to-bottom-bar">
+        {/* Always mounted: a modal hides its background once, when it opens, and a button that
+            shows up behind it later must land in an already hidden bar. */}
+        <div className="scroll-to-bottom-bar">
+          {showScrollButton && (
             <button
               type="button"
               className="scroll-to-bottom"
@@ -1092,8 +1094,8 @@ export function Thread({
               )}
               {cue.dot && <span className="scroll-to-bottom-dot" aria-hidden="true" />}
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </ThreadContext.Provider>
   )

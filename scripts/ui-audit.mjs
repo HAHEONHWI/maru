@@ -613,6 +613,24 @@ export const STATES = [
     scenario: "usage-unknown",
     enter: ["usage", "unknown"],
   },
+  {
+    id: "usage-seats",
+    scenario: "usage-seats",
+    enter: ["usage", "detailed"],
+    reveal: ".usage-row",
+  },
+  {
+    id: "usage-seats-compact",
+    scenario: "usage-seats",
+    enter: ["usage", "compact"],
+    reveal: ".usage-row",
+  },
+  {
+    id: "usage-seats-detail",
+    scenario: "usage-seats",
+    enter: ["usage", "detail"],
+    reveal: ".usage-detail",
+  },
   { id: "first-run", scenario: "first-run", enter: null },
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
   { id: "place-ssh-check", scenario: "place-checking", enter: ["place", "ssh"] },
@@ -663,6 +681,7 @@ export const SCENARIOS = {
   },
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "usage-error": { messages: 0, query: { fakeUsage: "error" } },
+  "usage-seats": { messages: 0, query: { fakeUsage: "seats" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
@@ -2397,7 +2416,7 @@ export async function enterState(action, arg, mac) {
       );
     } else if (arg === "detail") {
       const row = await wait(
-        () => document.querySelector("button[aria-label='Claude usage']"),
+        () => document.querySelector("button.usage-row[data-agent='claude']"),
         "claude usage",
       );
       row.click();

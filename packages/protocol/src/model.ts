@@ -1411,14 +1411,37 @@ export const usageLimit = object({
 });
 export type UsageLimit = Infer<typeof usageLimit>;
 
-/** An agent with no limits it could report is `unknown`: Maru never guesses a figure. */
-export const usageAgent = object({
-  agent: oneOf(USAGE_AGENTS),
-  device: label,
+/** At most this many rows in one `usage.list`: one per agent and per device or account. */
+export const MAX_USAGE_ROWS = 80;
+
+/** What one agent CLI said on one device. `unknown` is set when it gave no figure. */
+export const usageReading = object({
   plan: nullable(label),
   limits: array(usageLimit, { max: MAX_USAGE_LIMITS }),
-  /** Why the limits are missing, in a short phrase. Null when the agent reported them. */
   unknown: nullable(label),
-  checkedAt: timestamp,
 });
+export type UsageReading = Infer<typeof usageReading>;
+
+/**
+ * One seat of an agent: a device, or several devices signed in to the same account.
+ * An agent with no limits it could report is `unknown`: Maru never guesses a figure.
+ * `devices` lists every device of a merged seat, `account` is the sign-in the CLI reported,
+ * and `offline` marks a joined device that did not answer (its last reading, or none).
+ */
+export const usageAgent = object(
+  {
+    agent: oneOf(USAGE_AGENTS),
+    device: label,
+    plan: nullable(label),
+    limits: array(usageLimit, { max: MAX_USAGE_LIMITS }),
+    /** Why the limits are missing, in a short phrase. Null when the agent reported them. */
+    unknown: nullable(label),
+    checkedAt: timestamp,
+  },
+  {
+    devices: array(label, { min: 1, max: 32 }),
+    account: string({ min: 3, max: 200 }),
+    offline: boolean,
+  },
+);
 export type UsageAgent = Infer<typeof usageAgent>;

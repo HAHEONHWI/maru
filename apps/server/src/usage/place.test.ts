@@ -6,8 +6,8 @@ const gpu: UsageDevice = { id: "dev-gpu", name: "gpu", kind: "ssh", sshAlias: "t
 const other: UsageDevice = { id: "dev-other", name: "other", kind: "ssh", sshAlias: "test-other" };
 const joined: UsageDevice = { id: "dev-joined", name: "joined", kind: "joined", sshAlias: null };
 
-function install(deviceId: string, signedIn: boolean | null, name = "grok"): UsageInstall {
-  return { deviceId, name, signedIn };
+function install(deviceId: string, signedIn: boolean | null, name = "grok", identity: string | null = null): UsageInstall {
+  return { deviceId, name, signedIn, identity };
 }
 
 describe("usageTarget", () => {
@@ -19,15 +19,21 @@ describe("usageTarget", () => {
     expect(usageTarget("grok", primary.id, [primary], [install(primary.id, true, "claude")])).toEqual({ kind: "missing" });
   });
 
-  it("prefers a signed-in primary, then a signed-in ssh device, and still tries an unknown sign-in", () => {
-    const devices = [primary, gpu, other];
-    const installs = [install(other.id, true), install(gpu.id, null), install(primary.id, true)];
+  it("reads every seat, primary first then paired order, and still tries an unknown sign-in", () => {
+    const devices = [primary, gpu, other, joined];
+    const installs = [
+      install(other.id, true),
+      install(joined.id, true, "grok", "person@example.com"),
+      install(gpu.id, null),
+      install(primary.id, true),
+    ];
     expect(usageTarget("grok", primary.id, devices, installs)).toEqual({
       kind: "seats",
       seats: [
-        { id: primary.id, name: "primary", kind: "primary", sshAlias: null },
-        { id: other.id, name: "other", kind: "ssh", sshAlias: "test-other" },
-        { id: gpu.id, name: "gpu", kind: "ssh", sshAlias: "test-box" },
+        { id: primary.id, name: "primary", kind: "primary", sshAlias: null, identity: null },
+        { id: gpu.id, name: "gpu", kind: "ssh", sshAlias: "test-box", identity: null },
+        { id: other.id, name: "other", kind: "ssh", sshAlias: "test-other", identity: null },
+        { id: joined.id, name: "joined", kind: "joined", sshAlias: null, identity: "person@example.com" },
       ],
     });
   });
@@ -42,12 +48,9 @@ describe("usageTarget", () => {
       kind: "unsigned",
       device: "primary",
     });
-  });
-
-  it("names a joined device that cannot run a usage read", () => {
-    expect(usageTarget("grok", primary.id, [joined], [install(joined.id, true)])).toEqual({
-      kind: "unreachable",
-      device: "joined",
+    expect(usageTarget("grok", primary.id, [primary, gpu], [install(primary.id, false), install(gpu.id, true)])).toMatchObject({
+      kind: "seats",
+      seats: [{ id: gpu.id }],
     });
   });
 });

@@ -29,7 +29,7 @@ describe("parseUsageCommand", () => {
 });
 
 describe("formatUsage", () => {
-  it("prints one line per limit and one unknown line for an agent without figures", () => {
+  it("prints one line per seat with its device, plan, account, and every limit", () => {
     const text = formatUsage({
       agents: [
         {
@@ -43,6 +43,16 @@ describe("formatUsage", () => {
           unknown: null,
           checkedAt: AT,
         },
+        {
+          agent: "claude",
+          device: "Test laptop",
+          devices: ["Test laptop", "Test gpu"],
+          account: "person@example.com",
+          plan: "Max",
+          limits: [{ name: "All models", usedPercent: 10, resetsAt: null, window: 300 }],
+          unknown: null,
+          checkedAt: AT,
+        },
         { agent: "codex", device: "Test box", plan: "Free", limits: [{ name: "Codex", usedPercent: 42, resetsAt: null, window: 43_200 }], unknown: null, checkedAt: AT },
         { agent: "cursor", device: "Test box", plan: "Ultra", limits: [], unknown: "Cursor CLI reports no usage", checkedAt: AT },
       ],
@@ -50,13 +60,36 @@ describe("formatUsage", () => {
     });
     expect(text).toBe(
       [
-        "claude  All models  5-hour  46%  resets 2026-03-10T10:39:00.000Z",
-        "claude  Fable  weekly  96%",
-        "codex  Free  Codex  30-day  42%",
-        "cursor  Ultra  unknown  Cursor CLI reports no usage",
+        "claude  Test box  All models  5-hour  46%  resets 2026-03-10T10:39:00.000Z; Fable  weekly  96%",
+        "claude  Test laptop, Test gpu  Max  person@example.com  All models  5-hour  10%",
+        "codex  Test box  Free  Codex  30-day  42%",
+        "cursor  Test box  Ultra  unknown  Cursor CLI reports no usage",
         `checked ${AT}`,
         "",
       ].join("\n"),
     );
+  });
+
+  it("names an offline device and the age of its last reading", () => {
+    const earlier = "2026-03-10T07:00:00.000Z";
+    const text = formatUsage({
+      agents: [
+        {
+          agent: "claude",
+          device: "Test mac",
+          plan: "Pro",
+          limits: [{ name: "All models", usedPercent: 20, resetsAt: null, window: 300 }],
+          unknown: null,
+          offline: true,
+          checkedAt: earlier,
+        },
+        { agent: "codex", device: "Test mac", plan: null, limits: [], unknown: "Device offline", offline: true, checkedAt: AT },
+      ],
+      checkedAt: AT,
+    });
+    expect(text.split("\n").slice(0, 2)).toEqual([
+      `claude  Test mac  Pro  All models  5-hour  20%  (device offline, read ${earlier})`,
+      "codex  Test mac  unknown  Device offline",
+    ]);
   });
 });
