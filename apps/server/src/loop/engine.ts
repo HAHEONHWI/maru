@@ -192,6 +192,15 @@ export function onBotTurnEnded(next: BotTurnEnded): void {
   botTurnEnded = next;
 }
 
+type TurnSettled = (host: LoopHost, turnId: string) => void;
+
+let turnSettled: TurnSettled | null = null;
+
+/** A turn that ran to its end through the model (answered, or ended by a tool such as maru ask). */
+export function onTurnSettled(next: TurnSettled): void {
+  turnSettled = next;
+}
+
 export interface DirectPost {
   readonly conversationId: string;
   readonly messageId: string;
@@ -571,7 +580,10 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
       label: (entry) => accountLabel(host.db, entry.account),
     });
     if (outcome.kind === "answered") replyToSender(host, turnId);
-    if (outcome.kind === "answered" || outcome.kind === "ended") return;
+    if (outcome.kind === "answered" || outcome.kind === "ended") {
+      turnSettled?.(host, turnId);
+      return;
+    }
     const row = host.db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
     const attempts = row === undefined ? [] : attemptsFrom(row);
     endTurn(host, turnId, { state: "error", message: errorRowText(attempts), entry: null, label: null });

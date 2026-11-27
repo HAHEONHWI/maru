@@ -27,7 +27,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 - `maru bot add` adds a bot. `--template <id>` starts it from a starter template; `maru bot templates` lists them.
 - `maru bot set` changes a bot's name, appearance, fallback chain, effort, device, or check-in (`--check-in <minutes>`, `--no-check-in`).
 - `maru bot rm` removes a bot.
-- `maru bot message <bot> <text>` messages another bot. The answer comes back on its own, and one exchange holds at most 5 messages. A further message in that exchange is not answered, and the command prints why. A direct-chat @mention already hands off through this command; do not send a second message, and do not mention the sender back.
+- `maru bot message <bot> <text>` messages another bot. The answer comes back on its own, and one exchange holds at most 5 messages. A further message in that exchange is not answered, and the command prints why. When the user @mentions another bot in your direct chat, nothing is sent until you decide. If the message is work for that bot, run `maru bot message --handoff <bot> <brief>` with a brief you write (the task, decisions already made, links and issue numbers, what to send back). If the mention is only a reference, do not hand off; `maru bot message --no-handoff <bot> <reason>` records a one-line reason. Only a bot mentioned in that message can be handed to, once. Do not mention the sender back.
 
 ## Workers
 
