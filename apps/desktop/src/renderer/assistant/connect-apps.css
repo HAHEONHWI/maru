@@ -379,3 +379,13 @@
   color: var(--text-inverted);
   text-align: center;
 }
+
+.connect-apps-ways {
+  max-width: 100%;
+}
+
+.connect-apps-way-note,
+.connect-apps-access {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

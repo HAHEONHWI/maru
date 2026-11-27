@@ -297,6 +297,7 @@ const serverConnectors: ServerConnectorsApi = {
     ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.updateConnection, input),
   signOut: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.signOut, id),
   test: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.test, id),
+  thisMac: () => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.thisMac),
   onChange: (listener) =>
     listen<ServerConnectorsSnapshot>(SERVER_CONNECTORS_CHANNELS.changed, listener),
 }

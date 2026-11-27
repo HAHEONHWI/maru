@@ -1,7 +1,9 @@
 import type {
   ServerCatalogPlugin,
+  ServerConnection,
   ServerConnector,
   ServerConnectorAuth,
+  ServerThisMac,
 } from '../../shared/server-connectors'
 
 export const CONNECT_APP_CHIPS = [
@@ -123,7 +125,10 @@ export type IncludedItem = {
   readonly icon: string
 }
 
-/** One row per connector or skill. The same name in another case is one row, and the connector title wins. */
+/**
+ * One row per connector or skill. The same name in another case is one row, and the connector title wins.
+ * The This Mac connector is a way to connect the same app, not something more it includes.
+ */
 export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedItem[] {
   const seen = new Set<string>()
   const items: IncludedItem[] = []
@@ -134,7 +139,9 @@ export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedIte
     seen.add(key)
     items.push({ key, title: label, icon })
   }
-  for (const connector of plugin.connectors) add(connector.title, connector.id)
+  for (const connector of plugin.connectors) {
+    if (connector.id !== MAC_CONNECTOR) add(connector.title, connector.id)
+  }
   for (const skill of plugin.skills) add(skillLabel(skill.name), skill.name)
   return items
 }
@@ -212,4 +219,60 @@ function localPlugin(connector: ServerConnector): ServerCatalogPlugin {
 
 function byTitle(left: ServerCatalogPlugin, right: ServerCatalogPlugin): number {
   return left.title < right.title ? -1 : left.title > right.title ? 1 : 0
+}
+
+/** The catalog connector that reaches iCloud through macOS on a Mac (spec 0049, This Mac). */
+export const MAC_CONNECTOR = 'icloud-mac'
+
+export type ConnectWay = 'mac' | 'password'
+
+type CatalogConnector = ServerCatalogPlugin['connectors'][number]
+
+/** The This Mac way of an app, offered only when this app runs on a Mac the server can reach. */
+export function macConnector(
+  plugin: ServerCatalogPlugin,
+  thisMac: ServerThisMac | null,
+): CatalogConnector | null {
+  if (thisMac === null) return null
+  return plugin.connectors.find((connector) => connector.id === MAC_CONNECTOR) ?? null
+}
+
+/** The connector an app connects with when This Mac is not the way. */
+export function passwordConnector(plugin: ServerCatalogPlugin): CatalogConnector | null {
+  return plugin.connectors.find((connector) => connector.id !== MAC_CONNECTOR) ?? null
+}
+
+/** A connection label from the Mac's name, so a second Mac is a second label. */
+export function macLabel(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+    .replace(/-+$/g, '')
+  return slug === '' ? 'this-mac' : slug
+}
+
+export function macConnection(
+  connectors: readonly ServerConnector[],
+  thisMac: ServerThisMac | null,
+): ServerConnection | null {
+  if (thisMac === null) return null
+  const label = macLabel(thisMac.name)
+  const connector = connectors.find((item) => item.id === MAC_CONNECTOR)
+  return connector?.connections.find((item) => item.label === label) ?? null
+}
+
+export function wayConnected(
+  plugin: ServerCatalogPlugin,
+  connectors: readonly ServerConnector[],
+  way: ConnectWay,
+  thisMac: ServerThisMac | null,
+): boolean {
+  if (way === 'mac') return macConnection(connectors, thisMac)?.state === 'connected'
+  const id = passwordConnector(plugin)?.id
+  return connectors.some(
+    (connector) =>
+      connector.id === id && connector.connections.some((item) => item.state === 'connected'),
+  )
 }

@@ -254,12 +254,38 @@ const CATALOG: ServerCatalogPlugin[] = [
     icon: 'google-drive',
     connectors: [{ id: 'drive', title: 'Google Drive', auth: 'oauth', keyFields: [] }],
   }),
+  catalogPlugin('icloud', 'iCloud', 'iCloud Mail, Calendar, Reminders, and Contacts.', {
+    category: 'productivity',
+    description:
+      'Read iCloud Mail, read and change Calendar events and Reminders, and search Contacts.',
+    website: 'https://example.com/icloud',
+    connectors: [
+      {
+        id: 'icloud',
+        title: 'iCloud',
+        auth: 'key',
+        keyFields: [
+          { id: 'apple-id', label: 'Apple ID email', secret: false },
+          { id: 'app-password', label: 'App-specific password', secret: true },
+        ],
+      },
+      {
+        id: 'icloud-mac',
+        title: 'iCloud on a Mac',
+        auth: 'key',
+        keyFields: [{ id: 'mac', label: 'Mac', secret: false }],
+      },
+    ],
+  }),
   catalogPlugin('reminders', 'Reminders', 'Lists that stay on this computer.', {
     category: 'this-mac',
     installed: true,
     connectors: [{ id: 'reminders', title: 'Reminders', auth: 'local', keyFields: [] }],
   }),
 ]
+
+const FAKE_MAC_ACCESS =
+  'On Test Mac: Calendar allowed, Reminders allowed, Contacts denied, Mail allowed. To allow Contacts, open System Settings → Privacy & Security → Contacts, and turn on Maru.'
 
 export function createFakeConnectors(): ServerConnectorsApi {
   let connectors = seed()
@@ -423,6 +449,7 @@ export function createFakeConnectors(): ServerConnectorsApi {
                   connection(connector.id, input.label, {
                     id,
                     isDefault: connector.connections.length === 0,
+                    ...(connector.id === 'icloud-mac' ? { detail: FAKE_MAC_ACCESS } : {}),
                   }),
                 ],
               },
@@ -456,6 +483,10 @@ export function createFakeConnectors(): ServerConnectorsApi {
     test: async (id) => {
       mapConnection(id, (item) => ({ ...item, state: 'connected', lastError: null }))
       return ok('Works.')
+    },
+    thisMac: async () => {
+      const place = (globalThis as { __maruThisMac?: string }).__maruThisMac
+      return place === 'none' ? null : { device: 'dev-test-mac', name: 'Test Mac' }
     },
     onChange: (listener) => {
       listeners.add(listener)

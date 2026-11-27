@@ -50,3 +50,10 @@ mac:
   # exists in the login keychain is not ambiguous. See docs/self-hosted-mac-runner.md.
   sign: scripts/sign-mac-with-hash.cjs
   notarize: true
+  extendInfo:
+    NSCalendarsUsageDescription: Maru reads and changes your iCloud calendar events when a bot asks.
+    NSCalendarsFullAccessUsageDescription: Maru reads and changes your iCloud calendar events when a bot asks.
+    NSRemindersUsageDescription: Maru reads your iCloud reminders, adds new ones, and marks them done when a bot asks.
+    NSRemindersFullAccessUsageDescription: Maru reads your iCloud reminders, adds new ones, and marks them done when a bot asks.
+    NSContactsUsageDescription: Maru searches and reads your iCloud contacts when a bot asks. It does not change them.
+    NSAppleEventsUsageDescription: Maru reads mail in the iCloud account of Mail when a bot asks. It does not send, move, or mark mail.

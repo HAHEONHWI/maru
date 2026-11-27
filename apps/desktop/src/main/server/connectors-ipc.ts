@@ -108,6 +108,9 @@ export function registerServerConnectorsIpc({
   ipc.handle(SERVER_CONNECTORS_CHANNELS.cancel, (event) => {
     if (fromWindow(event.sender)) service.cancel()
   })
+  ipc.handle(SERVER_CONNECTORS_CHANNELS.thisMac, async (event) =>
+    fromWindow(event.sender) ? service.thisMac() : null,
+  )
 
   return () => {
     offChange()

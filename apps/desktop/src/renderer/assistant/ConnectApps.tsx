@@ -1,9 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useRef, useState } from 'react'
 import type {
   ServerCatalogPlugin,
   ServerConnector,
   ServerConnectorsApi,
+  ServerThisMac,
 } from '../../shared/server-connectors'
 import { AppMark } from './app-marks'
 import { ConnectAppCard } from './connect-app-card'
@@ -14,8 +16,14 @@ import {
   connectedApps,
   includedItems,
   isPluginConnected,
+  macConnection,
+  macConnector,
+  macLabel,
+  passwordConnector,
   visibleApps,
+  wayConnected,
   type ConnectAppChip,
+  type ConnectWay,
 } from './connect-apps'
 import { CONNECT_APPS_EMPTY_MESSAGE, connectStoreEmpty } from './connect-apps-empty'
 import './connect-apps.css'
@@ -67,7 +75,23 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
   const [error, setError] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [toast, setToast] = useState<string | null>(null)
+  const [thisMac, setThisMac] = useState<ServerThisMac | null>(null)
+  const [way, setWay] = useState<ConnectWay>('mac')
   const ticket = useRef(0)
+
+  useEffect(() => {
+    if (!api) return
+    let live = true
+    void api.thisMac().then(
+      (found) => {
+        if (live) setThisMac(found)
+      },
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [api])
 
   useEffect(() => {
     if (!api) return
@@ -92,10 +116,24 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
   const selected = plugins.find((plugin) => plugin.id === pluginId) ?? null
   const linked = connectedApps(plugins, connectors)
 
-  const start = async (plugin: ServerCatalogPlugin, values: Record<string, string>) => {
+  const start = async (
+    plugin: ServerCatalogPlugin,
+    values: Record<string, string>,
+    chosen: ConnectWay = 'password',
+  ) => {
     if (!api) return
-    const connector = plugin.connectors[0]
-    if (connector === undefined) {
+    const mac = chosen === 'mac' ? macConnector(plugin, thisMac) : null
+    if (mac !== null && thisMac !== null) {
+      await run(plugin, {
+        connector: mac.id,
+        label: macLabel(thisMac.name),
+        plugin: plugin.id,
+        fields: [{ field: 'mac', value: thisMac.device }],
+      })
+      return
+    }
+    const connector = passwordConnector(plugin)
+    if (connector === null) {
       setPhase('error')
       setError('This app has no connector.')
       return
@@ -105,16 +143,24 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
       setError('Enter every field.')
       return
     }
-    const current = ticket.current + 1
-    ticket.current = current
-    setPhase('connecting')
-    setError(null)
-    const result = await api.connect({
+    await run(plugin, {
       connector: connector.id,
       label: 'primary',
       plugin: plugin.id,
       ...(connector.auth === 'key' ? { fields: keyValues(connector, values) } : {}),
     })
+  }
+
+  const run = async (
+    plugin: ServerCatalogPlugin,
+    input: Parameters<ServerConnectorsApi['connect']>[0],
+  ) => {
+    if (!api) return
+    const current = ticket.current + 1
+    ticket.current = current
+    setPhase('connecting')
+    setError(null)
+    const result = await api.connect(input)
     if (ticket.current !== current) return
     if (!result.ok) {
       setPhase('error')
@@ -131,6 +177,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
     setPhase('idle')
     setError(null)
     setFields({})
+    setWay('mac')
     if (connectNow) void start(plugin, {})
   }
 
@@ -149,8 +196,15 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         phase={phase}
         error={error}
         fields={fields}
+        thisMac={thisMac}
+        way={way}
+        onWay={(next) => {
+          setWay(next)
+          setPhase('idle')
+          setError(null)
+        }}
         onField={(id, value) => setFields((current) => ({ ...current, [id]: value }))}
-        onConnect={() => void start(selected, fields)}
+        onConnect={() => void start(selected, fields, way)}
       />
     )
   else {
@@ -165,7 +219,12 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         onQuery={setQuery}
         onChip={setChip}
         onOpen={(plugin) => openDetail(plugin, false)}
-        onConnect={(plugin) => openDetail(plugin, plugin.connectors[0]?.auth !== 'key')}
+        onConnect={(plugin) =>
+          openDetail(
+            plugin,
+            macConnector(plugin, thisMac) === null && passwordConnector(plugin)?.auth !== 'key',
+          )
+        }
         onConnected={() => setView('connected')}
       />
     )
@@ -317,6 +376,9 @@ function AppDetail({
   phase,
   error,
   fields,
+  thisMac,
+  way,
+  onWay,
   onField,
   onConnect,
 }: {
@@ -325,19 +387,58 @@ function AppDetail({
   phase: Phase
   error: string | null
   fields: Record<string, string>
+  thisMac: ServerThisMac | null
+  way: ConnectWay
+  onWay(way: ConnectWay): void
   onField(id: string, value: string): void
   onConnect(): void
 }) {
-  const connected = phase === 'connected' || isPluginConnected(plugin, connectors)
-  const connector = plugin.connectors[0]
-  const label = actionLabel(phase, connected)
-  const name = actionName(plugin.title, phase, connected)
+  const mac = macConnector(plugin, thisMac) === null ? null : thisMac
+  const onMac = mac !== null && way === 'mac'
+  const connected =
+    phase === 'connected' ||
+    (mac === null
+      ? isPluginConnected(plugin, connectors)
+      : wayConnected(plugin, connectors, way, thisMac))
+  const connector = onMac ? null : passwordConnector(plugin)
+  const label =
+    onMac && phase === 'idle' && !connected ? 'Allow on this Mac' : actionLabel(phase, connected)
+  const name =
+    onMac && phase === 'idle' && !connected
+      ? `Allow iCloud on ${mac.name}`
+      : actionName(plugin.title, phase, connected)
+  const access = onMac ? (macConnection(connectors, thisMac)?.detail ?? null) : null
   const includes = includedItems(plugin)
   return (
     <div className="connect-apps-hero">
       <AppMark id={plugin.icon} />
       <h3 className="connect-apps-name">{plugin.title}</h3>
       <p className="connect-apps-description">{plugin.description}</p>
+      {mac === null ? null : (
+        <RadioGroup.Root
+          className="segmented connect-apps-ways"
+          aria-label="How to connect"
+          orientation="horizontal"
+          value={way}
+          disabled={phase === 'connecting'}
+          onValueChange={(value) => onWay(value === 'password' ? 'password' : 'mac')}
+        >
+          <RadioGroup.Item value="mac" className="segment">
+            This Mac
+          </RadioGroup.Item>
+          <RadioGroup.Item value="password" className="segment">
+            App-specific password
+          </RadioGroup.Item>
+        </RadioGroup.Root>
+      )}
+      {onMac ? (
+        <p className="connect-apps-description connect-apps-way-note">
+          Uses iCloud on {mac.name} through macOS, with no password. macOS asks once for Calendar,
+          Reminders, Contacts, and Mail. Works while {mac.name} is on and Maru is running there.
+        </p>
+      ) : mac !== null ? (
+        <p className="connect-apps-description connect-apps-way-note">Works when the Mac is off.</p>
+      ) : null}
       {connector?.auth === 'key' ? (
         <div className="connect-apps-fields">
           {connector.keyFields.map((field) => (
@@ -367,6 +468,11 @@ function AppDetail({
       {error ? (
         <p className="connect-apps-error" role="alert">
           {error}
+        </p>
+      ) : null}
+      {access && !error ? (
+        <p className="connect-apps-description connect-apps-access" role="status">
+          {access}
         </p>
       ) : null}
       <section className="connect-apps-section" aria-label="Includes">

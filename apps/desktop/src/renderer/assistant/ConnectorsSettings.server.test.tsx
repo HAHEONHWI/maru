@@ -100,6 +100,7 @@ function apiOf(service: ServerConnectorsService): ServerConnectorsApi {
     updateConnection: (input) => service.updateConnection(input),
     signOut: (id) => service.signOut(id),
     test: (id) => service.test(id),
+    thisMac: () => service.thisMac(),
     onChange: (listener) => service.onChange(listener),
   }
 }
@@ -116,6 +117,7 @@ const OFF: ServerConnectorsApi = {
   updateConnection: vi.fn(),
   signOut: vi.fn(),
   test: vi.fn(),
+  thisMac: async () => null,
   onChange: () => () => undefined,
 }
 

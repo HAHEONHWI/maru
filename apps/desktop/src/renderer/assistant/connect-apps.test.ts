@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerCatalogPlugin, ServerConnector } from '../../shared/server-connectors'
-import { includedItems, pluginMatchesQuery, visibleApps, type AppStore } from './connect-apps'
+import {
+  includedItems,
+  macConnector,
+  passwordConnector,
+  pluginMatchesQuery,
+  visibleApps,
+  type AppStore,
+} from './connect-apps'
 
 function plugin(id: string, change: Partial<ServerCatalogPlugin> = {}): ServerCatalogPlugin {
   const summary = change.summary ?? id
@@ -117,5 +124,33 @@ describe('connect apps store', () => {
   it('lists This Mac apps and local connectors', () => {
     const found = visibleApps([gmail, reminders], [localNotes], 'this-mac', '')
     expect(shown(found)).toEqual([['This Mac', ['Notes', 'Reminders']]])
+  })
+})
+
+describe('iCloud on a Mac in the store', () => {
+  const icloud = {
+    id: 'icloud',
+    title: 'iCloud',
+    summary: '',
+    version: '1.0.0',
+    installed: false,
+    icon: 'icloud',
+    category: 'productivity',
+    developer: 'Maru',
+    website: '',
+    description: '',
+    recommended: false,
+    skills: [{ name: 'icloud', description: '' }],
+    connectors: [
+      { id: 'icloud', title: 'iCloud', auth: 'key', keyFields: [] },
+      { id: 'icloud-mac', title: 'iCloud on a Mac', auth: 'key', keyFields: [] },
+    ],
+  } satisfies ServerCatalogPlugin
+
+  it('lists the app once under Includes and offers This Mac only on a Mac', () => {
+    expect(includedItems(icloud).map((item) => item.title)).toEqual(['iCloud'])
+    expect(macConnector(icloud, null)).toBeNull()
+    expect(macConnector(icloud, { device: 'dev-mac', name: 'Test Mac' })?.id).toBe('icloud-mac')
+    expect(passwordConnector(icloud)?.id).toBe('icloud')
   })
 })
