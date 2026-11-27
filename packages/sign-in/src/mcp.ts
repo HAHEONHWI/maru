@@ -39,7 +39,6 @@ export type ConnectorCredential = {
   readonly account?: string;
 };
 
-/** Same lowercase mailbox the protocol accepts on `connection.account`. */
 const ACCOUNT_EMAIL =
   /^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 
@@ -116,8 +115,6 @@ type Attempt = {
   readonly account: { current: string | null };
 };
 
-// Errors that mean the authorization server refused the client id. A WeakSet, not a subclass:
-// index.ts re-exports this module before OAuthError is defined.
 const refusedErrors = new WeakSet<Error>();
 
 export async function signInConnector(input: SignInInput): Promise<SignInResult> {
@@ -283,7 +280,6 @@ export async function refreshConnector(
   }
 }
 
-// The MCP SDK pulls in zod and takes about 140 ms to load; only a sign-in or refresh needs it.
 function loadSdk() {
   return import("@modelcontextprotocol/client");
 }
@@ -444,7 +440,6 @@ function expiresAt(now: Date, expiresIn: unknown): string {
   return new Date(now.getTime() + seconds * 1000).toISOString();
 }
 
-// The same limits as oauthCredential in @chaeyn/maru-protocol: a server may grant more, and the sign-in still succeeds.
 const SCOPES_MAX = 1024;
 const SCOPE_CHARS_MAX = 256;
 

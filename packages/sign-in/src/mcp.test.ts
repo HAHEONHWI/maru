@@ -419,8 +419,6 @@ function signIn(
 
 type DocumentSite = { readonly fetch: typeof fetch; reads: number };
 
-// Serves the client metadata document at METADATA_URL, or answers 404 when `document` is null.
-// Every other request goes to the local fake issuer.
 function documentSite(document: Record<string, unknown> | null): DocumentSite {
   const site: DocumentSite = {
     reads: 0,
@@ -434,8 +432,6 @@ function documentSite(document: Record<string, unknown> | null): DocumentSite {
   return site;
 }
 
-// Plays the browser at a Notion-like server: a URL client id is fetched and checked the way such
-// a server checks it, and the callback carries `error` when the check fails or `refuse` asks for one.
 function notionLike(
   fake: Issuer,
   fetchFn: typeof fetch,

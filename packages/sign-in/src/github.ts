@@ -1,7 +1,5 @@
 import { OAuthError } from "./index.js";
 
-// The public client id of Maru's GitHub OAuth App (device flow enabled, no secret).
-// Empty until the owner registers the app; while empty, GitHub keeps the token form.
 export const DEFAULT_GITHUB_CLIENT_ID = "";
 export const DEFAULT_GITHUB_SCOPE = "repo read:org gist notifications";
 export const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
