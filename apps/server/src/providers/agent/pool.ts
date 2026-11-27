@@ -167,6 +167,12 @@ const byConversation = new Map<string, Live>();
 const stoppedFor = new Map<string, string>();
 const connections = new WeakMap<Server, Set<Socket>>();
 let socketCount = 0;
+let useCount = 0;
+
+function nextUse(): number {
+  useCount += 1;
+  return useCount;
+}
 
 export function enqueue<T>(
   key: string,
@@ -365,7 +371,7 @@ async function runTurn(input: AgentSession): Promise<AgentTurn> {
 function beginTurn(live: Live, input: AgentSession): void {
   clearLiveIdle(live);
   live.busy = true;
-  live.lastUsed = Date.now();
+  live.lastUsed = nextUse();
   live.runTool = input.runTool;
   live.onActivity = input.onActivity;
   live.onText = input.onText ?? (() => undefined);
@@ -390,7 +396,7 @@ function endTurn(live: Live): void {
 
 async function afterTurn(live: Live, clean: boolean, input: AgentSession): Promise<void> {
   live.busy = false;
-  live.lastUsed = Date.now();
+  live.lastUsed = nextUse();
   if (live.conversation === null) {
     await closeLive(live, "one-off turn");
     return;
@@ -682,7 +688,7 @@ async function openLive(
     socket,
     startedAt: began,
     startMs: 0,
-    lastUsed: began,
+    lastUsed: nextUse(),
     busy: false,
     retire: null,
     sent: [],
