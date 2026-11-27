@@ -127,6 +127,7 @@ export interface CliResult {
 export interface RunOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly home?: string;
+  readonly cwd?: string;
   readonly signal?: AbortSignal;
   readonly stderr?: (line: string) => void;
   readonly stdinText?: string;
@@ -298,7 +299,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return await runModel(parsed.model, dataPaths(dataDir).socketPath, env);
     }
     if (parsed.command === "send") {
-      return await runSend(parsed.send, dataPaths(dataDir).socketPath, env);
+      return await runSend(parsed.send, dataPaths(dataDir).socketPath, env, options.cwd ?? process.cwd());
     }
     if (parsed.command === "ask") {
       return await runAsk(parsed.ask, dataPaths(dataDir).socketPath, env);

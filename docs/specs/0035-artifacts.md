@@ -50,7 +50,7 @@ File names and document titles are Unicode NFC before they are stored, compared,
 
 `maru send --file <path>` (method `conversation.post`, `post: "file"`) copied only the file's name and size into the message, so a client showed the name as text and had no file.
 
-The server now stores the file as media (spec 0027 §2.8) and lists it in the message's `attachments`, as a user's upload is. The path rules do not change: the file is inside the bot folder, is a regular file, is not the sealed store, and is at most 100 MB. The media type comes from the file name's extension; an unknown extension is `application/octet-stream`.
+The server now stores the file as media (spec 0027 §2.8) and lists it in the message's `attachments`, as a user's upload is. The path rules do not change: the file is inside the bot folder, is a regular file, is not the sealed store, and is at most 100 MB. `maru send` resolves a relative path against the caller's working directory before it calls the server, so `cd artifacts/x` then `maru send --file page.html` works. The server checks the resolved path against the bot folder after following links, and an error names the resolved path. The media type comes from the file name's extension; an unknown extension is `application/octet-stream`.
 
 A client draws the attachment as it draws a user's: an image as a preview, anything else as a file chip with Open and Save.
 

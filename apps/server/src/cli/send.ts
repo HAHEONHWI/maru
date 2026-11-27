@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { TURN_TOKEN_ENV } from "../approvals/constants.js";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
@@ -55,7 +56,12 @@ export function parseSendArgs(argv: readonly string[]): SendArgs {
   return { text, post: "progress" };
 }
 
-export async function runSend(args: SendArgs, socketPath: string, env: NodeJS.ProcessEnv): Promise<CliResult> {
+export async function runSend(
+  args: SendArgs,
+  socketPath: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): Promise<CliResult> {
   const token = env[TURN_TOKEN_ENV];
   if (typeof token !== "string" || token.length === 0) {
     return { exitCode: 1, stdout: "", stderr: "maru: maru send runs inside a bot turn\n" };
@@ -68,7 +74,7 @@ export async function runSend(args: SendArgs, socketPath: string, env: NodeJS.Pr
       text: args.text,
       key: randomUUID(),
       post: args.post,
-      ...(args.file === undefined ? {} : { file: args.file }),
+      ...(args.file === undefined ? {} : { file: resolve(cwd, args.file) }),
     },
     undefined,
     env,

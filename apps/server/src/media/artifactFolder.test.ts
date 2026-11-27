@@ -156,7 +156,7 @@ describe("maru send --file of a folder", () => {
     writeFileSync(join(board, "data.json"), "{\"n\":3}");
     writeFileSync(join(board, "js", "copy.js"), script);
 
-    const sent = await run(["send", "--file", "board", "A board"], { env: bot.env, home: fixture.home });
+    const sent = await run(["send", "--file", "board", "A board"], { env: bot.env, cwd: bot.folder, home: fixture.home });
     expect(sent.exitCode).toBe(0);
     const page = readPage(fixture.dataDir, bot.conversation);
     const message = page.messages.find((item) => item.kind === "assistant" && item.text === "A board");
@@ -189,7 +189,7 @@ describe("maru send --file of a folder", () => {
     }
 
     writeFileSync(join(bot.folder, "note.txt"), "hello");
-    const single = await run(["send", "--file", "note.txt", "notes"], { env: bot.env, home: fixture.home });
+    const single = await run(["send", "--file", "note.txt", "notes"], { env: bot.env, cwd: bot.folder, home: fixture.home });
     expect(single.exitCode).toBe(0);
     const note = readPage(fixture.dataDir, bot.conversation).messages.find(
       (item) => item.kind === "assistant" && item.text === "notes",
@@ -198,7 +198,7 @@ describe("maru send --file of a folder", () => {
     expect(note.attachments[0]).not.toHaveProperty("files");
 
     mkdirSync(join(bot.folder, "empty"));
-    const missing = await run(["send", "--file", "empty"], { env: bot.env, home: fixture.home });
+    const missing = await run(["send", "--file", "empty"], { env: bot.env, cwd: bot.folder, home: fixture.home });
     expect(missing.exitCode).not.toBe(0);
     expect(missing.stderr).toContain("the folder has no index.html");
 
@@ -207,7 +207,7 @@ describe("maru send --file of a folder", () => {
     writeFileSync(join(linked, "index.html"), "x");
     writeFileSync(join(fixture.home, "outside.txt"), "nope");
     symlinkSync(join(fixture.home, "outside.txt"), join(linked, "leak.txt"));
-    const leaked = await run(["send", "--file", "linked"], { env: bot.env, home: fixture.home });
+    const leaked = await run(["send", "--file", "linked"], { env: bot.env, cwd: bot.folder, home: fixture.home });
     expect(leaked.exitCode).not.toBe(0);
     expect(leaked.stderr).toContain("a symlink points outside the folder: leak.txt");
   });
@@ -219,7 +219,7 @@ describe("maru send --file of a folder", () => {
     mkdirSync(root);
     writeFileSync(join(root, "index.html"), "12345");
     writeFileSync(join(root, "app.js"), "1234");
-    const over = await run(["send", "--file", "big"], { env: bot.env, home: fixture.home });
+    const over = await run(["send", "--file", "big"], { env: bot.env, cwd: bot.folder, home: fixture.home });
     expect(over.exitCode).not.toBe(0);
     expect(over.stderr).toContain("the folder is over the size limit");
   });

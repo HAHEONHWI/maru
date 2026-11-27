@@ -264,6 +264,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", decomposed], {
         env: bot.env,
+        cwd: bot.folder,
         home: fixture.home,
       }),
     );
@@ -283,6 +284,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", decomposed], {
         env: bot.env,
+        cwd: bot.folder,
         home: fixture.home,
       }),
     );
@@ -322,6 +324,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", composed], {
         env: other.env,
+        cwd: other.folder,
         home: fixture.home,
       }),
     );
@@ -336,6 +339,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", decomposed], {
         env: bot.env,
+        cwd: bot.folder,
         home: fixture.home,
       }),
     );
@@ -361,6 +365,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", "site"], {
         env: bot.env,
+        cwd: bot.folder,
         home: fixture.home,
       }),
     );
@@ -372,6 +377,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", "bad.md"], {
         env: bot.env,
+        cwd: bot.folder,
         home: fixture.home,
       }),
     );
@@ -386,6 +392,7 @@ describe("maru send --file of Markdown", () => {
     expectOk(
       await run(["send", "--file", "huge.md"], {
         env: bot.env,
+        cwd: bot.folder,
         home: fixture.home,
       }),
     );

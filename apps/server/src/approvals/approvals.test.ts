@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
@@ -179,7 +179,7 @@ describe("approvals", () => {
     const afterFile = await callMethod(daemon.socketPath, "bot.list", {});
     expect(afterFile.conversations.find((item) => item.id === conversationA)?.unread).toBe(1);
     writeFileSync(join(folder, "report.html"), "<!doctype html><title>Report</title><p>hi</p>");
-    const report = await run(["send", "--file", "report.html"], { env, home: daemon.home });
+    const report = await run(["send", "--file", "report.html"], { env, cwd: folder, home: daemon.home });
     expect(report.exitCode).toBe(0);
     const reportPost = readPage(daemon.dataDir, conversationA).messages.find(
       (message) => message.kind === "assistant" && message.text === "report.html",
@@ -189,8 +189,24 @@ describe("approvals", () => {
     const media = reportPost.attachments[0]?.media ?? "";
     expect(readFileSync(join(daemon.dataDir, "media", media.slice(0, 2), media), "utf8")).toContain("<title>Report</title>");
     mkdirSync(join(folder, "sub"));
-    const folderPost = await run(["send", "--file", "sub"], { env, home: daemon.home });
+    const folderPost = await run(["send", "--file", "sub"], { env, cwd: folder, home: daemon.home });
     expect(folderPost.exitCode).not.toBe(0);
+    const nested = join(folder, "artifacts", "x");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, "plan.txt"), "nested plan");
+    const fromNested = await run(["send", "--file", "plan.txt", "nested"], { env, cwd: nested, home: daemon.home });
+    expect(fromNested.exitCode).toBe(0);
+    const nestedPost = readPage(daemon.dataDir, conversationA).messages.find(
+      (message) => message.kind === "assistant" && message.text === "nested",
+    );
+    if (nestedPost?.kind !== "assistant") throw new Error("missing nested post");
+    expect(nestedPost.attachments).toMatchObject([{ name: "plan.txt", type: "text/plain", size: 11 }]);
+    const climbed = await run(["send", "--file", "../../../../outside.txt"], { env, cwd: nested, home: daemon.home });
+    expect(climbed.exitCode).not.toBe(0);
+    expect(climbed.stderr).toContain(`the file is outside the bot folder: ${resolve(nested, "../../../../outside.txt")}`);
+    const absent = await run(["send", "--file", "gone.txt"], { env, cwd: nested, home: daemon.home });
+    expect(absent.exitCode).not.toBe(0);
+    expect(absent.stderr).toContain(`the file is not in the bot folder: ${join(nested, "gone.txt")}`);
 
     const missing = await run(["send", "hi"], { env: { MARU_HOME: daemon.dataDir }, home: daemon.home });
     expect(missing.exitCode).toBe(1);
