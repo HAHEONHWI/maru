@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
@@ -131,7 +131,7 @@ class Peer {
   }
 }
 
-type Session = { mcp: Peer; child: ChildProcess; abort: AbortController };
+type Session = { mcp: Peer; child: ChildProcess; cli: ChildProcess; abort: AbortController };
 
 const fakeDir = process.env.MARU_FAKE_DIR;
 if (fakeDir !== undefined && fakeDir.length > 0)
@@ -198,10 +198,25 @@ async function handle(method: string, params: unknown): Promise<unknown> {
   if (method === "session/new") return newSession(params);
   if (method === "session/set_config_option") return {};
   if (method === "session/prompt") return prompt(params);
+  if (method === "session/close") return closeSession(params);
   throw new RpcError(-32601, `fake agent has no ${method}`);
 }
 
+function closeSession(params: unknown): unknown {
+  const sessionId = readText(params, "sessionId") ?? "";
+  const session = sessions.get(sessionId);
+  if (session === undefined) return {};
+  sessions.delete(sessionId);
+  session.abort.abort();
+  session.cli.kill("SIGKILL");
+  session.child.kill();
+  record("sessions.log", `close ${sessionId}\n`);
+  return {};
+}
+
 async function newSession(params: unknown): Promise<unknown> {
+  const startMs = Number(process.env.MARU_FAKE_START_MS ?? "0");
+  if (startMs > 0) await new Promise((resolve) => setTimeout(resolve, startMs));
   const server = readList(params, "mcpServers")[0];
   const command = readText(server, "command");
   if (command === undefined)
@@ -236,7 +251,10 @@ async function newSession(params: unknown): Promise<unknown> {
   mcp.notify("notifications/initialized", {});
   const sessionId = `synthetic-session-${String(nextSession)}`;
   nextSession += 1;
-  sessions.set(sessionId, { mcp, child, abort: new AbortController() });
+  const cli = spawn("sleep", ["100000"], { stdio: "ignore" });
+  children.push(cli);
+  sessions.set(sessionId, { mcp, child, cli, abort: new AbortController() });
+  record("sessions.log", `open ${sessionId} ${String(cli.pid ?? 0)}\n`);
   return {
     sessionId,
     configOptions: [
@@ -278,7 +296,14 @@ async function prompt(params: unknown): Promise<unknown> {
   if (session === undefined) throw new RpcError(-32602, "unknown session");
   const promptBlocks = readList(params, "prompt");
   recordJson("prompt.json", promptBlocks);
+  record("prompts.jsonl", `${JSON.stringify({ sessionId, prompt: promptBlocks })}\n`);
   const said = promptBlocks.map((block) => readText(block, "text") ?? "").join("\n");
+  const newest = readText(promptBlocks.at(-1), "text") ?? "";
+  if (newest.includes("MARU_FAKE_CRASH")) {
+    session.cli.kill("SIGKILL");
+    sessions.delete(sessionId);
+    throw new RpcError(-32603, "Claude Code process exited with code 1");
+  }
   if (said.includes("MARU_FAKE_POLITE_LIMIT")) {
     for (let n = 0; n < 60; n += 1) {
       const answer = await session.mcp.request("tools/call", { name: "shell", arguments: { command: "printf x >> runs" } });
@@ -303,7 +328,7 @@ async function prompt(params: unknown): Promise<unknown> {
     say(sessionId, "done");
     return { stopReason: "end_turn" };
   }
-  if (said.includes("MARU_FAKE_WAIT")) {
+  if (newest.includes("MARU_FAKE_WAIT")) {
     if (fakeDir !== undefined) await writeFile(join(fakeDir, "ready"), "ready");
     await new Promise<void>((resolve) => {
       if (session.abort.signal.aborted) {
@@ -430,6 +455,11 @@ async function prompt(params: unknown): Promise<unknown> {
 function recordJson(name: string, value: unknown): void {
   if (fakeDir === undefined || fakeDir.length === 0) return;
   writeFileSync(join(fakeDir, name), JSON.stringify(value));
+}
+
+function record(name: string, line: string): void {
+  if (fakeDir === undefined || fakeDir.length === 0) return;
+  appendFileSync(join(fakeDir, name), line);
 }
 
 function recordTool(answer: unknown): void {

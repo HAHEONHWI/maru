@@ -1,11 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAUDE_ENGINE,
+  CLAUDE_SESSION_OPTIONS,
   ENGINES,
   claudeSessionFields,
 } from "../../engines/index.js";
@@ -16,7 +18,7 @@ import {
 } from "../../engines/resolve.js";
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
-import type { AgentToolCall, AgentToolResult, ContentBlock, ModelRequest } from "../types.js";
+import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest } from "../types.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
@@ -47,10 +49,23 @@ export function setAgentWritingBeatMs(next: number | null): void {
   writingBeatMs = next;
 }
 
+export const LIVE_IDLE_MS = 5 * 60_000;
+export const MAX_LIVE = 6;
+
 const CALLS_AFTER_LIMIT = 2;
 
 const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
+
+export type AgentLogFields = Readonly<Record<string, string | number>>;
+type AgentLog = (level: "info" | "error", event: string, fields: AgentLogFields) => void;
+
+const quiet: AgentLog = () => undefined;
+let log: AgentLog = quiet;
+
+export function setAgentLog(next: AgentLog | null): void {
+  log = next ?? quiet;
+}
 
 export type AgentUsage = { readonly input: number; readonly output: number };
 
@@ -61,17 +76,22 @@ export type AgentTurn = {
   readonly limited: boolean;
 };
 
+export type AgentConversation = { readonly id: string; readonly bot: string };
+
 export type AgentCommand = {
   readonly accountId: string;
   readonly command: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly idleMs: number;
+  readonly liveIdleMs?: number;
+  readonly maxLive?: number;
   readonly signal?: AbortSignal;
 };
 
 export type AgentSession = AgentCommand & {
   readonly request: ModelRequest;
+  readonly conversation?: AgentConversation;
   readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
   readonly onActivity: () => void;
   readonly onText?: (text: string) => void;
@@ -86,9 +106,43 @@ type Entry = {
   commandKey: string;
   child: ChildProcess;
   peer: Peer;
-  server: Server;
   dir: string;
-  sessionId: string | null;
+  imagesInPrompt: boolean;
+  idleMs: number;
+  idle: ReturnType<typeof setTimeout> | undefined;
+  generation: number;
+  stopped: boolean;
+  stopping: Promise<void> | undefined;
+  lives: Set<Live>;
+  busy: number;
+};
+
+type Settings = {
+  readonly system: string;
+  readonly tools: string;
+  readonly mcp: string;
+  readonly model: string;
+  readonly effort: string;
+  readonly cwd: string;
+};
+
+type Live = {
+  entry: Entry;
+  conversation: AgentConversation | null;
+  key: string | null;
+  settings: Settings;
+  sessionId: string;
+  raw: unknown;
+  server: Server;
+  socket: string;
+  startedAt: number;
+  startMs: number;
+  lastUsed: number;
+  busy: boolean;
+  retire: string | null;
+  sent: readonly string[];
+  idle: ReturnType<typeof setTimeout> | undefined;
+  closing: Promise<void> | undefined;
   pendingText: string;
   usage: AgentUsage | null;
   runTool: ToolHandler | undefined;
@@ -96,45 +150,75 @@ type Entry = {
   onText: (text: string) => void;
   onTextTaken: () => void;
   onUsage: ((windows: readonly UsageWindow[]) => void) | undefined;
-  imagesInPrompt: boolean;
   writing: Set<string>;
   writingSince: number;
   writingBeat: ReturnType<typeof setInterval> | undefined;
-  idleMs: number;
-  idle: ReturnType<typeof setTimeout> | undefined;
   abortTimers: ReturnType<typeof setTimeout>[];
-  generation: number;
-  stopped: boolean;
+  abandon: (error: Error) => void;
   limited: boolean;
   callsAfterLimit: number;
-  stopping: Promise<void> | undefined;
 };
 
 const entries = new Map<string, Entry>();
 const gates = new Map<string, Promise<void>>();
+const lives = new Set<Live>();
+const bySession = new Map<string, Live>();
+const byConversation = new Map<string, Live>();
+const stoppedFor = new Map<string, string>();
+const connections = new WeakMap<Server, Set<Socket>>();
+let socketCount = 0;
+let useCount = 0;
+
+function nextUse(): number {
+  useCount += 1;
+  return useCount;
+}
 
 export function enqueue<T>(
-  accountId: string,
+  key: string,
   body: () => Promise<T>,
 ): Promise<T> {
-  const previous = gates.get(accountId) ?? Promise.resolve();
+  const previous = gates.get(key) ?? Promise.resolve();
   const run = previous.then(body, body);
   const gate = run.then(
     () => undefined,
     () => undefined,
   );
-  gates.set(accountId, gate);
+  gates.set(key, gate);
+  void gate.then(() => {
+    if (gates.get(key) === gate) gates.delete(key);
+  });
   return run;
 }
 
 export async function closeAgentProcess(accountId: string): Promise<void> {
   const entry = entries.get(accountId);
-  if (entry !== undefined) await stopEntry(entry);
+  if (entry !== undefined) await stopEntry(entry, "account changed");
 }
 
-export async function closeAgentProcesses(): Promise<void> {
-  const pending = [...entries.values()].map((entry) => stopEntry(entry));
+export async function closeAgentProcesses(reason = "closed"): Promise<void> {
+  const pending = [...entries.values()].map((entry) => stopEntry(entry, reason));
   await Promise.all(pending);
+}
+
+export async function closeAgentConversations(
+  match: { readonly conversation?: string; readonly bot?: string },
+  reason: string,
+): Promise<void> {
+  const pending: Promise<void>[] = [];
+  for (const live of [...lives]) {
+    const conversation = live.conversation;
+    if (conversation === null) continue;
+    if (match.conversation !== undefined && conversation.id !== match.conversation) continue;
+    if (match.bot !== undefined && conversation.bot !== match.bot) continue;
+    if (live.busy) live.retire = reason;
+    else pending.push(closeLive(live, reason));
+  }
+  await Promise.all(pending);
+}
+
+export function liveAgentProcesses(): number {
+  return lives.size;
 }
 
 export function permissionChoice(
@@ -157,11 +241,17 @@ export function listAgentModels(
 ): Promise<readonly string[]> {
   return enqueue(input.accountId, async () => {
     const entry = await getEntry(input);
+    entry.busy += 1;
     try {
-      const opened = await openSession(entry, input.cwd);
-      return modelNames(opened.raw);
+      const live = await openLive(entry, input, null, settingsOf(input.cwd, null), "model list");
+      try {
+        return modelNames(live.raw);
+      } finally {
+        await closeLive(live, "model list");
+      }
     } finally {
-      await finish(entry, input.signal);
+      entry.busy -= 1;
+      await finish(entry);
     }
   });
 }
@@ -208,91 +298,253 @@ async function askSignIn(
 ): Promise<unknown> {
   const entry = await getEntry(input, expired);
   const stop = (): void => {
-    void stopEntry(entry);
+    void stopEntry(entry, "status check timed out");
   };
   expired.addEventListener("abort", stop, { once: true });
+  entry.busy += 1;
   try {
     return await entry.peer.request(CLAUDE_ENGINE.signInMethod, {});
   } finally {
+    entry.busy -= 1;
     expired.removeEventListener("abort", stop);
-    await finish(entry, expired.aborted ? expired : input.signal);
+    await finish(entry);
   }
 }
 
 export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
-  return enqueue(input.accountId, async () => {
-    const entry = await getEntry(input);
-    entry.idleMs = input.idleMs;
-    entry.runTool = input.runTool;
-    entry.onActivity = input.onActivity;
-    entry.onText = input.onText ?? (() => undefined);
-    entry.onTextTaken = input.onTextTaken ?? (() => undefined);
-    entry.onUsage = input.onUsage;
-    entry.limited = false;
-    entry.callsAfterLimit = 0;
-    entry.pendingText = "";
-    entry.usage = null;
-    const unlisten = watchAbort(entry, input.signal);
-    const hitLimit = (): boolean => entry.limited;
+  const conversation = input.conversation;
+  const gate = conversation === undefined ? input.accountId : conversationKey(conversation);
+  return enqueue(gate, () => runTurn(input));
+}
+
+async function runTurn(input: AgentSession): Promise<AgentTurn> {
+  if (input.signal?.aborted === true)
+    throw new AgentError("cancelled", null, "cancelled");
+  const entry = await getEntry(input);
+  entry.busy += 1;
+  let live: Live | undefined;
+  let clean = false;
+  try {
+    const picked = await pickLive(entry, input);
+    live = picked.live;
+    const current = live;
+    beginTurn(current, input);
+    const abandoned = new Promise<never>((_resolve, reject) => {
+      current.abandon = reject;
+    });
+    abandoned.catch(() => undefined);
+    const unlisten = watchAbort(current, input.signal);
+    const hitLimit = (): boolean => current.limited;
     try {
-      if (input.signal?.aborted === true)
+      if (isAborted(input.signal))
         throw new AgentError("cancelled", null, "cancelled");
-      const opened = await openSession(entry, input.cwd);
-      await selectModel(entry, opened.raw, input.request.model);
-      const result = await entry.peer.request("session/prompt", {
-        sessionId: opened.sessionId,
-        prompt: promptBlocks(input.request, entry.imagesInPrompt),
-      });
+      const result = await Promise.race([
+        entry.peer.request("session/prompt", {
+          sessionId: current.sessionId,
+          prompt: promptBlocks(input.request, entry.imagesInPrompt, picked.from),
+        }),
+        abandoned,
+      ]);
       const stopReason = text(field(result, "stopReason")) ?? "end_turn";
-      const usage = readUsage(field(result, "usage")) ?? entry.usage;
-      const reply = entry.pendingText;
-      entry.pendingText = "";
-      entry.sessionId = null;
+      const usage = readUsage(field(result, "usage")) ?? current.usage;
+      const reply = current.pendingText;
+      current.pendingText = "";
+      current.sent = input.request.messages.map(messagePrint);
+      clean = !hitLimit() && !isAborted(input.signal) && stopReason !== "cancelled" && stopReason !== "canceled";
       return { stopReason, text: reply, usage, limited: hitLimit() };
     } catch (error) {
       if (hitLimit()) throw new AgentError(STEP_LIMIT_FAILURE, null, null);
       if (error instanceof RpcError)
-        reportRateLimit(entry, field(error.data, "rateLimit"));
+        reportRateLimit(current, field(error.data, "rateLimit"));
       throw toAgentError(error);
     } finally {
       unlisten();
-      clearAbortTimers(entry);
-      stopWriting(entry);
-      entry.runTool = undefined;
-      entry.onActivity = () => undefined;
-      entry.onText = () => undefined;
-      entry.onTextTaken = () => undefined;
-      entry.onUsage = undefined;
-      entry.sessionId = null;
-      await finish(entry, input.signal);
+      endTurn(current);
     }
-  });
+  } finally {
+    entry.busy -= 1;
+    if (live !== undefined) await afterTurn(live, clean, input);
+    await finish(entry);
+  }
+}
+
+function beginTurn(live: Live, input: AgentSession): void {
+  clearLiveIdle(live);
+  live.busy = true;
+  live.lastUsed = nextUse();
+  live.runTool = input.runTool;
+  live.onActivity = input.onActivity;
+  live.onText = input.onText ?? (() => undefined);
+  live.onTextTaken = input.onTextTaken ?? (() => undefined);
+  live.onUsage = input.onUsage;
+  live.limited = false;
+  live.callsAfterLimit = 0;
+  live.pendingText = "";
+  live.usage = null;
+}
+
+function endTurn(live: Live): void {
+  clearAbortTimers(live);
+  stopWriting(live);
+  live.runTool = undefined;
+  live.onActivity = () => undefined;
+  live.onText = () => undefined;
+  live.onTextTaken = () => undefined;
+  live.onUsage = undefined;
+  live.abandon = () => undefined;
+}
+
+async function afterTurn(live: Live, clean: boolean, input: AgentSession): Promise<void> {
+  live.busy = false;
+  live.lastUsed = nextUse();
+  if (live.conversation === null) {
+    await closeLive(live, "one-off turn");
+    return;
+  }
+  if (live.retire !== null) {
+    await closeLive(live, live.retire);
+    return;
+  }
+  if (!clean) {
+    await closeLive(live, input.signal?.aborted === true ? "turn stopped" : "turn failed");
+    return;
+  }
+  armLiveIdle(live, input.liveIdleMs ?? LIVE_IDLE_MS);
+}
+
+async function pickLive(
+  entry: Entry,
+  input: AgentSession,
+): Promise<{ readonly live: Live; readonly from: number }> {
+  const conversation = input.conversation ?? null;
+  const settings = settingsOf(input.cwd, input.request);
+  if (conversation === null) {
+    await makeRoom(input.maxLive ?? MAX_LIVE);
+    return { live: await openLive(entry, input, null, settings, "one-off turn"), from: 0 };
+  }
+  const key = conversationKey(conversation);
+  const existing = byConversation.get(key);
+  let reason = stoppedFor.get(key) ?? "first turn";
+  if (existing !== undefined) {
+    const changed = whyRestart(existing, entry, settings, input.request.messages);
+    if (changed.from !== null) {
+      log("info", "claude process reuse", {
+        conversation: conversation.id,
+        bot: conversation.bot,
+        session: existing.sessionId,
+        savedMs: existing.startMs,
+        ageMs: Date.now() - existing.startedAt,
+      });
+      return { live: existing, from: changed.from };
+    }
+    reason = changed.reason;
+    await closeLive(existing, reason);
+  }
+  await makeRoom(input.maxLive ?? MAX_LIVE);
+  const live = await openLive(entry, input, conversation, settings, reason);
+  stoppedFor.delete(key);
+  byConversation.set(key, live);
+  return { live, from: 0 };
+}
+
+function whyRestart(
+  live: Live,
+  entry: Entry,
+  settings: Settings,
+  messages: readonly ModelContent[],
+): { readonly from: number; readonly reason: "" } | { readonly from: null; readonly reason: string } {
+  if (live.entry.accountId !== entry.accountId) return { from: null, reason: "account changed" };
+  if (live.entry !== entry) return { from: null, reason: "agent restarted" };
+  if (live.closing !== undefined || !bySession.has(live.sessionId)) return { from: null, reason: "process stopped" };
+  for (const name of Object.keys(settings) as (keyof Settings)[]) {
+    if (live.settings[name] !== settings[name]) return { from: null, reason: `${settingName(name)} changed` };
+  }
+  const from = deltaFrom(live.sent, messages);
+  if (from === null) return { from: null, reason: "history changed" };
+  return { from, reason: "" };
+}
+
+function settingName(name: keyof Settings): string {
+  if (name === "system") return "system prompt";
+  if (name === "tools") return "tool list";
+  if (name === "mcp") return "mcp config";
+  if (name === "cwd") return "folder";
+  return name;
+}
+
+function deltaFrom(sent: readonly string[], messages: readonly ModelContent[]): number | null {
+  if (sent.length === 0 || sent.length > messages.length) return null;
+  for (let index = 0; index < sent.length; index += 1) {
+    const message = messages[index];
+    if (message === undefined || messagePrint(message) !== sent[index]) return null;
+  }
+  let from = sent.length;
+  while (from < messages.length && messages[from]?.role !== "user") from += 1;
+  return from < messages.length ? from : null;
+}
+
+function settingsOf(cwd: string, request: ModelRequest | null): Settings {
+  return {
+    system: digest(request?.system ?? ""),
+    tools: digest(JSON.stringify((request?.tools ?? []).map((tool) => [tool.name, tool.description, tool.parameters]))),
+    mcp: digest(JSON.stringify([scriptPath("mcp-stdio"), CLAUDE_SESSION_OPTIONS, MODEL_TOOLS.map((tool) => tool.name)])),
+    model: request?.model ?? "",
+    effort: request?.effort ?? "",
+    cwd,
+  };
+}
+
+function messagePrint(message: ModelContent): string {
+  return digest(JSON.stringify(message));
+}
+
+function digest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function conversationKey(conversation: AgentConversation): string {
+  return `conversation\0${conversation.id}\0${conversation.bot}`;
+}
+
+async function makeRoom(cap: number): Promise<void> {
+  const limit = Math.max(1, cap);
+  while (lives.size >= limit) {
+    let oldest: Live | undefined;
+    for (const live of lives) {
+      if (live.busy || live.closing !== undefined) continue;
+      if (oldest === undefined || live.lastUsed < oldest.lastUsed) oldest = live;
+    }
+    if (oldest === undefined) return;
+    await closeLive(oldest, "process cap");
+  }
 }
 
 async function getEntry(
   input: AgentCommand,
   starting?: AbortSignal,
 ): Promise<Entry> {
-  const key = commandKey(input.command, input.env);
-  const current = entries.get(input.accountId);
-  if (
-    current !== undefined &&
-    current.commandKey === key &&
-    alive(current) &&
-    !current.stopped
-  ) {
-    clearIdle(current);
-    current.idleMs = input.idleMs;
-    return current;
-  }
-  if (current !== undefined) await stopEntry(current);
-  return startEntry(
-    input.accountId,
-    input.command,
-    input.env,
-    input.idleMs,
-    starting,
-  );
+  return enqueue(`start\0${input.accountId}`, async () => {
+    const key = commandKey(input.command, input.env);
+    const current = entries.get(input.accountId);
+    if (
+      current !== undefined &&
+      current.commandKey === key &&
+      alive(current) &&
+      !current.stopped
+    ) {
+      clearIdle(current);
+      current.idleMs = input.idleMs;
+      return current;
+    }
+    if (current !== undefined) await stopEntry(current, "agent command changed");
+    return startEntry(
+      input.accountId,
+      input.command,
+      input.env,
+      input.idleMs,
+      starting,
+    );
+  });
 }
 
 async function startEntry(
@@ -314,75 +566,41 @@ async function startEntry(
   });
   const stdin = child.stdin;
   const stdout = child.stdout;
-  const holder: { entry: Entry | undefined } = { entry: undefined };
   const peer = new Peer(stdout, stdin, {
     notify: (method, params) => {
-      const current = holder.entry;
-      if (current !== undefined) onNotify(current, method, params);
+      onNotify(method, params);
     },
     request: (method, params) => answerPermission(method, params),
-  });
-  const server = createServer((socket) => {
-    socket.on("error", () => {
-      socket.destroy();
-    });
-    const mcp = new Peer(socket, socket, {
-      request: (method, params) => {
-        const current = holder.entry;
-        if (current === undefined)
-          return Promise.reject(new RpcError(-32603, "the agent is not ready"));
-        return mcpRequest(current, method, params);
-      },
-    });
-    socket.on("close", () => {
-      mcp.fail(new Error("the mcp socket closed"));
-    });
   });
   const entry: Entry = {
     accountId,
     commandKey: commandKey(command, env),
     child,
     peer,
-    server,
     dir,
-    sessionId: null,
-    pendingText: "",
-    usage: null,
     imagesInPrompt: false,
-    runTool: undefined,
-    onActivity: () => undefined,
-    onText: () => undefined,
-    onTextTaken: () => undefined,
-    onUsage: undefined,
-    writing: new Set(),
-    writingSince: 0,
-    writingBeat: undefined,
     idleMs,
     idle: undefined,
-    abortTimers: [],
     generation: 1,
     stopped: false,
-    limited: false,
-    callsAfterLimit: 0,
     stopping: undefined,
+    lives: new Set(),
+    busy: 0,
   };
-  holder.entry = entry;
   child.on("error", (error) => {
     peer.fail(error);
   });
   child.on("exit", () => {
-    clearAbortTimers(entry);
     peer.fail(new Error("the agent exited"));
+    if (!entry.stopped) void stopEntry(entry, "agent exited");
   });
   const abandon = (): void => {
-    void stopEntry(entry);
+    void stopEntry(entry, "start abandoned");
   };
   starting?.addEventListener("abort", abandon, { once: true });
   try {
     if (starting?.aborted === true)
       throw new AgentError("the agent start was abandoned", null, null);
-    await listen(entry);
-    await chmod(socketPath(entry), SOCKET_MODE);
     const initialized = await peer.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: {
@@ -401,73 +619,161 @@ async function startEntry(
     entries.set(accountId, entry);
     return entry;
   } catch (error) {
-    await stopEntry(entry);
+    await stopEntry(entry, "start failed");
     throw toAgentError(error);
   } finally {
     starting?.removeEventListener("abort", abandon);
   }
 }
 
-function listen(entry: Entry): Promise<void> {
+async function openLive(
+  entry: Entry,
+  input: AgentCommand & { readonly request?: ModelRequest },
+  conversation: AgentConversation | null,
+  settings: Settings,
+  reason: string,
+): Promise<Live> {
+  clearIdle(entry);
+  socketCount += 1;
+  const socket = join(entry.dir, `mcp-${String(socketCount)}.sock`);
+  const holder: { live: Live | undefined } = { live: undefined };
+  const open = new Set<Socket>();
+  const server = createServer((connection) => {
+    open.add(connection);
+    connection.on("error", () => {
+      connection.destroy();
+    });
+    const mcp = new Peer(connection, connection, {
+      request: (method, params) => mcpRequest(holder.live, method, params),
+    });
+    connection.on("close", () => {
+      open.delete(connection);
+      mcp.fail(new Error("the mcp socket closed"));
+    });
+  });
+  connections.set(server, open);
+  await listen(server, socket);
+  const began = Date.now();
+  let opened: { readonly sessionId: string; readonly raw: unknown };
+  try {
+    await chmod(socket, SOCKET_MODE);
+    const raw = await entry.peer.request("session/new", {
+      cwd: input.cwd,
+      mcpServers: [
+        {
+          name: CLAUDE_ENGINE.mcpServerName,
+          command: process.execPath,
+          args: [scriptPath("mcp-stdio")],
+          env: [{ name: "MARU_MCP_SOCKET", value: socket }],
+        },
+      ],
+      ...claudeSessionFields(),
+    });
+    const sessionId = text(field(raw, "sessionId"));
+    if (sessionId === undefined)
+      throw new AgentError("session/new returned no session", null, null);
+    opened = { sessionId, raw };
+  } catch (error) {
+    await closeServer(server);
+    throw toAgentError(error);
+  }
+  const live: Live = {
+    entry,
+    conversation,
+    key: conversation === null ? null : conversationKey(conversation),
+    settings,
+    sessionId: opened.sessionId,
+    raw: opened.raw,
+    server,
+    socket,
+    startedAt: began,
+    startMs: 0,
+    lastUsed: nextUse(),
+    busy: false,
+    retire: null,
+    sent: [],
+    idle: undefined,
+    closing: undefined,
+    pendingText: "",
+    usage: null,
+    runTool: undefined,
+    onActivity: () => undefined,
+    onText: () => undefined,
+    onTextTaken: () => undefined,
+    onUsage: undefined,
+    writing: new Set(),
+    writingSince: 0,
+    writingBeat: undefined,
+    abortTimers: [],
+    abandon: () => undefined,
+    limited: false,
+    callsAfterLimit: 0,
+  };
+  holder.live = live;
+  lives.add(live);
+  entry.lives.add(live);
+  bySession.set(live.sessionId, live);
+  try {
+    await selectModel(live, input.request?.model ?? "");
+  } catch (error) {
+    await closeLive(live, "model select failed");
+    throw toAgentError(error);
+  }
+  live.startMs = Date.now() - began;
+  if (conversation !== null) {
+    log("info", "claude process start", {
+      conversation: conversation.id,
+      bot: conversation.bot,
+      account: entry.accountId,
+      session: live.sessionId,
+      reason,
+      startMs: live.startMs,
+      live: lives.size,
+    });
+  }
+  return live;
+}
+
+function listen(server: Server, path: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const finish = (run: () => void): void => {
+    const done = (run: () => void): void => {
       if (settled) return;
       settled = true;
       run();
     };
-    entry.server.once("error", (error) => {
-      finish(() => {
+    server.once("error", (error) => {
+      done(() => {
         reject(error);
       });
     });
-    entry.server.listen(socketPath(entry), () => {
-      finish(() => {
+    server.listen(path, () => {
+      done(() => {
         resolve();
       });
     });
   });
 }
 
-async function openSession(
-  entry: Entry,
-  cwd: string,
-): Promise<{ readonly sessionId: string; readonly raw: unknown }> {
-  clearIdle(entry);
-  entry.pendingText = "";
-  const result = await entry.peer.request("session/new", {
-    cwd,
-    mcpServers: [
-      {
-        name: CLAUDE_ENGINE.mcpServerName,
-        command: process.execPath,
-        args: [scriptPath("mcp-stdio")],
-        env: [{ name: "MARU_MCP_SOCKET", value: socketPath(entry) }],
-      },
-    ],
-    ...claudeSessionFields(),
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+    for (const connection of connections.get(server) ?? []) connection.destroy();
   });
-  const sessionId = text(field(result, "sessionId"));
-  if (sessionId === undefined)
-    throw new AgentError("session/new returned no session", null, null);
-  entry.sessionId = sessionId;
-  return { sessionId, raw: result };
 }
 
-async function selectModel(
-  entry: Entry,
-  raw: unknown,
-  model: string,
-): Promise<void> {
-  if (model.length === 0 || entry.sessionId === null) return;
-  const option = list(field(raw, "configOptions")).find(
+async function selectModel(live: Live, model: string): Promise<void> {
+  if (model.length === 0) return;
+  const option = list(field(live.raw, "configOptions")).find(
     (item) => text(field(item, "category")) === "model",
   );
   const configId = text(field(option, "id"));
   if (configId === undefined) return;
   try {
-    await entry.peer.request("session/set_config_option", {
-      sessionId: entry.sessionId,
+    await live.entry.peer.request("session/set_config_option", {
+      sessionId: live.sessionId,
       configId,
       value: model,
     });
@@ -477,70 +783,134 @@ async function selectModel(
   }
 }
 
-function onNotify(entry: Entry, method: string, params: unknown): void {
+function closeLive(live: Live, reason: string): Promise<void> {
+  if (live.closing !== undefined) return live.closing;
+  dropLive(live, reason);
+  const entry = live.entry;
+  live.closing = (async () => {
+    if (alive(entry) && !entry.stopped) {
+      await withTimeout(
+        entry.peer.request("session/close", { sessionId: live.sessionId }).catch(() => undefined),
+        KILL_AFTER_MS,
+      );
+    }
+    await closeServer(live.server);
+  })();
+  return live.closing;
+}
+
+function dropLive(live: Live, reason: string): void {
+  clearLiveIdle(live);
+  lives.delete(live);
+  live.entry.lives.delete(live);
+  if (bySession.get(live.sessionId) === live) bySession.delete(live.sessionId);
+  if (live.key !== null && byConversation.get(live.key) === live) {
+    byConversation.delete(live.key);
+    stoppedFor.set(live.key, `restart after ${reason}`);
+  }
+  if (live.conversation === null) return;
+  log("info", "claude process stop", {
+    conversation: live.conversation.id,
+    bot: live.conversation.bot,
+    session: live.sessionId,
+    reason,
+    ageMs: Date.now() - live.startedAt,
+    live: lives.size,
+  });
+}
+
+function withTimeout(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+function armLiveIdle(live: Live, ms: number): void {
+  clearLiveIdle(live);
+  const timer = setTimeout(() => {
+    live.idle = undefined;
+    if (!live.busy) void closeLive(live, "idle");
+  }, ms);
+  timer.unref();
+  live.idle = timer;
+}
+
+function clearLiveIdle(live: Live): void {
+  if (live.idle === undefined) return;
+  clearTimeout(live.idle);
+  live.idle = undefined;
+}
+
+function onNotify(method: string, params: unknown): void {
   if (method !== "session/update") return;
   const sessionId = text(field(params, "sessionId"));
-  if (sessionId === undefined || sessionId !== entry.sessionId) return;
+  if (sessionId === undefined) return;
+  const live = bySession.get(sessionId);
+  if (live === undefined || !live.busy) return;
   const update = field(params, "update");
   const kind = text(field(update, "sessionUpdate"));
-  entry.onActivity();
+  live.onActivity();
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
     const piece = text(field(content, "type")) === "text" ? (text(field(content, "text")) ?? "") : "";
     if (piece.length > 0) {
-      entry.pendingText += piece;
-      entry.onText(piece);
+      live.pendingText += piece;
+      live.onText(piece);
     }
     return;
   }
   if (kind === "usage_update") {
     const usage = readUsage(update);
-    if (usage !== null) entry.usage = usage;
-    reportRateLimit(entry, field(update, "_meta", CLAUDE_RATE_LIMIT_META));
+    if (usage !== null) live.usage = usage;
+    reportRateLimit(live, field(update, "_meta", CLAUDE_RATE_LIMIT_META));
     return;
   }
   if (kind === "tool_call" || kind === "tool_call_update")
-    noteToolCall(entry, kind, update);
+    noteToolCall(live, kind, update);
 }
 
-function noteToolCall(entry: Entry, kind: string, update: unknown): void {
+function noteToolCall(live: Live, kind: string, update: unknown): void {
   const id = text(field(update, "toolCallId"));
   if (id === undefined) return;
   const status = text(field(update, "status"));
   if (status === "completed" || status === "failed") {
-    entry.writing.delete(id);
-    if (entry.writing.size === 0) stopWriting(entry);
+    live.writing.delete(id);
+    if (live.writing.size === 0) stopWriting(live);
     return;
   }
-  if (kind === "tool_call") startWriting(entry, id);
+  if (kind === "tool_call") startWriting(live, id);
 }
 
-function startWriting(entry: Entry, id: string): void {
-  entry.writing.add(id);
-  if (entry.writingBeat !== undefined) return;
-  entry.writingSince = Date.now();
+function startWriting(live: Live, id: string): void {
+  live.writing.add(id);
+  if (live.writingBeat !== undefined) return;
+  live.writingSince = Date.now();
   const beat = setInterval(() => {
-    if (Date.now() - entry.writingSince > WRITING_MAX_MS) {
-      stopWriting(entry);
+    if (Date.now() - live.writingSince > WRITING_MAX_MS) {
+      stopWriting(live);
       return;
     }
-    entry.onActivity();
+    live.onActivity();
   }, writingBeatMs ?? WRITING_BEAT_MS);
   beat.unref();
-  entry.writingBeat = beat;
+  live.writingBeat = beat;
 }
 
-function stopWriting(entry: Entry): void {
-  entry.writing.clear();
-  if (entry.writingBeat === undefined) return;
-  clearInterval(entry.writingBeat);
-  entry.writingBeat = undefined;
+function stopWriting(live: Live): void {
+  live.writing.clear();
+  if (live.writingBeat === undefined) return;
+  clearInterval(live.writingBeat);
+  live.writingBeat = undefined;
 }
 
-function reportRateLimit(entry: Entry, info: unknown): void {
-  if (info === undefined || entry.onUsage === undefined) return;
+function reportRateLimit(live: Live, info: unknown): void {
+  if (info === undefined || live.onUsage === undefined) return;
   const windows = claudeUsageFromRateLimit(info, new Date());
-  if (windows.length > 0) entry.onUsage(windows);
+  if (windows.length > 0) live.onUsage(windows);
 }
 
 function answerPermission(method: string, params: unknown): Promise<unknown> {
@@ -563,7 +933,7 @@ function answerPermission(method: string, params: unknown): Promise<unknown> {
 }
 
 function mcpRequest(
-  entry: Entry,
+  live: Live | undefined,
   method: string,
   params: unknown,
 ): Promise<unknown> {
@@ -585,25 +955,28 @@ function mcpRequest(
     });
   }
   if (method === "ping") return Promise.resolve({});
-  if (method === "tools/call") return callTool(entry, params);
+  if (method === "tools/call") {
+    if (live === undefined) return Promise.reject(new RpcError(-32603, "the agent is not ready"));
+    return callTool(live, params);
+  }
   return Promise.reject(new RpcError(-32601, `no handler for ${method}`));
 }
 
-async function callTool(entry: Entry, params: unknown): Promise<unknown> {
+async function callTool(live: Live, params: unknown): Promise<unknown> {
   const name = text(field(params, "name")) ?? "";
-  const narration = entry.pendingText;
-  entry.pendingText = "";
-  if (narration.length > 0) entry.onTextTaken();
-  if (entry.limited) {
-    entry.callsAfterLimit += 1;
-    if (entry.callsAfterLimit <= CALLS_AFTER_LIMIT) return toolContent(STEP_LIMIT_NOTE, true);
-    cancelSession(entry);
-    scheduleKill(entry);
+  const narration = live.pendingText;
+  live.pendingText = "";
+  if (narration.length > 0) live.onTextTaken();
+  if (live.limited) {
+    live.callsAfterLimit += 1;
+    if (live.callsAfterLimit <= CALLS_AFTER_LIMIT) return toolContent(STEP_LIMIT_NOTE, true);
+    cancelSession(live);
+    scheduleKill(live);
     return toolContent(STEP_LIMIT_NOTE, true);
   }
-  stopWriting(entry);
-  entry.onActivity();
-  const run = entry.runTool;
+  stopWriting(live);
+  live.onActivity();
+  const run = live.runTool;
   if (run === undefined) return toolContent("tools are not available", true);
   try {
     const result = await run({
@@ -612,7 +985,7 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
       callId: text(field(params, "callId")) ?? "",
       narration,
     });
-    if (result.isError && result.text === STEP_LIMIT_NOTE) entry.limited = true;
+    if (result.isError && result.text === STEP_LIMIT_NOTE) live.limited = true;
     return toolContent(result.text, result.isError, result.content);
   } catch (error) {
     const message =
@@ -634,11 +1007,11 @@ function toolContent(
   return { content: [{ type: "text", text: body }, ...extra], isError };
 }
 
-function watchAbort(entry: Entry, signal: AbortSignal | undefined): () => void {
+function watchAbort(live: Live, signal: AbortSignal | undefined): () => void {
   if (signal === undefined) return () => undefined;
   const onAbort = (): void => {
-    cancelSession(entry);
-    scheduleKill(entry);
+    cancelSession(live);
+    scheduleKill(live);
   };
   if (signal.aborted) {
     onAbort();
@@ -650,43 +1023,40 @@ function watchAbort(entry: Entry, signal: AbortSignal | undefined): () => void {
   };
 }
 
-function scheduleKill(entry: Entry): void {
-  if (entry.abortTimers.length > 0) return;
+function scheduleKill(live: Live): void {
+  if (live.abortTimers.length > 0) return;
+  const entry = live.entry;
   const generation = entry.generation;
-  const term = setTimeout(() => {
-    if (entry.generation === generation && alive(entry))
-      entry.child.kill("SIGTERM");
+  const close = setTimeout(() => {
+    void closeLive(live, "turn stopped");
   }, CANCEL_GRACE_MS);
   const kill = setTimeout(() => {
-    if (entry.generation === generation && alive(entry))
-      entry.child.kill("SIGKILL");
+    const others = [...entry.lives].some((other) => other !== live && other.busy);
+    if (!others && entry.generation === generation && alive(entry))
+      void stopEntry(entry, "turn did not stop");
+    live.abandon(new AgentError("cancelled", null, "cancelled"));
   }, CANCEL_GRACE_MS + KILL_AFTER_MS);
-  entry.abortTimers.push(term, kill);
+  live.abortTimers.push(close, kill);
 }
 
-function cancelSession(entry: Entry): void {
-  const sessionId = entry.sessionId;
-  if (sessionId === null) return;
-  entry.peer.notify("session/cancel", { sessionId });
+function cancelSession(live: Live): void {
+  live.entry.peer.notify("session/cancel", { sessionId: live.sessionId });
 }
 
-async function finish(
-  entry: Entry,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  if (signal?.aborted === true || entry.stopped || !alive(entry)) {
-    await stopEntry(entry);
+async function finish(entry: Entry): Promise<void> {
+  if (entry.stopped || !alive(entry)) {
+    await stopEntry(entry, "agent exited");
     return;
   }
-  armIdle(entry);
+  if (entry.busy === 0) armIdle(entry);
 }
 
 function armIdle(entry: Entry): void {
   clearIdle(entry);
   const generation = entry.generation;
   const timer = setTimeout(() => {
-    if (entry.generation !== generation || entry.stopped) return;
-    void stopEntry(entry);
+    if (entry.generation !== generation || entry.stopped || entry.busy > 0) return;
+    void stopEntry(entry, "idle");
   }, entry.idleMs);
   timer.unref();
   entry.idle = timer;
@@ -698,30 +1068,32 @@ function clearIdle(entry: Entry): void {
   entry.idle = undefined;
 }
 
-function clearAbortTimers(entry: Entry): void {
-  for (const timer of entry.abortTimers) clearTimeout(timer);
-  entry.abortTimers = [];
+function clearAbortTimers(live: Live): void {
+  for (const timer of live.abortTimers) clearTimeout(timer);
+  live.abortTimers = [];
 }
 
-async function stopEntry(entry: Entry): Promise<void> {
+async function stopEntry(entry: Entry, reason: string): Promise<void> {
   if (entry.stopping !== undefined) return entry.stopping;
   entry.stopped = true;
   entry.generation += 1;
   clearIdle(entry);
   if (entries.get(entry.accountId) === entry) entries.delete(entry.accountId);
-  entry.stopping = killAndRemove(entry);
+  const owned = [...entry.lives];
+  for (const live of owned) {
+    clearAbortTimers(live);
+    if (live.closing !== undefined) continue;
+    dropLive(live, reason);
+    live.closing = closeServer(live.server);
+  }
+  entry.stopping = killAndRemove(entry, owned);
   await entry.stopping;
 }
 
-async function killAndRemove(entry: Entry): Promise<void> {
+async function killAndRemove(entry: Entry, owned: readonly Live[]): Promise<void> {
   await killChild(entry.child);
-  clearAbortTimers(entry);
   entry.peer.fail(new Error("the agent stopped"));
-  await new Promise<void>((resolve) => {
-    entry.server.close(() => {
-      resolve();
-    });
-  });
+  await Promise.all(owned.map((live) => live.closing ?? Promise.resolve()));
   await rm(entry.dir, { recursive: true, force: true });
 }
 
@@ -791,10 +1163,6 @@ function childEnv(extra: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
   return env;
 }
 
-function socketPath(entry: Entry): string {
-  return join(entry.dir, "mcp.sock");
-}
-
 function scriptPath(name: string): string {
   const here = fileURLToPath(import.meta.url);
   const ext = here.endsWith(".ts") ? ".ts" : ".js";
@@ -819,6 +1187,10 @@ function readUsage(value: unknown): AgentUsage | null {
   const output = field(value, "outputTokens") ?? field(value, "output");
   if (typeof input !== "number" || typeof output !== "number") return null;
   return { input, output };
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }
 
 function toAgentError(error: unknown): Error {

@@ -38,7 +38,7 @@ import type { ModelEvent, Provider } from "../types.js";
 import type { SecretStore } from "../../secrets/store.js";
 import { installToolRunner } from "../../tools/run.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
-import { setAgentWritingBeatMs } from "./pool.js";
+import { liveAgentProcesses, setAgentWritingBeatMs } from "./pool.js";
 import { runAgentTool } from "./turn.js";
 import {
   closeAgentProcesses,
@@ -242,7 +242,8 @@ describe("agent wire", () => {
     });
     expect(await settle(fixture.db, sent.turn)).toBe("stopped");
     await waitFor(() => exists(join(fixture.fakeDir, "cancel")));
-    await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
+    await waitFor(() => !processAlive(sessionPid(fixture.fakeDir)));
+    expect(processAlive(pidOf(fixture.fakeDir))).toBe(true);
   });
 
   it("stops an idle process and starts another for the next turn", async () => {
@@ -360,7 +361,8 @@ describe("agent wire", () => {
       text: "MARU_FAKE_WAIT",
     });
     expect(await settle(fixture.db, sent.turn, 15_000)).toBe("error");
-    await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
+    await waitFor(() => !processAlive(sessionPid(fixture.fakeDir)));
+    await waitFor(() => liveAgentProcesses() === 0);
   });
 
   it("does not call the CLI quiet while a tool call of the turn is still running", async () => {
@@ -844,6 +846,14 @@ function exists(path: string): boolean {
 
 function pidOf(fakeDir: string): number {
   return Number(readFileSync(join(fakeDir, "pid"), "utf8"));
+}
+
+function sessionPid(fakeDir: string): number {
+  if (!exists(join(fakeDir, "sessions.log"))) return 0;
+  const opened = readFileSync(join(fakeDir, "sessions.log"), "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("open "));
+  return Number(opened.at(-1)?.split(" ")[2]);
 }
 
 function processAlive(pid: number): boolean {
