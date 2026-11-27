@@ -11,6 +11,7 @@ import {
   type ControlsView,
   type ModelOption,
 } from '../../shared/session-settings'
+import { t, useT } from '../i18n'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
 import { Hint } from './ui'
@@ -19,7 +20,6 @@ import './composer-override.css'
 import './model-menu.css'
 
 const SCROLL_AFTER = 7
-const LOADING: Availability = { ok: false, reason: 'Loading chat settings…' }
 
 type Item = {
   id: string
@@ -51,7 +51,7 @@ function foldedModelItems(
     if (row.kind === 'older') {
       return {
         id: `older:${row.group}`,
-        label: 'Older models',
+        label: t('composer.olderModels'),
         ...(row.group ? { group: row.group } : {}),
         older: { group: row.group, open: row.open },
       }
@@ -62,7 +62,7 @@ function foldedModelItems(
       label: option.group ? (option.short ?? option.name) : option.name,
       disabledReason: option.unavailable,
       tooltip: modelIdOf(option.ref),
-      ...(option.isNew ? { badge: 'New' } : {}),
+      ...(option.isNew ? { badge: t('composer.newBadge') } : {}),
       ...(option.group ? { group: option.group } : {}),
     }
   })
@@ -76,14 +76,14 @@ function defaultMenuLabel(view: ControlsView): string {
   ).map((level) => level.id)
   const name = compactModelName(modelName(view, view.defaults.model))
   const effort = thinkingLabel(shownEffort(null, view.defaults.thinkingLevel, levels))
-  return `Use default (${name} · ${effort})`
+  return t('composer.useDefaultWith', { name, effort })
 }
 
-function gateFor(loaded: Loaded, saving = 'Saving…') {
+function gateFor(loaded: Loaded, saving = t('common.saving')) {
   return (availability: Availability): Availability => {
     if (loaded.status === 'failed') return { ok: false, reason: loaded.error }
     if (!availability.ok) return availability
-    if (loaded.status !== 'ready') return LOADING
+    if (loaded.status !== 'ready') return { ok: false, reason: t('composer.loadingSettings') }
     return loaded.saving ? { ok: false, reason: saving } : availability
   }
 }
@@ -134,13 +134,18 @@ export function ComposerOverride({
   menuOpen?: boolean
   onMenuOpenChange?: (open: boolean) => void
 }) {
+  const t = useT()
   const { loaded, access, settings, select, reload, revalidate } = model
   const container = usePortalContainer()
-  const gateModel = gateFor(loaded, 'Switching model…')
+  const gateModel = gateFor(loaded, t('composer.switchingModel'))
   const view = loaded.status === 'ready' ? loaded.view : null
   const defaults = view?.defaults
   const shownRef = view ? shownModelRef(settings.model, defaults?.model ?? null, view.models) : null
-  const rawName = view ? (shownRef ? modelName(view, shownRef) : 'Default model') : 'Model'
+  const rawName = view
+    ? shownRef
+      ? modelName(view, shownRef)
+      : t('composer.defaultModel')
+    : t('composer.model')
   const levels = view ? thinkingLevelsFor(view, shownRef) : []
   const effort = shownEffort(
     settings.thinkingLevel,
@@ -148,11 +153,11 @@ export function ComposerOverride({
     levels.map((level) => level.id),
   )
   const text = `${compactModelName(rawName)} · ${thinkingLabel(effort)}`
-  const label = `Model and effort: ${text}`
+  const label = t('composer.modelAndEffortWith', { text })
   const status = modelListStatus(loaded, () => reload(true))
   const availability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
-  const defaultText = view ? defaultMenuLabel(view) : 'Use default'
+  const defaultText = view ? defaultMenuLabel(view) : t('composer.useDefault')
   const [olderOpen, setOlderOpen] = useState<ReadonlySet<string>>(() => new Set())
   const models = foldedModelItems(view?.models ?? [], shownRef, olderOpen)
   const efforts: Item[] = levels.map((level) => ({
@@ -208,7 +213,7 @@ export function ComposerOverride({
             align="end"
             sideOffset={6}
             collisionPadding={8}
-            aria-label="Model and effort"
+            aria-label={t('composer.modelAndEffort')}
           >
             <DropdownMenu.Item
               className="menu-item"
@@ -224,7 +229,7 @@ export function ComposerOverride({
             >
               <DropdownMenu.RadioItem value={DEFAULT_CHOICE} className="menu-item choice-item">
                 <span className="choice-text">
-                  <span className="menu-item-title">Default</span>
+                  <span className="menu-item-title">{t('composer.default')}</span>
                   {view && (
                     <span className="choice-detail">
                       {compactModelName(modelName(view, defaults?.model ?? null))}
@@ -252,7 +257,7 @@ export function ComposerOverride({
                       }}
                     >
                       <Icon name={item.older.open ? 'chevronDown' : 'chevronRight'} size={14} />
-                      <span className="menu-item-title">Older models</span>
+                      <span className="menu-item-title">{t('composer.olderModels')}</span>
                     </DropdownMenu.Item>
                   ) : (
                     <MenuItem item={item} />
@@ -260,14 +265,16 @@ export function ComposerOverride({
                 </Fragment>
               ))}
             </DropdownMenu.RadioGroup>
-            <DropdownMenu.Label className="menu-group-label">Effort</DropdownMenu.Label>
+            <DropdownMenu.Label className="menu-group-label">
+              {t('composer.effort')}
+            </DropdownMenu.Label>
             <DropdownMenu.RadioGroup
               value={settings.thinkingLevel ?? DEFAULT_CHOICE}
               onValueChange={(id) => select({ thinkingLevel: id || null })}
             >
               <DropdownMenu.RadioItem value={DEFAULT_CHOICE} className="menu-item choice-item">
                 <span className="choice-text">
-                  <span className="menu-item-title">Default</span>
+                  <span className="menu-item-title">{t('composer.default')}</span>
                 </span>
                 <DropdownMenu.ItemIndicator className="choice-check">
                   <Icon name="check" size={14} />
@@ -286,7 +293,7 @@ export function ComposerOverride({
                 {status.onRetry && (
                   <DropdownMenu.Item className="menu-item" onSelect={status.onRetry}>
                     <Icon name="retry" size={14} />
-                    <span className="menu-item-title">Retry</span>
+                    <span className="menu-item-title">{t('common.retry')}</span>
                   </DropdownMenu.Item>
                 )}
               </>

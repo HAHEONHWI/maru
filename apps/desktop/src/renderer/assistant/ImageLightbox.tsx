@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useState } from 'react'
 import { PREVIEW_MAX_EDGE } from '../../shared/local-files'
 import type { PreviewImage } from './attachmentModel'
+import { useT } from '../i18n'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
 import { ImageActionMenu, type MenuAnchor } from './ImageActionMenu'
@@ -44,6 +45,7 @@ function LightboxBody({
   total: number
   onIndexChange(index: number): void
 }) {
+  const t = useT()
   const image = useLargeRendition(given)
   const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
@@ -66,13 +68,13 @@ function LightboxBody({
       <div className="lightbox-toolbar">
         <div className="lightbox-toolbar-group">
           <IconButton
-            label="Previous image"
+            label={t('composer.image.previous')}
             icon="chevronLeft"
             disabled={total < 2}
             onClick={() => onIndexChange((index - 1 + total) % total)}
           />
           <IconButton
-            label="Next image"
+            label={t('composer.image.next')}
             icon="chevronRight"
             disabled={total < 2}
             onClick={() => onIndexChange((index + 1) % total)}
@@ -83,19 +85,23 @@ function LightboxBody({
         </div>
         <div className="lightbox-toolbar-group">
           <IconButton
-            label={zoomed ? 'Fit image' : 'Zoom image'}
+            label={zoomed ? t('composer.image.fit') : t('composer.image.zoom')}
             icon={zoomed ? 'zoomOut' : 'zoomIn'}
             onClick={() => setZoomed((value) => !value)}
           />
-          <IconButton label="Save as…" icon="download" onClick={() => saveImageAs(image)} />
           <IconButton
-            label={copied ? 'Copied' : 'Copy image'}
+            label={t('composer.saveAs')}
+            icon="download"
+            onClick={() => saveImageAs(image)}
+          />
+          <IconButton
+            label={copied ? t('common.copied') : t('composer.image.copy')}
             icon={copied ? 'check' : 'copy'}
             onClick={() => copy(image)}
           />
           {openTarget && (
             <IconButton
-              label="Open in default app"
+              label={t('composer.image.openInDefaultApp')}
               icon={openTarget.kind === 'http' ? 'globe' : 'file'}
               onClick={() => {
                 void openImageTarget(openTarget)
@@ -104,7 +110,7 @@ function LightboxBody({
           )}
           {canReveal && (
             <IconButton
-              label="Reveal file"
+              label={t('composer.image.reveal')}
               icon="folder"
               onClick={() => {
                 void revealLocalImage(image.localPath)
@@ -112,14 +118,14 @@ function LightboxBody({
             />
           )}
           <Dialog.Close asChild>
-            <IconButton label="Close" icon="close" />
+            <IconButton label={t('common.close')} icon="close" />
           </Dialog.Close>
         </div>
       </div>
       <div className="lightbox-stage" data-zoomed={zoomed || undefined}>
         {broken ? (
           <div className="lightbox-fallback" role="status">
-            <p>Could not load this image.</p>
+            <p>{t('composer.image.loadFailed')}</p>
             <p className="lightbox-fallback-name">{image.name}</p>
           </div>
         ) : (

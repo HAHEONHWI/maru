@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react'
+import { useT } from '../i18n'
 import { dismissToast, listToasts, subscribeToasts } from './toasts'
 
 export function ToastHost() {
+  const t = useT()
   const toasts = useSyncExternalStore(subscribeToasts, listToasts, listToasts)
   if (toasts.length === 0) return null
   return (
@@ -27,10 +29,10 @@ export function ToastHost() {
             <button
               type="button"
               className="text-button"
-              aria-label="Dismiss"
+              aria-label={t('composer.toast.dismiss')}
               onClick={() => dismissToast(toast.id)}
             >
-              Dismiss
+              {t('composer.toast.dismiss')}
             </button>
           </div>
         </div>

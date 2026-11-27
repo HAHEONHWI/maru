@@ -2,6 +2,7 @@ import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
 import { writeClipboardImage, writeClipboardText } from '../clipboard'
 import { isRemoteMedia } from '../../shared/local-files'
+import { t } from '../i18n'
 import { localPathOf, type PreviewImage } from './attachmentModel'
 
 export type ImageCopyResult = 'image' | 'link'
@@ -47,11 +48,11 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<ImageCo
       await writeClipboardImage({ bytes: await pngBytesOf(image.src) })
       return 'image'
     } catch {
-      if (!remote) throw new Error('Could not copy this image.')
+      if (!remote) throw new Error(t('composer.image.copyFailed'))
     }
   }
   const link = image.openUrl ?? (remote ? image.src : null)
-  if (!link) throw new Error('Could not copy this image.')
+  if (!link) throw new Error(t('composer.image.copyFailed'))
   await writeClipboardText(link)
   return 'link'
 }

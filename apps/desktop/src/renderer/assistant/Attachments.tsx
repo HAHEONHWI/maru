@@ -36,6 +36,7 @@ import { Icon, type IconName } from './icons'
 import { ImageActionMenu } from './ImageActionMenu'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
+import { useT, type MessageKey } from '../i18n'
 import { Hint, IconButton } from './ui'
 import { ThreadContext } from './thread-context'
 import { useImageCopy } from './useImageCopy'
@@ -64,10 +65,10 @@ type ChipProps = {
 }
 
 const CARD_KINDS = {
-  html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'Page' },
-  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'Markdown' },
-  svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'Drawing' },
-} as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: string }>
+  html: { path: ARTIFACT_PAGE_PATH, icon: 'globe', label: 'composer.artifact.page' },
+  markdown: { path: ARTIFACT_MARKDOWN_PATH, icon: 'fileText', label: 'composer.artifact.markdown' },
+  svg: { path: ARTIFACT_SVG_PATH, icon: 'image', label: 'composer.artifact.drawing' },
+} as const satisfies Record<ArtifactKind, { path: string; icon: IconName; label: MessageKey }>
 
 function ArtifactCard({
   attachment,
@@ -78,10 +79,11 @@ function ArtifactCard({
   mediaId: string
   version?: ArtifactVersion
 }) {
+  const t = useT()
   const localPath = localPathOf(attachment)
   const documentId = attachment.document
   const card = documentId
-    ? { path: '', icon: 'fileText' as const, label: 'Document' }
+    ? { path: '', icon: 'fileText' as const, label: 'composer.artifact.document' as const }
     : CARD_KINDS[artifactKindOf(attachment) ?? 'html']
   const title = attachment.name.replace(/\.(?:html?|md|markdown|svg)$/i, '') || attachment.name
   const url = artifactUrl(mediaId, card.path || ARTIFACT_MARKDOWN_PATH)
@@ -89,7 +91,10 @@ function ArtifactCard({
   const versionText =
     documentId || !version || version.total < 2
       ? null
-      : `Version ${String(version.index)} of ${String(version.total)}${version.isLatest ? ' · Latest' : ''}`
+      : t(version.isLatest ? 'composer.artifact.versionLatest' : 'composer.artifact.version', {
+          index: version.index,
+          total: version.total,
+        })
 
   return (
     <li className="artifact-card">
@@ -100,16 +105,16 @@ function ArtifactCard({
         <span className="artifact-card-title">{title}</span>
         <span className="artifact-card-meta">
           {versionText && <>{versionText} · </>}
-          {card.label}
+          {t(card.label)}
           {attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
         </span>
       </span>
       {isRemoteMedia(localPath) && (
-        <Hint label="Save as…">
+        <Hint label={t('composer.saveAs')}>
           <button
             type="button"
             className="attachment-chip-more"
-            aria-label={`Save ${attachment.name}`}
+            aria-label={t('composer.saveFile', { name: attachment.name })}
             onClick={() => {
               void saveArtifactDownload(mediaId, attachment.name, artifactZipName(title))
             }}
@@ -122,7 +127,7 @@ function ArtifactCard({
         type="button"
         className="text-button"
         data-variant="primary"
-        aria-label={`Open ${title}`}
+        aria-label={t('composer.openFile', { name: title })}
         onClick={() => {
           if (documentId) {
             openDocumentTab(documentId)
@@ -132,7 +137,7 @@ function ArtifactCard({
           openArtifactVersion(url, version?.siblingUrls ?? [], { name: title })
         }}
       >
-        Open
+        {t('common.open')}
       </button>
     </li>
   )
@@ -150,6 +155,7 @@ function drawingUrlOf(attachment: AttachmentInfo): string | null {
 }
 
 function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) {
+  const t = useT()
   const kind = fileKindOf(attachment)
   const localPath = localPathOf(attachment)
   const http = attachment.url && isHttpUrl(attachment.url) ? attachment.url : null
@@ -176,21 +182,21 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
           onClick={() => {
             void openAttachment(attachment)
           }}
-          aria-label={`Open ${attachment.name}`}
+          aria-label={t('composer.openFile', { name: attachment.name })}
         >
           {body}
         </button>
       ) : (
-        <span className="attachment-chip-static" title="File is not available on this device">
+        <span className="attachment-chip-static" title={t('composer.fileUnavailable')}>
           {body}
         </span>
       )}
       {canReveal && (
-        <Hint label="Reveal in folder">
+        <Hint label={t('composer.revealInFolder')}>
           <button
             type="button"
             className="attachment-chip-more"
-            aria-label={`Reveal ${attachment.name} in folder`}
+            aria-label={t('composer.revealFileInFolder', { name: attachment.name })}
             onClick={() => {
               void revealAttachment(attachment)
             }}
@@ -200,11 +206,11 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
         </Hint>
       )}
       {remote && (
-        <Hint label="Save as…">
+        <Hint label={t('composer.saveAs')}>
           <button
             type="button"
             className="attachment-chip-more"
-            aria-label={`Save ${attachment.name}`}
+            aria-label={t('composer.saveFile', { name: attachment.name })}
             onClick={() => {
               void window.maru?.localFiles?.save(localPath, attachment.name)
             }}
@@ -217,7 +223,7 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
         <button
           type="button"
           className="chip-remove"
-          aria-label={`Remove ${attachment.name}`}
+          aria-label={t('composer.removeFile', { name: attachment.name })}
           onClick={onRemove}
         >
           <Icon name="close" size={12} />
@@ -252,6 +258,7 @@ function ImageThumb({
   actions = false,
   layout,
 }: ThumbProps) {
+  const t = useT()
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
   const drawingUrl = drawingUrlOf(attachment)
@@ -365,7 +372,7 @@ function ImageThumb({
                 }
               : undefined
           }
-          aria-label={`Open ${attachment.name}`}
+          aria-label={t('composer.openFile', { name: attachment.name })}
           aria-busy={!displaySrc || undefined}
           aria-haspopup={actions ? 'menu' : undefined}
           disabled={!displaySrc}
@@ -390,17 +397,17 @@ function ImageThumb({
           <div
             className="attachment-thumb-actions"
             role="group"
-            aria-label={`Actions for ${attachment.name}`}
+            aria-label={t('composer.image.actionsFor', { name: attachment.name })}
           >
             <IconButton
-              label={copied ? 'Copied' : 'Copy image'}
+              label={copied ? t('common.copied') : t('composer.image.copy')}
               icon={copied ? 'check' : 'copy'}
               iconSize={13}
               className="icon-button attachment-thumb-action attachment-thumb-action-direct"
               onClick={() => copy(image)}
             />
             <IconButton
-              label="Save as…"
+              label={t('composer.saveAs')}
               icon="download"
               iconSize={13}
               className="icon-button attachment-thumb-action attachment-thumb-action-direct"
@@ -408,7 +415,7 @@ function ImageThumb({
             />
             {openTarget && (
               <IconButton
-                label="Open in default app"
+                label={t('composer.image.openInDefaultApp')}
                 icon={openTarget.kind === 'http' ? 'globe' : 'file'}
                 iconSize={13}
                 className="icon-button attachment-thumb-action attachment-thumb-action-direct"
@@ -419,7 +426,7 @@ function ImageThumb({
             )}
             {canReveal && (
               <IconButton
-                label="Reveal file"
+                label={t('composer.image.reveal')}
                 icon="folder"
                 iconSize={13}
                 className="icon-button attachment-thumb-action attachment-thumb-action-direct"
@@ -430,7 +437,7 @@ function ImageThumb({
             )}
             {drawingUrl && (
               <IconButton
-                label="Open drawing"
+                label={t('composer.image.openDrawing')}
                 icon="image"
                 iconSize={13}
                 className="icon-button attachment-thumb-action attachment-thumb-action-direct"
@@ -438,7 +445,7 @@ function ImageThumb({
               />
             )}
             <IconButton
-              label="More actions"
+              label={t('composer.moreActions')}
               icon="more"
               iconSize={13}
               className="icon-button attachment-thumb-action attachment-thumb-action-more"
@@ -454,7 +461,7 @@ function ImageThumb({
         <button
           type="button"
           className="chip-remove attachment-thumb-remove"
-          aria-label={`Remove ${attachment.name}`}
+          aria-label={t('composer.removeFile', { name: attachment.name })}
           onClick={onRemove}
         >
           <Icon name="close" size={12} />

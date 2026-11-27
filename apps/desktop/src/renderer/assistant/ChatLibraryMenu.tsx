@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useState } from 'react'
+import { useT, type MessageKey } from '../i18n'
 import { useAssistantState, useNow } from './context'
 import { formatAge, formatBytes } from './format'
 import { Icon } from './icons'
@@ -21,6 +22,7 @@ export function ChatLibraryMenu({
   onOpenChange?: (open: boolean) => void
   trigger?: boolean
 } = {}) {
+  const t = useT()
   const state = useAssistantState()
   const [uncontrolled, setUncontrolled] = useState(false)
   const [filter, setFilter] = useState<LibraryFilter>('all')
@@ -50,7 +52,7 @@ export function ChatLibraryMenu({
         <Dialog.Trigger asChild>
           <IconButton
             className="pane-header-button"
-            label="Library"
+            label={t('composer.library')}
             icon="file"
             iconSize={14}
             size="sm"
@@ -60,14 +62,14 @@ export function ChatLibraryMenu({
       <Dialog.Portal>
         <Dialog.Overlay className="runs-dialog-overlay" />
         <Dialog.Content className="pane-library-dialog" aria-describedby={undefined}>
-          <Dialog.Title className="pane-library-title">Library</Dialog.Title>
-          <div className="filter-chips" role="group" aria-label="Filter files">
+          <Dialog.Title className="pane-library-title">{t('composer.library')}</Dialog.Title>
+          <div className="filter-chips" role="group" aria-label={t('composer.library.filter')}>
             {(
               [
-                ['all', 'All'],
-                ['media', 'Media'],
-                ['files', 'Files'],
-              ] as const
+                ['all', 'composer.library.all'],
+                ['media', 'composer.library.media'],
+                ['files', 'composer.library.files'],
+              ] as const satisfies readonly (readonly [LibraryFilter, MessageKey])[]
             ).map(([id, label]) => (
               <button
                 key={id}
@@ -76,12 +78,12 @@ export function ChatLibraryMenu({
                 aria-pressed={filter === id}
                 onClick={() => setFilter(id)}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
           {shown.length === 0 ? (
-            <p className="rail-empty">Files shared in this chat show up here.</p>
+            <p className="rail-empty">{t('composer.library.empty')}</p>
           ) : (
             <ul className="library-list">
               {shown.map(({ key, attachment, timestamp }) => (
@@ -102,7 +104,7 @@ export function ChatLibraryMenu({
           <div className="pane-library-actions">
             <Dialog.Close asChild>
               <button type="button" className="runs-button">
-                Close
+                {t('common.close')}
               </button>
             </Dialog.Close>
           </div>

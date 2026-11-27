@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { useT } from '../i18n'
 import { Icon } from './icons'
 import {
   messageQueueStore,
@@ -52,6 +53,7 @@ function QueueRow({
   onReorder(from: number, to: number): void
   onSendNow(): void
 }) {
+  const t = useT()
   const rowRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
   const [draft, setDraft] = useState<string | null>(null)
@@ -131,7 +133,7 @@ function QueueRow({
       className="message-queue-item"
       role="option"
       aria-selected="false"
-      aria-label={`Queued message ${index + 1} of ${total}`}
+      aria-label={t('composer.queue.item', { index: index + 1, total })}
       tabIndex={0}
       onKeyDown={onKeyDown}
       onDragOver={onDragOver}
@@ -141,7 +143,7 @@ function QueueRow({
       <button
         type="button"
         className="message-queue-handle"
-        aria-label={`Reorder queued message ${index + 1}`}
+        aria-label={t('composer.queue.reorder', { index: index + 1 })}
         draggable
         onDragStart={onDragStart}
       >
@@ -155,7 +157,7 @@ function QueueRow({
         readOnly={!editing}
         tabIndex={editing ? 0 : -1}
         data-editing={editing || undefined}
-        aria-label={`Edit queued message ${index + 1}`}
+        aria-label={t('composer.queue.edit', { index: index + 1 })}
         onClick={startEditing}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => finishEditing(true)}
@@ -173,7 +175,7 @@ function QueueRow({
       />
       <div className="message-queue-actions">
         <IconButton
-          label="Move up"
+          label={t('composer.queue.moveUp')}
           icon="chevronUp"
           iconSize={14}
           size="sm"
@@ -181,7 +183,7 @@ function QueueRow({
           onClick={() => onMove(-1)}
         />
         <IconButton
-          label="Move down"
+          label={t('composer.queue.moveDown')}
           icon="chevronDown"
           iconSize={14}
           size="sm"
@@ -189,10 +191,10 @@ function QueueRow({
           onClick={() => onMove(1)}
         />
         <button type="button" className="message-queue-send-now" onClick={onSendNow}>
-          Send now
+          {t('composer.queue.sendNow')}
         </button>
         <IconButton
-          label={`Edit queued message ${index + 1}`}
+          label={t('composer.queue.edit', { index: index + 1 })}
           icon="edit"
           iconSize={14}
           size="sm"
@@ -200,7 +202,7 @@ function QueueRow({
           onClick={startEditing}
         />
         <IconButton
-          label="Remove from queue"
+          label={t('composer.queue.remove')}
           icon="close"
           iconSize={12}
           size="sm"
@@ -216,6 +218,7 @@ export function MessageQueue({
   store = messageQueueStore,
   onSendNow,
 }: Props): ReactNode {
+  const t = useT()
   const queue = useSessionQueue(sessionKey, store)
   const dragFromRef = useRef<number | null>(null)
   if (queue.length === 0) return null
@@ -224,11 +227,11 @@ export function MessageQueue({
     <div className="message-queue" data-testid="message-queue">
       <div className="message-queue-header">
         <span className="message-queue-title">
-          {queue.length === 1 ? '1 queued' : `${queue.length} queued`}
+          {t('composer.queue.count', { count: queue.length })}
         </span>
-        <span className="message-queue-hint">Sends when the run finishes</span>
+        <span className="message-queue-hint">{t('composer.queue.hint')}</span>
       </div>
-      <div className="message-queue-list" role="listbox" aria-label="Message queue">
+      <div className="message-queue-list" role="listbox" aria-label={t('composer.queue.label')}>
         {queue.map((item, index) => (
           <QueueRow
             key={item.id}

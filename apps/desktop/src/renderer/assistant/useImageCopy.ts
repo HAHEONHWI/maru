@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '../i18n'
 import { copyImageToClipboard } from './imageActions'
 import type { PreviewImage } from './attachmentModel'
 import { showToast } from './toasts'
@@ -8,12 +9,12 @@ export function useImageCopy() {
   const copy = (image: PreviewImage) => {
     void copyImageToClipboard(image)
       .then((result) => {
-        if (result === 'link') showToast('Copied image link (the image itself could not be read)')
+        if (result === 'link') showToast(t('composer.image.copiedLink'))
         setCopied(true)
         window.setTimeout(() => setCopied(false), 1200)
       })
       .catch(() => {
-        showToast("Couldn't copy image")
+        showToast(t('composer.image.copyFailedToast'))
       })
   }
   return { copied, copy, reset: () => setCopied(false) }
