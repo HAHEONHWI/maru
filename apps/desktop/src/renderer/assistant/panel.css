@@ -853,6 +853,23 @@ html:lang(ko)
   font-weight: var(--weight-medium);
 }
 
+.message-routine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  margin-bottom: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.message-routine-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .typing-row {
   display: flex;
   flex-direction: column;

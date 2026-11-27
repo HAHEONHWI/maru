@@ -415,6 +415,14 @@ export const Bubble = memo(function Bubble({
           <span className="message-speaker-name">{sender}</span>
         </div>
       )}
+      {message.routineLabel && (
+        <div className="message-routine">
+          <Icon name="clock" size={12} />
+          <span className="message-routine-name">
+            {t('chat.message.routine', { name: message.routineLabel })}
+          </span>
+        </div>
+      )}
       <ReplyQuote message={message} />
       {images.length > 0 && (
         <AttachmentList

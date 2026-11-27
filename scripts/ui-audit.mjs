@@ -357,16 +357,22 @@ export const STATES = [
   },
   { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
   {
+    id: "routine-message",
+    scenario: "server",
+    enter: ["routine-card", "message"],
+    reveal: ".message-routine",
+  },
+  {
     id: "routine-card",
     scenario: "server",
     enter: ["routine-card", "collapsed"],
-    reveal: ".briefing-card:not([data-state='error'])",
+    reveal: ".briefing-card",
   },
   {
     id: "routine-card-open",
     scenario: "server",
     enter: ["routine-card", "open"],
-    reveal: ".briefing-card:not([data-state='error']) .work",
+    reveal: ".briefing-card .work",
   },
   {
     id: "routine-card-error",
@@ -1946,8 +1952,10 @@ export async function enterState(action, arg, mac) {
     );
     bot.click();
     await wait(
-      () => document.querySelectorAll(".thread-scroll .briefing-card").length === 2,
-      "two routine cards",
+      () =>
+        document.querySelectorAll(".thread-scroll .briefing-card").length === 1 &&
+        document.querySelector(".thread-scroll .message-routine"),
+      "routine card and routine message",
     );
     if (action === "routine-dialog") {
       const routine = {
@@ -1991,23 +1999,21 @@ export async function enterState(action, arg, mac) {
         "activity rail hidden",
       );
     }
-    const card = document.querySelector(
-      arg === "error"
-        ? ".briefing-card[data-state='error']"
-        : ".briefing-card:not([data-state='error'])",
-    );
+    const card = document.querySelector(".briefing-card");
     if (arg === "collapsed") {
       card.querySelector(".briefing-card-toggle").click();
       await wait(
         () =>
-          card.querySelector(".briefing-card-toggle[aria-label='Expand Morning digest']"),
+          card.querySelector(
+            ".briefing-card-toggle[aria-label='Expand Check the deploy queue']",
+          ),
         "collapsed routine card",
       );
     }
     if (arg === "open") {
       card.querySelector(".work-toggle").click();
       await wait(
-        () => card.querySelectorAll(".step-list .step").length === 3,
+        () => card.querySelectorAll(".step-list .step").length === 1,
         "routine card steps",
       );
     }

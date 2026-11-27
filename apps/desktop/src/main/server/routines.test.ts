@@ -259,11 +259,11 @@ describe('Maru Server routines', () => {
 })
 
 describe('Maru Server routine cards', () => {
-  it('shows a card with the steps of its run instead of a separate work trace', async () => {
+  it('shows a finished run as a bot message with a routine label, without its steps', async () => {
     const h = await setup([routine('brief', { name: 'Morning brief' })])
     await h.chat.openSession(KEY)
 
-    const { turn, card } = h.server.runRoutine('brief', {
+    const { card } = h.server.runRoutine('brief', {
       steps: [
         { id: 'step-mail', tool: 'mail.search', summary: 'Read 4 new mails' },
         { id: 'step-cal', tool: 'calendar.list', summary: 'Read today' },
@@ -271,27 +271,14 @@ describe('Maru Server routine cards', () => {
       text: 'Two meetings today.',
     })
 
-    await vi.waitFor(() => expect(h.lastMessage(card.id)?.card).toBeDefined())
-    expect(h.lastMessage(card.id)).toMatchObject({
-      role: 'assistant',
-      text: 'Two meetings today.',
-      card: { routine: 'brief', name: 'Morning brief', error: false },
-    })
-    expect(h.lastMessage(card.id)?.card?.steps.map((step) => step.title)).toEqual([
-      'Read 4 new mails',
-      'Read today',
-    ])
+    await vi.waitFor(() => expect(h.lastMessage(card.id)?.routineLabel).toBe('Morning brief'))
+    expect(h.lastMessage(card.id)).toMatchObject({ role: 'assistant', text: 'Two meetings today.' })
+    expect(h.lastMessage(card.id)?.card).toBeUndefined()
     expect(h.messages().some((message) => message.id.startsWith('step-'))).toBe(false)
-    await vi.waitFor(() => {
-      const run = h.pushes
-        .flatMap((push) => (push.type === 'run' ? [push.run] : []))
-        .findLast((candidate) => candidate.runId === turn.id)
-      expect(run).toMatchObject({ state: 'done', steps: [] })
-    })
 
     const history = await h.chat.openSession(KEY)
     const shown = history.messages.find((message) => message.id === card.id)
-    expect(shown?.card?.steps.map((step) => step.id)).toEqual(['step-mail', 'step-cal'])
+    expect(shown).toMatchObject({ routineLabel: 'Morning brief', text: 'Two meetings today.' })
     expect(history.messages.some((message) => message.id.startsWith('step-'))).toBe(false)
   })
 
@@ -320,11 +307,13 @@ describe('Maru Server routine cards', () => {
     })
   })
 
-  it('names a card whose routine was deleted as a routine', async () => {
+  it('names a message whose routine was deleted as a routine', async () => {
     const h = await setup([routine('gone', { name: 'Gone soon' })])
     h.server.runRoutine('gone', { text: 'Done.' })
     await h.invoke(ASSISTANT_CHANNELS.deleteRoutine, 'gone')
     const history = await h.chat.openSession(KEY)
-    expect(history.messages.find((message) => message.card)?.card?.name).toBe('Routine')
+    expect(history.messages.find((message) => message.text === 'Done.')?.routineLabel).toBe(
+      'Routine',
+    )
   })
 })
