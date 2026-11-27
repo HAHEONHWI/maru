@@ -1,19 +1,25 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { desktopBotFromRef } from '../../shared/linux-desktop'
 import { setDesktopPaneBot } from '../workspace/workspaceStore'
+import { useT, type MessageKey } from '../i18n'
 import './desktop-live.css'
 
 const BOT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/
 
 export function DesktopLivePane({ paneId, refValue }: { paneId: string; refValue: string }) {
+  const t = useT()
   const bot = desktopBotFromRef(refValue)
   const [url, setUrl] = useState('')
   const [paused, setPaused] = useState(false)
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<string | { readonly key: MessageKey }>('')
   const [draft, setDraft] = useState('')
   const api = window.maru?.linuxDesktop
   const unavailable = bot.length > 0 && api === undefined
-  const shown = unavailable ? 'Desktop view is unavailable.' : problem
+  const shown = unavailable
+    ? t('workspace.desktop.unavailable')
+    : typeof problem === 'string'
+      ? problem
+      : t(problem.key)
 
   useEffect(() => {
     if (bot.length === 0 || api === undefined) return undefined
@@ -24,7 +30,7 @@ export function DesktopLivePane({ paneId, refValue }: { paneId: string; refValue
         setProblem(result.error)
         return
       }
-      setProblem(result.url.length === 0 ? 'The stream is on the device.' : '')
+      setProblem(result.url.length === 0 ? { key: 'workspace.desktop.onDevice' } : '')
       setUrl(result.url)
       setPaused(result.paused)
     })
@@ -48,7 +54,7 @@ export function DesktopLivePane({ paneId, refValue }: { paneId: string; refValue
   function open(event: FormEvent): void {
     event.preventDefault()
     if (!BOT_ID.test(draft)) {
-      setProblem('Enter a bot id.')
+      setProblem({ key: 'workspace.desktop.enterBotId' })
       return
     }
     setProblem('')
@@ -59,11 +65,11 @@ export function DesktopLivePane({ paneId, refValue }: { paneId: string; refValue
     return (
       <form className="desktop-live-form" onSubmit={open}>
         <label>
-          Bot
+          {t('workspace.desktop.bot')}
           <input value={draft} onChange={(event) => setDraft(event.target.value)} />
         </label>
-        <button type="submit">Open</button>
-        {problem ? <p className="desktop-live-problem">{problem}</p> : null}
+        <button type="submit">{t('common.open')}</button>
+        {shown ? <p className="desktop-live-problem">{shown}</p> : null}
       </form>
     )
   }
@@ -72,16 +78,16 @@ export function DesktopLivePane({ paneId, refValue }: { paneId: string; refValue
     <div className="desktop-live">
       <div className="desktop-live-bar">
         <button type="button" onClick={() => void change('takeover')} disabled={paused}>
-          Take over
+          {t('workspace.desktop.takeOver')}
         </button>
         <button type="button" onClick={() => void change('handback')} disabled={!paused}>
-          Hand back
+          {t('workspace.desktop.handBack')}
         </button>
       </div>
       {shown ? <p className="desktop-live-problem">{shown}</p> : null}
       <iframe
         className="desktop-live-frame"
-        title="Desktop"
+        title={t('workspace.desktop.frame')}
         src={url || 'about:blank'}
         sandbox="allow-scripts allow-forms allow-popups allow-downloads"
       />

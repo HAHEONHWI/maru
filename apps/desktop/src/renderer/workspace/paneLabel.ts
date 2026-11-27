@@ -6,14 +6,19 @@ import { artifactPaneTitle } from './artifactTabNames'
 import type { IconName } from '../assistant/icons'
 import { documentTabTitle } from '../artifacts/catalog'
 import type { PaneKind, PaneNode } from './splitTree'
+import { t, type MessageKey } from '../i18n'
 
-const KIND_LABEL: Record<PaneKind, string> = {
-  chat: 'Chat',
-  terminal: 'Terminal',
-  run: 'Run',
-  browser: 'Browser',
-  new: 'New pane',
-  artifact: 'Artifact',
+const KIND_LABEL: Record<PaneKind, MessageKey> = {
+  chat: 'workspace.kind.chat',
+  terminal: 'workspace.kind.terminal',
+  run: 'workspace.kind.run',
+  browser: 'workspace.kind.browser',
+  new: 'workspace.kind.new',
+  artifact: 'workspace.kind.artifact',
+}
+
+export function paneKindLabel(kind: PaneKind): string {
+  return t(KIND_LABEL[kind])
 }
 
 export function paneAccessibleName(
@@ -21,7 +26,7 @@ export function paneAccessibleName(
   title: string,
   location?: string | null,
 ): string {
-  const base = `${KIND_LABEL[kind]}: ${title}`
+  const base = `${paneKindLabel(kind)}: ${title}`
   if ((kind === 'terminal' || kind === 'run') && location) {
     return `${base}, ${location}`
   }
@@ -40,21 +45,21 @@ export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null)
   if (pane.kind === 'browser') {
     if (isDesktopRef(pane.ref)) return desktopPaneTitle(pane.ref)
     if (pane.ref && isArtifactUrl(pane.ref)) return artifactPaneTitle(pane)
-    return (pane.ref && hostOf(pane.ref)) || 'New tab'
+    return (pane.ref && hostOf(pane.ref)) || t('workspace.newTab')
   }
-  if (pane.kind === 'new') return 'New tab'
-  if (pane.kind === 'artifact' && pane.ref === 'list') return 'Artifacts'
+  if (pane.kind === 'new') return t('workspace.newTab')
+  if (pane.kind === 'artifact' && pane.ref === 'list') return t('workspace.artifacts')
   if (pane.kind === 'artifact' && fileUrlFromRef(pane.ref)) return artifactPaneTitle(pane)
   if (pane.kind === 'artifact') return documentTabTitle(documentIdFromRef(pane.ref))
   if (pane.kind === 'terminal' || pane.kind === 'run') {
     const ref = parseSessionKey(pane.ref)
-    if (!ref) return KIND_LABEL[pane.kind]
+    if (!ref) return paneKindLabel(pane.kind)
     if (pane.kind === 'terminal') {
       return listing?.terminals.find((terminal) => terminal.key === pane.ref)?.name ?? ref.id
     }
     return listing?.runs.find((run) => run.key === pane.ref)?.name ?? runName(ref.id)
   }
-  return KIND_LABEL[pane.kind]
+  return paneKindLabel(pane.kind)
 }
 
 export function tabElementId(paneId: string): string {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useT } from '../../i18n'
 
 export interface FindBarProps {
   readonly query: string
@@ -17,6 +18,7 @@ export function FindBar({
   onPrevious,
   onClose,
 }: FindBarProps) {
+  const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -25,14 +27,14 @@ export function FindBar({
   }, [])
 
   return (
-    <div className="runs-find" role="search" aria-label="Find in terminal">
+    <div className="runs-find" role="search" aria-label={t('runs.find.label')}>
       <input
         ref={inputRef}
         className="runs-find-input"
         type="search"
         value={query}
-        placeholder="Find"
-        aria-label="Find in terminal"
+        placeholder={t('runs.find')}
+        aria-label={t('runs.find.label')}
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
@@ -56,15 +58,25 @@ export function FindBar({
       <button
         type="button"
         className="runs-button"
-        aria-label="Previous match"
+        aria-label={t('runs.find.previous')}
         onClick={onPrevious}
       >
         ↑
       </button>
-      <button type="button" className="runs-button" aria-label="Next match" onClick={onNext}>
+      <button
+        type="button"
+        className="runs-button"
+        aria-label={t('runs.find.next')}
+        onClick={onNext}
+      >
         ↓
       </button>
-      <button type="button" className="runs-button" aria-label="Close find" onClick={onClose}>
+      <button
+        type="button"
+        className="runs-button"
+        aria-label={t('runs.find.close')}
+        onClick={onClose}
+      >
         ×
       </button>
     </div>

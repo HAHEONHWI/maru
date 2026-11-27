@@ -1,3 +1,4 @@
+import { t, type MessageKey } from '../../shared/i18n'
 import type { NotificationSettings } from '../../shared/notifications'
 
 export type NoticeKind =
@@ -20,15 +21,15 @@ export type Notice = {
 
 export type ShownNotice = { title: string; body: string; sessionKey: string; silent: boolean }
 
-const QUIET_BODY: Record<NoticeKind, string> = {
-  reply: 'New message',
-  'worker-done': 'Worker finished',
-  'worker-failed': 'Worker failed',
-  'needs-input': 'Needs your input',
-  'turn-failed': 'Reply failed',
-  worker: 'Worker update',
-  approval: 'Needs your approval',
-  backup: 'Backup failed',
+const QUIET_BODY: Record<NoticeKind, MessageKey> = {
+  reply: 'workspace.osNotice.reply',
+  'worker-done': 'workspace.osNotice.workerDone',
+  'worker-failed': 'workspace.osNotice.workerFailed',
+  'needs-input': 'workspace.osNotice.needsInput',
+  'turn-failed': 'workspace.osNotice.turnFailed',
+  worker: 'workspace.osNotice.worker',
+  approval: 'workspace.osNotice.approval',
+  backup: 'workspace.osNotice.backup',
 }
 
 export type NoticeContext = {
@@ -45,7 +46,7 @@ export function gateNotice(notice: Notice, context: NoticeContext): ShownNotice 
   if (focused && openKey === notice.sessionKey) return null
   return {
     title: notice.title,
-    body: settings.preview ? notice.body : QUIET_BODY[notice.kind],
+    body: settings.preview ? notice.body : t(QUIET_BODY[notice.kind]),
     sessionKey: notice.sessionKey,
     silent: !settings.sound,
   }

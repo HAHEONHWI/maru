@@ -26,6 +26,7 @@ import {
   moveTab,
   openNewTab,
 } from './workspaceStore'
+import { useT } from '../i18n'
 
 function focusContent(paneId: string | null): void {
   if (!paneId) return
@@ -40,6 +41,7 @@ function focusTabButton(paneId: string | undefined): void {
 }
 
 export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean }) {
+  const t = useT()
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const { listing } = useRuns()
   useArtifactTabNames()
@@ -124,7 +126,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <div className="workspace-tab-list" role="tablist" aria-label="Tabs">
+      <div className="workspace-tab-list" role="tablist" aria-label={t('workspace.tabs')}>
         {group.tabs.map((tab, index) => {
           const active = tab.id === group.activeId
           const title = paneTabTitle(tab, listing)
@@ -185,20 +187,20 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
                     <DropdownMenu.Item className="menu-item" onSelect={() => detachTab(tab.id)}>
-                      Move to new pane
+                      {t('workspace.tab.moveToPane')}
                     </DropdownMenu.Item>
                     <DropdownMenu.Item
                       className="menu-item"
                       onSelect={() => detachTab(tab.id, { kind: 'window', title })}
                     >
-                      Move to window
+                      {t('workspace.tab.moveToWindow')}
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator className="menu-separator" />
                     <DropdownMenu.Item
                       className="menu-item"
                       onSelect={() => closeTabOrPane(tab.id)}
                     >
-                      Close tab
+                      {t('workspace.tab.close')}
                     </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
@@ -206,7 +208,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
               <button
                 type="button"
                 className="workspace-tab-close"
-                aria-label={`Close ${title}`}
+                aria-label={t('workspace.tab.closeNamed', { title })}
                 tabIndex={-1}
                 onClick={() => closeTabOrPane(tab.id)}
               >
@@ -218,7 +220,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
       </div>
       <IconButton
         className="pane-header-button workspace-tab-new"
-        label="New tab"
+        label={t('workspace.newTab')}
         icon="plus"
         iconSize={14}
         size="sm"

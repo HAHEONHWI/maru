@@ -28,6 +28,7 @@ import {
 } from './splitTree'
 import { tabElementId, tabPanelId } from './paneLabel'
 import { TabDragLayer } from './TabDragLayer'
+import { useT } from '../i18n'
 import { TabStrip } from './TabStrip'
 import { cancelTabDrag, useTabDrag } from './tabDrag'
 import { focusPaneContent } from './focusPaneContent'
@@ -173,6 +174,7 @@ function SplitView({
   maximizedPaneId: string | null
   onDragChange: (dragging: boolean) => void
 }): ReactNode {
+  const t = useT()
   if (isPane(node)) {
     return (
       <PaneSlot
@@ -220,7 +222,9 @@ function SplitView({
           key={`${node.id}-gutter-${index}`}
           orientation={orientation}
           label={
-            orientation === 'vertical' ? 'Resize panes horizontally' : 'Resize panes vertically'
+            orientation === 'vertical'
+              ? t('workspace.split.horizontal')
+              : t('workspace.split.vertical')
           }
           index={index}
           sizes={node.sizes}
@@ -260,6 +264,7 @@ export function Workspace({
   onNewBot?(): void
   onOpenAccount?(): void
 }) {
+  const t = useT()
   const workspace = useWorkspaceState()
   const assistant = useAssistantState()
   const { store } = useAssistant()
@@ -364,7 +369,7 @@ export function Workspace({
       ref={root}
       className="workspace"
       role="group"
-      aria-label="Workspace"
+      aria-label={t('workspace.label')}
       aria-keyshortcuts={keyshortcuts}
       tabIndex={-1}
       data-pane-count={panes.length}
@@ -381,7 +386,7 @@ export function Workspace({
             className="link-button"
             onClick={() => dismissWorkspaceLoadNotice()}
           >
-            Dismiss
+            {t('workspace.dismiss')}
           </button>
         </div>
       )}

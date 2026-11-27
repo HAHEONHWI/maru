@@ -7,6 +7,7 @@ import {
   type PaneDockTarget,
   type PaneWindowOpenInput,
 } from '../../shared/pane-windows'
+import { t } from '../../shared/i18n'
 import type { PaneNode, PoppedOutWindowV1, WindowBounds } from '../../shared/workspace-layout'
 import { clampPaneWindowBounds, paneWindowOptions } from '../window'
 import type { WorkspaceLayoutStore } from '../workspace-layout/store'
@@ -189,7 +190,10 @@ export function createPaneWindowManager(deps: {
           pane: entry.pane,
           bounds: entry.bounds,
           displayId: entry.displayId,
-          title: entry.pane.kind === 'chat' ? 'Chat' : (entry.pane.ref ?? entry.pane.kind),
+          title:
+            entry.pane.kind === 'chat'
+              ? t('workspace.kind.chat')
+              : (entry.pane.ref ?? entry.pane.kind),
         })
       }
     },

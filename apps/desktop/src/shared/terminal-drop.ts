@@ -1,4 +1,5 @@
 import { MAX_ATTACHMENT_BYTES } from './assistant'
+import { t } from './i18n'
 
 export const TERMINAL_DROP_MAX_FILES = 20
 
@@ -30,7 +31,10 @@ export function attachmentLimitLabel(): string {
 
 export function overLimitReason(names: readonly string[]): string {
   const listed = names.filter((name) => name !== '')
-  const label = listed.length > 0 ? listed.join(', ') : 'That file'
-  const verb = listed.length > 1 ? 'are' : 'is'
-  return `${label} ${verb} over the ${attachmentLimitLabel()} limit.`
+  const files = listed.length > 0 ? listed.join(', ') : t('runs.drop.thatFile')
+  return t('runs.drop.overLimit', {
+    files,
+    limit: attachmentLimitLabel(),
+    count: Math.max(1, listed.length),
+  })
 }

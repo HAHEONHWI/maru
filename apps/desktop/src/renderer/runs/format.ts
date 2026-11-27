@@ -1,12 +1,17 @@
 import type { LocationId, LocationView, RunState } from '../../shared/runs'
 import type { ServerLocation } from '../../shared/server-devices'
+import { t, type MessageKey } from '../i18n'
 
-export const STATE_LABEL: Record<RunState, string> = {
-  running: 'Running',
-  succeeded: 'Succeeded',
-  failed: 'Failed',
-  stopped: 'Stopped',
-  interrupted: 'Interrupted',
+const STATE_LABEL: Record<RunState, MessageKey> = {
+  running: 'runs.state.running',
+  succeeded: 'runs.state.succeeded',
+  failed: 'runs.state.failed',
+  stopped: 'runs.state.stopped',
+  interrupted: 'runs.state.interrupted',
+}
+
+export function runStateLabel(state: RunState): string {
+  return t(STATE_LABEL[state])
 }
 
 export function locationLabel(
@@ -15,16 +20,21 @@ export function locationLabel(
 ): string {
   return (
     locations?.find((location) => location.id === id)?.label ??
-    (id.startsWith('ssh:') ? id.slice('ssh:'.length) : 'This computer')
+    (id.startsWith('ssh:') ? id.slice('ssh:'.length) : t('runs.location.thisComputer'))
   )
 }
 
-export const SERVER_LOCATION_AUTOMATIC = 'Automatic'
+export function serverLocationAutomaticLabel(): string {
+  return t('runs.location.automatic')
+}
 
 export function serverLocationLabel(
   locations: readonly ServerLocation[],
   device: string | null,
 ): string {
-  if (device === null) return SERVER_LOCATION_AUTOMATIC
-  return locations.find((location) => location.device === device)?.label ?? 'Removed device'
+  if (device === null) return serverLocationAutomaticLabel()
+  return (
+    locations.find((location) => location.device === device)?.label ??
+    t('runs.location.removedDevice')
+  )
 }

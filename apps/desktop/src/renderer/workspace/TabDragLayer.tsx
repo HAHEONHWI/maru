@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { Icon } from '../assistant/icons'
 import { KIND_ICON } from './paneLabel'
 import { tabGroupBodyElement, tabStripElement, useTabDrag, type TabDropTarget } from './tabDrag'
+import { useT } from '../i18n'
 
 const GHOST_ROOM = 240
 
@@ -51,6 +52,7 @@ function boxStyle(box: Box): CSSProperties {
 }
 
 export function TabDragLayer() {
+  const t = useT()
   const drag = useTabDrag()
   if (!drag) return null
   const { source, target } = drag
@@ -74,7 +76,7 @@ export function TabDragLayer() {
           <Icon name={KIND_ICON[source.paneKind]} size={14} />
           <span className="workspace-tab-title">{source.title}</span>
           {target?.kind === 'window' ? (
-            <span className="workspace-tab-ghost-hint">New window</span>
+            <span className="workspace-tab-ghost-hint">{t('workspace.newWindow')}</span>
           ) : null}
         </div>
       )}

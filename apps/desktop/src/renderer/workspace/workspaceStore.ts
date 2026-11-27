@@ -15,8 +15,8 @@ import {
   setArtifactOpenedName,
 } from './artifactTabNames'
 import { fixSavedDocument } from '../../shared/fixed-chat'
+import { t } from '../i18n'
 import {
-  describeLayoutNotice,
   type PoppedOutWindowV1,
   type WindowBounds,
   type WorkspaceLayoutApi,
@@ -296,10 +296,21 @@ export function dismissWorkspaceLoadNotice(): void {
   emit()
 }
 
+function layoutNoticeText(notice: WorkspaceLayoutLoadNotice): string {
+  switch (notice.kind) {
+    case 'invalid':
+      return t('workspace.notice.invalid', { detail: notice.detail })
+    case 'newer':
+      return t('workspace.notice.newer', { version: notice.version })
+    case 'migrated':
+      return t('workspace.notice.migrated', { version: notice.fromVersion })
+  }
+}
+
 export async function startWorkspacePersistence(api: WorkspaceLayoutApi): Promise<string | null> {
   persistApi = api
   const result = await api.get()
-  const notice = result.notice ? describeLayoutNotice(result.notice) : null
+  const notice = result.notice ? layoutNoticeText(result.notice) : null
   hydrateWorkspace(result.document, notice)
   return notice
 }
@@ -889,7 +900,7 @@ export function suggestPopOutBounds(paneEl: HTMLElement | null): WindowBounds {
   }
 }
 
-export function requestPopOut(paneId: string, title = 'Pane'): void {
+export function requestPopOut(paneId: string, title = t('workspace.pane')): void {
   const pane = findPane(state.tree, paneId)
   if (!pane || pane.kind === 'chat' || !paneWindowsApi) return
   if (state.poppedOutPaneIds.includes(paneId)) return
