@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ChatGptSignInError,
+  chatgptPlanType,
   describeChatGptSignInFailure,
   refreshChatGpt,
   signInWithChatGpt,
@@ -74,6 +75,8 @@ type Mode =
   | "no-scope"
   | "bad-nonce"
   | "invalid_grant"
+  | "code-invalid-grant"
+  | "free-plan"
   | "network"
   | "rejected"
   | "rejected-html"
@@ -132,6 +135,9 @@ function createIssuer(key: TestKey) {
         });
       }
       if (mode === "token-network") throw new Error("socket down");
+      if (mode === "code-invalid-grant") {
+        return json({ error: "invalid_grant", error_description: "Invalid authorization code" }, 400);
+      }
       if (mode === "rejected") {
         return json({ error: "invalid_request", error_description: "redirect_uri does not match\nthe registered value" }, 400);
       }
@@ -149,6 +155,7 @@ function createIssuer(key: TestKey) {
           exp: Math.floor(Date.now() / 1000) + 3_600,
           nonce: mode === "bad-nonce" ? "not-the-nonce" : nonce,
           email: "hidden@example.com",
+          "https://api.openai.com/auth": { chatgpt_plan_type: mode === "free-plan" ? "free" : "plus" },
         },
         mode !== "no-kid",
       );
@@ -159,7 +166,7 @@ function createIssuer(key: TestKey) {
         ...(mode === "no-id-token" ? {} : { id_token: token }),
         ...(mode === "no-expires" ? {} : { expires_in: mode === "string-expires" ? "7200" : 3600 }),
         token_type: "Bearer",
-        scope: mode === "no-scope" ? "openid profile email" : SHARING,
+        scope: mode === "no-scope" || mode === "free-plan" ? "openid profile email" : SHARING,
       });
     }
     return json({ error: "no" }, 404);
@@ -325,6 +332,30 @@ describe("ChatGPT sign-in", () => {
       }
       if (mode === "no-access") expect(line).toContain("fields=expires_in,id_token,refresh_token,scope,token_type");
     }
+  });
+
+  it("says a ChatGPT plan cannot be shared when the code exchange is refused or the plan claim is free", async () => {
+    const issuer = createIssuer(key);
+    issuer.setMode("code-invalid-grant");
+    const refused: unknown = await signIn(issuer).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    expect(refused).toMatchObject({
+      name: "ChatGptSignInError",
+      code: "plan",
+      step: "token_request",
+      status: 400,
+      oauthError: "invalid_grant",
+    });
+    expect(describeChatGptSignInFailure(refused)).toContain("code=plan");
+    issuer.setMode("free-plan");
+    await expect(signIn(issuer)).rejects.toMatchObject({ code: "plan", step: "scope", plan: "free" });
+    issuer.setMode("no-scope");
+    await expect(signIn(issuer)).rejects.toMatchObject({ code: "scope", plan: "plus" });
+    expect(chatgptPlanType(issuer.lastIdToken)).toBe("plus");
+    expect(chatgptPlanType("not-a-token")).toBeUndefined();
+    expect(chatgptPlanType(`a.${base64url(JSON.stringify({ chatgpt_plan_type: "FREE" }))}.c`)).toBe("free");
   });
 
   it("reports a callback error and description, and a callback without a code", async () => {
