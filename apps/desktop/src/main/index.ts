@@ -55,6 +55,14 @@ import { withServerBotAppearance } from './server/appearance'
 import { createServerSettingsService } from './server/settings'
 import { desktopChatGptSignIn, SIGN_IN_HOST_ID_FILE } from './server/chatgpt-signin'
 import { desktopConnectorSignIn } from './server/connector-signin'
+import {
+  createSignInReturn,
+  RETURN_SCHEME,
+  returnUrlInArgv,
+  SIGN_IN_RETURN_URLS,
+} from './sign-in-return'
+import { APP_MENU_CHANNELS } from '../shared/app-menu'
+import { currentLanguage } from '../shared/i18n'
 import { createServerConnectorsService } from './server/connectors'
 import { joinRecordDevice } from './server/this-mac'
 import { registerServerConnectorsIpc } from './server/connectors-ipc'
@@ -124,6 +132,9 @@ const measureMemoryPanesLean = process.argv.includes('--measure-memory-panes-lea
     ? false
     : undefined
 
+const primaryInstance = diagMode || measureMemoryMode ? true : app.requestSingleInstanceLock()
+if (!primaryInstance && returnUrlInArgv(process.argv) !== null) app.exit(0)
+
 const DEVICE_NAME = 'Maru (desktop)'
 const DIAG_WAIT_MS = 10_000
 
@@ -149,6 +160,22 @@ log.info(
 )
 
 let mainWindow: BrowserWindow | null = null
+
+const signInReturn = createSignInReturn({
+  getWindow: () => mainWindow,
+  focusApp: () => {
+    if (process.platform === 'darwin') app.focus({ steal: true })
+  },
+  channel: APP_MENU_CHANNELS.action,
+})
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  signInReturn.open(url)
+})
+app.on('second-instance', (_event, argv) => {
+  const url = returnUrlInArgv(argv)
+  if (url !== null) signInReturn.open(url)
+})
 let maruServerService: MaruServerService | null = null
 let layoutStore: WorkspaceLayoutStore | null = null
 let paneWindows: PaneWindowManager | null = null
@@ -432,6 +459,9 @@ async function runApp(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
   )
+  if (app.isPackaged && !app.isDefaultProtocolClient(RETURN_SCHEME)) {
+    app.setAsDefaultProtocolClient(RETURN_SCHEME)
+  }
   const loaded = await loadIdentity()
   const maruServer = openMaruServer(loaded)
   maruServerService = maruServer
@@ -447,8 +477,11 @@ async function runApp(): Promise<void> {
         await shell.openExternal(url)
         return true
       },
+      returnUrl: SIGN_IN_RETURN_URLS.models,
+      language: currentLanguage,
     }),
     openUrl: (url) => shell.openExternal(url),
+    onSignInFinished: () => signInReturn.finished(),
   })
   const stopSubscriptionsIpc = registerSubscriptionsIpc({
     ipc: ipcMain,
@@ -567,7 +600,10 @@ async function runApp(): Promise<void> {
         await shell.openExternal(url)
         return true
       },
+      returnUrl: SIGN_IN_RETURN_URLS.connectors,
+      language: currentLanguage,
     }),
+    onSignInFinished: () => signInReturn.finished(),
     log: (message) => log.warn('maru-server', message),
     thisMac: {
       platform: process.platform,

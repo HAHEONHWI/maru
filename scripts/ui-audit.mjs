@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, pageReady } from "./bench-desktop.mjs";
 import { GOOGLE_MCP_ENABLED } from "../packages/protocol/src/google-mcp.ts";
+import { callbackPage } from "../packages/sign-in/src/callback-page.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -36,6 +37,38 @@ const SETTINGS_TABS = [
   "Cleanup",
   "Usage",
 ];
+
+const PLAN_TEXT = {
+  en: "Your ChatGPT plan can't be shared with other apps. Sign in with a Plus or Pro plan, or add an OpenAI API key.",
+  ko: "ChatGPT 요금제를 다른 앱과 공유할 수 없어요. Plus 또는 Pro 요금제로 로그인하거나 OpenAI API 키를 추가하세요.",
+};
+
+const SIGNED_IN_TEXT = {
+  en: "Signed in. Your plan is shared with Maru Server.",
+  ko: "로그인했어요. 요금제를 Maru Server와 공유해요.",
+};
+
+function callbackPages(build) {
+  return { en: callbackPage(build("en")), ko: callbackPage(build("ko")) };
+}
+
+export const CALLBACK_PAGES = {
+  ok: callbackPages((language) => ({
+    state: "ok",
+    language,
+    message: SIGNED_IN_TEXT[language],
+    returnUrl: "maru://sign-in?to=models",
+  })),
+  failed: callbackPages((language) => ({
+    state: "failed",
+    language,
+    title: language === "ko" ? "ChatGPT 로그인 실패" : "ChatGPT sign-in failed",
+    message: PLAN_TEXT[language],
+    detail: "HTTP 400 · invalid_grant",
+    returnUrl: "maru://sign-in?to=models",
+  })),
+  received: callbackPages((language) => ({ state: "received", language })),
+};
 
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
@@ -323,6 +356,23 @@ export const STATES = [
     scenario: "signin-chatgpt-failed",
     enter: ["models-page", "chatgpt-failed"],
     reveal: ".models-row[data-provider='chatgpt']",
+  },
+  {
+    id: "models-chatgpt-plan",
+    scenario: "signin-chatgpt-plan",
+    enter: ["models-page", "chatgpt-plan"],
+    reveal: ".models-row[data-provider='chatgpt']",
+  },
+  { id: "signin-page-ok", scenario: "default", enter: ["callback-page", CALLBACK_PAGES.ok] },
+  {
+    id: "signin-page-failed",
+    scenario: "default",
+    enter: ["callback-page", CALLBACK_PAGES.failed],
+  },
+  {
+    id: "signin-page-received",
+    scenario: "default",
+    enter: ["callback-page", CALLBACK_PAGES.received],
   },
   {
     id: "models-connect",
@@ -851,6 +901,7 @@ export const SCENARIOS = {
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
   "signin-chatgpt-failed": { messages: 0, query: { fakeSignIn: "chatgpt-failed" } },
+  "signin-chatgpt-plan": { messages: 0, query: { fakeSignIn: "chatgpt-plan" } },
   "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
   "chatgpt-single": { messages: 0, query: { fakeSubscriptions: "chatgpt-single" } },
   "first-run": {
@@ -1067,6 +1118,28 @@ export async function enterState(action, arg, mac) {
     wait(() => document.querySelector("[role='dialog']"), "a dialog").then(
       () => true,
     );
+  if (action === "callback-page") {
+    const dark = document.documentElement.dataset.theme === "dark";
+    const themed = (html) =>
+      html.replace(
+        "@media (prefers-color-scheme:dark){",
+        dark ? "@media all{" : "@media not all{",
+      );
+    const frame = document.createElement("iframe");
+    frame.title = "sign-in callback page";
+    frame.style.cssText =
+      "position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:2147483647;background:transparent";
+    const show = (lang) =>
+      new Promise((resolve) => {
+        frame.addEventListener("load", () => resolve(true), { once: true });
+        frame.srcdoc = themed(arg[lang] ?? arg.en);
+      });
+    addEventListener("storage", (event) => {
+      if (event.key === "maru.language") void show(event.newValue || "en");
+    });
+    document.body.appendChild(frame);
+    return show(localStorage.getItem("maru.language") || "en");
+  }
   if (action === "bot") {
     chord(String(arg), `Digit${arg}`, true);
     return wait(() => document.querySelector(".composer-input"), "composer");
@@ -1904,6 +1977,11 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => document.querySelectorAll(".models-notice").length >= 2,
         "ChatGPT sign-in failure notices",
+      );
+    } else if (arg === "chatgpt-plan") {
+      await wait(
+        () => document.querySelector(".models-notice"),
+        "ChatGPT plan notice",
       );
     } else if (arg === "chat") {
       await wait(

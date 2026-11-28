@@ -211,6 +211,18 @@ describe('Models providers', () => {
     expect(add.mock.calls[1]?.[0]).toEqual(add.mock.calls[0]?.[0])
   })
 
+  it('says a free ChatGPT plan cannot be shared and names the next step', async () => {
+    const api = createFakeSubscriptions({ set: 'codex-only', signIn: 'chatgpt-plan' })
+    await mount(api)
+    await screen.findByText('Claude')
+    fireEvent.click(screen.getByRole('button', { name: '+ Connect' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      "Your ChatGPT plan can't be shared with other apps. Sign in with a Plus or Pro plan, or add an OpenAI API key. Details: HTTP 400 · invalid_grant · the ChatGPT plan cannot be shared",
+    )
+  })
+
   it('shows a ChatGPT sign-in failure under the account row', async () => {
     await mount(createFakeSubscriptions({ signIn: 'chatgpt-failed' }))
     const alerts = await screen.findAllByRole('alert')

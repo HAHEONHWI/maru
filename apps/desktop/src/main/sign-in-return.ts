@@ -1,0 +1,85 @@
+import type { AppMenuAction } from '../shared/app-menu'
+
+export const RETURN_SCHEME = 'maru'
+
+export type SignInReturnTarget = 'models' | 'connectors'
+
+export const SIGN_IN_RETURN_URLS: Readonly<Record<SignInReturnTarget, string>> = {
+  models: `${RETURN_SCHEME}://sign-in?to=models`,
+  connectors: `${RETURN_SCHEME}://sign-in?to=connectors`,
+}
+
+const ACTIONS: Readonly<Record<SignInReturnTarget, AppMenuAction>> = {
+  models: 'sign-in-models',
+  connectors: 'sign-in-connectors',
+}
+
+export type ReturnWindow = {
+  isDestroyed(): boolean
+  isMinimized(): boolean
+  isVisible(): boolean
+  restore(): void
+  show(): void
+  focus(): void
+  webContents: { send(channel: string, ...args: unknown[]): void }
+}
+
+export type SignInReturnDeps = {
+  readonly getWindow: () => ReturnWindow | null
+  readonly focusApp: () => void
+  readonly channel: string
+}
+
+export type SignInReturn = {
+  open(url: string): boolean
+  finished(): void
+}
+
+export function isReturnUrl(raw: string): boolean {
+  try {
+    return new URL(raw).protocol === `${RETURN_SCHEME}:`
+  } catch {
+    return false
+  }
+}
+
+export function returnTarget(raw: string): SignInReturnTarget | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol !== `${RETURN_SCHEME}:` || url.hostname !== 'sign-in') return null
+  const to = url.searchParams.get('to')
+  return to === 'models' || to === 'connectors' ? to : null
+}
+
+export function returnUrlInArgv(argv: readonly string[]): string | null {
+  return argv.find((arg) => isReturnUrl(arg)) ?? null
+}
+
+export function bringToFront(window: ReturnWindow | null, focusApp: () => void): boolean {
+  if (!window || window.isDestroyed()) return false
+  if (window.isMinimized()) window.restore()
+  if (!window.isVisible()) window.show()
+  focusApp()
+  window.focus()
+  return true
+}
+
+export function createSignInReturn(deps: SignInReturnDeps): SignInReturn {
+  return {
+    open(url) {
+      if (!isReturnUrl(url)) return false
+      const window = deps.getWindow()
+      if (!bringToFront(window, deps.focusApp) || !window) return true
+      const target = returnTarget(url)
+      if (target !== null) window.webContents.send(deps.channel, ACTIONS[target])
+      return true
+    },
+    finished() {
+      bringToFront(deps.getWindow(), deps.focusApp)
+    },
+  }
+}

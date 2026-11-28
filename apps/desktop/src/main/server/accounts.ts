@@ -11,7 +11,12 @@ import {
   type Params,
   type Result,
 } from '@chaeyn/maru-protocol'
-import { describeChatGptSignInFailure, type ChatGptCredential } from '@chaeyn/maru-sign-in'
+import {
+  describeChatGptSignInFailure,
+  type CallbackResult,
+  type ChatGptCredential,
+} from '@chaeyn/maru-sign-in'
+import { t } from '../../shared/i18n'
 import { isLoopbackUrl, maruServerReachUrl } from '../../shared/connection'
 import { derivedAccountLabel } from '../../shared/provider-rows'
 import { engineRowVisibility, engineSignOutParams } from './engine-sign-out'
@@ -75,6 +80,7 @@ export type ServerAccountsService = {
 export type ChatGptSignIn = (input: {
   clientId?: string
   signal: AbortSignal
+  result?: Promise<CallbackResult>
 }) => Promise<ChatGptCredential>
 
 export type ServerAccountsServiceDeps = {
@@ -84,6 +90,7 @@ export type ServerAccountsServiceDeps = {
   log?: (message: string) => void
   chatgptSignIn?: ChatGptSignIn
   openUrl?: (url: string) => Promise<void>
+  onSignInFinished?: () => void
   claudeSignInMs?: number
   accountTestMs?: number
   codexWaitMs?: number
@@ -212,6 +219,7 @@ function signInFailure(error: unknown): ChatGptFailure {
   if (name === 'OAuthError' && code === 'timeout') return { reason: 'timeout' }
   if (name !== 'ChatGptSignInError') return withDetail('unknown', [errorText(error)])
   if (code === 'scope') return { reason: 'planNotShared' }
+  if (code === 'plan') return withDetail('planNotEligible', [planDetail(error)])
   if (code === 'access_denied') return { reason: 'declined' }
   const step = fieldOf(error, 'step')
   const status = fieldOf(error, 'status')
@@ -227,6 +235,33 @@ function signInFailure(error: unknown): ChatGptFailure {
   if (step === 'id_token') return withDetail('idToken', [errorText(error)])
   if (step === 'discovery') return withDetail('issuer', [errorText(error)])
   return withDetail('unknown', [errorText(error)])
+}
+
+function planDetail(error: unknown): string | undefined {
+  const status = fieldOf(error, 'status')
+  const plan = textField(error, 'plan')
+  return clipDetail([
+    typeof status === 'number' ? `HTTP ${String(status)}` : undefined,
+    textField(error, 'oauthError'),
+    plan === undefined ? undefined : `plan ${plan}`,
+  ])
+}
+
+function chatgptPage(failure: ChatGptFailure): CallbackResult {
+  return {
+    ok: false,
+    title: t('models.chatgpt.failed.title'),
+    message: chatgptFailureText(failure.reason),
+    ...(failure.detail === undefined ? {} : { detail: failure.detail }),
+  }
+}
+
+function settleable<T>(): { readonly promise: Promise<T>; settle(value: T): void } {
+  let settle: (value: T) => void = () => undefined
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve
+  })
+  return { promise, settle: (value) => settle(value) }
 }
 
 function chatgptNotice(failure: ChatGptFailure): SignInNoticeText {
@@ -455,6 +490,7 @@ export function createServerAccountsService(
     clearTimeout(entry.server?.timer)
     setNotice(entry, notice)
     emit()
+    if (notice !== null) deps.onSignInFinished?.()
     return true
   }
 
@@ -815,15 +851,18 @@ export function createServerAccountsService(
     pending.set(key, { serverId, accountId: input.accountId, controller })
     setNotice(noticeInput, null)
     emit()
+    const page = settleable<CallbackResult>()
     let credential: ChatGptCredential
     try {
       credential = await deps.chatgptSignIn({
         ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
         signal: controller.signal,
+        result: page.promise,
       })
     } catch (error) {
       pending.delete(key)
       if (controller.signal.aborted) {
+        page.settle({ ok: false, message: chatgptFailureText('cancelled') })
         emit()
         return chatgptFailed({ reason: 'cancelled' })
       }
@@ -831,8 +870,10 @@ export function createServerAccountsService(
         `ChatGPT sign-in failed for ${serverId}: ${String(codeOf(error) ?? 'error')} ${describeChatGptSignInFailure(error)}`,
       )
       const failure = signInFailure(error)
+      page.settle(chatgptPage(failure))
       setNotice(noticeInput, chatgptNotice(failure))
       emit()
+      deps.onSignInFinished?.()
       return chatgptFailed(failure)
     }
     try {
@@ -848,17 +889,21 @@ export function createServerAccountsService(
         idToken: credential.idToken,
       })
       state.accounts.set(added.id, added)
-      return { ok: true, message: 'Signed in. Your plan is shared with Maru Server.' }
+      const message = t('models.chatgpt.signedIn')
+      page.settle({ ok: true, message })
+      return { ok: true, message }
     } catch (error) {
       deps.log?.(
         `ChatGPT sign-in failed for ${serverId}: ${String(codeOf(error) ?? 'error')} step=save message=${JSON.stringify(errorText(error).slice(0, DETAIL_MAX))}`,
       )
       const failure = withDetail('save', [errorText(error)])
+      page.settle(chatgptPage(failure))
       setNotice(noticeInput, chatgptNotice(failure))
       return chatgptFailed(failure)
     } finally {
       pending.delete(key)
       emit()
+      deps.onSignInFinished?.()
     }
   }
 

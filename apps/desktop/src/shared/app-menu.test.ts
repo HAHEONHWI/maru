@@ -7,6 +7,8 @@ describe('parseAppMenuAction', () => {
     expect(parseAppMenuAction('close-tab')).toBe('close-tab')
     expect(parseAppMenuAction('reopen-closed-tab')).toBe('reopen-closed-tab')
     expect(parseAppMenuAction('settings')).toBe('settings')
+    expect(parseAppMenuAction('sign-in-models')).toBe('sign-in-models')
+    expect(parseAppMenuAction('sign-in-connectors')).toBe('sign-in-connectors')
   })
 
   it('rejects other values', () => {

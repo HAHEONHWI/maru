@@ -176,6 +176,10 @@ function Panel() {
 
     const stopMenu = window.maru?.appMenu?.onAction((action) => {
       if (action === 'settings') openSettingsShortcut()
+      if (action === 'sign-in-models' || action === 'sign-in-connectors') {
+        const section = action === 'sign-in-models' ? 'account' : 'connectors'
+        setOverlay((current) => (current.kind === 'none' ? { kind: 'settings', section } : current))
+      }
     })
 
     return () => {

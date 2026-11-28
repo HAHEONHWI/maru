@@ -1,4 +1,9 @@
-import { CHATGPT_ISSUER, readOrCreateHostId, signInWithChatGpt } from '@chaeyn/maru-sign-in'
+import {
+  CHATGPT_ISSUER,
+  readOrCreateHostId,
+  signInWithChatGpt,
+  type CallbackLanguage,
+} from '@chaeyn/maru-sign-in'
 import type { ChatGptSignIn } from './accounts'
 
 export const SIGN_IN_HOST_ID_FILE = 'signin-host-id'
@@ -10,6 +15,8 @@ export type DesktopChatGptSignInDeps = {
   issuer?: string
   now?: () => Date
   timeoutMs?: number
+  returnUrl?: string
+  language?: () => CallbackLanguage
 }
 
 export function desktopChatGptSignIn(deps: DesktopChatGptSignInDeps): ChatGptSignIn {
@@ -21,6 +28,11 @@ export function desktopChatGptSignIn(deps: DesktopChatGptSignInDeps): ChatGptSig
       open: deps.open,
       now: deps.now?.() ?? new Date(),
       signal: input.signal,
+      page: {
+        ...(deps.returnUrl === undefined ? {} : { returnUrl: deps.returnUrl }),
+        ...(deps.language === undefined ? {} : { language: deps.language() }),
+        ...(input.result === undefined ? {} : { result: input.result }),
+      },
       ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
       ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
     })

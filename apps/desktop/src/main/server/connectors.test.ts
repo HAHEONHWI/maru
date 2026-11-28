@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerConnector } from '../../shared/server-connectors'
 import { maruServerAccountSource } from './accounts'
-import { desktopConnectorSignIn } from './connector-signin'
+import { connectorPage, desktopConnectorSignIn } from './connector-signin'
 import {
   createServerConnectorsService,
   type ConnectorSignIn,
@@ -46,6 +46,7 @@ type Client = { connection: MaruServerService; connectors: ServerConnectorsServi
 
 function openClient(
   signIn: ConnectorSignIn = async () => ({ ok: true, credential: CREDENTIAL }),
+  onSignInFinished?: () => void,
 ): Client {
   let text: string | null = null
   const connection = createMaruServerService({
@@ -60,6 +61,7 @@ function openClient(
   const connectors = createServerConnectorsService({
     source: maruServerAccountSource(connection),
     signIn,
+    ...(onSignInFinished === undefined ? {} : { onSignInFinished }),
   })
   cleanups.push(() => {
     connectors.stop()
@@ -380,6 +382,50 @@ describe('desktop connector sign-in', () => {
       testTool('search').name,
       'send_message',
     ])
+  })
+
+  it('shows the connector result on the browser page and brings Maru back', async () => {
+    const provider = await FakeOAuthProvider.start({ registration: true })
+    cleanups.push(() => provider.close())
+    const server = await startServer()
+    server.setConnector(
+      testConnector('notes', { target: { transport: 'http', url: provider.origin } }),
+    )
+    const pages: Promise<string>[] = []
+    let finished = 0
+    const client = openClient(
+      desktopConnectorSignIn({
+        open: async (url) => {
+          const authorize = new URL(url)
+          provider.counts.authorize += 1
+          const callback = new URL(authorize.searchParams.get('redirect_uri') ?? '')
+          callback.searchParams.set('code', 'browser-code')
+          callback.searchParams.set('state', authorize.searchParams.get('state') ?? '')
+          callback.searchParams.set('iss', provider.origin)
+          pages.push(fetch(callback).then((response) => response.text()))
+          return true
+        },
+        env: {},
+        timeoutMs: 5000,
+        returnUrl: 'maru://sign-in?to=connectors',
+        language: () => 'en',
+      }),
+      () => {
+        finished += 1
+      },
+    )
+    await pair(server, client)
+    const result = await client.connectors.connect({ connector: 'notes', label: 'work' })
+    expect(result).toEqual({ ok: true, message: 'Signed in to notes/work.' })
+    const page = await pages[0]
+    expect(page).toContain('data-state="ok"')
+    expect(page).toContain('Signed in to notes/work.')
+    expect(page).toContain('href="maru://sign-in?to=connectors"')
+    expect(finished).toBe(1)
+    expect(connectorPage({ ok: false, error: 'Notes refused the sign-in.' })).toEqual({
+      ok: false,
+      message: 'Notes refused the sign-in.',
+    })
   })
 
   it('uses a typed client id and secret without registering', async () => {

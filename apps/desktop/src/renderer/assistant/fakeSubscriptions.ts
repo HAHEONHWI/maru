@@ -290,20 +290,29 @@ function entriesOf(set: FakeSubscriptionSet): ServerAccountEntry[] {
 }
 
 export type FakeSignIn =
-  'code' | 'preparing' | 'device-code' | 'check-timeout' | 'codex-failed' | 'chatgpt-failed'
+  | 'code'
+  | 'preparing'
+  | 'device-code'
+  | 'check-timeout'
+  | 'codex-failed'
+  | 'chatgpt-failed'
+  | 'chatgpt-plan'
 
 export function fakeSignInOf(value: string | null): FakeSignIn {
   return value === 'preparing' ||
     value === 'device-code' ||
     value === 'check-timeout' ||
     value === 'codex-failed' ||
-    value === 'chatgpt-failed'
+    value === 'chatgpt-failed' ||
+    value === 'chatgpt-plan'
     ? value
     : 'code'
 }
 
 const FAKE_TOKEN_REJECTED =
   'HTTP 400 · invalid_grant · the code was already used · the token request was rejected'
+
+const FAKE_PLAN_REFUSED = 'HTTP 400 · invalid_grant · the ChatGPT plan cannot be shared'
 
 function chatgptFailureNotice(
   input: SubscriptionActionInput,
@@ -388,10 +397,20 @@ export function createFakeSubscriptions(
   const keyOf = (input: SubscriptionActionInput) =>
     `${input.serverId}/${isAgentStorageEngine(input.engine) ? `${input.engine}/` : ''}${input.accountId}`
   const failChatGpt = (input: SubscriptionActionInput): SubscriptionActionResult => {
-    const notice = chatgptFailureNotice(input, 'tokenRequest', FAKE_TOKEN_REJECTED)
+    const reason: ChatGptFailureReason =
+      fakeSignIn === 'chatgpt-plan' ? 'planNotEligible' : 'tokenRequest'
+    const detail = fakeSignIn === 'chatgpt-plan' ? FAKE_PLAN_REFUSED : FAKE_TOKEN_REJECTED
+    const notice = chatgptFailureNotice(input, reason, detail)
     notices.set(keyOf(input), notice)
     emit()
-    return { ok: false, error: notice.text, reason: 'tokenRequest', detail: FAKE_TOKEN_REJECTED }
+    return { ok: false, error: notice.text, reason, detail }
+  }
+  if (fakeSignIn === 'chatgpt-plan' && (options.set ?? 'default') === 'default') {
+    const unlisted = { serverId: 'local', accountId: 'chatgpt' }
+    notices.set(
+      keyOf(unlisted),
+      chatgptFailureNotice(unlisted, 'planNotEligible', FAKE_PLAN_REFUSED),
+    )
   }
   if (fakeSignIn === 'chatgpt-failed' && (options.set ?? 'default') === 'default') {
     const unlisted = { serverId: 'local', accountId: 'chatgpt' }
@@ -474,7 +493,9 @@ export function createFakeSubscriptions(
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
       if (target.account.kind === 'chatgpt') {
-        if (fakeSignIn === 'chatgpt-failed') return failChatGpt({ serverId, accountId })
+        if (fakeSignIn === 'chatgpt-failed' || fakeSignIn === 'chatgpt-plan') {
+          return failChatGpt({ serverId, accountId })
+        }
         return waitForBrowser({ serverId, accountId })
       }
       if (target.account.kind === 'subscription') {
@@ -621,7 +642,7 @@ export function createFakeSubscriptions(
         }
       }
       if (input.kind === 'chatgpt') {
-        if (fakeSignIn === 'chatgpt-failed') {
+        if (fakeSignIn === 'chatgpt-failed' || fakeSignIn === 'chatgpt-plan') {
           return failChatGpt({ serverId: server.serverId, accountId: input.id })
         }
         return waitForBrowser({ serverId: server.serverId, accountId: input.id })

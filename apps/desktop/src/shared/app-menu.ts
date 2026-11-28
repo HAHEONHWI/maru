@@ -3,7 +3,14 @@ export const APP_MENU_CHANNELS = {
 } as const
 
 export type AppMenuAction =
-  'new-tab' | 'close-tab' | 'reopen-closed-tab' | 'next-tab' | 'previous-tab' | 'settings'
+  | 'new-tab'
+  | 'close-tab'
+  | 'reopen-closed-tab'
+  | 'next-tab'
+  | 'previous-tab'
+  | 'settings'
+  | 'sign-in-models'
+  | 'sign-in-connectors'
 
 export type AppMenuApi = {
   onAction(listener: (action: AppMenuAction) => void): () => void
@@ -16,7 +23,9 @@ export function parseAppMenuAction(raw: unknown): AppMenuAction | null {
     raw === 'reopen-closed-tab' ||
     raw === 'next-tab' ||
     raw === 'previous-tab' ||
-    raw === 'settings'
+    raw === 'settings' ||
+    raw === 'sign-in-models' ||
+    raw === 'sign-in-connectors'
   ) {
     return raw
   }

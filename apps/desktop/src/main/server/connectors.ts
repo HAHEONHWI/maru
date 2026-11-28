@@ -35,6 +35,7 @@ export type ConnectorSignInInput = {
   clientSecret?: string
   scope?: string
   signal: AbortSignal
+  result?: Promise<ServerConnectorResult>
 }
 
 export type ConnectorSignInResult =
@@ -64,6 +65,7 @@ export type ServerConnectorsServiceDeps = {
   signIn: ConnectorSignIn
   newId?: () => string
   log?: (message: string) => void
+  onSignInFinished?: () => void
   thisMac?: ThisMacPlace
 }
 
@@ -296,10 +298,33 @@ export function createServerConnectorsService(
     signing?.abort()
     const controller = new AbortController()
     signing = controller
+    let settle: (result: ServerConnectorResult) => void = () => undefined
+    const result = new Promise<ServerConnectorResult>((resolve) => {
+      settle = resolve
+    })
+    const outcome = await signInOAuthOnce(connector, input, controller, result, {
+      url: connector.target.url,
+      clientId,
+      scope,
+    })
+    settle(outcome)
+    if (!controller.signal.aborted) deps.onSignInFinished?.()
+    return outcome
+  }
+
+  const signInOAuthOnce = async (
+    connector: Connector,
+    input: ServerConnectInput,
+    controller: AbortController,
+    result: Promise<ServerConnectorResult>,
+    known: { url: string; clientId: string | undefined; scope: string | undefined },
+  ): Promise<ServerConnectorResult> => {
+    const { clientId, scope } = known
     try {
       const signed = await deps.signIn({
-        serverUrl: connector.target.url,
+        serverUrl: known.url,
         signal: controller.signal,
+        result,
         ...(clientId === undefined ? {} : { clientId }),
         ...(input.clientSecret === undefined ? {} : { clientSecret: input.clientSecret }),
         ...(scope === undefined ? {} : { scope }),
