@@ -8,6 +8,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { GOOGLE_AUTHORIZE_PARAMS, googleDefaultClient, googleScope, googleWorkspaceProduct, withGoogleClient } from "./google.js";
 import { OAuthError, checkState, createState, listenLoopback } from "./index.js";
+import type { LoopbackPage } from "./callback-page.js";
 
 export const DEFAULT_CLIENT_METADATA_URL = "https://google.maru.chaeyn.com/oauth/client-metadata.json";
 
@@ -103,6 +104,7 @@ type SignInInput = {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly log?: (message: string) => void;
+  readonly page?: LoopbackPage;
 };
 
 type Sdk = Awaited<ReturnType<typeof loadSdk>>;
@@ -166,6 +168,7 @@ async function signInOnce(attempt: Attempt, metadataUrl: string | undefined): Pr
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
     ...(input.readPaste === undefined ? {} : { readPaste: input.readPaste }),
+    ...(input.page === undefined ? {} : { page: input.page }),
     open: async (redirectUri) => {
       provider.redirectUri = redirectUri;
       const result = await sdk.auth(provider, {
