@@ -476,6 +476,7 @@ export const CHATGPT_FAILURE_REASONS = [
   'timeout',
   'declined',
   'planNotShared',
+  'planNotEligible',
   'callback',
   'client',
   'tokenRequest',

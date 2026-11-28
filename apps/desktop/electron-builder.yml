@@ -15,6 +15,11 @@ files:
 
 afterPack: scripts/after-pack.cjs
 
+protocols:
+  - name: Maru
+    schemes:
+      - maru
+
 extraResources:
   - from: ../../scripts/install.sh
     to: install.sh

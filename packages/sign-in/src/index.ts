@@ -8,11 +8,20 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  CALLBACK_CSP,
+  callbackLanguage,
+  callbackPage,
+  type CallbackLanguage,
+  type CallbackResult,
+  type CallbackState,
+  type LoopbackPage,
+} from "./callback-page.js";
 
 export const REGISTRATION_SENTINEL = "registration-sentinel";
 
 const SKEW_MS = 60_000;
-const CALLBACK_PAGE = "<!doctype html><meta charset=\"utf-8\"><title>Maru</title><p>You can close this window.</p>";
+export const PAGE_WAIT_MS = 60_000;
 
 export class OAuthError extends Error {
   override name = "OAuthError";
@@ -65,6 +74,8 @@ export async function listenLoopback(options: {
   readonly open?: (redirectUri: string) => boolean | Promise<boolean>;
   readonly readPaste?: () => string | Promise<string>;
   readonly timeoutMs?: number;
+  readonly page?: LoopbackPage;
+  readonly pageWaitMs?: number;
 }): Promise<LoopbackCallback> {
   if (!options.path.startsWith("/")) throw new OAuthError("redirect", "the callback path must start with /");
   const timeoutMs = options.timeoutMs ?? 300_000;
@@ -88,8 +99,14 @@ export async function listenLoopback(options: {
     settled = true;
     rejectCallback(error);
   };
+  const held = new Set<Promise<void>>();
+  const page = options.page ?? {};
+  const pageWaitMs = options.pageWaitMs ?? PAGE_WAIT_MS;
   server.on("request", (request, response) => {
-    acceptCallback(request, response, options.path, finish);
+    const answered = acceptCallback(request, response, options.path, finish, page, pageWaitMs);
+    if (answered === undefined) return;
+    held.add(answered);
+    void answered.finally(() => held.delete(answered));
   });
   const timer = setTimeout(() => {
     fail(new OAuthError("timeout", "the sign-in callback timed out"));
@@ -100,7 +117,9 @@ export async function listenLoopback(options: {
   if (options.signal?.aborted === true) onAbort();
   else options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const opened = options.open === undefined ? false : await options.open(redirectUri);
+    const opening = Promise.resolve(options.open === undefined ? false : options.open(redirectUri));
+    opening.catch(() => undefined);
+    const opened = await Promise.race([opening, callback.then(() => true, () => true)]);
     if (opened) return await callback;
     if (options.readPaste === undefined) {
       throw new OAuthError("redirect", "there is no browser and no pasted URL");
@@ -116,7 +135,11 @@ export async function listenLoopback(options: {
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", onAbort);
-    await closeServer(server);
+    if (held.size === 0) await closeServer(server);
+    else {
+      server.close();
+      void Promise.allSettled([...held]).then(() => closeServer(server));
+    }
   }
 }
 
@@ -290,24 +313,77 @@ function acceptCallback(
   response: ServerResponse,
   path: string,
   finish: (params: Readonly<Record<string, string>>) => void,
-): void {
+  page: LoopbackPage,
+  pageWaitMs: number,
+): Promise<void> | undefined {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   if (request.method !== "GET" || url.pathname !== path) {
     response.writeHead(request.method === "GET" ? 404 : 405, { "content-type": "text/plain; charset=utf-8" });
     response.end("not found");
-    return;
+    return undefined;
   }
   const params: Record<string, string> = {};
   url.searchParams.forEach((value, key) => {
     if (!Object.hasOwn(params, key)) params[key] = value;
   });
+  const language = page.language ?? callbackLanguage(headerText(request.headers["accept-language"]));
+  finish(params);
+  if (page.result === undefined) {
+    const refused = params.error !== undefined && params.error.length > 0;
+    writePage(response, pageFor(refused ? { ok: false } : undefined, language, page.returnUrl));
+    return undefined;
+  }
+  return settledResult(page.result, pageWaitMs).then((result) => {
+    writePage(response, pageFor(result, language, page.returnUrl));
+  });
+}
+
+function settledResult(result: Promise<CallbackResult>, waitMs: number): Promise<CallbackResult | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(undefined);
+    }, waitMs);
+    timer.unref();
+    result.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(undefined);
+      },
+    );
+  });
+}
+
+function pageFor(result: CallbackResult | undefined, language: CallbackLanguage, returnUrl: string | undefined): string {
+  const state: CallbackState = result === undefined ? "received" : result.ok ? "ok" : "failed";
+  return callbackPage({
+    state,
+    language,
+    ...(result?.title === undefined ? {} : { title: result.title }),
+    ...(result?.message === undefined ? {} : { message: result.message }),
+    ...(result?.detail === undefined ? {} : { detail: result.detail }),
+    ...(returnUrl === undefined ? {} : { returnUrl }),
+  });
+}
+
+function writePage(response: ServerResponse, html: string): void {
+  if (response.writableEnded || response.destroyed) return;
   response.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
+    "content-security-policy": CALLBACK_CSP,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
     connection: "close",
   });
-  response.end(CALLBACK_PAGE);
-  finish(params);
+  response.end(html);
+}
+
+function headerText(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value.join(",") : value;
 }
 
 function pastedCallback(raw: string, redirectUri: string): LoopbackCallback {
@@ -361,6 +437,7 @@ export {
 
 export type { ConnectorCredential, RefreshResult, SignInClient, SignInResult } from "./mcp.js";
 
+export * from "./callback-page.js";
 export * from "./chatgpt.js";
 export * from "./github.js";
 export * from "./google.js";

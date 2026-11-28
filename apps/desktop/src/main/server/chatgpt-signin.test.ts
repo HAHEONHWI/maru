@@ -106,6 +106,7 @@ async function finishInBrowser(authorize: string, extra: Record<string, string> 
   expect(callback.hostname).toBe('127.0.0.1')
   const response = await fetch(callback)
   expect(response.status).toBe(200)
+  return response.text()
 }
 
 async function treeText(dir: string): Promise<string> {
@@ -146,6 +147,7 @@ async function setup(scope = SHARING, tokenAnswer?: () => Response) {
   cleanups.push(() => rm(userData, { recursive: true, force: true }))
   const issuer = fakeIssuer(scope, tokenAnswer)
   const logs: string[] = []
+  const finished = { count: 0 }
   const service = createServerAccountsService({
     sources: [
       {
@@ -170,7 +172,12 @@ async function setup(scope = SHARING, tokenAnswer?: () => Response) {
       fetch: issuer.fetch,
       open: issuer.open,
       timeoutMs: 10_000,
+      returnUrl: 'maru://sign-in?to=models',
+      language: () => 'en',
     }),
+    onSignInFinished: () => {
+      finished.count += 1
+    },
   })
   cleanups.push(() => service.stop())
   await vi.waitFor(() => expect(service.snapshot().servers[0]?.connected).toBe(true))
@@ -178,7 +185,7 @@ async function setup(scope = SHARING, tokenAnswer?: () => Response) {
     server.requests.flatMap((request) =>
       request.method === 'account.add' ? [request.params as Record<string, unknown>] : [],
     )
-  return { server, service, issuer, userData, logs, adds }
+  return { server, service, issuer, userData, logs, adds, finished }
 }
 
 describe('ChatGPT sign-in from the desktop', () => {
@@ -199,12 +206,16 @@ describe('ChatGPT sign-in from the desktop', () => {
     expect(authorize.searchParams.get('client_id')).toBe('dynamic_agent_client')
     expect(authorize.searchParams.get('agent_name_hint')).toBe('Maru')
     expect(authorize.searchParams.get('ext_agent_host_id')).toMatch(/^urn:uuid:/)
-    await finishInBrowser(h.issuer.authorizeUrl())
+    const page = await finishInBrowser(h.issuer.authorizeUrl())
 
     expect(await added).toEqual({
       ok: true,
       message: 'Signed in. Your plan is shared with Maru Server.',
     })
+    expect(page).toContain('data-state="ok"')
+    expect(page).toContain('Signed in. Your plan is shared with Maru Server.')
+    expect(page).toContain('href="maru://sign-in?to=models"')
+    expect(h.finished.count).toBe(1)
     expect(h.adds()).toEqual([
       {
         kind: 'chatgpt',
@@ -304,7 +315,7 @@ describe('ChatGPT sign-in from the desktop', () => {
     expect(h.adds()).toEqual([])
   })
 
-  it('logs why the token request was rejected and keeps the reason for the ChatGPT card', async () => {
+  it('says the ChatGPT plan cannot be shared when the code exchange is refused, in the app and on the page', async () => {
     const h = await setup(SHARING, () =>
       json({ error: 'invalid_grant', error_description: 'the code was already used' }, 400),
     )
@@ -315,15 +326,20 @@ describe('ChatGPT sign-in from the desktop', () => {
       label: 'Personal',
     })
     await vi.waitFor(() => expect(h.issuer.authorizeUrl()).not.toBe(''))
-    await finishInBrowser(h.issuer.authorizeUrl())
-    const detail =
-      'HTTP 400 · invalid_grant · the code was already used · the token request was rejected'
+    const page = await finishInBrowser(h.issuer.authorizeUrl())
+    const text =
+      "Your ChatGPT plan can't be shared with other apps. Sign in with a Plus or Pro plan, or add an OpenAI API key."
+    const detail = 'HTTP 400 · invalid_grant'
     expect(await added).toEqual({
       ok: false,
-      error: `ChatGPT refused to finish the sign-in. Details: ${detail}`,
-      reason: 'tokenRequest',
+      error: `${text} Details: ${detail}`,
+      reason: 'planNotEligible',
       detail,
     })
+    expect(page).toContain('data-state="failed"')
+    expect(page).toContain(text.replace("'", '&#39;'))
+    expect(page).toContain(detail)
+    expect(h.finished.count).toBe(1)
     expect(h.adds()).toEqual([])
     expect(h.service.snapshot().notices).toEqual([
       expect.objectContaining({
@@ -331,11 +347,12 @@ describe('ChatGPT sign-in from the desktop', () => {
         accountId: 'chatgpt-personal',
         tone: 'error',
         retry: 'sign-in',
-        reason: 'tokenRequest',
+        reason: 'planNotEligible',
         detail,
       }),
     ])
     const line = h.logs.find((entry) => entry.startsWith('ChatGPT sign-in failed for primary'))
+    expect(line).toContain('code=plan')
     expect(line).toContain('step=token_request')
     expect(line).toContain('status=400')
     expect(line).toContain('error=invalid_grant')

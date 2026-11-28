@@ -10,6 +10,7 @@ import {
   verifyIdToken,
   type IdTokenClaims,
 } from "./index.js";
+import type { LoopbackPage } from "./callback-page.js";
 
 export type FetchLike = typeof fetch;
 
@@ -23,6 +24,8 @@ export const DYNAMIC_AGENT_CLIENT = "dynamic_agent_client";
 export const AGENT_NAME_HINT = "Maru";
 export const REDIRECT_PATH = "/auth/callback";
 export const DEFAULT_EXPIRES_IN_SECONDS = 3600;
+export const CHATGPT_AUTH_CLAIM = "https://api.openai.com/auth";
+export const CHATGPT_UNSHAREABLE_PLANS: readonly string[] = ["free"];
 
 export type ChatGptCredential = {
   readonly clientId: string;
@@ -59,18 +62,20 @@ export type ChatGptSignInDetail = {
   readonly oauthErrorDescription?: string;
   readonly fields?: readonly string[];
   readonly scopes?: readonly string[];
+  readonly plan?: string;
 };
 
 export class ChatGptSignInError extends Error {
   override name = "ChatGptSignInError";
 
-  readonly code: "scope" | "state" | "client" | "access_denied" | "token" | "discovery";
+  readonly code: "scope" | "plan" | "state" | "client" | "access_denied" | "token" | "discovery";
   readonly step: ChatGptSignInStep;
   readonly status?: number;
   readonly oauthError?: string;
   readonly oauthErrorDescription?: string;
   readonly fields?: readonly string[];
   readonly scopes?: readonly string[];
+  readonly plan?: string;
 
   constructor(code: ChatGptSignInError["code"], message: string, detail: ChatGptSignInDetail = {}) {
     super(message, detail.cause === undefined ? undefined : { cause: detail.cause });
@@ -81,11 +86,12 @@ export class ChatGptSignInError extends Error {
     if (detail.oauthErrorDescription !== undefined) this.oauthErrorDescription = detail.oauthErrorDescription;
     if (detail.fields !== undefined) this.fields = detail.fields;
     if (detail.scopes !== undefined) this.scopes = detail.scopes;
+    if (detail.plan !== undefined) this.plan = detail.plan;
   }
 }
 
 function defaultStep(code: ChatGptSignInError["code"]): ChatGptSignInStep {
-  if (code === "scope") return "scope";
+  if (code === "scope" || code === "plan") return "scope";
   if (code === "client") return "client";
   if (code === "discovery") return "discovery";
   if (code === "token") return "token_response";
@@ -109,6 +115,7 @@ export function describeChatGptSignInFailure(error: unknown): string {
   }
   if (Array.isArray(record.fields)) parts.push(`fields=${safeList(record.fields)}`);
   if (Array.isArray(record.scopes)) parts.push(`scopes=${safeList(record.scopes)}`);
+  if (typeof record.plan === "string") parts.push(`plan=${safeToken(record.plan)}`);
   parts.push(`message=${quoted(typeof record.message === "string" ? record.message : "")}`);
   if (record.cause instanceof Error && record.cause.message.length > 0) {
     parts.push(`cause=${quoted(record.cause.message)}`);
@@ -167,6 +174,7 @@ export async function signInWithChatGpt(deps: {
   readonly now: Date;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  readonly page?: LoopbackPage;
 }): Promise<ChatGptCredential> {
   const discovery = await discover(deps.fetch, deps.issuer, deps.signal);
   const pkce = createPkce();
@@ -179,6 +187,7 @@ export async function signInWithChatGpt(deps: {
     ...(deps.signal === undefined ? {} : { signal: deps.signal }),
     ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
     ...(deps.readPaste === undefined ? {} : { readPaste: deps.readPaste }),
+    ...(deps.page === undefined ? {} : { page: deps.page }),
     open: (redirectUri) => {
       const authorizeUrl = authorizationUrl(discovery.authorizationEndpoint, {
         redirectUri,
@@ -231,21 +240,34 @@ export async function signInWithChatGpt(deps: {
   if (clientId === DYNAMIC_AGENT_CLIENT || clientId === REGISTRATION_SENTINEL) {
     throw new ChatGptSignInError("client", "the registration sentinel is not a client id");
   }
-  const token = await postForm(deps.fetch, discovery.tokenEndpoint, {
-    grant_type: "authorization_code",
-    client_id: clientId,
-    code,
-    code_verifier: pkce.verifier,
-    redirect_uri: callback.redirectUri,
-    resource: CHATGPT_RESOURCE,
-  }, deps.signal);
+  let token: TokenBody;
+  try {
+    token = await postForm(deps.fetch, discovery.tokenEndpoint, {
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      code_verifier: pkce.verifier,
+      redirect_uri: callback.redirectUri,
+      resource: CHATGPT_RESOURCE,
+    }, deps.signal);
+  } catch (error) {
+    throw planRefusal(error) ?? error;
+  }
   const idToken = token.idToken;
   const refreshToken = token.refreshToken;
   if (idToken === undefined || refreshToken === undefined) {
     throw new ChatGptSignInError("token", "the token response was not usable", { step: "token_response" });
   }
   if (!token.scopes.includes(CHATGPT_SHARING_SCOPE)) {
-    throw new ChatGptSignInError("scope", "the plan was not shared", { step: "scope", scopes: token.scopes });
+    const plan = chatgptPlanType(idToken);
+    if (plan !== undefined && !planShareable(plan)) {
+      throw new ChatGptSignInError("plan", "the ChatGPT plan cannot be shared", { step: "scope", scopes: token.scopes, plan });
+    }
+    throw new ChatGptSignInError("scope", "the plan was not shared", {
+      step: "scope",
+      scopes: token.scopes,
+      ...(plan === undefined ? {} : { plan }),
+    });
   }
   const claims = await verifiedClaims(deps.fetch, deps.issuer, idToken, clientId, nonce, deps.now, deps.signal);
   return {
@@ -258,6 +280,37 @@ export async function signInWithChatGpt(deps: {
     idToken,
     idTokenIat: claims.iat,
   };
+}
+
+export function chatgptPlanType(idToken: string): string | undefined {
+  const payload = idToken.split(".")[1];
+  if (payload === undefined || !/^[A-Za-z0-9_-]+$/.test(payload)) return undefined;
+  let claims: unknown;
+  try {
+    claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as unknown;
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(claims)) return undefined;
+  const auth = claims[CHATGPT_AUTH_CLAIM];
+  const plan = isRecord(auth) ? auth.chatgpt_plan_type : claims.chatgpt_plan_type;
+  return typeof plan === "string" && plan.length > 0 ? plan.toLowerCase().slice(0, 40) : undefined;
+}
+
+function planShareable(plan: string): boolean {
+  return !CHATGPT_UNSHAREABLE_PLANS.includes(plan);
+}
+
+function planRefusal(error: unknown): ChatGptSignInError | undefined {
+  if (!(error instanceof ChatGptSignInError)) return undefined;
+  if (error.step !== "token_request" || error.oauthError !== "invalid_grant") return undefined;
+  return new ChatGptSignInError("plan", "the ChatGPT plan cannot be shared", {
+    cause: error,
+    step: "token_request",
+    ...(error.status === undefined ? {} : { status: error.status }),
+    oauthError: error.oauthError,
+    ...(error.oauthErrorDescription === undefined ? {} : { oauthErrorDescription: error.oauthErrorDescription }),
+  });
 }
 
 export async function refreshChatGpt(

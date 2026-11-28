@@ -2,8 +2,15 @@ import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { describe, expect, it } from "vitest";
 import {
+  CALLBACK_CSP,
+  CALLBACK_SCRIPT,
+  CALLBACK_TEXT,
   OAuthError,
   REGISTRATION_SENTINEL,
+  callbackLanguage,
+  callbackPage,
+  returnUrlOf,
+  type CallbackResult,
   checkState,
   createNonce,
   createPkce,
@@ -73,7 +80,8 @@ describe("loopback callback", () => {
       open: async (redirectUri) => {
         const page = await getText(`${redirectUri}?code=test-code&state=abc`);
         expect(page.status).toBe(200);
-        expect(page.body).toContain("You can close this window.");
+        expect(page.body).toContain('data-state="received"');
+        expect(page.body).toContain("You can close this tab.");
         expect(page.body).not.toContain("test-code");
         expect(redirectUri.startsWith("http://127.0.0.1:")).toBe(true);
         return true;
@@ -88,6 +96,103 @@ describe("loopback callback", () => {
     expect(denied.params.code).toBeUndefined();
   });
 });
+
+describe("callback page", () => {
+  it("holds the page until the sign-in result is known and shows it with the Open Maru link", async () => {
+    let settle: (result: CallbackResult) => void = () => undefined;
+    const result = new Promise<CallbackResult>((resolve) => {
+      settle = resolve;
+    });
+    let page: Promise<Answer> | undefined;
+    const callback = await listenLoopback({
+      path: "/auth/callback",
+      timeoutMs: 2_000,
+      page: { returnUrl: "maru://sign-in?to=models", language: "ko", result },
+      open: (redirectUri) => {
+        page = getText(`${redirectUri}?code=test-code&state=abc`, "en-US");
+        return true;
+      },
+    });
+    expect(callback.params.code).toBe("test-code");
+    settle({ ok: false, message: "Your plan <can't> be shared.", detail: "HTTP 400" });
+    const answer = await page;
+    expect(answer?.status).toBe(200);
+    expect(answer?.headers["content-security-policy"]).toBe(CALLBACK_CSP);
+    expect(answer?.body).toContain('data-state="failed"');
+    expect(answer?.body).toContain('<html lang="ko">');
+    expect(answer?.body).toContain(CALLBACK_TEXT.ko.failedTitle);
+    expect(answer?.body).toContain("Your plan &lt;can&#39;t&gt; be shared.");
+    expect(answer?.body).toContain("HTTP 400");
+    expect(answer?.body).toContain('href="maru://sign-in?to=models"');
+    expect(answer?.body).toContain(CALLBACK_SCRIPT);
+    expect(answer?.body).not.toContain("test-code");
+  });
+
+  it("shows a neutral page when the result does not come in time, and a failure for a refused callback", async () => {
+    let page: Promise<Answer> | undefined;
+    await listenLoopback({
+      path: "/auth/callback",
+      timeoutMs: 2_000,
+      pageWaitMs: 20,
+      page: { result: new Promise<CallbackResult>(() => undefined) },
+      open: (redirectUri) => {
+        page = getText(`${redirectUri}?code=test-code&state=abc`, "ko-KR,ko;q=0.9,en;q=0.8");
+        return true;
+      },
+    });
+    const late = await page;
+    expect(late?.body).toContain('data-state="received"');
+    expect(late?.body).toContain(CALLBACK_TEXT.ko.receivedTitle);
+    expect(late?.body).not.toContain("<script>");
+    await listenLoopback({
+      path: "/auth/callback",
+      timeoutMs: 2_000,
+      open: async (redirectUri) => {
+        const refused = await getText(`${redirectUri}?error=access_denied&state=abc`);
+        expect(refused.body).toContain('data-state="failed"');
+        expect(refused.body).toContain(CALLBACK_TEXT.en.failedTitle);
+        return true;
+      },
+    });
+  });
+
+  it("returns the callback while a browser opener still waits for the held page", async () => {
+    let settle: (result: CallbackResult) => void = () => undefined;
+    const result = new Promise<CallbackResult>((resolve) => {
+      settle = resolve;
+    });
+    let body = "";
+    const callback = await listenLoopback({
+      path: "/auth/callback",
+      timeoutMs: 2_000,
+      page: { result },
+      open: async (redirectUri) => {
+        body = (await getText(`${redirectUri}?code=test-code&state=abc`)).body;
+        return true;
+      },
+    });
+    expect(callback.params.state).toBe("abc");
+    settle({ ok: true });
+    await expect.poll(() => body).toContain('data-state="ok"');
+  });
+
+  it("renders success, picks the language, and drops a return link that is not maru://", () => {
+    const ok = callbackPage({ state: "ok", language: "en", returnUrl: "maru://sign-in?to=connectors" });
+    expect(ok).toContain('data-state="ok"');
+    expect(ok).toContain(CALLBACK_TEXT.en.okTitle);
+    expect(ok).toContain(CALLBACK_TEXT.en.open);
+    const unsafe = callbackPage({ state: "ok", language: "en", returnUrl: "javascript:alert(1)" });
+    expect(unsafe).not.toContain("javascript:");
+    expect(unsafe).not.toContain("<script>");
+    expect(returnUrlOf("https://example.com")).toBeUndefined();
+    expect(callbackLanguage(undefined)).toBe("en");
+    expect(callbackLanguage("fr-FR,ko;q=0.5,en;q=0.4")).toBe("ko");
+    expect(callbackLanguage("en-GB,ko;q=0.9")).toBe("en");
+    expect(callbackLanguage("ko;q=0,en;q=0.1")).toBe("en");
+  });
+});
+
+type Answer = { readonly status: number; readonly body: string; readonly headers: Record<string, string | string[] | undefined> };
 
 function withPaste(query: string): ReturnType<typeof listenLoopback> {
   let redirect = "";
@@ -109,13 +214,13 @@ function withPaste(query: string): ReturnType<typeof listenLoopback> {
   });
 }
 
-function getText(url: string): Promise<{ readonly status: number; readonly body: string }> {
+function getText(url: string, language?: string): Promise<Answer> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest(url, (response) => {
+    const req = httpRequest(url, { headers: language === undefined ? {} : { "accept-language": language } }, (response) => {
       const chunks: Buffer[] = [];
       response.on("data", (chunk: Buffer) => chunks.push(chunk));
       response.on("end", () => {
-        resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") });
+        resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), headers: response.headers });
       });
     });
     req.on("error", reject);

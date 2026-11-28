@@ -496,6 +496,13 @@ async function signIn(
     if (error instanceof ChatGptSignInError && error.code === "scope") {
       return { exitCode: 1, stdout: "", stderr: "maru: the plan was not shared\n" };
     }
+    if (error instanceof ChatGptSignInError && error.code === "plan") {
+      return {
+        exitCode: 1,
+        stdout: "",
+        stderr: "maru: your ChatGPT plan can't be shared with other apps. Sign in with a Plus or Pro plan, or add an OpenAI API key.\n",
+      };
+    }
     throw error;
   } finally {
     pasteAbort.abort();

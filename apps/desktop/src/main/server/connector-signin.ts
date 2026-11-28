@@ -1,4 +1,11 @@
-import { clientMetadataUrl, reportedAccount, signInConnector } from '@chaeyn/maru-sign-in'
+import {
+  clientMetadataUrl,
+  reportedAccount,
+  signInConnector,
+  type CallbackLanguage,
+  type CallbackResult,
+} from '@chaeyn/maru-sign-in'
+import type { ServerConnectorResult } from '../../shared/server-connectors'
 import type { ConnectorSignIn } from './connectors'
 
 export type DesktopSignInDeps = {
@@ -7,6 +14,12 @@ export type DesktopSignInDeps = {
   env?: NodeJS.ProcessEnv
   now?: () => Date
   timeoutMs?: number
+  returnUrl?: string
+  language?: () => CallbackLanguage
+}
+
+export function connectorPage(result: ServerConnectorResult): CallbackResult {
+  return result.ok ? { ok: true, message: result.message } : { ok: false, message: result.error }
 }
 
 export function desktopConnectorSignIn(deps: DesktopSignInDeps): ConnectorSignIn {
@@ -18,6 +31,11 @@ export function desktopConnectorSignIn(deps: DesktopSignInDeps): ConnectorSignIn
       clientMetadataUrl: clientMetadataUrl(deps.env ?? process.env),
       open: deps.open,
       signal: input.signal,
+      page: {
+        ...(deps.returnUrl === undefined ? {} : { returnUrl: deps.returnUrl }),
+        ...(deps.language === undefined ? {} : { language: deps.language() }),
+        ...(input.result === undefined ? {} : { result: input.result.then(connectorPage) }),
+      },
       ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
       ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
       ...(input.clientSecret === undefined ? {} : { clientSecret: input.clientSecret }),

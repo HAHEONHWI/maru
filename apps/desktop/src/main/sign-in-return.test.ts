@@ -1,0 +1,88 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { APP_MENU_CHANNELS } from '../shared/app-menu'
+import {
+  createSignInReturn,
+  isReturnUrl,
+  returnTarget,
+  returnUrlInArgv,
+  SIGN_IN_RETURN_URLS,
+  type ReturnWindow,
+} from './sign-in-return'
+
+function fakeWindow(state: { minimized?: boolean; visible?: boolean; destroyed?: boolean } = {}) {
+  const calls: string[] = []
+  const sent: unknown[][] = []
+  const window: ReturnWindow = {
+    isDestroyed: () => state.destroyed ?? false,
+    isMinimized: () => state.minimized ?? false,
+    isVisible: () => state.visible ?? true,
+    restore: () => calls.push('restore'),
+    show: () => calls.push('show'),
+    focus: () => calls.push('focus'),
+    webContents: { send: (...args: unknown[]) => sent.push(args) },
+  }
+  return { window, calls, sent }
+}
+
+describe('sign-in return URL', () => {
+  it('reads the section from maru://sign-in and finds the URL among launch arguments', () => {
+    expect(returnTarget(SIGN_IN_RETURN_URLS.models)).toBe('models')
+    expect(returnTarget(SIGN_IN_RETURN_URLS.connectors)).toBe('connectors')
+    expect(returnTarget('maru://sign-in?to=elsewhere')).toBeNull()
+    expect(returnTarget('maru://document/abc')).toBeNull()
+    expect(returnTarget('https://sign-in?to=models')).toBeNull()
+    expect(returnTarget('not a url')).toBeNull()
+    expect(isReturnUrl('maru://document/abc')).toBe(true)
+    expect(isReturnUrl('https://example.com')).toBe(false)
+    expect(returnUrlInArgv(['/app/Maru', '--flag', SIGN_IN_RETURN_URLS.models])).toBe(
+      SIGN_IN_RETURN_URLS.models,
+    )
+    expect(returnUrlInArgv(['/app/Maru', '--flag'])).toBeNull()
+  })
+
+  it('brings a minimized window forward and asks the renderer to show the section', () => {
+    const { window, calls, sent } = fakeWindow({ minimized: true, visible: false })
+    const focusApp = vi.fn()
+    const handler = createSignInReturn({
+      getWindow: () => window,
+      focusApp,
+      channel: APP_MENU_CHANNELS.action,
+    })
+    expect(handler.open(SIGN_IN_RETURN_URLS.connectors)).toBe(true)
+    expect(calls).toEqual(['restore', 'show', 'focus'])
+    expect(focusApp).toHaveBeenCalledTimes(1)
+    expect(sent).toEqual([[APP_MENU_CHANNELS.action, 'sign-in-connectors']])
+    expect(handler.open('maru://document/abc')).toBe(true)
+    expect(sent).toHaveLength(1)
+    expect(handler.open('https://example.com')).toBe(false)
+  })
+
+  it('focuses the window when a sign-in finishes and ignores a closed window', () => {
+    const open = fakeWindow()
+    const handler = createSignInReturn({
+      getWindow: () => open.window,
+      focusApp: () => undefined,
+      channel: APP_MENU_CHANNELS.action,
+    })
+    handler.finished()
+    expect(open.calls).toEqual(['focus'])
+    expect(open.sent).toEqual([])
+    const closed = fakeWindow({ destroyed: true })
+    const none = createSignInReturn({
+      getWindow: () => closed.window,
+      focusApp: () => undefined,
+      channel: APP_MENU_CHANNELS.action,
+    })
+    expect(none.open(SIGN_IN_RETURN_URLS.models)).toBe(true)
+    none.finished()
+    expect(closed.calls).toEqual([])
+    expect(closed.sent).toEqual([])
+  })
+
+  it('registers the maru scheme in the packaged app', () => {
+    const builder = readFileSync(join(__dirname, '../../electron-builder.yml'), 'utf8')
+    expect(builder).toMatch(/protocols:\n\s+- name: Maru\n\s+schemes:\n\s+- maru\n/)
+  })
+})

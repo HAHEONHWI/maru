@@ -174,6 +174,8 @@ export const models = defineMessages(
     'models.chatgpt.failed.declined': 'The sign-in was declined in the browser.',
     'models.chatgpt.failed.planNotShared':
       'Plan sharing was not granted. Sign in again and allow Maru to use your plan, or add an API key.',
+    'models.chatgpt.failed.planNotEligible':
+      "Your ChatGPT plan can't be shared with other apps. Sign in with a Plus or Pro plan, or add an OpenAI API key.",
     'models.chatgpt.failed.callback': 'ChatGPT sent the browser back without a sign-in code.',
     'models.chatgpt.failed.client':
       'ChatGPT did not return a usable app registration. Sign in again.',
@@ -186,6 +188,7 @@ export const models = defineMessages(
     'models.chatgpt.failed.unknown': 'ChatGPT sign-in failed.',
     'models.chatgpt.failed.withDetail': '{reason} Details: {detail}',
     'models.chatgpt.failed.title': 'ChatGPT sign-in failed',
+    'models.chatgpt.signedIn': 'Signed in. Your plan is shared with Maru Server.',
     'models.signInAgain': 'Sign in again',
     'models.signIn': 'Sign in',
     'models.signOut': 'Sign out',
@@ -484,6 +487,8 @@ export const models = defineMessages(
     'models.chatgpt.failed.declined': '브라우저에서 로그인을 거절했어요.',
     'models.chatgpt.failed.planNotShared':
       '요금제 공유를 허용하지 않았어요. 다시 로그인해 Maru가 요금제를 쓰도록 허용하거나 API 키를 추가하세요.',
+    'models.chatgpt.failed.planNotEligible':
+      'ChatGPT 요금제를 다른 앱과 공유할 수 없어요. Plus 또는 Pro 요금제로 로그인하거나 OpenAI API 키를 추가하세요.',
     'models.chatgpt.failed.callback': 'ChatGPT가 로그인 코드 없이 브라우저를 돌려보냈어요.',
     'models.chatgpt.failed.client':
       'ChatGPT가 쓸 수 있는 앱 등록을 돌려주지 않았어요. 다시 로그인하세요.',
@@ -497,6 +502,7 @@ export const models = defineMessages(
     'models.chatgpt.failed.unknown': 'ChatGPT 로그인에 실패했어요.',
     'models.chatgpt.failed.withDetail': '{reason} 자세히: {detail}',
     'models.chatgpt.failed.title': 'ChatGPT 로그인 실패',
+    'models.chatgpt.signedIn': '로그인했어요. 요금제를 Maru Server와 공유해요.',
     'models.signInAgain': '다시 로그인',
     'models.signIn': '로그인',
     'models.signOut': '로그아웃',
