@@ -62,6 +62,7 @@ import {
   delay,
   entrySkipReason,
   errorRowText,
+  idleOrLimit,
   nextStreamEvent,
   trackStreamWork,
   type StreamWork,
@@ -654,7 +655,7 @@ async function pursueOnce(
     if (isAborted(turnSignal)) return { kind: "cancelled" };
     if (!stillRunning(host.db, active.id)) return { kind: "ended" };
     const read = await collect(host, bound, loaded.provider, loaded.account, turnSignal, attempt, last, lines);
-    if (read.kind === "idle") return { kind: "failed", failure: read.failure };
+    if (read.kind === "idle") return { kind: "failed", failure: idleOrLimit(host.db, entry.account, read.failure, host.now()) };
     const collected = read.collected;
     if (isAborted(turnSignal)) return { kind: "cancelled" };
     if (!stillRunning(host.db, active.id)) return { kind: "ended" };

@@ -446,7 +446,7 @@ export const SIGN_IN_PHASES = ["preparing", "downloading", "waiting-for-code", "
 export type SignInPhase = (typeof SIGN_IN_PHASES)[number];
 export const API_KEY_STATUSES = ["ok", "needs-sign-in", "unusable", "unknown"] as const;
 export const CHATGPT_STATUSES = ["signed-out", "signed-in", "needs-sign-in", "plan-sharing-not-granted", "usage-limit-reached"] as const;
-export const SUBSCRIPTION_STATUSES = ["signed-out", "signed-in", "needs-sign-in"] as const;
+export const SUBSCRIPTION_STATUSES = ["signed-out", "signed-in", "needs-sign-in", "usage-limit-reached"] as const;
 export const ACCOUNT_STATUSES = [
   "ok",
   "needs-sign-in",

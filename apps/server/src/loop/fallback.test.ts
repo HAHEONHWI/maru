@@ -36,6 +36,8 @@ import {
   unavailableTool,
   type LoopHost,
 } from "./engine.js";
+import { entrySkipReason, idleFailure, idleOrLimit } from "./fallback.js";
+import { recordAccountUsage } from "../accounts/usage.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const dbs: DatabaseSync[] = [];
@@ -234,6 +236,32 @@ describe("fallback chain", () => {
       outcome: "skipped",
       error: "sign in again",
     });
+  });
+
+  it("skips a Claude subscription at once while its plan window is full and names the reset", () => {
+    const db = open();
+    const now = new Date(NOW);
+    const resetsAt = new Date(now.getTime() + 3600_000).toISOString();
+    for (const id of ["claude-full", "claude-free"]) {
+      db.prepare(
+        `INSERT INTO accounts (id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error)
+         VALUES (?, 'claude', 'agent', ?, NULL, 'signed-in', NULL, 'stale', NULL, NULL)`,
+      ).run(id, id);
+    }
+    recordAccountUsage(db, "claude-full", [{ id: "five-hour", label: "5-hour limit", usedPercent: 100, resetsAt }], NOW);
+    const limited = `Claude usage limit reached, resets at ${resetsAt}`;
+    expect(entrySkipReason(db, { account: "claude-full", model: "m" }, now)).toBe(limited);
+    expect(db.prepare("SELECT status, skip_until, error FROM accounts WHERE id = 'claude-full'").get()).toEqual({
+      status: "usage-limit-reached",
+      skip_until: resetsAt,
+      error: limited,
+    });
+    expect(entrySkipReason(db, { account: "claude-full", model: "m" }, now)).toBe(limited);
+    expect(entrySkipReason(db, { account: "claude-free", model: "m" }, now)).toBeNull();
+    const idle = idleFailure(120_000);
+    expect(idleOrLimit(db, "claude-full", idle, now)).toMatchObject({ failure: "quota", action: "skip", message: limited, until: resetsAt });
+    expect(idleOrLimit(db, "claude-free", idle, now)).toBe(idle);
+    expect(entrySkipReason(db, { account: "claude-full", model: "m" }, new Date(Date.parse(resetsAt) + 1000))).toBeNull();
   });
 
   it("sets a quota skip clock without marking the account unusable", async () => {

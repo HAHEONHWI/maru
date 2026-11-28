@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -347,6 +348,79 @@ describe("agent wire", () => {
         resetsAt: new Date(reset * 1000).toISOString(),
       },
     ]);
+    const resetsAt = new Date(reset * 1000).toISOString();
+    expect(readAccount(fixture.db, "acct-claude")).toMatchObject({
+      status: "usage-limit-reached",
+      skipUntil: resetsAt,
+      error: `Claude usage limit reached, resets at ${resetsAt}`,
+    });
+    expect(attemptsOf(fixture.db, sent.turn)[0]).toMatchObject({
+      account: "acct-claude",
+      outcome: "failed",
+      error: `Claude usage limit reached, resets at ${resetsAt}`,
+    });
+  });
+
+  it("stops a turn within seconds when Claude Code reports the plan limit and skips the account after", async () => {
+    const fixture = await harness({
+      streamIdleMs: 120_000,
+      chain: [
+        { account: "acct-claude", model: "synthetic-claude" },
+        { account: "acct-backup", model: "backup-model" },
+      ],
+    });
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3600;
+    const resetsAt = new Date(reset * 1000).toISOString();
+    const limited = `Claude usage limit reached, resets at ${resetsAt}`;
+    const info = { status: "rejected", rateLimitType: "five_hour", resetsAt: reset };
+    const started = Date.now();
+    const first = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: `MARU_FAKE_RATE_STALL ${JSON.stringify(info)}`,
+    });
+    expect(await settle(fixture.db, first.turn, 10_000)).toBe("done");
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("from the next model");
+    expect(attemptsOf(fixture.db, first.turn)[0]).toMatchObject({ account: "acct-claude", outcome: "failed", error: limited });
+    expect(readAccount(fixture.db, "acct-claude")).toMatchObject({
+      status: "usage-limit-reached",
+      skipUntil: resetsAt,
+      error: limited,
+    });
+    const second = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-2",
+      text: "MARU_FAKE_PLAN_OUT",
+    });
+    expect(await settle(fixture.db, second.turn)).toBe("done");
+    expect(attemptsOf(fixture.db, second.turn)[0]).toMatchObject({ account: "acct-claude", outcome: "skipped", error: limited });
+    expect(existsSync(join(fixture.fakeDir, "limit-prompts"))).toBe(false);
+  });
+
+  it("reads the plan limit from Claude Code's message and does not retry it", async () => {
+    let waits = 0;
+    const fixture = await harness({
+      wait: () => {
+        waits += 1;
+        return Promise.resolve();
+      },
+    });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_PLAN_OUT",
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("error");
+    expect(waits).toBe(0);
+    expect(readFileSync(join(fixture.fakeDir, "limit-prompts"), "utf8")).toBe("limit\n");
+    expect(attemptsOf(fixture.db, sent.turn)).toEqual([
+      expect.objectContaining({ account: "acct-claude", outcome: "failed", error: "Claude usage limit reached" }),
+    ]);
+    expect(fixture.db.prepare("SELECT status, skip_until FROM accounts WHERE id = 'acct-claude'").get()).toEqual({
+      status: "usage-limit-reached",
+      skip_until: new Date(Date.parse(NOW) + 10 * 60 * 1000).toISOString(),
+    });
   });
 
   it("ends the turn as an error when the CLI stays quiet", async () => {
@@ -792,6 +866,13 @@ function conversationOf(db: DatabaseSync): string {
   const conversation = listBots(db).conversations[0];
   if (conversation === undefined) throw new Error("no conversation");
   return conversation.id;
+}
+
+function attemptsOf(db: DatabaseSync, turnId: string): unknown[] {
+  const row = db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) return [];
+  const parsed: unknown = JSON.parse(text(row, "attempts"));
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 function assistantText(db: DatabaseSync, conversationId: string): string {

@@ -1,7 +1,9 @@
 import { safeMessage } from "../classify.js";
+import { resetFromEpochSeconds } from "../usage.js";
 import { Cancelled, type Failure, type FailureAction, type FailureClass } from "../types.js";
 import { AgentError } from "./error.js";
-import { RpcError } from "./jsonrpc.js";
+import { RpcError, field } from "./jsonrpc.js";
+import { claudeLimitFromRateLimit, claudeLimitMessage, isClaudeLimitText, type ClaudeLimit } from "./usage.js";
 
 const ACTION: Record<Failure, FailureAction> = {
   rate_limit: "retry",
@@ -47,8 +49,12 @@ export function classifyAgent(error: unknown): FailureClass {
   if (/prompt is too long|context window|context length/i.test(message)) {
     return failure("context_too_long", message, null);
   }
-  if (/usage limit|quota exceeded|out of credits/i.test(message)) {
-    return { failure: "quota", action: "skip", retryAfterSeconds: null, message: shown(message) || "the usage limit was reached", skip: "ten-minutes" };
+  const now = new Date();
+  const rateLimit = field(dataOf(error), "rateLimit");
+  const rejected = claudeLimitFromRateLimit(rateLimit, now);
+  if (rejected !== null) return claudeLimitFailure(rejected, now);
+  if (isClaudeLimitText(message) || /usage limit|quota exceeded|out of credits/i.test(message)) {
+    return claudeLimitFailure({ resetsAt: rateLimitReset(rateLimit, now) }, now);
   }
   if (/rate limit/i.test(message)) return failure("rate_limit", message, null);
   if (/overloaded|unavailable/i.test(message)) return failure("overload", message, null);
@@ -57,6 +63,21 @@ export function classifyAgent(error: unknown): FailureClass {
     return failure("invalid_request", message, null);
   }
   return failure("network", message || "the agent request failed", null);
+}
+
+export function claudeLimitFailure(limit: ClaudeLimit, now: Date): FailureClass {
+  const base: FailureClass = { failure: "quota", action: "skip", retryAfterSeconds: null, message: claudeLimitMessage(limit), skip: "ten-minutes" };
+  return limit.resetsAt === null || Date.parse(limit.resetsAt) <= now.getTime() ? base : { ...base, until: limit.resetsAt };
+}
+
+function rateLimitReset(info: unknown, now: Date): string | null {
+  const reset = field(info, "resetsAt");
+  return typeof reset === "number" ? resetFromEpochSeconds(reset, now) : null;
+}
+
+function dataOf(error: unknown): unknown {
+  if (error instanceof AgentError || error instanceof RpcError) return error.data;
+  return undefined;
 }
 
 function codeOf(error: unknown): number | null {

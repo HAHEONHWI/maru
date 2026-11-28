@@ -287,7 +287,7 @@ function older(iso: string | null, now: Date): boolean {
 }
 
 function agentListBlocked(status: string): string | null {
-  if (status === "signed-in" || status === "ok") return null;
+  if (status === "signed-in" || status === "ok" || status === "usage-limit-reached") return null;
   if (status === "needs-sign-in") return "needs sign-in";
   return "signed out";
 }

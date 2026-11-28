@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry } from "@chaeyn/maru-protocol";
 import { clearExpiredUsageLimit, failureFlag, flagSkippedAccount } from "../accounts/accounts.js";
+import { readAccountUsage } from "../accounts/usage.js";
 import { resolveTurn } from "../models/tasks.js";
+import { claudeLimitFailure } from "../providers/agent/classify.js";
+import { claudeLimitFromUsage, claudeLimitMessage } from "../providers/agent/usage.js";
 import { clipText } from "../conversations/messages.js";
 import { withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
@@ -54,6 +57,12 @@ export type StreamRead =
 
 export function idleFailure(idleMs: number): FailureClass {
   return { failure: "network", action: "retry", retryAfterSeconds: null, message: idleMessage(idleMs) };
+}
+
+export function idleOrLimit(db: DatabaseSync, accountId: string, failure: FailureClass, now: Date): FailureClass {
+  if (accountKind(db, accountId) !== "agent") return failure;
+  const limit = claudeLimitFromUsage(readAccountUsage(db, accountId, now), now);
+  return limit === null ? failure : claudeLimitFailure(limit, now);
 }
 
 export function retryDelayMs(failedTries: number, retryAfterSeconds: number | null): number {
@@ -122,9 +131,16 @@ export function chainFor(db: DatabaseSync, conversationId: string): ChainEntry[]
 }
 
 export function entrySkipReason(db: DatabaseSync, entry: ChainEntry, now: Date): string | null {
-  const row = db.prepare("SELECT status, skip_until, error FROM accounts WHERE id = ?").get(entry.account);
+  const row = db.prepare("SELECT kind, status, skip_until, error FROM accounts WHERE id = ?").get(entry.account);
   if (row === undefined) return "no account";
   const status = text(row, "status");
+  if (text(row, "kind") === "agent" && status !== "usage-limit-reached") {
+    const limit = claudeLimitFromUsage(readAccountUsage(db, entry.account, now), now);
+    if (limit !== null) {
+      persistSkip(db, entry, claudeLimitFailure(limit, now), now);
+      return claudeLimitMessage(limit);
+    }
+  }
   const error = textOrNull(row, "error");
   if (status === "usage-limit-reached") {
     const until = textOrNull(row, "skip_until");
@@ -156,7 +172,7 @@ export function persistSkip(db: DatabaseSync, entry: ChainEntry, failure: Failur
   const decision = failureFlag(accountKind(db, entry.account), failure);
   if (decision.kind === "none") return;
   if (decision.kind === "usage-limit") {
-    const until = skipUntilIso(now, null);
+    const until = failure.until ?? skipUntilIso(now, null);
     flagSkippedAccount(db, entry.account, { kind: "usage-limit", skipUntil: until, error: failure.message }, iso);
     writeEntrySkip(db, entry, until, failure.message);
     return;

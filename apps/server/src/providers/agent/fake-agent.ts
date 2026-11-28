@@ -418,6 +418,27 @@ async function prompt(params: unknown): Promise<unknown> {
       rateLimit: rejected,
     });
   }
+  if (said.includes("MARU_FAKE_PLAN_OUT")) {
+    record("limit-prompts", "limit\n");
+    throw new RpcError(-32603, "You've hit your limit · resets 3pm", { errorKind: "rate_limit" });
+  }
+  const stalled = jsonAfter(said, "MARU_FAKE_RATE_STALL");
+  if (stalled !== undefined) {
+    client.notify("session/update", {
+      sessionId,
+      update: { sessionUpdate: "usage_update", used: 0, size: 200_000, _meta: { "_claude/rateLimit": stalled } },
+    });
+    await new Promise<void>((resolve) => {
+      if (session.abort.signal.aborted) {
+        resolve();
+        return;
+      }
+      session.abort.signal.addEventListener("abort", () => {
+        resolve();
+      }, { once: true });
+    });
+    return { stopReason: "cancelled" };
+  }
   const limit = jsonAfter(said, "MARU_FAKE_RATE_LIMIT");
   if (limit !== undefined) {
     client.notify("session/update", {

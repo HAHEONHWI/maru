@@ -23,7 +23,7 @@ import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
-import { CLAUDE_RATE_LIMIT_META, claudeUsageFromRateLimit } from "./usage.js";
+import { CLAUDE_RATE_LIMIT_META, claudeLimitFromRateLimit, claudeLimitMessage, claudeUsageFromRateLimit } from "./usage.js";
 
 const SOCKET_MODE = 0o600;
 
@@ -866,7 +866,9 @@ function onNotify(method: string, params: unknown): void {
   if (kind === "usage_update") {
     const usage = readUsage(update);
     if (usage !== null) live.usage = usage;
-    reportRateLimit(live, field(update, "_meta", CLAUDE_RATE_LIMIT_META));
+    const info = field(update, "_meta", CLAUDE_RATE_LIMIT_META);
+    reportRateLimit(live, info);
+    stopAtLimit(live, info);
     return;
   }
   if (kind === "tool_call" || kind === "tool_call_update")
@@ -905,6 +907,15 @@ function stopWriting(live: Live): void {
   if (live.writingBeat === undefined) return;
   clearInterval(live.writingBeat);
   live.writingBeat = undefined;
+}
+
+function stopAtLimit(live: Live, info: unknown): void {
+  const type = text(field(info, "rateLimitType"));
+  if (type === "seven_day_opus" || type === "seven_day_sonnet") return;
+  const limit = claudeLimitFromRateLimit(info, new Date());
+  if (limit === null) return;
+  live.abandon(new AgentError(claudeLimitMessage(limit), null, null, { errorKind: "rate_limit", rateLimit: info }));
+  cancelSession(live);
 }
 
 function reportRateLimit(live: Live, info: unknown): void {
@@ -1196,7 +1207,7 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 function toAgentError(error: unknown): Error {
   if (error instanceof AgentError) return error;
   if (error instanceof RpcError)
-    return new AgentError(error.message, error.code, null);
+    return new AgentError(error.message, error.code, null, error.data);
   if (error instanceof Error) return error;
   return new AgentError("the agent request failed", null, null);
 }

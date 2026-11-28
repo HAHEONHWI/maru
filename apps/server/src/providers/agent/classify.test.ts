@@ -25,6 +25,48 @@ describe("classify agent", () => {
     expect(classifyAgent(new Error("model not found")).action).toBe("skip");
   });
 
+  it("reads the plan limit and its reset from Claude Code's turn failure", () => {
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    const resetsAt = new Date(reset * 1000).toISOString();
+    const failure = classifyAgent(
+      new AgentError("You've hit your limit · resets 3pm", -32603, null, {
+        errorKind: "rate_limit",
+        rateLimit: { status: "rejected", rateLimitType: "five_hour", resetsAt: reset },
+      }),
+    );
+    expect(failure).toEqual({
+      failure: "quota",
+      action: "skip",
+      retryAfterSeconds: null,
+      message: `Claude usage limit reached, resets at ${resetsAt}`,
+      skip: "ten-minutes",
+      until: resetsAt,
+    });
+  });
+
+  it("reads the plan limit from the CLI's words when no reset is known", () => {
+    for (const words of ["You've hit your limit · resets 3pm", "You've reached your weekly limit", "Claude AI usage limit reached|1700000000"]) {
+      expect(classifyAgent(new AgentError(words, -32603, null))).toEqual({
+        failure: "quota",
+        action: "skip",
+        retryAfterSeconds: null,
+        message: "Claude usage limit reached",
+        skip: "ten-minutes",
+      });
+    }
+  });
+
+  it("does not call a rejected window on overage a plan limit", () => {
+    const failure = classifyAgent(
+      new AgentError("rate limit", -32603, null, {
+        errorKind: "rate_limit",
+        rateLimit: { status: "rejected", overageStatus: "allowed", rateLimitType: "five_hour" },
+      }),
+    );
+    expect(failure.failure).toBe("rate_limit");
+    expect(failure.action).toBe("retry");
+  });
+
   it("stops a refusal and compacts a long prompt", () => {
     expect(classifyAgent({ stop: "refusal", message: "no" }).action).toBe("stop");
     expect(classifyAgent(new Error("prompt is too long")).action).toBe("compact");
