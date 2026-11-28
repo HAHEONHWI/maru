@@ -64,6 +64,7 @@ import { reuseItems, reuseList } from './stableItems'
 import { currentLiveStep, visibleSteps } from './work'
 import { WorkBody, WorkTrace } from './WorkTrace'
 import { t, useT } from '../i18n'
+import { usageLimitText, usageLimitTitle } from './usageLimit'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
 
@@ -163,6 +164,8 @@ function TeamActivityRow({
 }
 
 function failureTitle(failure: RunFailure, exhausted: boolean): string {
+  const limit = usageLimitTitle(failure)
+  if (limit) return limit
   if (exhausted) return t('chat.runError.exhausted')
   return failure.model
     ? t('chat.runError.modelFailed', { model: failure.model })
@@ -172,6 +175,7 @@ function failureTitle(failure: RunFailure, exhausted: boolean): string {
 function attemptOutcome(attempt: RunAttempt): string {
   if (attempt.outcome === 'answered') return t('chat.runError.answered')
   return (
+    usageLimitText(attempt.error) ??
     attempt.error ??
     (attempt.outcome === 'skipped' ? t('chat.runError.skipped') : t('chat.briefing.failed'))
   )
@@ -201,9 +205,9 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
               </li>
             ))}
           </ol>
-        ) : (
+        ) : usageLimitText(failure.error) === null ? (
           <p className="run-error-detail">{failure.error}</p>
-        )}
+        ) : null}
       </div>
       {(retryFailed || changeModel) && (
         <div className="run-error-actions">

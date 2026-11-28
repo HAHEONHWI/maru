@@ -793,6 +793,12 @@ export const STATES = [
     enter: ["work-steps", "open"],
     reveal: ".step-list",
   },
+  {
+    id: "chat-usage-limit",
+    scenario: "usage-limit",
+    enter: ["usage-limit"],
+    reveal: ".run-error",
+  },
 ];
 
 export const SCENARIOS = {
@@ -814,6 +820,7 @@ export const SCENARIOS = {
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "work-steps": { messages: 0, query: { fakeWork: "1" } },
+  "usage-limit": { messages: 0, query: { fakeUsageLimit: "1" } },
   "memory-empty": { messages: 0, query: { fakeMemory: "empty" } },
   "memory-many": { messages: 0, query: { fakeMemory: "many" } },
   "memory-korean": { messages: 0, query: { fakeMemory: "korean" } },
@@ -2049,6 +2056,23 @@ export async function enterState(action, arg, mac) {
     } else {
       throw new Error(`unknown work step ${arg}`);
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "usage-limit") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Limits"),
+        ),
+      "Limits",
+    );
+    bot.click();
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      await wait(() => document.querySelector(".assistant[data-rail='closed']"), "activity rail hidden");
+    }
+    await wait(() => document.querySelectorAll(".run-error").length >= 2, "usage limit rows");
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

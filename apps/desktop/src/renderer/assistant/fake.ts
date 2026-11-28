@@ -40,6 +40,7 @@ import {
 } from './fakeText'
 import { saveBotGroups } from './groups'
 import { workStepsFixture } from './workStepsFixture'
+import { usageLimitFixture } from './usageLimitFixture'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -1385,6 +1386,7 @@ export type FakeAssistantOptions = {
   serverBot?: boolean
   server?: MaruServerStatus
   workSteps?: boolean
+  usageLimit?: boolean
   wideReply?: boolean
   lineBreaks?: boolean
   uuidBots?: boolean
@@ -1740,6 +1742,12 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     sessions.push(...fixture.sessions)
     Object.assign(transcripts, fixture.transcripts)
     runs.push(...fixture.runs)
+  }
+  if (!empty && options.usageLimit === true) {
+    const fixture = usageLimitFixture(Date.now())
+    botList.push(...fixture.agents)
+    sessions.push(...fixture.sessions)
+    Object.assign(transcripts, fixture.transcripts)
   }
 
   const emit = (push: AssistantPush) => {

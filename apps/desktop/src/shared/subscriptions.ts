@@ -746,6 +746,7 @@ export function statusPresentation(
   if (account.kind === 'subscription') {
     if (
       account.status !== 'signed-in' &&
+      account.status !== 'usage-limit-reached' &&
       account.engine &&
       !subscriptionEngineSpec(account.engine).reportsStatus
     ) {
@@ -761,6 +762,8 @@ export function statusPresentation(
         return { tone: 'ok', label: t('models.status.signedIn') }
       case 'needs-sign-in':
         return { tone: 'warn', label: t('models.status.needsSignIn') }
+      case 'usage-limit-reached':
+        return { tone: 'warn', label: t('models.status.usageLimitReached') }
       case 'signed-out':
         return { tone: 'muted', label: t('models.status.signedOut') }
     }
@@ -789,10 +792,12 @@ export function deviceActionOf(
   if (account.kind === 'subscription') {
     const spec = subscriptionEngineSpec(account.engine)
     if (spec.storage === 'agent') {
-      if (account.status === 'signed-in') return null
+      if (account.status === 'signed-in' || account.status === 'usage-limit-reached') return null
       return spec.signIn === 'api-key-only' ? null : 'sign-in'
     }
-    return account.status === 'signed-in' ? 'sign-out' : 'sign-in'
+    return account.status === 'signed-in' || account.status === 'usage-limit-reached'
+      ? 'sign-out'
+      : 'sign-in'
   }
   return 'remove'
 }

@@ -110,6 +110,7 @@ test("every state has a unique id and a known scenario", () => {
         "usage-error",
         "usage-seats",
         "work-steps",
+        "usage-limit",
         "wide",
         "line-breaks",
         "update-ready",
