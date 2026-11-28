@@ -1,8 +1,27 @@
-import type { UsageWindow } from "@chaeyn/maru-protocol";
+import type { AccountUsage, UsageWindow } from "@chaeyn/maru-protocol";
 import { clampPercent, resetFromEpochSeconds } from "../usage.js";
 import { field, text } from "./jsonrpc.js";
 
 export const CLAUDE_RATE_LIMIT_META = "_claude/rateLimit";
+export const CLAUDE_LIMIT_TEXT = "Claude usage limit reached";
+
+const LIMIT_PREFIXES = [
+  "You've hit your",
+  "You've reached your",
+  "You're out of usage credits",
+  "You're out of extra usage",
+  "Your org is out of usage",
+  "Your seat type doesn't include usage",
+  "Your seat type doesn't include extra usage",
+  "Your usage allocation has been disabled",
+  "Your group's usage limit is set to $0",
+  "Claude AI usage limit reached",
+];
+
+const OVERAGE = new Set(["allowed", "allowed_warning"]);
+const MODEL_WINDOWS = new Set(["seven-day-opus", "seven-day-sonnet"]);
+
+export type ClaudeLimit = { readonly resetsAt: string | null };
 
 const WINDOWS: Readonly<Record<string, { readonly id: string; readonly label: string }>> = {
   five_hour: { id: "five-hour", label: "5-hour limit" },
@@ -28,4 +47,33 @@ export function claudeUsageFromRateLimit(info: unknown, now: Date): UsageWindow[
       resetsAt: typeof reset === "number" ? resetFromEpochSeconds(reset, now) : null,
     },
   ];
+}
+
+export function claudeLimitFromRateLimit(info: unknown, now: Date): ClaudeLimit | null {
+  if (text(field(info, "status")) !== "rejected") return null;
+  const overage = text(field(info, "overageStatus"));
+  if ((overage !== undefined && OVERAGE.has(overage)) || field(info, "isUsingOverage") === true) return null;
+  const reset = field(info, "resetsAt");
+  return { resetsAt: typeof reset === "number" ? resetFromEpochSeconds(reset, now) : null };
+}
+
+export function claudeLimitFromUsage(usage: AccountUsage | null, now: Date): ClaudeLimit | null {
+  if (usage === null) return null;
+  let latest: number | null = null;
+  for (const window of usage.windows) {
+    if (MODEL_WINDOWS.has(window.id) || window.usedPercent < 100 || window.resetsAt === null) continue;
+    const at = Date.parse(window.resetsAt);
+    if (!Number.isFinite(at) || at <= now.getTime()) continue;
+    if (latest === null || at > latest) latest = at;
+  }
+  return latest === null ? null : { resetsAt: new Date(latest).toISOString() };
+}
+
+export function isClaudeLimitText(message: string): boolean {
+  const trimmed = message.trim();
+  return LIMIT_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+export function claudeLimitMessage(limit: ClaudeLimit): string {
+  return limit.resetsAt === null ? CLAUDE_LIMIT_TEXT : `${CLAUDE_LIMIT_TEXT}, resets at ${limit.resetsAt}`;
 }

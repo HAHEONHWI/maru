@@ -282,7 +282,7 @@ export type FailureDecision =
 export function failureFlag(kind: string, failure: FailureClass): FailureDecision {
   if (failure.skip === "none") return { kind: "none" };
   if (failure.skip === "ten-minutes") {
-    if (kind === "chatgpt" && failure.failure === "quota") return { kind: "usage-limit" };
+    if ((kind === "chatgpt" || kind === "agent") && failure.failure === "quota") return { kind: "usage-limit" };
     return { kind: "entry" };
   }
   if (failure.skip === "until-fixed") {
@@ -302,7 +302,7 @@ export function flagSkippedAccount(db: DatabaseSync, id: string, change: Account
     if (row === undefined) return;
     const error = clip(change.error);
     const kind = text(row, "kind");
-    if (change.kind === "quota" || (change.kind === "usage-limit" && kind !== "chatgpt")) {
+    if (change.kind === "quota" || (change.kind === "usage-limit" && kind !== "chatgpt" && kind !== "agent")) {
       if (textOrNull(row, "skip_until") === change.skipUntil && textOrNull(row, "error") === error) return;
       db.prepare("UPDATE accounts SET skip_until = ?, error = ? WHERE id = ?").run(change.skipUntil, error, id);
     } else if (change.kind === "usage-limit") {
@@ -337,7 +337,7 @@ function recordFailure(db: DatabaseSync, id: string, kind: string, failure: Fail
     return;
   }
   if (decision.kind === "usage-limit") {
-    flagSkippedAccount(db, id, { kind: "usage-limit", skipUntil: usageLimitUntil(now), error: message }, now);
+    flagSkippedAccount(db, id, { kind: "usage-limit", skipUntil: failure.until ?? usageLimitUntil(now), error: message }, now);
     return;
   }
   if (decision.kind === "clock") {
@@ -467,7 +467,7 @@ function toAccount(db: DatabaseSync, row: Row): Account {
   if (kind === "agent") {
     const provider = text(row, "provider");
     if (provider !== "claude" && provider !== "codex") throw new Error(`stored account ${id} has an unknown engine`);
-    return { kind: "subscription", id, label, status: subscriptionStatus(stored, id), skipUntil, error, engine: provider, ...known };
+    return { kind: "subscription", id, label, status: subscriptionStatus(stored, skipUntil, id), skipUntil, error, engine: provider, ...known };
   }
   if (kind === "chatgpt") {
     const clientId = textOrNull(row, "client_id");
@@ -485,7 +485,11 @@ function apiKeyStatus(value: string, id: string): "ok" | "needs-sign-in" | "unus
   throw new Error(`stored account ${id} has an unknown status`);
 }
 
-function subscriptionStatus(value: string, id: string): "signed-out" | "signed-in" | "needs-sign-in" {
+function subscriptionStatus(value: string, skipUntil: string | null, id: string): "signed-out" | "signed-in" | "needs-sign-in" | "usage-limit-reached" {
+  if (value === "usage-limit-reached") {
+    if (skipUntil !== null && Date.parse(skipUntil) > Date.now()) return "usage-limit-reached";
+    return "signed-in";
+  }
   if (value === "signed-in" || value === "ok") return "signed-in";
   if (value === "needs-sign-in") return "needs-sign-in";
   if (value === "signed-out" || value === "unknown" || value === "unusable") return "signed-out";
@@ -519,7 +523,7 @@ function legalStatus(kind: string, status: string): string {
     return "needs-sign-in";
   }
   if (kind === "agent") {
-    if (status === "signed-out" || status === "signed-in" || status === "needs-sign-in") return status;
+    if (status === "signed-out" || status === "signed-in" || status === "needs-sign-in" || status === "usage-limit-reached") return status;
     if (status === "ok") return "signed-in";
     return "signed-out";
   }

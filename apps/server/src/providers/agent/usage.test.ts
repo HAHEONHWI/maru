@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse, usageWindow, type UsageWindow } from "@chaeyn/maru-protocol";
-import { claudeUsageFromRateLimit } from "./usage.js";
+import { claudeLimitFromRateLimit, claudeLimitFromUsage, claudeUsageFromRateLimit } from "./usage.js";
 
 const NOW = new Date("2026-01-02T03:04:05.000Z");
 const IN_AN_HOUR = Math.floor(NOW.getTime() / 1000) + 3600;
@@ -75,5 +75,27 @@ describe("Claude Code rate limit info", () => {
     const read = claudeUsageFromRateLimit(info, NOW);
     expect(read).toEqual(windows);
     for (const window of read) expect(parse(usageWindow, window).ok).toBe(true);
+  });
+});
+
+describe("Claude plan limit", () => {
+  it("is reached when a window is rejected and no overage pays for it", () => {
+    expect(claudeLimitFromRateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: IN_AN_HOUR }, NOW)).toEqual({ resetsAt: IN_AN_HOUR_ISO });
+    expect(claudeLimitFromRateLimit({ status: "rejected", rateLimitType: "seven_day" }, NOW)).toEqual({ resetsAt: null });
+    expect(claudeLimitFromRateLimit({ status: "rejected", overageStatus: "allowed_warning" }, NOW)).toBeNull();
+    expect(claudeLimitFromRateLimit({ status: "rejected", isUsingOverage: true }, NOW)).toBeNull();
+    expect(claudeLimitFromRateLimit({ status: "allowed_warning", utilization: 0.99 }, NOW)).toBeNull();
+    expect(claudeLimitFromRateLimit(undefined, NOW)).toBeNull();
+  });
+
+  it("is read from a full plan window until the latest reset, but not from a model window", () => {
+    const later = new Date(NOW.getTime() + 7200_000).toISOString();
+    const window = (id: string, usedPercent: number, resetsAt: string | null): UsageWindow => ({ id, label: id, usedPercent, resetsAt });
+    const usage = (windows: UsageWindow[]) => ({ windows, updatedAt: NOW.toISOString() });
+    expect(claudeLimitFromUsage(usage([window("five-hour", 100, IN_AN_HOUR_ISO), window("seven-day", 100, later)]), NOW)).toEqual({ resetsAt: later });
+    expect(claudeLimitFromUsage(usage([window("five-hour", 99, IN_AN_HOUR_ISO)]), NOW)).toBeNull();
+    expect(claudeLimitFromUsage(usage([window("five-hour", 100, null)]), NOW)).toBeNull();
+    expect(claudeLimitFromUsage(usage([window("seven-day-opus", 100, IN_AN_HOUR_ISO)]), NOW)).toBeNull();
+    expect(claudeLimitFromUsage(null, NOW)).toBeNull();
   });
 });

@@ -112,6 +112,7 @@ export type FailureClass = {
   readonly retryAfterSeconds: number | null;
   readonly message: string;
   readonly skip?: "ten-minutes" | "until-fixed" | "none";
+  readonly until?: string;
 };
 
 export class Cancelled extends Error {

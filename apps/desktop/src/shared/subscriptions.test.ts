@@ -73,6 +73,7 @@ describe('statusPresentation', () => {
     ['chatgpt', 'signed-out', 'muted', 'Signed out'],
     ['subscription', 'signed-in', 'ok', 'Signed in'],
     ['subscription', 'needs-sign-in', 'warn', 'Needs sign-in'],
+    ['subscription', 'usage-limit-reached', 'warn', 'Usage limit reached'],
     ['subscription', 'signed-out', 'muted', 'Signed out'],
     ['api-key', 'ok', 'ok', 'OK'],
     ['api-key', 'needs-sign-in', 'warn', 'Needs sign-in'],
@@ -336,6 +337,17 @@ describe('deviceActionOf', () => {
     expect(deviceActionOf(apiKey('work', 'Work key', 'anthropic', 'ok'))).toBe('remove')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-in'))).toBe('sign-out')
     expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-out'))).toBe('sign-in')
+    expect(
+      deviceActionOf({
+        kind: 'subscription',
+        id: 'primary',
+        label: 'Claude',
+        engine: 'claude',
+        status: 'usage-limit-reached',
+        skipUntil: '2026-11-28T15:00:00.000Z',
+        error: 'Claude usage limit reached',
+      }),
+    ).toBe('sign-out')
     expect(
       deviceActionOf({
         kind: 'subscription',

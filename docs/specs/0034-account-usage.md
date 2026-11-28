@@ -135,7 +135,7 @@ Compatibility: the field is optional, so a client reads accounts from a server t
 
 **Reading.** `account.list` and the `account` event carry the snapshot. `maru account ls` prints the fullest window after the status: `used 42% · resets 14:00`, or `resets Jan 5 08:05` when the reset is not today, in the time zone of the computer that runs the command.
 
-**What does not change.** The fallback chain, `skipUntil`, and the `usage-limit-reached` status work as before. A Claude turn the limit refused still skips that chain entry for ten minutes, not until the reported reset time.
+**What does not change.** The fallback chain, `skipUntil`, and the `usage-limit-reached` status work as before. A Claude turn the limit refused marks the account `usage-limit-reached` until the reported reset time (ten minutes when Claude Code reports none); see spec 0027, Account status.
 
 ### Desktop
 
