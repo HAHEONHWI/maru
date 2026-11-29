@@ -1999,14 +1999,15 @@ button.mention-chip:focus-visible {
   gap: var(--space-2);
   width: 100%;
   min-height: var(--size-control-sm);
-  padding: var(--space-0) var(--space-1);
+  padding-block: var(--space-0);
+  padding-inline: 0 var(--space-1);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-sm);
 }
 
-.step-row:hover:not(:disabled) {
-  background: var(--bg-hover);
+.step > .step-row:hover:not(:disabled) > .step-title {
+  background-image: none;
   color: var(--text-primary);
 }
 
@@ -2017,9 +2018,6 @@ button.mention-chip:focus-visible {
 }
 
 .step-row > .icon:first-child {
-  display: grid;
-  place-items: center;
-  width: var(--size-step-icon);
   color: var(--text-quaternary);
 }
 
@@ -2038,7 +2036,8 @@ button.mention-chip:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-1) 0 var(--space-2) calc(var(--size-step-icon) + var(--space-3));
+  padding-block: var(--space-1) var(--space-2);
+  padding-inline-start: calc(14px + var(--space-2));
 }
 
 .code-block {
