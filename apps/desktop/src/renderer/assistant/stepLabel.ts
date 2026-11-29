@@ -152,12 +152,7 @@ function shellLabel(
     return status === 'running' ? description : commandLabel(description, status)
   }
   const command = commandOf(args)
-  if (
-    tool === 'process' &&
-    textArg(args, 'action') === 'poll' &&
-    !command &&
-    status === 'running'
-  ) {
+  if (tool === 'process' && textArg(args, 'action') === 'poll' && !command && status !== 'error') {
     return t('chat.step.checkingCommand')
   }
   if (!command) return null
