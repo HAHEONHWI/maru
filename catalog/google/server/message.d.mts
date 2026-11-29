@@ -1,5 +1,12 @@
 export const BODY_LIMIT: number;
 
+export type MessageAttachment = {
+  readonly name: string;
+  readonly size: number;
+  readonly type: string;
+  readonly attachmentId?: string;
+};
+
 export type ReadableMessage = {
   readonly id?: string;
   readonly threadId?: string;
@@ -11,7 +18,7 @@ export type ReadableMessage = {
   readonly body: string;
   readonly bodyOffset?: number;
   readonly bodyCut?: string;
-  readonly attachments: readonly { readonly name: string; readonly size: number; readonly type: string }[];
+  readonly attachments: readonly MessageAttachment[];
 };
 
 export function decodeEntities(text: string): string;
@@ -34,7 +41,7 @@ export function cutBody(
 
 export function messageBodyText(payload: unknown): {
   readonly body: string;
-  readonly attachments: readonly { readonly name: string; readonly size: number; readonly type: string }[];
+  readonly attachments: readonly MessageAttachment[];
 };
 
 export function readableMessage(message: unknown, options?: { readonly offset?: number; readonly limit?: number }): ReadableMessage;

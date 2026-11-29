@@ -13,6 +13,9 @@
         "gmail_get_message": {
           "effect": "read"
         },
+        "gmail_get_attachment": {
+          "effect": "read"
+        },
         "gmail_create_draft": {
           "effect": "write"
         },

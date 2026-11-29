@@ -122,7 +122,13 @@ function walk(part, found) {
   const filename = typeof part.filename === "string" ? part.filename : "";
   const size = typeof part.body?.size === "number" ? part.body.size : 0;
   if (filename.length > 0 || (typeof part.body?.attachmentId === "string" && !type.startsWith("multipart/"))) {
-    found.attachments.push({ name: filename || "(no name)", size, type: type || "application/octet-stream" });
+    const attachmentId = typeof part.body?.attachmentId === "string" ? part.body.attachmentId : undefined;
+    found.attachments.push({
+      name: filename || "(no name)",
+      size,
+      type: type || "application/octet-stream",
+      ...(attachmentId === undefined ? {} : { attachmentId }),
+    });
     return;
   }
   if (Array.isArray(part.parts) && part.parts.length > 0) {

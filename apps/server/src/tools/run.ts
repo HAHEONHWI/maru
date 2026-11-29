@@ -159,7 +159,7 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
         if (refused !== null) return refused;
       }
     }
-    const result = await runConnectorTool(env, classified.name, classified.args);
+    const result = await runConnectorTool(env, classified.name, classified.args, botFolder(env.dataDir, call.botId));
     return outcome(result.status, result.summary, result.text, result.connect);
   }
   const askWaived = call.granted === true && classified.decision === "ask";
