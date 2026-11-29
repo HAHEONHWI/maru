@@ -205,11 +205,17 @@ html:lang(ko)
   opacity: 0.7;
 }
 
-.assistant .message:focus {
+.message:focus {
   outline: none;
 }
 
+.message:focus-visible {
+  outline: var(--hairline) solid var(--border-primary-translucent);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .assistant .message[data-progress-note]:focus-visible {
+  outline: none;
   background: var(--bg-hover);
 }
 
