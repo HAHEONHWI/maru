@@ -3234,6 +3234,10 @@ html:lang(ko) .composer-input {
   color: var(--text-quaternary);
 }
 
+.composer-input:placeholder-shown {
+  user-select: none;
+}
+
 .send-button {
   display: grid;
   place-items: center;

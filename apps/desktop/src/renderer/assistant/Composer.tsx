@@ -424,6 +424,7 @@ export function Composer({
             rows={1}
             value={text}
             placeholder={placeholder}
+            spellCheck={false}
             aria-label={placeholder}
             aria-autocomplete={hasMentionPicker ? 'list' : undefined}
             aria-haspopup={hasMentionPicker ? 'listbox' : undefined}

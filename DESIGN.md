@@ -79,6 +79,8 @@ The app speaks English and Korean (spec [0050](docs/specs/0050-korean-ui.md)). S
 - Dates, times, and relative times format with the chosen language through the i18n helpers, never with a fixed locale.
 - Korean text is usually shorter than English, but a label must never depend on it: let rows wrap, truncate titles with an ellipsis, and keep buttons on one line. `npm run ui:audit` shoots every state in both languages.
 
+The chat input leaves placeholder text unselectable when empty and keeps typed text selectable. Spellchecking is off for message input.
+
 ### Spacing, radius, motion, layout
 
 Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
