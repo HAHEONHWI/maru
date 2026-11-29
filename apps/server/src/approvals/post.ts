@@ -139,10 +139,17 @@ function progressLine(
   const status = line.length <= 200 ? line : `${line.slice(0, 199)}…`;
   const now = services.now().toISOString();
   const wrote = withTransaction(services.db, () => {
-    const updated = services.db
-      .prepare("UPDATE turns SET status_text = ? WHERE id = ? AND status = 'running'")
-      .run(status, caller.turnId);
-    if (Number(updated.changes) === 0) return false;
+    const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(id);
+    if (existing !== undefined) {
+      if (text(existing, "conversation_id") !== caller.conversationId) {
+        throw new MethodError("conflict", "that message id belongs to another conversation");
+      }
+      return false;
+    }
+    const turn = services.db
+      .prepare("UPDATE turns SET status_text = ? WHERE id = ? AND status = 'running' RETURNING trigger, routine_id")
+      .get(status, caller.turnId);
+    if (turn === undefined) return false;
     const entry = JSON.stringify({ id, at: now, text: body });
     const hook = services.db
       .prepare(
@@ -165,6 +172,20 @@ function progressLine(
     services.db
       .prepare("UPDATE turns SET progress = json_insert(coalesce(progress, '[]'), '$[#]', json(?)) WHERE id = ?")
       .run(entry, caller.turnId);
+    if (Number(hook.changes) === 0 && turn["routine_id"] === null && (turn["trigger"] === "user" || turn["trigger"] === "retry")) {
+      insertMessage(services.db, {
+        id,
+        conversationId: caller.conversationId,
+        kind: "progress",
+        authorBotId: caller.botId,
+        turnId: caller.turnId,
+        text: body,
+        data: {},
+        createdAt: now,
+        unread: false,
+      });
+      appendEvent(services.db, { type: "message", ref: id, createdAt: now });
+    }
     appendEvent(services.db, { type: "turn", ref: caller.turnId, createdAt: now });
     return true;
   });
