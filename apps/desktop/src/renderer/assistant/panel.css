@@ -1605,6 +1605,16 @@ button.context-chip:active {
   box-shadow: none;
 }
 
+.conversation[data-kind='agent']
+  > .conversation-main
+  .thread
+  > .message[data-role='assistant']:not([data-error])
+  > .bubble {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .message[data-role='user'] .bubble {
   max-width: var(--user-bubble-max);
   padding: var(--space-2) var(--space-4);
