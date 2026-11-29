@@ -504,6 +504,7 @@ export function Conversation({
       },
       edit: startEdit,
       regenerate: (message) => void store.regenerate(message.id),
+      resend: (message) => void store.resend(openKey, message.id),
       retryFailed: (failure) =>
         void (failure.turnId ? store.retryTurn(failure.turnId) : store.retryLastTurn()),
       changeModel: () => setModelMenuOpen(true),

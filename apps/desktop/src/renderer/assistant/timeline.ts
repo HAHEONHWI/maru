@@ -20,11 +20,15 @@ import { readSystemEvent, type SystemEvent } from './sysEvents'
 import { formatDateTime, t } from '../i18n'
 
 export type Delivery =
-  { state: 'delivered' } | { state: 'sending' } | { state: 'failed'; error: string }
+  | { state: 'delivered' }
+  | { state: 'sending' }
+  | { state: 'unconfirmed'; error: string }
+  | { state: 'failed'; error: string; retryable?: true }
 
 export type TimelineEntry = {
   message: Message
   delivery: Delivery
+  clientKey?: string
   speakerAgentId?: string | null
   source?: 'group' | 'direct'
   sessionKey?: string

@@ -30,6 +30,7 @@ import {
   type RoutineEditInput,
   type RoutineScheduleInput,
   type Run,
+  type SendInput,
   type SendResult,
   type Session,
   type SessionHistory,
@@ -199,7 +200,7 @@ export type LocalEvent =
       replace?: boolean
     }
   | { type: 'history-older-failed'; sessionKey: string }
-  | { type: 'outbox-add'; sessionKey: string; message: Message }
+  | { type: 'outbox-add'; sessionKey: string; message: Message; clientKey?: string }
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
   | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
   | { type: 'reactions-set'; sessionKey: string; messageId: string; views: ReactionView[] }
@@ -324,6 +325,41 @@ function dropMatchedOutbox(
   return remaining.length ? { ...outbox, [sessionKey]: remaining } : omit(outbox, sessionKey)
 }
 
+function dropKeyedOutbox(
+  outbox: AssistantState['outbox'],
+  ids: ReadonlySet<string>,
+): AssistantState['outbox'] {
+  let next = outbox
+  for (const [outboxKey, pending] of Object.entries(outbox)) {
+    const remaining = pending.filter((entry) => !entry.clientKey || !ids.has(entry.clientKey))
+    if (remaining.length === pending.length) continue
+    next = remaining.length ? { ...next, [outboxKey]: remaining } : omit(next, outboxKey)
+  }
+  return next
+}
+
+function settleChecked(
+  outbox: AssistantState['outbox'],
+  sessionKey: string,
+  clientKey: string,
+  stored: boolean,
+): AssistantState['outbox'] {
+  const pending = outbox[sessionKey]
+  if (!pending?.some((entry) => entry.clientKey === clientKey)) return outbox
+  return {
+    ...outbox,
+    [sessionKey]: pending.map((entry): TimelineEntry => {
+      if (entry.clientKey !== clientKey || entry.delivery.state !== 'unconfirmed') return entry
+      return {
+        ...entry,
+        delivery: stored
+          ? { state: 'delivered' }
+          : { state: 'failed', error: entry.delivery.error, retryable: true },
+      }
+    }),
+  }
+}
+
 function reconcileOutbox(
   outbox: AssistantState['outbox'],
   sessionKey: string,
@@ -334,7 +370,7 @@ function reconcileOutbox(
   if (userMessages.length === 0) return outbox
 
   let next = dropMatchedOutbox(
-    outbox,
+    dropKeyedOutbox(outbox, new Set(userMessages.map((message) => message.id))),
     sessionKey,
     userMessages.map((message) => stripGroupPreamble(message.text)),
   )
@@ -824,8 +860,17 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
           : state.outbox
       return withOlderPage({ ...state, transcripts, view, outbox }, event.sessionKey, event.hasMore)
     }
+    case 'send-checked':
+      return {
+        ...state,
+        outbox: settleChecked(state.outbox, event.sessionKey, event.clientKey, event.stored),
+      }
     case 'outbox-add': {
-      const entry: TimelineEntry = { message: event.message, delivery: { state: 'sending' } }
+      const entry: TimelineEntry = {
+        message: event.message,
+        delivery: { state: 'sending' },
+        ...(event.clientKey ? { clientKey: event.clientKey } : {}),
+      }
       const outbox = {
         ...state.outbox,
         [event.sessionKey]: [...(state.outbox[event.sessionKey] ?? []), entry],
@@ -1184,6 +1229,7 @@ export type AssistantStore = {
   dispatch(event: LocalEvent): void
   start(): () => void
   send(text: string, files: File[], sessionKey?: string, options?: SendOptions): Promise<void>
+  resend(sessionKey: string, messageId: string): Promise<void>
   regenerate(messageId: string): Promise<void>
   retryLastTurn(): Promise<void>
   retryTurn(turnId: string): Promise<void>
@@ -1267,6 +1313,36 @@ export function createAssistantStore(
   let restoreSettled = !lastChat
   let localIds = 0
   const listeners = new Set<() => void>()
+  const unsent = new Map<string, SendInput>()
+
+  async function deliver(
+    sessionKey: string,
+    messageId: string,
+    prepare: () => Promise<SendInput>,
+  ): Promise<Delivery> {
+    let delivery: Delivery
+    try {
+      const input = await prepare()
+      const result = await api.send(input)
+      if (input.clientKey) {
+        if (result.ok) unsent.delete(input.clientKey)
+        else unsent.set(input.clientKey, input)
+      }
+      delivery = result.ok
+        ? { state: 'delivered' }
+        : result.unconfirmed
+          ? { state: 'unconfirmed', error: result.error }
+          : {
+              state: 'failed',
+              error: result.error,
+              ...(input.clientKey ? { retryable: true as const } : {}),
+            }
+    } catch (error) {
+      delivery = { state: 'failed', error: errorText(error) }
+    }
+    dispatch({ type: 'outbox-settled', sessionKey, messageId, delivery })
+    return delivery
+  }
 
   function loadReactions(sessionKey: string): void {
     api.listReactions(sessionKey).then(
@@ -1506,6 +1582,7 @@ export function createAssistantStore(
   }
 
   function dispatch(event: StoreEvent): void {
+    if (event.type === 'send-checked' && event.stored) unsent.delete(event.clientKey)
     const previous = state
     state = applyPush(state, event)
     if (state === previous) return
@@ -1670,23 +1747,25 @@ export function createAssistantStore(
         dispatch({ type: 'compose', intent: null })
       }
       if (replaceId) dispatch({ type: 'truncate', sessionKey, messageId: replaceId })
-      dispatch({ type: 'outbox-add', sessionKey, message })
-      let delivery: Delivery
-      try {
-        const result = await api.send({
-          sessionKey,
-          text: outgoing,
-          files: await Promise.all(files.map(toOutgoing)),
-          ...(linked ? { replyToId: linked } : {}),
-          ...(replaceId ? { replaceId } : {}),
-          ...(options.queueMode ? { queueMode: options.queueMode } : {}),
-        })
-        delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
-      } catch (error) {
-        delivery = { state: 'failed', error: errorText(error) }
-      }
-      dispatch({ type: 'outbox-settled', sessionKey, messageId: message.id, delivery })
+      const clientKey = replaceId ? undefined : crypto.randomUUID()
+      dispatch({ type: 'outbox-add', sessionKey, message, ...(clientKey ? { clientKey } : {}) })
+      const delivery = await deliver(sessionKey, message.id, async () => ({
+        sessionKey,
+        text: outgoing,
+        files: await Promise.all(files.map(toOutgoing)),
+        ...(linked ? { replyToId: linked } : {}),
+        ...(replaceId ? { replaceId } : {}),
+        ...(options.queueMode ? { queueMode: options.queueMode } : {}),
+        ...(clientKey ? { clientKey } : {}),
+      }))
       if (replaceId && delivery.state === 'failed') load(sessionKey)
+    },
+    async resend(sessionKey, messageId) {
+      const entry = state.outbox[sessionKey]?.find((row) => row.message.id === messageId)
+      const input = entry?.clientKey ? unsent.get(entry.clientKey) : undefined
+      if (!entry || entry.delivery.state !== 'failed' || !input) return
+      dispatch({ type: 'outbox-settled', sessionKey, messageId, delivery: { state: 'sending' } })
+      await deliver(sessionKey, messageId, () => Promise.resolve(input))
     },
     async regenerate(messageId) {
       const sessionKey = openSessionKey(state)

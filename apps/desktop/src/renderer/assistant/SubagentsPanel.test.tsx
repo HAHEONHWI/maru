@@ -150,6 +150,7 @@ describe('subagents', () => {
     await vi.waitFor(() =>
       expect(api.send).toHaveBeenCalledExactlyOnceWith({
         sessionKey: childKey('a'),
+        clientKey: expect.any(String),
         text: 'Include shipping.',
         files: [],
       }),

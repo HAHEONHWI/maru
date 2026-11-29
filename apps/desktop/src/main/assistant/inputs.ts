@@ -3,6 +3,7 @@ import type { OutgoingFile, ReactInput, SendInput } from '../../shared/assistant
 type Raw = Record<string, unknown>
 
 const MAX_EMOJI_LENGTH = 32
+const CLIENT_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 
 function isRecord(value: unknown): value is Raw {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -29,12 +30,15 @@ export function parseSendInput(raw: unknown): SendInput | null {
   if (!files.every(isOutgoingFile)) return null
   const replyToId = str(raw.replyToId)
   const replaceId = str(raw.replaceId)
+  const clientKey =
+    typeof raw.clientKey === 'string' && CLIENT_KEY.test(raw.clientKey) ? raw.clientKey : null
   return {
     sessionKey,
     text,
     files,
     ...(replyToId ? { replyToId } : {}),
     ...(replaceId ? { replaceId } : {}),
+    ...(clientKey ? { clientKey } : {}),
   }
 }
 

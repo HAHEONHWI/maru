@@ -85,6 +85,14 @@ What the assistant is doing is shown right inside the conversation.
 - Clicking a Worker line opens that Worker in the "Workers" tab of the right panel. It shows a back button, the Worker label, the task instruction (as a user bubble), and the steps and answer, and it updates live from `worker` events. The composer at the bottom ("Send follow-up to Worker.") sends to that Worker (`worker.steer`).
 - Tool input and output are only rendered, never executed. Long output is truncated.
 
+### Delivery of a sent message
+
+- Each message the app sends gets a client key (a UUID). The key is the message id on `conversation.send`, and the server treats a repeated id as the same message: it returns the stored message and its turn and starts no second turn.
+- A send that fails because the connection was lost (`unavailable`) leaves the row **unconfirmed** ("Connection lost. Checking whether it was sent…"), not failed. The app then reads the conversation (and the main conversation of each member bot, where a team post lands) for that key: at once, and again after each reconnect until the check answers.
+- If the server has the message, the row becomes delivered and is replaced by the server's copy on the next load. If it does not, the row shows "Not sent" with **Retry**. Retry sends the same key, so retrying never posts the message twice.
+- When a transcript loads, a pending or failed local row whose key matches a server message id is removed, so no failed copy stays next to a message the server has.
+- An edit (`replaceId`) has no client key and keeps the old behaviour: a failed edit shows "Not sent" and reloads the chat.
+
 ### Message queue
 
 The composer stays open while a run is in progress. A message entered with Enter/Send is not sent at once; it is added to a queue above the composer (the same pattern as Codex and Claude Code).

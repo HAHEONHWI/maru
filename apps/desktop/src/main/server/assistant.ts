@@ -43,6 +43,11 @@ import { toDraftMessage, type DraftApproval } from './drafts'
 import type { ServerMedia } from './media'
 
 export const PAGE_SIZE = 50
+const CHECK_LIMIT = 500
+
+function lostAnswer(error: unknown): boolean {
+  return error instanceof MaruServerCallError && error.code === 'unavailable'
+}
 
 export type ServerAssistantDeps = {
   call<M extends MethodName>(
@@ -315,6 +320,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const live = new Map<string, Live>()
   const loaded = new Map<string, { oldest: number | null; more: boolean }>()
   const reads = new Map<string, Set<Read>>()
+  const unconfirmed = new Map<string, string>()
   const through = new Map<string, number>()
   const attempts = new Map<string, readonly Attempt[]>()
   const failedRows = new Map<string, ServerMessage>()
@@ -660,6 +666,53 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     }
   }
 
+  const landings = (conversationId: string): string[] => {
+    const { conversations } = deps.roster()
+    const members = conversations.find((row) => row.id === conversationId)?.members ?? []
+    const mains = conversations.filter(
+      (row) => row.kind === 'main' && members.some((member) => member.bot === row.bot),
+    )
+    return [conversationId, ...mains.map((row) => row.id)]
+  }
+
+  const storedIn = async (conversationId: string): Promise<Map<string, string>> => {
+    const found = new Map<string, string>()
+    for (const landing of landings(conversationId)) {
+      const page = await deps.call('conversation.read', {
+        conversation: landing,
+        limit: CHECK_LIMIT,
+      })
+      for (const row of page.messages) found.set(row.id, landing)
+    }
+    return found
+  }
+
+  const checkUnconfirmed = () => {
+    const keys = new Map<string, string[]>()
+    for (const [key, conversationId] of unconfirmed) {
+      keys.set(conversationId, [...(keys.get(conversationId) ?? []), key])
+    }
+    for (const [conversationId, waiting] of keys) {
+      storedIn(conversationId).then(
+        (found) => {
+          const sessionKey = sessionKeyOf(conversationId)
+          const touched = new Set<string>()
+          for (const key of waiting) {
+            if (unconfirmed.get(key) !== conversationId) continue
+            unconfirmed.delete(key)
+            const landing = found.get(key)
+            if (landing) touched.add(landing)
+            if (sessionKey) {
+              deps.emit({ type: 'send-checked', sessionKey, clientKey: key, stored: !!landing })
+            }
+          }
+          for (const landing of touched) refresh(landing)
+        },
+        () => undefined,
+      )
+    }
+  }
+
   const refresh = (conversationId: string) => {
     const sessionKey = sessionKeyOf(conversationId)
     if (!sessionKey) return
@@ -705,6 +758,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       }
     },
     resume() {
+      checkUnconfirmed()
       const conversations = new Set([...live.values()].map((entry) => entry.turn.conversation))
       for (const conversation of conversations) {
         deps
@@ -750,15 +804,24 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           })
           return { ok: true, runId: edited.turn }
         }
-        const result = await deps.call('conversation.send', {
-          conversation: id,
-          id: newId(),
-          text: input.text,
-          ...(attachments.length > 0 ? { attachments } : {}),
-          ...(input.replyToId ? { replyTo: input.replyToId } : {}),
-          ...(input.queueMode === 'interrupt' ? { interrupt: true as const } : {}),
-        })
-        return { ok: true, runId: result.turn }
+        const key = input.clientKey ?? newId()
+        try {
+          const result = await deps.call('conversation.send', {
+            conversation: id,
+            id: key,
+            text: input.text,
+            ...(attachments.length > 0 ? { attachments } : {}),
+            ...(input.replyToId ? { replyTo: input.replyToId } : {}),
+            ...(input.queueMode === 'interrupt' ? { interrupt: true as const } : {}),
+          })
+          unconfirmed.delete(key)
+          return { ok: true, runId: result.turn }
+        } catch (error) {
+          if (!input.clientKey || !lostAnswer(error)) throw error
+          unconfirmed.set(key, id)
+          checkUnconfirmed()
+          return { ok: false, error: errorText(error), unconfirmed: true }
+        }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }

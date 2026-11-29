@@ -458,8 +458,23 @@ export const Bubble = memo(function Bubble({
       <ReactionBar message={message} views={views} />
       <div className="message-actions">
         {delivery.state === 'failed' ? (
+          <>
+            <span className="message-note" role="status">
+              {t('chat.message.notSent', { error: delivery.error })}
+            </span>
+            {delivery.retryable && actions?.resend && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => actions.resend?.(message)}
+              >
+                {t('common.retry')}
+              </button>
+            )}
+          </>
+        ) : delivery.state === 'unconfirmed' ? (
           <span className="message-note" role="status">
-            {t('chat.message.notSent', { error: delivery.error })}
+            {t('chat.message.unconfirmed')}
           </span>
         ) : delivery.state === 'sending' ? (
           <span className="message-note">{t('chat.draft.sending')}</span>
