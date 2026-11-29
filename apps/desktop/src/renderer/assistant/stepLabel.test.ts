@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import type { StepStatus } from '../../shared/assistant'
 import { presentStep } from './stepLabel'
 
-const step = (tool: string, title: string, input: string | null = null) =>
-  presentStep({ tool, title, input })
+const step = (
+  tool: string,
+  title: string,
+  input: string | null = null,
+  status: StepStatus = 'running',
+) => presentStep({ tool, title, input, status })
 
 describe('presentStep', () => {
   it('labels a search from its query and ignores raw output', () => {
@@ -39,6 +44,15 @@ describe('presentStep', () => {
       'Checking a running command',
     )
     expect(step('exec', 'Exit code 1', null).label).toBe('Running a command')
+  })
+
+  it('labels completed and failed shell steps from their saved status', () => {
+    const input = '{"command":"printf ok"}'
+    expect(step('shell', 'Shell', input, 'running').label).toBe('Running printf ok')
+    expect(step('shell', 'Shell', input, 'done').label).toBe('printf ok completed')
+    expect(step('shell', 'Shell', input, 'error').label).toBe('printf ok failed')
+    expect(step('exec', 'Exit code 1', null, 'error').label).toBe('Command failed')
+    expect(step('bash', 'Bash npm test', null, 'done').label).toBe('Bash npm test completed')
   })
 
   it('names files, history, memory, connectors, and workers from arguments', () => {

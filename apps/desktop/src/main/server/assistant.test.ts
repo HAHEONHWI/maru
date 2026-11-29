@@ -165,7 +165,7 @@ describe('Maru Server chat: history', () => {
       ['step-1', 'tool'],
       ['reply-turn-q-1', 'assistant'],
     ])
-    expect(page.messages[1]?.tool).toMatchObject({ tool: 'shell', title: 'ls' })
+    expect(page.messages[1]?.tool).toMatchObject({ tool: 'shell', title: 'ls', status: 'done' })
     const turn = h.server.turn('turn-q-1')
     expect(page.messages[1]?.workTurn).toEqual({
       id: turn.id,
