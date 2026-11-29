@@ -453,7 +453,9 @@ describe('Sent message mentions', () => {
     expect(chipRule).toContain('border: 0')
     expect(chipRule).toContain('white-space: nowrap')
     expect(cssBlock(panelCss, 'button.mention-chip')).toContain('cursor: pointer')
-    expect(cssBlock(panelCss, 'button.mention-chip:hover')).not.toContain('background')
+    expect(
+      cssBlock(panelCss, 'button.mention-chip:hover, button.mention-chip:focus-visible'),
+    ).not.toContain('background')
 
     const userRule = cssBlock(panelCss, ".message[data-role='user'] .bubble .mention-chip")
     expect(userRule).toContain('var(--text-on-primary)')
@@ -461,7 +463,9 @@ describe('Sent message mentions', () => {
     expect(userRule).not.toContain('box-shadow')
     expect(panelCss).not.toMatch(/\.bubble[^{}]*:has\([^)]*mention/)
 
-    const forcedColors = panelCss.match(/@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*?)\n\}/)
+    const forcedColors = [
+      ...panelCss.matchAll(/@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*?)\n\}/g),
+    ].find((block) => block[1]?.includes('.mention-chip'))
     expect(forcedColors?.[1]).toContain('.mention-chip')
     expect(forcedColors?.[1]).toContain('Highlight')
     expect(forcedColors?.[1]).toContain('color: LinkText')
