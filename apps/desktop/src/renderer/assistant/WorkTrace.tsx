@@ -174,16 +174,22 @@ export function WorkTrace({ work }: { work: Work }) {
   const running = work.state === 'running'
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
   const now = useNow(live, 1000)
-  const [expanded, setExpanded] = useState(false)
+  const [override, setOverride] = useState<{ live: boolean; expanded: boolean } | null>(null)
+  if (override && override.live !== live) setOverride(null)
   const steps = visibleSteps(work)
   const hasBody = steps.length > 0 || work.subagents.length > 0 || !!work.progressNotes?.length
+  const expanded = hasBody && (override?.live === live ? override.expanded : live)
   const label = workLabel(work, now)
   const liveStep =
     live && !expanded && (!work.status || work.progressNotes?.length) ? traceLiveStep(work) : null
   const showLive = live && !expanded
   const subagentKey = liveStep?.subagentSessionKey ?? null
   return (
-    <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
+    <Collapsible.Root
+      asChild
+      open={expanded}
+      onOpenChange={(expanded) => setOverride({ live, expanded })}
+    >
       <section className="work" data-run={work.state}>
         <Collapsible.Trigger
           className="work-toggle"
