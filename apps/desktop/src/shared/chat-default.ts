@@ -8,6 +8,10 @@ export const DEFAULT_EFFORT = 'medium'
 
 const EFFORT_LADDER = ['min', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
+export function displayModelName(name: string): string {
+  return name.replace(/^GPT (?=\d)/, 'GPT-')
+}
+
 export function compactModelName(name: string): string {
   const trimmed = name.trim()
   if (trimmed.startsWith('Claude ')) return trimmed.slice('Claude '.length)
