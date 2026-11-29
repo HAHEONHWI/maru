@@ -166,6 +166,13 @@ describe('Maru Server chat: history', () => {
       ['reply-turn-q-1', 'assistant'],
     ])
     expect(page.messages[1]?.tool).toMatchObject({ tool: 'shell', title: 'ls' })
+    const turn = h.server.turn('turn-q-1')
+    expect(page.messages[1]?.workTurn).toEqual({
+      id: turn.id,
+      state: 'done',
+      startedAt: Date.parse(turn.startedAt),
+      endedAt: Date.parse(turn.endedAt ?? ''),
+    })
   })
 })
 

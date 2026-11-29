@@ -744,6 +744,65 @@ describe('buildTimeline work items', () => {
     expect(stepIds(live)).toEqual(['live-1', 'live-2'])
   })
 
+  it('uses one saved trace across progress notes and gives a retry its own trace', () => {
+    const workTurn = {
+      id: 'original',
+      state: 'done',
+      startedAt: at(15, 10, 0, 1),
+      endedAt: at(15, 10, 0, 24),
+    } satisfies Message['workTurn']
+    const retry = {
+      ...workTurn,
+      id: 'retry',
+      startedAt: at(15, 10, 0, 28),
+      endedAt: at(15, 10, 0, 31),
+    }
+    const items = build([
+      message('question', 'user', at(15, 10, 0, 0)),
+      { ...toolMessage('first', at(15, 10, 0, 5)), workTurn },
+      message('progress', 'assistant', at(15, 10, 0, 7)),
+      { ...toolMessage('second', at(15, 10, 0, 12)), workTurn },
+      message('reply', 'assistant', at(15, 10, 0, 23)),
+      { ...toolMessage('third', at(15, 10, 0, 29)), workTurn: retry },
+      message('retry-reply', 'assistant', at(15, 10, 0, 30)),
+    ])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble question',
+      'work',
+      'bubble progress',
+      'bubble reply',
+      'work',
+      'bubble retry-reply',
+    ])
+    const [original, retried] = works(items)
+    expect(original).toMatchObject({ startedAt: workTurn.startedAt, endedAt: workTurn.endedAt })
+    expect(stepIds(original)).toEqual(['first', 'second'])
+    expect(stepIds(retried)).toEqual(['third'])
+  })
+
+  it('includes steps loaded from older history in the same trace as a live run', () => {
+    const startedAt = at(15, 10, 0, 1)
+    const workTurn = { id: 'live', state: 'running', startedAt, endedAt: null } as const
+    const items = build(
+      [
+        message('question', 'user', at(15, 10, 0)),
+        { ...toolMessage('earlier', at(15, 10, 0, 5)), workTurn },
+        message('progress', 'assistant', at(15, 10, 0, 10)),
+        { ...toolMessage('latest', at(15, 10, 0, 12)), workTurn },
+      ],
+      null,
+      {
+        runs: [
+          run('live', startedAt, { steps: [{ ...step('latest'), startedAt: at(15, 10, 0, 12) }] }),
+        ],
+      },
+    )
+    expect(works(items)).toHaveLength(1)
+    expect(stepIds(works(items)[0])).toEqual(['earlier', 'latest'])
+    expect(works(items)[0]?.steps[1]?.status).toBe('running')
+  })
+
   it('keeps a running turn below messages sent while it runs', () => {
     const items = build(
       [
