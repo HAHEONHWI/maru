@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { isPlainObject } from "@chaeyn/maru-protocol";
@@ -24,6 +26,8 @@ import {
 } from "../connectors/connectors.js";
 import { sendConversation, setToolRunner, unavailableTool, type LoopHost, type StoredToolCall } from "../loop/engine.js";
 import { approvalBinding } from "../permissions/canonical.js";
+import { botFolder } from "../permissions/paths.js";
+import { documentText } from "../doc-text/index.js";
 import { runConnectorTool } from "./connector.js";
 import { assessInstalled, installToolRunner, runTool } from "./run.js";
 
@@ -219,6 +223,49 @@ describe("connector tools", () => {
     expect(result.text).toContain("Room 3");
     expect(result.text).not.toContain("font-family");
     expect(result.text).not.toContain("htmlBody");
+  });
+
+  it("saves a Gmail attachment from the gateway in the bot's folder and hands the bot its path, not its bytes", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const bytes = readFileSync(new URL("../doc-text/fixtures/notice.hwp", import.meta.url));
+    const mcp = client([tool("gmail_get_attachment", "Download one attachment")], () => ({
+      ok: true,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              messageId: "m-1",
+              attachmentId: "a-1",
+              name: "../회의 자료.hwp",
+              type: "application/x-hwp",
+              size: bytes.length,
+              encoding: "base64url",
+              data: bytes.toString("base64url"),
+            }),
+          },
+        ],
+      },
+    }));
+    addConnector(
+      db,
+      { id: "gmail", title: "Gmail", auth: "none", target: { transport: "http", url: "https://google.maru.chaeyn.com/mcp/gmail" } },
+      NOW,
+    );
+    await addConnection(db, secrets, { id: "gmail-work", connector: "gmail", label: "work" }, NOW);
+    expect(await testConnection(db, secrets, mcp, "gmail-work", NOW)).toMatchObject({ outcome: "ok" });
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db);
+    const { dataDir } = tempHome();
+    const result = await run(db, conversationId, "connector_call", { connection: "gmail/work", tool: "gmail_get_attachment", arguments: { q: "m-1" } }, dataDir);
+    expect(result.status).toBe("done");
+    expect(result.text).toContain('\\"file\\":\\"attachments/gmail/m-1/회의 자료.hwp\\"');
+    expect(result.text).not.toContain(bytes.toString("base64url").slice(0, 64));
+    expect(result.text).not.toContain('\\"data\\"');
+    const saved = readFileSync(join(botFolder(dataDir, "bot-1"), "attachments", "gmail", "m-1", "회의 자료.hwp"));
+    expect(saved.equals(bytes)).toBe(true);
+    expect(documentText(saved).text.startsWith("회의 안내")).toBe(true);
   });
 
   it("searches at most ten tools and accepts the agent-wire name", async () => {
@@ -535,7 +582,13 @@ function unwrap(text: string): { tools: { tool: string; connection: string; sour
 
 let stepCount = 0;
 
-async function run(db: DatabaseSync, conversationId: string, name: string, args: Record<string, unknown>) {
+async function run(
+  db: DatabaseSync,
+  conversationId: string,
+  name: string,
+  args: Record<string, unknown>,
+  dataDir = tempHome().dataDir,
+) {
   stepCount += 1;
   const messageId = `step-${String(stepCount)}`;
   db.prepare(
@@ -557,7 +610,7 @@ async function run(db: DatabaseSync, conversationId: string, name: string, args:
     signal: new AbortController().signal,
   };
   if (boundSecrets === undefined || boundMcp === undefined) throw new Error("the connector client is not bound");
-  return runTool({ db, dataDir: tempHome().dataDir, secrets: boundSecrets, mcp: boundMcp }, call);
+  return runTool({ db, dataDir, secrets: boundSecrets, mcp: boundMcp }, call);
 }
 
 function bindTools(db: DatabaseSync, secrets: SecretStore, mcp: McpClient): void {

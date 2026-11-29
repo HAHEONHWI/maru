@@ -1,9 +1,16 @@
 import { isPlainObject, type Connector } from "@chaeyn/maru-protocol";
+import type { AttachmentSaver } from "./mail-attachments.js";
 import { isWorkspaceUrl } from "./workspace-data.js";
 
 export const GOOGLE_BODY_LIMIT = 20_000;
 
-type Attachment = { readonly name: string; readonly size: number; readonly type: string };
+type Attachment = {
+  readonly name: string;
+  readonly size: number;
+  readonly type: string;
+  readonly attachmentId?: string;
+  readonly bytes?: Buffer;
+};
 
 type Found = { plain: string[]; html: string[]; attachments: Attachment[] };
 
@@ -38,40 +45,40 @@ const ENTITIES: Readonly<Record<string, string>> = {
 const BLOCK = /<\s*\/?\s*(?:p|div|br|table|ul|ol|h[1-6]|blockquote|pre|hr|section|article|header|footer|center|dl|dt|dd)\b[^>]*>/gi;
 const HTML_HINT = /<\s*(?:html|head|body|div|p|span|br|table|td|font|style)\b[^>]*>/i;
 
-export function readableGoogleResult(connector: Connector, result: unknown): unknown {
+export function readableGoogleResult(connector: Connector, result: unknown, saver?: AttachmentSaver): unknown {
   if (connector.target.transport !== "http" || !isWorkspaceUrl(connector.target.url)) return result;
   if (!isPlainObject(result)) return result;
   const next: Record<string, unknown> = { ...result };
   if (Array.isArray(result["content"])) {
     next["content"] = result["content"].map((item: unknown) => {
       if (!isPlainObject(item) || item["type"] !== "text" || typeof item["text"] !== "string") return item;
-      return { ...item, text: readableText(item["text"]) };
+      return { ...item, text: readableText(item["text"], saver) };
     });
   }
-  if (result["structuredContent"] !== undefined) next["structuredContent"] = readableValue(result["structuredContent"]);
+  if (result["structuredContent"] !== undefined) next["structuredContent"] = readableValue(result["structuredContent"], saver);
   return next;
 }
 
-function readableText(text: string): string {
+function readableText(text: string, saver: AttachmentSaver | undefined): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
     return HTML_HINT.test(text) ? cutText(htmlToText(text)).text : text;
   }
-  const readable = readableValue(parsed);
+  const readable = readableValue(parsed, saver);
   return readable === parsed ? text : JSON.stringify(readable);
 }
 
-function readableValue(value: unknown): unknown {
+function readableValue(value: unknown, saver: AttachmentSaver | undefined): unknown {
   if (Array.isArray(value)) {
-    const next = value.map((item: unknown) => readableValue(item));
+    const next = value.map((item: unknown) => readableValue(item, saver));
     return next.some((item, index) => item !== value[index]) ? next : value;
   }
   if (!isPlainObject(value)) return value;
   if (isGmailApiMessage(value)) return readableApiMessage(value);
-  if (isMcpMessage(value)) return readableMcpMessage(value);
-  const entries = Object.entries(value).map(([key, item]) => [key, item, readableValue(item)] as const);
+  if (isMcpMessage(value)) return readableMcpMessage(value, saver);
+  const entries = Object.entries(value).map(([key, item]) => [key, item, readableValue(item, saver)] as const);
   if (entries.every(([, item, readable]) => item === readable)) return value;
   return Object.fromEntries(entries.map(([key, , readable]) => [key, readable]));
 }
@@ -85,7 +92,7 @@ function isMcpMessage(value: Record<string, unknown>): boolean {
   return typeof value["htmlBody"] === "string" || typeof value["plaintextBody"] === "string" || typeof value["raw"] === "string";
 }
 
-function readableMcpMessage(value: Record<string, unknown>): Record<string, unknown> {
+function readableMcpMessage(value: Record<string, unknown>, saver: AttachmentSaver | undefined): Record<string, unknown> {
   const next: Record<string, unknown> = { ...value };
   delete next["htmlBody"];
   delete next["raw"];
@@ -96,13 +103,21 @@ function readableMcpMessage(value: Record<string, unknown>): Record<string, unkn
     const parsed = parseRaw(value["raw"]);
     for (const [key, item] of Object.entries(parsed.headers)) if (next[key] === undefined) next[key] = item;
     if (body.length === 0) body = parsed.body;
-    if (parsed.attachments.length > 0 && next["attachments"] === undefined) next["attachments"] = parsed.attachments;
+    const messageId = typeof value["id"] === "string" ? value["id"] : undefined;
+    if (parsed.attachments.length > 0) next["attachments"] = parsed.attachments.map((item) => savedRawAttachment(item, messageId, saver));
   }
   if (body.length === 0 && plain.length === 0 && typeof value["htmlBody"] !== "string" && typeof value["raw"] !== "string") return value;
   const cut = cutText(body);
   next["plaintextBody"] = cut.text;
   if (cut.note !== undefined) next["bodyCut"] = cut.note;
   return next;
+}
+
+function savedRawAttachment(item: Attachment, messageId: string | undefined, saver: AttachmentSaver | undefined): Record<string, unknown> {
+  const plain = { name: item.name, size: item.size, type: item.type };
+  if (saver === undefined || item.bytes === undefined) return plain;
+  const saved = saver(messageId, item.name, item.bytes);
+  return saved.ok ? { ...plain, file: saved.file, path: saved.path } : { ...plain, error: saved.error };
 }
 
 function readableApiMessage(value: Record<string, unknown>): Record<string, unknown> {
@@ -144,8 +159,14 @@ function walkApiPart(part: unknown, found: Found): void {
   const body = isPlainObject(part["body"]) ? part["body"] : {};
   const filename = typeof part["filename"] === "string" ? part["filename"] : "";
   const size = typeof body["size"] === "number" ? body["size"] : 0;
-  if (filename.length > 0 || (typeof body["attachmentId"] === "string" && !type.startsWith("multipart/"))) {
-    found.attachments.push({ name: filename || "(no name)", size, type: type || "application/octet-stream" });
+  const attachmentId = typeof body["attachmentId"] === "string" ? body["attachmentId"] : undefined;
+  if (filename.length > 0 || (attachmentId !== undefined && !type.startsWith("multipart/"))) {
+    found.attachments.push({
+      name: filename || "(no name)",
+      size,
+      type: type || "application/octet-stream",
+      ...(attachmentId === undefined ? {} : { attachmentId }),
+    });
     return;
   }
   const parts = part["parts"];
@@ -204,7 +225,7 @@ function walkMime(source: string, found: Found, depth: number): Map<string, stri
   }
   const bytes = transferDecode(body, (headers.get("content-transfer-encoding") ?? "").toLowerCase());
   if (filename !== undefined || /^attachment/i.test(disposition)) {
-    found.attachments.push({ name: decodeWords(filename ?? "(no name)"), size: bytes.length, type });
+    found.attachments.push({ name: decodeWords(filename ?? "(no name)"), size: bytes.length, type, bytes });
     return headers;
   }
   const text = decodeBytes(bytes, charsetOf(contentType));

@@ -17,6 +17,7 @@ import type { SecretStore } from "../secrets/store.js";
 import type { ConnectionLine } from "../loop/context.js";
 import { connectIntent, type ConnectIntent } from "../connectors/card.js";
 import { readableGoogleResult } from "../connectors/google-mail.js";
+import { folderSaver, savedAttachmentResult } from "../connectors/mail-attachments.js";
 import { redactStoredText } from "./redact.js";
 
 const RESULT_LIMIT = 40_000;
@@ -101,9 +102,10 @@ export async function runConnectorTool(
   env: ConnectorToolEnv,
   name: ConnectorToolName,
   args: Record<string, unknown>,
+  folder?: string,
 ): Promise<ToolOutcome> {
   if (name === "connector_search") return search(env.db, args);
-  return call(env, args);
+  return call(env, args, folder);
 }
 
 function search(db: DatabaseSync, args: Record<string, unknown>): ToolOutcome {
@@ -258,7 +260,7 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
   };
 }
 
-async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promise<ToolOutcome> {
+async function call(env: ConnectorToolEnv, args: Record<string, unknown>, folder: string | undefined): Promise<ToolOutcome> {
   const inspected = inspectConnectorCall(env.db, args);
   if (!inspected.ok) return fail(inspected.message, inspected.connect);
   if (env.secrets === undefined || env.mcp === undefined) return fail("The MCP client is not available yet.");
@@ -273,6 +275,7 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promi
       new Date().toISOString(),
       env.fetch,
     );
+    const saver = folder === undefined ? undefined : folderSaver(folder);
     if (!outcome.ok) {
       const connect =
         outcome.state === "needs_auth" || outcome.state === "needs_permission"
@@ -285,7 +288,11 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promi
       JSON.stringify({
         connection: inspected.address,
         tool: inspected.tool.name,
-        result: readableGoogleResult(inspected.connector, outcome.result),
+        result: readableGoogleResult(
+          inspected.connector,
+          savedAttachmentResult(inspected.connector, outcome.result, saver),
+          saver,
+        ),
       }),
     );
   } catch (error) {

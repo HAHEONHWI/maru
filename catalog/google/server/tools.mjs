@@ -1,4 +1,6 @@
-import { readableMessage } from "./message.mjs";
+import { base64UrlBytes, readableMessage } from "./message.mjs";
+
+export const ATTACHMENT_LIMIT = 20 * 1024 * 1024;
 
 export const PRODUCTS = ["gmail", "calendar", "drive"];
 
@@ -134,6 +136,55 @@ function attendeesOf(args) {
   return args.attendees.filter((item) => typeof item === "string").map((email) => ({ email }));
 }
 
+function attachmentParts(part, found = []) {
+  if (part === null || typeof part !== "object") return found;
+  const body = part.body ?? {};
+  const filename = typeof part.filename === "string" ? part.filename : "";
+  const type = String(part.mimeType ?? "").toLowerCase();
+  const attachmentId = typeof body.attachmentId === "string" ? body.attachmentId : undefined;
+  if (filename.length > 0 || (attachmentId !== undefined && !type.startsWith("multipart/"))) {
+    found.push({
+      name: filename,
+      type: type || "application/octet-stream",
+      size: typeof body.size === "number" ? body.size : 0,
+      attachmentId,
+      data: typeof body.data === "string" ? body.data : undefined,
+    });
+    return found;
+  }
+  if (Array.isArray(part.parts)) for (const child of part.parts) attachmentParts(child, found);
+  return found;
+}
+
+function pickAttachment(parts, attachmentId, name) {
+  if (attachmentId !== undefined) {
+    const byId = parts.find((part) => part.attachmentId === attachmentId);
+    if (byId !== undefined) return byId;
+  }
+  if (name !== undefined) {
+    const exact = parts.find((part) => part.name === name);
+    if (exact !== undefined) return exact;
+    const folded = name.normalize("NFC").toLowerCase();
+    const loose = parts.find((part) => part.name.normalize("NFC").toLowerCase() === folded);
+    if (loose !== undefined) return loose;
+  }
+  if (attachmentId !== undefined) {
+    return { name: name ?? "", type: "application/octet-stream", size: 0, attachmentId, data: undefined };
+  }
+  return undefined;
+}
+
+function sizeLabel(bytes) {
+  if (bytes < 1024 * 1024) return `${String(Math.max(1, Math.round(bytes / 1024)))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function checkSize(size) {
+  if (size > ATTACHMENT_LIMIT) {
+    fail(`the attachment is ${sizeLabel(size)} and the limit is ${sizeLabel(ATTACHMENT_LIMIT)}`);
+  }
+}
+
 const gmailTools = [
   {
     name: "gmail_search_messages",
@@ -156,7 +207,7 @@ const gmailTools = [
   {
     name: "gmail_get_message",
     description:
-      "Read one message by id: subject, from, to, cc, date, the body as plain text, and attachment names and sizes. A long body is cut; bodyCut then names the offset to read on from.",
+      "Read one message by id: subject, from, to, cc, date, the body as plain text, and attachments (name, size, type, attachmentId). A long body is cut; bodyCut then names the offset to read on from.",
     inputSchema: {
       type: "object",
       properties: {
@@ -170,6 +221,53 @@ const gmailTools = [
       const offset = offsetArg(args, "offset");
       const message = await api(`/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`);
       return readableMessage(message, { offset });
+    },
+  },
+  {
+    name: "gmail_get_attachment",
+    description:
+      "Download one attachment of a message by message id and the attachment id or file name from gmail_get_message. Maru saves the file in your folder and returns its path; read it from there. The limit is 20 MB.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        message_id: { type: "string" },
+        attachment_id: { type: "string", description: "attachmentId from gmail_get_message" },
+        name: { type: "string", description: "The attachment's file name, when there is no attachment id" },
+      },
+      required: ["message_id"],
+    },
+    handler: async (args, api) => {
+      const id = stringArg(args, "message_id");
+      const attachmentId = stringArg(args, "attachment_id", true);
+      const name = stringArg(args, "name", true);
+      if (attachmentId === undefined && name === undefined) fail("the call needs attachment_id or name");
+      const message = await api(`/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`);
+      const parts = attachmentParts(message?.payload);
+      const part = pickAttachment(parts, attachmentId, name);
+      if (part === undefined) {
+        const names = parts.map((item) => item.name).filter((item) => item.length > 0);
+        fail(`the message has no attachment named ${name ?? ""}${names.length > 0 ? `; it has ${names.join(", ")}` : ""}`);
+      }
+      checkSize(part.size);
+      let data = part.data;
+      if (data === undefined) {
+        const found = await api(
+          `/gmail/v1/users/me/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(part.attachmentId ?? "")}`,
+        );
+        data = typeof found?.data === "string" ? found.data : undefined;
+      }
+      if (data === undefined) fail("Gmail returned no data for the attachment");
+      const size = base64UrlBytes(data).length;
+      checkSize(size);
+      return {
+        messageId: id,
+        ...(part.attachmentId === undefined ? {} : { attachmentId: part.attachmentId }),
+        name: part.name || name || "attachment",
+        type: part.type,
+        size,
+        encoding: "base64url",
+        data,
+      };
     },
   },
   {

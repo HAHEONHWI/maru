@@ -7,6 +7,7 @@ import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
 import { compactPending } from "../documents/compact.js";
 import { cleanBotFolder } from "./memory.js";
 import { collectMedia, pruneWorkers, retainDocuments } from "./retention.js";
+import { forgetOldMailAttachments } from "../connectors/mail-attachments.js";
 import { forgetOldWorkspaceData } from "../connectors/workspace-data.js";
 
 export const DAILY_HOUR = 4;
@@ -140,6 +141,7 @@ const DEFAULT_PARTS: DailyParts = {
   workspace: (host) => {
     const removed = withTransaction(host.db, () => forgetOldWorkspaceData(host.db, host.now()));
     if (removed > 0) host.hub.flush();
+    forgetOldMailAttachments(host.dataDir, host.now());
   },
 };
 

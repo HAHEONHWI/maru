@@ -76,7 +76,7 @@ describe("readable Gmail messages", () => {
       to: "team@example.com",
       cc: "lead@example.com",
       date: "Mon, 30 Nov 2026 09:00:00 +0900",
-      attachments: [{ name: "agenda.pdf", size: 48213, type: "application/pdf" }],
+      attachments: [{ name: "agenda.pdf", size: 48213, type: "application/pdf", attachmentId: "att-1" }],
     });
     expect(message.body).toBe(
       [

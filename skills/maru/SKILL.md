@@ -21,6 +21,11 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 - When a command needs the person's secret or sign-in on their machine (`gh secret set`, `wrangler login`, `npx wrangler secret put`), do not ask them to open a terminal and do not ask for the value in chat. Run `maru device exec --interactive <device> -- <command…>`: it opens a terminal in their app, they type the answer there, and you get only the exit code and the end of the output, with what they typed hidden.
 - `maru react <message> <emoji>` adds a reaction. Run the same command again to remove it.
 
+## Reading documents
+
+- `maru doc text <file>` prints the text of an HWP, HWPX, PDF, DOCX, XLSX, or PPTX file, or a plain text file. Use it for a file in your folder, such as a mail attachment a connector saved, instead of installing a converter or decoding the file yourself. An XLSX prints each sheet under `# <name>` with cells separated by tabs. A long result can be written to a file with `>` and read in parts.
+- It reads the text only: no images, no layout, and no scanned pages. A password-protected HWP or an encrypted PDF fails and says so. An HWP distribution document prints only its preview text. A PDF whose fonts carry no text map prints nothing and says so.
+
 ## Bots
 
 - `maru bot ls` lists bots.
