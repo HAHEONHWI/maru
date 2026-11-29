@@ -80,8 +80,8 @@ export function noteMentions(host: LoopHost, post: DirectPost): void {
   );
 }
 
-export function handOff(host: LoopHost, caller: Caller, botId: string, brief: string): HandoffResult {
-  const mentions = requireMentioned(host.db, caller, botId);
+export function handOff(host: LoopHost, caller: Caller, ref: string, brief: string): HandoffResult {
+  const { mentions, botId } = requireMentioned(host.db, caller, ref);
   if (brief.trim().length === 0) throw new MethodError("invalid_params", "a handoff needs a brief");
   const senderId = caller.kind === "bot" ? caller.botId : "";
   const result = deliverBotMessage(host, {
@@ -103,8 +103,8 @@ export function handOff(host: LoopHost, caller: Caller, botId: string, brief: st
   return result;
 }
 
-export function declineHandoff(host: LoopHost, caller: Caller, botId: string, reason: string): HandoffResult {
-  const mentions = requireMentioned(host.db, caller, botId);
+export function declineHandoff(host: LoopHost, caller: Caller, ref: string, reason: string): HandoffResult {
+  const { mentions, botId } = requireMentioned(host.db, caller, ref);
   const senderId = caller.kind === "bot" ? caller.botId : "";
   const name = botName(host.db, botId);
   const id = withTransaction(host.db, () => {
@@ -116,19 +116,65 @@ export function declineHandoff(host: LoopHost, caller: Caller, botId: string, re
   return { message: id, turn: null, reason: `Not handed off to ${name}` };
 }
 
-function requireMentioned(db: DatabaseSync, caller: Caller, botId: string): Mentions {
+export function findBot(db: DatabaseSync, ref: string): { id: string; name: string } | null {
+  const wanted = refKey(ref);
+  if (wanted.length === 0) return null;
+  const bots = db
+    .prepare("SELECT id, name FROM bots WHERE archived_at IS NULL ORDER BY id")
+    .all()
+    .map((row) => ({ id: text(row, "id"), name: text(row, "name") }));
+  return (
+    bots.find((bot) => bot.id === ref.trim().replace(/^@/, "")) ??
+    bots.find((bot) => refKey(bot.id) === wanted) ??
+    bots.find((bot) => refKey(bot.name) === wanted) ??
+    null
+  );
+}
+
+function requireMentioned(db: DatabaseSync, caller: Caller, ref: string): { mentions: Mentions; botId: string } {
   if (caller.kind !== "bot") throw new MethodError("forbidden", "only a bot hands off, from its own turn");
   const mentions = mentionsForTurn(db, caller.turnId);
-  if (mentions === null || !mentions.mentioned.some((bot) => bot.id === botId)) {
-    throw new MethodError(
-      "forbidden",
-      `${botId} was not mentioned in the message this turn answers. A handoff goes only to a bot the user mentioned.`,
-    );
+  const wanted = refKey(ref);
+  const bot = mentions?.mentioned.find((item) => refKey(item.id) === wanted || refKey(item.name) === wanted);
+  if (mentions === null || bot === undefined) {
+    throw new MethodError("forbidden", refusedReason(db, caller.turnId, mentions, ref));
   }
-  if (decided(db, mentions, botId)) {
-    throw new MethodError("conflict", `the handoff to ${botId} for this message is already decided`);
+  if (decided(db, mentions, bot.id)) {
+    throw new MethodError("conflict", `the handoff to ${bot.name} (${bot.id}) for this message is already decided`);
   }
-  return mentions;
+  return { mentions, botId: bot.id };
+}
+
+function refKey(ref: string): string {
+  return ref.trim().replace(/^@/, "").replace(/\s+/g, " ").toLowerCase();
+}
+
+function refusedReason(db: DatabaseSync, turnId: string, mentions: Mentions | null, ref: string): string {
+  const direct = "Use maru bot message <bot> <text> to message a bot.";
+  const turn = db.prepare("SELECT conversation_id, trigger FROM turns WHERE id = ?").get(turnId);
+  const trigger = turn === undefined ? "unknown" : text(turn, "trigger");
+  if (turn === undefined || (trigger !== "user" && trigger !== "retry")) {
+    return `this turn was not started by a message from the person (it is a ${trigger} turn), so there is no mention to hand off. ${direct}`;
+  }
+  const conversationId = text(turn, "conversation_id");
+  const conversation = conversationOf(db, conversationId);
+  if (conversation === null || conversation.kind !== "main") {
+    return `a handoff works only in your direct chat with the person. ${direct}`;
+  }
+  const bot = findBot(db, ref);
+  if (bot === null && mentions === null) {
+    return `there is no bot named ${ref.trim()}, and the message this turn answers mentions no other bot. ${direct}`;
+  }
+  if (bot !== null && blockedSenders(db, conversationId).has(bot.id)) {
+    return `${bot.name} (${bot.id}) handed work to you and is still waiting for your answer, so a mention of it is not a handoff. Answer that handoff instead.`;
+  }
+  if (mentions === null) {
+    return `the message this turn answers mentions no other bot (the person writes @Name to mention one), so there is nothing to hand off. ${direct}`;
+  }
+  const listed = mentions.mentioned.map((item) => `${item.name} (${item.id})`).join(", ");
+  const hint = `The message this turn answers mentions ${listed}; hand off to one of them by id or name.`;
+  if (bot === null) return `there is no bot named ${ref.trim()}. ${hint}`;
+  return `${bot.name} (${bot.id}) was not mentioned in the message this turn answers. ${hint}`;
 }
 
 function settleHandoffs(host: LoopHost, turnId: string): void {

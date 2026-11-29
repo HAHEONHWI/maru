@@ -150,8 +150,9 @@ describe("migrate from an empty file", () => {
         { version: 40, name: "connection_account" },
         { version: 41, name: "run_answer" },
         { version: 42, name: "run_progress" },
+        { version: 43, name: "turn_answer" },
       ]);
-      expect(SCHEMA_VERSION).toBe(42);
+      expect(SCHEMA_VERSION).toBe(43);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -367,6 +368,7 @@ describe("migrate from an empty file", () => {
         { version: 40, name: "connection_account" },
         { version: 41, name: "run_answer" },
         { version: 42, name: "run_progress" },
+        { version: 43, name: "turn_answer" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -514,6 +516,7 @@ describe("migrate from an empty file", () => {
         { version: 40, name: "connection_account" },
         { version: 41, name: "run_answer" },
         { version: 42, name: "run_progress" },
+        { version: 43, name: "turn_answer" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -1000,7 +1003,7 @@ describe("migrate from an empty file", () => {
         db.prepare("INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES ('t-early', 'conv-1', 'wake', 'done', ?)").run(at);
       }).toThrow(/CHECK/);
       migrate(db);
-      expect(columnNames(db, "turns")).toEqual(columnsBefore);
+      expect(columnNames(db, "turns")).toEqual([...columnsBefore, "answer", "progress"]);
       expect(db.prepare("SELECT trigger, queue_order, prompt FROM turns WHERE id = 'turn-1'").get()).toEqual({
         trigger: "connect",
         queue_order: 7,

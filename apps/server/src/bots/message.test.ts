@@ -133,6 +133,95 @@ describe("bot messages", () => {
     expect(page.turns.filter((turn) => turn.trigger === "bot")).toHaveLength(1);
   });
 
+  it("ends the exchange with no reply and no chat row when the bot turn runs maru send --quiet", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    const sent = await sendBot(world, env, "anything new?", "k-quiet");
+    if (sent.turn === null) throw new Error("expected a turn");
+    const botEnv = tokenEnv(await untilToken(sent.turn));
+    await untilCaptured(world.captured, 2);
+    const hushed = await callMethod(
+      world.daemon.socketPath,
+      "conversation.post",
+      { id: "quiet-1", text: "", key: "quiet-key", post: "quiet" },
+      undefined,
+      botEnv,
+    );
+    expect(hushed.message).toBeNull();
+    await untilDone(world.db, sent.turn);
+    releaseBotPrompt(world, "Nothing new from me.");
+    await pause(30);
+    expect(assistantRows(world.db, sent.turn)).toEqual([]);
+    expect(botMessageCount(world.db, world.conversationA)).toBe(0);
+    expect(turnIds(world.db, world.conversationA, "bot")).toEqual([]);
+  });
+
+  it("sends nothing back and shows no row when the bot turn only acknowledges", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    const sent = await sendBot(world, env, "here is the summary", "k-ack");
+    if (sent.turn === null) throw new Error("expected a turn");
+    await untilCaptured(world.captured, 2);
+    const system = world.captured.find(isBotPrompt)?.system ?? "";
+    expect(system).toContain("in the language the person uses in this conversation");
+    expect(system).toContain("run maru send --quiet: nothing is sent back");
+    releaseBotPrompt(world, "Noted, thanks!");
+    await untilDone(world.db, sent.turn);
+    await pause(30);
+    expect(assistantRows(world.db, sent.turn)).toEqual([]);
+    expect(turnAnswer(world.db, sent.turn)).toBe("Noted, thanks!");
+    expect(botMessageCount(world.db, world.conversationA)).toBe(0);
+    expect(turnIds(world.db, world.conversationA, "bot")).toEqual([]);
+  });
+
+  it("keeps the final answer of a bot turn out of the chat after a maru send and still answers the sender", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    const sent = await sendBot(world, env, "post the chart", "k-send");
+    if (sent.turn === null) throw new Error("expected a turn");
+    const botEnv = tokenEnv(await untilToken(sent.turn));
+    await untilCaptured(world.captured, 2);
+    await callMethod(
+      world.daemon.socketPath,
+      "conversation.post",
+      { id: "send-1", text: "The chart is ready.", key: "send-key", post: "message" },
+      undefined,
+      botEnv,
+    );
+    releaseBotPrompt(world, "Posted the chart for the person.");
+    await untilDone(world.db, sent.turn);
+    await untilBotMessages(world.db, world.conversationA, 1);
+    const rows = world.db
+      .prepare("SELECT id, kind FROM messages WHERE turn_id = ? AND kind IN ('assistant', 'progress') ORDER BY seq")
+      .all(sent.turn)
+      .map((row) => text(row, "id"));
+    expect(rows).toEqual(["send-1"]);
+    expect(turnAnswer(world.db, sent.turn)).toBe("Posted the chart for the person.");
+  });
+
+  it("keeps the final answer of a person's turn out of the chat after a maru send", async () => {
+    const world = await boot("hold");
+    const sentA = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversationA, id: "msg-a", text: "summarize" }),
+    );
+    const env = tokenEnv(await untilToken(sentA.turn));
+    await untilCaptured(world.captured, 1);
+    await callMethod(
+      world.daemon.socketPath,
+      "conversation.post",
+      { id: "send-a", text: "Summary: all green.", key: "send-a-key", post: "message" },
+      undefined,
+      env,
+    );
+    for (const release of releases.splice(0)) release(reply("Summary: all green."));
+    await untilDone(world.db, sentA.turn);
+    expect(assistantRows(world.db, sentA.turn)).toEqual([]);
+    expect(turnAnswer(world.db, sentA.turn)).toBe("Summary: all green.");
+    const page = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversationA }));
+    expect(page.messages.filter((message) => message.kind === "assistant").map((message) => message.id)).toEqual(["send-a"]);
+    expect(unreadOf(world.db, world.conversationA)).toBe(1);
+  });
+
   it("refuses the sixth message in one exchange and says why", async () => {
     const world = await boot("quiet");
     const env = await senderEnv(world);
@@ -443,6 +532,27 @@ function sendBot(
   key: string,
 ): Promise<{ readonly message: string; readonly turn: string | null; readonly reason?: string }> {
   return callMethod(world.daemon.socketPath, "bot.message", { bot: "bot-2", text: body, key }, undefined, env);
+}
+
+function releaseBotPrompt(world: World, body: string): void {
+  const index = world.captured.findIndex(isBotPrompt);
+  const release = releases[index];
+  if (index < 0 || release === undefined) throw new Error("no held bot prompt");
+  releases.splice(index, 1);
+  world.captured.splice(index, 1);
+  release(reply(body));
+}
+
+function assistantRows(db: DatabaseSync, turnId: string): string[] {
+  return db
+    .prepare("SELECT id FROM messages WHERE turn_id = ? AND kind = 'assistant'")
+    .all(turnId)
+    .map((row) => text(row, "id"));
+}
+
+function turnAnswer(db: DatabaseSync, turnId: string): string | null {
+  const row = db.prepare("SELECT answer FROM turns WHERE id = ?").get(turnId);
+  return row === undefined ? null : textOrNull(row, "answer");
 }
 
 function tokenEnv(token: string): NodeJS.ProcessEnv {

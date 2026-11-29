@@ -197,6 +197,7 @@ export type Run = {
   error: string | null
   failedModel?: string | null
   routine?: true
+  statusLine?: true
   steps: RunStep[]
 }
 

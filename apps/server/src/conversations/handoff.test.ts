@@ -68,7 +68,7 @@ describe("direct mention handoff", () => {
           env,
         ),
       ),
-    ).toEqual({ code: "conflict", message: "the handoff to scout for this message is already decided" });
+    ).toEqual({ code: "conflict", message: "the handoff to Scout (scout) for this message is already decided" });
 
     await releaseUntilQuiet(world.db, [sent.turn, handed.turn]);
     const scoutPage = await read(world.a, scout);
@@ -152,7 +152,8 @@ describe("direct mention handoff", () => {
       ),
     ).toEqual({
       code: "forbidden",
-      message: "ada was not mentioned in the message this turn answers. A handoff goes only to a bot the user mentioned.",
+      message:
+        "Ada (ada) was not mentioned in the message this turn answers. The message this turn answers mentions Scout (scout); hand off to one of them by id or name.",
     });
     expect(
       await refusal(() =>
@@ -165,6 +166,88 @@ describe("direct mention handoff", () => {
         }),
       ),
     ).toEqual({ code: "forbidden", message: "only a bot hands off, from its own turn" });
+    await releaseUntilQuiet(world.db, [sent.turn]);
+    expect(countType(world.db, "bot-message")).toBe(0);
+  });
+
+  it("hands off by display name when the mention has Korean text right after it", async () => {
+    const world = await boot("hold");
+    const lead = chatId(await mains(world.a), "lead");
+    await callMethod(world.daemon.socketPath, "bot.create", {
+      id: "reviewer",
+      name: "Code Reviewer",
+      chain: [{ account: "acct-1", model: "model-a" }],
+    });
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", {
+        conversation: lead,
+        id: "msg-ko",
+        text: "@SCOUT에게 맡기고 @code reviewer도 봐줘",
+      }),
+    );
+    const env = tokenEnv(await untilToken(sent.turn));
+    expect(storedData(world.db, "msg-ko")["mentioned"]).toEqual([
+      { id: "scout", name: "Scout" },
+      { id: "reviewer", name: "Code Reviewer" },
+    ]);
+    const byName = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "@scout", text: "Take the dock.", key: "k-ko-1", handoff: "send" },
+      undefined,
+      env,
+    );
+    if (byName.turn === null) throw new Error("expected a scout turn");
+    const spaced = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "code  REVIEWER", text: "Review the dock.", key: "k-ko-2", handoff: "send" },
+      undefined,
+      env,
+    );
+    if (spaced.turn === null) throw new Error("expected a reviewer turn");
+    expect(
+      await refusal(() =>
+        callMethod(
+          world.daemon.socketPath,
+          "bot.message",
+          { bot: "Nobody", text: "take this", key: "k-ko-3", handoff: "send" },
+          undefined,
+          env,
+        ),
+      ),
+    ).toEqual({
+      code: "forbidden",
+      message:
+        "there is no bot named Nobody. The message this turn answers mentions Scout (scout), Code Reviewer (reviewer); hand off to one of them by id or name.",
+    });
+    await releaseUntilQuiet(world.db, [sent.turn, byName.turn, spaced.turn]);
+    expect(countKey(world.db, "handoff:msg-ko:scout")).toBe(1);
+    expect(countKey(world.db, "handoff:msg-ko:reviewer")).toBe(1);
+  });
+
+  it("says why when the message this turn answers mentions no bot", async () => {
+    const world = await boot("hold");
+    const lead = chatId(await mains(world.a), "lead");
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: lead, id: "msg-none", text: "ask scout about it" }),
+    );
+    const env = tokenEnv(await untilToken(sent.turn));
+    expect(
+      await refusal(() =>
+        callMethod(
+          world.daemon.socketPath,
+          "bot.message",
+          { bot: "Scout", text: "take this", key: "k-none", handoff: "send" },
+          undefined,
+          env,
+        ),
+      ),
+    ).toEqual({
+      code: "forbidden",
+      message:
+        "the message this turn answers mentions no other bot (the person writes @Name to mention one), so there is nothing to hand off. Use maru bot message <bot> <text> to message a bot.",
+    });
     await releaseUntilQuiet(world.db, [sent.turn]);
     expect(countType(world.db, "bot-message")).toBe(0);
   });

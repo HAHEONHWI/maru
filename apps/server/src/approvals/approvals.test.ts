@@ -143,7 +143,7 @@ describe("approvals", () => {
       key: "key-own",
       post: "progress",
     }, undefined, env);
-    expect(posted.message).toBe("post-own");
+    expect(posted.message).toBeNull();
     const quiet = await callMethod(daemon.socketPath, "conversation.post", {
       id: "post-quiet",
       text: "",
@@ -157,9 +157,16 @@ describe("approvals", () => {
     const hushed = await run(["send", "--quiet"], { env, home: daemon.home });
     expect(hushed.exitCode).toBe(0);
     const page = readPage(daemon.dataDir, conversationA);
-    const posts = page.messages.filter((message) => message.kind === "assistant");
-    expect(posts.map((message) => message.post)).toEqual(["progress", "progress"]);
-    expect(posts.map((message) => message.text)).toEqual(["working", "from the cli"]);
+    expect(page.messages.filter((message) => message.kind === "assistant")).toEqual([]);
+    const progressDb = openDatabase(join(daemon.dataDir, DATABASE_FILENAME));
+    try {
+      const turn = progressDb.prepare("SELECT status_text, progress FROM turns WHERE id = ?").get(turnId);
+      expect(turn?.["status_text"]).toBe("from the cli");
+      const lines = JSON.parse(String(turn?.["progress"])) as { text: string }[];
+      expect(lines.map((line) => line.text)).toEqual(["working", "from the cli"]);
+    } finally {
+      progressDb.close();
+    }
     const afterQuiet = await callMethod(daemon.socketPath, "bot.list", {});
     expect(afterQuiet.conversations.find((item) => item.id === conversationA)?.unread).toBe(0);
 

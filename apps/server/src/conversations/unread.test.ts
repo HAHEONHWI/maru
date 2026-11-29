@@ -112,7 +112,7 @@ describe("unread, reactions, and edit", () => {
     expect(await listed(world.b, world.conversation)).toEqual({ readSeq: lastSeq + 50, unread: 0 });
   });
 
-  it("stores one reply notice for a turn that also posted progress", async () => {
+  it("stores one reply notice for a turn that also posted progress, and keeps the progress out of the chat", async () => {
     const captured: ModelRequest[] = [];
     const world = await boot(captured, (index) => (index === 0 ? toolCall() : reply("Final line\nstill more")));
     setToolRunner((call) => {
@@ -131,12 +131,13 @@ describe("unread, reactions, and edit", () => {
     );
     await untilDone(world.db, sent.turn);
     const page = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversation }));
-    const progress = page.messages.find((message) => message.kind === "assistant" && message.post === "progress");
+    expect(page.messages.some((message) => message.kind === "assistant" && message.post === "progress")).toBe(false);
     const answer = page.messages.find((message) => message.kind === "assistant" && message.post === "reply");
-    if (progress?.kind !== "assistant" || answer?.kind !== "assistant") throw new Error("missing rows");
-    expect(progress.text).toBe("still working");
+    if (answer?.kind !== "assistant") throw new Error("missing rows");
     expect(answer.text).toBe("Final line\nstill more");
-    expect(progress.seq).toBeGreaterThan(0);
+    const turn = world.db.prepare("SELECT status_text, progress FROM turns WHERE id = ?").get(sent.turn);
+    expect(turn?.["status_text"]).toBeNull();
+    expect((JSON.parse(String(turn?.["progress"])) as { text: string }[]).map((line) => line.text)).toEqual(["still working"]);
     expect(await listed(world.a, world.conversation)).toEqual({ readSeq: 0, unread: 1 });
     expect(await listed(world.b, world.conversation)).toEqual({ readSeq: 0, unread: 1 });
 
@@ -147,8 +148,6 @@ describe("unread, reactions, and edit", () => {
     expect(noticeB.event === "notice" ? noticeB.data : null).toEqual(expected);
     expect(world.a.events.filter((event) => event.event === "notice")).toHaveLength(1);
     expect(world.b.events.filter((event) => event.event === "notice")).toHaveLength(1);
-    expect(expected.text).not.toBe(progress.text);
-    expect(expected.seq).not.toBe(progress.seq);
   });
 
   it("puts a user reaction on the next request only, and toggles a bot reaction", async () => {
