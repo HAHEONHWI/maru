@@ -219,9 +219,9 @@
   color: var(--text-primary);
 }
 
-.workspace-tab:has(.workspace-tab-button:focus-visible) {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: calc(-1 * var(--focus-ring-width));
+.workspace-tab:has(.workspace-tab-button:focus-visible) .workspace-tab-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .workspace-tab[data-dragging] {
@@ -246,7 +246,7 @@
 }
 
 .workspace-tab-button:focus-visible {
-  outline: none;
+  background-color: transparent;
 }
 
 .workspace-tab-button > .icon {
@@ -558,13 +558,9 @@
   color: inherit;
 }
 
-.pane-header-button:hover {
-  background: var(--bg-hover);
-}
-
+.pane-header-button:hover,
 .pane-header-button:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+  background: var(--bg-hover);
 }
 
 .workspace-pane-body {
@@ -625,11 +621,6 @@
 .pane-new-option:hover,
 .pane-new-option:focus-visible {
   background: var(--bg-hover);
-}
-
-.pane-new-option:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
 }
 
 .pane-new-option-icon {
@@ -797,8 +788,8 @@
 }
 
 .watching-pill-action:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+  background: var(--bg-primary-hover);
+  color: var(--text-inverted);
 }
 
 .runs-terminal[data-variant='pane'] {

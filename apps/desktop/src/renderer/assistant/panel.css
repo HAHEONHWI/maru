@@ -137,9 +137,37 @@ html:lang(ko)
   display: none;
 }
 
-.assistant :focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
+.assistant :where(:focus-visible) {
+  outline: var(--hairline) solid var(--border-primary-translucent);
   outline-offset: var(--focus-ring-offset);
+}
+
+.assistant
+  :where(button, [role='button'], [role='tab'], [role='menuitem'], [role='switch']):focus-visible {
+  outline: none;
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.assistant :where(a[href], [role='link']):focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+@media (forced-colors: active) {
+  .assistant
+    :where(
+      button,
+      [role='button'],
+      [role='tab'],
+      [role='menuitem'],
+      [role='switch']
+    ):focus-visible {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
 }
 
 .assistant
@@ -172,9 +200,9 @@ html:lang(ko)
   vertical-align: middle;
 }
 
-.assistant input[type='checkbox']:not(.cm-md-task):focus-visible {
-  outline: var(--focus-ring-width) solid var(--border-primary-translucent);
-  outline-offset: var(--focus-ring-offset);
+.assistant :where(input[type='checkbox']:not(.cm-md-task), input[type='radio']):focus-visible {
+  outline: none;
+  opacity: 0.7;
 }
 
 .message:focus {
@@ -1430,7 +1458,8 @@ button.context-chip:active {
   cursor: pointer;
 }
 
-.system-event-toggle:hover {
+.system-event-toggle:hover,
+.system-event-toggle:focus-visible {
   background: var(--bg-hover);
   color: var(--text-secondary);
 }
@@ -1442,11 +1471,6 @@ button.context-chip:active {
 .system-event-toggle[data-static]:hover {
   background: transparent;
   color: var(--text-quaternary);
-}
-
-.system-event-toggle:focus-visible {
-  outline: 2px solid var(--border-primary-translucent);
-  outline-offset: 2px;
 }
 
 .system-event-toggle > .icon:last-child {
@@ -1659,14 +1683,10 @@ button.mention-chip {
   text-decoration: none;
 }
 
-button.mention-chip:hover {
+button.mention-chip:hover,
+button.mention-chip:focus-visible {
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-
-button.mention-chip:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 1px;
 }
 
 .message[data-role='user'] .bubble .mention-chip {
@@ -2440,14 +2460,8 @@ button.mention-chip:focus-visible {
   text-align: left;
 }
 
-.attachment-chip-open:hover .attachment-name {
+.attachment-chip-open:is(:hover, :focus-visible) .attachment-name {
   color: var(--text-primary);
-}
-
-.attachment-chip-open:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
-  border-radius: var(--radius-sm);
 }
 
 .attachment-chip .icon {
@@ -2517,9 +2531,8 @@ button.mention-chip:focus-visible {
   border-color: var(--border-primary-translucent);
 }
 
-.attachment-thumb-button:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+.attachment-thumb-button:focus-visible .attachment-thumb-image {
+  filter: contrast(0.8);
 }
 
 .attachment-thumb-image {
@@ -2711,9 +2724,7 @@ button.mention-chip:focus-visible {
 }
 
 .message-queue-item:focus-visible {
-  box-shadow:
-    inset 0 0 0 var(--hairline) var(--border-primary-translucent),
-    0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--bg-hover);
 }
 
 .message-queue-handle {
@@ -3411,8 +3422,7 @@ html:lang(ko) .composer-input {
 }
 
 .place-card:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+  background: var(--bg-hover);
 }
 
 .place-card-title {
@@ -3602,10 +3612,7 @@ html:lang(ko) .composer-input {
 }
 
 .briefing-card:focus-visible {
-  outline: none;
-  box-shadow:
-    inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
-    0 0 0 2px var(--border-primary-translucent);
+  background: var(--bg-hover);
 }
 
 .briefing-card[data-flash='true'] {
@@ -4105,9 +4112,8 @@ html:lang(ko) .composer-input {
   color: var(--accent-text);
 }
 
-.routine-row-open:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+.routine-row-open:focus-visible .routine-row-title {
+  text-decoration: underline;
 }
 
 .routine-row-detail [data-status='error'] {
@@ -4133,18 +4139,13 @@ html:lang(ko) .composer-input {
   cursor: pointer;
 }
 
-.routine-run-button:hover:not(:disabled) {
+.routine-run-button:is(:hover, :focus-visible):not(:disabled) {
   background: var(--bg-hover);
 }
 
 .routine-run-button:disabled {
   opacity: 0.55;
   cursor: default;
-}
-
-.routine-run-button:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
 }
 
 .routine-row-error {
@@ -4935,8 +4936,7 @@ button.library-row:hover {
 }
 
 .schedule-day-chip:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+  text-decoration: underline;
 }
 
 .schedule-times {
