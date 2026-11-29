@@ -8,16 +8,24 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
 
 ## When `check` runs
 
-- Pushes to `main` and `v*` tags, and manual dispatch
-  (`gh workflow run ci.yml --ref <branch>`).
-- **Not on pull requests.** Agents and contributors run the same steps with
-  `npm run check` before opening or updating a PR (see
-  [AGENTS.md](../AGENTS.md)) and paste the result in the PR. To run CI on a
-  branch anyway, dispatch it manually.
-- `concurrency: ci-<ref>` with `cancel-in-progress: false`: the run in
-  progress finishes, and a newer push to the same ref replaces only the run
-  that is still waiting. Pushes that arrive faster than a run takes still
-  produce a result about every run length.
+- Pull requests from branches of this repository, pushes to `main` and `v*`
+  tags, and manual dispatch (`gh workflow run ci.yml --ref <branch>`). Fork
+  pull requests never reach the runner.
+- A push to `main` whose commit is a two-parent merge skips every step after
+  checkout when its tree already passed: `scripts/ci-already-tested.sh` looks
+  for a `ci-tested-tree-<tree>` artifact (uploaded by a green pull request run,
+  kept 14 days) whose run is a successful `pull_request` run of `ci.yml` on the
+  merge's second parent. If `main` moved in between, the tree differs and the
+  full check runs. Tags and manual dispatches always run in full. It needs only
+  `contents: read` and `actions: read`.
+- `npm run check` runs with `MARU_CHECK_SKIP_TESTS=1` in CI, because the full
+  suite runs right after it.
+- Vitest orders test files by the duration it saw last time (longest first).
+  `node_modules` is reinstalled on every run, so the job copies
+  `node_modules/.vite/vitest` to and from `~/.cache/maru-ci/vitest` on the
+  runner. Without that file the longest file can start last and hold the run.
+- `concurrency: ci-<ref>`: pull request runs cancel the older run of the same
+  ref; other runs finish, and a newer push replaces only the waiting run.
 - There is no PR title workflow; title rules live in the
   [commit-titles skill](../.claude/skills/commit-titles/SKILL.md).
 

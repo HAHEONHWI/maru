@@ -80,7 +80,11 @@ step("check:case-collisions", "npm", ["run", "check:case-collisions"]);
 step("build:deps", "npm", ["run", "build", "-w", "@chaeyn/maru-protocol", "-w", "@chaeyn/maru-runner", "-w", "@chaeyn/maru-sign-in", "-w", "@chaeyn/maru-memory-import"]);
 step("lint", "npm", ["run", "lint"]);
 step("typecheck", "npm", ["run", "typecheck"]);
-step("test:changed", "npm", ["run", "test:changed"]);
+if (process.env.MARU_CHECK_SKIP_TESTS === "1") {
+  console.log("\n==> test:changed\nskip: MARU_CHECK_SKIP_TESTS=1 (the full suite runs next)");
+} else {
+  step("test:changed", "npm", ["run", "test:changed"]);
+}
 step("build", "npm", ["run", "build"]);
 
 console.log("\ncheck passed");

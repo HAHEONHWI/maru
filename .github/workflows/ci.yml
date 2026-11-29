@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -23,22 +24,65 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - name: Skip a merge commit whose tree already passed in its pull request
+        id: tested
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash scripts/ci-already-tested.sh
       - uses: ./.github/actions/setup-npm
+        if: steps.tested.outputs.skip != 'true'
         with:
           ignore-scripts: "true"
       - name: shellcheck and actionlint (pinned, cached in ~/.local/bin)
+        if: steps.tested.outputs.skip != 'true'
         run: |
           bash scripts/cloud-agent-setup.sh --tools-only
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
       - name: Required project files
+        if: steps.tested.outputs.skip != 'true'
         run: |
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
+      - name: Restore Vitest file timings
+        if: steps.tested.outputs.skip != 'true'
+        run: |
+          if [ -d "${HOME}/.cache/maru-ci/vitest" ]; then
+            mkdir -p node_modules/.vite
+            rm -rf node_modules/.vite/vitest
+            cp -R "${HOME}/.cache/maru-ci/vitest" node_modules/.vite/vitest
+          fi
       - name: npm run check + full test suite
+        if: steps.tested.outputs.skip != 'true'
         env:
-          MARU_TEST_CHANGED: ${{ github.sha }}
+          MARU_CHECK_SKIP_TESTS: "1"
           MARU_TEST_MODE: full
         run: |
           npm run check
           node scripts/ci-test.mjs
+      - name: Save Vitest file timings
+        if: always() && steps.tested.outputs.skip != 'true'
+        run: |
+          if [ -d node_modules/.vite/vitest ]; then
+            mkdir -p "${HOME}/.cache/maru-ci"
+            rm -rf "${HOME}/.cache/maru-ci/vitest.next"
+            cp -R node_modules/.vite/vitest "${HOME}/.cache/maru-ci/vitest.next"
+            rm -rf "${HOME}/.cache/maru-ci/vitest"
+            mv "${HOME}/.cache/maru-ci/vitest.next" "${HOME}/.cache/maru-ci/vitest"
+          fi
+      - name: Record the tested tree
+        id: tree
+        if: github.event_name == 'pull_request'
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          printf '%s\n' "${tree}" > "${RUNNER_TEMP}/tested-tree"
+          echo "sha=${tree}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: ci-tested-tree-${{ steps.tree.outputs.sha }}
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 14
