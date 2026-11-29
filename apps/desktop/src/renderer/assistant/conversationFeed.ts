@@ -66,16 +66,20 @@ function runItem(run: BriefingRun): BriefingFeedItem {
 }
 
 function localEventItem(local: LocalSystemEvent): TimelineItem {
+  const { event } = local
+  const isSettingsLine = event.kind === 'settings' && !event.rawText
   const message: Message = {
     id: local.id,
     role: 'system',
-    text: local.event.rawText,
+    text: isSettingsLine ? event.label : event.rawText,
     timestamp: local.at,
     attachments: [],
     error: false,
     tool: null,
   }
-  return { kind: 'system-event', key: local.id, message, event: local.event }
+  return isSettingsLine
+    ? { kind: 'system-line', key: local.id, message }
+    : { kind: 'system-event', key: local.id, message, event }
 }
 
 export function mergeConversationFeed(input: {

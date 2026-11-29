@@ -87,6 +87,7 @@ import {
   settingsChangeEvent,
   type ConversationItem,
   type LocalSystemEvent,
+  type SettingsChangeNotice,
 } from './conversationFeed'
 import { exchangeNames, foldExchanges } from './exchangeFold'
 import {
@@ -1942,17 +1943,19 @@ export function createAssistantStore(
   return store
 }
 
-function settingsPatchNotice(
-  agentId: string,
-  patch: SettingsPatch,
-): { agentId: string; label: string; rawText: string } | null {
+function settingsPatchNotice(agentId: string, patch: SettingsPatch): SettingsChangeNotice | null {
   const parts: string[] = []
   if (patch.model !== undefined) {
-    parts.push(
-      patch.model
-        ? t('chat.settings.modelSet', { model: patch.model })
-        : t('chat.settings.modelReset'),
-    )
+    const label = patch.model
+      ? t('chat.settings.modelSet', { model: patch.model })
+      : t('chat.settings.modelReset')
+    if (patch.permissionMode === undefined) {
+      if (patch.thinkingLevel === undefined) return { agentId, label, rawText: '' }
+      if (patch.model === null && patch.thinkingLevel === null) {
+        return { agentId, label: t('chat.settings.modelAndReasoningReset'), rawText: '' }
+      }
+    }
+    parts.push(label)
   }
   if (patch.thinkingLevel !== undefined) {
     parts.push(
