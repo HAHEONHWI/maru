@@ -34,14 +34,22 @@ describe('motion system', () => {
     expect(motionCss).not.toContain('work-live-thinking')
   })
 
-  it('shimmers only the working header and leaves it as muted text under reduced motion', () => {
+  it('shimmers the working header and running steps while keeping reduced motion readable', () => {
     const rule = motionCss.slice(
       motionCss.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
       motionCss.indexOf('.typing-row-dot {'),
     )
     expect(rule).toContain('animation: motion-shimmer 1.2s linear infinite')
-    expect(rule).not.toContain('work-live')
-    const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(rule).toContain(".step[data-status='running'] > .step-row > .step-title")
+    expect(rule).toContain(".work-live-step[data-status='running'] > .step-title")
+    expect(rule).toContain(
+      '@media (prefers-reduced-motion: no-preference) and (forced-colors: none)',
+    )
+    expect(rule).toContain('animation: motion-shimmer 2.4s linear infinite')
+    expect(rule).not.toContain("data-status='done'")
+    expect(rule).toContain('@media (prefers-reduced-motion: reduce), (forced-colors: active)')
+    expect(rule).toContain('font-weight: var(--weight-medium)')
+    const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce) {'))
     const header = reduced.slice(
       reduced.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
       reduced.indexOf('.typing-row-dot {'),

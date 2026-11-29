@@ -31,7 +31,7 @@ describe('presentStep', () => {
 
   it('reads a command, and prefers the description the model gave', () => {
     expect(step('shell', 'artifact-utf8 0', '{"command":"rg -n venue notes"}').label).toBe(
-      'Running rg -n venue notes',
+      'rg -n venue notes',
     )
     expect(
       step(
@@ -41,18 +41,18 @@ describe('presentStep', () => {
       ).label,
     ).toBe('Checking open tabs')
     expect(step('process', 'Process poll p1', '{"action":"poll","sessionId":"p1"}').label).toBe(
-      'Checking a running command',
+      'Check command status',
     )
-    expect(step('exec', 'Exit code 1', null).label).toBe('Running a command')
+    expect(step('exec', 'Exit code 1', null).label).toBe('Command')
   })
 
-  it('labels completed and failed shell steps from their saved status', () => {
+  it('keeps the same command label during and after successful execution', () => {
     const input = '{"command":"printf ok"}'
-    expect(step('shell', 'Shell', input, 'running').label).toBe('Running printf ok')
-    expect(step('shell', 'Shell', input, 'done').label).toBe('printf ok completed')
+    expect(step('shell', 'Shell', input, 'running').label).toBe('printf ok')
+    expect(step('shell', 'Shell', input, 'done').label).toBe('printf ok')
     expect(step('shell', 'Shell', input, 'error').label).toBe('printf ok failed')
     expect(step('exec', 'Exit code 1', null, 'error').label).toBe('Command failed')
-    expect(step('bash', 'Bash npm test', null, 'done').label).toBe('Bash npm test completed')
+    expect(step('bash', 'Bash npm test', null, 'done').label).toBe('Bash npm test')
   })
 
   it('names files, history, memory, connectors, and workers from arguments', () => {
