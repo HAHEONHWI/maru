@@ -1697,7 +1697,8 @@ button.mention-chip:focus-visible {
 .message:focus-within .message-actions,
 .message:has([data-state='open']) .message-actions,
 .message[data-delivery='sending'] .message-actions,
-.message[data-delivery='failed'] .message-actions {
+.message[data-delivery='failed'] .message-actions,
+.message[data-delivery='unconfirmed'] .message-actions {
   opacity: 1;
 }
 

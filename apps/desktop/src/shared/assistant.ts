@@ -354,6 +354,7 @@ export type SendInput = {
   replyToId?: string
   replaceId?: string
   queueMode?: ChatQueueMode
+  clientKey?: string
 }
 
 export type ReactionSummary = { emoji: string; count: number; mine?: boolean }
@@ -362,7 +363,8 @@ export type ReactInput = { sessionKey: string; messageId: string; emoji: string;
 
 export type ReactResult = { ok: true; reactions: ReactionSummary[] } | { ok: false; error: string }
 
-export type SendResult = { ok: true; runId: string } | { ok: false; error: string }
+export type SendResult =
+  { ok: true; runId: string } | { ok: false; error: string; unconfirmed?: true }
 
 export type SessionHistory = {
   messages: Message[]
@@ -384,6 +386,7 @@ export type AssistantPush =
     }
   | { type: 'open-session'; sessionKey: string }
   | { type: 'reactions'; sessionKey: string; messageId: string; reactions: ReactionSummary[] }
+  | { type: 'send-checked'; sessionKey: string; clientKey: string; stored: boolean }
 
 export type CreateAgentInput = {
   id?: string

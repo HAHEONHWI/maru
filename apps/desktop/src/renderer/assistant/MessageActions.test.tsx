@@ -150,6 +150,7 @@ describe('message actions', () => {
     await vi.waitFor(() =>
       expect(api.send).toHaveBeenCalledWith({
         sessionKey: MAIN,
+        clientKey: expect.any(String),
         text: 'Move Friday too',
         files: [],
         replyToId: 'm2',

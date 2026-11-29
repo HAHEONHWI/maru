@@ -18,6 +18,7 @@ export type MessageActions = {
   reply(message: Message): void
   edit(message: Message): void
   regenerate(message: Message): void
+  resend?(message: Message): void
   retryFailed?(failure: RunFailure): void
   changeModel?(): void
   react(message: Message, emoji: string): void
