@@ -47,6 +47,10 @@ function threadRows(scroller: HTMLElement): HTMLElement[] {
 
 export function rowAnchorKey(element: HTMLElement): string | null {
   if (element.dataset.messageId) return element.dataset.messageId
+  if (element.classList.contains('work')) {
+    const key = element.querySelector<HTMLElement>('.work-toggle')?.dataset.workKey
+    if (key) return `work:${key}`
+  }
   if (element.dataset.divider) return `divider:${element.dataset.divider}`
   if (element.classList.contains('history-older')) return 'history-older'
   if (element.classList.contains('history-start')) return 'history-start'
@@ -55,7 +59,7 @@ export function rowAnchorKey(element: HTMLElement): string | null {
   return null
 }
 
-function measureRow(scroller: HTMLElement, row: HTMLElement): RowAnchor | null {
+export function measureRow(scroller: HTMLElement, row: HTMLElement): RowAnchor | null {
   const key = rowAnchorKey(row)
   if (!key) return null
   const offsetTop = row.offsetTop
@@ -107,6 +111,10 @@ function rowForKey(scroller: HTMLElement, key: string): HTMLElement | null {
   if (key.startsWith('divider:')) {
     const name = CSS.escape(key.slice('divider:'.length))
     return thread.querySelector<HTMLElement>(`[data-divider="${name}"]`)
+  }
+  if (key.startsWith('work:')) {
+    const header = thread.querySelector(`.work-toggle[data-work-key="${CSS.escape(key.slice(5))}"]`)
+    return header?.closest<HTMLElement>('.work') ?? null
   }
   if (key === 'history-older') return thread.querySelector<HTMLElement>('.history-older')
   if (key === 'history-start') return thread.querySelector<HTMLElement>('.history-start')

@@ -1,6 +1,7 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { memo, useState } from 'react'
 import type { RunStep } from '../../shared/assistant'
+import { useLayoutEffect, useRef } from 'react'
 import { useAssistant, useNow } from './context'
 import { Icon } from './icons'
 import { presentStep } from './stepLabel'
@@ -47,10 +48,11 @@ function LiveStepLine({ liveStep, status }: { liveStep: LiveStepSummary | null; 
     <div
       className={thinking ? 'work-live-step work-live-thinking' : 'work-live-step'}
       data-testid={thinking ? 'work-live-thinking' : 'work-live-step'}
+      data-status={liveStep ? 'running' : undefined}
     >
       {liveStep ? <Icon name={liveStep.icon} size={14} /> : <span hidden />}
       <span className="step-title">
-        {liveStep ? liveStep.label : (status ?? t('chat.work.thinking'))}
+        {liveStep ? liveStep.label : (status ?? t('chat.thread.thinking'))}
       </span>
       <span className="work-live-detail" hidden={!liveStep?.detail}>
         {liveStep?.detail ?? ''}
@@ -132,7 +134,18 @@ export function WorkBody({ work, now }: { work: Work; now: number }) {
   )
 }
 
-export function WorkTrace({ work }: { work: Work }) {
+export function WorkTrace({
+  work,
+  workKey,
+  onExpand,
+}: {
+  work: Work
+  workKey?: string
+  onExpand?: (header: HTMLButtonElement) => void
+}) {
+  const header = useRef<HTMLButtonElement>(null)
+  const wasExpanded = useRef<boolean | undefined>(undefined)
+  const openedFromClick = useRef(false)
   const t = useT()
   const running = work.state === 'running'
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
@@ -144,11 +157,25 @@ export function WorkTrace({ work }: { work: Work }) {
   const liveStep = live && !expanded && !work.status ? traceLiveStep(work) : null
   const showLive = live && !expanded
   const subagentKey = liveStep?.subagentSessionKey ?? null
+  useLayoutEffect(() => {
+    if (expanded && wasExpanded.current === false && !openedFromClick.current && header.current) {
+      onExpand?.(header.current)
+    }
+    wasExpanded.current = expanded
+    openedFromClick.current = false
+  }, [expanded, onExpand])
   return (
     <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
       <section className="work" data-run={work.state}>
         <Collapsible.Trigger
+          ref={header}
           className="work-toggle"
+          data-work-key={workKey}
+          onClick={(event) => {
+            if (expanded) return
+            openedFromClick.current = true
+            onExpand?.(event.currentTarget)
+          }}
           disabled={!hasBody}
           aria-label={running ? t('chat.thread.working') : label}
         >
@@ -161,8 +188,10 @@ export function WorkTrace({ work }: { work: Work }) {
         {showLive && !subagentKey ? (
           <LiveStepLine liveStep={liveStep} status={work.status} />
         ) : null}
-        <Collapsible.Content className="work-body">
-          <WorkBody work={work} now={now} />
+        <Collapsible.Content className="work-body" inert={!expanded}>
+          <div className="work-body-content">
+            <WorkBody work={work} now={now} />
+          </div>
         </Collapsible.Content>
       </section>
     </Collapsible.Root>
