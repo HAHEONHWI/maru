@@ -131,6 +131,7 @@ jobs:
           KEYCHAIN_SNAPSHOT: ${{ steps.signing_prep.outputs.keychain_snapshot }}
         run: bash scripts/ci-mac-signing-cleanup.sh
       - name: Stable-named mac artifacts and checksums
+        id: stable
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -161,28 +162,13 @@ jobs:
           cat "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
           echo "Updater metadata:"
           ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
-      - name: Upload mac artifacts
-        uses: actions/upload-artifact@v7
-        continue-on-error: true
-        with:
-          name: maru-mac-arm64-nightly
-          retention-days: 3
-          path: |
-            apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
-            apps/desktop/release/*.blockmap
-            apps/desktop/release/latest-mac.yml
-            apps/desktop/release/nightly-mac.yml
-            apps/desktop/release/dev-mac.yml
-            apps/desktop/release/stable/Maru-mac-arm64.dmg
-            apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
-          if-no-files-found: error
       - name: Write the update manifest
         env:
           TAG_NAME: ${{ needs.version.outputs.version }}
           RELEASE_BODY: ${{ github.event.release.body }}
         run: node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --out apps/desktop/release/support.json
       - name: Publish mac artifacts to R2 (desktop/0/nightly)
+        id: r2
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -195,4 +181,49 @@ jobs:
             exit 1
           fi
           bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac nightly
-
+      - name: Upload mac artifacts (fallback when R2 did not get them)
+        if: ${{ !cancelled() && (steps.r2.outcome == 'failure' || (steps.r2.outcome == 'skipped' && steps.stable.outcome == 'success')) }}
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: maru-mac-arm64-nightly
+          retention-days: 3
+          path: |
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.zip.blockmap
+            apps/desktop/release/latest-mac.yml
+            apps/desktop/release/nightly-mac.yml
+            apps/desktop/release/dev-mac.yml
+            apps/desktop/release/stable/Maru-mac-arm64.dmg
+            apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
+          if-no-files-found: error
+      - name: Prune old Nightly version folders on R2
+        continue-on-error: true
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          PRUNE_APPLY: ${{ vars.R2_PRUNE_APPLY }}
+        run: |
+          set -euo pipefail
+          if [ "${PRUNE_APPLY}" = "true" ]; then
+            node scripts/prune-desktop-r2.mjs --channel nightly --keep 3 --apply
+          else
+            node scripts/prune-desktop-r2.mjs --channel nightly --keep 3
+          fi
+      - name: Remove built app bundles from the runner
+        if: always()
+        run: |
+          set -uo pipefail
+          LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister
+          for dir in apps/desktop/release apps/desktop/dist; do
+            [ -d "${dir}" ] || continue
+            find "${dir}" -maxdepth 3 -type d -name '*.app' -prune -print0 |
+              while IFS= read -r -d '' app; do
+                if [ -x "${LSREGISTER}" ]; then
+                  "${LSREGISTER}" -u "${app}" || true
+                fi
+                rm -rf "${app}"
+                echo "removed ${app}"
+              done
+          done

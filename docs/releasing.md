@@ -124,6 +124,14 @@ the built commit (`scripts/pack-server-source.sh`) and publishes it before the B
 `desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an
 unsigned build for those two workflows. Unsigned builds do not update themselves.
 
+After a successful Beta or Nightly publish, the build runs
+`scripts/prune-desktop-r2.mjs`, which keeps the newest three version folders of
+that channel and never touches a stable version or a version a feed yml names. It
+only lists what it would delete until the repository variable `R2_PRUNE_APPLY` is
+`true`. Read the dry-run list in the next build log before you set it. To check by
+hand with the R2 secrets in the environment:
+`node scripts/prune-desktop-r2.mjs --channel beta` (add `--apply` to delete).
+
 ## install.sh and llms.txt
 
 `https://maru.chaeyn.com/install.sh` and `https://maru.chaeyn.com/llms.txt` are

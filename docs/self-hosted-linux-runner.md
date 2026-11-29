@@ -8,16 +8,27 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
 
 ## When `check` runs
 
-- Pushes to `main` and `v*` tags, and manual dispatch
-  (`gh workflow run ci.yml --ref <branch>`).
-- **Not on pull requests.** Agents and contributors run the same steps with
-  `npm run check` before opening or updating a PR (see
-  [AGENTS.md](../AGENTS.md)) and paste the result in the PR. To run CI on a
-  branch anyway, dispatch it manually.
-- `concurrency: ci-<ref>` with `cancel-in-progress: false`: the run in
-  progress finishes, and a newer push to the same ref replaces only the run
-  that is still waiting. Pushes that arrive faster than a run takes still
-  produce a result about every run length.
+- Pull requests from branches of this repository, pushes to `main` and `v*`
+  tags, and manual dispatch (`gh workflow run ci.yml --ref <branch>`). Fork
+  pull requests never reach the runner.
+- A push to `main` whose commit is a two-parent merge skips every step after
+  checkout when its tree already passed. A green pull request run ends by
+  printing `ci-tested-tree <tree>` for the `refs/pull/N/merge` commit it
+  tested. `scripts/ci-already-tested.sh` takes the last successful
+  `pull_request` run of `ci.yml` on the merge's second parent (the PR head),
+  reads its `check` job log, and skips only when that line names the tree of
+  the merge commit. If `main` moved in between, the trees differ and the full
+  check runs; any API error also runs it. Tags and manual dispatches always run
+  in full. It needs only `contents: read` and `actions: read`, and stores
+  nothing (the repository's artifact storage is often full).
+- `npm run check` runs with `MARU_CHECK_SKIP_TESTS=1` in CI, because the full
+  suite runs right after it.
+- Vitest orders test files by the duration it saw last time (longest first).
+  `node_modules` is reinstalled on every run, so the job copies
+  `node_modules/.vite/vitest` to and from `~/.cache/maru-ci/vitest` on the
+  runner. Without that file the longest file can start last and hold the run.
+- `concurrency: ci-<ref>`: pull request runs cancel the older run of the same
+  ref; other runs finish, and a newer push replaces only the waiting run.
 - There is no PR title workflow; title rules live in the
   [commit-titles skill](../.claude/skills/commit-titles/SKILL.md).
 

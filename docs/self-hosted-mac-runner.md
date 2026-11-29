@@ -203,7 +203,7 @@ runners:
 
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
-| `ci.yml` (`check`, `main` pushes and manual only) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
+| `ci.yml` (`check`: same-repo pull requests, `main` pushes, tags, manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
 | `release-please.yml` (`main` pushes and manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` | waits in the queue |
 | Version jobs of `desktop-dev-build.yml` / `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
 | `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
@@ -217,5 +217,12 @@ time. A second instance with `maru-ci` only lets a build's version job start
 while another build is running. Custom labels are declared in
 `.github/actionlint.yaml`.
 
-No `pull_request` workflow runs on a self-hosted runner. Keep it that way,
-especially if the repository becomes public.
+Each desktop build job ends with an `always()` step that unregisters every
+`.app` bundle under `apps/desktop/release` and `apps/desktop/dist` from
+LaunchServices (`lsregister -u`) and deletes it. A built copy left in the
+runner's work folder would otherwise claim the `maru://` URL scheme from the
+installed app.
+
+No `pull_request` workflow runs on a self-hosted Mac runner, and `ci.yml` runs
+pull requests on the Linux runner only for branches of this repository. Keep it
+that way.
