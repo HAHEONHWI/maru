@@ -176,6 +176,7 @@ export type StepStatus = 'running' | 'done' | 'error'
 
 export type RunStep = {
   id: string
+  seq?: number
   tool: string
   title: string
   status: StepStatus
@@ -272,6 +273,7 @@ export type Message = {
   tool: ToolCall | null
   workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
   progressNote?: true
+  serverTurnId?: string
   replyTo?: ReplyRef
   provenance?: MessageProvenance
   display?: boolean

@@ -148,7 +148,9 @@ export function toMessage(
         role: row.kind,
         text: row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
-        ...(row.post === 'progress' ? { progressNote: true } : {}),
+        ...(row.post === 'progress'
+          ? { progressNote: true, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
+          : {}),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
         ...(row.run
           ? {
@@ -280,6 +282,7 @@ function toStep(row: StepRow): RunStep {
   const bodies = stepBodies(row)
   return {
     id: row.id,
+    seq: row.seq,
     tool: row.tool,
     title: row.summary || row.tool,
     status: stepStatus(row.status),

@@ -31,6 +31,8 @@ export type TimelineEntry = {
   postId?: string
 }
 
+export type WorkProgressNote = { id: string; text: string; at: number; seq?: number }
+
 export type Work = {
   state: RunState
   startedAt: number
@@ -38,6 +40,7 @@ export type Work = {
   untimed?: true
   status?: string
   steps: RunStep[]
+  progressNotes?: WorkProgressNote[]
   subagents: Subagent[]
 }
 
@@ -145,7 +148,14 @@ export function firstUnreadId(messages: Message[], lastReadAt: number | null): s
   return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
-type Unit = { key: string; at: number; claims: Set<string>; work: Work; fromRun: boolean }
+type Unit = {
+  key: string
+  at: number
+  claims: Set<string>
+  work: Work
+  fromRun: boolean
+  turnId?: string
+}
 
 const SPAWN_TITLE = 'Sub-agent '
 
@@ -201,6 +211,7 @@ function toolStep(message: Message): RunStep {
   const status = message.tool?.status ?? (message.error ? 'error' : 'done')
   return {
     id: message.id,
+    ...(message.seq === undefined ? {} : { seq: message.seq }),
     tool: message.tool?.tool ?? 'tool',
     title: message.tool?.title || message.text,
     status,
@@ -250,7 +261,7 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
         : run.steps,
     subagents: [],
   }
-  return { key: `work-${runId}`, at, claims, work, fromRun: true }
+  return { key: `work-${runId}`, at, claims, work, fromRun: true, turnId: runId }
 }
 
 function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
@@ -295,6 +306,7 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
     if (!unit) {
       unit = {
         key: `work-${turn.id}`,
+        turnId: turn.id,
         at: index,
         claims: new Set(),
         work: {
@@ -313,6 +325,44 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
   })
   close(entries.length)
   return [...units, ...byTurn.values()]
+}
+
+const PROGRESS_COMMAND =
+  /^(?:maru|"\$HOME\/\.local\/bin\/maru"|(?:\$HOME|~|\/[\w./-]+)\/\.local\/bin\/maru)[ \t]+send[ \t]+--progress[ \t]+(?:'([^']*)'|"([^"$`\\]*)")$/
+
+function sendsProgressNote(step: RunStep, text: string): boolean {
+  if (step.tool !== 'shell' || step.status === 'error' || step.input === null) return false
+  try {
+    const args = JSON.parse(step.input) as { command?: unknown } | null
+    if (typeof args?.command !== 'string') return false
+    const match = PROGRESS_COMMAND.exec(args.command.trim())
+    return match !== null && (match[1] ?? match[2]) === text
+  } catch {
+    return false
+  }
+}
+
+function foldProgressNotes(entries: TimelineEntry[], units: Unit[]): Set<string> {
+  const byTurn = new Map<string, Unit>()
+  for (const unit of units) if (unit.turnId) byTurn.set(unit.turnId, unit)
+  const folded = new Set<string>()
+  for (const { message } of entries) {
+    const { id, progressNote, serverTurnId, seq, text, timestamp } = message
+    if (!progressNote || !serverTurnId || seq === undefined) continue
+    const unit = byTurn.get(serverTurnId)
+    if (!unit) continue
+    const step = unit.work.steps.find((candidate) => candidate.seq === seq - 1)
+    if (!step || !sendsProgressNote(step, text)) continue
+    unit.work.steps = unit.work.steps.filter((candidate) => candidate !== step)
+    unit.work.progressNotes ??= []
+    unit.work.progressNotes.push({ id, text, at: timestamp, seq })
+    unit.claims.add(id)
+    folded.add(id)
+  }
+  for (const unit of units) {
+    unit.work.progressNotes?.sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0))
+  }
+  return folded
 }
 
 function homeFor(subagent: Subagent, units: Unit[], turns: Turns): Unit | undefined {
@@ -380,7 +430,12 @@ function settle(unit: Unit): Unit {
 }
 
 function isEmpty({ work }: Unit): boolean {
-  return work.state !== 'running' && !work.steps.length && !work.subagents.length
+  return (
+    work.state !== 'running' &&
+    !work.steps.length &&
+    !work.progressNotes?.length &&
+    !work.subagents.length
+  )
 }
 
 function isVisibleAssistant(entry: TimelineEntry | undefined): boolean {
@@ -435,11 +490,13 @@ export function buildTimeline(input: {
     .sort((a, b) => a.startedAt - b.startedAt)
     .map((run) => runUnit(run, entries, turns))
   const claimed = new Set(runUnits.flatMap((unit) => [...unit.claims]))
-  const units = placeSubagents(
+  const workUnits = placeSubagents(
     input.subagents,
     [...runUnits, ...historyUnits(entries, claimed)],
     turns,
   )
+  const foldedProgress = foldProgressNotes(entries, workUnits)
+  const units = workUnits
     .map(settle)
     .filter((unit) => !isEmpty(unit))
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
@@ -590,7 +647,10 @@ export function buildTimeline(input: {
         key: message.id,
         message,
         event,
-        ...(folded && folded.steps.length + folded.subagents.length > 0 ? { work: folded } : {}),
+        ...(folded &&
+        (folded.steps.length || folded.progressNotes?.length || folded.subagents.length)
+          ? { work: folded }
+          : {}),
         ...(handledSilently ? { handledSilently: true } : {}),
       })
     } else if (message.role === 'system') {
@@ -610,6 +670,7 @@ export function buildTimeline(input: {
 
   entries.forEach((entry, index) => {
     pushUnits(index)
+    if (foldedProgress.has(entry.message.id)) return
     const { failure } = entry.message
     if (failure && entry.message.text.trim() === '') {
       pushStamp(entry.message)
@@ -933,11 +994,13 @@ function mergeTurnWork(works: Work[]): Work {
     return { state: 'done', startedAt: 0, endedAt: 0, steps: [], subagents: [] }
   }
   const running = works.some((work) => work.state === 'running')
+  const progressNotes = works.flatMap((work) => work.progressNotes ?? [])
   return {
     state: running ? 'running' : 'done',
     startedAt: Math.min(...works.map((work) => work.startedAt)),
     endedAt: running ? null : Math.max(...works.map((work) => work.endedAt ?? work.startedAt)),
     steps: works.flatMap((work) => work.steps),
+    ...(progressNotes.length > 0 ? { progressNotes } : {}),
     subagents: works.flatMap((work) => work.subagents),
   }
 }

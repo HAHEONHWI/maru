@@ -1985,6 +1985,14 @@ button.mention-chip:focus-visible {
   flex-direction: column;
 }
 
+.work-report {
+  margin-block: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  line-height: var(--leading);
+  overflow-wrap: anywhere;
+}
+
 .step-row {
   display: flex;
   align-items: center;
