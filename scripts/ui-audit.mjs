@@ -826,6 +826,13 @@ export const STATES = [
     reveal: ".work[data-run='running']",
   },
   {
+    id: "work-step-hover",
+    scenario: "work-steps",
+    enter: ["work-steps", "search"],
+    reveal: ".work[data-run='running']",
+    hover: ".work[data-run='running'] .step[data-status='running'] .step-row",
+  },
+  {
     id: "work-running-thinking",
     scenario: "work-steps",
     enter: ["work-steps", "thinking"],
@@ -2105,12 +2112,17 @@ export async function enterState(action, arg, mac) {
     if (arg === "search") {
       await wait(
         () =>
-          [...document.querySelectorAll(".work[data-run='running'] .work-live-step")].some((el) =>
+          [...document.querySelectorAll(".work[data-run='running'][data-state='open'] .step[data-status='running'] .step-title")].some((el) =>
             (el.textContent || "").includes("Searching"),
           ),
         "live search step",
       );
     } else if (arg === "thinking") {
+      const toggle = await wait(
+        () => document.querySelector(".work[data-run='running'] .work-toggle"),
+        "running work",
+      );
+      if (toggle.getAttribute("aria-expanded") === "true") toggle.click();
       await wait(() => document.querySelector(".work-live-thinking"), "thinking line");
     } else if (arg === "finished") {
       await wait(() => document.querySelector(".work[data-run='done'] .work-toggle"), "finished work");

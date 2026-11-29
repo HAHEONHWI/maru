@@ -647,6 +647,7 @@ export function Conversation({
   return (
     <main
       className="conversation"
+      data-kind={view?.kind}
       data-dragging={dragging || undefined}
       data-worker-pane={slot || showChild ? 'open' : undefined}
       {...dropHandlers}

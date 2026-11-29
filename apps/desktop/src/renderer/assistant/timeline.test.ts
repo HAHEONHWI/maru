@@ -744,6 +744,151 @@ describe('buildTimeline work items', () => {
     expect(stepIds(live)).toEqual(['live-1', 'live-2'])
   })
 
+  it('uses one saved trace across progress notes and gives a retry its own trace', () => {
+    const workTurn = {
+      id: 'original',
+      state: 'done',
+      startedAt: at(15, 10, 0, 1),
+      endedAt: at(15, 10, 0, 24),
+    } satisfies Message['workTurn']
+    const retry = {
+      ...workTurn,
+      id: 'retry',
+      startedAt: at(15, 10, 0, 28),
+      endedAt: at(15, 10, 0, 31),
+    }
+    const items = build([
+      message('question', 'user', at(15, 10, 0, 0)),
+      { ...toolMessage('first', at(15, 10, 0, 5)), workTurn },
+      message('progress', 'assistant', at(15, 10, 0, 7)),
+      { ...toolMessage('second', at(15, 10, 0, 12)), workTurn },
+      message('reply', 'assistant', at(15, 10, 0, 23)),
+      { ...toolMessage('third', at(15, 10, 0, 29)), workTurn: retry },
+      message('retry-reply', 'assistant', at(15, 10, 0, 30)),
+    ])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble question',
+      'work',
+      'bubble progress',
+      'bubble reply',
+      'work',
+      'bubble retry-reply',
+    ])
+    const [original, retried] = works(items)
+    expect(original).toMatchObject({ startedAt: workTurn.startedAt, endedAt: workTurn.endedAt })
+    expect(stepIds(original)).toEqual(['first', 'second'])
+    expect(stepIds(retried)).toEqual(['third'])
+  })
+
+  it('includes steps loaded from older history in the same trace as a live run', () => {
+    const startedAt = at(15, 10, 0, 1)
+    const workTurn = { id: 'live', state: 'running', startedAt, endedAt: null } as const
+    const items = build(
+      [
+        message('question', 'user', at(15, 10, 0)),
+        { ...toolMessage('earlier', at(15, 10, 0, 5)), workTurn },
+        message('progress', 'assistant', at(15, 10, 0, 10)),
+        { ...toolMessage('latest', at(15, 10, 0, 12)), workTurn },
+      ],
+      null,
+      {
+        runs: [
+          run('live', startedAt, { steps: [{ ...step('latest'), startedAt: at(15, 10, 0, 12) }] }),
+        ],
+      },
+    )
+    expect(works(items)).toHaveLength(1)
+    expect(stepIds(works(items)[0])).toEqual(['earlier', 'latest'])
+    expect(works(items)[0]?.steps[1]?.status).toBe('running')
+  })
+
+  it('puts stored progress inside its own trace without hiding normal sends or unpaired notes', () => {
+    const startedAt = at(15, 10, 0)
+    const timestamp = startedAt + 1000
+    const workTurn = { id: 'turn', state: 'done', startedAt, endedAt: timestamp + 1000 } as const
+    const command = (id: string, seq: number, command: string): Message => ({
+      ...toolMessage(id, timestamp),
+      workTurn,
+      seq,
+      tool: { tool: 'shell', title: command, input: JSON.stringify({ command }), output: null },
+    })
+    const post = (id: string, seq: number, serverTurnId: string = workTurn.id): Message => ({
+      ...message(id, 'assistant', timestamp),
+      progressNote: true,
+      serverTurnId,
+      seq,
+    })
+    const items = build([
+      message('question', 'user', startedAt),
+      command('inspect', 2, 'ls'),
+      command('progress-command', 3, '"$HOME/.local/bin/maru" send --progress \'진행 중이에요\''),
+      post('진행 중이에요', 4),
+      command('continue', 5, 'pwd'),
+      command('send-command', 6, 'maru send "normal send"'),
+      post('normal send', 7),
+      command('unpaired-command', 8, 'maru send --progress "unpaired"'),
+      post('unpaired', 9, 'other-turn'),
+      command('chained-command', 10, 'maru send --progress "compound" && ls'),
+      post('compound', 11),
+      post('legacy without command', 12),
+      message('answer', 'assistant', timestamp + 1000),
+    ])
+
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble question',
+      'work',
+      'bubble normal send',
+      'bubble unpaired',
+      'bubble compound',
+      'bubble legacy without command',
+      'bubble answer',
+    ])
+    const [trace] = works(items)
+    expect(stepIds(trace)).toEqual([
+      'inspect',
+      'continue',
+      'send-command',
+      'unpaired-command',
+      'chained-command',
+    ])
+    expect(trace?.steps.map((step) => step.seq)).toEqual([2, 5, 6, 8, 10])
+    expect(trace?.progressNotes).toEqual([
+      { id: '진행 중이에요', text: '진행 중이에요', at: timestamp, seq: 4 },
+    ])
+  })
+
+  it('keeps a live note visible until the matching step arrives', () => {
+    const startedAt = at(15, 10, 0)
+    const timestamp = startedAt + 1000
+    const note: Message = {
+      ...message('live progress', 'assistant', timestamp),
+      progressNote: true,
+      serverTurnId: 'live',
+      seq: 3,
+    }
+    const entries = [message('question', 'user', startedAt), note]
+    const live = run('live', startedAt)
+    const waiting = build(entries, null, { runs: [live] })
+    expect(waiting.map(describeItem)).toContain('bubble live progress')
+
+    const progressStep: RunStep = {
+      ...step('progress-command'),
+      tool: 'shell',
+      input: JSON.stringify({ command: 'maru send --progress "live progress"' }),
+      startedAt: timestamp,
+      seq: 2,
+    }
+    const complete = build(entries, null, { runs: [{ ...live, steps: [progressStep] }] })
+    expect(complete.map(describeItem)).toEqual(['stamp Today 10:00 AM', 'bubble question', 'work'])
+    expect(works(complete)[0]).toMatchObject({
+      state: 'running',
+      steps: [],
+      progressNotes: [{ id: note.id, text: note.text, at: timestamp, seq: 3 }],
+    })
+  })
+
   it('keeps a running turn below messages sent while it runs', () => {
     const items = build(
       [

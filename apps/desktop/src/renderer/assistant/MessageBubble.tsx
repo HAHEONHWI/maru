@@ -234,6 +234,7 @@ export const Bubble = memo(function Bubble({
     const key = event.key.toLowerCase()
     let handled = true
     if (event.key === 'Enter') {
+      if (message.progressNote) return
       event.currentTarget.querySelector<HTMLElement>('[data-toolbar-item][tabindex="0"]')?.focus()
     } else if (key === 'c') {
       if (event.shiftKey) copyPlain()
@@ -427,6 +428,7 @@ export const Bubble = memo(function Bubble({
       data-message-id={message.id}
       data-delivery={delivery.state}
       data-error={message.error || undefined}
+      data-progress-note={message.progressNote}
       data-active={active || undefined}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={active ? 0 : -1}
@@ -490,7 +492,7 @@ export const Bubble = memo(function Bubble({
         </div>
       )}
       <ReactionBar message={message} views={views} />
-      <div className="message-actions">
+      <div className="message-actions" hidden={message.progressNote}>
         {delivery.state === 'failed' ? (
           <>
             <span className="message-note" role="status">

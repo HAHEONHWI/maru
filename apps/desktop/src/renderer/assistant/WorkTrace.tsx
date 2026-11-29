@@ -1,5 +1,5 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
-import { memo, useState } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 import type { RunStep } from '../../shared/assistant'
 import { useLayoutEffect, useRef } from 'react'
 import { useAssistant, useNow } from './context'
@@ -15,6 +15,14 @@ import {
   type LiveStepSummary,
 } from './work'
 import { useT } from '../i18n'
+
+const Markdown = lazy(() => import('./Markdown').then((module) => ({ default: module.Markdown })))
+
+const STEP_STATUS_LABEL = {
+  running: 'chat.step.statusRunning',
+  done: 'chat.step.statusDone',
+  error: 'chat.step.statusError',
+} as const
 
 function LiveSubagentButton({
   liveStep,
@@ -54,6 +62,7 @@ function LiveStepLine({ liveStep, status }: { liveStep: LiveStepSummary | null; 
       <span className="step-title">
         {liveStep ? liveStep.label : (status ?? t('chat.thread.thinking'))}
       </span>
+      {liveStep && <span className="sr-only">{t('chat.step.statusRunning')}</span>}
       <span className="work-live-detail" hidden={!liveStep?.detail}>
         {liveStep?.detail ?? ''}
       </span>
@@ -80,7 +89,11 @@ function StepRowView({ step }: { step: RunStep }) {
   return (
     <Collapsible.Root asChild>
       <li className="step" data-status={step.status}>
-        <Collapsible.Trigger className="step-row" disabled={!hasDetail}>
+        <Collapsible.Trigger
+          className="step-row"
+          disabled={!hasDetail}
+          aria-description={t(STEP_STATUS_LABEL[step.status])}
+        >
           <Icon name={face.icon} size={14} />
           <span className="step-title">{face.label}</span>
           {hasDetail && <Icon name="chevronDown" size={12} />}
@@ -107,14 +120,37 @@ const StepRow = memo(
 
 export function WorkBody({ work, now }: { work: Work; now: number }) {
   const t = useT()
-  const steps = visibleSteps(work)
+  const rows = [
+    ...visibleSteps(work).map((step) => ({
+      kind: 'step' as const,
+      id: step.id,
+      at: step.startedAt,
+      seq: step.seq,
+      step,
+    })),
+    ...(work.progressNotes ?? []).map((note) => ({ kind: 'report' as const, ...note })),
+  ]
+  if (work.progressNotes?.length) {
+    rows.sort(
+      (a, b) =>
+        a.at - b.at || (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER),
+    )
+  }
   return (
     <>
-      {steps.length > 0 && (
+      {rows.length > 0 && (
         <ul className="step-list" aria-label={t('chat.work.steps')}>
-          {steps.map((step) => (
-            <StepRow key={step.id} step={step} />
-          ))}
+          {rows.map((row) =>
+            row.kind === 'step' ? (
+              <StepRow key={row.id} step={row.step} />
+            ) : (
+              <li key={row.id} className="work-report">
+                <Suspense fallback={<p className="plain-text">{row.text}</p>}>
+                  <Markdown text={row.text} breaks />
+                </Suspense>
+              </li>
+            ),
+          )}
         </ul>
       )}
       {work.subagents.length > 0 && (
@@ -150,11 +186,14 @@ export function WorkTrace({
   const running = work.state === 'running'
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
   const now = useNow(live, 1000)
-  const [expanded, setExpanded] = useState(false)
+  const [override, setOverride] = useState<{ live: boolean; expanded: boolean } | null>(null)
+  if (override && override.live !== live) setOverride(null)
   const steps = visibleSteps(work)
-  const hasBody = steps.length > 0 || work.subagents.length > 0
+  const hasBody = steps.length > 0 || work.subagents.length > 0 || !!work.progressNotes?.length
+  const expanded = hasBody && (override?.live === live ? override.expanded : live)
   const label = workLabel(work, now)
-  const liveStep = live && !expanded && !work.status ? traceLiveStep(work) : null
+  const liveStep =
+    live && !expanded && (!work.status || work.progressNotes?.length) ? traceLiveStep(work) : null
   const showLive = live && !expanded
   const subagentKey = liveStep?.subagentSessionKey ?? null
   useLayoutEffect(() => {
@@ -165,7 +204,11 @@ export function WorkTrace({
     openedFromClick.current = false
   }, [expanded, onExpand])
   return (
-    <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
+    <Collapsible.Root
+      asChild
+      open={expanded}
+      onOpenChange={(expanded) => setOverride({ live, expanded })}
+    >
       <section className="work" data-run={work.state}>
         <Collapsible.Trigger
           ref={header}

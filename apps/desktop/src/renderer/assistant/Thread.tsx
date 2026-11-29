@@ -127,7 +127,9 @@ function TeamActivityRow({
   const stepLabel = liveStep?.label.trim() || t('chat.thread.working')
   const accessibleName = t('chat.thread.activity', { name, step: stepLabel })
   const steps = work ? visibleSteps(work) : []
-  const hasWorkBody = Boolean(work && (steps.length > 0 || work.subagents.length > 0))
+  const hasWorkBody = Boolean(
+    work && (steps.length > 0 || work.subagents.length > 0 || work.progressNotes?.length),
+  )
   const hasSubagents = Boolean(work && work.subagents.length > 0)
   const now = useNow(expanded && hasSubagents, 1000)
   const thinkingText = progress?.trim() || t('chat.thread.thinking')
@@ -318,7 +320,10 @@ function tailSignature(items: ThreadItem[]): string {
   const incoming = items.findLast((item) => incomingId(item) !== null)
   const work = items.findLast((item) => item.kind === 'work')
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
-  const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
+  const steps =
+    work?.kind === 'work'
+      ? work.work.steps.length + work.work.subagents.length + (work.work.progressNotes?.length ?? 0)
+      : 0
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
   const reply = last?.kind === 'handoff-card' ? last.message.text.length : 0
   const typing = items

@@ -153,6 +153,9 @@ export function toMessage(
         role: row.kind,
         text: row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
+        ...(row.post === 'progress'
+          ? { progressNote: true, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
+          : {}),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
         ...(row.run
           ? {
@@ -181,6 +184,7 @@ export function toMessage(
           title: row.summary || row.tool,
           input: bodies.input,
           output: bodies.output,
+          status: stepStatus(row.status),
         },
       }
     }
@@ -283,6 +287,7 @@ function toStep(row: StepRow): RunStep {
   const bodies = stepBodies(row)
   return {
     id: row.id,
+    seq: row.seq,
     tool: row.tool,
     title: row.summary || row.tool,
     status: stepStatus(row.status),
@@ -496,7 +501,8 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       },
     }
   }
-  const draw = (rows: readonly ServerMessage[]): Message[] => {
+  const draw = (rows: readonly ServerMessage[], turns: readonly Turn[] = []): Message[] => {
+    const turnsById = new Map(turns.map((turn) => [turn.id, turn]))
     for (const row of rows) {
       remember(row)
       if (routineStep(row)) keepStep(row)
@@ -506,6 +512,18 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       if (routineStep(row)) return []
       const message = toMessage(row, quote)
       if (!message) return []
+      if (message.role === 'tool' && row.turn !== null) {
+        const turn = turnsById.get(row.turn)
+        const state = turn && RUN_STATES[turn.state]
+        if (turn && state) {
+          message.workTurn = {
+            id: turn.id,
+            state,
+            startedAt: time(turn.startedAt),
+            endedAt: turn.endedAt ? time(turn.endedAt) : null,
+          }
+        }
+      }
       if (row.kind === 'card' && row.link) {
         const linked: Message = {
           ...message,
@@ -611,7 +629,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     through.set(conversationId, Math.max(through.get(conversationId) ?? 0, page.eventSeq))
     loaded.set(conversationId, { oldest: page.messages[0]?.seq ?? null, more: page.more })
     return {
-      messages: withDrafts(draw(rows), conversationId),
+      messages: withDrafts(draw(rows, page.turns), conversationId),
       hasMore: page.more,
     }
   }
@@ -776,7 +794,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
       for (const turn of page.turns) noteTurn(turn)
       loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
-      return { messages: draw(page.messages), hasMore: page.more }
+      return { messages: draw(page.messages, page.turns), hasMore: page.more }
     },
     async send(input) {
       try {

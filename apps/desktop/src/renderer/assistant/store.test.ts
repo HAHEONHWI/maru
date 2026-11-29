@@ -13,6 +13,7 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { NO_OVERRIDES } from '../../shared/session-settings'
 import { saveBotGroups } from './groups'
 import {
   applyPush,
@@ -683,7 +684,10 @@ describe('createAssistantStore', () => {
       send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
       abort: vi.fn(async () => undefined),
       controls: vi.fn(() => new Promise<never>(() => undefined)),
-      patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
+      patchSession: vi.fn<AssistantApi['patchSession']>(async () => ({
+        ok: false,
+        error: 'unused',
+      })),
       react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
       listReactions: vi.fn(async () => ({})),
       setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
@@ -703,6 +707,38 @@ describe('createAssistantStore', () => {
     await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe(mainKey))
     return { api, store }
   }
+
+  it('shows model changes as plain timeline sentences and keeps other settings details', async () => {
+    const { api, store } = await started()
+    api.patchSession.mockImplementation(async (_key, patch) => ({
+      ok: true,
+      view: {
+        models: [],
+        settings: { ...NO_OVERRIDES, ...patch },
+        defaults: { ...NO_OVERRIDES, thinkingLevels: [] },
+      },
+    }))
+
+    await store.patchSession(mainKey, { model: 'chatgpt/gpt-6.2-sol' })
+    await store.patchSession(mainKey, { model: null, thinkingLevel: null })
+    await store.patchSession(mainKey, { thinkingLevel: 'high' })
+
+    const notices = selectTimeline(store.getState(), Date.now()).filter((item) =>
+      item.key.startsWith('settings-'),
+    )
+    expect(notices).toMatchObject([
+      { kind: 'system-line', message: { text: 'Model set to chatgpt/gpt-6.2-sol' } },
+      { kind: 'system-line', message: { text: 'Model and reasoning reset to agent defaults' } },
+      {
+        kind: 'system-event',
+        event: {
+          kind: 'settings',
+          label: 'Settings changed · Reasoning set to high',
+          rawText: 'Reasoning set to high',
+        },
+      },
+    ])
+  })
 
   it('reads a child’s history without moving the open conversation', async () => {
     const { api, store } = await started()

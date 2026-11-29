@@ -79,6 +79,7 @@ describe('WorkTrace', () => {
       />,
       { wrapper: InPanel },
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     expect(screen.getByTestId('work-live-step').textContent).toContain('Writing the briefing')
     expect(screen.queryByText('Exec ls notes')).toBeNull()
   })
@@ -126,6 +127,35 @@ describe('WorkTrace', () => {
     expect(screen.getByText('Worked for 21s')).toBeTruthy()
   })
 
+  it('opens on the first details and closes when the work ends', () => {
+    const { rerender } = render(<WorkTrace work={work({ steps: [] })} />)
+    expect(screen.getByTestId('work-live-thinking')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Working' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    )
+
+    const progressNotes = [{ id: 'first', text: 'First step started.', at: START }]
+    rerender(<WorkTrace work={work({ steps: [], progressNotes })} />)
+    expect(screen.getByRole('button', { name: 'Working' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    )
+    expect(screen.getByText('First step started.')).toBeTruthy()
+
+    rerender(<WorkTrace work={work({ state: 'done', endedAt: START + 3_000, progressNotes })} />)
+    const toggle = screen.getByRole('button', { name: 'Worked for 3s' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('First step started.')).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByText('First step started.')).toBeTruthy()
+
+    rerender(<WorkTrace work={work({ progressNotes })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
+    rerender(<WorkTrace work={work({ progressNotes: [...progressNotes] })} />)
+    expect(screen.getByRole('button', { name: 'Working' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    )
+  })
+
   it('shows only the single current step in place while running and reveals finished steps when expanded', () => {
     const secondStep: RunStep = {
       id: 'call-2',
@@ -138,6 +168,7 @@ describe('WorkTrace', () => {
       output: null,
     }
     const { rerender } = render(<WorkTrace work={work({ steps: [step, secondStep] })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     expect(screen.getByText('Reading plan.md')).toBeTruthy()
     expect(screen.queryByText('Exec ls notes')).toBeNull()
     expect(
@@ -205,7 +236,9 @@ describe('WorkTrace', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 13s' }))
     expect(screen.getByRole('button', { name: /Exec sleep 25/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Checking a running command/ })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Check command status' }).getAttribute('aria-description'),
+    ).toBe('Completed')
   })
 
   it('folds a finished trace until it is opened', () => {
@@ -230,6 +263,7 @@ describe('WorkTrace', () => {
       output: null,
     }
     render(<WorkTrace work={work({ steps: [{ ...step, status: 'done' }, searching] })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const live = screen.getByTestId('work-live-step')
     expect(live.textContent).toContain('Searching "venue notes"')
     expect(screen.queryByText(/PNG image data/)).toBeNull()
@@ -240,6 +274,7 @@ describe('WorkTrace', () => {
 
   it('shows Thinking while a run is live and no tool is running', () => {
     render(<WorkTrace work={work({ steps: [step] })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     expect(line.textContent).toBe('Thinking…')
     expect(line.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
@@ -249,6 +284,7 @@ describe('WorkTrace', () => {
 
   it('keeps the same live line and spinner when Thinking gives way to a tool step', () => {
     const { rerender } = render(<WorkTrace work={work({ steps: [step] })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
     const mark = line.querySelector('.status-mark')

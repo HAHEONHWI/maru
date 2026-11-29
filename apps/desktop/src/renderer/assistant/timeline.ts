@@ -35,6 +35,8 @@ export type TimelineEntry = {
   postId?: string
 }
 
+export type WorkProgressNote = { id: string; text: string; at: number; seq?: number }
+
 export type Work = {
   state: RunState
   startedAt: number
@@ -42,6 +44,7 @@ export type Work = {
   untimed?: true
   status?: string
   steps: RunStep[]
+  progressNotes?: WorkProgressNote[]
   subagents: Subagent[]
 }
 
@@ -149,7 +152,14 @@ export function firstUnreadId(messages: Message[], lastReadAt: number | null): s
   return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
-type Unit = { key: string; at: number; claims: Set<string>; work: Work; fromRun: boolean }
+type Unit = {
+  key: string
+  at: number
+  claims: Set<string>
+  work: Work
+  fromRun: boolean
+  turnId?: string
+}
 
 const SPAWN_TITLE = 'Sub-agent '
 
@@ -202,13 +212,15 @@ class Turns {
 }
 
 function toolStep(message: Message): RunStep {
+  const status = message.tool?.status ?? (message.error ? 'error' : 'done')
   return {
     id: message.id,
+    ...(message.seq === undefined ? {} : { seq: message.seq }),
     tool: message.tool?.tool ?? 'tool',
     title: message.tool?.title || message.text,
-    status: message.error ? 'error' : 'done',
+    status,
     startedAt: message.timestamp,
-    endedAt: message.timestamp,
+    endedAt: status === 'running' ? null : message.timestamp,
     input: message.tool?.input ?? null,
     output: message.tool?.output ?? null,
   }
@@ -216,6 +228,14 @@ function toolStep(message: Message): RunStep {
 
 function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
   const claims = new Set(run.steps.map((step) => step.id))
+  const earlierSteps: RunStep[] = []
+  for (const { message } of entries) {
+    if (message.role !== 'tool' || message.workTurn?.id !== run.runId || claims.has(message.id)) {
+      continue
+    }
+    claims.add(message.id)
+    earlierSteps.push(toolStep(message))
+  }
   let at = entries.findIndex((entry) => isTool(entry) && claims.has(entry.message.id))
   if (at < 0) {
     const { from, to } = turns.range(turns.at(run.startedAt))
@@ -231,7 +251,7 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     const lastUser = entries.findLastIndex((entry) => entry.message.role === 'user')
     if (lastUser >= at) at = lastUser + 1
   }
-  const { runId, state, startedAt, endedAt, steps } = run
+  const { runId, state, startedAt, endedAt } = run
   const status =
     (run.routine || run.statusLine) && state === 'running' ? run.progress?.trim() : undefined
   const work: Work = {
@@ -239,14 +259,18 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     startedAt,
     endedAt,
     ...(status ? { status } : {}),
-    steps,
+    steps:
+      earlierSteps.length > 0
+        ? [...earlierSteps, ...run.steps].sort((a, b) => a.startedAt - b.startedAt)
+        : run.steps,
     subagents: [],
   }
-  return { key: `work-${runId}`, at, claims, work, fromRun: true }
+  return { key: `work-${runId}`, at, claims, work, fromRun: true, turnId: runId }
 }
 
 function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
   const units: Unit[] = []
+  const byTurn = new Map<string, Unit>()
   let stretch: Message[] = []
   const close = (next: number) => {
     const first = stretch[0]
@@ -271,11 +295,78 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
     stretch = []
   }
   entries.forEach((entry, index) => {
-    if (isTool(entry) && !claimed.has(entry.message.id)) stretch.push(entry.message)
-    else close(index)
+    const { message } = entry
+    if (!isTool(entry) || claimed.has(message.id)) {
+      close(index)
+      return
+    }
+    const turn = message.workTurn
+    if (!turn) {
+      stretch.push(message)
+      return
+    }
+    close(index)
+    let unit = byTurn.get(turn.id)
+    if (!unit) {
+      unit = {
+        key: `work-${turn.id}`,
+        turnId: turn.id,
+        at: index,
+        claims: new Set(),
+        work: {
+          state: turn.state,
+          startedAt: turn.startedAt,
+          endedAt: turn.endedAt,
+          steps: [],
+          subagents: [],
+        },
+        fromRun: true,
+      }
+      byTurn.set(turn.id, unit)
+    }
+    unit.claims.add(message.id)
+    unit.work.steps.push(toolStep(message))
   })
   close(entries.length)
-  return units
+  return [...units, ...byTurn.values()]
+}
+
+const PROGRESS_COMMAND =
+  /^(?:maru|"\$HOME\/\.local\/bin\/maru"|(?:\$HOME|~|\/[\w./-]+)\/\.local\/bin\/maru)[ \t]+send[ \t]+--progress[ \t]+(?:'([^']*)'|"([^"$`\\]*)")$/
+
+function sendsProgressNote(step: RunStep, text: string): boolean {
+  if (step.tool !== 'shell' || step.status === 'error' || step.input === null) return false
+  try {
+    const args = JSON.parse(step.input) as { command?: unknown } | null
+    if (typeof args?.command !== 'string') return false
+    const match = PROGRESS_COMMAND.exec(args.command.trim())
+    return match !== null && (match[1] ?? match[2]) === text
+  } catch {
+    return false
+  }
+}
+
+function foldProgressNotes(entries: TimelineEntry[], units: Unit[]): Set<string> {
+  const byTurn = new Map<string, Unit>()
+  for (const unit of units) if (unit.turnId) byTurn.set(unit.turnId, unit)
+  const folded = new Set<string>()
+  for (const { message } of entries) {
+    const { id, progressNote, serverTurnId, seq, text, timestamp } = message
+    if (!progressNote || !serverTurnId || seq === undefined) continue
+    const unit = byTurn.get(serverTurnId)
+    if (!unit) continue
+    const step = unit.work.steps.find((candidate) => candidate.seq === seq - 1)
+    if (!step || !sendsProgressNote(step, text)) continue
+    unit.work.steps = unit.work.steps.filter((candidate) => candidate !== step)
+    unit.work.progressNotes ??= []
+    unit.work.progressNotes.push({ id, text, at: timestamp, seq })
+    unit.claims.add(id)
+    folded.add(id)
+  }
+  for (const unit of units) {
+    unit.work.progressNotes?.sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0))
+  }
+  return folded
 }
 
 function homeFor(subagent: Subagent, units: Unit[], turns: Turns): Unit | undefined {
@@ -343,7 +434,12 @@ function settle(unit: Unit): Unit {
 }
 
 function isEmpty({ work }: Unit): boolean {
-  return work.state !== 'running' && !work.steps.length && !work.subagents.length
+  return (
+    work.state !== 'running' &&
+    !work.steps.length &&
+    !work.progressNotes?.length &&
+    !work.subagents.length
+  )
 }
 
 function isVisibleAssistant(entry: TimelineEntry | undefined): boolean {
@@ -398,11 +494,13 @@ export function buildTimeline(input: {
     .sort((a, b) => a.startedAt - b.startedAt)
     .map((run) => runUnit(run, entries, turns))
   const claimed = new Set(runUnits.flatMap((unit) => [...unit.claims]))
-  const units = placeSubagents(
+  const workUnits = placeSubagents(
     input.subagents,
     [...runUnits, ...historyUnits(entries, claimed)],
     turns,
   )
+  const foldedProgress = foldProgressNotes(entries, workUnits)
+  const units = workUnits
     .map(settle)
     .filter((unit) => !isEmpty(unit))
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
@@ -553,7 +651,10 @@ export function buildTimeline(input: {
         key: message.id,
         message,
         event,
-        ...(folded && folded.steps.length + folded.subagents.length > 0 ? { work: folded } : {}),
+        ...(folded &&
+        (folded.steps.length || folded.progressNotes?.length || folded.subagents.length)
+          ? { work: folded }
+          : {}),
         ...(handledSilently ? { handledSilently: true } : {}),
       })
     } else if (message.role === 'system') {
@@ -573,6 +674,7 @@ export function buildTimeline(input: {
 
   entries.forEach((entry, index) => {
     pushUnits(index)
+    if (foldedProgress.has(entry.message.id)) return
     const { failure } = entry.message
     if (failure && entry.message.text.trim() === '') {
       pushStamp(entry.message)
@@ -906,11 +1008,13 @@ function mergeTurnWork(works: Work[]): Work {
     return { state: 'done', startedAt: 0, endedAt: 0, steps: [], subagents: [] }
   }
   const running = works.some((work) => work.state === 'running')
+  const progressNotes = works.flatMap((work) => work.progressNotes ?? [])
   return {
     state: running ? 'running' : 'done',
     startedAt: Math.min(...works.map((work) => work.startedAt)),
     endedAt: running ? null : Math.max(...works.map((work) => work.endedAt ?? work.startedAt)),
     steps: works.flatMap((work) => work.steps),
+    ...(progressNotes.length > 0 ? { progressNotes } : {}),
     subagents: works.flatMap((work) => work.subagents),
   }
 }

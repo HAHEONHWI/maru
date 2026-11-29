@@ -176,6 +176,7 @@ export type StepStatus = 'running' | 'done' | 'error'
 
 export type RunStep = {
   id: string
+  seq?: number
   tool: string
   title: string
   status: StepStatus
@@ -238,7 +239,13 @@ export type AttachmentInfo = {
   document?: string
 }
 
-export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }
+export type ToolCall = {
+  tool: string
+  title: string
+  input: string | null
+  output: string | null
+  status?: StepStatus
+}
 
 export type ReplyRef = { id: string; text: string; sender: string | null }
 
@@ -264,6 +271,9 @@ export type Message = {
   attachments: AttachmentInfo[]
   error: boolean
   tool: ToolCall | null
+  workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
+  progressNote?: true
+  serverTurnId?: string
   replyTo?: ReplyRef
   provenance?: MessageProvenance
   display?: boolean

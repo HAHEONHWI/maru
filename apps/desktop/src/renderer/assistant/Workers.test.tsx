@@ -1234,7 +1234,7 @@ describe('A terminal Worker in the Workers pane', () => {
     expect(await within(log).findByText('Found the race; all 12 tests pass now.')).toBeTruthy()
     expect(within(log).queryByText('Thinking…')).toBeNull()
     fireEvent.click(within(log).getByRole('button', { name: 'Worked' }))
-    expect(within(log).getByText('Bash Run tests')).toBeTruthy()
+    expect(within(log).getByRole('button', { name: 'Bash Run tests failed' })).toBeTruthy()
 
     fireEvent.click(await terminalTab(opened))
     expect(within(opened).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
@@ -1254,7 +1254,12 @@ describe('A terminal Worker in the Workers pane', () => {
     const opened = await openWorker(/Fix login test/)
     const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
     expect(within(log).queryByText('Thinking…')).toBeNull()
-    expect(within(log).getByTestId('work-live-step').textContent).toContain('Bash npm test')
+    expect(within(log).getByRole('button', { name: 'Working' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    )
+    const steps = within(log).getByRole('list', { name: 'Steps' })
+    const command = within(steps).getByRole('button', { name: 'Bash npm test' })
+    expect(command.getAttribute('aria-description')).toBe('In progress')
   })
 
   it('explains how to watch the terminal when no Workspaces location has the run', async () => {
