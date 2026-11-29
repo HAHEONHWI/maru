@@ -181,6 +181,10 @@ html:lang(ko)
   outline: none;
 }
 
+.assistant .message[data-progress-note]:focus-visible {
+  background: var(--bg-hover);
+}
+
 .icon {
   flex-shrink: 0;
 }
@@ -1972,6 +1976,12 @@ button.mention-chip:focus-visible {
 }
 
 .step-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.assistant :is(.work-toggle, .step-row):focus-visible {
+  outline: none;
   background: var(--bg-hover);
   color: var(--text-primary);
 }

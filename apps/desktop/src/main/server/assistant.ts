@@ -148,6 +148,7 @@ export function toMessage(
         role: row.kind,
         text: row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
+        ...(row.post === 'progress' ? { progressNote: true } : {}),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
         ...(row.run
           ? {

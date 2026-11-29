@@ -265,6 +265,7 @@ export type Message = {
   error: boolean
   tool: ToolCall | null
   workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
+  progressNote?: true
   replyTo?: ReplyRef
   provenance?: MessageProvenance
   display?: boolean
