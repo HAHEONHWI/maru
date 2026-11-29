@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -165,8 +166,10 @@ export function BrowserView({
   const [pageErrors, setPageErrors] = useState<readonly ArtifactPageError[]>([])
   const [pageErrorLog] = useState(createArtifactPageErrors)
 
-  editingRef.current = editing
-  loadStateRef.current = loadState
+  useLayoutEffect(() => {
+    editingRef.current = editing
+    loadStateRef.current = loadState
+  })
 
   const artifact = isArtifactUrl(url || src)
   const pageName = artifact ? artifactPageName(title, url || src) : ''
@@ -174,9 +177,13 @@ export function BrowserView({
   const addressEditing = editing && addressFocused && !artifact
   const suggestions = addressEditing ? rankSuggestions(draft, history) : []
   const artifactRef = useRef(artifact)
-  artifactRef.current = artifact
   const onPagePromptRef = useRef(onPagePrompt)
-  onPagePromptRef.current = onPagePrompt
+  const focusAddressRef = useRef(focusAddress)
+  useLayoutEffect(() => {
+    artifactRef.current = artifact
+    onPagePromptRef.current = onPagePrompt
+    focusAddressRef.current = focusAddress
+  })
 
   useEffect(() => {
     const mount = mountRef.current
@@ -483,8 +490,6 @@ export function BrowserView({
     input.focus()
     if (document.activeElement === input) beginEdit()
   }
-  const focusAddressRef = useRef(focusAddress)
-  focusAddressRef.current = focusAddress
 
   function endEdit(): void {
     setAddressFocused(false)

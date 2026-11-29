@@ -360,7 +360,7 @@ Apache License
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
 | `@codemirror/autocomplete` | 6.20.4 | MIT | [https://code.haverbeke.berlin/codemirror/autocomplete](https://code.haverbeke.berlin/codemirror/autocomplete) |
-| `@codemirror/commands` | 6.11.1 | MIT | [https://code.haverbeke.berlin/codemirror/commands](https://code.haverbeke.berlin/codemirror/commands) |
+| `@codemirror/commands` | 6.11.2 | MIT | [https://code.haverbeke.berlin/codemirror/commands](https://code.haverbeke.berlin/codemirror/commands) |
 | `@codemirror/lang-angular` | 0.1.4 | MIT | [https://github.com/codemirror/lang-angular](https://github.com/codemirror/lang-angular) |
 | `@codemirror/lang-cpp` | 6.0.3 | MIT | [https://github.com/codemirror/lang-cpp](https://github.com/codemirror/lang-cpp) |
 | `@codemirror/lang-css` | 6.3.1 | MIT | [https://github.com/codemirror/lang-css](https://github.com/codemirror/lang-css) |
@@ -389,7 +389,7 @@ Apache License
 | `@codemirror/search` | 6.7.3 | MIT | [https://code.haverbeke.berlin/codemirror/search](https://code.haverbeke.berlin/codemirror/search) |
 | `@codemirror/state` | 6.7.6 | MIT | [https://code.haverbeke.berlin/codemirror/state](https://code.haverbeke.berlin/codemirror/state) |
 | `@codemirror/streamparser` | 6.0.0 | MIT | [https://code.haverbeke.berlin/codemirror/streamparser](https://code.haverbeke.berlin/codemirror/streamparser) |
-| `@codemirror/view` | 6.43.15 | MIT | [https://code.haverbeke.berlin/codemirror/view](https://code.haverbeke.berlin/codemirror/view) |
+| `@codemirror/view` | 6.44.0 | MIT | [https://code.haverbeke.berlin/codemirror/view](https://code.haverbeke.berlin/codemirror/view) |
 | `@lezer/common` | 1.5.6 | MIT | [https://code.haverbeke.berlin/lezer/common](https://code.haverbeke.berlin/lezer/common) |
 | `@lezer/cpp` | 1.1.6 | MIT | [https://code.haverbeke.berlin/lezer/cpp](https://code.haverbeke.berlin/lezer/cpp) |
 | `@lezer/css` | 1.3.9 | MIT | [https://code.haverbeke.berlin/lezer/css](https://code.haverbeke.berlin/lezer/css) |
@@ -487,8 +487,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 | `electron-updater` | 6.8.11 | MIT | [https://github.com/electron-userland/electron-builder/tree/HEAD/packages/electron-updater](https://github.com/electron-userland/electron-builder/tree/HEAD/packages/electron-updater) |
 | `isomorphic.js` | 0.2.5 | MIT | [https://github.com/dmonad/isomorphic.js](https://github.com/dmonad/isomorphic.js) |
 | `jose` | 6.2.18 | MIT | [panva/jose](panva/jose) |
-| `katex` | 0.16.47 | MIT | [https://github.com/KaTeX/KaTeX](https://github.com/KaTeX/KaTeX) |
 | `katex` | 0.18.10 | MIT | [https://github.com/KaTeX/KaTeX](https://github.com/KaTeX/KaTeX) |
+| `katex` | 0.19.1 | MIT | [https://github.com/KaTeX/KaTeX](https://github.com/KaTeX/KaTeX) |
 | `lib0` | 0.2.120 | MIT | [https://github.com/dmonad/lib0](https://github.com/dmonad/lib0) |
 | `mermaid` | 12.3.0 | MIT | [https://github.com/mermaid-js/mermaid](https://github.com/mermaid-js/mermaid) |
 | `ms` | 2.1.3 | MIT | [vercel/ms](vercel/ms) |
@@ -1129,7 +1129,6 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 | `comma-separated-tokens` | 2.0.3 | MIT | [wooorm/comma-separated-tokens](wooorm/comma-separated-tokens) |
 | `commander` | 15.1.0 | MIT | [https://github.com/tj/commander.js](https://github.com/tj/commander.js) |
 | `commander` | 7.2.0 | MIT | [https://github.com/tj/commander.js](https://github.com/tj/commander.js) |
-| `commander` | 8.3.0 | MIT | [https://github.com/tj/commander.js](https://github.com/tj/commander.js) |
 | `decode-named-character-reference` | 1.3.0 | MIT | [wooorm/decode-named-character-reference](wooorm/decode-named-character-reference) |
 | `devlop` | 1.1.0 | MIT | [wooorm/devlop](wooorm/devlop) |
 | `estree-util-is-identifier-name` | 3.0.0 | MIT | [syntax-tree/estree-util-is-identifier-name](syntax-tree/estree-util-is-identifier-name) |
@@ -2531,7 +2530,7 @@ terms above.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
-| `lucide-react` | 1.78.0 | ISC | [https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react](https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react) |
+| `lucide-react` | 1.81.0 | ISC | [https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react](https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react) |
 
 Copyright notices:
 
