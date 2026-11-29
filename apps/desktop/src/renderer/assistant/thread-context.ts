@@ -27,6 +27,7 @@ export type MessageActions = {
 
 export type ThreadServices = {
   actions: MessageActions | null
+  compactDirectActions?: boolean
   mentionMembers: readonly GroupMemberName[]
   mentionTeams: readonly GroupMemberName[]
   openMention?(target: MentionTarget): void
@@ -38,6 +39,7 @@ export type ThreadServices = {
 
 export const ThreadContext = createContext<ThreadServices>({
   actions: null,
+  compactDirectActions: false,
   mentionMembers: EMPTY_MENTION_MEMBERS,
   mentionTeams: EMPTY_MENTION_MEMBERS,
   artifactVersions: EMPTY_ARTIFACT_VERSIONS,
