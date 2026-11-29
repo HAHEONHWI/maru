@@ -1298,6 +1298,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "run_progress",
     sql: "ALTER TABLE routine_runs ADD COLUMN progress TEXT;\nALTER TABLE hook_runs ADD COLUMN progress TEXT;",
   },
+  {
+    version: 43,
+    name: "turn_answer",
+    sql: "ALTER TABLE turns ADD COLUMN answer TEXT;\nALTER TABLE turns ADD COLUMN progress TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

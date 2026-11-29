@@ -54,7 +54,8 @@ import { connectionLines } from "../tools/connector.js";
 import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
-import { composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary } from "./context.js";
+import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary } from "./context.js";
+import { quietAnswer } from "./quiet-answer.js";
 import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
 import {
@@ -721,7 +722,12 @@ async function collect(
   const base = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
-  const system = [base, replayPrompt ? ROUTINE_DELIVERY_NOTE : "", last ? STEP_LIMIT_NOTE : ""]
+  const system = [
+    base,
+    replayPrompt ? ROUTINE_DELIVERY_NOTE : "",
+    active.trigger === "bot" ? BOT_TURN_NOTE : "",
+    last ? STEP_LIMIT_NOTE : "",
+  ]
     .filter((part) => part.length > 0)
     .join("\n\n");
   const storedRows = listStoredMessages(host.db, active.conversationId);
@@ -1080,14 +1086,13 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
 
 function replyToSender(host: LoopHost, turnId: string): void {
   if (botTurnEnded === null) return;
-  const row = host.db.prepare("SELECT trigger, status FROM turns WHERE id = ?").get(turnId);
+  const row = host.db.prepare("SELECT trigger, status, answer FROM turns WHERE id = ?").get(turnId);
   if (row === undefined || text(row, "status") !== "done" || text(row, "trigger") !== "bot") return;
-  const answer = host.db
+  const shown = host.db
     .prepare("SELECT text FROM messages WHERE turn_id = ? AND kind = 'assistant' ORDER BY rowid DESC LIMIT 1")
     .get(turnId);
-  if (answer === undefined) return;
-  const body = text(answer, "text");
-  if (body.trim().length === 0) return;
+  const body = shown === undefined ? (textOrNull(row, "answer") ?? "") : text(shown, "text");
+  if (body.trim().length === 0 || silentBotAnswer(host.db, turnId, "bot", body)) return;
   botTurnEnded(host, turnId, body);
 }
 
@@ -1158,7 +1163,7 @@ function writeEndRow(
     routineFinisher(db, now, { turnId, outcome: "quiet", card: null });
     return;
   }
-  if (trigger === "wake" && options.hush === true) return;
+  if ((trigger === "wake" || trigger === "bot") && options.hush === true) return;
   if (options.asked !== undefined) {
     if (trigger === "routine") routineFinisher(db, now, { turnId, outcome: "done", card: options.asked });
     return;
@@ -1199,6 +1204,13 @@ function writeEndRow(
     return;
   }
   if (options.state === "done") {
+    const answer = options.answer?.text ?? "";
+    const delivered = lastSentRow(db, turnId);
+    if (delivered !== null || silentBotAnswer(db, turnId, trigger, answer)) {
+      db.prepare("UPDATE turns SET answer = ? WHERE id = ?").run(answer, turnId);
+      if (delivered !== null) writeTurnNotice(db, conversationId, delivered, now);
+      return;
+    }
     const messageId = options.answer?.messageId ?? randomUUID();
     const output = options.answer?.output;
     const exchange = trigger === "bot" ? exchangeOnTurn(db, turnId) : null;
@@ -1208,7 +1220,7 @@ function writeEndRow(
       kind: "assistant",
       authorBotId: botId,
       turnId,
-      text: options.answer?.text ?? "",
+      text: answer,
       data: {
         post: "reply",
         attachments: [],
@@ -1507,6 +1519,18 @@ function lastSentRow(db: DatabaseSync, turnId: string): string | null {
     )
     .get(turnId);
   return row === undefined ? null : text(row, "id");
+}
+
+function silentBotAnswer(db: DatabaseSync, turnId: string, trigger: TurnTrigger, answer: string): boolean {
+  if (trigger !== "bot" || !quietAnswer(answer)) return false;
+  const relayed = db
+    .prepare(
+      `SELECT 1 FROM messages
+       WHERE turn_id = ? AND kind = 'event' AND json_extract(data, '$.handoff.source') IS NOT NULL
+       LIMIT 1`,
+    )
+    .get(turnId);
+  return relayed === undefined;
 }
 
 function routineNameOf(db: DatabaseSync, routineId: string | null): string | null {

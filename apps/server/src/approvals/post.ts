@@ -30,9 +30,7 @@ export async function postConversation(
   if (params.post === "quiet") return quiet(services, caller, params.id, conversationId);
   if (params.post === "ask") return ask(services, caller, params, conversationId);
   if (params.post === "run") return postRun(services, caller, params, conversationId);
-  if (params.post === "progress" && triggerOf(services, caller.turnId) === "routine") {
-    return routineProgress(services, caller, params.id, params.text);
-  }
+  if (params.post === "progress") return progressLine(services, caller, params.id, params.text);
 
   const storedFile = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
   const file =
@@ -130,7 +128,7 @@ function triggerOf(services: Services, turnId: string): string | null {
   return turn === undefined ? null : text(turn, "trigger");
 }
 
-function routineProgress(
+function progressLine(
   services: Services,
   caller: Extract<Caller, { kind: "bot" }>,
   id: string,
@@ -164,6 +162,9 @@ function routineProgress(
         )
         .run(entry, caller.turnId);
     }
+    services.db
+      .prepare("UPDATE turns SET progress = json_insert(coalesce(progress, '[]'), '$[#]', json(?)) WHERE id = ?")
+      .run(entry, caller.turnId);
     appendEvent(services.db, { type: "turn", ref: caller.turnId, createdAt: now });
     return true;
   });
@@ -182,7 +183,7 @@ function quiet(
     throw new MethodError("conflict", "that message id belongs to another conversation");
   }
   const trigger = triggerOf(services, caller.turnId);
-  if (trigger === "routine" || trigger === "wake") {
+  if (trigger === "routine" || trigger === "wake" || trigger === "bot") {
     hushRoutineTurn(services, caller.turnId);
     return { message: null };
   }
