@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { CACHE_CONTROL, CONTENT_TYPE, handle, type R2Bucket, type R2ObjectBody } from "./handler.js";
+import {
+  CACHE_CONTROL,
+  CONTENT_TYPE,
+  handle,
+  type R2Bucket,
+  type R2ObjectBody,
+} from "./handler.js";
 
 const SCRIPT = "#!/bin/sh\necho test install\n";
 const LLMS = "# Test\n\nInstall with one line.\n";
 
-function fakeBucket(objects: Record<string, string>): R2Bucket & { calls: string[] } {
+function fakeBucket(
+  objects: Record<string, string>,
+): R2Bucket & { calls: string[] } {
   const calls: string[] = [];
   const object = (key: string, text: string): R2ObjectBody => ({
     httpEtag: `"etag-${key}"`,
@@ -28,8 +36,14 @@ function fakeBucket(objects: Record<string, string>): R2Bucket & { calls: string
   };
 }
 
-const bucket = () => fakeBucket({ "install.sh": SCRIPT, "llms.txt": LLMS, "desktop/0/latest/latest-mac.yml": "x" });
-const req = (path: string, init?: RequestInit) => new Request(`https://test-box.example.com${path}`, init);
+const bucket = () =>
+  fakeBucket({
+    "install.sh": SCRIPT,
+    "llms.txt": LLMS,
+    "desktop/0/latest/latest-mac.yml": "x",
+  });
+const req = (path: string, init?: RequestInit) =>
+  new Request(`https://test-box.example.com${path}`, init);
 
 describe("install worker", () => {
   it.each([
@@ -60,36 +74,104 @@ describe("install worker", () => {
   });
 
   it("answers 304 when If-None-Match carries the current etag", async () => {
-    const res = await handle(req("/install.sh", { headers: { "if-none-match": 'W/"etag-install.sh"' } }), bucket());
+    const res = await handle(
+      req("/install.sh", {
+        headers: { "if-none-match": 'W/"etag-install.sh"' },
+      }),
+      bucket(),
+    );
     expect(res.status).toBe(304);
     expect(res.headers.get("etag")).toBe('"etag-install.sh"');
     expect(await res.text()).toBe("");
-    const stale = await handle(req("/install.sh", { headers: { "if-none-match": '"old"' } }), bucket());
+    const stale = await handle(
+      req("/install.sh", { headers: { "if-none-match": '"old"' } }),
+      bucket(),
+    );
     expect(stale.status).toBe(200);
   });
 
-  it.each(["/", "/install", "/install.sh/", "/INSTALL.SH", "/desktop/0/latest/latest-mac.yml", "/llms-full.txt"])(
-    "answers 404 for %s without reading the bucket",
-    async (path) => {
+  it.each([
+    "/install",
+    "/install.sh/",
+    "/INSTALL.SH",
+    "/desktop/0/latest/latest-mac.yml",
+    "/.env",
+    "/site/",
+  ])("answers 404 for %s without reading the bucket", async (path) => {
+    const b = bucket();
+    const res = await handle(req(path), b);
+    expect(res.status).toBe(404);
+    expect(b.calls).toEqual([]);
+  });
+
+  it.each(["POST", "PUT", "DELETE", "PATCH", "OPTIONS"])(
+    "answers 405 for %s",
+    async (method) => {
       const b = bucket();
-      const res = await handle(req(path), b);
-      expect(res.status).toBe(404);
+      const res = await handle(req("/install.sh", { method }), b);
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("GET, HEAD");
       expect(b.calls).toEqual([]);
     },
   );
 
-  it.each(["POST", "PUT", "DELETE", "PATCH", "OPTIONS"])("answers 405 for %s", async (method) => {
-    const b = bucket();
-    const res = await handle(req("/install.sh", { method }), b);
-    expect(res.status).toBe(405);
-    expect(res.headers.get("allow")).toBe("GET, HEAD");
-    expect(b.calls).toEqual([]);
-  });
-
   it("answers 404 when the object is missing", async () => {
     const empty = fakeBucket({});
     expect((await handle(req("/install.sh"), empty)).status).toBe(404);
-    expect((await handle(req("/llms.txt", { method: "HEAD" }), empty)).status).toBe(404);
+    expect(
+      (await handle(req("/llms.txt", { method: "HEAD" }), empty)).status,
+    ).toBe(404);
+  });
+
+  it.each([
+    ["/", "site/index.html", "text/html; charset=utf-8", "public, max-age=300"],
+    [
+      "/index.html",
+      "site/index.html",
+      "text/html; charset=utf-8",
+      "public, max-age=300",
+    ],
+    [
+      "/styles.css",
+      "site/styles.css",
+      "text/css; charset=utf-8",
+      "public, max-age=3600",
+    ],
+    [
+      "/assets/hero.png",
+      "site/assets/hero.png",
+      "image/png",
+      "public, max-age=3600",
+    ],
+    [
+      "/fonts/Geist-Variable.woff2",
+      "site/fonts/Geist-Variable.woff2",
+      "font/woff2",
+      "public, max-age=3600",
+    ],
+    [
+      "/robots.txt",
+      "site/robots.txt",
+      "text/plain; charset=utf-8",
+      "public, max-age=300",
+    ],
+  ])(
+    "serves the landing page file %s from %s",
+    async (path, key, type, cache) => {
+      const b = fakeBucket({ [key]: "page" });
+      const res = await handle(req(path), b);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe(type);
+      expect(res.headers.get("cache-control")).toBe(cache);
+      expect(await res.text()).toBe("page");
+      expect(b.calls).toEqual([`get ${key}`]);
+    },
+  );
+
+  it("answers 404 for a landing page file that is not in the bucket", async () => {
+    const b = fakeBucket({});
+    expect((await handle(req("/missing.css"), b)).status).toBe(404);
+    expect(b.calls).toEqual(["get site/missing.css"]);
   });
 
   it("ignores the query string", async () => {

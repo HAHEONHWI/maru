@@ -2,7 +2,7 @@
   "name": "@chaeyn/maru-install",
   "version": "0.1.0",
   "private": true,
-  "description": "Serves install.sh and llms.txt from the releases bucket at maru.chaeyn.com.",
+  "description": "Serves the landing page, install.sh, and llms.txt from the releases bucket at maru.chaeyn.com.",
   "license": "MIT",
   "type": "module",
   "engines": {
