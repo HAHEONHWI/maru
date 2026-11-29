@@ -17,6 +17,7 @@ export function workStepsFixture(now: number): WorkStepsFixture {
   const ponderStart = now - 8_000
   const stepsKey = mainSessionKey('steps')
   const ponderKey = mainSessionKey('ponder')
+  const progressText = 'I found the offsite note and will check the venue.'
   const finishedSteps = [
     toolStep(
       'steps-read',
@@ -90,11 +91,22 @@ export function workStepsFixture(now: number): WorkStepsFixture {
     ),
   ]
   const liveSteps = [
+    {
+      ...toolStep(
+        'steps-live-progress',
+        'shell',
+        'Share a progress report',
+        liveStart + 1_000,
+        { command: `maru send --progress '${progressText}'` },
+        'sent',
+      ),
+      seq: 1,
+    },
     toolStep(
       'steps-live-read',
       'read',
       'notes/offsite.md',
-      liveStart + 1_000,
+      liveStart + 3_000,
       {
         path: 'notes/offsite.md',
       },
@@ -143,6 +155,12 @@ export function workStepsFixture(now: number): WorkStepsFixture {
           finishedEnd,
         ),
         message('steps-user-2', 'user', 'Search the notes again.', liveStart - 1_000),
+        {
+          ...message('steps-live-report', 'assistant', progressText, liveStart + 2_000),
+          progressNote: true,
+          serverTurnId: 'steps-live',
+          seq: 2,
+        },
       ],
       [ponderKey]: [
         message('ponder-user-1', 'user', 'Think about the layout.', ponderStart - 1_000),

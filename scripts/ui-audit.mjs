@@ -826,6 +826,13 @@ export const STATES = [
     reveal: ".work[data-run='running']",
   },
   {
+    id: "work-step-hover",
+    scenario: "work-steps",
+    enter: ["work-steps", "search"],
+    reveal: ".work[data-run='running']",
+    hover: ".work[data-run='running'] .step[data-status='running'] .step-row",
+  },
+  {
     id: "work-running-thinking",
     scenario: "work-steps",
     enter: ["work-steps", "thinking"],
