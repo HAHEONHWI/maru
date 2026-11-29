@@ -137,13 +137,10 @@ describe("approvals", () => {
       callMethod(daemon.socketPath, "device.list", {}, undefined, { MARU_HOME: daemon.dataDir, [TURN_TOKEN_ENV]: "not-a-token" }),
     ).rejects.toMatchObject({ code: "unauthorized" });
 
-    const posted = await callMethod(daemon.socketPath, "conversation.post", {
-      id: "post-own",
-      text: "working",
-      key: "key-own",
-      post: "progress",
-    }, undefined, env);
+    const progress = { id: "post-own", text: "working", key: "key-own", post: "progress" } as const;
+    const posted = await callMethod(daemon.socketPath, "conversation.post", progress, undefined, env);
     expect(posted.message).toBeNull();
+    await callMethod(daemon.socketPath, "conversation.post", progress, undefined, env);
     const quiet = await callMethod(daemon.socketPath, "conversation.post", {
       id: "post-quiet",
       text: "",
@@ -157,7 +154,10 @@ describe("approvals", () => {
     const hushed = await run(["send", "--quiet"], { env, home: daemon.home });
     expect(hushed.exitCode).toBe(0);
     const page = readPage(daemon.dataDir, conversationA);
-    expect(page.messages.filter((message) => message.kind === "assistant")).toEqual([]);
+    expect(page.messages.flatMap((message) => message.kind === "assistant" ? [[message.post, message.text]] : [])).toEqual([
+      ["progress", "working"],
+      ["progress", "from the cli"],
+    ]);
     const progressDb = openDatabase(join(daemon.dataDir, DATABASE_FILENAME));
     try {
       const turn = progressDb.prepare("SELECT status_text, progress FROM turns WHERE id = ?").get(turnId);
