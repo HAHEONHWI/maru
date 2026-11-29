@@ -3585,7 +3585,9 @@ export async function enterState(action, arg, mac) {
   }
   if (action === "reply-strip") {
     const button = await wait(
-      () => document.querySelector(".message[data-role='user'] button[aria-label='Reply (R)']"),
+      () =>
+        [...document.querySelectorAll(".message[data-role='assistant'] button[aria-label='Reply (R)']")]
+          .find((button) => button.offsetParent),
       "Reply",
     );
     button.click();

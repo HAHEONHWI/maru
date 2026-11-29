@@ -235,23 +235,34 @@ describe('message actions', () => {
     expect(within(messageEl(log, 'm2')).queryByRole('button', { name: 'Copied' })).toBeNull()
   })
 
-  it('offers Edit only on the last user message and Regenerate only on the last reply', async () => {
+  it('shows only the time then Copy beneath sent messages in a direct chat', async () => {
     const { log } = await renderPanel()
-    const edit = (id: string) =>
-      within(messageEl(log, id)).queryByRole('button', { name: 'Edit and resend (E)' })
+    const sent = messageEl(log, 'm3')
+    const toolbar = within(sent).getByRole('toolbar', { name: 'Message actions' })
+    const copy = within(toolbar).getByRole('button', { name: 'Copy (C)' })
+    const time = sent.querySelector('time')
+    expect(time?.dateTime).toBe(new Date(now - 20 * 60_000).toISOString())
+    expect(time?.nextElementSibling).toBe(toolbar)
+    expect(within(toolbar).getAllByRole('button')).toEqual([copy])
+    await act(async () => {
+      fireEvent.click(copy)
+    })
+    expect(writeClipboardText).toHaveBeenCalledWith('Thanks, block it')
+  })
+
+  it('offers Regenerate only on the last reply', async () => {
+    const { log } = await renderPanel()
     const regenerate = (id: string) =>
       within(messageEl(log, id)).queryByRole('button', { name: 'Regenerate (G)' })
-    expect(edit('m1')).toBeNull()
-    expect(edit('m3')).toBeTruthy()
     expect(regenerate('m2')).toBeNull()
     expect(regenerate('m4')).toBeTruthy()
   })
 
   it('edits the last message in the composer and resends it in its place', async () => {
     const { api, log, composer } = await renderPanel()
-    fireEvent.click(
-      within(messageEl(log, 'm3')).getByRole('button', { name: 'Edit and resend (E)' }),
-    )
+    fireEvent.keyDown(messageEl(log, 'm1'), { key: 'e' })
+    expect(composer.value).toBe('')
+    fireEvent.keyDown(messageEl(log, 'm3'), { key: 'e' })
 
     expect(composer.value).toBe('Thanks, block it')
     fireEvent.change(composer, { target: { value: 'Thanks, block Tuesday' } })
@@ -334,6 +345,22 @@ describe('message actions', () => {
     expect(await within(messageEl(log, 'm2')).findByText('Only on this device')).toBeTruthy()
     const chip = within(messageEl(log, 'm2')).getByRole('button', { name: /^Heart, 1\./ })
     expect(chip.getAttribute('aria-label')).toContain('identified reaction author required')
+  })
+
+  it('opens reactions and restores focus with the sent-message keyboard shortcut', async () => {
+    const { api, log } = await renderPanel()
+    const sent = messageEl(log, 'm3')
+    sent.focus()
+    fireEvent.keyDown(sent, { key: '+' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Thumbs up' }))
+
+    expect(api.react).toHaveBeenCalledWith({
+      sessionKey: MAIN,
+      messageId: 'm3',
+      emoji: '👍',
+      remove: false,
+    })
+    await vi.waitFor(() => expect(document.activeElement).toBe(sent))
   })
 
   it('jumps to the quoted message from the quote and with J', async () => {

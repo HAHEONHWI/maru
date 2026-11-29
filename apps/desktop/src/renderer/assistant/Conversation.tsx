@@ -609,6 +609,7 @@ export function Conversation({
         items={items}
         label={t('chat.thread.label')}
         actions={actions}
+        compactDirectActions={view.kind === 'agent'}
         mentionMembers={threadMentionMembers}
         mentionTeams={mentionTeams}
         onOpenMention={openMention}

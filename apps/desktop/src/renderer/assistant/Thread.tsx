@@ -521,6 +521,7 @@ export function Thread({
   items: latestItems,
   label,
   actions = null,
+  compactDirectActions = false,
   mentionMembers = EMPTY_MENTION_MEMBERS,
   mentionTeams = EMPTY_MENTION_MEMBERS,
   onOpenMention,
@@ -532,6 +533,7 @@ export function Thread({
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
+  compactDirectActions?: boolean
   mentionMembers?: readonly GroupMemberName[]
   mentionTeams?: readonly GroupMemberName[]
   onOpenMention?(target: MentionTarget): void
@@ -685,6 +687,7 @@ export function Thread({
     const known = new Set(ids)
     return {
       actions,
+      compactDirectActions,
       mentionMembers,
       mentionTeams,
       openMention: onOpenMention,
@@ -711,6 +714,7 @@ export function Thread({
     }
   }, [
     actions,
+    compactDirectActions,
     mentionMembers,
     mentionTeams,
     onOpenMention,
