@@ -142,6 +142,27 @@ function messageEl(log: HTMLElement, id: string): HTMLElement {
 }
 
 describe('a Maru Server bot’s messages', () => {
+  it('keeps progress posts readable without message actions', async () => {
+    const { log } = await serverPanel((server) => {
+      server.userMessage(CONVERSATION, 'q-1', 'Check the result')
+      server.addRow({
+        id: 'progress-1',
+        kind: 'assistant',
+        conversation: CONVERSATION,
+        turn: 'turn-q-1',
+        text: 'Checking the result.',
+        post: 'progress',
+        attachments: [],
+        model: null,
+      })
+      server.reply('turn-q-1', 'The result is ready.')
+    }, 'The result is ready.')
+    const progress = messageEl(log, 'progress-1')
+    expect(within(progress).getByText('Checking the result.')).toBeTruthy()
+    expect(within(progress).queryByRole('toolbar')).toBeNull()
+    expect(within(messageEl(log, 'reply-turn-q-1')).getByRole('toolbar')).toBeTruthy()
+  })
+
   it('edits and resends the last message through conversation.edit', async () => {
     const { server, log, composer } = await serverPanel()
     fireEvent.click(
