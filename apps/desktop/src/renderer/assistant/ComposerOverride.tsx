@@ -152,8 +152,9 @@ export function ComposerOverride({
     defaults?.thinkingLevel ?? null,
     levels.map((level) => level.id),
   )
-  const text = `${compactModelName(rawName)} · ${thinkingLabel(effort)}`
-  const label = t('composer.modelAndEffortWith', { text })
+  const name = compactModelName(rawName)
+  const effortLabel = thinkingLabel(effort)
+  const label = t('composer.modelAndEffortWith', { text: `${name} ${effortLabel}` })
   const status = modelListStatus(loaded, () => reload(true))
   const availability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
@@ -167,8 +168,8 @@ export function ComposerOverride({
   const rows = models.length + efforts.length + 3
   const chip = (
     <>
-      <span className="control-chip-text">{text}</span>
-      <Icon name="chevronDown" size={12} />
+      <span className="control-chip-text">{name}</span>
+      <span className="composer-model-effort">{effortLabel}</span>
     </>
   )
 

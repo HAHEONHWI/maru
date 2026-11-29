@@ -178,7 +178,7 @@ describe('composer controls for a Maru Server bot', () => {
       (node) => node.textContent,
     )
     expect(order).toEqual([
-      'Use default (Default model · Medium)',
+      'Use default (Default model Medium)',
       'Default',
       'ChatGPT plan · Personal',
       'GPT-5',
@@ -227,10 +227,10 @@ describe('composer controls for a Maru Server bot', () => {
     await pick(view, /^Model and effort: Sonnet/, 'Claude Sonnet')
 
     expect(
-      await view.findByRole('button', { name: 'Model and effort: Sonnet · Low. Switching model…' }),
+      await view.findByRole('button', { name: 'Model and effort: Sonnet Low. Switching model…' }),
     ).toBeTruthy()
     await act(async () => release())
-    expect(await view.findByRole('button', { name: 'Model and effort: Sonnet · Low' })).toBeTruthy()
+    expect(await view.findByRole('button', { name: 'Model and effort: Sonnet Low' })).toBeTruthy()
     expect(settingsSent(server)).toEqual([
       {
         conversation: 'scout-main',
@@ -240,9 +240,7 @@ describe('composer controls for a Maru Server bot', () => {
     ])
 
     await pick(view, /^Model and effort:/, 'High')
-    expect(
-      await view.findByRole('button', { name: 'Model and effort: Sonnet · High' }),
-    ).toBeTruthy()
+    expect(await view.findByRole('button', { name: 'Model and effort: Sonnet High' })).toBeTruthy()
     expect(server.conversation('scout-main').effort).toBe('high')
   })
 
@@ -334,7 +332,7 @@ describe('composer controls for a Maru Server bot', () => {
     )
     expect(
       await view.findByRole('button', {
-        name: 'Model and effort: Model · Medium. Connect to Maru Server to change this.',
+        name: 'Model and effort: Model Medium. Connect to Maru Server to change this.',
       }),
     ).toBeTruthy()
   })
