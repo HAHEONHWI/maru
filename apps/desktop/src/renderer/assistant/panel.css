@@ -1728,9 +1728,20 @@ button.mention-chip:focus-visible {
 }
 
 .message-toolbar {
+  --message-toolbar-icon-size: 14px;
   display: flex;
   align-items: center;
   gap: var(--space-0);
+}
+
+.message[data-role='assistant']:not([data-error]) > .message-actions > .message-toolbar {
+  --message-toolbar-icon-size: 12px;
+  gap: 0;
+}
+
+.message-toolbar [data-toolbar-item] > .icon {
+  width: var(--message-toolbar-icon-size);
+  height: var(--message-toolbar-icon-size);
 }
 
 .conversation[data-kind='agent']
@@ -1739,7 +1750,9 @@ button.mention-chip:focus-visible {
   > .message[data-role='assistant']:not([data-error])
   > .message-actions
   > .message-toolbar {
-  margin-inline-start: calc((14px - var(--size-control-sm)) / 2 - var(--space-1));
+  margin-inline-start: calc(
+    (var(--message-toolbar-icon-size) - var(--size-control-sm)) / 2 - var(--space-1)
+  );
 }
 
 .toolbar-slot {
