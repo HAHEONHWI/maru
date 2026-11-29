@@ -206,7 +206,7 @@ function matchAt(source: string, index: number, candidates: readonly MentionCand
   for (const candidate of candidates) {
     if (!rest.startsWith(candidate.label)) continue;
     const after = rest[candidate.label.length];
-    if (after !== undefined && wordChar(after)) continue;
+    if (after !== undefined && wordChar(after) && !/\p{Script=Hangul}/u.test(after)) continue;
     return { botId: candidate.botId, end: index + candidate.label.length };
   }
   return null;

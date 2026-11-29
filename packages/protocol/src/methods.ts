@@ -260,7 +260,7 @@ export const METHODS = {
     result: empty,
   },
   "bot.message": {
-    params: object({ bot: id, text, key }, { from: id, handoff: oneOf(["send", "skip"] as const) }),
+    params: object({ bot: string({ min: 1, max: 200 }), text, key }, { from: id, handoff: oneOf(["send", "skip"] as const) }),
     result: object({ message: id, turn: nullable(id) }, { reason: text }),
   },
   "bot.files.list": {
