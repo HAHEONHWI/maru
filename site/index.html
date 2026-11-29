@@ -1,0 +1,1576 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maru — Your own AI workspace, on your home server</title>
+    <meta
+      name="description"
+      content="Terminal, chat, files, notes, and agents that keep working on your own machines, with the subscriptions you already have."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://maru.chaeyn.com/" />
+    <meta
+      property="og:title"
+      content="Maru — Your own AI workspace, on your home server"
+    />
+    <meta
+      property="og:description"
+      content="Terminal, chat, files, notes, and agents that keep working on your own machines, with the subscriptions you already have."
+    />
+    <meta
+      property="og:image"
+      content="https://maru.chaeyn.com/assets/og-image.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Maru — Your own AI workspace, on your home server"
+    />
+    <meta
+      name="twitter:description"
+      content="Terminal, chat, files, notes, and agents that keep working on your own machines, with the subscriptions you already have."
+    />
+    <meta
+      name="twitter:image"
+      content="https://maru.chaeyn.com/assets/og-image.png"
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <div id="copy-status" class="sr-only" aria-live="polite"></div>
+
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a class="brand" href="#top" aria-label="Maru home">
+          <svg
+            class="brand-mark"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 1024 1024"
+            aria-hidden="true"
+          >
+            <rect
+              x="96"
+              y="96"
+              width="832"
+              height="832"
+              rx="180"
+              ry="180"
+              fill="#161616"
+            />
+            <path
+              d="M280 420 L512 300 L744 420"
+              fill="none"
+              stroke="#f5f5f5"
+              stroke-width="48"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M320 560 L704 560"
+              fill="none"
+              stroke="#f5f5f5"
+              stroke-width="38"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>Maru</span>
+        </a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <ul class="nav-links">
+            <li>
+              <a
+                class="nav-link"
+                href="https://github.com/chaeyn/maru/blob/main/README.md#documents"
+                >Docs</a
+              >
+            </li>
+            <li>
+              <a
+                class="nav-link"
+                href="https://github.com/chaeyn/maru/blob/main/CHANGELOG.md"
+                >Changelog</a
+              >
+            </li>
+            <li>
+              <a
+                class="nav-link"
+                href="https://github.com/chaeyn/maru/blob/main/CONTRIBUTING.md#feedback"
+                >Discord</a
+              >
+            </li>
+            <li>
+              <a class="nav-link" href="https://github.com/chaeyn/maru">
+                <span>GitHub</span>
+                <span
+                  id="github-stars"
+                  class="star-pill"
+                  hidden
+                  aria-label="GitHub stars"
+                ></span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+
+        <div class="nav-actions">
+          <a class="button button-primary button-sm" href="#try">Install</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="top" class="section section-hero">
+        <div class="container">
+          <div class="hero-header">
+            <a
+              class="version-badge"
+              href="https://github.com/chaeyn/maru/releases/tag/v0.1.3"
+            >
+              <span class="version-dot" aria-hidden="true"></span>
+              <span>v0.1.3 release notes</span>
+            </a>
+
+            <h1 class="hero-title">
+              Your own AI workspace, on your home server.
+            </h1>
+            <p class="hero-sub">
+              Terminal, chat, files, notes, and agents that keep working, with
+              the subscriptions you already have.
+            </p>
+
+            <div class="install-box" data-install-widget>
+              <div class="install-bar">
+                <div class="tablist" role="tablist" aria-label="Install target">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="hero-tab-server"
+                    class="tab-button"
+                    aria-selected="true"
+                    aria-controls="hero-panel-server"
+                    data-note="Linux or macOS · builds Maru Server and starts the user service"
+                  >
+                    Server
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="hero-tab-desktop"
+                    class="tab-button"
+                    aria-selected="false"
+                    aria-controls="hero-panel-desktop"
+                    tabindex="-1"
+                    data-note="macOS Apple Silicon (arm64) · verifies SHA-256 and installs Maru.app"
+                  >
+                    Desktop
+                  </button>
+                </div>
+                <span class="install-note" data-install-note
+                  >Linux or macOS · builds Maru Server and starts the user
+                  service</span
+                >
+              </div>
+
+              <div
+                id="hero-panel-server"
+                class="install-panel"
+                role="tabpanel"
+                aria-labelledby="hero-tab-server"
+              >
+                <span class="install-panel-label">Server</span>
+                <code class="command-code"
+                  >curl -fsSL https://maru.chaeyn.com/install.sh | sh -s --
+                  --server --service</code
+                >
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service"
+                  aria-label="Copy server install command"
+                >
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+
+              <div
+                id="hero-panel-desktop"
+                class="install-panel"
+                role="tabpanel"
+                aria-labelledby="hero-tab-desktop"
+              >
+                <span class="install-panel-label">Desktop</span>
+                <code class="command-code"
+                  >curl -fsSL https://maru.chaeyn.com/install.sh | sh</code
+                >
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="curl -fsSL https://maru.chaeyn.com/install.sh | sh"
+                  aria-label="Copy desktop install command"
+                >
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+            </div>
+
+            <p class="requirements-line">
+              Server: Linux or macOS, Node.js 24+, npm, tmux 3.2+ · Desktop:
+              macOS on Apple Silicon (arm64).
+              <a href="https://github.com/chaeyn/maru/blob/main/docs/install.md"
+                >Install guide</a
+              >
+              ·
+              <a href="https://maru.chaeyn.com/llms.txt">llms.txt</a>
+            </p>
+
+            <div class="hero-actions">
+              <a
+                class="button button-primary"
+                href="https://github.com/chaeyn/maru"
+              >
+                Star on GitHub
+              </a>
+              <a
+                class="button button-secondary"
+                href="https://github.com/chaeyn/maru/tree/main/apps"
+              >
+                Read the code
+              </a>
+            </div>
+          </div>
+
+          <figure class="shot-frame">
+            <img
+              src="./assets/hero-workspace.png"
+              width="1280"
+              height="800"
+              alt="Maru desktop app showing bots in the sidebar, interactive run cards, active Workers across Home server and GPU box, and a live Worker pane running Claude Code."
+            />
+            <figcaption class="shot-caption">
+              <span
+                >Bots, interactive run cards, and live Workers running across
+                your primary server and remote ssh hosts.</span
+              >
+              <a
+                href="https://github.com/chaeyn/maru/blob/main/docs/specs/0021-orchestrated-jobs.md"
+                >Spec 0021 · Workers</a
+              >
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="try" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Quickstart</p>
+            <h2 class="section-title">Try it in 3 minutes</h2>
+            <p class="section-lead">
+              Install Maru Server on a Linux box or your Mac, pair the desktop
+              app, sign in to a model account, and send your first message.
+            </p>
+          </div>
+
+          <div class="steps-grid">
+            <article class="step-card">
+              <div class="step-head">
+                <span class="step-number">1</span>
+                <h3 class="step-title">Install Maru Server</h3>
+              </div>
+              <p class="step-body">
+                Builds the server into <code>~/.local/share/maru-server</code>,
+                links <code>~/.local/bin/maru</code>, binds to
+                <code>127.0.0.1:8787</code>, and installs a launchd or systemd
+                user service.
+              </p>
+              <div class="inline-cmd">
+                <code
+                  >curl -fsSL https://maru.chaeyn.com/install.sh | sh -s --
+                  --server --service</code
+                >
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service"
+                  aria-label="Copy step 1 server install command"
+                >
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <div class="proof-row">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0007-one-line-installer.md"
+                  >Spec 0007 · Installer</a
+                >
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/scripts/install.sh"
+                  >scripts/install.sh</a
+                >
+              </div>
+              <div class="step-shot">
+                <img
+                  src="./assets/step-setup.png"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  alt="Settings Setup check showing Maru Server installed and paired along with required host tools tmux, Claude Code, and Cursor CLI."
+                />
+              </div>
+            </article>
+
+            <article class="step-card">
+              <div class="step-head">
+                <span class="step-number">2</span>
+                <h3 class="step-title">Pair the desktop app</h3>
+              </div>
+              <p class="step-body">
+                Install the signed macOS app, then pick
+                <strong>This computer</strong> or an ssh host in Get started—or
+                print a 10-minute one-time code with
+                <code>maru device pair</code>.
+              </p>
+              <div class="inline-cmd">
+                <code>curl -fsSL https://maru.chaeyn.com/install.sh | sh</code>
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="curl -fsSL https://maru.chaeyn.com/install.sh | sh"
+                  aria-label="Copy step 2 desktop install command"
+                >
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <div class="proof-row">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0038-main-device.md"
+                  >Spec 0038 · Main device &amp; pairing</a
+                >
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/install.md"
+                  >docs/install.md</a
+                >
+              </div>
+              <div class="step-shot">
+                <img
+                  src="./assets/step-pair.png"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  alt="Get started screen in Maru showing Choose where Maru lives connected, Connect a model account, and Create your first bot."
+                />
+              </div>
+            </article>
+
+            <article class="step-card">
+              <div class="step-head">
+                <span class="step-number">3</span>
+                <h3 class="step-title">Sign in on the Models page</h3>
+              </div>
+              <p class="step-body">
+                Open <strong>Settings → Models → + Connect</strong> to sign in
+                with Claude, ChatGPT, GitHub Copilot, Cursor, Grok, Kiro,
+                Auggie, or an API key. Codex signs in per device when a Codex
+                Worker needs it.
+              </p>
+              <div class="inline-cmd">
+                <code>maru account ls &amp;&amp; maru model ls</code>
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="maru account ls && maru model ls"
+                  aria-label="Copy step 3 account check command"
+                >
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <div class="proof-row">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0044-models-page.md"
+                  >Spec 0044 · Models page</a
+                >
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/catalog/models.json"
+                  >catalog/models.json</a
+                >
+              </div>
+              <div class="step-shot">
+                <img
+                  src="./assets/step-models.png"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  alt="Settings Models page listing ChatGPT, Claude, GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor, and Anthropic API key accounts with usage status."
+                />
+              </div>
+            </article>
+
+            <article class="step-card">
+              <div class="step-head">
+                <span class="step-number">4</span>
+                <h3 class="step-title">Send your first message</h3>
+              </div>
+              <p class="step-body">
+                Create a bot from a starter template and send a message. Tool
+                steps stream inline, and any Worker your bot starts stays
+                visible and steerable in the same window.
+              </p>
+              <div class="inline-cmd">
+                <code>maru status &amp;&amp; maru bot ls</code>
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="maru status && maru bot ls"
+                  aria-label="Copy step 4 verify command"
+                >
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <div class="proof-row">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0032-get-started-and-bot-templates.md"
+                  >Spec 0032 · Get started</a
+                >
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0001-assistant-panel.md"
+                  >Spec 0001 · Assistant panel</a
+                >
+              </div>
+              <div class="step-shot">
+                <img
+                  src="./assets/step-chat.png"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  alt="Maru chat thread showing a prompt, completed tool work trace, live searching step, and an active local Claude Code Worker."
+                />
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="pillars" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">What Maru gives you</p>
+            <h2 class="section-title">Three pillars, one server</h2>
+            <p class="section-lead">
+              Every pane, routine, connector, and device talks to your Maru
+              Server over one numbered WebSocket event log so disconnects resume
+              cleanly.
+            </p>
+          </div>
+
+          <div class="pillars-list">
+            <article class="pillar-card">
+              <div class="pillar-copy">
+                <p class="section-kicker">Pillar 1</p>
+                <h3 class="pillar-title">AI workspace</h3>
+                <p class="pillar-desc">
+                  Tiled panes hold chat, lasting Ghostty + tmux terminals (local
+                  or over ssh), a built-in browser pane, and live-preview
+                  Markdown documents stored in SQLite with Yjs sync, FTS5
+                  search, and an MCP endpoint for external agents.
+                </p>
+                <div class="example-callout">
+                  <strong>Concrete example</strong>
+                  Edit a Markdown field report beside your bot thread while a
+                  Claude Code Worker runs in a tmux session that survives
+                  quitting the app.
+                </div>
+                <div class="proof-row">
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0013-m2-workspace-shell.md"
+                    >Spec 0013 · Workspace shell</a
+                  >
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0040-documents-and-knowledge.md"
+                    >Spec 0040 · Documents &amp; MCP</a
+                  >
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0005-background-runs.md"
+                    >Spec 0005 · Terminals &amp; runs</a
+                  >
+                </div>
+              </div>
+              <div class="pillar-media">
+                <figure class="shot-frame">
+                  <img
+                    src="./assets/pillar-workspace.png"
+                    width="1280"
+                    height="800"
+                    loading="lazy"
+                    alt="Maru workspace displaying a chat thread and active Claude Code Worker next to a live Markdown document editor with checkboxes, callouts, and tables."
+                  />
+                </figure>
+              </div>
+            </article>
+
+            <article class="pillar-card pillar-card-reverse">
+              <div class="pillar-copy">
+                <p class="section-kicker">Pillar 2</p>
+                <h3 class="pillar-title">
+                  Personal assistant: routines, connectors, approvals
+                </h3>
+                <p class="pillar-desc">
+                  Scheduled routines and signed webhooks wake bots on your
+                  server and stay silent when there is nothing new to report.
+                  Catalog MCP connectors link Gmail, Google Calendar, Google
+                  Drive, iCloud, Notion, Slack, GitHub, Figma, Cloudflare, and
+                  Flow with secrets sealed on your primary server.
+                </p>
+                <div class="example-callout">
+                  <strong>Concrete example</strong>
+                  A morning digest routine checks overnight alerts and posts one
+                  summary in chat, while Connect apps manages multi-account
+                  sign-ins without exposing tokens to the model.
+                </div>
+                <div class="proof-row">
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0002-routines-and-briefings.md"
+                    >Spec 0002 · Routines</a
+                  >
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0028-connectors.md"
+                    >Spec 0028 · Connectors</a
+                  >
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/catalog/catalog.json"
+                    >catalog/catalog.json</a
+                  >
+                </div>
+              </div>
+              <div class="pillar-media pillar-media-stack">
+                <figure class="shot-frame">
+                  <img
+                    src="./assets/pillar-connectors.png"
+                    width="1280"
+                    height="800"
+                    loading="lazy"
+                    alt="Connect apps catalog in Maru showing Figma, Gmail, Google Calendar, Google Drive, Notion, Slack, GitHub, Flow, Cloudflare, and iCloud."
+                  />
+                </figure>
+                <figure class="shot-frame">
+                  <img
+                    src="./assets/pillar-routine.png"
+                    width="1280"
+                    height="800"
+                    loading="lazy"
+                    alt="Operations bot thread displaying a Morning digest routine message and a visible failure card for a timed-out routine check."
+                  />
+                </figure>
+              </div>
+            </article>
+
+            <article class="pillar-card">
+              <div class="pillar-copy">
+                <p class="section-kicker">Pillar 3</p>
+                <h3 class="pillar-title">Many devices, many subscriptions</h3>
+                <p class="pillar-desc">
+                  One primary device holds bots, conversations, and sealed
+                  secrets; ssh hosts and joined machines (<code
+                    >maru serve --join</code
+                  >) execute Workers and terminals. Per-bot fallback chains
+                  combine subscriptions and API keys so a rate limit skips to
+                  the next account instead of failing silently.
+                </p>
+                <div class="example-callout">
+                  <strong>Concrete example</strong>
+                  Keep your home server as the main device, pin build jobs to an
+                  ssh GPU box, and move the main device from Settings → Devices
+                  with a 7-day Go back option.
+                </div>
+                <div class="proof-row">
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0027-maru-server.md"
+                    >Spec 0027 · Maru Server</a
+                  >
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0026-model-fallback-and-failed-turns.md"
+                    >Spec 0026 · Model fallback</a
+                  >
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0038-main-device.md"
+                    >Spec 0038 · Moving main device</a
+                  >
+                </div>
+              </div>
+              <div class="pillar-media">
+                <figure class="shot-frame">
+                  <img
+                    src="./assets/pillar-devices.png"
+                    width="1280"
+                    height="800"
+                    loading="lazy"
+                    alt="Settings Devices page listing Home server as Main device, GPU box over SSH, Laptop as Joined device, Maru desktop client, and the Add an ssh device form."
+                  />
+                </figure>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="showcase" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Safety &amp; real execution</p>
+            <h2 class="section-title">Built to stay visible and steerable</h2>
+            <p class="section-lead">
+              High-impact actions pause for explicit human approval, and desktop
+              automation runs inside an isolated container you can watch and
+              take over at any moment.
+            </p>
+          </div>
+
+          <div class="showcase-grid">
+            <article class="showcase-card">
+              <p class="section-kicker">Approval gate</p>
+              <h3 class="showcase-title">
+                An approval card stops every outgoing message
+              </h3>
+              <p class="showcase-desc">
+                Even in Full access mode, mail, messages, comments, and external
+                posts never send on their own. The bot stops on an in-thread
+                draft card showing the exact account, recipients, subject, body,
+                attachments, and a 10-minute expiry timer. Editing the draft
+                invalidates prior approval, and every decision goes to the audit
+                log.
+              </p>
+              <figure class="shot-frame">
+                <img
+                  src="./assets/showcase-approval.png"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  alt="Approval draft card inside a Maru conversation showing an outgoing email draft to staff@example.com with attachments, expiry timer, and Discard and Send buttons."
+                />
+              </figure>
+              <div class="proof-row">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0003-approvals-and-safety.md"
+                  >Spec 0003 · Approvals &amp; safety</a
+                >
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0028-connectors.md"
+                  >Spec 0028 §7 · Tool effects</a
+                >
+              </div>
+            </article>
+
+            <article class="showcase-card">
+              <p class="section-kicker">Containerized desktop (#849)</p>
+              <h3 class="showcase-title">
+                Computer use on a Linux desktop container
+              </h3>
+              <p class="showcase-desc">
+                Bots can operate full GUI applications—Chromium, LibreOffice
+                Writer, and XFCE tools—inside a non-root Ubuntu 24.04 Docker
+                container (<code>images/maru-desktop</code>) with zero host
+                mounts beyond the bot's home volume and share folder.
+              </p>
+              <ul class="fact-list">
+                <li>
+                  <span class="fact-dot" aria-hidden="true"></span>
+                  <span
+                    ><strong>Accessibility tree first:</strong> acts by ref via
+                    pinned <code>agent-desktop</code> (AT-SPI) with coordinate
+                    fallback only for canvas surfaces.</span
+                  >
+                </li>
+                <li>
+                  <span class="fact-dot" aria-hidden="true"></span>
+                  <span
+                    ><strong>Live view &amp; take-over:</strong> streams noVNC
+                    over Maru Server's loopback proxy with no published host
+                    port. Press <strong>Take over</strong> for sign-ins or
+                    CAPTCHAs, then <strong>Hand back</strong>.</span
+                  >
+                </li>
+                <li>
+                  <span class="fact-dot" aria-hidden="true"></span>
+                  <span
+                    ><strong>Hard limits &amp; approvals:</strong> 2 GiB RAM, 2
+                    CPUs, <code>no-new-privileges</code>, Korean input (Noto CJK
+                    + ibus-hangul), and outbound actions still require
+                    approval.</span
+                  >
+                </li>
+              </ul>
+              <pre class="terminal-spec"><code>maru desktop start &lt;bot&gt;
+maru desktop ls
+maru desktop stop &lt;bot&gt;</code></pre>
+              <div class="proof-row">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0045-linux-computer-use.md"
+                  >Spec 0045 · Linux computer use</a
+                >
+                <a href="https://github.com/chaeyn/maru/pull/882">PR #882</a>
+                <a
+                  href="https://github.com/chaeyn/maru/tree/main/images/maru-desktop"
+                  >images/maru-desktop/</a
+                >
+                <a
+                  href="https://github.com/chaeyn/maru/tree/main/plugins/desktop"
+                  >plugins/desktop/</a
+                >
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Architecture</p>
+            <h2 class="section-title">How it's built</h2>
+            <p class="section-lead">
+              One TypeScript monorepo. Thin clients connect to your primary Maru
+              Server over WebSocket and HTTP; bots run on Maru's own agent loop
+              and delegate heavy work to ACP agent CLIs and MCP connectors.
+            </p>
+          </div>
+
+          <div class="diagram-wrap">
+            <svg
+              class="arch-svg"
+              viewBox="0 0 1060 232"
+              role="img"
+              aria-labelledby="arch-diagram-title arch-diagram-desc"
+            >
+              <title id="arch-diagram-title">Maru system architecture</title>
+              <desc id="arch-diagram-desc">
+                Desktop Electron client connects via WebSocket and HTTP to Maru
+                Server on Node 24 and SQLite, which connects to registered
+                devices over ssh or join, ACP engines including Claude, Codex,
+                and Copilot, and MCP connectors.
+              </desc>
+
+              <rect
+                class="arch-node-bg"
+                x="12"
+                y="66"
+                width="164"
+                height="96"
+                rx="12"
+              />
+              <text class="arch-title" x="28" y="98">Desktop</text>
+              <text class="arch-sub" x="28" y="118">
+                Electron (macOS arm64)
+              </text>
+              <text class="arch-sub" x="28" y="136">
+                Chat · Terminal · Notes
+              </text>
+
+              <line class="arch-edge" x1="176" y1="114" x2="256" y2="114" />
+              <text
+                class="arch-edge-label"
+                x="216"
+                y="103"
+                text-anchor="middle"
+              >
+                WS + HTTP
+              </text>
+
+              <rect
+                class="arch-node-primary"
+                x="256"
+                y="44"
+                width="218"
+                height="140"
+                rx="12"
+              />
+              <text class="arch-title" x="274" y="76">Maru Server</text>
+              <text class="arch-sub" x="274" y="96">
+                Node.js 24 · SQLite + Yjs
+              </text>
+              <text class="arch-sub" x="274" y="116">
+                Agent loop · Routines · Approvals
+              </text>
+              <text class="arch-sub" x="274" y="136">
+                Sealed secrets · maru CLI
+              </text>
+              <text class="arch-sub" x="274" y="158">
+                127.0.0.1:8787 (loopback)
+              </text>
+
+              <path class="arch-edge" d="M474 80 L574 44" />
+              <text class="arch-edge-label" x="520" y="50" text-anchor="middle">
+                ssh / join
+              </text>
+              <rect
+                class="arch-node-bg"
+                x="574"
+                y="12"
+                width="474"
+                height="62"
+                rx="10"
+              />
+              <text class="arch-title" x="592" y="38">Devices</text>
+              <text class="arch-sub" x="592" y="58">
+                Primary server · ssh hosts · maru serve --join · Docker desktop
+              </text>
+
+              <line class="arch-edge" x1="474" y1="114" x2="574" y2="114" />
+              <text
+                class="arch-edge-label"
+                x="524"
+                y="103"
+                text-anchor="middle"
+              >
+                ACP / tmux
+              </text>
+              <rect
+                class="arch-node-bg"
+                x="574"
+                y="84"
+                width="474"
+                height="62"
+                rx="10"
+              />
+              <text class="arch-title" x="592" y="110">
+                Engines (ACP &amp; CLIs)
+              </text>
+              <text class="arch-sub" x="592" y="130">
+                Claude Code · Codex · Copilot · Cursor · Kiro · Auggie · Grok ·
+                Antigravity
+              </text>
+
+              <path class="arch-edge" d="M474 148 L574 188" />
+              <text
+                class="arch-edge-label"
+                x="520"
+                y="182"
+                text-anchor="middle"
+              >
+                MCP
+              </text>
+              <rect
+                class="arch-node-bg"
+                x="574"
+                y="156"
+                width="474"
+                height="62"
+                rx="10"
+              />
+              <text class="arch-title" x="592" y="182">
+                MCP connectors &amp; skills
+              </text>
+              <text class="arch-sub" x="592" y="202">
+                Gmail · Calendar · Drive · iCloud · Notion · Slack · GitHub ·
+                Figma · Cloudflare · Flow
+              </text>
+            </svg>
+          </div>
+
+          <div class="repo-grid">
+            <a
+              class="repo-card"
+              href="https://github.com/chaeyn/maru/tree/main/apps/desktop"
+            >
+              <span class="repo-path">apps/desktop</span>
+              <p class="repo-desc">
+                Electron workspace shell, assistant chat, Ghostty terminal,
+                CodeMirror documents, and Settings.
+              </p>
+            </a>
+            <a
+              class="repo-card"
+              href="https://github.com/chaeyn/maru/tree/main/apps/server"
+            >
+              <span class="repo-path">apps/server</span>
+              <p class="repo-desc">
+                Maru Server daemon, <code>maru</code> CLI, SQLite + Yjs store,
+                agent loop, routines, and ACP engine runner.
+              </p>
+            </a>
+            <a
+              class="repo-card"
+              href="https://github.com/chaeyn/maru/tree/main/packages"
+            >
+              <span class="repo-path">packages/*</span>
+              <p class="repo-desc">
+                Shared libraries: <code>protocol</code>, <code>runner</code>,
+                <code>sign-in</code>, <code>maru-jobs</code>, and
+                <code>memory-import</code>.
+              </p>
+            </a>
+            <a
+              class="repo-card"
+              href="https://github.com/chaeyn/maru/tree/main/catalog"
+            >
+              <span class="repo-path">catalog/</span>
+              <p class="repo-desc">
+                Reviewed built-in MCP connector plugins
+                (<code>catalog.json</code>) and the model manifest
+                (<code>models.json</code>).
+              </p>
+            </a>
+            <a
+              class="repo-card"
+              href="https://github.com/chaeyn/maru/tree/main/workers"
+            >
+              <span class="repo-path">workers/</span>
+              <p class="repo-desc">
+                Cloudflare Workers: <code>install</code> (serves
+                <code>/install.sh</code> and <code>/llms.txt</code>) and
+                <code>google-mcp</code>.
+              </p>
+            </a>
+          </div>
+
+          <div class="spec-banner">
+            <p>
+              <strong>Every feature starts with a spec.</strong> Non-trivial
+              changes are designed in <code>docs/specs/NNNN-name.md</code> and
+              architectural decisions live in <code>docs/adr/</code> before
+              implementation lands.
+            </p>
+            <div class="proof-row">
+              <a href="https://github.com/chaeyn/maru/tree/main/docs/specs"
+                >Browse docs/specs/</a
+              >
+              <a href="https://github.com/chaeyn/maru/tree/main/docs/adr"
+                >Browse docs/adr/</a
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="extend" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Extensibility</p>
+            <h2 class="section-title">Extend Maru</h2>
+            <p class="section-lead">
+              Start at the lowest bar: add a connector manifest, author a skill,
+              wire an ACP CLI, or contribute to the desktop and server core.
+            </p>
+          </div>
+
+          <div class="extend-grid">
+            <article class="extend-card">
+              <span class="extend-level">1 · Lowest bar</span>
+              <h3>Add a connector</h3>
+              <p>
+                Add a folder with <code>plugin.json</code>,
+                <code>mcp.json</code>, <code>maru.json</code> (tool effects and
+                guidelines), and <code>SKILL.md</code> under
+                <code>catalog/</code>.
+              </p>
+              <div class="extend-links">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0028-connectors.md"
+                  >Doc: Spec 0028 · Connectors</a
+                >
+                <a href="https://github.com/chaeyn/maru/pull/1017"
+                  >Example PR #1017 · iCloud plugin</a
+                >
+              </div>
+            </article>
+
+            <article class="extend-card">
+              <span class="extend-level">2 · Portable workflows</span>
+              <h3>Add a skill</h3>
+              <p>
+                Write a standard Agent Skill (<code>SKILL.md</code> plus
+                optional scripts and tests) in <code>skills/</code> or install
+                an optional folder plugin from <code>plugins/</code>.
+              </p>
+              <div class="extend-links">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0006-maru-bots-and-skills.md"
+                  >Doc: Spec 0006 · Bots &amp; skills</a
+                >
+                <a href="https://github.com/chaeyn/maru/pull/664"
+                  >Example PR #664 · Skill loop</a
+                >
+              </div>
+            </article>
+
+            <article class="extend-card">
+              <span class="extend-level">3 · Agent CLIs</span>
+              <h3>Add an engine (ACP)</h3>
+              <p>
+                Register an <code>AcpEngineEntry</code> in
+                <code>apps/server/src/engines/acp-engines.ts</code> for any
+                agent CLI that speaks the Agent Client Protocol.
+              </p>
+              <div class="extend-links">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/docs/specs/0029-subscription-engines.md"
+                  >Doc: Spec 0029 · ACP engines</a
+                >
+                <a href="https://github.com/chaeyn/maru/pull/585"
+                  >Example PR #585 · Copilot ACP</a
+                >
+              </div>
+            </article>
+
+            <article class="extend-card">
+              <span class="extend-level">4 · Server &amp; desktop</span>
+              <h3>Work on core</h3>
+              <p>
+                Write a short spec in <code>docs/specs/</code>, build on Radix
+                Primitives and <code>DESIGN.md</code> tokens for UI work, and
+                pass <code>npm run check</code>.
+              </p>
+              <div class="extend-links">
+                <a
+                  href="https://github.com/chaeyn/maru/blob/main/CONTRIBUTING.md"
+                  >Doc: CONTRIBUTING.md</a
+                >
+                <a href="https://github.com/chaeyn/maru/pull/882"
+                  >Example PR #882 · Linux desktop</a
+                >
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="contribute" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Open source</p>
+            <h2 class="section-title">Contribute</h2>
+            <p class="section-lead">
+              Three commands take you from clone to a running desktop app with
+              the exact same local check gate CI runs.
+            </p>
+          </div>
+
+          <div class="contribute-grid">
+            <article class="contribute-card">
+              <h3>Start developing</h3>
+              <p>
+                Requires Node.js 24+ (<code>.nvmrc</code>) and npm.
+                <code>npm run check</code>
+                runs shellcheck, actionlint, markdownlint, notices, case
+                collisions, oxlint, typecheck, affected tests, and builds.
+              </p>
+              <pre class="terminal-spec"><code>npm ci
+npm run check
+npm run dev -w @chaeyn/maru-desktop</code></pre>
+              <div>
+                <button
+                  type="button"
+                  class="copy-button"
+                  data-copy-text="npm ci && npm run check && npm run dev -w @chaeyn/maru-desktop"
+                  aria-label="Copy development startup commands"
+                >
+                  <span data-copy-label>Copy commands</span>
+                </button>
+              </div>
+            </article>
+
+            <article class="contribute-card">
+              <h3>Hand this repo to your coding agent</h3>
+              <p>
+                Maru is built alongside AI coding agents. Point your agent at
+                the repository and these three files give it every rule, install
+                check, and architecture map.
+              </p>
+              <div class="agent-files">
+                <a
+                  class="agent-file-link"
+                  href="https://github.com/chaeyn/maru/blob/main/AGENTS.md"
+                >
+                  <span class="agent-file-name">AGENTS.md</span>
+                  <span class="agent-file-note"
+                    >Privacy rule, spec-first workflow, check gate</span
+                  >
+                </a>
+                <a
+                  class="agent-file-link"
+                  href="https://github.com/chaeyn/maru/blob/main/INSTALL_FOR_AGENTS.md"
+                >
+                  <span class="agent-file-name">INSTALL_FOR_AGENTS.md</span>
+                  <span class="agent-file-note"
+                    >Step-by-step install with checks</span
+                  >
+                </a>
+                <a
+                  class="agent-file-link"
+                  href="https://maru.chaeyn.com/llms.txt"
+                >
+                  <span class="agent-file-name">llms.txt</span>
+                  <span class="agent-file-note"
+                    >Machine-readable overview &amp; commands</span
+                  >
+                </a>
+              </div>
+            </article>
+          </div>
+
+          <div class="contributors-bar">
+            <div class="contributors-meta">
+              <h3>Contributors &amp; community</h3>
+              <p>
+                Read the contributor guide, join the Discord, or browse
+                repository contributors on GitHub.
+              </p>
+              <div id="contributors-list" class="contributors-list">
+                <a
+                  class="contributor-chip"
+                  href="https://github.com/chaeyn/maru/graphs/contributors"
+                  >View contributors on GitHub</a
+                >
+              </div>
+            </div>
+            <div class="community-links">
+              <a
+                class="button button-primary"
+                href="https://github.com/chaeyn/maru/blob/main/CONTRIBUTING.md"
+                >Read CONTRIBUTING.md</a
+              >
+              <a
+                class="button button-secondary"
+                href="https://github.com/chaeyn/maru/blob/main/CONTRIBUTING.md#feedback"
+                >Join Discord</a
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="roadmap" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Direction</p>
+            <h2 class="section-title">Roadmap</h2>
+            <p class="section-lead">
+              Tracked directly in GitHub milestones and defined in
+              <a
+                href="https://github.com/chaeyn/maru/blob/main/docs/PRODUCT.md#9-milestones"
+                >docs/PRODUCT.md §9</a
+              >.
+            </p>
+          </div>
+
+          <div class="roadmap-grid">
+            <article class="roadmap-card">
+              <div class="roadmap-head">
+                <h3>0.1.x line (current · v0.1.3)</h3>
+                <span class="status-pill status-pill-shipped">Active</span>
+              </div>
+              <ul class="roadmap-items">
+                <li>
+                  <strong>Desktop workspace shell</strong>
+                  <span
+                    >Tiled panes, lasting local &amp; ssh terminals, browser
+                    pane, command palette ·
+                    <a href="https://github.com/chaeyn/maru/milestone/1"
+                      >M2 milestone</a
+                    ></span
+                  >
+                </li>
+                <li>
+                  <strong>Notes, documents &amp; knowledge store</strong>
+                  <span
+                    >Live Markdown preview, Yjs sync in SQLite, collections, MCP
+                    endpoint ·
+                    <a href="https://github.com/chaeyn/maru/milestone/2"
+                      >M3 milestone</a
+                    ></span
+                  >
+                </li>
+                <li>
+                  <strong>Computer use &amp; multi-account connectors</strong>
+                  <span
+                    >Linux Docker desktop container, macOS computer use, iCloud
+                    &amp; multi-account Google, English &amp; Korean UI ·
+                    <a
+                      href="https://github.com/chaeyn/maru/blob/main/CHANGELOG.md"
+                      >CHANGELOG.md</a
+                    ></span
+                  >
+                </li>
+              </ul>
+            </article>
+
+            <article class="roadmap-card">
+              <div class="roadmap-head">
+                <h3>0.2 and upcoming milestones</h3>
+                <span class="status-pill">Next</span>
+              </div>
+              <ul class="roadmap-items">
+                <li>
+                  <strong>Calendar UI</strong>
+                  <span
+                    >Day, week, and month views with two-way Google Calendar
+                    sync and approval-gated event suggestions ·
+                    <a href="https://github.com/chaeyn/maru/milestone/3"
+                      >M4 milestone</a
+                    ></span
+                  >
+                </li>
+                <li>
+                  <strong>Web client</strong>
+                  <span
+                    >Assistant, notes, calendar, and remote home-server
+                    terminals behind Cloudflare Tunnel + Access ·
+                    <a href="https://github.com/chaeyn/maru/milestone/4"
+                      >M5 milestone</a
+                    ></span
+                  >
+                </li>
+                <li>
+                  <strong>Native iOS client (SwiftUI)</strong>
+                  <span
+                    >Voice assistant, approval notifications, quick notes,
+                    calendar, and remote terminals ·
+                    <a href="https://github.com/chaeyn/maru/milestone/5"
+                      >M6 milestone</a
+                    ></span
+                  >
+                </li>
+                <li>
+                  <strong>Direct Google Workspace MCP cut-over</strong>
+                  <span
+                    >Switching Gmail, Calendar, and Drive connectors directly to
+                    Google's Workspace MCP servers ahead of February 2027 ·
+                    <a
+                      href="https://github.com/chaeyn/maru/blob/main/docs/specs/0046-google-mcp-gateway.md"
+                      >Spec 0046</a
+                    ></span
+                  >
+                </li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="section">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Details</p>
+            <h2 class="section-title">FAQ</h2>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>
+                <span>Does data leave my machines?</span>
+                <svg
+                  class="faq-chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 9l6 6 6-6"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  Bots, conversations, documents, memory, and sealed secrets
+                  (<code>secrets.enc</code>) stay on your primary Maru Server
+                  (<code>127.0.0.1:8787</code> by default). Model prompts go
+                  directly from your server to the model providers or CLIs you
+                  sign in to. One exact exception today: one-click Gmail, Google
+                  Calendar, and Google Drive connections relay MCP traffic
+                  through Maru's Cloudflare Worker gateway
+                  (<code>google.maru.chaeyn.com</code>, source in
+                  <a
+                    href="https://github.com/chaeyn/maru/tree/main/workers/google-mcp"
+                    >workers/google-mcp</a
+                  >), which stores only encrypted OAuth grants in KV and keeps
+                  no user database; direct Google Workspace MCP support is
+                  already built for the February 2027 cut-over (<a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0046-google-mcp-gateway.md"
+                    >Spec 0046</a
+                  >).
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Which subscriptions and models are supported?</span>
+                <svg
+                  class="faq-chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 9l6 6 6-6"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  For chat and bot turns, Maru supports Claude and ChatGPT
+                  subscriptions as well as API keys for Anthropic, OpenAI,
+                  Google, xAI, OpenRouter, and OpenAI-compatible endpoints, with
+                  ordered fallback chains per bot (<a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0044-models-page.md"
+                    >Spec 0044</a
+                  >). For Workers, Maru drives local or remote agent CLIs over
+                  ACP and tmux: Claude Code, Codex, GitHub Copilot, Cursor CLI,
+                  Kiro, Auggie, Grok Build, and Antigravity (<a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/specs/0029-subscription-engines.md"
+                    >Spec 0029</a
+                  >).
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>What license is Maru under?</span>
+                <svg
+                  class="faq-chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 9l6 6 6-6"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  Apache-2.0. You can read the repository
+                  <a href="https://github.com/chaeyn/maru/blob/main/LICENSE"
+                    >LICENSE</a
+                  >
+                  and
+                  <a
+                    href="https://github.com/chaeyn/maru/blob/main/THIRD_PARTY_NOTICES.md"
+                    >THIRD_PARTY_NOTICES.md</a
+                  >
+                  for full license and third-party attribution details.
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>What are the system requirements?</span>
+                <svg
+                  class="faq-chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 9l6 6 6-6"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  <strong>Desktop app:</strong> macOS on Apple Silicon (arm64).
+                  <strong>Maru Server:</strong> Linux or macOS with Node.js 24
+                  or newer, npm, tmux 3.2 or newer, and at least 1 GB of free
+                  disk space. On Linux, the server installer also needs
+                  <code>make</code>, <code>python3</code>, and a C++ compiler to
+                  build <code>node-pty</code> (<a
+                    href="https://github.com/chaeyn/maru/blob/main/docs/install.md"
+                    >docs/install.md</a
+                  >).
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>How much does Maru cost?</span>
+                <svg
+                  class="faq-chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 9l6 6 6-6"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  Maru is free and open source, with no hosted Maru subscription
+                  or seat fee. You run it on your own hardware and use the AI
+                  subscriptions or API keys you already pay for.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section id="final-cta" class="section final-cta">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Get started</p>
+            <h2 class="section-title">Run Maru on your own machines</h2>
+            <p class="section-lead">
+              Install in minutes, inspect every line of the server and desktop
+              app, or open your first pull request.
+            </p>
+          </div>
+
+          <div class="install-box" data-install-widget>
+            <div class="install-bar">
+              <div class="tablist" role="tablist" aria-label="Install target">
+                <button
+                  type="button"
+                  role="tab"
+                  id="footer-tab-server"
+                  class="tab-button"
+                  aria-selected="true"
+                  aria-controls="footer-panel-server"
+                  data-note="Linux or macOS · builds Maru Server and starts the user service"
+                >
+                  Server
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="footer-tab-desktop"
+                  class="tab-button"
+                  aria-selected="false"
+                  aria-controls="footer-panel-desktop"
+                  tabindex="-1"
+                  data-note="macOS Apple Silicon (arm64) · verifies SHA-256 and installs Maru.app"
+                >
+                  Desktop
+                </button>
+              </div>
+              <span class="install-note" data-install-note
+                >Linux or macOS · builds Maru Server and starts the user
+                service</span
+              >
+            </div>
+
+            <div
+              id="footer-panel-server"
+              class="install-panel"
+              role="tabpanel"
+              aria-labelledby="footer-tab-server"
+            >
+              <span class="install-panel-label">Server</span>
+              <code class="command-code"
+                >curl -fsSL https://maru.chaeyn.com/install.sh | sh -s --
+                --server --service</code
+              >
+              <button
+                type="button"
+                class="copy-button"
+                data-copy-text="curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service"
+                aria-label="Copy server install command"
+              >
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+
+            <div
+              id="footer-panel-desktop"
+              class="install-panel"
+              role="tabpanel"
+              aria-labelledby="footer-tab-desktop"
+            >
+              <span class="install-panel-label">Desktop</span>
+              <code class="command-code"
+                >curl -fsSL https://maru.chaeyn.com/install.sh | sh</code
+              >
+              <button
+                type="button"
+                class="copy-button"
+                data-copy-text="curl -fsSL https://maru.chaeyn.com/install.sh | sh"
+                aria-label="Copy desktop install command"
+              >
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="final-actions">
+            <a
+              class="button button-primary"
+              href="https://github.com/chaeyn/maru/blob/main/CONTRIBUTING.md"
+              >Read CONTRIBUTING</a
+            >
+            <a
+              class="button button-secondary"
+              href="https://github.com/chaeyn/maru"
+              >View on GitHub</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Maru · v0.1.3</span>
+        <ul class="footer-links">
+          <li>
+            <a href="https://github.com/chaeyn/maru/blob/main/README.md"
+              >README</a
+            >
+          </li>
+          <li>
+            <a href="https://github.com/chaeyn/maru/blob/main/CHANGELOG.md"
+              >Changelog</a
+            >
+          </li>
+          <li>
+            <a href="https://github.com/chaeyn/maru/tree/main/docs/specs"
+              >Specs</a
+            >
+          </li>
+          <li>
+            <a href="https://maru.chaeyn.com/llms.txt">llms.txt</a>
+          </li>
+          <li>
+            <a href="https://github.com/chaeyn/maru/blob/main/SECURITY.md"
+              >Security</a
+            >
+          </li>
+          <li>
+            <a href="https://github.com/chaeyn/maru/blob/main/LICENSE"
+              >License</a
+            >
+          </li>
+          <li>
+            <a href="https://github.com/chaeyn/maru">GitHub</a>
+          </li>
+        </ul>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
