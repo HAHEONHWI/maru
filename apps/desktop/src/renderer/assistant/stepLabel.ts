@@ -14,11 +14,6 @@ const RAW_MAX = 140
 
 const SEARCH_TOOLS = new Set(['search', 'grep', 'rg', 'glob', 'web_search'])
 const SHELL_TOOLS = new Set(['shell', 'bash', 'exec', 'command', 'process', 'exec_command'])
-const COMMAND_LABELS = {
-  running: { named: 'chat.step.runningCommand', unnamed: 'chat.step.runningACommand' },
-  done: { named: 'chat.step.completedCommand', unnamed: 'chat.step.completedACommand' },
-  error: { named: 'chat.step.failedCommand', unnamed: 'chat.step.failedACommand' },
-} as const
 const EDIT_TOOLS = new Set(['edit', 'apply_patch', 'notebookedit'])
 const KNOWN_TOOLS = new Set([
   ...SEARCH_TOOLS,
@@ -49,7 +44,7 @@ export function presentStep(step: Pick<RunStep, 'tool' | 'title' | 'input' | 'st
   const title = step.title.trim()
   if (title && !isRawOutput(title)) {
     const label =
-      SHELL_TOOLS.has(tool) && step.status !== 'running' ? commandLabel(title, step.status) : title
+      SHELL_TOOLS.has(tool) && step.status === 'error' ? commandLabel(title, 'error') : title
     return bound({ icon: iconFor(tool), label })
   }
   return bound({ icon: iconFor(tool), label: genericLabel(tool, step.status) })
@@ -172,7 +167,8 @@ function shellLabel(
 }
 
 function commandLabel(command: string, status: StepStatus): string {
-  return t(COMMAND_LABELS[status].named, { command: clip(command, COMMAND_MAX) })
+  const label = clip(command, COMMAND_MAX)
+  return status === 'error' ? t('chat.step.failedCommand', { command: label }) : label
 }
 
 function fileLabel(key: MessageKey, args: Record<string, unknown>): string | null {
@@ -303,7 +299,9 @@ function iconFor(tool: string): IconName {
 }
 
 function genericLabel(tool: string, status: StepStatus): string {
-  return t(SHELL_TOOLS.has(tool) ? COMMAND_LABELS[status].unnamed : genericKey(tool))
+  if (SHELL_TOOLS.has(tool))
+    return t(status === 'error' ? 'chat.step.failedACommand' : 'chat.step.command')
+  return t(genericKey(tool))
 }
 
 function genericKey(tool: string): MessageKey {

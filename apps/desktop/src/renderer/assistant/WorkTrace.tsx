@@ -15,6 +15,12 @@ import {
 } from './work'
 import { useT } from '../i18n'
 
+const STEP_STATUS_LABEL = {
+  running: 'chat.step.statusRunning',
+  done: 'chat.step.statusDone',
+  error: 'chat.step.statusError',
+} as const
+
 function LiveSubagentButton({
   liveStep,
   sessionKey,
@@ -47,11 +53,13 @@ function LiveStepLine({ liveStep, status }: { liveStep: LiveStepSummary | null; 
     <div
       className={thinking ? 'work-live-step work-live-thinking' : 'work-live-step'}
       data-testid={thinking ? 'work-live-thinking' : 'work-live-step'}
+      data-status={liveStep ? 'running' : undefined}
     >
       {liveStep ? <Icon name={liveStep.icon} size={14} /> : <span hidden />}
       <span className="step-title">
         {liveStep ? liveStep.label : (status ?? t('chat.work.thinking'))}
       </span>
+      {liveStep && <span className="sr-only">{t('chat.step.statusRunning')}</span>}
       <span className="work-live-detail" hidden={!liveStep?.detail}>
         {liveStep?.detail ?? ''}
       </span>
@@ -78,7 +86,11 @@ function StepRowView({ step }: { step: RunStep }) {
   return (
     <Collapsible.Root asChild>
       <li className="step" data-status={step.status}>
-        <Collapsible.Trigger className="step-row" disabled={!hasDetail}>
+        <Collapsible.Trigger
+          className="step-row"
+          disabled={!hasDetail}
+          aria-description={t(STEP_STATUS_LABEL[step.status])}
+        >
           <Icon name={face.icon} size={14} />
           <span className="step-title">{face.label}</span>
           {hasDetail && <Icon name="chevronDown" size={12} />}

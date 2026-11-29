@@ -1963,8 +1963,8 @@ button.mention-chip:focus-visible {
   color: var(--text-quaternary);
 }
 
-.step-row > .step-title {
-  flex: 1;
+.step-row > .icon:nth-child(3) {
+  margin-inline-start: auto;
 }
 
 .work-live-detail {
