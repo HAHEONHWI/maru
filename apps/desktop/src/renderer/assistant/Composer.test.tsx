@@ -255,17 +255,32 @@ describe('Composer', () => {
     revoke.mockRestore()
   })
 
-  it('keeps Queue next to Stop while a run is active, and Stop aborts', () => {
+  it('shows only Stop until a running chat has a follow-up to queue', () => {
     const { onAbort, onSend, input } = renderComposer({ running: true })
-    expect(screen.getByRole('button', { name: 'Queue message' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(onAbort).toHaveBeenCalledOnce()
 
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSend).not.toHaveBeenCalled()
+
     fireEvent.change(input, { target: { value: 'Follow up' } })
+    expect(screen.getByRole('button', { name: 'Queue message' })).toHaveProperty('disabled', false)
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onSend).toHaveBeenCalledExactlyOnceWith('Follow up', [])
+    expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull()
+  })
+
+  it('shows Queue for attachments without text during a running chat', () => {
+    const { onSend } = renderComposer({ running: true })
+    const file = new File(['Follow up'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Queue message' }))
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [file])
+    expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull()
   })
 
   it('shows a compact reply strip, clears it with Esc, and keeps focus in the textarea', () => {
