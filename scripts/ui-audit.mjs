@@ -407,7 +407,7 @@ export const STATES = [
     id: "composer-model-overridden",
     scenario: "default",
     enter: ["composer-model", "overridden"],
-    reveal: ".composer-model-reset",
+    reveal: ".composer-model",
   },
   {
     id: "composer-model-menu-server",
@@ -2067,7 +2067,7 @@ export async function enterState(action, arg, mac) {
     bot.click();
     const trigger = await wait(
       () =>
-        [...document.querySelectorAll("button[aria-label='Model and effort: GPT-5 · Medium']")].find(
+        [...document.querySelectorAll("button[aria-label='Model and effort: GPT-5 Medium']")].find(
           (button) => button.getAttribute("aria-haspopup") === "menu" && button.offsetParent,
         ),
       "model menu",
@@ -3597,7 +3597,9 @@ export async function enterState(action, arg, mac) {
   }
   if (action === "reply-strip") {
     const button = await wait(
-      () => document.querySelector(".message[data-role='user'] button[aria-label='Reply (R)']"),
+      () =>
+        [...document.querySelectorAll(".message[data-role='assistant'] button[aria-label='Reply (R)']")]
+          .find((button) => button.offsetParent),
       "Reply",
     );
     button.click();

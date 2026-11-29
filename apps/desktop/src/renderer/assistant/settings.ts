@@ -107,7 +107,6 @@ function apply(appearance: Appearance): void {
     : bgSidebar
   root.dataset['theme'] = theme
   root.dataset['material'] = appearance.material
-  root.dataset['accentInk'] = ink === 'var(--ink-dark)' ? 'dark' : 'light'
   root.style.setProperty('--accent', appearance.accent)
   root.style.setProperty('--on-accent', ink)
   root.style.setProperty('--bg', bg)

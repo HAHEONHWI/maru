@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 const motionCss = readFileSync(new URL('./renderer/assistant/motion.css', import.meta.url), 'utf8')
 const tokensCss = readFileSync(new URL('./renderer/assistant/tokens.css', import.meta.url), 'utf8')
+const workTraceCss = readFileSync(
+  new URL('./renderer/assistant/work-trace.css', import.meta.url),
+  'utf8',
+)
 
 describe('motion system', () => {
   it('defines the shared duration and easing tokens', () => {
@@ -104,5 +108,19 @@ describe('motion system', () => {
     expect(motionCss).toMatch(/@keyframes motion-dot-wave\s*\{[\s\S]*?opacity:\s*0\.4/)
     const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduced).toMatch(/\.typing-row-dot\s*\{[^}]*animation:\s*none;[^}]*opacity:\s*1/)
+  })
+
+  it('scopes work trace motion to animated settings and running labels', () => {
+    expect(workTraceCss).toContain("[data-state='closed']:not([hidden])")
+    expect(workTraceCss).toContain('@media (prefers-reduced-motion: no-preference)')
+    expect(workTraceCss).toContain('--work-shimmer-peak: var(--ink-light)')
+    expect(workTraceCss).toContain('animation: motion-work-shimmer 1.8s linear infinite')
+    expect(workTraceCss).toContain('background-position: 135% 0')
+    expect(workTraceCss).toContain(".step[data-status='running'] > .step-row:hover:not(:disabled)")
+    const reduced = workTraceCss.slice(
+      workTraceCss.indexOf('@media (prefers-reduced-motion: reduce), (forced-colors: active)'),
+    )
+    expect(reduced).toContain('animation: none')
+    expect(reduced).toContain('transition-property: none')
   })
 })

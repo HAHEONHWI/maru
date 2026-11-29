@@ -256,8 +256,8 @@
 .collection-toolbar button:focus-visible,
 .collection-tab:focus-visible,
 .collection-open:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .collection-input:focus-visible,

@@ -276,7 +276,7 @@ describe('WorkTrace', () => {
     render(<WorkTrace work={work({ steps: [step] })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
-    expect(line.textContent).toBe('Thinking')
+    expect(line.textContent).toBe('Thinking…')
     expect(line.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
     expect(screen.queryByText('Exec ls notes')).toBeNull()
     expect(screen.queryByTestId('work-live-step')).toBeNull()
@@ -288,7 +288,7 @@ describe('WorkTrace', () => {
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
     const mark = line.querySelector('.status-mark')
-    expect(title?.textContent).toBe('Thinking')
+    expect(title?.textContent).toBe('Thinking…')
 
     const searching: RunStep = {
       id: 'call-search',

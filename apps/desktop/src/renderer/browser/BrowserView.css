@@ -195,13 +195,9 @@
   cursor: pointer;
 }
 
-.browser-view-state button:hover {
-  background: var(--bg-hover);
-}
-
+.browser-view-state button:hover,
 .browser-view-state button:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 2px;
+  background: var(--bg-hover);
 }
 
 .browser-view-suggestions {

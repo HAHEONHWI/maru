@@ -424,6 +424,7 @@ export function Composer({
             rows={1}
             value={text}
             placeholder={placeholder}
+            spellCheck={false}
             aria-label={placeholder}
             aria-autocomplete={hasMentionPicker ? 'list' : undefined}
             aria-haspopup={hasMentionPicker ? 'listbox' : undefined}
@@ -465,7 +466,16 @@ export function Composer({
           {leading}
           <span className="composer-row-spacer" />
           {trailing}
-          {!compact && <IconButton label={t('composer.voiceInput')} icon="mic" disabled />}
+          {!compact && (
+            <IconButton
+              className="icon-button composer-voice-button"
+              label={t('composer.voiceInput')}
+              icon="mic"
+              iconSize={14}
+              size="sm"
+              disabled
+            />
+          )}
           {running && (
             <IconButton
               className="send-button"
@@ -473,25 +483,27 @@ export function Composer({
               data-state={stopping ? 'stopping' : undefined}
               label={stopping ? t('composer.stopping') : t('composer.stop')}
               icon="stop"
-              iconSize={16}
+              iconSize={compact ? 14 : 18}
               disabled={stopping}
               onClick={onAbort}
             />
           )}
-          <IconButton
-            type="submit"
-            className="send-button"
-            label={
-              running
-                ? (runningSendLabel ?? t('composer.queueMessage'))
-                : intent?.kind === 'edit'
-                  ? t('composer.sendEdited')
-                  : t('composer.send')
-            }
-            icon="arrowUp"
-            iconSize={16}
-            disabled={!canSend}
-          />
+          {(compact || !running || canSend) && (
+            <IconButton
+              type="submit"
+              className="send-button"
+              label={
+                running
+                  ? (runningSendLabel ?? t('composer.queueMessage'))
+                  : intent?.kind === 'edit'
+                    ? t('composer.sendEdited')
+                    : t('composer.send')
+              }
+              icon="arrowUp"
+              iconSize={14}
+              disabled={!canSend}
+            />
+          )}
         </div>
       </div>
     </form>

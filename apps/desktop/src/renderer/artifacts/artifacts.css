@@ -120,8 +120,8 @@
 .documents-restore:focus-visible,
 .documents-open:focus-visible,
 .documents-add-property:focus-visible {
-  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .documents-title:focus-visible,

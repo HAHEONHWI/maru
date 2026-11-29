@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { MANIFEST_DEFAULT_CHAT, compactModelName, shownEffort, shownModelRef } from './chat-default'
+import {
+  MANIFEST_DEFAULT_CHAT,
+  compactModelName,
+  displayModelName,
+  shownEffort,
+  shownModelRef,
+} from './chat-default'
 
 describe('chat default', () => {
   it('matches the shipped catalog default', () => {
@@ -21,6 +27,13 @@ describe('chat default', () => {
     expect(compactModelName('Claude Sonnet')).toBe('Sonnet')
     expect(compactModelName('GPT-5')).toBe('GPT-5')
     expect(compactModelName('  Claude Haiku 5.5  ')).toBe('Haiku 5.5')
+  })
+
+  it('hyphenates numeric GPT names and preserves existing model names', () => {
+    expect(displayModelName('GPT 5.6 Luna')).toBe('GPT-5.6 Luna')
+    expect(displayModelName('GPT 6 Sol')).toBe('GPT-6 Sol')
+    expect(displayModelName('GPT-5')).toBe('GPT-5')
+    expect(displayModelName('Claude Opus 5.5')).toBe('Claude Opus 5.5')
   })
 
   it('picks the override, then the bot, then the manifest model, then the only model', () => {

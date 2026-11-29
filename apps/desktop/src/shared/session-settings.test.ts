@@ -81,9 +81,14 @@ it('labels thinking levels for people', () => {
 describe('in Korean', () => {
   afterEach(() => setCurrentLanguage('en'))
 
-  it('labels thinking levels and permission modes in Korean', () => {
+  it('keeps thinking levels in English and localizes permission modes', () => {
     setCurrentLanguage('ko', ['ko-KR'])
-    expect(thinkingLabel('xhigh')).toBe('매우 높음')
+    expect(['low', 'medium', 'high', 'xhigh'].map(thinkingLabel)).toEqual([
+      'Low',
+      'Medium',
+      'High',
+      'Extra high',
+    ])
     expect(thinkingLabel('custom')).toBe('Custom')
     expect(permissionItems('guarded', { ok: true })[0]?.label).toBe('기본값 (먼저 묻기)')
     expect(controlAccess(false).model).toEqual({

@@ -10,7 +10,7 @@
   transition: background var(--duration-fast) var(--easing-sharp);
 }
 
-.sidebar-footer-update:hover:not(:disabled) {
+.sidebar-footer-update:is(:hover, :focus-visible):not(:disabled) {
   background: var(--bg-primary-hover);
 }
 
@@ -25,9 +25,4 @@
 .sidebar-footer-update .spinner {
   border-color: currentColor;
   border-top-color: transparent;
-}
-
-.sidebar-footer-update:focus-visible {
-  outline: var(--focus-ring-width) solid var(--border-focus-primary);
-  outline-offset: var(--focus-ring-offset);
 }

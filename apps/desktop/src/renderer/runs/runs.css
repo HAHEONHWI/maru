@@ -49,8 +49,7 @@
 }
 
 .runs-inline-link:focus-visible {
-  outline: var(--focus-ring-width, 2px) solid var(--accent, Highlight);
-  outline-offset: var(--focus-ring-offset, 2px);
+  text-decoration-thickness: 2px;
 }
 
 .runs-error {
@@ -196,11 +195,6 @@
   background: var(--bg-chrome, Canvas);
 }
 
-.runs-terminal-frame:focus-within {
-  outline: var(--focus-ring-width, 2px) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset, 1px);
-}
-
 .runs-terminal-screen {
   position: absolute;
   inset: var(--space-2, 8px);
@@ -265,7 +259,7 @@
   color: var(--text-inverted);
 }
 
-.runs-button-primary:hover:not(:disabled) {
+.runs-button-primary:is(:hover, :focus-visible):not(:disabled) {
   background: var(--bg-primary-hover);
 }
 
@@ -281,11 +275,13 @@
 
 .runs-row:focus-visible,
 .runs-button:focus-visible,
-.runs-chip:focus-visible,
-.runs-link:focus-visible,
-.runs-dialog:focus-visible {
-  outline: var(--focus-ring-width, 2px) solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: var(--focus-ring-offset, 1px);
+.runs-chip:focus-visible {
+  background-color: var(--bg-hover, ButtonFace);
+}
+
+.runs-link:focus-visible {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .runs-dialog-overlay {

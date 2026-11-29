@@ -10,6 +10,7 @@ import type {
   Result,
 } from '@chaeyn/maru-protocol'
 import { mainSessionKey } from '../../shared/assistant'
+import { displayModelName } from '../../shared/chat-default'
 import {
   NO_NEW_BOT_MODELS,
   type ModelChain,
@@ -112,7 +113,7 @@ export function serverControlsView(input: {
   const models: ModelOption[] = ordered.flatMap(({ list, account }) => {
     const group = account ? `${accountKindLabel(account)} · ${account.label}` : list.account
     return list.models.map((model) => {
-      const readable = model.name ?? model.label ?? model.id
+      const readable = displayModelName(model.name ?? model.label ?? model.id)
       return {
         ref: `${list.account}/${model.id}`,
         name: named ? `${readable} · ${account?.label ?? list.account}` : readable,

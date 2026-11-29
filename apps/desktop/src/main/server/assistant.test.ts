@@ -484,6 +484,78 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
   })
 })
 
+describe('Maru Server chat: a send whose answer is lost', () => {
+  const checked = (h: Awaited<ReturnType<typeof setup>>) =>
+    h.pushes.flatMap((push) => (push.type === 'send-checked' ? [push] : []))
+
+  it('confirms a message the server stored after the connection came back', async () => {
+    const h = await setup()
+    h.server.beforeCall = (request) => {
+      if (request.method !== 'conversation.send') return
+      h.server.beforeCall = null
+      h.server.cut()
+    }
+
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'Hello',
+      files: [],
+      clientKey: 'key-1',
+    })
+    expect(sent).toMatchObject({ ok: false, unconfirmed: true })
+    await until(() => checked(h).length === 1)
+    expect(checked(h)).toEqual([
+      { type: 'send-checked', sessionKey: KEY, clientKey: 'key-1', stored: true },
+    ])
+    expect(h.server.messages(CONVERSATION).map((row) => row.id)).toEqual(['key-1'])
+  })
+
+  it('reports a message the server never got, and a retry with the same key posts it once', async () => {
+    const h = await setup()
+    h.server.beforeCall = (request) => {
+      if (request.method !== 'conversation.send') return
+      h.server.beforeCall = null
+      h.server.failNext = 'conversation.send'
+      h.server.cut()
+    }
+
+    const input = { sessionKey: KEY, text: 'Hello', files: [], clientKey: 'key-1' }
+    expect(await h.chat.send(input)).toMatchObject({ ok: false, unconfirmed: true })
+    await until(() => checked(h).length === 1)
+    expect(checked(h)[0]).toMatchObject({ clientKey: 'key-1', stored: false })
+    expect(h.server.messages(CONVERSATION)).toEqual([])
+
+    expect(await h.chat.send(input)).toEqual({ ok: true, runId: 'turn-key-1' })
+    expect(await h.chat.send(input)).toEqual({ ok: true, runId: 'turn-key-1' })
+    expect(h.server.messages(CONVERSATION).map((row) => row.id)).toEqual(['key-1'])
+  })
+
+  it('checks at once when the server answers unavailable without a reconnect', async () => {
+    const h = await setup()
+    h.server.failNext = 'conversation.send'
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'Hello',
+      files: [],
+      clientKey: 'key-1',
+    })
+    expect(sent).toMatchObject({ ok: false, unconfirmed: true })
+    await until(() => checked(h).length === 1)
+    expect(checked(h)[0]).toMatchObject({ clientKey: 'key-1', stored: false })
+    expect(h.server.hellos).toHaveLength(1)
+  })
+
+  it('keeps a plain failure when the send has no client key', async () => {
+    const h = await setup()
+    h.server.failNext = 'conversation.send'
+    expect(await h.chat.send({ sessionKey: KEY, text: 'x', files: [] })).toEqual({
+      ok: false,
+      error: 'conversation.send failed',
+    })
+    expect(checked(h)).toEqual([])
+  })
+})
+
 describe('Maru Server chat: bots', () => {
   it('lists the starter templates and creates a bot from one', async () => {
     const h = await setup()

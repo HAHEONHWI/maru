@@ -4,3 +4,15 @@
   gap: var(--space-1);
   min-width: 0;
 }
+
+.composer-model .control-chip:not([aria-disabled='true'], [data-tone='warning']) {
+  color: var(--text-primary);
+}
+
+.composer-model-effort {
+  flex-shrink: 0;
+}
+
+.control-chip:not([aria-disabled='true']) .composer-model-effort {
+  color: var(--text-secondary);
+}

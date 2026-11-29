@@ -165,9 +165,7 @@ describe('a Maru Server bot’s messages', () => {
 
   it('edits and resends the last message through conversation.edit', async () => {
     const { server, log, composer } = await serverPanel()
-    fireEvent.click(
-      within(messageEl(log, 'q-2')).getByRole('button', { name: 'Edit and resend (E)' }),
-    )
+    fireEvent.keyDown(messageEl(log, 'q-2'), { key: 'e' })
     expect(composer.value).toBe('Block Tuesday')
     fireEvent.change(composer, { target: { value: 'Block Wednesday' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send edited message' }))

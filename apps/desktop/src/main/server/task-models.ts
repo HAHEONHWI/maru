@@ -7,6 +7,7 @@ import type {
   TaskModels,
   TaskPatch,
 } from '@chaeyn/maru-protocol'
+import { displayModelName } from '../../shared/chat-default'
 import {
   emptyTaskModels,
   taskProviderIcon,
@@ -51,7 +52,7 @@ function choicesOf(cache: Cache): TaskModelChoice[] {
       choices.push({
         account: account.id,
         model: model.id,
-        name: model.name ?? model.label ?? model.id,
+        name: displayModelName(model.name ?? model.label ?? model.id),
         efforts: [...model.efforts],
         images: model.images,
         icon: taskProviderIcon(account),

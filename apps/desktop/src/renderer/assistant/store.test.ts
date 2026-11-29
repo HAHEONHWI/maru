@@ -7,6 +7,7 @@ import type {
   Message,
   Run,
   SendInput,
+  SendResult,
   Session,
   SessionHistory,
   Subagent,
@@ -768,6 +769,82 @@ describe('createAssistantStore', () => {
     expect(store.getState().compose).toMatchObject({ kind: 'edit', sessionKey: mainKey })
   })
 
+  describe('a send whose answer is lost', () => {
+    async function lossy(results: SendResult[]) {
+      let push: (event: AssistantPush) => void = () => undefined
+      const send = vi.fn(
+        async (_input: SendInput): Promise<SendResult> =>
+          (results.length > 1 ? results.shift() : results[0]) ?? { ok: true, runId: 'run-2' },
+      )
+      const api = {
+        ...stubApi(),
+        send,
+        subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+          push = listener
+          return () => undefined
+        }),
+      } satisfies AssistantApi
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().transcripts[mainKey]?.status).toBe('ready'))
+      await store.send('hello', [], mainKey)
+      const clientKey = send.mock.calls[0]?.[0].clientKey ?? ''
+      const rows = () => store.getState().outbox[mainKey] ?? []
+      const bubbles = () =>
+        selectTimeline(store.getState(), 0).filter((item) => item.kind === 'bubble')
+      return { store, send, push: (event: AssistantPush) => push(event), clientKey, rows, bubbles }
+    }
+
+    const lost: SendResult = { ok: false, error: 'the server stopped answering', unconfirmed: true }
+
+    it('keeps one row and no Not sent when the server stored the message', async () => {
+      const h = await lossy([lost])
+      expect(h.clientKey).toMatch(/^[0-9a-f-]{36}$/)
+      expect(h.rows()[0]?.delivery).toEqual({ state: 'unconfirmed', error: lost.error })
+
+      h.push({ type: 'send-checked', sessionKey: mainKey, clientKey: h.clientKey, stored: true })
+      expect(h.rows()[0]?.delivery).toEqual({ state: 'delivered' })
+
+      h.store.dispatch({
+        type: 'transcript',
+        sessionKey: mainKey,
+        transcript: { status: 'ready', messages: [message(h.clientKey, 'user', 'hello', 100)] },
+      })
+      expect(h.rows()).toEqual([])
+      expect(h.bubbles()).toHaveLength(1)
+      expect(h.bubbles()[0]).toMatchObject({ key: h.clientKey, delivery: { state: 'delivered' } })
+    })
+
+    it('shows Not sent with Retry when the server never got it, and retries with the same key', async () => {
+      const h = await lossy([lost, { ok: true, runId: 'run-2' }])
+      h.push({ type: 'send-checked', sessionKey: mainKey, clientKey: h.clientKey, stored: false })
+      expect(h.rows()[0]?.delivery).toEqual({ state: 'failed', error: lost.error, retryable: true })
+
+      const id = h.rows()[0]?.message.id ?? ''
+      await h.store.resend(mainKey, id)
+      await h.store.resend(mainKey, id)
+      expect(h.send.mock.calls.map(([input]) => input.clientKey)).toEqual([
+        h.clientKey,
+        h.clientKey,
+      ])
+      expect(h.rows()[0]?.delivery).toEqual({ state: 'delivered' })
+    })
+
+    it('drops a failed row once the server’s copy with the same key loads', async () => {
+      const h = await lossy([{ ok: false, error: 'refused' }])
+      expect(h.rows()[0]?.delivery).toEqual({ state: 'failed', error: 'refused', retryable: true })
+      h.store.dispatch({
+        type: 'transcript',
+        sessionKey: mainKey,
+        transcript: {
+          status: 'ready',
+          messages: [message(h.clientKey, 'user', 'hello (edited by server)', 100)],
+        },
+      })
+      expect(h.rows()).toEqual([])
+    })
+  })
+
   it('sends to a named session before any chat is open', async () => {
     const api = stubApi()
     const store = createAssistantStore(api)
@@ -1111,6 +1188,7 @@ describe('createAssistantStore', () => {
 
     expect(api.send).toHaveBeenCalledWith({
       sessionKey: childKey,
+      clientKey: expect.any(String),
       text: 'Also check shipping',
       files: [],
     })

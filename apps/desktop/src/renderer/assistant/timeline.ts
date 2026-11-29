@@ -20,11 +20,15 @@ import { readSystemEvent, type SystemEvent } from './sysEvents'
 import { formatDateTime, t } from '../i18n'
 
 export type Delivery =
-  { state: 'delivered' } | { state: 'sending' } | { state: 'failed'; error: string }
+  | { state: 'delivered' }
+  | { state: 'sending' }
+  | { state: 'unconfirmed'; error: string }
+  | { state: 'failed'; error: string; retryable?: true }
 
 export type TimelineEntry = {
   message: Message
   delivery: Delivery
+  clientKey?: string
   speakerAgentId?: string | null
   source?: 'group' | 'direct'
   sessionKey?: string
@@ -69,7 +73,7 @@ export type TimelineItem =
     }
   | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
-  | { kind: 'streaming-run'; key: string; run: Run }
+  | { kind: 'streaming-run'; key: string; run: Run; statusInWork?: true }
   | {
       kind: 'typing'
       key: string
@@ -685,8 +689,18 @@ export function buildTimeline(input: {
     } else if (!isHiddenBubble(entry)) pushMessage(entry)
   })
   pushUnits(entries.length)
-  if (input.draft && input.draft.draft.trim() !== '') {
-    items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
+  const draft = input.draft
+  if (draft && draft.draft.trim() !== '') {
+    const statusInWork = items.some(
+      (item) =>
+        item.kind === 'work' && item.key === `work-${draft.runId}` && item.work.state === 'running',
+    )
+    items.push({
+      kind: 'streaming-run',
+      key: `run-${draft.runId}`,
+      run: draft,
+      ...(statusInWork ? { statusInWork: true } : {}),
+    })
   }
   return items
 }

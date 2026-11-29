@@ -1,5 +1,17 @@
 import { defineMessages } from '../core'
 
+const effortLabels = {
+  'models.thinking.off': 'Off',
+  'models.thinking.none': 'None',
+  'models.thinking.auto': 'Auto',
+  'models.thinking.minimal': 'Minimal',
+  'models.thinking.low': 'Low',
+  'models.thinking.medium': 'Medium',
+  'models.thinking.high': 'High',
+  'models.thinking.xhigh': 'Extra high',
+  'models.thinking.max': 'Max',
+} as const
+
 export const models = defineMessages(
   {
     'models.lede': 'Shared across all bots. Every bot uses these model accounts.',
@@ -27,15 +39,7 @@ export const models = defineMessages(
     'models.permission.defaultDetail': 'Follows the agent’s setting on {host}.',
     'models.connectToChange': 'Connect to Maru Server to change this.',
 
-    'models.thinking.off': 'Off',
-    'models.thinking.none': 'None',
-    'models.thinking.auto': 'Auto',
-    'models.thinking.minimal': 'Minimal',
-    'models.thinking.low': 'Low',
-    'models.thinking.medium': 'Medium',
-    'models.thinking.high': 'High',
-    'models.thinking.xhigh': 'Extra high',
-    'models.thinking.max': 'Max',
+    ...effortLabels,
 
     'models.chain.invalid': 'Invalid model chain',
     'models.chain.pickBot': 'Pick a bot',
@@ -346,15 +350,7 @@ export const models = defineMessages(
     'models.permission.defaultDetail': '{host}의 에이전트 설정을 따라요.',
     'models.connectToChange': '바꾸려면 Maru Server에 연결하세요.',
 
-    'models.thinking.off': '끔',
-    'models.thinking.none': '없음',
-    'models.thinking.auto': '자동',
-    'models.thinking.minimal': '최소',
-    'models.thinking.low': '낮음',
-    'models.thinking.medium': '보통',
-    'models.thinking.high': '높음',
-    'models.thinking.xhigh': '매우 높음',
-    'models.thinking.max': '최대',
+    ...effortLabels,
 
     'models.chain.invalid': '모델 체인이 올바르지 않아요',
     'models.chain.pickBot': '봇을 선택하세요',

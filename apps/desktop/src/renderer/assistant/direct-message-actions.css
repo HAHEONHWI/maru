@@ -1,0 +1,35 @@
+.conversation
+  .message[data-direct-actions][data-delivery='delivered']
+  > .message-actions
+  > .message-toolbar {
+  --message-toolbar-icon-size: 11px;
+  gap: 0;
+}
+
+.message[data-direct-actions] > .message-actions [data-toolbar-item] > .icon {
+  width: var(--message-toolbar-icon-size);
+  height: var(--message-toolbar-icon-size);
+}
+
+.message[data-direct-actions] > .message-actions .icon-button[data-toolbar-item] {
+  padding: var(--space-quarter);
+  background-clip: content-box;
+}
+
+.message[data-direct-actions] > .message-actions > .message-time {
+  font-size: var(--text-2xs);
+}
+
+.message[data-direct-actions='reply'] > .message-actions > .message-toolbar {
+  --reply-action-offset: calc(
+    (var(--message-toolbar-icon-size) - var(--size-control-sm)) / 2 - var(--space-1)
+  );
+  margin-inline-start: var(--reply-action-offset);
+}
+
+.conversation:not([data-kind='agent'])
+  .message[data-direct-actions='reply']
+  > .message-actions
+  > .message-toolbar {
+  margin-inline-start: calc(var(--space-4) + var(--reply-action-offset));
+}

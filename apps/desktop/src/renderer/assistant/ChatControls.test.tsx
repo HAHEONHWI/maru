@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import { NO_OVERRIDES, type ControlsView, type PatchResult } from '../../shared/session-settings'
@@ -103,14 +103,17 @@ const open = async (name: RegExp) => {
 }
 
 describe('chat controls', () => {
-  it('shows the chat’s current model and effort, and no permission picker', async () => {
+  it('shows the model and effort as separate labels without a chevron', async () => {
     setup()
     await act(async () => undefined)
 
-    expect(screen.getByRole('button', { name: 'Model and effort: Model A · High' })).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Model and effort: Model A High' })
+    expect(within(button).getByText('Model A')).toBeTruthy()
+    expect(within(button).getByText('High')).toBeTruthy()
+    expect(button.querySelector('svg')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reset model and effort' })).toBeNull()
     await open(/^Model and effort:/)
-    expect(screen.getByRole('menuitem', { name: 'Use default (Model A · Medium)' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Use default (Model A Medium)' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Reasoning effort:/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
   })
@@ -120,7 +123,7 @@ describe('chat controls', () => {
     await act(async () => undefined)
 
     await open(/^Model and effort:/)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Use default (Model A · Medium)' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use default (Model A Medium)' }))
     await act(async () => undefined)
 
     expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', {
@@ -138,7 +141,7 @@ describe('chat controls', () => {
     await act(async () => undefined)
 
     expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', { model: 'acme/b' })
-    expect(screen.getByRole('button', { name: 'Model and effort: Model B · High' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model and effort: Model B High' })).toBeTruthy()
   })
 
   it('puts the old value back and says why when Maru Server rejects a change', async () => {
@@ -151,7 +154,7 @@ describe('chat controls', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Model B' }))
     await act(async () => undefined)
 
-    expect(screen.getByRole('button', { name: 'Model and effort: Model A · High' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model and effort: Model A High' })).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain('cannot apply the model while active')
   })
 
@@ -175,14 +178,14 @@ describe('chat controls', () => {
       thinkingLevel: null,
       permissionMode: null,
     })
-    expect(screen.getByRole('button', { name: 'Model and effort: Model A · Medium' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Model and effort: Model A Medium' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Reset model and effort' })).toBeNull()
     await open(/^Model and effort:/)
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Extra high' }))
     await act(async () => undefined)
 
     expect(
-      screen.getByRole('button', { name: 'Model and effort: Model A · Extra high' }),
+      screen.getByRole('button', { name: 'Model and effort: Model A Extra high' }),
     ).toBeTruthy()
     expect(JSON.parse(screen.getByTestId('settings').textContent ?? '').thinkingLevel).toBe('xhigh')
     expect(api.patchSession).not.toHaveBeenCalled()

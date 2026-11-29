@@ -128,7 +128,7 @@ labeled "Nightly build" when the installed version matches `-nightly.<digits>`
 
 Tagged release (`desktop-build`):
 
-- mac: zip, the versioned DMG named by the updater yml, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps, `support.json`
+- mac: zip, the versioned DMG named by the updater yml, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, the zip blockmap, `support.json`. The DMG blockmap is not uploaded: the mac updater downloads the zip and uses only its blockmap
 - Objects under `desktop/<tag>/` and overwrite `desktop/0/latest/`
 - `<tag>` always starts with `v` (`desktop/v0.2.0-beta.2/`), also for a channel build whose
   version has none, because the installer asks for `desktop/v<version>/`
@@ -152,7 +152,22 @@ Beta (`desktop-beta-build`):
 - Manual `workflow_dispatch` only (main or a release branch ref)
 
 `scripts/publish-desktop-r2.sh <tag> mac [latest|nightly|beta]`
-selects the feed prefix (`desktop/0/latest` by default). It does not mirror to `desktop/dev`.
+selects the feed prefix (`desktop/0/latest` by default). It does not mirror to `desktop/dev`. It ends with one line that
+counts the objects and bytes it uploaded.
+
+The GitHub Actions artifact of a build is a fallback only. It is uploaded when the
+R2 publish step failed (R2 secrets absent included) or was skipped after a good
+package, as in a `desktop-build` dispatch on a branch. It holds one DMG (the stable
+name) with its `.sha256`, the zip, the zip blockmap, and the updater ymls.
+
+After a successful Beta or Nightly publish, `scripts/prune-desktop-r2.mjs --channel
+<beta|nightly> --keep 3` keeps the newest three `desktop/v<version>/` folders of that
+pre-release channel. It never touches a stable `desktop/vX.Y.Z/` folder or anything
+outside `desktop/v*-<channel>.<n>/`, and it never deletes a version that any
+`desktop/0/<channel>/*.yml` names (its `version` field or any pre-release version in
+its text). Without a feed yml it refuses to run. It is a dry run unless `--apply` is
+passed; the workflows pass `--apply` only when the repository variable
+`R2_PRUNE_APPLY` is `true`. A prune failure does not fail the build.
 
 The script reads `url` and `path` from each updater yml it uploads (`latest-mac.yml`,
 and `beta-mac.yml`, `nightly-mac.yml`, or `dev-mac.yml` when that file was built).

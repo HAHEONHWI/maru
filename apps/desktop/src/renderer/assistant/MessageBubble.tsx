@@ -27,6 +27,7 @@ import { writeClipboardText } from '../clipboard'
 import { showToast } from './toasts'
 import { Hint, IconButton } from './ui'
 import { t, useT } from '../i18n'
+import './direct-message-actions.css'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
@@ -193,11 +194,14 @@ export const Bubble = memo(function Bubble({
 }) {
   const t = useT()
   const thread = useContext(ThreadContext)
-  const { actions, mentionMembers, mentionTeams } = thread
+  const { actions, compactDirectActions, mentionMembers, mentionTeams } = thread
   const marks = mentionMembers.length > 0 || mentionTeams.length > 0
   const agents = useAssistantSelector(selectIndexAgents)
   const container = usePortalContainer()
   const role = message.role === 'user' ? 'user' : 'assistant'
+  const ownerTurn = isOwnerUserTurn(message)
+  const compactSent = compactDirectActions && ownerTurn
+  const messageElement = useRef<HTMLElement>(null)
   const { copied, copy } = useCopy(thread.announce)
   const [reactOpen, setReactOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -212,7 +216,7 @@ export const Bubble = memo(function Bubble({
     speakerAgentId ?? '',
     speakerAgent?.name ?? speakerAgentId ?? '',
   )
-  const namedForeign = role === 'user' && !isOwnerUserTurn(message)
+  const namedForeign = role === 'user' && !ownerTurn
   const sender =
     speakerAgentId && role === 'assistant'
       ? message.senderName?.trim() || speakerAppearance.displayName || speakerAgentId
@@ -267,7 +271,7 @@ export const Bubble = memo(function Bubble({
       ),
     })
 
-  if (delivered && actions)
+  if (!compactSent && delivered && actions)
     button('reply', t('chat.message.replyShortcut'), 'reply', () => actions.reply(message))
   button(
     'copy',
@@ -275,11 +279,52 @@ export const Bubble = memo(function Bubble({
     copied ? 'check' : 'copy',
     copyMarkdown,
   )
-  if (delivered && actions) {
+  const reactionMenu = (trigger: ReactElement) => (
+    <DropdownMenu.Root open={reactOpen} onOpenChange={setReactOpen}>
+      {trigger}
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content
+          className="menu reaction-menu"
+          side="top"
+          align="start"
+          sideOffset={4}
+          aria-label={t('chat.message.reactions')}
+          onCloseAutoFocus={
+            compactSent
+              ? (event) => {
+                  event.preventDefault()
+                  messageElement.current?.focus()
+                }
+              : undefined
+          }
+        >
+          {REACTIONS.map((reaction) => {
+            const mine = views.some((view) => view.emoji === reaction.emoji && view.mine)
+            return (
+              <DropdownMenu.Item
+                key={reaction.emoji}
+                className="reaction-option"
+                aria-label={
+                  mine
+                    ? t('chat.message.removeReaction', { name: t(reaction.name) })
+                    : t(reaction.name)
+                }
+                data-mine={mine || undefined}
+                onSelect={() => actions?.react(message, reaction.emoji)}
+              >
+                {reaction.emoji}
+              </DropdownMenu.Item>
+            )
+          })}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+  if (!compactSent && delivered && actions) {
     items.push({
       key: 'react',
-      render: (props) => (
-        <DropdownMenu.Root open={reactOpen} onOpenChange={setReactOpen}>
+      render: (props) =>
+        reactionMenu(
           <Hint label={t('chat.message.addReactionShortcut')} side="top">
             <DropdownMenu.Trigger asChild>
               <button
@@ -293,94 +338,73 @@ export const Bubble = memo(function Bubble({
                 <Icon name="smile" size={14} />
               </button>
             </DropdownMenu.Trigger>
+          </Hint>,
+        ),
+    })
+  }
+  if (!compactSent && editable && actions)
+    button('edit', t('chat.message.editShortcut'), 'edit', () => actions.edit(message))
+  if (!compactSent && regenerable && actions) {
+    button('regenerate', t('chat.message.regenerateShortcut'), 'retry', () =>
+      actions.regenerate(message),
+    )
+  }
+  if (!compactSent)
+    items.push({
+      key: 'more',
+      render: (props) => (
+        <DropdownMenu.Root open={moreOpen} onOpenChange={setMoreOpen}>
+          <Hint label={t('common.more')} side="top">
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className="icon-button"
+                data-size="sm"
+                aria-label={t('chat.message.moreActions')}
+                data-toolbar-item=""
+                {...props}
+              >
+                <Icon name="more" size={14} />
+              </button>
+            </DropdownMenu.Trigger>
           </Hint>
           <DropdownMenu.Portal container={container}>
-            <DropdownMenu.Content
-              className="menu reaction-menu"
-              side="top"
-              align="start"
-              sideOffset={4}
-              aria-label={t('chat.message.reactions')}
-            >
-              {REACTIONS.map((reaction) => {
-                const mine = views.some((view) => view.emoji === reaction.emoji && view.mine)
-                return (
-                  <DropdownMenu.Item
-                    key={reaction.emoji}
-                    className="reaction-option"
-                    aria-label={
-                      mine
-                        ? t('chat.message.removeReaction', { name: t(reaction.name) })
-                        : t(reaction.name)
-                    }
-                    data-mine={mine || undefined}
-                    onSelect={() => actions.react(message, reaction.emoji)}
-                  >
-                    {reaction.emoji}
-                  </DropdownMenu.Item>
-                )
-              })}
+            <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={4}>
+              <DropdownMenu.Item className="menu-item" onSelect={copyMarkdown}>
+                <Icon name="copy" />
+                <span className="menu-item-title">{t('chat.message.copyMarkdown')}</span>
+                <span className="menu-item-detail">C</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className="menu-item" onSelect={copyPlain}>
+                <Icon name="file" />
+                <span className="menu-item-title">{t('chat.message.copyPlain')}</span>
+                <span className="menu-item-detail">Shift+C</span>
+              </DropdownMenu.Item>
+              {message.replyTo && (
+                <DropdownMenu.Item
+                  className="menu-item"
+                  disabled={!thread.has(message.replyTo.id)}
+                  onSelect={() => message.replyTo && thread.jumpTo(message.replyTo.id)}
+                >
+                  <Icon name="reply" />
+                  <span className="menu-item-title">{t('chat.message.jumpToQuote')}</span>
+                  <span className="menu-item-detail">J</span>
+                </DropdownMenu.Item>
+              )}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       ),
     })
-  }
-  if (editable && actions)
-    button('edit', t('chat.message.editShortcut'), 'edit', () => actions.edit(message))
-  if (regenerable && actions) {
-    button('regenerate', t('chat.message.regenerateShortcut'), 'retry', () =>
-      actions.regenerate(message),
-    )
-  }
-  items.push({
-    key: 'more',
-    render: (props) => (
-      <DropdownMenu.Root open={moreOpen} onOpenChange={setMoreOpen}>
-        <Hint label={t('common.more')} side="top">
-          <DropdownMenu.Trigger asChild>
-            <button
-              type="button"
-              className="icon-button"
-              data-size="sm"
-              aria-label={t('chat.message.moreActions')}
-              data-toolbar-item=""
-              {...props}
-            >
-              <Icon name="more" size={14} />
-            </button>
-          </DropdownMenu.Trigger>
-        </Hint>
-        <DropdownMenu.Portal container={container}>
-          <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={4}>
-            <DropdownMenu.Item className="menu-item" onSelect={copyMarkdown}>
-              <Icon name="copy" />
-              <span className="menu-item-title">{t('chat.message.copyMarkdown')}</span>
-              <span className="menu-item-detail">C</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item className="menu-item" onSelect={copyPlain}>
-              <Icon name="file" />
-              <span className="menu-item-title">{t('chat.message.copyPlain')}</span>
-              <span className="menu-item-detail">Shift+C</span>
-            </DropdownMenu.Item>
-            {message.replyTo && (
-              <DropdownMenu.Item
-                className="menu-item"
-                disabled={!thread.has(message.replyTo.id)}
-                onSelect={() => message.replyTo && thread.jumpTo(message.replyTo.id)}
-              >
-                <Icon name="reply" />
-                <span className="menu-item-title">{t('chat.message.jumpToQuote')}</span>
-                <span className="menu-item-detail">J</span>
-              </DropdownMenu.Item>
-            )}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
-    ),
-  })
 
   const time = formatFullDate(message.timestamp)
+  const timestamp = (
+    <Hint label={time} side="top">
+      <time className="message-time" dateTime={new Date(message.timestamp).toISOString()}>
+        {formatTime(message.timestamp)}
+      </time>
+    </Hint>
+  )
   const images = message.attachments.filter(isPreviewable)
   const files = message.attachments.filter((attachment) => !isPreviewable(attachment))
   const hasText = message.text.trim().length > 0
@@ -389,6 +413,16 @@ export const Bubble = memo(function Bubble({
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <article
+      ref={messageElement}
+      data-direct-actions={
+        delivered && compactDirectActions
+          ? compactSent
+            ? 'sent'
+            : role === 'assistant' && !message.error
+              ? 'reply'
+              : undefined
+          : undefined
+      }
       className="message"
       data-role={role}
       data-message-id={message.id}
@@ -460,19 +494,41 @@ export const Bubble = memo(function Bubble({
       <ReactionBar message={message} views={views} />
       <div className="message-actions" hidden={message.progressNote}>
         {delivery.state === 'failed' ? (
+          <>
+            <span className="message-note" role="status">
+              {t('chat.message.notSent', { error: delivery.error })}
+            </span>
+            {delivery.retryable && actions?.resend && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => actions.resend?.(message)}
+              >
+                {t('common.retry')}
+              </button>
+            )}
+          </>
+        ) : delivery.state === 'unconfirmed' ? (
           <span className="message-note" role="status">
-            {t('chat.message.notSent', { error: delivery.error })}
+            {t('chat.message.unconfirmed')}
           </span>
         ) : delivery.state === 'sending' ? (
           <span className="message-note">{t('chat.draft.sending')}</span>
         ) : (
           <>
+            {compactSent && timestamp}
             <Toolbar items={items} />
-            <Hint label={time} side="top">
-              <time className="message-time" dateTime={new Date(message.timestamp).toISOString()}>
-                {formatTime(message.timestamp)}
-              </time>
-            </Hint>
+            {!compactSent && timestamp}
+            {compactSent &&
+              actions &&
+              reactionMenu(
+                <DropdownMenu.Trigger
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  disabled
+                />,
+              )}
           </>
         )}
       </div>

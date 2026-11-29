@@ -10,6 +10,7 @@ import type { OlderStatus } from './olderHistory'
 import { isAtTrueBottom, PANE_SHOWN_EVENT } from './stickToBottom'
 import { Thread, type ThreadItem } from './Thread'
 import type { MessageActions } from './thread-context'
+import { buildTimeline } from './timeline'
 import { UiProvider } from './ui'
 
 function stubEnvironment(): AssistantEnvironment {
@@ -562,6 +563,29 @@ describe('Thread team activity row', () => {
 })
 
 describe('Thread live work line', () => {
+  it.each([true, false])(
+    'shows one thinking label while streaming (work trace: %s)',
+    (hasTrace) => {
+      const live = { ...run('Here is the beginning of the answer.'), progress: null }
+      renderThread(
+        buildTimeline({
+          entries: [
+            { message: message('u1', 'user', 'Explain this.'), delivery: { state: 'delivered' } },
+          ],
+          firstUnreadId: null,
+          runs: hasTrace ? [live] : [],
+          draft: live,
+          subagents: [],
+          now: NOW,
+        }),
+      )
+
+      expect(screen.getAllByText('Thinking…')).toHaveLength(1)
+      expect(Boolean(screen.queryByTestId('work-live-thinking'))).toBe(hasTrace)
+      expect(screen.getByText(live.draft)).toBeTruthy()
+    },
+  )
+
   it('keeps one live line while a turn moves from thinking to a tool step', () => {
     const started = NOW
     const doneStep = {
@@ -587,7 +611,7 @@ describe('Thread live work line', () => {
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
     const mark = line.querySelector('.status-mark')
-    expect(title?.textContent).toBe('Thinking')
+    expect(title?.textContent).toBe('Thinking…')
     expect(mark?.getAttribute('data-status')).toBe('running')
 
     const searching = {
@@ -1022,6 +1046,62 @@ describe('Thread stream scroll hold', () => {
         toJSON: () => ({}),
       }) as DOMRect
   }
+
+  it('holds the viewport when a visible work trace opens', () => {
+    let notify: ResizeObserverCallback | null = null
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        notify = callback
+      }
+      observe() {}
+      disconnect() {
+        notify = null
+      }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+
+    const step: RunStep = {
+      id: 'check',
+      tool: 'shell',
+      title: 'Check the result',
+      status: 'done',
+      startedAt: NOW,
+      endedAt: NOW + 1_000,
+      input: null,
+      output: 'Ready',
+    }
+    const work: ThreadItem = {
+      kind: 'work',
+      key: 'work-1',
+      work: {
+        state: 'done',
+        startedAt: NOW,
+        endedAt: NOW + 1_000,
+        steps: [step],
+        subagents: [],
+      },
+    }
+    const question = bubble('u1', 'user', 'Check the result')
+    const { box } = renderThread([question, work])
+    const toggle = screen.getByRole('button', { name: /^Worked/ })
+    paintScrollbar(box)
+    toggle.getBoundingClientRect = () => new DOMRect(0, 120, 100, 24)
+    expect(atTrueBottom(box)).toBe(true)
+    const heldTop = box.scrollTop
+
+    fireEvent.click(toggle)
+    box._scrollHeight = box.scrollHeight + 160
+    act(() => notify?.([], {} as ResizeObserver))
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(box.scrollTop).toBe(heldTop)
+
+    box.scrollTop = box.scrollHeight - box.clientHeight
+    fireEvent.scroll(box)
+    box._scrollHeight += 120
+    act(() => notify?.([], {} as ResizeObserver))
+    expect(atTrueBottom(box)).toBe(true)
+  })
 
   function grow(rerenderItems: (next: ThreadItem[]) => void, draft: string, box: ScrollBox) {
     box._scrollHeight = (box._scrollHeight ?? box.scrollHeight) + 80

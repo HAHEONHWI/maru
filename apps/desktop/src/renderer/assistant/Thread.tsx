@@ -58,7 +58,13 @@ import {
   type ProgrammaticScroll,
 } from './streamScrollHold'
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
-import { captureAnchor, chunkWaitMs, correctionFor, type RowAnchor } from './scrollAnchor'
+import {
+  captureAnchor,
+  chunkWaitMs,
+  correctionFor,
+  measureRow,
+  type RowAnchor,
+} from './scrollAnchor'
 import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
 import { currentLiveStep, visibleSteps } from './work'
@@ -72,16 +78,18 @@ const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.M
 
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
 
-function StreamingRun({ run }: { run: Run }) {
+function StreamingRun({ run, statusInWork }: { run: Run; statusInWork?: true }) {
   const t = useT()
   const { mentionMembers, mentionTeams } = useContext(ThreadContext)
   const marks = mentionMembers.length > 0 || mentionTeams.length > 0
   return (
     <div className="message" data-role="assistant">
-      <p className="run-progress">
-        <span className="spinner" aria-hidden="true" />
-        {run.progress ?? t('chat.thread.thinking')}
-      </p>
+      {!statusInWork && (
+        <p className="run-progress">
+          <span className="spinner" aria-hidden="true" />
+          {run.progress ?? t('chat.thread.thinking')}
+        </p>
+      )}
       {run.draft && (
         <div className="bubble" data-streaming="true">
           <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
@@ -233,10 +241,12 @@ const Item = memo(function Item({
   item,
   active,
   onActivate,
+  onExpandWork,
 }: {
   item: ThreadItem
   active: boolean
   onActivate(id: string): void
+  onExpandWork(header: HTMLButtonElement): void
 }) {
   const t = useT()
   switch (item.kind) {
@@ -274,9 +284,9 @@ const Item = memo(function Item({
         />
       )
     case 'work':
-      return <WorkTrace work={item.work} />
+      return <WorkTrace work={item.work} workKey={item.key} onExpand={onExpandWork} />
     case 'streaming-run':
-      return <StreamingRun run={item.run} />
+      return <StreamingRun run={item.run} statusInWork={item.statusInWork} />
     case 'typing':
       return (
         <TeamActivityRow
@@ -526,6 +536,7 @@ export function Thread({
   items: latestItems,
   label,
   actions = null,
+  compactDirectActions = false,
   mentionMembers = EMPTY_MENTION_MEMBERS,
   mentionTeams = EMPTY_MENTION_MEMBERS,
   onOpenMention,
@@ -537,6 +548,7 @@ export function Thread({
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
+  compactDirectActions?: boolean
   mentionMembers?: readonly GroupMemberName[]
   mentionTeams?: readonly GroupMemberName[]
   onOpenMention?(target: MentionTarget): void
@@ -574,10 +586,10 @@ export function Thread({
     return start === 0 ? items : items.slice(start)
   }, [items, fromKey])
   const rowsRef = useRef(rows)
-  const rememberAnchor = useCallback((element: HTMLElement) => {
+  const rememberAnchor = useCallback((element: HTMLElement, row?: HTMLElement) => {
     topEdge.current.scrollTop = element.scrollTop
     topEdge.current.scrollHeight = element.scrollHeight
-    const next = captureAnchor(element, pointerY.current)
+    const next = row ? measureRow(element, row) : captureAnchor(element, pointerY.current)
     if (next) anchorRef.current = next
   }, [])
   const holdReadingPosition = useCallback(
@@ -627,6 +639,23 @@ export function Thread({
     stickRef.current = next
     setStick(next)
   }, [])
+  const holdWorkExpansion = useCallback(
+    (header: HTMLButtonElement) => {
+      const element = scroller.current
+      const row = header.closest<HTMLElement>('.work')
+      if (!element || !row || !visibleRef.current) return
+      const viewport = element.getBoundingClientRect()
+      const bounds = header.getBoundingClientRect()
+      const top = Math.max(viewport.top, bounds.top)
+      const bottom = Math.min(viewport.bottom, bounds.bottom)
+      if (top >= bottom) return
+      cancelProgrammaticScroll(programmaticScroll.current)
+      pointerY.current = (top + bottom) / 2
+      rememberAnchor(element, row)
+      applyStick({ type: 'user-scroll-away' })
+    },
+    [applyStick, rememberAnchor],
+  )
   const tail = tailSignature(items)
   const tailRef = useRef(tail)
   const userMessageId = trailingUserMessageId(items)
@@ -690,6 +719,7 @@ export function Thread({
     const known = new Set(ids)
     return {
       actions,
+      compactDirectActions,
       mentionMembers,
       mentionTeams,
       openMention: onOpenMention,
@@ -716,6 +746,7 @@ export function Thread({
     }
   }, [
     actions,
+    compactDirectActions,
     mentionMembers,
     mentionTeams,
     onOpenMention,
@@ -1100,6 +1131,7 @@ export function Thread({
                 item={item}
                 active={focusableId(item) === tabStop}
                 onActivate={setActiveId}
+                onExpandWork={holdWorkExpansion}
               />
             ))}
           </div>

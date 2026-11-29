@@ -146,6 +146,7 @@ describe('server team chat', () => {
     expect(api.send).toHaveBeenCalledTimes(1)
     expect(api.send.mock.calls[0]?.[0]).toEqual({
       sessionKey: TEAM_KEY,
+      clientKey: expect.any(String),
       text: '@scout check the deploy',
       files: [],
     })
