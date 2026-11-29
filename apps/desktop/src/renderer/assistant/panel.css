@@ -177,13 +177,8 @@ html:lang(ko)
   outline-offset: var(--focus-ring-offset);
 }
 
-.message:focus {
+.assistant .message:focus {
   outline: none;
-}
-
-.message:focus-visible {
-  outline: var(--hairline) solid var(--border-primary-translucent);
-  outline-offset: var(--focus-ring-offset);
 }
 
 .icon {
@@ -1704,8 +1699,9 @@ button.mention-chip:focus-visible {
 }
 
 .message:hover .message-actions,
-.message:focus-within .message-actions,
-.message:has([data-state='open']) .message-actions,
+.message:focus-visible .message-actions,
+.message:has(.message-actions :focus-visible, .message-actions [aria-expanded='true'])
+  .message-actions,
 .message[data-delivery='sending'] .message-actions,
 .message[data-delivery='failed'] .message-actions {
   opacity: 1;
