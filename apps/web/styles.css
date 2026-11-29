@@ -76,11 +76,11 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg-canvas: #f5f5f5;
-    --bg-chrome: #fcfcfc;
-    --bg-pane: #ffffff;
-    --bg-elevated: #ffffff;
-    --bg-elevated-hover: #f1f1f1;
+    --bg-canvas: #f2f4f7;
+    --bg-chrome: #f9fafc;
+    --bg-pane: #fcfdff;
+    --bg-elevated: #fcfdff;
+    --bg-elevated-hover: #eef1f5;
     --bg-shot: #121212;
     --bg-hover: #1c1c1c0f;
     --bg-active: #1c1c1c14;
@@ -1244,12 +1244,6 @@ pre {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
-}
-
-.contributors-meta p {
-  margin: 0;
-  font-size: 14.5px;
-  color: var(--text-secondary);
 }
 
 .contributors-list {
