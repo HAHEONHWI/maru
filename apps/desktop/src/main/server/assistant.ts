@@ -408,6 +408,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       draft: turn.partial?.text ?? '',
       error: null,
       ...(turn.trigger === 'routine' ? { routine: true as const } : {}),
+      statusLine: true,
       steps:
         turn.trigger === 'routine' && state !== null && state !== 'running'
           ? []

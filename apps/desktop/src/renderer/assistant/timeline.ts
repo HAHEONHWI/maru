@@ -228,7 +228,8 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     if (lastUser >= at) at = lastUser + 1
   }
   const { runId, state, startedAt, endedAt, steps } = run
-  const status = run.routine && state === 'running' ? run.progress?.trim() : undefined
+  const status =
+    (run.routine || run.statusLine) && state === 'running' ? run.progress?.trim() : undefined
   const work: Work = {
     state,
     startedAt,

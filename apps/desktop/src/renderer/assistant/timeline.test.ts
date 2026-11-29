@@ -668,7 +668,7 @@ describe('group timeline', () => {
 })
 
 describe('buildTimeline work items', () => {
-  it('carries the progress of a running routine run as its work status, and not of a chat run', () => {
+  it('carries the progress of a running routine or server chat run as its work status, and not of a local run', () => {
     const user = message('u1', 'user', at(15, 9, 0))
     const workOf = (extra: Partial<Run>) =>
       build([user], null, { runs: [run('r1', at(15, 9, 1), extra)] }).find(
@@ -678,6 +678,9 @@ describe('buildTimeline work items', () => {
       'Writing the briefing',
     )
     expect(workOf({ progress: 'Writing the briefing' })?.status).toBeUndefined()
+    expect(workOf({ statusLine: true, progress: 'Checking the inbox' })?.status).toBe(
+      'Checking the inbox',
+    )
     expect(
       workOf({
         routine: true,
