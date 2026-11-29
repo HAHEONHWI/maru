@@ -198,13 +198,14 @@ class Turns {
 }
 
 function toolStep(message: Message): RunStep {
+  const status = message.tool?.status ?? (message.error ? 'error' : 'done')
   return {
     id: message.id,
     tool: message.tool?.tool ?? 'tool',
     title: message.tool?.title || message.text,
-    status: message.error ? 'error' : 'done',
+    status,
     startedAt: message.timestamp,
-    endedAt: message.timestamp,
+    endedAt: status === 'running' ? null : message.timestamp,
     input: message.tool?.input ?? null,
     output: message.tool?.output ?? null,
   }

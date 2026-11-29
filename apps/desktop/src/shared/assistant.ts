@@ -238,7 +238,13 @@ export type AttachmentInfo = {
   document?: string
 }
 
-export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }
+export type ToolCall = {
+  tool: string
+  title: string
+  input: string | null
+  output: string | null
+  status?: StepStatus
+}
 
 export type ReplyRef = { id: string; text: string; sender: string | null }
 

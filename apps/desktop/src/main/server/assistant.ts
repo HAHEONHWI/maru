@@ -177,6 +177,7 @@ export function toMessage(
           title: row.summary || row.tool,
           input: bodies.input,
           output: bodies.output,
+          status: stepStatus(row.status),
         },
       }
     }
