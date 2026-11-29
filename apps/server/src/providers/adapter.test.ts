@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { MODEL_TOOLS } from "../tools/catalog.js";
 import { parseSse } from "./sse.js";
 import { reduceWire, type FailureCase, type Wire } from "./reduce.js";
 import { buildRequest } from "./request.js";
@@ -212,7 +213,7 @@ describe("request bodies", () => {
     {
       name: "get_weather",
       description: "Look up the weather",
-      parameters: { type: "object", properties: { city: { type: "string" } }, additionalProperties: false },
+      parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"], additionalProperties: false },
     },
     {
       name: "get_time",
@@ -285,7 +286,25 @@ describe("request bodies", () => {
     expect(input.at(-1)).toEqual({ type: "function_call_output", call_id: "call_synthetic0000000001", output: "clear" });
     const sent = built.body.tools as { name: string; strict?: boolean }[];
     expect(sent.find((tool) => tool.name === "get_weather")?.strict).toBe(true);
-    expect(sent.find((tool) => tool.name === "get_time")).not.toHaveProperty("strict");
+    expect(sent.find((tool) => tool.name === "get_time")?.strict).toBe(false);
+  });
+
+  it("preserves optional tool parameters in Responses requests", () => {
+    const withTools = { ...request, tools: MODEL_TOOLS };
+    for (const { body } of [buildPlanRequest(withTools), buildRequest("responses", withTools)]) {
+      const sent = body.tools as { name: string; strict: boolean; parameters: { required?: string[] } }[];
+      expect(Object.fromEntries(sent.map(({ name, strict }) => [name, strict]))).toMatchObject({
+        read: false,
+        search: false,
+        history: false,
+        connector_search: false,
+        connector_call: false,
+        write: true,
+        edit: true,
+        shell: true,
+      });
+      expect(sent.find((tool) => tool.name === "read")?.parameters.required).toEqual(["path"]);
+    }
   });
 
   it("omits the plan preview fields and still sends max_output_tokens for an API key", async () => {
