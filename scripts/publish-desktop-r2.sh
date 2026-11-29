@@ -48,6 +48,16 @@ STABLE_DIR="${RELEASE_DIR}/stable"
 VERSION_PREFIX="desktop/${TAG}"
 FEED_PREFIX="desktop/0/${CHANNEL}"
 ROOT_FILES=(scripts/install.sh llms.txt)
+UPLOADED_OBJECTS=0
+UPLOADED_BYTES=0
+
+put() {
+  local src="$1"
+  shift
+  aws s3 cp "${src}" "$@" --endpoint-url "${ENDPOINT}"
+  UPLOADED_OBJECTS=$((UPLOADED_OBJECTS + 1))
+  UPLOADED_BYTES=$((UPLOADED_BYTES + $(wc -c <"${src}")))
+}
 
 upload() {
   local src="$1"
@@ -56,14 +66,14 @@ upload() {
   if grep -Fxq -- "${name}" "${UPLOADED_NAMES}"; then
     return 0
   fi
-  aws s3 cp "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}" --endpoint-url "${ENDPOINT}"
+  put "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}"
   to_feed "${src}" "${FEED_PREFIX}" "${name}"
   printf '%s\n' "${name}" >> "${UPLOADED_NAMES}"
   printf '%s\n' "${src}" >> "${UPLOADED_PATHS}"
 }
 
 to_feed() {
-  aws s3 cp "$1" "${BUCKET}/$2/$3" --endpoint-url "${ENDPOINT}" --cache-control "no-cache"
+  put "$1" "${BUCKET}/$2/$3" --cache-control "no-cache"
 }
 
 fall_through() {
@@ -117,7 +127,7 @@ EOF
 }
 
 to_root() {
-  aws s3 cp "$1" "${BUCKET}/$(basename "$1")" --endpoint-url "${ENDPOINT}" \
+  put "$1" "${BUCKET}/$(basename "$1")" \
     --content-type "text/plain; charset=utf-8" --cache-control "public, max-age=300"
 }
 
@@ -164,7 +174,7 @@ case "${PLATFORM}" in
     for yml in "${FEED_YMLS[@]}"; do
       upload_feed_files "${yml}"
     done
-    for f in "${RELEASE_DIR}"/*.zip "${RELEASE_DIR}"/*.blockmap; do
+    for f in "${RELEASE_DIR}"/*.zip "${RELEASE_DIR}"/*.zip.blockmap; do
       upload "${f}"
     done
     ;;
@@ -183,3 +193,5 @@ if [ "${CHANNEL}" = "latest" ]; then
   done
   printf 'published %s to %s/\n' "${ROOT_FILES[*]}" "${BUCKET}"
 fi
+
+printf 'uploaded %s objects, %s bytes\n' "${UPLOADED_OBJECTS}" "${UPLOADED_BYTES}"

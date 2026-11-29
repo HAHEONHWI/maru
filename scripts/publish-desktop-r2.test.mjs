@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -140,3 +140,33 @@ for (const missing of ['install', 'llms']) {
     }
   })
 }
+
+test('the zip blockmap is uploaded and the DMG blockmap is not', { skip }, () => {
+  const box = makeBox()
+  const release = join(box.repo, 'apps/desktop/release')
+  writeFileSync(join(release, 'Maru-1.2.3-arm64-mac.zip.blockmap'), 'zipmap')
+  writeFileSync(join(release, 'Maru-1.2.3-arm64.dmg.blockmap'), 'dmgmap')
+  try {
+    const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
+    assert.equal(r.status, 0, r.stderr)
+    const targets = r.uploads.map(dest)
+    assert.ok(targets.includes('s3://maru-releases/desktop/v1.3.0-beta.1/Maru-1.2.3-arm64-mac.zip.blockmap'), targets.join('\n'))
+    assert.ok(targets.includes('s3://maru-releases/desktop/0/beta/Maru-1.2.3-arm64-mac.zip.blockmap'), targets.join('\n'))
+    assert.ok(!targets.some((t) => t.endsWith('.dmg.blockmap')), targets.join('\n'))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('the publish logs the objects and bytes it uploaded', { skip }, () => {
+  const box = makeBox()
+  try {
+    const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
+    assert.equal(r.status, 0, r.stderr)
+    const expected = r.uploads.reduce((sum, line) => sum + statSync(join(box.repo, line.split(' ')[2])).size, 0)
+    assert.ok(expected > 0)
+    assert.match(r.stdout, new RegExp(`uploaded ${r.uploads.length} objects, ${expected} bytes\\n$`))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
