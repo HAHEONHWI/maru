@@ -264,6 +264,7 @@ export type Message = {
   attachments: AttachmentInfo[]
   error: boolean
   tool: ToolCall | null
+  workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
   replyTo?: ReplyRef
   provenance?: MessageProvenance
   display?: boolean

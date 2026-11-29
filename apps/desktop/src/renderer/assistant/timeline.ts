@@ -212,6 +212,14 @@ function toolStep(message: Message): RunStep {
 
 function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
   const claims = new Set(run.steps.map((step) => step.id))
+  const earlierSteps: RunStep[] = []
+  for (const { message } of entries) {
+    if (message.role !== 'tool' || message.workTurn?.id !== run.runId || claims.has(message.id)) {
+      continue
+    }
+    claims.add(message.id)
+    earlierSteps.push(toolStep(message))
+  }
   let at = entries.findIndex((entry) => isTool(entry) && claims.has(entry.message.id))
   if (at < 0) {
     const { from, to } = turns.range(turns.at(run.startedAt))
@@ -227,7 +235,7 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     const lastUser = entries.findLastIndex((entry) => entry.message.role === 'user')
     if (lastUser >= at) at = lastUser + 1
   }
-  const { runId, state, startedAt, endedAt, steps } = run
+  const { runId, state, startedAt, endedAt } = run
   const status =
     (run.routine || run.statusLine) && state === 'running' ? run.progress?.trim() : undefined
   const work: Work = {
@@ -235,7 +243,10 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     startedAt,
     endedAt,
     ...(status ? { status } : {}),
-    steps,
+    steps:
+      earlierSteps.length > 0
+        ? [...earlierSteps, ...run.steps].sort((a, b) => a.startedAt - b.startedAt)
+        : run.steps,
     subagents: [],
   }
   return { key: `work-${runId}`, at, claims, work, fromRun: true }
@@ -243,6 +254,7 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
 
 function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
   const units: Unit[] = []
+  const byTurn = new Map<string, Unit>()
   let stretch: Message[] = []
   const close = (next: number) => {
     const first = stretch[0]
@@ -267,11 +279,39 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
     stretch = []
   }
   entries.forEach((entry, index) => {
-    if (isTool(entry) && !claimed.has(entry.message.id)) stretch.push(entry.message)
-    else close(index)
+    const { message } = entry
+    if (!isTool(entry) || claimed.has(message.id)) {
+      close(index)
+      return
+    }
+    const turn = message.workTurn
+    if (!turn) {
+      stretch.push(message)
+      return
+    }
+    close(index)
+    let unit = byTurn.get(turn.id)
+    if (!unit) {
+      unit = {
+        key: `work-${turn.id}`,
+        at: index,
+        claims: new Set(),
+        work: {
+          state: turn.state,
+          startedAt: turn.startedAt,
+          endedAt: turn.endedAt,
+          steps: [],
+          subagents: [],
+        },
+        fromRun: true,
+      }
+      byTurn.set(turn.id, unit)
+    }
+    unit.claims.add(message.id)
+    unit.work.steps.push(toolStep(message))
   })
   close(entries.length)
-  return units
+  return [...units, ...byTurn.values()]
 }
 
 function homeFor(subagent: Subagent, units: Unit[], turns: Turns): Unit | undefined {
