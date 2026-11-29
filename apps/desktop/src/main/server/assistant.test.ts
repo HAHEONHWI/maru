@@ -276,6 +276,49 @@ describe('Maru Server chat: streaming', () => {
     ).toEqual(['df -h', '42% used'])
   })
 
+  it('keeps the sequence and turn needed to associate progress in both live and reloaded chat', async () => {
+    const h = await setup()
+    const turn = h.server.userMessage(CONVERSATION, 'q', 'Check the disk')
+    await until(() => h.lastRun(turn.id)?.state === 'running')
+
+    const command = 'maru send --progress "Checking the disk"'
+    h.server.step(turn.id, 'step-1', 'shell', JSON.stringify({ command }))
+    h.server.addRow({
+      kind: 'assistant',
+      id: 'progress-1',
+      conversation: CONVERSATION,
+      turn: turn.id,
+      text: 'Checking the disk',
+      post: 'progress',
+      attachments: [],
+      model: null,
+    })
+    await until(() => h.messages().some((row) => row.id === 'progress-1'))
+    const progress = { id: 'progress-1', seq: 3, serverTurnId: turn.id, progressNote: true }
+    expect(h.messages()).toContainEqual(expect.objectContaining(progress))
+    expect(h.lastRun(turn.id)?.steps).toMatchObject([
+      { id: 'step-1', seq: 2, input: JSON.stringify({ command }) },
+    ])
+
+    h.server.updateRow('step-1', { status: 'done' })
+    h.server.reply(turn.id, 'Disk checked.')
+    const after = await setup(h.server)
+    const page = await after.chat.openSession(KEY)
+    expect(page.messages).toContainEqual(expect.objectContaining(progress))
+    expect(page.messages).toContainEqual(
+      expect.objectContaining({
+        id: 'step-1',
+        seq: 2,
+        workTurn: {
+          id: turn.id,
+          state: 'done',
+          startedAt: Date.parse(turn.startedAt),
+          endedAt: Date.parse(h.server.turn(turn.id).endedAt ?? ''),
+        },
+      }),
+    )
+  })
+
   it('picks up a running turn’s text from the page when the chat opens mid-reply', async () => {
     const h = await setup()
     h.server.holdEvents = true

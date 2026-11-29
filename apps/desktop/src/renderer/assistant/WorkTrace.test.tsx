@@ -205,7 +205,9 @@ describe('WorkTrace', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 13s' }))
     expect(screen.getByRole('button', { name: /Exec sleep 25/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Checking a running command/ })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Check command status' }).getAttribute('aria-description'),
+    ).toBe('Completed')
   })
 
   it('folds a finished trace until it is opened', () => {

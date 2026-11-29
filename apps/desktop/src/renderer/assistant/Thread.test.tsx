@@ -611,6 +611,47 @@ describe('Thread live work line', () => {
   })
 })
 
+describe('Thread work reports', () => {
+  it('shows reports between their tools inside the trace, with the reply below it', () => {
+    const command = (id: string, seq: number, name: string): RunStep => ({
+      id,
+      seq,
+      tool: 'shell',
+      title: name,
+      status: 'done',
+      startedAt: NOW,
+      endedAt: NOW,
+      input: JSON.stringify({ command: name }),
+      output: 'ok',
+    })
+    renderThread([
+      bubble('question', 'user', 'Run the steps'),
+      {
+        kind: 'work',
+        key: 'work-with-report',
+        work: {
+          state: 'done',
+          startedAt: NOW,
+          endedAt: NOW + 2_000,
+          steps: [command('first', 4, 'printf first'), command('second', 6, 'printf second')],
+          subagents: [],
+          progressNotes: [{ id: 'report', seq: 5, at: NOW, text: 'First check finished.' }],
+        },
+      },
+      bubble('answer', 'assistant', 'Both checks are done.'),
+    ])
+    expect(screen.queryByText('First check finished.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Worked for 2s' }))
+    const steps = screen.getByRole('list', { name: 'Steps' })
+    expect(Array.from(steps.children, (row) => row.textContent)).toEqual([
+      'printf first',
+      'First check finished.',
+      'printf second',
+    ])
+    expect(steps.contains(screen.getByText('Both checks are done.'))).toBe(false)
+  })
+})
+
 const SCROLL_BUTTON = /Scroll to bottom/
 
 describe('Thread stick-to-bottom', () => {
