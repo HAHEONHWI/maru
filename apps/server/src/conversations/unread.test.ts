@@ -112,7 +112,7 @@ describe("unread, reactions, and edit", () => {
     expect(await listed(world.b, world.conversation)).toEqual({ readSeq: lastSeq + 50, unread: 0 });
   });
 
-  it("stores one reply notice for a turn that also posted progress, and keeps the progress out of the chat", async () => {
+  it("stores progress without adding an unread message or a reply notice", async () => {
     const captured: ModelRequest[] = [];
     const world = await boot(captured, (index) => (index === 0 ? toolCall() : reply("Final line\nstill more")));
     setToolRunner((call) => {
@@ -131,7 +131,9 @@ describe("unread, reactions, and edit", () => {
     );
     await untilDone(world.db, sent.turn);
     const page = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversation }));
-    expect(page.messages.some((message) => message.kind === "assistant" && message.post === "progress")).toBe(false);
+    expect(page.messages.filter((message) => message.kind === "assistant" && message.post === "progress")).toEqual([
+      expect.objectContaining({ id: "progress-row", turn: sent.turn, text: "still working" }),
+    ]);
     const answer = page.messages.find((message) => message.kind === "assistant" && message.post === "reply");
     if (answer?.kind !== "assistant") throw new Error("missing rows");
     expect(answer.text).toBe("Final line\nstill more");
