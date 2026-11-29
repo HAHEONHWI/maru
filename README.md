@@ -5,7 +5,7 @@
 **Your own AI bots, on your machines.**  
 Chat, terminals, files, and notes, with the subscriptions you already have.
 
-It is an open-source (MIT) workspace with its own server, **Maru Server**: desktop, web, and iOS clients talk to **your** server and workers.
+It is an open-source (Apache-2.0) workspace with its own server, **Maru Server**: desktop, web, and iOS clients talk to **your** server and workers.
 
 ## Wedge
 
@@ -196,4 +196,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.
 
 ## License
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE)

@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "description": "Maru Server: the daemon, the maru CLI, the SQLite database and event log, and the provider wire-format proofs.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

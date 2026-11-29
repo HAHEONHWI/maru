@@ -4,7 +4,7 @@
   "private": true,
   "description": "Convert a Grok Bot export into Maru profile, memory, and episodic files, plus a proposal list of maru routine add commands and a redaction report.",
   "author": "Geunyoung Chae (chaeyn)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"
