@@ -98,7 +98,7 @@ Motion follows spec 0010. `--duration` is `--duration-normal` (.15s). `--duratio
 | Sidebar collapse / expand | Width and inset over `--duration-slow` with `--easing` |
 | Menus, dialogs, command palette | Scale and fade on Radix `data-state` |
 | New messages | Fade and a short rise over `--duration` |
-| Working for… | Soft shimmer on the header while a run works. The live step under it does not shimmer. Reduced motion shows the header as muted text. |
+| Working for… | The header and running tool labels sweep left to right in 1.8 seconds, including under the pointer. The highlight is white in dark mode and uses the primary text color in light mode. The trace grows below its anchored header as it opens and the chevron rotates. Reduced motion switches the trace immediately and keeps labels static. |
 | Team typing dots | Left-to-right dim wave (static under reduced motion) |
 | Tab indicator | Slides with `--tab-index` / `--tab-count` |
 | Connection banner | Fade and a short drop on appear |

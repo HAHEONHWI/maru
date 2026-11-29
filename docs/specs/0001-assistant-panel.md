@@ -149,6 +149,8 @@ Each message gets the actions users expect from mainstream chat apps. Appearance
 
 ## Live view of work
 
+A visible work trace keeps its header in place as its body opens below it. When a model is thinking, its spinner appears before "Thinking…". A run's streaming reply shows only the reply text whenever the same run already has a visible trace for its status.
+
 Under PRODUCT.md §4.9, everything the assistant starts is visible live in the panel and can be steered. There are three kinds.
 
 | Kind | Where it is shown | Steering |
