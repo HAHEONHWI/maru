@@ -46,12 +46,12 @@ describe('presentStep', () => {
     expect(step('exec', 'Exit code 1', null).label).toBe('Command')
   })
 
-  it('keeps the same command label during and after successful execution', () => {
+  it('keeps the same command label during and after execution', () => {
     const input = '{"command":"printf ok"}'
     expect(step('shell', 'Shell', input, 'running').label).toBe('printf ok')
     expect(step('shell', 'Shell', input, 'done').label).toBe('printf ok')
-    expect(step('shell', 'Shell', input, 'error').label).toBe('printf ok failed')
-    expect(step('exec', 'Exit code 1', null, 'error').label).toBe('Command failed')
+    expect(step('shell', 'Shell', input, 'error').label).toBe('printf ok')
+    expect(step('exec', 'Exit code 1', null, 'error').label).toBe('Command')
     expect(step('bash', 'Bash npm test', null, 'done').label).toBe('Bash npm test')
   })
 

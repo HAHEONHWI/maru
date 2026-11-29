@@ -251,6 +251,26 @@ describe('WorkTrace', () => {
     expect(document.querySelector('.status-mark')).toBeNull()
   })
 
+  it('keeps a failed command title plain and exposes the status and result', () => {
+    const failed: RunStep = {
+      ...step,
+      tool: 'shell',
+      status: 'error',
+      input: '{"command":"printf example"}',
+      output: 'Exit code 1',
+    }
+    render(<WorkTrace work={work({ steps: [failed] })} />)
+    const row = screen.getByRole('button', { name: 'printf example' })
+    expect(row.getAttribute('aria-description')).toBe('Failed')
+    expect(screen.queryByText('Exit code 1')).toBeNull()
+
+    fireEvent.click(row)
+    expect(screen.getByText('Exit code 1')).toBeTruthy()
+    fireEvent.click(row)
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Exit code 1')).toBeNull()
+  })
+
   it('shows one live search line and hides raw output', () => {
     const searching: RunStep = {
       id: 'call-search',
