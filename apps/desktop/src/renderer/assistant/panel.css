@@ -1359,6 +1359,19 @@ button.context-chip:active {
   opacity: 0.88;
 }
 
+.scroll-to-bottom-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0);
+}
+
+.scroll-to-bottom-activity > span {
+  width: var(--space-1);
+  height: var(--space-1);
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+
 .scroll-to-bottom-count {
   position: absolute;
   top: 0;
