@@ -583,6 +583,7 @@ describe('Thread live work line', () => {
       bubble('u1', 'user', 'Look around'),
       workItem([doneStep]),
     ])
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
     const mark = line.querySelector('.status-mark')
