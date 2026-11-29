@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isPlainObject } from "@chaeyn/maru-protocol";
 import { imageNameLine } from "./agent/image-part.js";
 import type { Wire } from "./reduce.js";
 import { newTurnFrom } from "./turn-input.js";
@@ -127,13 +128,17 @@ function messageTool(tool: ModelTool): Readonly<Record<string, unknown>> {
 }
 
 function responseTool(tool: ModelTool): Readonly<Record<string, unknown>> {
-  const strict = tool.parameters.additionalProperties === false;
+  const { additionalProperties, properties, required } = tool.parameters;
+  const strict = additionalProperties === false
+    && isPlainObject(properties)
+    && Array.isArray(required)
+    && Object.keys(properties).every((property) => required.includes(property));
   return {
     type: "function",
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,
-    ...(strict ? { strict: true } : {}),
+    strict,
   };
 }
 
