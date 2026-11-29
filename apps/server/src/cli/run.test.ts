@@ -15,15 +15,18 @@ afterEach(async () => {
 });
 
 describe("maru commands", () => {
-  it("keeps backup, restore, import, and service on the host, and other commands on the socket", () => {
+  it("keeps backup, restore, import, doc, and service on the host, and other commands on the socket", () => {
     expect(COMMANDS.serve).toBe("daemon");
     expect(COMMANDS.service).toBe("local");
     expect(COMMANDS.backup).toBe("local");
     expect(COMMANDS.restore).toBe("local");
     expect(COMMANDS.import).toBe("local");
+    expect(COMMANDS.doc).toBe("local");
     for (const [name, kind] of Object.entries(COMMANDS)) {
       if (name === "serve") expect(kind).toBe("daemon");
-      else if (name === "service" || name === "backup" || name === "restore" || name === "import") expect(kind).toBe("local");
+      else if (name === "service" || name === "backup" || name === "restore" || name === "import" || name === "doc") {
+        expect(kind).toBe("local");
+      }
       else expect(kind).toBe("client");
     }
   });

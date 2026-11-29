@@ -17,6 +17,7 @@ import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type Conver
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DESKTOP_USAGE, parseDesktopArgs, runDesktop, type DesktopArgs } from "./desktop.js";
+import { DOC_USAGE, parseDocArgs, runDoc, type DocArgs } from "./doc.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { runDeviceExec } from "./device-exec.js";
 import { AGENT_USAGE, parseAgentArgs, type AgentArgs } from "./agent-args.js";
@@ -84,6 +85,7 @@ export const COMMANDS = {
   backup: "local",
   restore: "local",
   import: "local",
+  doc: "local",
 } as const;
 
 export const USAGE = `usage: maru <command>
@@ -109,7 +111,7 @@ ${USAGE_COMMAND_USAGE}  unlock                               give the fallback p
   import synthetic --label <label> [--kind notion|obsidian]
   import obsidian --label <label> --from <vault folder> [--dry-run]
   import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -187,6 +189,7 @@ type Parsed =
   | { readonly command: "approval"; readonly approval: ApprovalArgs }
   | { readonly command: "conversation"; readonly conversation: ConversationArgs }
   | { readonly command: "artifact"; readonly artifact: ArtifactArgs }
+  | { readonly command: "doc"; readonly doc: DocArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
   | BackupCommand
@@ -234,6 +237,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "approval") return { command, approval: parseApprovalArgs(argv.slice(1)) };
   if (command === "conversation") return { command, conversation: parseConversationArgs(argv.slice(1)) };
   if (command === "artifact") return { command, artifact: parseArtifactArgs(argv.slice(1)) };
+  if (command === "doc") return { command, doc: parseDocArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "backup") return parseBackupCommand(argv.slice(1));
   if (command === "usage") return parseUsageCommand(argv.slice(1));
@@ -267,6 +271,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     const parsed = parseArgs(argv);
     if (parsed.command === "help") return { exitCode: 0, stdout: USAGE, stderr: "" };
     if (parsed.command === "version") return { exitCode: 0, stdout: `${serverVersion()}\n`, stderr: "" };
+    if (parsed.command === "doc") return await runDoc(parsed.doc, options.cwd ?? process.cwd());
     const env = options.env ?? process.env;
     const home = options.home ?? homedir();
     const dataDir = resolveDataDir(env, home);
