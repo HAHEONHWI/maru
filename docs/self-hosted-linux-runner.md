@@ -12,12 +12,15 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
   tags, and manual dispatch (`gh workflow run ci.yml --ref <branch>`). Fork
   pull requests never reach the runner.
 - A push to `main` whose commit is a two-parent merge skips every step after
-  checkout when its tree already passed: `scripts/ci-already-tested.sh` looks
-  for a `ci-tested-tree-<tree>` artifact (uploaded by a green pull request run,
-  kept 14 days) whose run is a successful `pull_request` run of `ci.yml` on the
-  merge's second parent. If `main` moved in between, the tree differs and the
-  full check runs. Tags and manual dispatches always run in full. It needs only
-  `contents: read` and `actions: read`.
+  checkout when its tree already passed. A green pull request run ends by
+  printing `ci-tested-tree <tree>` for the `refs/pull/N/merge` commit it
+  tested. `scripts/ci-already-tested.sh` takes the last successful
+  `pull_request` run of `ci.yml` on the merge's second parent (the PR head),
+  reads its `check` job log, and skips only when that line names the tree of
+  the merge commit. If `main` moved in between, the trees differ and the full
+  check runs; any API error also runs it. Tags and manual dispatches always run
+  in full. It needs only `contents: read` and `actions: read`, and stores
+  nothing (the repository's artifact storage is often full).
 - `npm run check` runs with `MARU_CHECK_SKIP_TESTS=1` in CI, because the full
   suite runs right after it.
 - Vitest orders test files by the duration it saw last time (longest first).

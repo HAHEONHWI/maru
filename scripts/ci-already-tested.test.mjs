@@ -15,8 +15,15 @@ const TREE = 't'.repeat(40)
 const BASE = 'b'.repeat(40)
 const HEAD = 'h'.repeat(40)
 const COMMIT = `repos/${REPO}/git/commits/${SHA}`
-const ARTIFACTS = `repos/${REPO}/actions/artifacts?name=ci-tested-tree-${TREE}&per_page=100`
-const RUN = `repos/${REPO}/actions/runs/7`
+const RUNS = `repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${HEAD}&per_page=1`
+const JOBS = `repos/${REPO}/actions/runs/7/jobs`
+const LOG = `repos/${REPO}/actions/jobs/11/logs`
+const logWith = (tree) =>
+  [
+    '2026-01-01T00:00:00.0000000Z ##[group]Run echo "ci-tested-tree $(git rev-parse \'HEAD^{tree}\')"',
+    `2026-01-01T00:00:01.0000000Z ci-tested-tree ${tree}\r`,
+    '2026-01-01T00:00:02.0000000Z Cleaning up orphan processes',
+  ].join('\n')
 
 function check(answers) {
   const root = mkdtempSync(join(tmpdir(), 'ci-tested-test-'))
@@ -43,28 +50,31 @@ function check(answers) {
 
 const passed = {
   [COMMIT]: `${TREE} ${BASE} ${HEAD}`,
-  [ARTIFACTS]: `7 ${HEAD}`,
-  [RUN]: 'pull_request success .github/workflows/ci.yml',
+  [RUNS]: '7',
+  [JOBS]: '11',
+  [LOG]: logWith(TREE),
 }
+
+const without = (key) => Object.fromEntries(Object.entries(passed).filter(([k]) => k !== key))
 
 test('a merge commit whose tree passed on its pull request head is skipped', { skip }, () => {
   const r = check(passed)
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.output, 'skip=true\n')
-  assert.match(r.stdout, /passed in pull request run 7/)
+  assert.match(r.stdout, /passed in pull request run 7 on head h+; skipping/)
 })
 
 const cases = {
   'a commit with one parent': { ...passed, [COMMIT]: `${TREE} ${BASE}` },
   'an octopus merge': { ...passed, [COMMIT]: `${TREE} ${BASE} ${HEAD} ${'c'.repeat(40)}` },
-  'a tree no pull request run tested': { ...passed, [ARTIFACTS]: '' },
-  'a tested tree from another head': { ...passed, [ARTIFACTS]: `7 ${'c'.repeat(40)}` },
-  'a failed pull request run': { ...passed, [RUN]: 'pull_request failure .github/workflows/ci.yml' },
-  'a push run on the same tree': { ...passed, [RUN]: 'push success .github/workflows/ci.yml' },
-  'a run of another workflow': { ...passed, [RUN]: 'pull_request success .github/workflows/other.yml' },
-  'an API error on the commit': { [ARTIFACTS]: `7 ${HEAD}`, [RUN]: passed[RUN] },
-  'an API error on the artifacts': { [COMMIT]: passed[COMMIT], [RUN]: passed[RUN] },
-  'an API error on the run': { [COMMIT]: passed[COMMIT], [ARTIFACTS]: `7 ${HEAD}` },
+  'a head with no successful pull request run': { ...passed, [RUNS]: '' },
+  'a run without a successful check job': { ...passed, [JOBS]: '' },
+  'a last run that tested another tree': { ...passed, [LOG]: logWith('c'.repeat(40)) },
+  'a log that only shows the command': { ...passed, [LOG]: logWith('').split('\n')[0] },
+  'an API error on the commit': without(COMMIT),
+  'an API error on the runs': without(RUNS),
+  'an API error on the jobs': without(JOBS),
+  'an API error on the log': without(LOG),
 }
 
 for (const [name, answers] of Object.entries(cases)) {

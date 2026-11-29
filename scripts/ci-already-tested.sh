@@ -13,27 +13,25 @@ answer() {
 
 commit="$(gh api "repos/${REPO}/git/commits/${SHA}" --jq '.tree.sha + " " + ([.parents[].sha] | join(" "))')" ||
   answer false "could not read commit ${SHA}; running the full check"
-read -r tree _ second extra <<EOF
+read -r tree _ head extra <<EOF
 ${commit}
 EOF
-if [ -z "${second:-}" ] || [ -n "${extra:-}" ]; then
+if [ -z "${head:-}" ] || [ -n "${extra:-}" ]; then
   answer false "${SHA} is not a two-parent merge commit; running the full check"
 fi
 
-runs="$(gh api "repos/${REPO}/actions/artifacts?name=ci-tested-tree-${tree}&per_page=100" \
-  --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.id) \(.workflow_run.head_sha)"')" ||
-  answer false "could not list tested trees; running the full check"
+run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${head}&per_page=1" \
+  --jq '.workflow_runs[0].id // empty')" ||
+  answer false "could not list pull request runs; running the full check"
+[ -n "${run}" ] || answer false "no successful pull request run on head ${head}; running the full check"
 
-while read -r run head; do
-  if [ -z "${run}" ] || [ "${head}" != "${second}" ]; then
-    continue
-  fi
-  state="$(gh api "repos/${REPO}/actions/runs/${run}" --jq '"\(.event) \(.conclusion) \(.path)"')" || continue
-  if [ "${state}" = "pull_request success .github/workflows/ci.yml" ]; then
-    answer true "tree ${tree} of ${SHA} passed in pull request run ${run} on head ${second}; skipping the check"
-  fi
-done <<EOF
-${runs}
-EOF
+job="$(gh api "repos/${REPO}/actions/runs/${run}/jobs" --jq '[.jobs[] | select(.name == "check" and .conclusion == "success") | .id][0] // empty')" ||
+  answer false "could not read the jobs of run ${run}; running the full check"
+[ -n "${job}" ] || answer false "run ${run} has no successful check job; running the full check"
 
-answer false "no successful pull request run tested tree ${tree} on head ${second}; running the full check"
+log="$(gh api "repos/${REPO}/actions/jobs/${job}/logs")" ||
+  answer false "could not read the log of job ${job}; running the full check"
+if printf '%s\n' "${log}" | tr -d '\r' | grep -Eq "^[^ ]+ ci-tested-tree ${tree}\$"; then
+  answer true "tree ${tree} of ${SHA} passed in pull request run ${run} on head ${head}; skipping the check"
+fi
+answer false "the last successful pull request run ${run} tested another tree than ${tree}; running the full check"
