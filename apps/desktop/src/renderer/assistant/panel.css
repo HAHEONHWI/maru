@@ -1733,6 +1733,15 @@ button.mention-chip:focus-visible {
   gap: var(--space-0);
 }
 
+.conversation[data-kind='agent']
+  > .conversation-main
+  .thread
+  > .message[data-role='assistant']:not([data-error])
+  > .message-actions
+  > .message-toolbar {
+  margin-inline-start: calc((14px - var(--size-control-sm)) / 2 - var(--space-1));
+}
+
 .toolbar-slot {
   display: contents;
 }
