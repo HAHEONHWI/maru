@@ -23,28 +23,95 @@ export const FILES: Readonly<Record<string, string>> = {
 
 export const CONTENT_TYPE = "text/plain; charset=utf-8";
 export const CACHE_CONTROL = "public, max-age=300";
+export const SITE_PREFIX = "site/";
+export const ASSET_CACHE_CONTROL = "public, max-age=3600";
 
-function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
+const HTML_TYPE = "text/html; charset=utf-8";
+
+export const SITE_TYPES: ReadonlyMap<string, string> = new Map([
+  ["html", HTML_TYPE],
+  ["css", "text/css; charset=utf-8"],
+  ["js", "text/javascript; charset=utf-8"],
+  ["svg", "image/svg+xml"],
+  ["png", "image/png"],
+  ["jpg", "image/jpeg"],
+  ["webp", "image/webp"],
+  ["ico", "image/x-icon"],
+  ["woff2", "font/woff2"],
+  ["txt", CONTENT_TYPE],
+  ["xml", "application/xml; charset=utf-8"],
+]);
+
+const SHORT_CACHE = new Set(["html", "txt", "xml"]);
+
+type Target = {
+  readonly key: string;
+  readonly type: string;
+  readonly cache: string;
+};
+
+const SITE_PATH =
+  /^\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/;
+
+export function target(path: string): Target | undefined {
+  const file = Object.hasOwn(FILES, path) ? FILES[path] : undefined;
+  if (file !== undefined) {
+    return { key: file, type: CONTENT_TYPE, cache: CACHE_CONTROL };
+  }
+  if (path === "/" || path === "/index.html") {
+    return {
+      key: `${SITE_PREFIX}index.html`,
+      type: HTML_TYPE,
+      cache: CACHE_CONTROL,
+    };
+  }
+  const ext = SITE_PATH.exec(path)?.[1];
+  if (ext === undefined || path.includes("..")) return undefined;
+  const type = SITE_TYPES.get(ext);
+  if (type === undefined) return undefined;
+  const cache = SHORT_CACHE.has(ext) ? CACHE_CONTROL : ASSET_CACHE_CONTROL;
+  return { key: `${SITE_PREFIX}${path.slice(1)}`, type, cache };
+}
+
+function plain(
+  status: number,
+  text: string,
+  extra: Record<string, string> = {},
+): Response {
   return new Response(text, {
     status,
-    headers: { "content-type": CONTENT_TYPE, "cache-control": "no-store", ...extra },
+    headers: {
+      "content-type": CONTENT_TYPE,
+      "cache-control": "no-store",
+      ...extra,
+    },
   });
 }
 
 function etagMatches(header: string | null, etag: string): boolean {
   if (header === null) return false;
   const bare = (tag: string) => tag.trim().replace(/^W\//, "");
-  return header.split(",").some((tag) => tag.trim() === "*" || bare(tag) === bare(etag));
+  return header
+    .split(",")
+    .some((tag) => tag.trim() === "*" || bare(tag) === bare(etag));
 }
 
-function served(object: R2Object): Record<string, string> {
-  return { "content-type": CONTENT_TYPE, "cache-control": CACHE_CONTROL, etag: object.httpEtag };
+function served(object: R2Object, found: Target): Record<string, string> {
+  return {
+    "content-type": found.type,
+    "cache-control": found.cache,
+    etag: object.httpEtag,
+  };
 }
 
-export async function handle(request: Request, bucket: R2Bucket): Promise<Response> {
+export async function handle(
+  request: Request,
+  bucket: R2Bucket,
+): Promise<Response> {
   const path = new URL(request.url).pathname;
-  const key = Object.hasOwn(FILES, path) ? FILES[path] : undefined;
-  if (key === undefined) return plain(404, "not found\n");
+  const found = target(path);
+  if (found === undefined) return plain(404, "not found\n");
+  const key = found.key;
   if (request.method !== "GET" && request.method !== "HEAD") {
     return plain(405, "method not allowed\n", { allow: "GET, HEAD" });
   }
@@ -55,14 +122,20 @@ export async function handle(request: Request, bucket: R2Bucket): Promise<Respon
     const status = etagMatches(ifNoneMatch, object.httpEtag) ? 304 : 200;
     return new Response(null, {
       status,
-      headers: { ...served(object), "content-length": String(object.size) },
+      headers: {
+        ...served(object, found),
+        "content-length": String(object.size),
+      },
     });
   }
   const object = await bucket.get(key);
   if (object === null) return plain(404, "not found\n");
   if (etagMatches(ifNoneMatch, object.httpEtag)) {
     await object.body.cancel();
-    return new Response(null, { status: 304, headers: served(object) });
+    return new Response(null, { status: 304, headers: served(object, found) });
   }
-  return new Response(object.body, { status: 200, headers: served(object) });
+  return new Response(object.body, {
+    status: 200,
+    headers: served(object, found),
+  });
 }
