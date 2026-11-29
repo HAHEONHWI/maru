@@ -1959,7 +1959,6 @@ button.mention-chip:focus-visible {
 .work-toggle > .icon,
 .step-row > .icon:nth-child(3) {
   color: var(--text-quaternary);
-  transition: rotate var(--duration-fast) var(--easing);
 }
 
 .work-toggle[data-state='open'] > .icon {
@@ -2059,7 +2058,7 @@ button.mention-chip:focus-visible {
   rotate: 180deg;
 }
 
-.step-detail {
+.step-detail-content {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
