@@ -899,6 +899,12 @@ export const STATES = [
     enter: ["usage-limit"],
     reveal: ".run-error",
   },
+  {
+    id: "chat-failure-toast",
+    scenario: "usage-limit",
+    enter: ["usage-limit", "live"],
+    reveal: ".toast[data-tone='error']",
+  },
 ];
 
 export const SCENARIOS = {
@@ -2345,6 +2351,21 @@ export async function enterState(action, arg, mac) {
       await wait(() => document.querySelector(".assistant[data-rail='closed']"), "activity rail hidden");
     }
     await wait(() => document.querySelectorAll(".run-error").length >= 2, "usage limit rows");
+    if (document.querySelector(".toast[data-tone='error']")) {
+      throw new Error("loading failure history showed a toast");
+    }
+    if (arg === "live") {
+      const input = await wait(() => document.querySelector("textarea.composer-input"), "composer");
+      const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      setValue?.call(input, "Check the model connection.");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const send = await wait(
+        () => document.querySelector("button.send-button[type='submit']:not(:disabled)"),
+        "enabled send button",
+      );
+      send.click();
+      await wait(() => document.querySelector(".toast[data-tone='error']"), "live failure toast");
+    }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

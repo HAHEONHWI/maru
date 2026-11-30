@@ -1926,6 +1926,22 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
       const child = isChild(sessionKey)
       if (!child) touch(sessionKey, title, text || attachments[0]?.name || 'Attachment')
+      if (options.usageLimit && agentId === 'limits') {
+        later(sessionKey, 300, () =>
+          append(
+            sessionKey,
+            msg('assistant', '', Date.now(), {
+              error: true,
+              failure: {
+                error: 'The provider request failed.',
+                model: 'Test model',
+                turnId: runId,
+              },
+            }),
+          ),
+        )
+        return { ok: true as const, runId }
+      }
       const startedAt = Date.now()
       const base: Run = {
         runId,
