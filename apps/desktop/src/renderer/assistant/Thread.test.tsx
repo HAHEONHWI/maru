@@ -112,6 +112,7 @@ type ThreadTestOptions = {
   older?: OlderStatus
   onLoadOlder?: () => void
   pinLatestReplyActions?: boolean
+  compactWorkTrace?: boolean
 }
 
 function renderThread(
@@ -133,6 +134,7 @@ function renderThread(
           older={extra.older}
           onLoadOlder={extra.onLoadOlder}
           pinLatestReplyActions={extra.pinLatestReplyActions}
+          compactWorkTrace={extra.compactWorkTrace}
         />
       </UiProvider>
     </AssistantContext.Provider>
@@ -1144,6 +1146,94 @@ describe('Thread stream scroll hold', () => {
         toJSON: () => ({}),
       }) as DOMRect
   }
+
+  it.each(['following the bottom', 'reading higher up'])(
+    'handles automatic work expansion and the completed reply while %s',
+    (position) => {
+      let notify: ResizeObserverCallback | null = null
+      class FakeResizeObserver {
+        constructor(callback: ResizeObserverCallback) {
+          notify = callback
+        }
+        observe() {}
+        disconnect() {
+          notify = null
+        }
+      }
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+      const getBounds = HTMLElement.prototype.getBoundingClientRect
+      const bounds = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.classList.contains('work-toggle')
+            ? new DOMRect(0, 120, 100, 24)
+            : getBounds.call(this)
+        })
+
+      try {
+        const question = bubble('u1', 'user', 'Check the plan')
+        const work: Extract<ThreadItem, { kind: 'work' }> = {
+          kind: 'work',
+          key: 'live-work',
+          work: { state: 'running', startedAt: NOW, endedAt: null, steps: [], subagents: [] },
+        }
+        const { box, rerenderItems } = renderThread([question, work], { compactWorkTrace: true })
+        paintScrollbar(box)
+        expect(atTrueBottom(box)).toBe(true)
+
+        const following = position === 'following the bottom'
+        if (!following) {
+          fireEvent.wheel(box, { deltaY: -100 })
+          box._scrollTop -= 400
+          fireEvent.scroll(box)
+        }
+        const heldTop = box.scrollTop
+        const checkPosition = () => {
+          expect(box.scrollTop).toBe(following ? box.scrollHeight - box.clientHeight : heldTop)
+        }
+        const update = (items: ThreadItem[]) => {
+          box._scrollHeight = box.scrollHeight + 120
+          act(() => rerenderItems(items))
+          checkPosition()
+        }
+
+        const firstReport = { id: 'first', at: NOW, text: 'I will check the plan.' }
+        const firstUpdate = { ...work, work: { ...work.work, progressNotes: [firstReport] } }
+        update([question, firstUpdate])
+        expect(screen.getByText('I will check the plan.')).toBeTruthy()
+
+        box._scrollHeight += 80
+        act(() => notify?.([], {} as ResizeObserver))
+        checkPosition()
+
+        const secondUpdate = {
+          ...work,
+          work: {
+            ...work.work,
+            progressNotes: [
+              firstReport,
+              { id: 'second', at: NOW + 1_000, text: 'The checks passed.' },
+            ],
+          },
+        }
+        update([question, secondUpdate])
+        expect(screen.getByText('The checks passed.')).toBeTruthy()
+
+        const writing: typeof work = { ...work, work: { ...secondUpdate.work, replyStarted: true } }
+        update([question, writing, streaming('Writing the result')])
+        expect(screen.getByText('Writing the result')).toBeTruthy()
+
+        const completed: typeof work = {
+          ...work,
+          work: { ...writing.work, state: 'done', endedAt: NOW + 2_000 },
+        }
+        update([question, completed, bubble('a1', 'assistant', 'The plan is ready.')])
+        expect(screen.getByText('The plan is ready.')).toBeTruthy()
+      } finally {
+        bounds.mockRestore()
+      }
+    },
+  )
 
   it.each(['work trace', 'tool detail'])(
     'holds the viewport when a visible %s opens',

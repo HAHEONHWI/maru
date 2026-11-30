@@ -277,7 +277,7 @@ export function WorkTrace({
 }: {
   work: Work
   workKey?: string
-  onExpand?: (header: HTMLButtonElement) => void
+  onExpand?: (header: HTMLButtonElement, automatic?: boolean) => void
   compactLive?: boolean
 }) {
   const t = useT()
@@ -298,7 +298,9 @@ export function WorkTrace({
   const wasExpanded = useRef(expanded)
   const automatic = override?.phase !== phase
   useLayoutEffect(() => {
-    if (automatic && expanded && !wasExpanded.current && header.current) onExpand?.(header.current)
+    if (automatic && expanded && !wasExpanded.current && header.current) {
+      onExpand?.(header.current, true)
+    }
     wasExpanded.current = expanded
   }, [automatic, expanded, onExpand])
   const compactSummary = awaitingReply && hasBody && !expanded
