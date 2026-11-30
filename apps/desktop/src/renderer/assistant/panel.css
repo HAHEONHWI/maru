@@ -2772,6 +2772,7 @@ button.mention-chip:focus-visible {
 }
 
 .message-images .attachment-thumb {
+  width: var(--size-image-chat);
   max-width: 100%;
   container-type: inline-size;
 }
