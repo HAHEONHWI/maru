@@ -642,12 +642,12 @@ describe('Sidebar roster', () => {
       appearanceStore.set({ theme: 'light', accent: '#4c8dff', material: 'solid' })
     })
     expect(sidebar.getAttribute('data-theme')).toBe('light')
-    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(245, 245, 245)')
-    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#f5f5f5')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(250, 250, 251)')
+    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#fafafb')
 
     act(() => {
       appearanceStore.set({ theme: 'light', accent: '#f4f4f5', material: 'solid' })
     })
-    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(245, 245, 245)')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(250, 250, 251)')
   })
 })
