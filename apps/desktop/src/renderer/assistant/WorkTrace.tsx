@@ -51,14 +51,17 @@ function LiveSubagentButton({
 
 function LiveStepLine({ liveStep, status }: { liveStep: LiveStepSummary | null; status?: string }) {
   const t = useT()
-  const thinking = liveStep === null && !status
+  const pending = liveStep === null
+  const thinking = pending && !status
   return (
     <div
       className={thinking ? 'work-live-step work-live-thinking' : 'work-live-step'}
       data-testid={thinking ? 'work-live-thinking' : 'work-live-step'}
+      data-pending={pending || undefined}
       data-status={liveStep ? 'running' : undefined}
     >
-      {liveStep ? <Icon name={liveStep.icon} size={14} /> : <span hidden />}
+      {liveStep && <Icon name={liveStep.icon} size={14} />}
+      {!thinking && <StatusMark status="running" />}
       <span className="step-title">
         {liveStep ? liveStep.label : (status ?? t('chat.thread.thinking'))}
       </span>
@@ -66,7 +69,6 @@ function LiveStepLine({ liveStep, status }: { liveStep: LiveStepSummary | null; 
       <span className="work-live-detail" hidden={!liveStep?.detail}>
         {liveStep?.detail ?? ''}
       </span>
-      <StatusMark status="running" />
     </div>
   )
 }
@@ -289,7 +291,7 @@ export function WorkTrace({
   const steps = visibleSteps(work)
   const hasReports = !!work.progressNotes?.length
   const hasBody = steps.length > 0 || work.subagents.length > 0 || hasReports
-  const defaultExpanded = compactLive ? running && hasReports : live
+  const defaultExpanded = compactLive ? running && (steps.length > 0 || hasReports) : live
   const expanded = hasBody && (override?.phase === phase ? override.expanded : defaultExpanded)
   const header = useRef<HTMLButtonElement>(null)
   const wasExpanded = useRef(expanded)
@@ -344,7 +346,6 @@ export function WorkTrace({
                 <Icon name={summaryStep.icon} size={14} />
               </span>
             )}
-            {thinking && <StatusMark status="running" />}
             <span className="work-toggle-label" aria-hidden="true">
               {label}
             </span>

@@ -2190,13 +2190,9 @@ button.mention-chip:focus-visible {
   white-space: nowrap;
 }
 
-.work-live-step > .status-mark {
+.work-live-step:not([data-pending]) > .status-mark {
+  order: 1;
   margin-inline-start: auto;
-}
-
-.work-live-thinking > .status-mark {
-  order: -1;
-  margin-inline-start: 0;
 }
 
 .step-list,
