@@ -7,8 +7,10 @@ import { errorCode } from "../daemon/errors.js";
 import { contained } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import { Committer, type RunGit } from "./git.js";
+import { planMove, type MovePlan } from "./links.js";
 import { NoteIndex } from "./note-index.js";
 import { parseNote, type Note } from "./note.js";
+import { readObsidianSettings } from "./obsidian.js";
 
 export const MEMORY_FOLDER = "Maru";
 export const TRASH_FOLDER = ".trash";
@@ -16,6 +18,11 @@ export const TRASH_FOLDER = ".trash";
 const NOTE_READ_LIMIT = 8 * 1024 * 1024;
 const WATCH_DELAY_MS = 150;
 const MEMORY_COMMIT_DELAY_MS = 1000;
+
+export interface MoveResult {
+  readonly note: Note;
+  readonly plan: MovePlan;
+}
 
 export type Expect = { readonly kind: "new" } | { readonly kind: "version"; readonly version: string } | { readonly kind: "any" };
 
@@ -121,12 +128,7 @@ export class Vault {
           throw new MethodError("conflict", `the note ${path} changed since you read it; read it again`);
         }
       }
-      const absolute = await this.target(path);
-      await mkdir(dirname(absolute), { recursive: true });
-      await this.target(path);
-      const temp = join(dirname(absolute), `.${randomBytes(6).toString("hex")}.maru-tmp`);
-      await writeFile(temp, text, "utf8");
-      await rename(temp, absolute);
+      await this.put(path, text);
       const note = await this.load(path);
       if (note === null) throw new MethodError("internal", "the note was not written");
       this.index.set(note);
@@ -135,10 +137,18 @@ export class Vault {
     });
   }
 
-  move(from: string, to: string, author: string): Promise<Note> {
+  async previewMove(from: string, to: string): Promise<MovePlan> {
+    const settings = await readObsidianSettings(this.root);
+    return planMove(this.index, from, to, settings.linkFormat);
+  }
+
+  move(from: string, to: string, author: string): Promise<MoveResult> {
     return this.serial(async () => {
       if ((await this.load(from)) === null) throw new MethodError("not_found", `no note ${from}`);
       if (await exists(this.absolute(to))) throw new MethodError("conflict", `the note ${to} already exists`);
+      await this.rescan();
+      const settings = await readObsidianSettings(this.root);
+      const plan = planMove(this.index, from, to, settings.linkFormat);
       const source = await this.target(from);
       const destination = await this.target(to);
       await mkdir(dirname(destination), { recursive: true });
@@ -146,11 +156,17 @@ export class Vault {
       await rename(source, destination);
       this.index.delete(from);
       this.disk.delete(from);
-      const note = await this.load(to);
-      if (note === null) throw new MethodError("internal", "the note was not moved");
-      this.index.set(note);
-      await this.commit([from, to], author, `move ${from} to ${to}`);
-      return note;
+      for (const change of plan.changes) await this.put(change.path, change.text);
+      for (const path of [to, ...plan.changes.map((change) => change.path)]) {
+        const loaded = await this.load(path);
+        if (loaded !== null) this.index.set(loaded);
+      }
+      const note = this.index.get(to);
+      if (note === undefined) throw new MethodError("internal", "the note was not moved");
+      const others = plan.changes.filter((change) => change.path !== to).map((change) => change.path);
+      const message = others.length === 0 ? `move ${from} to ${to}` : `move ${from} to ${to} and update links in ${countOf(others.length)}`;
+      await this.commit([from, to, ...others], author, message);
+      return { note, plan };
     });
   }
 
@@ -267,6 +283,15 @@ export class Vault {
     return next;
   }
 
+  private async put(path: string, text: string): Promise<void> {
+    const absolute = await this.target(path);
+    await mkdir(dirname(absolute), { recursive: true });
+    await this.target(path);
+    const temp = join(dirname(absolute), `.${randomBytes(6).toString("hex")}.maru-tmp`);
+    await writeFile(temp, text, "utf8");
+    await rename(temp, absolute);
+  }
+
   private absolute(path: string): string {
     return join(this.root, ...(this.disk.get(path) ?? path).split("/"));
   }
@@ -345,6 +370,10 @@ export class Vault {
       found.add(path);
     }
   }
+}
+
+export function countOf(notes: number): string {
+  return notes === 1 ? "1 note" : `${String(notes)} notes`;
 }
 
 async function exists(path: string): Promise<boolean> {
