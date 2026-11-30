@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
@@ -113,6 +113,28 @@ function quitWindow(env: NodeJS.ProcessEnv, tmux: string): void {
   });
 }
 
+function tmuxScreen(env: NodeJS.ProcessEnv, tmux: string): string {
+  const [session = "", window = ""] = tmux.split(":");
+  return execFileSync("tmux", ["-u", "capture-pane", "-p", "-t", `=${session}:=${window}`], { env, timeout: 5_000, encoding: "utf8" });
+}
+
+const BYPASS_SCRIPT = `#!/bin/sh
+case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; *" --dangerously-skip-permissions "*) ;; *) exit 3 ;; esac
+printf ' WARNING: Claude Code running in Bypass Permissions mode\\n ❯ 1. No, exit\\n   2. Yes, I accept\\n Enter to confirm\\n'
+IFS= read -r answer
+printf '%s\\n' "$answer" > bypass.log
+printf '\\033[2J\\033[Hready\\n'
+while IFS= read -r line; do :; done
+`;
+
+const QUESTION_SCRIPT = `#!/bin/sh
+case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; esac
+printf ' Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+IFS= read -r answer
+printf '\\033[2J\\033[Hready\\n'
+while IFS= read -r line; do :; done
+`;
+
 function deviceDb(joined: Joined): DatabaseSync {
   return openDatabase(dataPaths(joined.dataDir).databasePath);
 }
@@ -156,6 +178,45 @@ describe("the primary applies a joined device's Worker events", () => {
       (count) => count === 0,
       "the device outbox to empty",
     );
+  }, 60_000);
+
+  it("accepts Claude Code's Bypass Permissions warning on the device and keeps the Worker running", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    writeFileSync(join(joined.home, "bin", "claude"), BYPASS_SCRIPT, { mode: 0o755 });
+    const started = await callMethod(world.daemon.socketPath, "worker.start", startParams(joined, "wrk-bypass"));
+    expect(started.status).toBe("running");
+    const log = join(joined.work, "bypass.log");
+    const answer = await until(
+      () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
+      (text) => text !== "",
+      "the device to answer the warning",
+    );
+    expect(answer).toContain("[B");
+    await until(() => tmuxScreen(joined.runEnv, started.tmux ?? ""), (screen) => screen.includes("ready"), "the CLI to move on");
+    await pullWorkerEvents(world.services, joined.device);
+    expect(readWorker(world.services.db, "wrk-bypass")).toMatchObject({ status: "running", progress: null, tmux: started.tmux });
+  }, 60_000);
+
+  it("reports a permission question on the device as needs-input and clears it when the screen moves on", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    writeFileSync(join(joined.home, "bin", "claude"), QUESTION_SCRIPT, { mode: 0o755 });
+    const started = await callMethod(world.daemon.socketPath, "worker.start", startParams(joined, "wrk-ask"));
+    const tmux = started.tmux ?? "";
+    const asked = await until(
+      () => readWorker(world.services.db, "wrk-ask"),
+      (worker) => worker?.status === "needs-input",
+      "the primary to show the question",
+    );
+    expect(asked?.progress).toBe("Claude Code asks for permission. Open the terminal and answer it.");
+    quitWindow(joined.runEnv, tmux);
+    const cleared = await until(
+      () => readWorker(world.services.db, "wrk-ask"),
+      (worker) => worker?.status === "running",
+      "the primary to clear the question",
+    );
+    expect(cleared).toMatchObject({ status: "running", progress: null });
   }, 60_000);
 
   it("applies the same event twice to the row once", async () => {

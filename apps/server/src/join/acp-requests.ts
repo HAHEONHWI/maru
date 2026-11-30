@@ -131,7 +131,7 @@ async function startJoined(deps: AcpDeps, params: DeviceParams<"worker.acp.start
   };
   bySession.set(session, live);
   byWorker.set(params.worker, live);
-  watchWorker(deps.db, params.worker, session);
+  watchWorker(deps.db, params.worker, session, null);
   agent.onRows((rows) => {
     noteRows(live, rows, false, false);
   });

@@ -90,7 +90,7 @@ export const DEVICE_REQUESTS = {
         events: array(
           object(
             { id: integer({ min: 1 }), worker: id, tmux: string({ min: 1, max: 300 }), time: timestamp, run: string({ min: 1, max: 40 }), turnEnded: boolean },
-            { rows: array(workerEventChange), progress: nullable(string({ max: 2000 })) },
+            { rows: array(workerEventChange), progress: nullable(string({ max: 2000 })), screen: nullable(string({ min: 1, max: 2000 })) },
           ),
         ),
       },

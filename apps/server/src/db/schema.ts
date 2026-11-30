@@ -738,6 +738,13 @@ CREATE TABLE worker_outbox (
 );
 `;
 
+const DEVICE_WORKER_SCREENS_SQL = `
+ALTER TABLE device_workers ADD COLUMN engine TEXT;
+ALTER TABLE device_workers ADD COLUMN screen TEXT;
+ALTER TABLE device_workers ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE worker_outbox ADD COLUMN screen TEXT;
+`;
+
 const DEVICE_CURSORS_SQL = `
 CREATE TABLE device_cursors (
   device TEXT PRIMARY KEY,
@@ -1302,6 +1309,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 43,
     name: "turn_answer",
     sql: "ALTER TABLE turns ADD COLUMN answer TEXT;\nALTER TABLE turns ADD COLUMN progress TEXT;",
+  },
+  {
+    version: 44,
+    name: "device_worker_screens",
+    sql: DEVICE_WORKER_SCREENS_SQL,
   },
 ];
 
