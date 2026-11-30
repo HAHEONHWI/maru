@@ -29,7 +29,7 @@ npm run dev -w @chaeyn/maru-desktop    # the desktop app with hot reload
 3. **Spec first.** A non-trivial feature starts with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 4. **Branch** as `type/short-description`, for example `feat/assistant-panel`.
 5. **Commit** with [Conventional Commits](https://www.conventionalcommits.org/): `feat(desktop): …`, `fix(server): …`, `docs: …`. Types and scopes: [commit-titles skill](.claude/skills/commit-titles/SKILL.md).
-6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title follows Conventional Commits too; it becomes the merge commit and a changelog line. CI does not run on pull requests, because the CI runners are the maintainer's own machines and never run code from a pull request, so your local run is the gate. AI agents also follow [AGENTS.md](AGENTS.md) and [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md).
+6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title follows Conventional Commits too; it becomes the merge commit and a changelog line. Every pull request, forks included, gets the `PR checks` workflow: `npm run check` on a GitHub-hosted runner. The full test suite and the desktop builds run on the maintainer's own runners, only after merge, and never run code from a pull request. AI agents also follow [AGENTS.md](AGENTS.md) and [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md).
 7. **Merging.** `main` is protected and the maintainer merges. Pull requests land as merge commits.
 
 ## Privacy: never commit personal data

@@ -221,6 +221,6 @@ LaunchServices (`lsregister -u`) and deletes it. A built copy left in the
 runner's work folder would otherwise claim the `maru://` URL scheme from the
 installed app.
 
-No `pull_request` workflow runs on a self-hosted Mac runner, and `ci.yml` runs
-pull requests on the Linux runner only for branches of this repository. Keep it
-that way.
+No `pull_request` workflow runs on a self-hosted runner, Mac or Linux. Pull
+requests run `pr.yml` on a GitHub-hosted runner. `scripts/workflow-runners.test.mjs`
+fails when a self-hosted workflow gains an untrusted trigger. Keep it that way.

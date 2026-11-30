@@ -63,7 +63,7 @@ Docs-only planning work is usually `type:docs` + `area:docs` + `priority:p2`.
 4. `gh pr create` / `gh pr edit` **and** `gh pr edit N --add-label "type:…,area:…,priority:…"`.
 5. Run `npm run check` (after `bash scripts/cloud-agent-setup.sh` on Cursor VMs); paste command/result. Note any skipped tools.
 6. Compare once to a recent similar PR (`gh pr view 9` for docs, `gh pr view 18` for desktop fix).
-7. `npm run check` green locally before asking a human to merge. CI `check` runs only after merge (pushes to `main`); dispatch it on the branch (`gh workflow run ci.yml --ref <branch>`) only when the local run cannot cover something.
+7. `npm run check` green locally and the `PR checks` workflow green before asking a human to merge. The full-suite CI `check` runs only after merge (pushes to `main`); dispatch it on the branch (`gh workflow run ci.yml --ref <branch>`) only when the local run cannot cover something, and never on a branch that holds unreviewed code from a fork.
 
 ## What went wrong on PR #26 (do not repeat)
 

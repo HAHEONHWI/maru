@@ -8,27 +8,20 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
 
 ## When `check` runs
 
-- Pull requests from branches of this repository, pushes to `main` and `v*`
-  tags, and manual dispatch (`gh workflow run ci.yml --ref <branch>`). Fork
-  pull requests never reach the runner.
-- A push to `main` whose commit is a two-parent merge skips every step after
-  checkout when its tree already passed. A green pull request run ends by
-  printing `ci-tested-tree <tree>` for the `refs/pull/N/merge` commit it
-  tested. `scripts/ci-already-tested.sh` takes the last successful
-  `pull_request` run of `ci.yml` on the merge's second parent (the PR head),
-  reads its `check` job log, and skips only when that line names the tree of
-  the merge commit. If `main` moved in between, the trees differ and the full
-  check runs; any API error also runs it. Tags and manual dispatches always run
-  in full. It needs only `contents: read` and `actions: read`, and stores
-  nothing (the repository's artifact storage is often full).
+- Pushes to `main` and `v*` tags, and manual dispatch
+  (`gh workflow run ci.yml --ref <branch>`). No pull request reaches the
+  runner, from a fork or from this repository. Pull requests run `pr.yml`
+  (`PR checks`) on a GitHub-hosted runner instead: `npm run check`, which runs
+  the tests changed since the base branch. Every push to `main` runs the full
+  check, because a pull request run covers only the changed tests.
 - `npm run check` runs with `MARU_CHECK_SKIP_TESTS=1` in CI, because the full
   suite runs right after it.
 - Vitest orders test files by the duration it saw last time (longest first).
   `node_modules` is reinstalled on every run, so the job copies
   `node_modules/.vite/vitest` to and from `~/.cache/maru-ci/vitest` on the
   runner. Without that file the longest file can start last and hold the run.
-- `concurrency: ci-<ref>`: pull request runs cancel the older run of the same
-  ref; other runs finish, and a newer push replaces only the waiting run.
+- `concurrency: ci-<ref>`: a running check finishes, and a newer push replaces
+  only the waiting run.
 - There is no PR title workflow; title rules live in the
   [commit-titles skill](../.claude/skills/commit-titles/SKILL.md).
 
@@ -150,6 +143,18 @@ label, in this repository, or in an issue or pull request.
 
 - Only trusted events (`push` to `main` and tags, `workflow_dispatch`) run on
   this runner. Do **not** add `pull_request` or `pull_request_target`.
+  `scripts/workflow-runners.test.mjs` fails when a workflow with a self-hosted
+  `runs-on` has any trigger other than `push`, `workflow_dispatch`, `release`,
+  or `schedule`.
+- A fork pull request runs the workflow files from its own branch, so it can
+  edit a workflow to target this runner. Files in the repository cannot stop
+  that. The repository settings must: **Settings → Actions → General → Fork
+  pull request workflows** set to require approval for all external
+  contributors, and never approve a run that touches `.github/` without reading
+  it. With that setting every fork pull request waits for one click before
+  `PR checks` runs. A runner registered on a personal repository has no runner
+  group, so the approval is the only gate; an organization runner group
+  limited to selected workflows on `main` would add a second one.
 - The host is shared. The runner runs as the image's unprivileged `runner`
   user inside the container, with no host folder and no Docker socket mounted,
   so a job cannot reach other users' data or deploy credentials; `check` needs
