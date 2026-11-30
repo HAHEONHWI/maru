@@ -129,6 +129,7 @@ async function renderPanel() {
 describe('subagents', () => {
   it('opens a subagent from the trace in the rail and keeps the conversation open', async () => {
     const { api, conversation } = await renderPanel()
+    fireEvent.click(within(conversation).getByRole('button', { name: 'Price check A' }))
     fireEvent.click(within(conversation).getByRole('button', { name: /Price check A/ }))
 
     expect(screen.getByRole('heading', { name: 'Price check A' })).toBeTruthy()
@@ -141,6 +142,7 @@ describe('subagents', () => {
 
   it('sends a follow-up to the subagent, not to the conversation', async () => {
     const { api, conversation } = await renderPanel()
+    fireEvent.click(within(conversation).getByRole('button', { name: 'Price check A' }))
     fireEvent.click(within(conversation).getByRole('button', { name: /Price check A/ }))
 
     const input = screen.getByRole('textbox', { name: 'Send follow-up with subagent.' })

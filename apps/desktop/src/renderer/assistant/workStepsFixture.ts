@@ -128,17 +128,6 @@ export function workStepsFixture(now: number): WorkStepsFixture {
       output: null,
     },
   ]
-  const ponderStep = toolStep(
-    'ponder-read',
-    'read',
-    '1 PNG image data, 640 x 480',
-    ponderStart + 1_000,
-    {
-      path: 'notes/layout.md',
-    },
-    'two columns',
-  )
-
   return {
     agents: [agent('steps', 'Steps', 'working'), agent('ponder', 'Ponder', 'thinking')],
     sessions: [
@@ -169,7 +158,7 @@ export function workStepsFixture(now: number): WorkStepsFixture {
     runs: [
       run('steps-done', 'steps', 'done', finishedStart, finishedEnd, finishedSteps),
       run('steps-live', 'steps', 'running', liveStart, null, liveSteps),
-      run('ponder-live', 'ponder', 'running', ponderStart, null, [ponderStep]),
+      run('ponder-live', 'ponder', 'running', ponderStart, null, []),
     ],
   }
 }

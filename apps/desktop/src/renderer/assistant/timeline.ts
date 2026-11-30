@@ -43,6 +43,7 @@ export type Work = {
   endedAt: number | null
   untimed?: true
   status?: string
+  replyStarted?: true
   steps: RunStep[]
   progressNotes?: WorkProgressNote[]
   subagents: Subagent[]
@@ -162,6 +163,7 @@ type Unit = {
   work: Work
   fromRun: boolean
   turnId?: string
+  showElapsed?: true
 }
 
 const SPAWN_TITLE = 'Sub-agent '
@@ -240,8 +242,27 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     earlierSteps.push(toolStep(message))
   }
   let at = entries.findIndex((entry) => isTool(entry) && claims.has(entry.message.id))
+  const { from, to } = turns.range(turns.at(run.startedAt))
+  const { runId, state, startedAt, endedAt } = run
+  const finished = state === 'done' && endedAt !== null && !run.routine
+  const streamed = state === 'running' && run.draft.trim() !== ''
+  const answerAt =
+    (state === 'running' && !streamed) || finished
+      ? entries.findIndex((entry, index) => {
+          const { message } = entry
+          if (message.serverTurnId) return message.serverTurnId === runId && isAnswer(entry)
+          return (
+            index >= from &&
+            index < to &&
+            message.timestamp >= startedAt &&
+            (endedAt === null || message.timestamp <= endedAt + CLOCK_SKEW_MS) &&
+            isAnswer(entry)
+          )
+        })
+      : -1
+  const showElapsed = finished && answerAt >= 0
+  if (at < 0 && showElapsed) at = answerAt
   if (at < 0) {
-    const { from, to } = turns.range(turns.at(run.startedAt))
     const since =
       (run.state === 'running' ? run.startedAt : (run.endedAt ?? run.startedAt)) - CLOCK_SKEW_MS
     at = entries.findIndex(
@@ -254,24 +275,33 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     const lastUser = entries.findLastIndex((entry) => entry.message.role === 'user')
     if (lastUser >= at) at = lastUser + 1
   }
-  const { runId, state, startedAt, endedAt } = run
   const status =
     (run.routine || run.statusLine) && state === 'running' ? run.progress?.trim() : undefined
+  const replyStarted = state === 'running' && (streamed || answerAt >= 0)
   const work: Work = {
     state,
     startedAt,
     endedAt,
     ...(status ? { status } : {}),
+    ...(replyStarted ? { replyStarted: true } : {}),
     steps:
       earlierSteps.length > 0
         ? [...earlierSteps, ...run.steps].sort((a, b) => a.startedAt - b.startedAt)
         : run.steps,
     subagents: [],
   }
-  return { key: `work-${runId}`, at, claims, work, fromRun: true, turnId: runId }
+  return {
+    key: `work-${runId}`,
+    at,
+    claims,
+    work,
+    fromRun: true,
+    turnId: runId,
+    ...(showElapsed ? { showElapsed: true } : {}),
+  }
 }
 
-function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
+function historyUnits(entries: TimelineEntry[], claimed: Set<string>, runIds: Set<string>): Unit[] {
   const units: Unit[] = []
   const byTurn = new Map<string, Unit>()
   let stretch: Message[] = []
@@ -299,11 +329,13 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
   }
   entries.forEach((entry, index) => {
     const { message } = entry
-    if (!isTool(entry) || claimed.has(message.id)) {
+    const turn = message.workTurn
+    const savedAnswer =
+      turn?.state === 'done' && turn.endedAt !== null && !runIds.has(turn.id) && isAnswer(entry)
+    if ((!isTool(entry) || claimed.has(message.id)) && !savedAnswer) {
       close(index)
       return
     }
-    const turn = message.workTurn
     if (!turn) {
       stretch.push(message)
       return
@@ -327,8 +359,12 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
       }
       byTurn.set(turn.id, unit)
     }
-    unit.claims.add(message.id)
-    unit.work.steps.push(toolStep(message))
+    if (savedAnswer) {
+      unit.showElapsed = true
+    } else {
+      unit.claims.add(message.id)
+      unit.work.steps.push(toolStep(message))
+    }
   })
   close(entries.length)
   return [...units, ...byTurn.values()]
@@ -436,8 +472,9 @@ function settle(unit: Unit): Unit {
   }
 }
 
-function isEmpty({ work }: Unit): boolean {
+function isEmpty({ work, showElapsed }: Unit): boolean {
   return (
+    !showElapsed &&
     work.state !== 'running' &&
     !work.steps.length &&
     !work.progressNotes?.length &&
@@ -449,6 +486,10 @@ function isVisibleAssistant(entry: TimelineEntry | undefined): boolean {
   if (!entry || entry.message.role !== 'assistant') return false
   if (isHiddenBubble(entry)) return false
   return true
+}
+
+function isAnswer(entry: TimelineEntry): boolean {
+  return isVisibleAssistant(entry) && !entry.message.progressNote && !entry.message.failure
 }
 
 function turnRanges(entries: TimelineEntry[]): { from: number; to: number }[] {
@@ -556,9 +597,10 @@ export function buildTimeline(input: {
     .sort((a, b) => a.startedAt - b.startedAt)
     .map((run) => runUnit(run, entries, turns))
   const claimed = new Set(runUnits.flatMap((unit) => [...unit.claims]))
+  const runIds = new Set(input.runs.map((run) => run.runId))
   const workUnits = placeSubagents(
     input.subagents,
-    [...runUnits, ...historyUnits(entries, claimed)],
+    [...runUnits, ...historyUnits(entries, claimed, runIds)],
     turns,
   )
   const foldedProgress = foldProgressNotes(entries, workUnits)

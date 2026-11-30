@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { StepStatus } from '../../shared/assistant'
-import { presentStep } from './stepLabel'
+import { setCurrentLanguage } from '../../shared/i18n'
+import { presentStep, presentStepSummary } from './stepLabel'
 
 const step = (
   tool: string,
@@ -104,5 +105,62 @@ describe('presentStep', () => {
       icon: 'fileCode',
       label: 'Session History session agent:research:main, limit 15',
     })
+  })
+})
+
+describe('presentStepSummary', () => {
+  afterEach(() => setCurrentLanguage('en'))
+
+  it('uses a localized action in place of an opaque command or connector identifier', () => {
+    const shell = {
+      tool: 'shell',
+      title: 'Shell',
+      input: '{"command":"printf ok","description":"Checking the console"}',
+      status: 'running',
+    } as const
+
+    expect(presentStepSummary(shell).label).toBe('Running a command')
+    setCurrentLanguage('ko')
+    expect(presentStepSummary(shell).label).toBe('명령 실행 중')
+    expect(presentStep(shell).label).toBe('Checking the console')
+    expect(
+      presentStepSummary({
+        ...shell,
+        tool: 'connector_search',
+        input: '{"query":"calendar event lookup"}',
+      }).label,
+    ).toBe('커넥터 검색 중')
+    expect(
+      presentStepSummary({
+        ...shell,
+        tool: 'connector_call',
+        input: '{"tool":"search_events","connection":"calendar"}',
+      }).label,
+    ).toBe('연결된 콘텐츠 검색 중')
+    expect(presentStepSummary({ ...shell, tool: 'mcp__calendar__list_events' }).label).toBe(
+      '연결된 콘텐츠 확인 중',
+    )
+  })
+
+  it('names a structured search location and keeps the query in the detailed row', () => {
+    const search = {
+      tool: 'search',
+      title: 'Search',
+      input: '{"query":"review","path":"notes/guide.md"}',
+      status: 'running',
+    } as const
+
+    setCurrentLanguage('ko')
+    expect(presentStepSummary(search)).toEqual({ icon: 'search', label: 'guide.md에서 검색 중' })
+    expect(presentStepSummary({ ...search, status: 'done' }).label).toBe('guide.md에서 검색')
+    expect(presentStep(search).label).toBe('"review" 검색 중')
+  })
+
+  it('keeps settled summaries neutral when a step has finished or failed', () => {
+    setCurrentLanguage('ko')
+    const shell = { tool: 'shell', title: 'Shell', input: '{"command":"printf ok"}' }
+    expect(presentStepSummary({ ...shell, status: 'done' }).label).toBe('명령 실행')
+    expect(presentStepSummary({ ...shell, status: 'error' }).label).toBe('명령 실행')
+    expect(presentStep({ ...shell, status: 'error' }).label).toBe('printf ok')
   })
 })

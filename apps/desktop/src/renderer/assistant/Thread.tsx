@@ -86,15 +86,16 @@ function StreamingRun({ run, statusInWork }: { run: Run; statusInWork?: true }) 
   const t = useT()
   const { mentionMembers, mentionTeams } = useContext(ThreadContext)
   const marks = mentionMembers.length > 0 || mentionTeams.length > 0
+  const hasDraft = run.draft.trim() !== ''
   return (
     <div className="message" data-role="assistant">
-      {!statusInWork && (
+      {!statusInWork && !hasDraft && (
         <p className="run-progress">
           <span className="spinner" aria-hidden="true" />
           {run.progress ?? t('chat.thread.thinking')}
         </p>
       )}
-      {run.draft && (
+      {hasDraft && (
         <div className="bubble" data-streaming="true">
           <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
             <Markdown
@@ -243,11 +244,13 @@ const Item = memo(function Item({
   active,
   onActivate,
   onExpandWork,
+  compactWorkTrace,
 }: {
   item: ThreadItem
   active: boolean
   onActivate(id: string): void
   onExpandWork(header: HTMLButtonElement): void
+  compactWorkTrace: boolean
 }) {
   const t = useT()
   switch (item.kind) {
@@ -297,7 +300,14 @@ const Item = memo(function Item({
         />
       )
     case 'work':
-      return <WorkTrace work={item.work} workKey={item.key} onExpand={onExpandWork} />
+      return (
+        <WorkTrace
+          work={item.work}
+          workKey={item.key}
+          onExpand={onExpandWork}
+          compactLive={compactWorkTrace}
+        />
+      )
     case 'streaming-run':
       return <StreamingRun run={item.run} statusInWork={item.statusInWork} />
     case 'typing':
@@ -591,6 +601,7 @@ export function Thread({
   label,
   actions = null,
   compactDirectActions = false,
+  compactWorkTrace = false,
   mentionMembers = EMPTY_MENTION_MEMBERS,
   mentionTeams = EMPTY_MENTION_MEMBERS,
   onOpenMention,
@@ -603,6 +614,7 @@ export function Thread({
   label: string
   actions?: MessageActions | null
   compactDirectActions?: boolean
+  compactWorkTrace?: boolean
   mentionMembers?: readonly GroupMemberName[]
   mentionTeams?: readonly GroupMemberName[]
   onOpenMention?(target: MentionTarget): void
@@ -1195,6 +1207,7 @@ export function Thread({
                 active={focusableId(item) === tabStop}
                 onActivate={setActiveId}
                 onExpandWork={holdWorkExpansion}
+                compactWorkTrace={compactWorkTrace}
               />
             ))}
           </div>

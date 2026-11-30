@@ -151,8 +151,9 @@ export function toMessage(
         role: row.kind,
         text: row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
-        ...(row.post === 'progress'
-          ? { progressNote: true, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
+        ...(row.post === 'progress' ? { progressNote: true } : {}),
+        ...(row.turn !== null && (row.post === 'reply' || row.post === 'progress')
+          ? { serverTurnId: row.turn }
           : {}),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
         ...(row.run
@@ -530,10 +531,16 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       if (routineStep(row)) return []
       const message = toMessage(row, quote)
       if (!message) return []
-      if (message.role === 'tool' && row.turn !== null) {
+      if (row.turn !== null) {
         const turn = turnsById.get(row.turn)
         const state = turn && RUN_STATES[turn.state]
-        if (turn && state) {
+        const timedReply =
+          row.kind === 'assistant' &&
+          row.post === 'reply' &&
+          state === 'done' &&
+          turn?.endedAt &&
+          (turn.trigger === 'user' || turn.trigger === 'retry')
+        if (turn && state && (message.role === 'tool' || timedReply)) {
           message.workTurn = {
             id: turn.id,
             state,

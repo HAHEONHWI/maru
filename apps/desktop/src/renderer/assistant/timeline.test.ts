@@ -668,6 +668,29 @@ describe('group timeline', () => {
 })
 
 describe('buildTimeline work items', () => {
+  it('marks a reply once text streams or the final message replaces the draft', () => {
+    const startedAt = at(15, 10, 1)
+    const active = run('active', startedAt, { draft: '  ' })
+    const prior = message('prior', 'assistant', at(15, 10, 0))
+    const prompt = message('prompt', 'user', startedAt)
+    const report = {
+      ...message('report', 'assistant', startedAt + 1_000),
+      progressNote: true as const,
+      serverTurnId: active.runId,
+    }
+    const messages = [prior, prompt, report]
+    expect(works(build(messages, null, { runs: [active] }))[0]?.replyStarted).toBeUndefined()
+
+    const partial = { ...active, draft: 'First words' }
+    const streaming = build(messages, null, { runs: [partial], draft: partial })
+    expect(works(streaming)[0]?.replyStarted).toBe(true)
+    expect(streaming.at(-1)?.kind).toBe('streaming-run')
+
+    const reply = message('reply', 'assistant', startedAt + 2_000)
+    const delivered = build([...messages, reply], null, { runs: [active] })
+    expect(works(delivered)[0]?.replyStarted).toBe(true)
+  })
+
   it('carries the progress of a running routine or server chat run as its work status, and not of a local run', () => {
     const user = message('u1', 'user', at(15, 9, 0))
     const workOf = (extra: Partial<Run>) =>
@@ -930,11 +953,44 @@ describe('buildTimeline work items', () => {
     ])
   })
 
-  it('drops a finished run that has no steps or subagents', () => {
+  it('drops a finished run that has no reply or work details', () => {
     const items = build([message('u1', 'user', at(15, 9, 0))], null, {
       runs: [run('run-1', at(15, 9, 0, 1), { state: 'done', endedAt: at(15, 9, 0, 30) })],
     })
     expect(items.map(describeItem)).toEqual(['stamp Today 9:00 AM', 'bubble u1'])
+  })
+
+  it('retains the time for a text-only reply, including after reloading the history', () => {
+    const startedAt = at(15, 9, 0, 1)
+    const endedAt = at(15, 9, 0, 30)
+    const turn = run('run-1', startedAt, { state: 'done', endedAt })
+    const prompts = [
+      message('u1', 'user', at(15, 9, 0)),
+      message('queued', 'user', at(15, 9, 0, 15)),
+    ]
+    const reply = { ...message('a1', 'assistant', endedAt), serverTurnId: turn.runId }
+    const saved = [
+      ...prompts,
+      {
+        ...reply,
+        workTurn: { id: turn.runId, state: 'done' as const, startedAt, endedAt },
+      },
+    ]
+    const work = { state: 'done', startedAt, endedAt, steps: [], subagents: [] }
+    for (const items of [
+      build([...prompts, reply], null, { runs: [turn] }),
+      build(saved),
+      build(saved, null, { runs: [turn] }),
+    ]) {
+      expect(items.map(describeItem)).toEqual([
+        'stamp Today 9:00 AM',
+        'bubble u1',
+        'bubble queued',
+        'work',
+        'bubble a1',
+      ])
+      expect(works(items)).toEqual([work])
+    }
   })
 
   it('gives the wake-up run after a subagent finishes its own work item', () => {

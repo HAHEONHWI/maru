@@ -530,8 +530,10 @@ describe('Workers in the chat', () => {
     const conversation = await screen.findByRole('log', { name: 'Conversation' })
     fireEvent.click(await within(conversation).findByRole('button', { name: /^Worked for/ }))
     const steps = within(conversation).getByRole('list', { name: 'Steps' })
+    fireEvent.click(within(steps).getByRole('button', { name: 'Started Worker' }))
+    const group = within(steps).getByRole('list')
     expect(
-      within(steps)
+      within(group)
         .getAllByRole('listitem')
         .map((step) => step.textContent),
     ).toEqual(['maru-job start fix', 'Started Worker: Fix login test'])

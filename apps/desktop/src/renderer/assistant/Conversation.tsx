@@ -611,6 +611,7 @@ export function Conversation({
         label={t('chat.thread.label')}
         actions={actions}
         compactDirectActions={view.kind === 'agent'}
+        compactWorkTrace={view.kind === 'agent'}
         mentionMembers={threadMentionMembers}
         mentionTeams={mentionTeams}
         onOpenMention={openMention}

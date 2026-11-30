@@ -262,7 +262,7 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(SCENARIOS["work-steps"]?.query?.fakeWork, "1");
   for (const [id, arg, reveal] of [
     ["work-running-search", "search", ".work[data-run='running']"],
-    ["work-running-thinking", "thinking", ".work-live-thinking"],
+    ["work-running-thinking", "thinking", ".work[data-run='running'] .work-live-thinking"],
     ["work-finished", "finished", ".work[data-run='done']"],
     ["work-finished-open", "open", ".step-list"],
   ]) {

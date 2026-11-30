@@ -593,7 +593,7 @@ describe('Thread team activity row', () => {
 
 describe('Thread live work line', () => {
   it.each([true, false])(
-    'shows one thinking label while streaming (work trace: %s)',
+    'dismisses thinking once reply text starts streaming (work trace: %s)',
     (hasTrace) => {
       const live = { ...run('Here is the beginning of the answer.'), progress: null }
       renderThread(
@@ -609,8 +609,12 @@ describe('Thread live work line', () => {
         }),
       )
 
-      expect(screen.getAllByText('Thinking…')).toHaveLength(1)
-      expect(Boolean(screen.queryByTestId('work-live-thinking'))).toBe(hasTrace)
+      const thinking = screen.queryByTestId('work-live-thinking')
+      if (hasTrace) {
+        expect(thinking?.closest('[aria-hidden="true"]')).toBeTruthy()
+      } else {
+        expect(screen.queryByText('Thinking…')).toBeNull()
+      }
       expect(screen.getByText(live.draft)).toBeTruthy()
     },
   )
