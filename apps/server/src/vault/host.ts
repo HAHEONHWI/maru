@@ -1,0 +1,172 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { MethodError } from "../protocol/errors.js";
+import { initRepository, insideRepository, systemGit, type RunGit } from "./git.js";
+import { Vault } from "./vault.js";
+
+export const VAULT_SETTING = "vault.path";
+export const DEFAULT_VAULT_NAME = "Maru Vault";
+
+export interface VaultStatus {
+  readonly path: string;
+  readonly git: boolean;
+  readonly notes: number;
+}
+
+export interface VaultHostOptions {
+  readonly db: DatabaseSync;
+  readonly dataDir: string;
+  readonly home?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly git?: RunGit;
+  readonly log?: (message: string) => void;
+  readonly watch?: boolean;
+  readonly onSwitch?: (previous: Vault | null, next: Vault) => Promise<void>;
+}
+
+const README = `# Maru Vault
+
+This folder holds the notes that you and your Maru bots write. Every note is a plain Markdown file.
+
+- Open this folder in Obsidian to read and edit the notes there too.
+- Each bot keeps its memory under \`Maru/<bot name>/\`.
+- Every change a bot makes is a git commit, so it can be reverted.
+`;
+
+const GITIGNORE = `.trash/
+.obsidian/workspace*.json
+`;
+
+export function defaultVaultPath(options: { readonly dataDir: string; readonly home?: string; readonly env?: NodeJS.ProcessEnv }): string {
+  const env = options.env ?? process.env;
+  const override = env["MARU_VAULT"];
+  if (override !== undefined && override.length > 0 && isAbsolute(override)) return resolve(override);
+  if (options.home !== undefined) return join(options.home, DEFAULT_VAULT_NAME);
+  if (env["MARU_VAULT_GUARD"] === "1") return join(options.dataDir, DEFAULT_VAULT_NAME);
+  return join(homedir(), DEFAULT_VAULT_NAME);
+}
+
+export function readVaultSetting(db: DatabaseSync): string | null {
+  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(VAULT_SETTING) as { value?: unknown } | undefined;
+  if (row === undefined || typeof row.value !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(row.value);
+    return typeof parsed === "string" && isAbsolute(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeVaultSetting(db: DatabaseSync, path: string): void {
+  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
+    VAULT_SETTING,
+    JSON.stringify(path),
+  );
+}
+
+export class VaultHost {
+  private vault: Vault | null = null;
+  private opening: Promise<Vault> | null = null;
+  private readonly git: RunGit;
+  private gitWorks: boolean | null = null;
+
+  private readonly options: VaultHostOptions;
+
+  constructor(options: VaultHostOptions) {
+    this.options = options;
+    this.git = options.git ?? systemGit(options.env);
+  }
+
+  current(): Promise<Vault> {
+    if (this.vault !== null) return Promise.resolve(this.vault);
+    if (this.opening === null) {
+      this.opening = this.openConfigured().finally(() => {
+        this.opening = null;
+      });
+    }
+    return this.opening;
+  }
+
+  async status(): Promise<VaultStatus> {
+    const vault = await this.current();
+    return { path: vault.root, git: vault.git, notes: vault.index.size };
+  }
+
+  async use(path: string, initGit: boolean): Promise<VaultStatus> {
+    if (!isAbsolute(path)) throw new MethodError("invalid_params", "the vault path must be absolute");
+    const folder = resolve(path);
+    const info = await stat(folder).catch(() => null);
+    if (info === null) throw new MethodError("not_found", "the folder does not exist");
+    if (!info.isDirectory()) throw new MethodError("invalid_params", "the vault path is not a folder");
+    const usesGit = await this.gitAvailable();
+    if (usesGit && !(await insideRepository(this.git, folder))) {
+      if (!initGit) {
+        throw new MethodError("conflict", "the folder is not a git repository; confirm to let Maru create one");
+      }
+      if (!(await initRepository(this.git, folder))) throw new MethodError("internal", "git could not create a repository");
+    }
+    const previous = this.vault ?? (await this.current().catch(() => null));
+    const next = await this.openAt(folder, usesGit);
+    writeVaultSetting(this.options.db, next.root);
+    this.vault = next;
+    await previous?.close();
+    await this.options.onSwitch?.(previous, next);
+    return { path: next.root, git: next.git, notes: next.index.size };
+  }
+
+  async close(): Promise<void> {
+    const vault = this.vault ?? (this.opening === null ? null : await this.opening.catch(() => null));
+    this.vault = null;
+    await vault?.close();
+  }
+
+  private async openConfigured(): Promise<Vault> {
+    const configured = readVaultSetting(this.options.db);
+    const folder = configured ?? defaultVaultPath(this.options);
+    const usesGit = await this.gitAvailable();
+    if (configured !== null && !existsSync(folder)) {
+      throw new MethodError("unavailable", "the vault folder is missing; bring it back or run maru vault use <folder>");
+    }
+    if (!existsSync(folder)) await this.create(folder, usesGit);
+    else if (configured === null && usesGit && !(await insideRepository(this.git, folder))) {
+      await initRepository(this.git, folder);
+    }
+    const vault = await this.openAt(folder, usesGit && (await insideRepository(this.git, folder)));
+    if (configured === null) writeVaultSetting(this.options.db, vault.root);
+    this.vault = vault;
+    await this.options.onSwitch?.(null, vault);
+    return vault;
+  }
+
+  private async openAt(folder: string, git: boolean): Promise<Vault> {
+    if (git) await this.excludeTrash(folder);
+    const vault = await Vault.open({ root: folder, git: git ? this.git : null, ...(this.options.log === undefined ? {} : { log: this.options.log }) });
+    if (this.options.watch !== false) vault.watch();
+    return vault;
+  }
+
+  private async create(folder: string, git: boolean): Promise<void> {
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "README.md"), README, { encoding: "utf8", flag: "wx" }).catch(() => undefined);
+    await writeFile(join(folder, ".gitignore"), GITIGNORE, { encoding: "utf8", flag: "wx" }).catch(() => undefined);
+    if (git) await initRepository(this.git, folder);
+  }
+
+  private async excludeTrash(folder: string): Promise<void> {
+    const located = await this.git(folder, ["rev-parse", "--git-path", "info/exclude"]);
+    if (!located.ok) return;
+    const file = resolve(folder, located.stdout.trim());
+    const current = await readFile(file, "utf8").catch(() => "");
+    if (current.split(/\r?\n/u).includes(".trash/")) return;
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, `${current.length === 0 || current.endsWith("\n") ? current : `${current}\n`}.trash/\n`, "utf8");
+  }
+
+  private async gitAvailable(): Promise<boolean> {
+    if (this.gitWorks === null) this.gitWorks = (await this.git(this.options.dataDir, ["--version"])).ok;
+    return this.gitWorks;
+  }
+}

@@ -1,0 +1,261 @@
+import { isPlainObject, type VaultTool } from "@chaeyn/maru-protocol";
+import { MethodError } from "../protocol/errors.js";
+import { joinFrontMatter, splitFrontMatter, type Note } from "./note.js";
+import { folderPath, notePath, type Vault } from "./vault.js";
+
+type Args = Readonly<Record<string, unknown>>;
+
+export interface VaultCallContext {
+  readonly author: string;
+  readonly canWrite: boolean;
+  readonly now: () => Date;
+  readonly refusal: () => string | null;
+}
+
+const READ_ONLY = "This token can only search, read, and list.";
+const INBOX = "Inbox.md";
+
+export async function callVaultTool(vault: Vault, tool: VaultTool, args: Args, context: VaultCallContext): Promise<unknown> {
+  switch (tool) {
+    case "search_documents":
+      return search(vault, args);
+    case "read_document":
+      return readTool(vault, args);
+    case "list_documents":
+      return list(vault, args);
+    case "write_document":
+      refuseWrite(context);
+      return write(vault, args, context);
+    case "edit_document":
+      refuseWrite(context);
+      return edit(vault, args, context);
+    case "add_to_inbox":
+      refuseWrite(context);
+      return inbox(vault, args, context);
+    case "move_document":
+      refuseWrite(context);
+      return move(vault, args, context);
+    case "delete_document":
+      refuseWrite(context);
+      return remove(vault, args, context);
+  }
+}
+
+function search(vault: Vault, args: Args): unknown {
+  const query = requiredString(args, "query");
+  if (query.trim().length === 0) throw new MethodError("invalid_params", "the query is empty");
+  const limit = boundedInt(args, "limit", 1, 20, 20);
+  const folder = optionalString(args, "folder");
+  const hits = vault.index.search(query, limit, folder === undefined ? undefined : folderPath(folder));
+  return { documents: hits.map((hit) => ({ id: hit.path, path: hit.path, title: hit.title, snippet: hit.snippet, updated: hit.updated })) };
+}
+
+async function readTool(vault: Vault, args: Args): Promise<unknown> {
+  const path = pathArg(args);
+  const note = await vault.read(path);
+  if (note === null) {
+    const resolved = vault.index.resolve(path.slice(0, -3));
+    const found = resolved === null ? null : await vault.read(resolved);
+    if (found === null) throw new MethodError("not_found", `no note ${path}`);
+    return view(vault, found);
+  }
+  return view(vault, note);
+}
+
+function list(vault: Vault, args: Args): unknown {
+  const limit = boundedInt(args, "limit", 1, 10_000, 100);
+  const cursor = boundedInt(args, "cursor", 0, Number.MAX_SAFE_INTEGER, 0);
+  const tag = optionalString(args, "tag");
+  const tasks = optionalString(args, "tasks");
+  if (tasks !== undefined) {
+    if (tasks !== "open" && tasks !== "done" && tasks !== "all") throw new MethodError("invalid_params", "tasks must be open, done, or all");
+    const rows = vault.index.all().flatMap((note) =>
+      note.tasks
+        .filter((task) => tasks === "all" || (tasks === "done") === task.done)
+        .map((task) => ({ path: note.path, line: task.line, text: task.text, done: task.done })),
+    );
+    return page("tasks", rows, cursor, limit);
+  }
+  if (tag !== undefined) {
+    const wanted = tag.replace(/^#/u, "").toLowerCase();
+    const rows = vault.index
+      .all()
+      .filter((note) => note.tags.some((have) => have.toLowerCase() === wanted || have.toLowerCase().startsWith(`${wanted}/`)))
+      .map((note) => summary(note));
+    return page("documents", rows, cursor, limit);
+  }
+  const raw = optionalString(args, "path") ?? optionalString(args, "parent") ?? "";
+  const folder = folderPath(raw);
+  const prefix = folder.length === 0 ? "" : `${folder}/`;
+  const folders = new Set<string>();
+  const notes: Note[] = [];
+  for (const note of vault.index.all()) {
+    if (!note.path.startsWith(prefix)) continue;
+    const rest = note.path.slice(prefix.length);
+    const slash = rest.indexOf("/");
+    if (slash < 0) notes.push(note);
+    else folders.add(`${prefix}${rest.slice(0, slash)}`);
+  }
+  const rows = [
+    ...[...folders].sort().map((path) => ({ kind: "folder" as const, path, title: path.split("/").at(-1) ?? path })),
+    ...notes.map((note) => ({ kind: "note" as const, ...summary(note) })),
+  ];
+  return page("children", rows, cursor, limit);
+}
+
+async function write(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
+  const path = targetPath(args);
+  const body = optionalString(args, "body");
+  const props = propsOf(args["props"]);
+  const version = optionalString(args, "version");
+  const current = await vault.read(path);
+  if (current === null) {
+    const text = joinFrontMatter(props ?? {}, body ?? "");
+    const note = await vault.write(path, text, { kind: "new" }, context.author, `write ${path}`);
+    return view(vault, note);
+  }
+  if (version === undefined) throw new MethodError("conflict", `the note ${path} exists; read the note first and pass its version`);
+  const parts = splitFrontMatter(current.text);
+  const nextProps = props === undefined ? parts.props : { ...parts.props, ...props };
+  const nextBody = body ?? parts.body;
+  const text = props === undefined && parts.raw !== null ? `${current.text.slice(0, current.text.length - parts.body.length)}${nextBody}` : joinFrontMatter(nextProps, nextBody);
+  const note = await vault.write(path, text, { kind: "version", version }, context.author, `write ${path}`);
+  return view(vault, note);
+}
+
+async function edit(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
+  const path = pathArg(args);
+  const oldText = requiredString(args, "old_text");
+  const newText = requiredString(args, "new_text");
+  if (oldText.length === 0) throw new MethodError("invalid_params", "old_text is empty");
+  const version = optionalString(args, "version");
+  const current = await vault.read(path);
+  if (current === null) throw new MethodError("not_found", `no note ${path}`);
+  if (version !== undefined && version !== current.version) {
+    throw new MethodError("conflict", `the note ${path} changed since you read it; read it again`);
+  }
+  const count = occurrences(current.text, oldText);
+  if (count === 0) throw new MethodError("invalid_params", "old_text does not occur");
+  if (count > 1) throw new MethodError("invalid_params", "old_text occurs more than once");
+  const text = current.text.replace(oldText, () => newText);
+  const note = await vault.write(path, text, { kind: "version", version: current.version }, context.author, `edit ${path}`);
+  return view(vault, note);
+}
+
+async function inbox(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
+  const text = requiredString(args, "text");
+  const title = optionalString(args, "title");
+  const lines = [`## ${context.now().toISOString().slice(0, 10)}`];
+  if (title !== undefined && title.length > 0) lines.push("", `### ${title}`);
+  lines.push("", text);
+  const entry = lines.join("\n");
+  const current = await vault.read(INBOX);
+  if (current === null) {
+    const note = await vault.write(INBOX, `${entry}\n`, { kind: "new" }, context.author, `inbox ${INBOX}`);
+    return view(vault, note);
+  }
+  const next = current.text.trim().length === 0 ? `${entry}\n` : `${current.text.replace(/\s*$/u, "")}\n\n${entry}\n`;
+  const note = await vault.write(INBOX, next, { kind: "version", version: current.version }, context.author, `inbox ${INBOX}`);
+  return view(vault, note);
+}
+
+async function move(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
+  const from = pathArg(args);
+  const to = notePath(requiredString(args, "to"));
+  if (from === to) throw new MethodError("invalid_params", "the note is already there");
+  const note = await vault.move(from, to, context.author);
+  return view(vault, note);
+}
+
+async function remove(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
+  const path = pathArg(args);
+  const trashed = await vault.trash(path, optionalString(args, "version"), context.author);
+  return { path, trashedTo: trashed };
+}
+
+function view(vault: Vault, note: Note): unknown {
+  return {
+    id: note.path,
+    path: note.path,
+    title: note.title,
+    version: note.version,
+    updated: note.updated,
+    props: note.props,
+    body: note.body,
+    tags: note.tags,
+    tasks: note.tasks,
+    links: note.links.map((link) => ({ target: link.target, embed: link.embed, path: vault.index.resolve(link.target, note.path) })),
+    backlinks: vault.index.backlinks(note.path),
+  };
+}
+
+function summary(note: Note): { readonly id: string; readonly path: string; readonly title: string; readonly updated: string } {
+  return { id: note.path, path: note.path, title: note.title, updated: note.updated };
+}
+
+function page(kind: string, rows: readonly unknown[], cursor: number, limit: number): unknown {
+  const items = rows.slice(cursor, cursor + limit);
+  const next = cursor + items.length < rows.length ? String(cursor + items.length) : null;
+  return { kind, items, nextCursor: next };
+}
+
+function refuseWrite(context: VaultCallContext): void {
+  if (!context.canWrite) throw new MethodError("forbidden", READ_ONLY);
+  const refusal = context.refusal();
+  if (refusal !== null) throw new MethodError("unavailable", refusal);
+}
+
+function pathArg(args: Args): string {
+  const raw = optionalString(args, "path") ?? optionalString(args, "id");
+  if (raw === undefined) throw new MethodError("invalid_params", "path is required");
+  return notePath(raw);
+}
+
+function targetPath(args: Args): string {
+  const raw = optionalString(args, "path") ?? optionalString(args, "id");
+  if (raw !== undefined) return notePath(raw);
+  const title = optionalString(args, "title");
+  if (title === undefined || title.trim().length === 0) throw new MethodError("invalid_params", "path or title is required");
+  const parent = folderPath(optionalString(args, "parent") ?? "");
+  return notePath(parent.length === 0 ? title : `${parent}/${title}`);
+}
+
+function propsOf(value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) throw new MethodError("invalid_params", "props must be an object");
+  return value;
+}
+
+function occurrences(haystack: string, needle: string): number {
+  let count = 0;
+  let from = 0;
+  for (;;) {
+    const at = haystack.indexOf(needle, from);
+    if (at < 0) return count;
+    count += 1;
+    from = at + needle.length;
+  }
+}
+
+function optionalString(args: Args, name: string): string | undefined {
+  const value = args[name];
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new MethodError("invalid_params", `${name} must be a string`);
+  return value;
+}
+
+function requiredString(args: Args, name: string): string {
+  const value = optionalString(args, name);
+  if (value === undefined) throw new MethodError("invalid_params", `${name} is required`);
+  return value;
+}
+
+function boundedInt(args: Args, name: string, min: number, max: number, fallback: number): number {
+  const value = args[name];
+  if (value === undefined) return fallback;
+  const number = typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isInteger(number) || number < min || number > max) {
+    throw new MethodError("invalid_params", `${name} must be an integer from ${String(min)} to ${String(max)}`);
+  }
+  return number;
+}

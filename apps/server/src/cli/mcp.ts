@@ -41,8 +41,8 @@ export async function runMcp(
   signal?: AbortSignal,
 ): Promise<string> {
   if (args.action === "serve") {
-    const { serveDocumentsMcp } = await import("../documents/mcp/stdio.js");
-    await serveDocumentsMcp({
+    const { serveNotesMcp } = await import("../vault/mcp/stdio.js");
+    await serveNotesMcp({
       socketPath,
       ...(env === undefined ? {} : { env }),
       ...(signal === undefined ? {} : { signal }),

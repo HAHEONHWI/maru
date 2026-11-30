@@ -64,7 +64,7 @@ describe("documents plugin seed", () => {
     running.push(daemon);
     const listed = await callMethod(daemon.socketPath, "connector.list", {});
     const documents = listed.connectors.find((connector) => connector.id === "documents");
-    expect(documents).toMatchObject({ auth: "none", title: "Documents" });
+    expect(documents).toMatchObject({ auth: "none", title: "Notes" });
     expect(documents?.connections).toEqual([]);
   });
 });

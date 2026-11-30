@@ -19,6 +19,7 @@ import { connectIntent, type ConnectIntent } from "../connectors/card.js";
 import { readableGoogleResult } from "../connectors/google-mail.js";
 import { folderSaver, savedAttachmentResult } from "../connectors/mail-attachments.js";
 import { redactStoredText } from "./redact.js";
+import { AUTHOR_META } from "../vault/mcp/meta.js";
 
 const RESULT_LIMIT = 40_000;
 const SEARCH_LIMIT = 10;
@@ -103,9 +104,10 @@ export async function runConnectorTool(
   name: ConnectorToolName,
   args: Record<string, unknown>,
   folder?: string,
+  author?: string,
 ): Promise<ToolOutcome> {
   if (name === "connector_search") return search(env.db, args);
-  return call(env, args, folder);
+  return call(env, args, folder, author);
 }
 
 function search(db: DatabaseSync, args: Record<string, unknown>): ToolOutcome {
@@ -260,7 +262,7 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
   };
 }
 
-async function call(env: ConnectorToolEnv, args: Record<string, unknown>, folder: string | undefined): Promise<ToolOutcome> {
+async function call(env: ConnectorToolEnv, args: Record<string, unknown>, folder: string | undefined, author: string | undefined): Promise<ToolOutcome> {
   const inspected = inspectConnectorCall(env.db, args);
   if (!inspected.ok) return fail(inspected.message, inspected.connect);
   if (env.secrets === undefined || env.mcp === undefined) return fail("The MCP client is not available yet.");
@@ -274,6 +276,7 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>, folder
       inspected.arguments,
       new Date().toISOString(),
       env.fetch,
+      author === undefined ? undefined : { [AUTHOR_META]: author },
     );
     const saver = folder === undefined ? undefined : folderSaver(folder);
     if (!outcome.ok) {

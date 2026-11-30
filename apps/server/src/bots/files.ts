@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { BotFile } from "@chaeyn/maru-protocol";
@@ -18,6 +18,7 @@ const LAYOUT_DIRS = ["memory/episodic", "memory/sites", "work", "artifacts", "sh
 
 interface Located {
   readonly root: string;
+  readonly roots: readonly string[];
   readonly relative: string;
   readonly absolute: string;
 }
@@ -31,15 +32,16 @@ export function locateBotPath(dataDir: string, botId: string, input: string): Lo
   const root = botFolder(dataDir, botId);
   const relativePath = parts.filter((part) => part.length > 0 && part !== ".").join("/");
   const absolute = relativePath.length === 0 ? root : join(root, relativePath);
-  if (existsSync(root) && !contained(absolute, [root])) throw new MethodError("forbidden", OUTSIDE);
-  return { root, relative: relativePath, absolute };
+  const roots = allowedRoots(root);
+  if (existsSync(root) && !contained(absolute, roots)) throw new MethodError("forbidden", OUTSIDE);
+  return { root, roots, relative: relativePath, absolute };
 }
 
 export async function listBotFiles(dataDir: string, botId: string, dir: string | undefined): Promise<BotFile[]> {
   const located = locateBotPath(dataDir, botId, dir ?? ".");
   await requireDirectory(located);
   const files: BotFile[] = [];
-  await walk(located.absolute, located.root, files);
+  await walk(located.absolute, located.root, located.roots, files, new Set<string>());
   files.sort((left, right) => left.path.localeCompare(right.path));
   return files;
 }
@@ -75,12 +77,12 @@ export async function writeBotFile(
   const located = locateBotPath(dataDir, botId, path);
   if (located.relative.length === 0) throw new MethodError("invalid_params", "path must name a file");
   await ensureTree(located.root, located.root);
-  if (!contained(located.absolute, [located.root])) throw new MethodError("forbidden", OUTSIDE);
+  if (!contained(located.absolute, located.roots)) throw new MethodError("forbidden", OUTSIDE);
   const parent = dirname(located.absolute);
-  if (!contained(parent, [located.root])) throw new MethodError("forbidden", OUTSIDE);
+  if (!contained(parent, located.roots)) throw new MethodError("forbidden", OUTSIDE);
   await ensureTree(parent, located.root);
 
-  const existing = await readExisting(located.absolute, located.root);
+  const existing = await readExisting(located.absolute, located.roots);
   if (existing !== null && !existing.includes(0) && existing.toString("utf8") === text) {
     return fileInfo(located);
   }
@@ -105,7 +107,7 @@ export async function deleteBotFile(dataDir: string, botId: string, path: string
     throw error;
   }
   if (info.isSymbolicLink()) {
-    if (!contained(located.absolute, [located.root])) throw new MethodError("forbidden", OUTSIDE);
+    if (!contained(located.absolute, located.roots)) throw new MethodError("forbidden", OUTSIDE);
     await unlink(located.absolute);
     return;
   }
@@ -152,7 +154,7 @@ export function readTurnSources(dataDir: string, botId: string): TurnSources {
   const root = botFolder(dataDir, botId);
   const instructions = readCapped(join(root, "instructions.md"), root);
   const profile = readCapped(join(dataDir, "profile.md"), dataDir);
-  const facts = readCapped(join(root, "memory", "facts.md"), root);
+  const facts = readCapped(join(root, "memory", "facts.md"), memoryRoot(root));
   return {
     instructions: instructions.text,
     profile: profile.text,
@@ -179,20 +181,27 @@ async function requireDirectory(located: Located): Promise<void> {
   if (!info.isDirectory()) throw new MethodError("invalid_params", "not a directory");
 }
 
-async function walk(dir: string, root: string, files: BotFile[]): Promise<void> {
+async function walk(dir: string, root: string, roots: readonly string[], files: BotFile[], visited: Set<string>): Promise<void> {
+  const real = realpathSync(dir);
+  if (visited.has(real)) return;
+  visited.add(real);
   const entries = await readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
     const absolute = join(dir, entry.name);
     if (entry.isDirectory()) {
-      await walk(absolute, root, files);
+      await walk(absolute, root, roots, files, visited);
       continue;
     }
     if (entry.isSymbolicLink()) {
-      if (!contained(absolute, [root])) continue;
+      if (!contained(absolute, roots)) continue;
       let info;
       try {
         info = await stat(absolute);
       } catch {
+        continue;
+      }
+      if (info.isDirectory()) {
+        await walk(absolute, root, roots, files, visited);
         continue;
       }
       if (!info.isFile()) continue;
@@ -215,7 +224,7 @@ function pushFile(files: BotFile[], root: string, absolute: string, size: number
   files.push({ path: relative(root, absolute).split(sep).join("/"), size, modifiedAt: mtime.toISOString() });
 }
 
-async function readExisting(absolute: string, root: string): Promise<Buffer | null> {
+async function readExisting(absolute: string, roots: readonly string[]): Promise<Buffer | null> {
   let info;
   try {
     info = await lstat(absolute);
@@ -224,7 +233,7 @@ async function readExisting(absolute: string, root: string): Promise<Buffer | nu
     throw error;
   }
   if (info.isDirectory()) throw new MethodError("invalid_params", "not a file");
-  if (!contained(absolute, [root])) throw new MethodError("forbidden", OUTSIDE);
+  if (!contained(absolute, roots)) throw new MethodError("forbidden", OUTSIDE);
   return readFile(absolute);
 }
 
@@ -244,6 +253,19 @@ async function ensureTree(dir: string, root: string): Promise<void> {
     const parent = dirname(current);
     if (parent === current) return;
     current = parent;
+  }
+}
+
+function memoryRoot(root: string): string {
+  return allowedRoots(root).at(-1) ?? root;
+}
+
+function allowedRoots(root: string): readonly string[] {
+  const memory = join(root, "memory");
+  try {
+    return lstatSync(memory).isSymbolicLink() ? [root, realpathSync(memory)] : [root];
+  } catch {
+    return [root];
   }
 }
 

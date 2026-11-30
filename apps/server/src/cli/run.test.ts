@@ -404,7 +404,7 @@ describe("maru commands", () => {
     const listed = await cli(["connector", "ls"]);
     expect(listed.exitCode).toBe(0);
     expect(listed.stdout).toBe(
-      "desk  Notes  key  http  enabled\n  work  needs_auth  default\ndesktop  Desktop  none  stdio  enabled\n  desktop  loading  default\ndocuments  Documents  none  stdio  enabled\n",
+      "desk  Notes  key  http  enabled\n  work  needs_auth  default\ndesktop  Desktop  none  stdio  enabled\n  desktop  loading  default\ndocuments  Notes  none  stdio  enabled\n",
     );
     expect(listed.stdout).not.toContain(CANARY);
     expect(listed.stdout).not.toContain("example.com");

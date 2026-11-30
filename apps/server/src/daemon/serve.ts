@@ -38,7 +38,9 @@ import { startDesktopIdleLoop } from "../desktop/lifecycle.js";
 import { remoteDesktop } from "../desktop/remote.js";
 import { spawnRunner, type CommandRunner } from "../desktop/runner.js";
 import { ensureDesktopConnection, seedDesktopPlugin } from "../desktop/seed.js";
-import { seedDocumentsPlugin } from "../documents/mcp/seed.js";
+import { seedDocumentsPlugin } from "../vault/mcp/seed.js";
+import { VaultHost } from "../vault/host.js";
+import { linkAllBotMemory } from "../vault/service.js";
 import { migrateGoogleSplit } from "../plugins/migrate-google.js";
 import { closeDocumentStore } from "../documents/store.js";
 import { engineGuardActive } from "../engines/resolve.js";
@@ -303,7 +305,18 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => logger.close());
     throw error;
   }
+  const vault = new VaultHost({
+    db,
+    dataDir: paths.root,
+    ...(options.home === undefined ? {} : { home: options.home }),
+    env: options.env ?? process.env,
+    log: (message) => {
+      logger.write("error", "vault", { message });
+    },
+    onSwitch: (_previous, next) => linkAllBotMemory({ db, dataDir: paths.root }, next),
+  });
   const services: Services = {
+    vault,
     db,
     hub,
     pairing: new PairingCodes(),
@@ -381,6 +394,12 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       logger.write("error", "google plugin split", { message });
     }
     registerPrimary(db, services.now().toISOString());
+    try {
+      await vault.current();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "the notes vault did not open";
+      logger.write("error", "vault", { message });
+    }
     try {
       seedDocumentsPlugin(db, paths.root, services.now().toISOString());
     } catch (error) {
@@ -495,9 +514,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         services.uploads?.close();
         services.mediaUploads?.close();
       },
-      stopWorkers: () => {
+      stopWorkers: async () => {
         stopWorkerEvents();
-        return watcher.stop();
+        await watcher.stop();
+        await vault.close();
       },
     };
   } catch (error) {
@@ -508,6 +528,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     stopDesktopIdle?.();
     if (previousRunner !== undefined) setToolRunner(previousRunner);
+    await closeQuietly(() => vault.close());
     services.uploads?.close();
     services.mediaUploads?.close();
     await closeQuietly(() => mcp.close?.() ?? Promise.resolve());

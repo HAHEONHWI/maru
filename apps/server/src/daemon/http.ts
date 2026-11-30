@@ -7,7 +7,7 @@ import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
 import { isImportUploadPath, putImport, type ImportRouteContext } from "../import/agents/upload.js";
 import { deleteMediaUpload, getMedia, putMedia, putMediaPart, type MediaRouteContext } from "../media/routes.js";
 import { proxyDesktopHttp } from "../desktop/proxy.js";
-import { handleDocumentsMcp } from "../documents/mcp/http.js";
+import { handleNotesMcp } from "../vault/mcp/http.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { serverVersion } from "../release/version.js";
@@ -110,7 +110,7 @@ async function respond(
     return;
   }
   if (listener === "tcp" && isMcp(req)) {
-    await handleDocumentsMcp(req, res, services);
+    await handleNotesMcp(req, res, services);
     return;
   }
   if (listener === "tcp" && req.method === "POST" && (pathnameOf(req.url) ?? "").startsWith(HOOK_ROUTE_PREFIX)) {

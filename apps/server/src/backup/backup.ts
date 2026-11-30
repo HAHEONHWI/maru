@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lstat, mkdtemp, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdtemp, open, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
@@ -98,6 +98,8 @@ function excluded(name: string): boolean {
   return false;
 }
 
+const BOT_MEMORY = /^bots\/[^/]+\/memory$/u;
+
 function restoreSkipped(relativePath: string): boolean {
   if (relativePath === DATABASE_FILENAME) return false;
   return relativePath.split("/").some(excluded);
@@ -114,10 +116,11 @@ async function walk(dir: string, relativePath: string, members: ArchiveMember[])
   names.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   for (const name of names) {
     if (excluded(name)) continue;
-    const full = join(dir, name);
+    const path = relativePath.length === 0 ? name : `${relativePath}/${name}`;
+    const linked = join(dir, name);
+    const full = BOT_MEMORY.test(path) ? await realpath(linked).catch(() => linked) : linked;
     const info = await lstat(full);
     if (info.isSymbolicLink()) continue;
-    const path = relativePath.length === 0 ? name : `${relativePath}/${name}`;
     const mode = permissionBits(info.mode);
     if (info.isDirectory()) {
       members.push({ kind: "directory", path, mode });

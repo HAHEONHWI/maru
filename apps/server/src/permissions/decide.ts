@@ -1,3 +1,4 @@
+import { notesCallAsks } from "../vault/effects.js";
 import { isPublishShareInvite } from "./effect.js";
 
 export const EFFECTS = ["read", "write", "command", "send", "irreversible"] as const;
@@ -45,5 +46,6 @@ export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBo
   const name = request.connector?.tool ?? request.tool;
   if (isPublishShareInvite(name)) return "ask";
   if (request.effect === "send") return "ask";
+  if (request.connector !== null && notesCallAsks(request.connector.connectorId, request.connector.tool)) return "ask";
   return "allow";
 }

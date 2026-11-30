@@ -79,7 +79,9 @@ import { listUsage, usageChanged } from "../usage/list.js";
 import type { UsageDeps } from "../usage/read.js";
 import { backlinksFor, searchDocuments } from "../documents/search.js";
 import { documentImport } from "../documents/import/core.js";
-import { addMcpToken, listMcpTokens, removeMcpToken } from "../documents/mcp/tokens.js";
+import type { VaultHost } from "../vault/host.js";
+import { linkAllBotMemory, vaultCall, vaultHost } from "../vault/service.js";
+import { addMcpToken, listMcpTokens, removeMcpToken } from "../vault/mcp/tokens.js";
 import { documentStore } from "../documents/store.js";
 import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
@@ -111,6 +113,7 @@ import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
 export interface Services {
+  readonly vault?: VaultHost;
   readonly db: DatabaseSync;
   readonly hub: Hub;
   readonly pairing: PairingCodes;
@@ -169,6 +172,15 @@ function atSeq<T extends object>(db: DatabaseSync, read: () => T): T & { eventSe
 
 registerHandoffs();
 
+async function linkNewBotMemory(services: Services, botId: string): Promise<void> {
+  if (services.vault === undefined) return;
+  try {
+    await linkAllBotMemory(services, await services.vault.current(), botId);
+  } catch (error) {
+    services.log?.("error", "bot memory", { message: error instanceof Error ? error.message : "the memory was not linked" });
+  }
+}
+
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.list": ({ db }) => atSeq(db, () => listBots(db)),
   "bot.create": async (services, _caller, params) => {
@@ -176,6 +188,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     const start = botStart(params);
     const bot = createBot(db, start.params, now().toISOString());
     await provisionBotFolder(dataDir, bot.id, bot.name, start.instructions);
+    await linkNewBotMemory(services, bot.id);
     if (params.greet === true) greetNewBot(services, bot.id);
     return bot;
   },
@@ -507,6 +520,9 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     removeMcpToken(db, now().toISOString(), params.id, params.key, actorOf(caller));
     return {};
   },
+  "vault.status": (services) => vaultHost(services).status(),
+  "vault.use": (services, _caller, params) => vaultHost(services).use(params.path, params.initGit === true),
+  "vault.call": (services, _caller, params) => vaultCall(services, params),
   "document.import": ({ db, now, hub, dataDir }, _caller, params) => documentImport(db, dataDir, now, hub, params),
   "app.version": () => ({ version: serverVersion(), minDesktop: MIN_DESKTOP_VERSION }),
   "server.update": ({ db, selfUpdate }, caller, params) => {

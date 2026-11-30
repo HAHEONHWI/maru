@@ -1,0 +1,357 @@
+import { watch, type FSWatcher } from "node:fs";
+import { lstat, mkdir, readdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
+import { randomBytes } from "node:crypto";
+import { nfc } from "@chaeyn/maru-protocol";
+import { errorCode } from "../daemon/errors.js";
+import { contained } from "../permissions/paths.js";
+import { MethodError } from "../protocol/errors.js";
+import { Committer, type RunGit } from "./git.js";
+import { NoteIndex } from "./note-index.js";
+import { parseNote, type Note } from "./note.js";
+
+export const MEMORY_FOLDER = "Maru";
+export const TRASH_FOLDER = ".trash";
+
+const NOTE_READ_LIMIT = 8 * 1024 * 1024;
+const WATCH_DELAY_MS = 150;
+const MEMORY_COMMIT_DELAY_MS = 1000;
+
+export type Expect = { readonly kind: "new" } | { readonly kind: "version"; readonly version: string } | { readonly kind: "any" };
+
+export interface VaultOptions {
+  readonly root: string;
+  readonly git: RunGit | null;
+  readonly log?: (message: string) => void;
+}
+
+export function isSkippedSegment(segment: string): boolean {
+  return segment.startsWith(".") || segment === "node_modules";
+}
+
+export function notePath(input: string): string {
+  let clean = nfc(input.trim()).replace(/\\/gu, "/").replace(/^(?:\.\/)+/u, "").replace(/^\/+/u, "");
+  if (clean.length === 0) throw new MethodError("invalid_params", "the path is empty");
+  if (!clean.toLowerCase().endsWith(".md")) clean = `${clean}.md`;
+  const segments = clean.split("/");
+  for (const segment of segments) {
+    if (segment.length === 0 || segment === "." || segment === "..") throw new MethodError("invalid_params", "the path is invalid");
+    if (isSkippedSegment(segment)) throw new MethodError("invalid_params", "the path is in a folder notes do not use");
+    if (hasControl(segment)) throw new MethodError("invalid_params", "the path is invalid");
+  }
+  if (segments.at(-1) === ".md") throw new MethodError("invalid_params", "the path is invalid");
+  return segments.join("/");
+}
+
+export function hasControl(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function folderPath(input: string): string {
+  const clean = nfc(input.trim()).replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "");
+  if (clean.length === 0) return "";
+  for (const segment of clean.split("/")) {
+    if (segment.length === 0 || segment === "." || segment === ".." || isSkippedSegment(segment)) {
+      throw new MethodError("invalid_params", "the folder is invalid");
+    }
+  }
+  return clean;
+}
+
+export class Vault {
+  readonly index = new NoteIndex();
+  private readonly committer: Committer | null;
+  private readonly log: (message: string) => void;
+  private watcher: FSWatcher | null = null;
+  private readonly pending = new Map<string, NodeJS.Timeout>();
+  private readonly memoryPending = new Map<string, Set<string>>();
+  private memoryTimer: NodeJS.Timeout | null = null;
+  private writes: Promise<unknown> = Promise.resolve();
+  private readonly disk = new Map<string, string>();
+  private closed = false;
+
+  readonly root: string;
+
+  private constructor(root: string, git: RunGit | null, log: (message: string) => void) {
+    this.root = root;
+    this.log = log;
+    this.committer = git === null ? null : new Committer(git, root, log);
+  }
+
+  static async open(options: VaultOptions): Promise<Vault> {
+    const root = await realpath(options.root);
+    const vault = new Vault(root, options.git, options.log ?? (() => undefined));
+    await vault.rescan();
+    return vault;
+  }
+
+  get git(): boolean {
+    return this.committer !== null;
+  }
+
+  async rescan(): Promise<void> {
+    const found = new Set<string>();
+    await this.walk(this.root, found, new Set<string>());
+    for (const path of this.index.paths()) if (!found.has(path)) this.index.delete(path);
+  }
+
+  async refreshFolder(folder: string): Promise<void> {
+    await this.walk(join(this.root, ...folder.split("/")), new Set<string>(), new Set<string>());
+  }
+
+  async read(path: string): Promise<Note | null> {
+    const note = await this.load(path);
+    if (note === null) this.index.delete(path);
+    else this.index.set(note);
+    return note;
+  }
+
+  write(path: string, text: string, expect: Expect, author: string, message: string): Promise<Note> {
+    return this.serial(async () => {
+      const current = await this.load(path);
+      if (expect.kind === "new" && (current !== null || (await exists(this.absolute(path))))) throw new MethodError("conflict", `the note ${path} already exists; read it first`);
+      if (expect.kind === "version") {
+        if (current === null) throw new MethodError("not_found", `no note ${path}`);
+        if (current.version !== expect.version) {
+          this.index.set(current);
+          throw new MethodError("conflict", `the note ${path} changed since you read it; read it again`);
+        }
+      }
+      const absolute = await this.target(path);
+      await mkdir(dirname(absolute), { recursive: true });
+      await this.target(path);
+      const temp = join(dirname(absolute), `.${randomBytes(6).toString("hex")}.maru-tmp`);
+      await writeFile(temp, text, "utf8");
+      await rename(temp, absolute);
+      const note = await this.load(path);
+      if (note === null) throw new MethodError("internal", "the note was not written");
+      this.index.set(note);
+      await this.commit([path], author, message);
+      return note;
+    });
+  }
+
+  move(from: string, to: string, author: string): Promise<Note> {
+    return this.serial(async () => {
+      if ((await this.load(from)) === null) throw new MethodError("not_found", `no note ${from}`);
+      if (await exists(this.absolute(to))) throw new MethodError("conflict", `the note ${to} already exists`);
+      const source = await this.target(from);
+      const destination = await this.target(to);
+      await mkdir(dirname(destination), { recursive: true });
+      await this.target(to);
+      await rename(source, destination);
+      this.index.delete(from);
+      this.disk.delete(from);
+      const note = await this.load(to);
+      if (note === null) throw new MethodError("internal", "the note was not moved");
+      this.index.set(note);
+      await this.commit([from, to], author, `move ${from} to ${to}`);
+      return note;
+    });
+  }
+
+  trash(path: string, version: string | undefined, author: string): Promise<string> {
+    return this.serial(async () => {
+      const current = await this.load(path);
+      if (current === null) throw new MethodError("not_found", `no note ${path}`);
+      if (version !== undefined && current.version !== version) {
+        throw new MethodError("conflict", `the note ${path} changed since you read it; read it again`);
+      }
+      const source = await this.target(path);
+      let destination = join(this.root, TRASH_FOLDER, ...path.split("/"));
+      for (let index = 1; await exists(destination); index += 1) {
+        destination = join(this.root, TRASH_FOLDER, ...path.replace(/\.md$/iu, ` ${String(index)}.md`).split("/"));
+      }
+      await mkdir(dirname(destination), { recursive: true });
+      await rename(source, destination);
+      this.index.delete(path);
+      this.disk.delete(path);
+      await this.commit([path], author, `delete ${path}`);
+      return relative(this.root, destination).split(sep).join("/");
+    });
+  }
+
+  commit(paths: readonly string[], author: string, message: string): Promise<void> {
+    if (this.committer === null) return Promise.resolve();
+    return this.committer.commit(paths, author, message);
+  }
+
+  async idle(): Promise<void> {
+    await this.writes.catch(() => undefined);
+    if (this.committer !== null) await this.committer.idle();
+  }
+
+  watch(): void {
+    if (this.watcher !== null || this.closed) return;
+    try {
+      this.watcher = watch(this.root, { recursive: true }, (_event, name) => {
+        if (name === null) {
+          this.schedule("");
+          return;
+        }
+        this.schedule(nfc(name.split(sep).join("/")));
+      });
+      this.watcher.on("error", (error) => {
+        this.log(`vault watcher failed: ${error.message}`);
+      });
+    } catch (error) {
+      this.log(`vault watcher did not start: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.watcher?.close();
+    this.watcher = null;
+    for (const timer of this.pending.values()) clearTimeout(timer);
+    this.pending.clear();
+    if (this.memoryTimer !== null) clearTimeout(this.memoryTimer);
+    this.memoryTimer = null;
+    await this.flushMemory();
+    await this.idle();
+  }
+
+  private schedule(name: string): void {
+    const segments = name.split("/");
+    if (segments.some((segment) => isSkippedSegment(segment))) return;
+    const existing = this.pending.get(name);
+    if (existing !== undefined) clearTimeout(existing);
+    this.pending.set(
+      name,
+      setTimeout(() => {
+        this.pending.delete(name);
+        void this.changed(name).catch((error: unknown) => {
+          this.log(`vault index update failed: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      }, WATCH_DELAY_MS),
+    );
+  }
+
+  private async changed(name: string): Promise<void> {
+    if (this.closed) return;
+    if (name.length === 0 || !name.toLowerCase().endsWith(".md")) {
+      await this.rescan();
+      return;
+    }
+    await this.read(name);
+    const parts = name.split("/");
+    if (parts[0] === MEMORY_FOLDER && parts.length > 2) {
+      const bot = parts[1] ?? "";
+      const set = this.memoryPending.get(bot) ?? new Set<string>();
+      set.add(name);
+      this.memoryPending.set(bot, set);
+      if (this.memoryTimer === null) {
+        this.memoryTimer = setTimeout(() => {
+          this.memoryTimer = null;
+          void this.flushMemory();
+        }, MEMORY_COMMIT_DELAY_MS);
+      }
+    }
+  }
+
+  private async flushMemory(): Promise<void> {
+    const batches = [...this.memoryPending.entries()];
+    this.memoryPending.clear();
+    for (const [bot, paths] of batches) {
+      await this.commit([...paths], bot, `memory ${[...paths].join(", ")}`);
+    }
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.writes.then(work, work);
+    this.writes = next.catch(() => undefined);
+    return next;
+  }
+
+  private absolute(path: string): string {
+    return join(this.root, ...(this.disk.get(path) ?? path).split("/"));
+  }
+
+  private async target(path: string): Promise<string> {
+    const absolute = this.absolute(path);
+    let probe = absolute;
+    while (!(await exists(probe)) && probe !== this.root) probe = dirname(probe);
+    if (!contained(probe, [this.root])) throw new MethodError("forbidden", "the path leads out of the vault");
+    if (await exists(absolute)) {
+      const info = await lstat(absolute);
+      if (info.isDirectory()) throw new MethodError("invalid_params", "the path is a folder");
+    }
+    return absolute;
+  }
+
+  private async load(path: string): Promise<Note | null> {
+    const absolute = this.absolute(path);
+    let info;
+    try {
+      info = await stat(absolute);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT" || errorCode(error) === "ENOTDIR") return null;
+      throw error;
+    }
+    if (!info.isFile() || info.size > NOTE_READ_LIMIT) return null;
+    if (!contained(absolute, [this.root])) return null;
+    const text = await readFile(absolute, "utf8");
+    return parseNote(path, text, info.mtime.toISOString());
+  }
+
+  private async walk(dir: string, found: Set<string>, visited: Set<string>): Promise<void> {
+    const real = await realpath(dir).catch(() => null);
+    if (real === null || visited.has(real)) return;
+    visited.add(real);
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (isSkippedSegment(entry.name)) continue;
+      const absolute = join(dir, entry.name);
+      if (entry.isSymbolicLink() && !contained(absolute, [this.root])) continue;
+      let isDir = entry.isDirectory();
+      let isFile = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        try {
+          const info = await stat(absolute);
+          isDir = info.isDirectory();
+          isFile = info.isFile();
+        } catch {
+          continue;
+        }
+      }
+      if (isDir) {
+        await this.walk(absolute, found, visited);
+        continue;
+      }
+      if (!isFile || !entry.name.toLowerCase().endsWith(".md")) continue;
+      const onDisk = relative(this.root, absolute).split(sep).join("/");
+      const path = nfc(onDisk);
+      if (path !== onDisk) this.disk.set(path, onDisk);
+      const known = this.index.get(path);
+      if (known !== undefined) {
+        const info = await stat(absolute).catch(() => null);
+        if (info !== null && info.mtime.toISOString() === known.updated) {
+          found.add(path);
+          continue;
+        }
+      }
+      const note = await this.load(path).catch(() => null);
+      if (note === null) continue;
+      this.index.set(note);
+      found.add(path);
+    }
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}

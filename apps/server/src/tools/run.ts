@@ -20,6 +20,7 @@ import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
 import { desktopCallEffect } from "../desktop/effects.js";
+import { NOTES_CONNECTOR, notesCallEffect } from "../vault/effects.js";
 import { effectFor, isPublishShareInvite, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
@@ -159,7 +160,13 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
         if (refused !== null) return refused;
       }
     }
-    const result = await runConnectorTool(env, classified.name, classified.args, botFolder(env.dataDir, call.botId));
+    const result = await runConnectorTool(
+      env,
+      classified.name,
+      classified.args,
+      botFolder(env.dataDir, call.botId),
+      readBot(env.db, call.botId)?.name,
+    );
     return outcome(result.status, result.summary, result.text, result.connect);
   }
   const askWaived = call.granted === true && classified.decision === "ask";
@@ -228,7 +235,12 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     readOnlyHint: inspected.tool.readOnlyHint === true,
     destructiveHint: inspected.tool.destructiveHint === true,
   });
-  const outbound = inspected.connector.id === "desktop" ? desktopCallEffect(inspected.tool.name, inspected.arguments) : null;
+  const outbound =
+    inspected.connector.id === "desktop"
+      ? desktopCallEffect(inspected.tool.name, inspected.arguments)
+      : inspected.connector.id === NOTES_CONNECTOR
+        ? notesCallEffect(inspected.tool.name)
+        : null;
   const effect = outbound ?? storedEffect;
   const mode = readResolvedMode(env.db, call.conversationId);
   const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;

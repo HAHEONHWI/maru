@@ -106,6 +106,7 @@ export interface McpClient {
     readonly session?: string;
     readonly name: string;
     readonly arguments: Record<string, unknown>;
+    readonly meta?: Readonly<Record<string, string>>;
   }): Promise<CallToolOutcome>;
   stop?(session: string): void;
   close?(): Promise<void>;
@@ -489,6 +490,7 @@ export async function callConnection(
   args: unknown,
   now: string,
   fetchImpl?: FetchLike,
+  meta?: Readonly<Record<string, string>>,
 ): Promise<CallConnectionResult> {
   const current = readConnection(db, id);
   if (current === null) throw new MethodError("not_found", `no connection ${id}`);
@@ -512,6 +514,7 @@ export async function callConnection(
       session: id,
       name: tool,
       arguments: args,
+      ...(meta === undefined ? {} : { meta }),
     });
     if (outcome.ok) return { ok: true, result: outcome.result };
     return finishCall(db, id, now, material.secrets, signalOf(outcome.kind), outcome.error);

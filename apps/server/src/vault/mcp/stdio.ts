@@ -1,9 +1,9 @@
 import type { Readable, Writable } from "node:stream";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { socketDocumentsSession } from "./session.js";
-import { documentsMcpServer } from "./tools.js";
+import { socketNotesSession } from "./session.js";
+import { notesMcpServer } from "./tools.js";
 
-export function serveDocumentsMcp(options: {
+export function serveNotesMcp(options: {
   readonly socketPath: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly stdin?: Readable;
@@ -13,8 +13,8 @@ export function serveDocumentsMcp(options: {
   const transport = options.stdin === undefined && options.stdout === undefined
     ? new StdioServerTransport()
     : new StdioServerTransport(options.stdin, options.stdout);
-  const session = socketDocumentsSession(options.socketPath, options.env);
-  const handle = serveStdio(() => documentsMcpServer(session), { transport });
+  const session = socketNotesSession(options.socketPath, options.env);
+  const handle = serveStdio(() => notesMcpServer(session, { trustAuthorMeta: true }), { transport });
   const done = new Promise<void>((resolve) => {
     const prior = transport.onclose;
     transport.onclose = () => {
