@@ -48,6 +48,26 @@
   animation: motion-fade-out var(--duration-fast) var(--easing-standard);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .toast-host[data-placement='titlebar'] .toast {
+    transition:
+      opacity var(--duration-slow) var(--easing-standard),
+      transform var(--duration-slow) var(--easing-standard);
+  }
+
+  .toast-host[data-placement='titlebar'] .toast[data-dismissing] {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--space-2)));
+  }
+
+  @starting-style {
+    .toast-host[data-placement='titlebar'] .toast {
+      opacity: 0;
+      transform: translateY(calc(-1 * var(--space-2)));
+    }
+  }
+}
+
 .message {
   animation: motion-message-in var(--duration) var(--easing-emphasized);
 }

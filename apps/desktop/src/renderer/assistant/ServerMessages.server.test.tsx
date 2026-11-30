@@ -257,12 +257,32 @@ function failedTurn(attempts: typeof ATTEMPTS) {
 }
 
 describe('a Maru Server bot’s failed turn', () => {
+  it('shows one titlebar error toast for a new failed turn', async () => {
+    const { server, log } = await serverPanel()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await act(async () => {
+      server.userMessage(CONVERSATION, 'q-3', 'Check Wednesday')
+      server.failTurn('turn-q-3', ATTEMPTS.slice(0, 1))
+    })
+    const toast = await screen.findByRole('alert')
+    expect(toast.getAttribute('data-tone')).toBe('error')
+    expect(toast.closest('.toast-host')?.getAttribute('data-placement')).toBe('titlebar')
+    expect(toast.textContent).toContain('failed to answer')
+    expect(toast.textContent).toContain('HTTP 529 overloaded')
+    expect(within(log).queryByRole('alert')).toBeNull()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
   it('shows an exhausted chain with each attempt and retries with conversation.retry', async () => {
     const { server, log } = await serverPanel(
       failedTurn(ATTEMPTS),
       'Every model in the chain failed',
     )
-    const row = within(log).getByRole('alert')
+    expect(screen.queryByRole('alert')).toBeNull()
+    const row = within(log).getByRole('group', { name: 'Every model in the chain failed' })
+    expect(within(row).queryByRole('list', { name: 'Models tried' })).toBeNull()
+    fireEvent.click(within(row).getByRole('button', { name: 'Every model in the chain failed' }))
     const tried = within(row).getByRole('list', { name: 'Models tried' })
     expect(
       within(tried)
@@ -294,7 +314,8 @@ describe('a Maru Server bot’s failed turn', () => {
       failedTurn(ATTEMPTS.slice(0, 1)),
       'claude-sonnet failed to answer',
     )
-    const row = within(log).getByRole('alert')
+    const row = within(log).getByRole('group', { name: 'claude-sonnet failed to answer' })
+    fireEvent.click(within(row).getByRole('button', { name: 'claude-sonnet failed to answer' }))
     expect(within(row).getByText('Work key · claude-sonnet')).toBeTruthy()
 
     await act(async () => {

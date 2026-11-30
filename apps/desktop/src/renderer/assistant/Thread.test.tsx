@@ -1927,8 +1927,11 @@ describe('Thread failed turn row', () => {
 
   it('names the model that failed and its error, and retries the turn', () => {
     const retryFailed = renderFailure(true)
-    const row = screen.getByRole('alert')
+    const title = 'anthropic/claude-test failed to answer'
+    const row = screen.getByRole('group', { name: title })
     expect(row.textContent).toContain('anthropic/claude-test failed to answer')
+    expect(row.textContent).not.toContain('connection reset by peer')
+    fireEvent.click(screen.getByRole('button', { name: title }))
     expect(row.textContent).toContain('connection reset by peer')
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -1937,7 +1940,9 @@ describe('Thread failed turn row', () => {
 
   it('leaves out Retry on an older turn', () => {
     renderFailure(false)
-    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(
+      screen.getByRole('group', { name: 'anthropic/claude-test failed to answer' }),
+    ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 })

@@ -23,7 +23,7 @@ Maru also had no way to see or set a bot's fallback models, so one failing provi
 
 ## User stories
 
-- When my bot's model fails, the chat shows a row naming the model and the provider error, with Retry on the newest turn.
+- When the open chat's model fails, Maru shows a red toast beneath the conversation title. The chat keeps a collapsed failure row with the details and Retry on the newest turn.
 - In Settings → Account → Model fallbacks I see each bot's primary model and its fallbacks, in order, and a warning for a bot with none.
 - I edit a bot's chain (primary, add, reorder, remove fallbacks), and nothing changes on the Gateway until I press Save.
 
@@ -40,6 +40,7 @@ Maru also had no way to see or set a bot's fallback models, so one failing provi
 
 ### Failed turns
 
+- A live failed turn in the open chat raises one dismissible red titlebar toast. Saved failures remain in a compact row that expands to the provider error or model attempts. Reading history does not raise a toast.
 - `state.ts` ends a run as `error` when its `final` has `stopReason: "error"` (on the event or its message) and no visible text, with the message's `errorMessage`. `Run.failedModel` is the message's `provider/model`, else the last model the lifecycle frames named.
 - Lifecycle `fallback` sets the run's model to the active model, and `fallback_step` to the next model (`next_fallback`) or the last one tried (`chain_exhausted`), so a failure names the model that failed last.
 - `parse.ts` keeps an empty assistant entry with `stopReason: "error"` as a message with `failure: { error, model }`.

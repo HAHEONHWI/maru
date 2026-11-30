@@ -72,7 +72,8 @@ import { reuseItems, reuseList } from './stableItems'
 import { currentLiveStep, visibleSteps } from './work'
 import { WorkBody, WorkTrace } from './WorkTrace'
 import { t, useT } from '../i18n'
-import { usageLimitText, usageLimitTitle } from './usageLimit'
+import { usageLimitText } from './usageLimit'
+import { runErrorTitle } from './runError'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
 
@@ -176,15 +177,6 @@ function TeamActivityRow({
   )
 }
 
-function failureTitle(failure: RunFailure, exhausted: boolean): string {
-  const limit = usageLimitTitle(failure)
-  if (limit) return limit
-  if (exhausted) return t('chat.runError.exhausted')
-  return failure.model
-    ? t('chat.runError.modelFailed', { model: failure.model })
-    : t('chat.runError.failed')
-}
-
 function attemptOutcome(attempt: RunAttempt): string {
   if (attempt.outcome === 'answered') return t('chat.runError.answered')
   return (
@@ -200,13 +192,33 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
   const retryFailed = retry ? actions?.retryFailed : undefined
   const changeModel = retry && failure.turnId ? actions?.changeModel : undefined
   const attempts = failure.attempts ?? []
-  const exhausted =
-    attempts.length > 1 && attempts.every((attempt) => attempt.outcome !== 'answered')
+  const title = runErrorTitle(failure)
+  const detail = usageLimitText(failure.error) === null ? failure.error.trim() : ''
+  const hasDetails = attempts.length > 0 || detail !== ''
   return (
-    <div className="run-error" role="alert" data-exhausted={exhausted || undefined}>
-      <Icon name="alert" size={14} />
-      <div className="run-error-text">
-        <p className="run-error-title">{failureTitle(failure, exhausted)}</p>
+    <Collapsible.Root className="run-error" role="group" aria-label={title}>
+      <div className="run-error-header">
+        <Collapsible.Trigger className="run-error-toggle" disabled={!hasDetails}>
+          <Icon name="alert" size={14} />
+          <span className="run-error-title">{title}</span>
+          {hasDetails && <Icon name="chevronRight" size={12} />}
+        </Collapsible.Trigger>
+        {(retryFailed || changeModel) && (
+          <div className="run-error-actions">
+            {retryFailed && (
+              <button type="button" className="text-button" onClick={() => retryFailed(failure)}>
+                {t('common.retry')}
+              </button>
+            )}
+            {changeModel && (
+              <button type="button" className="text-button" onClick={changeModel}>
+                {t('chat.runError.changeModel')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <Collapsible.Content className="run-error-details">
         {attempts.length > 0 ? (
           <ol className="run-error-attempts" aria-label={t('chat.runError.modelsTried')}>
             {attempts.map((attempt, index) => (
@@ -218,25 +230,11 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
               </li>
             ))}
           </ol>
-        ) : usageLimitText(failure.error) === null ? (
-          <p className="run-error-detail">{failure.error}</p>
+        ) : detail ? (
+          <p className="run-error-detail">{detail}</p>
         ) : null}
-      </div>
-      {(retryFailed || changeModel) && (
-        <div className="run-error-actions">
-          {retryFailed && (
-            <button type="button" className="text-button" onClick={() => retryFailed(failure)}>
-              {t('common.retry')}
-            </button>
-          )}
-          {changeModel && (
-            <button type="button" className="text-button" onClick={changeModel}>
-              {t('chat.runError.changeModel')}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+      </Collapsible.Content>
+    </Collapsible.Root>
   )
 }
 

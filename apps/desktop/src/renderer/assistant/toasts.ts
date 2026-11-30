@@ -1,3 +1,5 @@
+import type { IconName } from './icons'
+
 export type ToastAction = {
   label: string
   run(): void
@@ -7,6 +9,10 @@ export type Toast = {
   id: string
   message: string
   action?: ToastAction
+  placement?: 'titlebar'
+  icon?: IconName
+  tone?: 'error'
+  dismissing?: true
 }
 
 type Listener = () => void
@@ -17,6 +23,7 @@ let seq = 0
 const timers = new Map<string, number>()
 
 const AUTO_DISMISS_MS = 8_000
+const TITLEBAR_DISMISS_MS = 250
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -39,7 +46,7 @@ export function subscribeToasts(listener: Listener): () => void {
   return () => listeners.delete(listener)
 }
 
-export function dismissToast(id: string): void {
+function removeToast(id: string): void {
   clearTimer(id)
   const next = toasts.filter((toast) => toast.id !== id)
   if (next.length === toasts.length) return
@@ -47,17 +54,63 @@ export function dismissToast(id: string): void {
   emit()
 }
 
-export function showToast(message: string, action?: ToastAction): string {
-  const id = `toast-${String(++seq)}`
-  toasts = [...toasts, { id, message, ...(action ? { action } : {}) }]
+export function dismissToast(id: string): void {
+  const toast = toasts.find((entry) => entry.id === id)
+  if (!toast || toast.dismissing) return
+  if (
+    toast.placement !== 'titlebar' ||
+    typeof window === 'undefined' ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    removeToast(id)
+    return
+  }
+
+  clearTimer(id)
+  toasts = toasts.map((entry) => (entry.id === id ? { ...entry, dismissing: true } : entry))
+  timers.set(
+    id,
+    window.setTimeout(() => removeToast(id), TITLEBAR_DISMISS_MS),
+  )
   emit()
+}
+
+export function showToast(
+  message: string,
+  action?: ToastAction,
+  { placement, icon, tone }: Pick<Toast, 'placement' | 'icon' | 'tone'> = {},
+): string {
+  const existing = placement && toasts.find((toast) => toast.placement === placement)
+  const id = existing?.id ?? `toast-${String(++seq)}`
+  if (
+    !existing ||
+    existing.dismissing ||
+    existing.message !== message ||
+    existing.action !== action ||
+    existing.icon !== icon ||
+    existing.tone !== tone
+  ) {
+    const next: Toast = {
+      id,
+      message,
+      ...(action ? { action } : {}),
+      ...(placement ? { placement } : {}),
+      ...(icon ? { icon } : {}),
+      ...(tone ? { tone } : {}),
+    }
+    toasts = existing ? toasts.map((toast) => (toast.id === id ? next : toast)) : [...toasts, next]
+    emit()
+  }
   if (typeof window !== 'undefined') {
     clearTimer(id)
     timers.set(
       id,
-      window.setTimeout(() => {
-        dismissToast(id)
-      }, AUTO_DISMISS_MS),
+      window.setTimeout(
+        () => {
+          dismissToast(id)
+        },
+        placement === 'titlebar' ? 3_000 : AUTO_DISMISS_MS,
+      ),
     )
   }
   return id
