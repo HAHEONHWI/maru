@@ -117,7 +117,7 @@ publishes next to the app (`desktop/0/latest/maru-server-<version>.tar.gz`, or
 `desktop/0/beta/` for a Beta) and keeps the replaced build until the new one answers on `/healthz`. A server installed another way must be
 updated by hand, and the app shows a banner until both sides match.
 
-Beta stays manual: `desktop-beta-build`. It does not write the stable feed. `desktop-beta-build` also packs the server source of
+Beta stays manual: `desktop-beta-build`. It does not write the stable feed. By default it numbers the build from the feeds (`scripts/desktop-channel-version.mjs beta`). Its `version` input sets the number instead, for example `0.2.1-beta.1` for a patch line; the job refuses a value that is not `X.Y.Z-beta.N` or is not newer than every version in the Beta and stable feeds. `desktop-beta-build` also packs the server source of
 the built commit (`scripts/pack-server-source.sh`) and publishes it before the Beta
 `support.json` that names it with its SHA-256. After a Beta publish, confirm that
 `desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an

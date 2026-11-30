@@ -89,6 +89,12 @@ So Beta continues as `0.2.0-beta.2` until Stable `0.2.0` ships, then moves to
 becomes `0.3.0` and Beta follows it. Because each step only raises the base, a
 Beta is always newer than every Stable already shipped.
 
+A Beta dispatch can set the version with the `version` input
+(`desktop-channel-version.mjs beta --version X.Y.Z-beta.N`), for example a
+`0.2.1-beta.1` patch line after release-please moved the package to `0.2.0`.
+The script refuses a value that is not a Beta version or is not newer than
+every version in the Beta and Stable feeds, so installed apps still update.
+
 #### Prerelease build number
 
 `<n>` counts builds of one base version on one channel. The script reads the

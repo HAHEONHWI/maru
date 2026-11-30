@@ -5,6 +5,12 @@ name: Desktop Beta build
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Beta version to build, for example 0.2.1-beta.1. Empty: computed from the feeds."
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -26,9 +32,15 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          VERSION="$(node scripts/desktop-channel-version.mjs beta)"
+          if [ -n "${REQUESTED}" ]; then
+            VERSION="$(node scripts/desktop-channel-version.mjs beta --version "${REQUESTED}")"
+          else
+            VERSION="$(node scripts/desktop-channel-version.mjs beta)"
+          fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Beta version: ${VERSION} (run ${{ github.run_number }})"
 
