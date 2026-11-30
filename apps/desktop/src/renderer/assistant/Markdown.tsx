@@ -15,12 +15,17 @@ import remarkGfm from 'remark-gfm'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
 import { retainCodeBlockSelectAll } from './codeBlockSelect'
+import { remarkKoreanStrong } from './koreanStrong'
 import { MentionText } from './MentionText'
 import { NOTE_LINK_PREFIX, NoteLinkContext } from './noteLink'
 import { remarkSoftBreaks } from './softBreaks'
 
 const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
-const chatRemarkPlugins: Options['remarkPlugins'] = [...remarkPlugins, remarkSoftBreaks]
+const chatRemarkPlugins: Options['remarkPlugins'] = [
+  ...remarkPlugins,
+  remarkKoreanStrong,
+  remarkSoftBreaks,
+]
 const highlight = rehypeHighlight()
 const rehypePlugins = [() => highlight]
 

@@ -82,6 +82,8 @@ The app speaks English and Korean (spec [0050](docs/specs/0050-korean-ui.md)). S
 - Dates, times, and relative times format with the chosen language through the i18n helpers, never with a fixed locale.
 - Korean text is usually shorter than English, but a label must never depend on it: let rows wrap, truncate titles with an ellipsis, and keep buttons on one line. `npm run ui:audit` shoots every state in both languages.
 
+Chat Markdown displays bold text ending in punctuation even when a Hangul syllable immediately follows the closing markers. Copying the Markdown still returns the original text.
+
 The chat input leaves placeholder text unselectable when empty and keeps typed text selectable. Spellchecking is off for message input.
 
 ### Spacing, radius, motion, layout

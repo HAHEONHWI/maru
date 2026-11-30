@@ -1,0 +1,56 @@
+type MarkdownNode = {
+  type: string
+  value?: string
+  children?: MarkdownNode[]
+  position?: { start: { offset?: number }; end: { offset?: number } }
+}
+
+const KOREAN_STRONG = /(?<![\\*])\*\*(?=\S)([^*\r\n]+?[\p{P}\p{S}])\*\*(?=\p{Script=Hangul})/gu
+
+function countMatches(matches: Iterable<RegExpMatchArray>): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const [match] of matches) {
+    if (match !== undefined) counts.set(match, (counts.get(match) ?? 0) + 1)
+  }
+  return counts
+}
+
+function renderStrong(node: MarkdownNode, source: string): MarkdownNode[] {
+  const { value, position } = node
+  const start = position?.start.offset
+  const end = position?.end.offset
+  if (value === undefined || start === undefined || end === undefined) return [node]
+  const matches = Array.from(value.matchAll(KOREAN_STRONG))
+  if (matches.length === 0) return [node]
+  const raw = source.slice(start, end)
+  const rawCounts = countMatches(raw.matchAll(KOREAN_STRONG))
+  const valueCounts = countMatches(matches)
+
+  const parts: MarkdownNode[] = []
+  let cursor = 0
+  for (const match of matches) {
+    const body = match[1]
+    if (!body || rawCounts.get(match[0]) !== valueCounts.get(match[0])) continue
+    if (match.index > cursor) {
+      parts.push({ type: 'text', value: value.slice(cursor, match.index) })
+    }
+    parts.push({ type: 'strong', children: [{ type: 'text', value: body }] })
+    cursor = match.index + match[0].length
+  }
+  if (parts.length === 0) return [node]
+  if (cursor < value.length) parts.push({ type: 'text', value: value.slice(cursor) })
+  return parts
+}
+
+function visit(node: MarkdownNode, source: string): void {
+  if (!node.children || node.type === 'link' || node.type === 'linkReference') return
+  node.children = node.children.flatMap((child) => {
+    if (child.type === 'text') return renderStrong(child, source)
+    visit(child, source)
+    return [child]
+  })
+}
+
+export function remarkKoreanStrong() {
+  return (tree: MarkdownNode, file: { toString(): string }) => visit(tree, file.toString())
+}
