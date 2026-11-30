@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import type { Services } from "../../protocol/dispatch.js";
 import { authenticateMcpToken } from "./tokens.js";
-import { httpDocumentsSession } from "./session.js";
-import { documentsMcpServer } from "./tools.js";
+import { httpNotesSession } from "./session.js";
+import { notesMcpServer } from "./tools.js";
 
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "host", "content-length"]);
 
@@ -13,7 +13,7 @@ type FetchHandler = {
 
 const handlers = new WeakMap<Services, FetchHandler>();
 
-export async function handleDocumentsMcp(req: IncomingMessage, res: ServerResponse, services: Services): Promise<void> {
+export async function handleNotesMcp(req: IncomingMessage, res: ServerResponse, services: Services): Promise<void> {
   const origin = headerValue(req, "origin");
   if (origin !== null && origin.length > 0) {
     empty(req, res, 403);
@@ -44,8 +44,8 @@ function handlerFor(services: Services): FetchHandler {
     const extra = ctx.authInfo?.extra;
     const name = typeof extra?.name === "string" ? extra.name : "";
     const scope = extra?.scope === "write" ? "write" : "read";
-    const session = httpDocumentsSession(services, { name: name.length > 0 ? name : "documents", scope: name.length > 0 ? scope : "read" });
-    return documentsMcpServer(session);
+    const session = httpNotesSession(services, { name: name.length > 0 ? name : "notes", scope: name.length > 0 ? scope : "read" });
+    return notesMcpServer(session, { trustAuthorMeta: false });
   });
   handlers.set(services, created);
   return created;

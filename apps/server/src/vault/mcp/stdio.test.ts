@@ -1,11 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { Client } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { callMethod } from "../../cli/client.js";
 import { startDaemon, type RunningDaemon } from "../../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../../daemon/temp-home.test-util.js";
-import { DOCUMENTS_CONNECTOR_AUTHOR } from "./session.js";
-import { serveDocumentsMcp } from "./stdio.js";
+import { AUTHOR_META } from "./meta.js";
+import { serveNotesMcp } from "./stdio.js";
 
 const running: RunningDaemon[] = [];
 const clients: Client[] = [];
@@ -16,38 +19,54 @@ afterEach(async () => {
   removeTempHomes();
 });
 
-describe("documents MCP over stdio", () => {
-  it("runs each tool through maru mcp and stores the connector as the revision author", async () => {
+describe("notes MCP over stdio", () => {
+  it("runs each tool through maru mcp on the vault and commits as the author in the request", async () => {
     const { home, dataDir } = tempHome();
     const daemon = await startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: () => undefined });
     running.push(daemon);
+    const vault = join(home, "Maru Vault");
+    expect(existsSync(join(vault, "README.md"))).toBe(true);
     const client = await connectStdio(daemon.socketPath);
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
-    expect(names).toEqual(["add_to_inbox", "edit_document", "list_documents", "read_document", "search_documents", "write_document"]);
+    expect(names).toEqual([
+      "add_to_inbox",
+      "delete_document",
+      "edit_document",
+      "list_documents",
+      "move_document",
+      "read_document",
+      "search_documents",
+      "write_document",
+    ]);
 
-    const plan = await call(client, "write_document", { id: "documentplan", title: "Plan", body: "alpha" });
+    const plan = await call(client, "write_document", { path: "Plan", body: "alpha" }, "Test Bot");
     expect(plan.isError).toBe(false);
-    const source = await call(client, "write_document", { title: "Source", body: "see [[Plan]]" });
-    expect(source.text).toContain("maru://document/documentplan");
-    expect((await call(client, "read_document", { id: "documentplan" })).text).toContain("\"path\":\"Plan\"");
-    expect((await call(client, "search_documents", { query: "alpha" })).text).toContain("\"path\":\"Plan\"");
+    expect(readFileSync(join(vault, "Plan.md"), "utf8")).toBe("alpha");
+    await call(client, "write_document", { title: "Source", parent: "Projects", body: "see [[Plan]]" });
+    const read = JSON.parse((await call(client, "read_document", { path: "Plan" })).text) as { version: string; backlinks: string[] };
+    expect(read.backlinks).toEqual(["Projects/Source.md"]);
+    expect((await call(client, "search_documents", { query: "alpha" })).text).toContain("\"path\":\"Plan.md\"");
     expect((await call(client, "list_documents", {})).text).toContain("\"kind\":\"children\"");
-    const edited = await call(client, "edit_document", { id: "documentplan", old_text: "alpha", new_text: "beta" });
+    const edited = await call(client, "edit_document", { path: "Plan", old_text: "alpha", new_text: "beta", version: read.version }, "Test Bot");
     expect(edited.isError).toBe(false);
+    const stale = await call(client, "write_document", { path: "Plan", body: "gamma", version: read.version });
+    expect(stale.isError).toBe(true);
+    expect(stale.text).toContain("changed since you read it");
     const day = new Date().toISOString().slice(0, 10);
     const inbox = await call(client, "add_to_inbox", { text: "captured" });
     expect(inbox.text).toContain(`## ${day}`);
-    expect(inbox.text).toContain("captured");
 
-    const revisions = await callMethod(daemon.socketPath, "document.revisions", { id: "documentplan" });
-    expect(revisions.revisions.map((revision) => revision.author)).toContain(DOCUMENTS_CONNECTOR_AUTHOR);
+    const status = await callMethod(daemon.socketPath, "vault.status", {});
+    expect(status).toMatchObject({ git: true, notes: 4 });
+    const authors = execFileSync("git", ["-C", vault, "log", "--format=%an %s", "--", "Plan.md"], { encoding: "utf8" });
+    expect(authors.trim().split("\n")).toEqual(["Test Bot edit Plan.md", "Test Bot write Plan.md"]);
   }, 60_000);
 });
 
 async function connectStdio(socketPath: string): Promise<Client> {
   const input = new PassThrough();
   const output = new PassThrough();
-  const serving = serveDocumentsMcp({ socketPath, stdin: input, stdout: output });
+  const serving = serveNotesMcp({ socketPath, stdin: input, stdout: output });
   serving.catch(() => undefined);
   const client = new Client({ name: "maru-test", version: "0.0.0" });
   clients.push(client);
@@ -59,8 +78,9 @@ async function call(
   client: Client,
   name: string,
   args: Record<string, unknown>,
+  author?: string,
 ): Promise<{ readonly isError: boolean; readonly text: string }> {
-  const result = await client.callTool({ name, arguments: args });
+  const result = await client.callTool({ name, arguments: args, ...(author === undefined ? {} : { _meta: { [AUTHOR_META]: author } }) });
   const block = result.content[0];
   const text = block !== undefined && "text" in block && typeof block.text === "string" ? block.text : "";
   return { isError: result.isError === true, text };

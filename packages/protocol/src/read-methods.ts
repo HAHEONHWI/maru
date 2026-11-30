@@ -35,6 +35,7 @@ export const READ_METHODS = [
   "document.revisions",
   "document.sync",
   "mcp.token.list",
+  "vault.status",
   "document.open",
   "document.close",
   "collection.query",

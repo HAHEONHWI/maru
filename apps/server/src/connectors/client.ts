@@ -130,7 +130,11 @@ export function createMcpClient(options?: {
   async function callTool(input: Parameters<NonNullable<McpClient["callTool"]>>[0]): Promise<CallToolOutcome> {
     try {
       return await withTarget(input, async (client) => {
-        const result = await client.callTool({ name: input.name, arguments: input.arguments });
+        const result = await client.callTool({
+          name: input.name,
+          arguments: input.arguments,
+          ...(input.meta === undefined ? {} : { _meta: { ...input.meta } }),
+        });
         return calledOk(result);
       });
     } catch (error) {

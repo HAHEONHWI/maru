@@ -1,0 +1,153 @@
+import { createHash } from "node:crypto";
+import { isPlainObject } from "@chaeyn/maru-protocol";
+import { parse, stringify } from "yaml";
+
+export interface NoteLink {
+  readonly target: string;
+  readonly embed: boolean;
+}
+
+export interface NoteTask {
+  readonly line: number;
+  readonly text: string;
+  readonly done: boolean;
+}
+
+export interface Note {
+  readonly path: string;
+  readonly title: string;
+  readonly version: string;
+  readonly updated: string;
+  readonly text: string;
+  readonly body: string;
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly tags: readonly string[];
+  readonly aliases: readonly string[];
+  readonly links: readonly NoteLink[];
+  readonly tasks: readonly NoteTask[];
+}
+
+const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/u;
+const WIKI_LINK = /(!?)\[\[([^\]|#^\n]*)(?:[#^][^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/gu;
+const MARKDOWN_LINK = /(!?)\[[^\]\n]*\]\(<?([^)\s>]+?\.md)(?:#[^)\s>]*)?>?(?:\s+"[^"]*")?\)/giu;
+const INLINE_TAG = /(?:^|[\s(])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+const TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.*)$/u;
+const FENCE = /^\s*(```|~~~)/u;
+
+export function versionOf(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+}
+
+export function titleOf(path: string): string {
+  const name = path.split("/").at(-1) ?? path;
+  return name.endsWith(".md") ? name.slice(0, -3) : name;
+}
+
+export function splitFrontMatter(text: string): { readonly props: Record<string, unknown>; readonly body: string; readonly raw: string | null } {
+  const match = FRONT_MATTER.exec(text);
+  if (match === null) return { props: {}, body: text, raw: null };
+  const raw = match[1] ?? "";
+  let props: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = parse(raw);
+    if (isPlainObject(parsed)) props = parsed;
+  } catch {
+    props = {};
+  }
+  return { props, body: text.slice(match[0].length), raw };
+}
+
+export function joinFrontMatter(props: Readonly<Record<string, unknown>>, body: string): string {
+  if (Object.keys(props).length === 0) return body;
+  return `---\n${stringify(props).replace(/\n$/u, "")}\n---\n${body}`;
+}
+
+export function parseNote(path: string, text: string, updated: string): Note {
+  const { props, body } = splitFrontMatter(text);
+  const prose = withoutCode(body);
+  return {
+    path,
+    title: titleOf(path),
+    version: versionOf(text),
+    updated,
+    text,
+    body,
+    props,
+    tags: tagsOf(props, prose),
+    aliases: listOf(props["aliases"] ?? props["alias"], false),
+    links: linksOf(prose),
+    tasks: tasksOf(body),
+  };
+}
+
+function linksOf(prose: string): NoteLink[] {
+  const links: NoteLink[] = [];
+  for (const match of prose.matchAll(WIKI_LINK)) {
+    const target = (match[2] ?? "").trim();
+    if (target.length > 0) links.push({ target, embed: match[1] === "!" });
+  }
+  for (const match of prose.matchAll(MARKDOWN_LINK)) {
+    const raw = match[2] ?? "";
+    if (/^[a-z][a-z0-9+.-]*:/iu.test(raw)) continue;
+    links.push({ target: decoded(raw), embed: match[1] === "!" });
+  }
+  return links;
+}
+
+function decoded(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function tagsOf(props: Readonly<Record<string, unknown>>, prose: string): string[] {
+  const tags = new Set<string>();
+  for (const tag of listOf(props["tags"] ?? props["tag"], true)) {
+    const clean = tag.replace(/^#/u, "").trim();
+    if (clean.length > 0) tags.add(clean);
+  }
+  for (const match of prose.matchAll(INLINE_TAG)) {
+    const tag = match[1];
+    if (tag !== undefined && tag.length > 0) tags.add(tag);
+  }
+  return [...tags];
+}
+
+function tasksOf(body: string): NoteTask[] {
+  const tasks: NoteTask[] = [];
+  let fenced = false;
+  const lines = body.split(/\r?\n/u);
+  lines.forEach((line, index) => {
+    if (FENCE.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) return;
+    const match = TASK.exec(line);
+    if (match === null) return;
+    tasks.push({ line: index + 1, text: (match[2] ?? "").trim(), done: match[1] !== " " });
+  });
+  return tasks;
+}
+
+function withoutCode(body: string): string {
+  const out: string[] = [];
+  let fenced = false;
+  for (const line of body.split(/\r?\n/u)) {
+    if (FENCE.test(line)) {
+      fenced = !fenced;
+      out.push("");
+      continue;
+    }
+    out.push(fenced ? "" : line.replace(/`[^`\n]*`/gu, ""));
+  }
+  return out.join("\n");
+}
+
+function listOf(value: unknown, split: boolean): string[] {
+  if (typeof value === "string") return (split ? value.split(/[,\s]+/u) : [value]).map((item) => item.trim()).filter((item) => item.length > 0);
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item.length > 0);
+  return [];
+}

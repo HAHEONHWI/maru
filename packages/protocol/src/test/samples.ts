@@ -1510,6 +1510,24 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "mcp1", key: "k-mcp-rm" }],
     result: [{}],
   },
+  "vault.status": {
+    params: [{}],
+    result: [{ path: "/vaults/test-box", git: true, notes: 3 }],
+  },
+  "vault.use": {
+    params: [
+      { path: "/vaults/test-box", key: "k-vault" },
+      { path: "/vaults/test-box", key: "k-vault-git", initGit: true },
+    ],
+    result: [{ path: "/vaults/test-box", git: false, notes: 0 }],
+  },
+  "vault.call": {
+    params: [
+      { tool: "read_document", arguments: { path: "Plan.md" } },
+      { tool: "write_document", arguments: { path: "Plan.md", body: "text" }, author: "Test Bot" },
+    ],
+    result: [{ result: { path: "Plan.md" } }],
+  },
   "document.import": {
     params: [
       { key: "k-import", kind: "notion", label: "Example", phase: "open" },

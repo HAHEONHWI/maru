@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,25 +19,34 @@ afterEach(async () => {
   removeTempHomes();
 });
 
-describe("documents MCP over HTTP", () => {
-  it("runs each tool and records the token name on the revision and the audit row", async () => {
+describe("notes MCP over HTTP", () => {
+  it("runs each tool on the vault and records the token name as the commit author and in the audit row", async () => {
     const world = await serve();
     const added = await callMethod(world.socketPath, "mcp.token.add", { name: "agent", key: "k-http" });
     const client = await connect(world.port, added.token);
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
-    expect(names).toEqual(["add_to_inbox", "edit_document", "list_documents", "read_document", "search_documents", "write_document"]);
+    expect(names).toEqual([
+      "add_to_inbox",
+      "delete_document",
+      "edit_document",
+      "list_documents",
+      "move_document",
+      "read_document",
+      "search_documents",
+      "write_document",
+    ]);
 
-    const plan = await call(client, "write_document", { id: "documentplan", title: "Plan", body: "alpha" });
+    const plan = await call(client, "write_document", { title: "Plan", body: "alpha" });
     expect(plan.isError).toBe(false);
-    const source = await call(client, "write_document", { title: "Source", body: "see [[Plan]]" });
-    expect(source.text).toContain("maru://document/documentplan");
+    await call(client, "write_document", { title: "Source", body: "see [[Plan]]" });
     const read = await call(client, "read_document", { path: "Plan" });
-    expect(read.text).toContain("\"path\":\"Plan\"");
+    expect(read.text).toContain("\"path\":\"Plan.md\"");
+    expect(read.text).toContain("\"backlinks\":[\"Source.md\"]");
     const found = await call(client, "search_documents", { query: "alpha" });
-    expect(found.text).toContain("\"path\":\"Plan\"");
+    expect(found.text).toContain("\"path\":\"Plan.md\"");
     const listed = await call(client, "list_documents", {});
     expect(listed.text).toContain("\"kind\":\"children\"");
-    const edited = await call(client, "edit_document", { id: "documentplan", old_text: "alpha", new_text: "beta" });
+    const edited = await call(client, "edit_document", { path: "Plan.md", old_text: "alpha", new_text: "beta" });
     expect(edited.isError).toBe(false);
     expect(edited.text).toContain("beta");
     const inbox = await call(client, "add_to_inbox", { text: "captured", title: "Today" });
@@ -44,13 +54,14 @@ describe("documents MCP over HTTP", () => {
     expect(inbox.text).toContain("### Today");
     expect(inbox.text).toContain("captured");
 
-    const revisions = await callMethod(world.socketPath, "document.revisions", { id: "documentplan" });
-    expect(revisions.revisions.map((revision) => revision.author)).toContain("agent");
+    const status = await callMethod(world.socketPath, "vault.status", {});
+    const log = execFileSync("git", ["-C", status.path, "log", "-1", "--format=%an", "--", "Plan.md"], { encoding: "utf8" });
+    expect(log.trim()).toBe("agent");
     const db = openDatabase(dataPaths(world.dataDir).databasePath);
     try {
       const rows = db.prepare("SELECT actor, target FROM audit WHERE action = 'mcp.write'").all();
       expect(rows.map((row) => text(row, "actor"))).toContain("agent");
-      expect(rows.map((row) => text(row, "target"))).toContain("documentplan");
+      expect(rows.map((row) => text(row, "target"))).toContain("Plan.md");
     } finally {
       db.close();
     }
@@ -93,8 +104,8 @@ describe("documents MCP over HTTP", () => {
     const refused = await call(client, "write_document", { title: "Plan", body: "no" });
     expect(refused.isError).toBe(true);
     expect(refused.text).toBe("This token can only search, read, and list.");
-    const listed = await callMethod(world.socketPath, "document.list", {});
-    expect(listed.documents).toEqual([]);
+    const status = await callMethod(world.socketPath, "vault.status", {});
+    expect(status.notes).toBe(1);
   });
 });
 

@@ -1,6 +1,6 @@
 # 0040. Documents and knowledge
 
-- Status: draft (design for review)
+- Status: draft (design for review). Narrowed by ADR [0021](../adr/0021-notes-in-an-obsidian-vault.md): notes live in an Obsidian-compatible vault (spec [0052](0052-notes-vault.md)), and Documents keep shared and collaborative documents and bot artifacts. §6 and §7.4 are changed below.
 - Milestone: M3 아티팩트·지식 + 이전
 - Issue: [#802](https://github.com/chaeyn/maru/issues/802)
 - Related: [PRODUCT.md](../PRODUCT.md) §3, §4, §5, §6, §8, §9 (M3 row), §12 questions 2 and 3; spec [0035](0035-artifacts.md) (file artifacts, the card, the list); spec [0027](0027-maru-server.md) (§2.1 process, §2.4 protocol, §2.8 media, §2.11 storage decision, §3.1 layout, §3.2 tables and backup); spec [0028](0028-connectors.md) (connectors, plugins, connector output is data); spec [0038](0038-main-device.md) (the move); spec [0013](0013-m2-workspace-shell.md) (panes and tab groups); spec [0023](0023-optimistic-mutations.md) (client-made ids and keys); ADR [0016](../adr/0016-documents-in-maru-server.md); the task list in [0040-documents-and-knowledge-plan.md](0040-documents-and-knowledge-plan.md)
@@ -410,6 +410,8 @@ The HTTP route refuses a request whose `Origin` header names any site, as the MC
 
 #### 6.3 Tools
 
+Since ADR 0021 the MCP endpoint and the six tools below serve the notes vault, not Documents. The tool names stay; their arguments and results are in spec [0052](0052-notes-vault.md) §3, which also adds `move_document` and `delete_document`. The rest of this section is the earlier design, kept for the record.
+
 The tools read and write document artifacts. Paths are the titles of the ancestors and the document joined with `/`, the way vault agents name files. The skill text shown in the app says "Search documents."
 
 Agents that still call the old vault tool names must switch. There is no alias: an old tool name, method, command, or event is rejected. This is the only list of old names.
@@ -558,6 +560,8 @@ Comments are not imported. The report counts no comments, because reading them n
 Time: at three requests per second, a workspace of 5,000 pages with an average of five calls per page takes about two and a half hours (estimate). The import resumes after a stop.
 
 #### 7.4 Obsidian: the vault folder
+
+Since ADR 0021 the vault is where notes live, so this import is no longer the migration path for notes. It stays only to copy a vault into Documents on purpose.
 
 `maru import obsidian --label <label> --from <vault folder> [--dry-run]` reads the folder on the main device. A vault on another computer is copied there first. The importer never writes to the folder. `--dry-run` prints the counts and does not write documents. The import without `--dry-run` is the owner's confirmation of the report.
 

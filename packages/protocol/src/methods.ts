@@ -30,6 +30,8 @@ import {
   run,
   emoji,
   filePath,
+  vaultStatus,
+  vaultTool,
   importSourceName,
   fullAccessConfirmation,
   HTTP_PROVIDERS,
@@ -1023,6 +1025,18 @@ export const METHODS = {
   "mcp.token.remove": {
     params: object({ id, key }),
     result: empty,
+  },
+  "vault.status": {
+    params: empty,
+    result: vaultStatus,
+  },
+  "vault.use": {
+    params: object({ path: filePath, key }, { initGit: boolean }),
+    result: vaultStatus,
+  },
+  "vault.call": {
+    params: object({ tool: vaultTool, arguments: jsonValue }, { author: label }),
+    result: object({ result: jsonValue }),
   },
   "document.import": {
     params: object(

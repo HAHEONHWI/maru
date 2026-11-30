@@ -656,6 +656,22 @@ export const TOOL_EFFECTS = ["read", "write", "send", "irreversible"] as const;
 export const toolEffect = oneOf(TOOL_EFFECTS);
 export type ToolEffect = Infer<typeof toolEffect>;
 
+export const VAULT_TOOLS = [
+  "search_documents",
+  "read_document",
+  "list_documents",
+  "write_document",
+  "edit_document",
+  "add_to_inbox",
+  "move_document",
+  "delete_document",
+] as const;
+export const vaultTool = oneOf(VAULT_TOOLS);
+export type VaultTool = Infer<typeof vaultTool>;
+
+export const vaultStatus = object({ path: filePath, git: boolean, notes: count });
+export type VaultStatus = Infer<typeof vaultStatus>;
+
 export const PLUGIN_SOURCES = ["catalog", "folder"] as const;
 export const pluginSource = oneOf(PLUGIN_SOURCES);
 export type PluginSource = Infer<typeof pluginSource>;

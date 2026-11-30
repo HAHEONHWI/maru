@@ -1,0 +1,129 @@
+import { isPlainObject, type VaultTool } from "@chaeyn/maru-protocol";
+import { fromJsonSchema, McpServer, type JsonSchemaType } from "@modelcontextprotocol/server";
+import { DaemonError } from "../../daemon/errors.js";
+import { MethodError } from "../../protocol/errors.js";
+import { AUTHOR_META } from "./meta.js";
+import type { NotesMcpSession } from "./session.js";
+
+type Args = Record<string, unknown>;
+
+interface ToolSpec {
+  readonly name: VaultTool;
+  readonly title: string;
+  readonly description: string;
+  readonly schema: Readonly<Record<string, unknown>>;
+  readonly required?: readonly string[];
+}
+
+const TOOLS: readonly ToolSpec[] = [
+  {
+    name: "search_documents",
+    title: "Search notes",
+    description: "Search the notes vault by words. A #tag word matches notes with that tag. Returns each note's path, title, snippet, and updated time.",
+    schema: { query: { type: "string", minLength: 1, maxLength: 1000 }, limit: { type: "integer", minimum: 1, maximum: 20 }, folder: { type: "string", maxLength: 4096 } },
+  },
+  {
+    name: "read_document",
+    title: "Read a note",
+    description: "Read one note by its path in the vault (or its name). Returns the body, front matter props, tags, tasks, links, backlinks, and the version to pass back when you change it.",
+    schema: { path: { type: "string", minLength: 1, maxLength: 4096 }, id: { type: "string", minLength: 1, maxLength: 4096 } },
+  },
+  {
+    name: "list_documents",
+    title: "List notes",
+    description: "List the notes and folders in a folder (path), the notes with a tag, or the tasks in the vault (tasks: open, done, or all).",
+    schema: {
+      path: { type: "string", maxLength: 4096 },
+      parent: { type: "string", maxLength: 4096 },
+      tag: { type: "string", minLength: 1, maxLength: 200 },
+      tasks: { type: "string", enum: ["open", "done", "all"] },
+      limit: { type: "integer", minimum: 1, maximum: 10_000 },
+      cursor: { type: "string", maxLength: 20 },
+    },
+  },
+  {
+    name: "write_document",
+    title: "Write a note",
+    description: "Create a note, or replace the body and merge the props of an existing note. Replacing needs the version from read_document; a stale version is refused, so read the note again. Link notes with [[Name]].",
+    schema: {
+      path: { type: "string", minLength: 1, maxLength: 4096 },
+      id: { type: "string", minLength: 1, maxLength: 4096 },
+      title: { type: "string", maxLength: 1000 },
+      parent: { type: "string", maxLength: 4096 },
+      body: { type: "string" },
+      props: { type: "object" },
+      version: { type: "string", maxLength: 64 },
+    },
+  },
+  {
+    name: "edit_document",
+    title: "Edit a note",
+    description: "Replace one exact occurrence of text in a note. Refused when the text occurs zero times or more than once, or when a given version is stale.",
+    schema: {
+      path: { type: "string", minLength: 1, maxLength: 4096 },
+      id: { type: "string", minLength: 1, maxLength: 4096 },
+      old_text: { type: "string", minLength: 1 },
+      new_text: { type: "string" },
+      version: { type: "string", maxLength: 64 },
+    },
+    required: ["old_text", "new_text"],
+  },
+  {
+    name: "add_to_inbox",
+    title: "Add to inbox",
+    description: "Append a dated entry to Inbox.md at the root of the vault, creating it on first use.",
+    schema: { text: { type: "string", minLength: 1 }, title: { type: "string", maxLength: 10_000 } },
+    required: ["text"],
+  },
+  {
+    name: "move_document",
+    title: "Move a note",
+    description: "Move or rename a note. The person approves it first. Refused when the destination exists.",
+    schema: { path: { type: "string", minLength: 1, maxLength: 4096 }, id: { type: "string", minLength: 1, maxLength: 4096 }, to: { type: "string", minLength: 1, maxLength: 4096 } },
+    required: ["to"],
+  },
+  {
+    name: "delete_document",
+    title: "Delete a note",
+    description: "Move a note into the vault's .trash folder. The person approves it first.",
+    schema: { path: { type: "string", minLength: 1, maxLength: 4096 }, id: { type: "string", minLength: 1, maxLength: 4096 }, version: { type: "string", maxLength: 64 } },
+  },
+];
+
+export function notesMcpServer(session: NotesMcpSession, options: { readonly trustAuthorMeta: boolean }): McpServer {
+  const server = new McpServer({ name: "maru-notes", version: "2.0.0" });
+  for (const tool of TOOLS) {
+    server.registerTool(
+      tool.name,
+      { title: tool.title, description: tool.description, inputSchema: fromJsonSchema(inputSchema(tool)) },
+      (args: unknown, ctx: { readonly mcpReq?: { readonly _meta?: Record<string, unknown> } }) => {
+        const meta = ctx.mcpReq?._meta?.[AUTHOR_META];
+        const author = options.trustAuthorMeta && typeof meta === "string" && meta.length > 0 ? meta.slice(0, 200) : undefined;
+        return runTool(() => session.call(tool.name, asArgs(args), author));
+      },
+    );
+  }
+  return server;
+}
+
+function inputSchema(tool: ToolSpec): JsonSchemaType {
+  return {
+    type: "object",
+    properties: tool.schema,
+    ...(tool.required === undefined ? {} : { required: tool.required }),
+    additionalProperties: false,
+  } as unknown as JsonSchemaType;
+}
+
+function asArgs(value: unknown): Args {
+  return isPlainObject(value) ? value : {};
+}
+
+async function runTool(work: () => Promise<unknown>): Promise<{ content: [{ type: "text"; text: string }]; isError?: true }> {
+  try {
+    return { content: [{ type: "text", text: JSON.stringify(await work()) }] };
+  } catch (error) {
+    const message = error instanceof MethodError || error instanceof DaemonError ? error.message : "the tool failed";
+    return { content: [{ type: "text", text: message }], isError: true };
+  }
+}

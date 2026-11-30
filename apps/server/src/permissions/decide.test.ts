@@ -39,6 +39,15 @@ describe("decide", () => {
     }
   });
 
+  it("asks before a bot moves or deletes a note, and not before it writes one", () => {
+    const notes = (tool: string): DecideRequest["connector"] => ({ connectorId: "documents", tool, address: "documents/main", arguments: {} });
+    for (const mode of modes) {
+      expect(decide(mode, request({ effect: "irreversible", connector: notes("delete_document") }), member)).toBe("ask");
+      expect(decide(mode, request({ effect: "irreversible", connector: notes("move_document") }), member)).toBe("ask");
+      expect(decide(mode, request({ effect: "write", connector: notes("write_document") }), member)).toBe("allow");
+    }
+  });
+
   it("asks for a send even after a cleared review", () => {
     for (const mode of modes) {
       expect(decide(mode, request({ effect: "send", tool: "shell", review: "cleared" }), member)).toBe("ask");

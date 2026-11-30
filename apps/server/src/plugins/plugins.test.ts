@@ -294,8 +294,10 @@ describe("plugins", () => {
         auth: "none",
         toolRules: [
           { name: "add_to_inbox", effect: "write" },
+          { name: "delete_document", effect: "irreversible" },
           { name: "edit_document", effect: "write" },
           { name: "list_documents", effect: "read" },
+          { name: "move_document", effect: "irreversible" },
           { name: "read_document", effect: "read" },
           { name: "search_documents", effect: "read" },
           { name: "write_document", effect: "write" },

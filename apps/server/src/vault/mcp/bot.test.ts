@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,7 +20,7 @@ afterEach(async () => {
   removeTempHomes();
 });
 
-describe("a bot using the documents connector", () => {
+describe("a bot using the notes connector", () => {
   it("finds the document tools, reads a document, and writes when the run allows it", async () => {
     const { home, dataDir } = tempHome();
     const bin = join(home, "bin");
@@ -45,15 +46,7 @@ describe("a bot using the documents connector", () => {
     running.push(daemon);
     if (services === undefined) throw new Error("the daemon did not open");
 
-    await callMethod(daemon.socketPath, "document.create", {
-      id: "documentplan",
-      kind: "page",
-      parent: null,
-      position: "a0",
-      key: "k-plan",
-      title: "Plan",
-      body: "marigold grows here",
-    });
+    await callMethod(daemon.socketPath, "vault.call", { tool: "write_document", arguments: { path: "Plan", body: "marigold grows here" } });
     await callMethod(daemon.socketPath, "connection.add", { id: "documents-main", connector: "documents", label: "main" });
     const tested = await callMethod(daemon.socketPath, "connection.test", { id: "documents-main" });
     expect(tested).toMatchObject({ outcome: "ok" });
@@ -78,27 +71,31 @@ describe("a bot using the documents connector", () => {
     const read = await turn(services, conversation.id, "connector_call", {
       connection: "documents/main",
       tool: "read_document",
-      arguments: { id: "documentplan" },
+      arguments: { path: "Plan" },
     });
     expect(read.status, read.text).toBe("done");
-    expect(toolText(read.text)).toContain("marigold grows here");
+    const readText = toolText(read.text);
+    expect(readText).toContain("marigold grows here");
+    const version = stringField(asObject(JSON.parse(readText)), "version");
 
     const wrote = await turn(services, conversation.id, "connector_call", {
       connection: "documents/main",
       tool: "write_document",
-      arguments: { id: "documentplan", body: "marigold was revised" },
+      arguments: { path: "Plan", body: "marigold was revised", version },
     });
     expect(wrote.status, wrote.text).toBe("done");
-    const after = await callMethod(daemon.socketPath, "document.sync", { documents: [{ id: "documentplan", stateVector: "" }] });
-    expect(after.documents).toHaveLength(1);
-    const cat = await callMethod(daemon.socketPath, "document.revisions", { id: "documentplan" });
-    expect(cat.revisions.length).toBeGreaterThan(0);
-    const again = await turn(services, conversation.id, "connector_call", {
+    const status = await callMethod(daemon.socketPath, "vault.status", {});
+    expect(readFileSync(join(status.path, "Plan.md"), "utf8")).toBe("marigold was revised");
+    const author = execFileSync("git", ["-C", status.path, "log", "-1", "--format=%an", "--", "Plan.md"], { encoding: "utf8" });
+    expect(author.trim()).toBe("Bot");
+
+    const deleted = await turn(services, conversation.id, "connector_call", {
       connection: "documents/main",
-      tool: "read_document",
-      arguments: { id: "documentplan" },
+      tool: "delete_document",
+      arguments: { path: "Plan" },
     });
-    expect(toolText(again.text)).toContain("marigold was revised");
+    expect(deleted.text).toContain("needs approval");
+    expect(existsSync(join(status.path, "Plan.md"))).toBe(true);
   }, 120_000);
 });
 

@@ -24,6 +24,7 @@ import { AGENT_USAGE, parseAgentArgs, type AgentArgs } from "./agent-args.js";
 import { parseTeamArgs, runTeam, TEAM_USAGE, type TeamArgs } from "./team.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
+import { VAULT_USAGE, parseVaultArgs, runVault, type VaultArgs } from "./vault.js";
 import { COLLECTION_USAGE, parseCollectionArgs, runCollection, type CollectionArgs } from "./collection.js";
 
 import { MCP_USAGE, parseMcpArgs, runMcp, type McpArgs } from "./mcp.js";
@@ -74,6 +75,7 @@ export const COMMANDS = {
   bot: "client",
   desktop: "client",
   profile: "client",
+  vault: "client",
   mcp: "client",
   collection: "client",
   skill: "client",
@@ -111,7 +113,7 @@ ${USAGE_COMMAND_USAGE}  unlock                               give the fallback p
   import synthetic --label <label> [--kind notion|obsidian]
   import obsidian --label <label> --from <vault folder> [--dry-run]
   import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -183,6 +185,7 @@ type Parsed =
   | { readonly command: "bot"; readonly bot: BotArgs }
   | { readonly command: "desktop"; readonly desktop: DesktopArgs }
   | { readonly command: "profile"; readonly profile: ProfileArgs }
+  | { readonly command: "vault"; readonly vault: VaultArgs }
   | { readonly command: "mcp"; readonly mcp: McpArgs }
   | { readonly command: "collection"; readonly collection: CollectionArgs }
   | { readonly command: "skill"; readonly skill: SkillArgs }
@@ -231,6 +234,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
   if (command === "desktop") return { command, desktop: parseDesktopArgs(argv.slice(1)) };
   if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
+  if (command === "vault") return { command, vault: parseVaultArgs(argv.slice(1)) };
   if (command === "mcp") return { command, mcp: parseMcpArgs(argv.slice(1)) };
   if (command === "collection") return { command, collection: parseCollectionArgs(argv.slice(1)) };
   if (command === "skill") return { command, skill: parseSkillArgs(argv.slice(1)) };
@@ -370,6 +374,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "profile") {
       return { exitCode: 0, stdout: await runProfile(parsed.profile, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "vault") {
+      return { exitCode: 0, stdout: await runVault(parsed.vault, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "mcp") {
       return {
