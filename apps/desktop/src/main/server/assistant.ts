@@ -183,6 +183,7 @@ export function toMessage(
           title: row.summary || row.tool,
           input: bodies.input,
           output: bodies.output,
+          ...(row.narration ? { narration: row.narration } : {}),
           status: stepStatus(row.status),
         },
       }
@@ -193,6 +194,7 @@ export function toMessage(
         role: 'system',
         text: row.text,
         attachments: [],
+        ...(row.type === 'model-switched' ? { modelFallback: true } : {}),
         ...(row.type === 'turn-stopped'
           ? { display: false, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
           : {}),
@@ -297,6 +299,7 @@ function toStep(row: StepRow): RunStep {
     endedAt: row.status === 'running' ? null : at,
     input: bodies.input,
     output: bodies.output,
+    ...(row.narration ? { narration: row.narration } : {}),
   }
 }
 

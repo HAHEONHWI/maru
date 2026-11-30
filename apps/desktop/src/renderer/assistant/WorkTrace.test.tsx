@@ -156,20 +156,20 @@ describe('WorkTrace', () => {
     )
   })
 
-  it('opens the chat summary for progress notes and respects manual collapse until completion', () => {
+  it('opens the trace for the first tool and resets manual expansion when writing and finishing', () => {
     const { rerender } = render(<WorkTrace work={work({ steps: [] })} compactLive />)
     expect(screen.getByTestId('work-live-thinking')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
 
     const runningStep = { ...step, status: 'running' as const, endedAt: null }
     rerender(<WorkTrace work={work({ steps: [runningStep] })} compactLive />)
-    const toggle = screen.getByRole('button', { name: 'Running a command' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Working' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('list', { name: 'Steps' })).toBeTruthy()
     expect(screen.queryByTestId('work-live-step')).toBeNull()
     fireEvent.click(toggle)
-    expect(toggle.getAttribute('aria-label')).toBe('Working')
-    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-label')).toBe('Running a command')
+    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
 
     const progressNotes = [{ id: 'first', text: 'First step started.', at: START + 1_000 }]
     rerender(<WorkTrace work={work({ steps: [runningStep], progressNotes })} compactLive />)
@@ -199,7 +199,11 @@ describe('WorkTrace', () => {
       />,
     )
     expect(toggle.getAttribute('aria-label')).toMatch(/^Working for /)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
+    fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('First step started.')).toBeTruthy()
 
     rerender(
       <WorkTrace
@@ -222,8 +226,10 @@ describe('WorkTrace', () => {
 
     const running = { ...step, status: 'running' as const, endedAt: null }
     rerender(<WorkTrace work={work({ ...waiting, steps: [running] })} compactLive />)
-    const toggle = screen.getByRole('button', { name: 'Running a command' })
+    const toggle = screen.getByRole('button', { name: 'Working' })
     expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Running a command' })).not.toBe(toggle)
+    fireEvent.click(toggle)
 
     rerender(<WorkTrace work={work(waiting)} compactLive />)
     expect(screen.getByRole('button', { name: 'Command execution' })).toBe(toggle)
@@ -253,7 +259,17 @@ describe('WorkTrace', () => {
     const applied = [step, { ...searching, status: 'done' as const, endedAt: START + 3_500 }]
     rerender(<WorkTrace work={work({ steps: applied, replyStarted: true })} compactLive />)
     expect(screen.getByRole('button', { name: 'Working for 4s' })).toBe(toggle)
-    expect(group.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+    const resumed = { ...searching, id: 'call-resumed', startedAt: START + 4_000 }
+    rerender(<WorkTrace work={work({ steps: [...applied, resumed] })} compactLive />)
+    expect(screen.getByRole('button', { name: 'Working' })).toBe(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      within(screen.getByRole('list', { name: 'Steps' })).getByRole('button', {
+        name: 'Searching "venue notes"',
+      }),
+    ).toBeTruthy()
 
     rerender(
       <WorkTrace
@@ -272,14 +288,14 @@ describe('WorkTrace', () => {
     expect(screen.queryByRole('button', { name: 'Exec ls notes' })).toBeNull()
   })
 
-  it('places progress notes between collapsed groups and keeps an open group when steps append', () => {
+  it('places a report before its matching tool and keeps an open group when steps append', () => {
     const progressNotes = [{ id: 'report', text: 'Checking results.', at: START, seq: 2 }]
     const first = { ...step, seq: 1 }
     const second: RunStep = {
       ...step,
       id: 'call-2',
       title: 'Exec ls plans',
-      seq: 3,
+      seq: 2,
       input: 'ls plans',
     }
     const third: RunStep = {
@@ -291,7 +307,11 @@ describe('WorkTrace', () => {
       seq: 4,
       endedAt: null,
     }
-    const { rerender } = render(<WorkTrace work={work({ steps: [first] })} compactLive />)
+    const { rerender } = render(<WorkTrace work={work({ steps: [], progressNotes })} compactLive />)
+    expect(screen.getByRole('button', { name: 'Working' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    )
+    expect(screen.getByText('Checking results.')).toBeTruthy()
     rerender(<WorkTrace work={work({ steps: [first, second], progressNotes })} compactLive />)
     expect(screen.getByRole('button', { name: 'Working' }).getAttribute('aria-expanded')).toBe(
       'true',
@@ -468,9 +488,26 @@ describe('WorkTrace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     expect(line.textContent).toBe('Thinking…')
-    expect(line.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
+    expect(line.querySelector('.status-mark')).toBeNull()
     expect(screen.queryByText('Exec ls notes')).toBeNull()
     expect(screen.queryByTestId('work-live-step')).toBeNull()
+  })
+
+  it('shares the waiting treatment with a retry status and keeps the spinner before its text', () => {
+    const { rerender } = render(<WorkTrace work={work({ steps: [] })} compactLive />)
+    const thinking = screen.getByTestId('work-live-thinking')
+    expect(thinking.hasAttribute('data-pending')).toBe(true)
+    expect(thinking.firstElementChild?.textContent).toBe('Thinking…')
+    expect(thinking.querySelector('.status-mark')).toBeNull()
+
+    rerender(<WorkTrace work={work({ steps: [], status: 'Retrying 3/3' })} compactLive />)
+    const retrying = screen.getByTestId('work-live-step')
+    expect(retrying.hasAttribute('data-pending')).toBe(true)
+    expect(retrying).toBe(thinking)
+    const spinner = retrying.firstElementChild
+    expect(spinner?.getAttribute('data-status')).toBe('running')
+    expect(spinner?.nextElementSibling?.textContent).toBe('Retrying 3/3')
+    expect(retrying.querySelectorAll('.status-mark')).toHaveLength(1)
   })
 
   it('replaces the waiting line with the elapsed time while writing, then freezes it', () => {
@@ -516,13 +553,13 @@ describe('WorkTrace', () => {
     expect(line.closest('[aria-hidden="true"]')).toBeNull()
   })
 
-  it('keeps the same live line and spinner when Thinking gives way to a tool step', () => {
+  it('keeps the same live line when Thinking gives way to a tool and preserves the tool spinner', () => {
     const { rerender } = render(<WorkTrace work={work({ steps: [step] })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
-    const mark = line.querySelector('.status-mark')
     expect(title?.textContent).toBe('Thinking…')
+    expect(line.querySelector('.status-mark')).toBeNull()
 
     const searching: RunStep = {
       id: 'call-search',
@@ -539,7 +576,8 @@ describe('WorkTrace', () => {
     expect(next).toBe(line)
     expect(next.querySelector('.step-title')).toBe(title)
     expect(next.querySelector('.step-title')?.textContent).toBe('Searching "venue notes"')
-    expect(next.querySelector('.status-mark')).toBe(mark)
+    const mark = next.querySelector('.status-mark')
+    expect(mark?.getAttribute('data-status')).toBe('running')
 
     const reading: RunStep = {
       id: 'call-read',

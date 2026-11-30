@@ -149,7 +149,7 @@
     --work-shimmer-peak: var(--ink-light);
   }
 
-  .conversation-main .work-live-thinking,
+  .conversation-main .work-live-step[data-pending],
   .conversation-main .work-toggle[data-thinking] {
     --work-shimmer-peak: color-mix(in srgb, var(--ink-light) 72%, var(--text-primary));
   }
@@ -158,7 +158,10 @@
   .work-step-group-toggle[data-running] > .work-step-group-label,
   .step[data-status='running'] > .step-row > .step-title,
   .work-live-step[data-status='running'] > .step-title,
-  .conversation-main .work-live-status:not([data-dismissed]) .work-live-thinking > .step-title {
+  .conversation-main
+    .work-live-status:not([data-dismissed])
+    .work-live-step[data-pending]
+    > .step-title {
     background-image: linear-gradient(
       90deg,
       var(--work-shimmer-base, var(--text-secondary)) 34%,

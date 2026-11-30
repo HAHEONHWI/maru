@@ -912,6 +912,47 @@ describe('buildTimeline work items', () => {
     })
   })
 
+  it('keeps tool narration in one trace during the reply and when history is reloaded', () => {
+    const startedAt = at(15, 10, 0)
+    const first = message('question', 'user', startedAt)
+    const narration = {
+      id: 'narration-tool-1',
+      text: 'I will look up the answer.',
+      at: startedAt + 1000,
+      seq: 2,
+    }
+    const tool = {
+      ...step('tool-1'),
+      seq: narration.seq,
+      startedAt: narration.at,
+      narration: narration.text,
+    }
+    const live = run('live', startedAt, { steps: [tool] })
+    const draft = { ...live, draft: 'Here is the answer.' }
+
+    expect(works(build([first], null, { runs: [live] }))[0]?.progressNotes).toEqual([narration])
+    const streaming = build([first], null, { runs: [draft], draft })
+    expect(works(streaming)[0]).toMatchObject({ replyStarted: true, progressNotes: [narration] })
+    expect(streaming.at(-1)?.kind).toBe('streaming-run')
+
+    const endedAt = startedAt + 5000
+    const workTurn = { id: live.runId, state: 'done' as const, startedAt, endedAt }
+    const row = toolMessage(tool.id, tool.startedAt)
+    if (!row.tool) throw new Error('missing tool fixture')
+    const saved = build([
+      first,
+      { ...row, workTurn, seq: tool.seq, tool: { ...row.tool, narration: tool.narration } },
+      { ...message('answer', 'assistant', endedAt), workTurn, serverTurnId: live.runId },
+    ])
+    expect(works(saved)[0]).toMatchObject({ state: 'done', progressNotes: [narration] })
+    expect(saved.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble question',
+      'work',
+      'bubble answer',
+    ])
+  })
+
   it('keeps a running turn below messages sent while it runs', () => {
     const items = build(
       [

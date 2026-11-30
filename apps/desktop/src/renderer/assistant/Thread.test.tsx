@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message, Run, RunStep } from '../../shared/assistant'
+import { setCurrentLanguage } from '../../shared/i18n'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
 import type { OlderStatus } from './olderHistory'
@@ -215,6 +216,36 @@ it('draws the model change as a divider while keeping other system lines plain',
   )
   expect(notice?.closest('button')).toBeNull()
   expect(screen.getByText('Stopped.').closest('.system-line-model-change')).toBeNull()
+})
+
+it('localizes only the server model fallback notice when the app language changes', () => {
+  const text = 'Switched to test-model because the provider request failed'
+  const fallback = { ...message('fallback', 'system', text), modelFallback: true } as const
+  const other = message('other', 'system', text)
+  const detail = {
+    ...fallback,
+    id: 'detail',
+    text: 'Switched to test-model because HTTP 503: Service unavailable',
+  }
+  renderThread(
+    [fallback, other, detail].map((message): ThreadItem => ({
+      kind: 'system-line',
+      key: message.id,
+      message,
+    })),
+  )
+
+  try {
+    expect(screen.getAllByText(text)).toHaveLength(2)
+    act(() => setCurrentLanguage('ko'))
+    expect(screen.getByText('공급자 요청이 실패해 test-model 모델로 전환했어요.')).toBeTruthy()
+    expect(
+      screen.getByText('test-model 모델로 전환했어요. (HTTP 503: Service unavailable)'),
+    ).toBeTruthy()
+    expect(screen.getAllByText(text)).toHaveLength(1)
+  } finally {
+    act(() => setCurrentLanguage('en'))
+  }
 })
 
 describe('Thread streaming focus', () => {
@@ -684,9 +715,8 @@ describe('Thread live work line', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
-    const mark = line.querySelector('.status-mark')
     expect(title?.textContent).toBe('Thinking…')
-    expect(mark?.getAttribute('data-status')).toBe('running')
+    expect(line.querySelector('.status-mark')).toBeNull()
 
     const searching = {
       id: 's2',
@@ -705,7 +735,7 @@ describe('Thread live work line', () => {
     expect(next).toBe(line)
     expect(next.querySelector('.step-title')).toBe(title)
     expect(next.querySelector('.step-title')?.textContent).toBe('Searching "venue notes"')
-    expect(next.querySelector('.status-mark')).toBe(mark)
+    expect(next.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
     expect(screen.queryByTestId('work-live-thinking')).toBeNull()
   })
 })

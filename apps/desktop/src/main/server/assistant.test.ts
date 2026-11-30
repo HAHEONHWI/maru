@@ -72,6 +72,38 @@ function userRows(server: FakeMaruServer, count: number) {
   }
 }
 
+it('marks only server model switch events as fallbacks in live and historical messages', async () => {
+  const { server, chat, messages } = await setup()
+  await chat.openSession(KEY)
+  const text = 'Switched to test-model because the provider request failed'
+  server.addRow({
+    kind: 'event',
+    id: 'model-switch-event',
+    conversation: CONVERSATION,
+    turn: null,
+    type: 'model-switched',
+    text,
+  })
+  server.addRow({
+    kind: 'user',
+    id: 'matching-user-text',
+    conversation: CONVERSATION,
+    turn: null,
+    text,
+    attachments: [],
+  })
+  await until(() => messages().some(({ id }) => id === 'matching-user-text'))
+
+  for (const rows of [messages(), (await chat.openSession(KEY)).messages]) {
+    expect(rows.find(({ id }) => id === 'model-switch-event')).toMatchObject({
+      role: 'system',
+      modelFallback: true,
+      text,
+    })
+    expect(rows.find(({ id }) => id === 'matching-user-text')).not.toHaveProperty('modelFallback')
+  }
+})
+
 describe('Maru Server chat: draft cards', () => {
   const preview = {
     form: 'mapped' as const,
@@ -274,7 +306,7 @@ describe('Maru Server chat: streaming', () => {
     expect(h.chat.runs()).toEqual([])
   })
 
-  it('draws steps in the trace and clears the narrated text from the draft', async () => {
+  it('moves streamed narration from the draft into live and saved tool steps', async () => {
     const h = await setup()
     h.server.userMessage(CONVERSATION, 'q', 'Check the disk')
     await until(() => h.lastRun('turn-q')?.state === 'running')
@@ -285,7 +317,15 @@ describe('Maru Server chat: streaming', () => {
     await until(() => h.lastRun('turn-q')?.steps.length === 1)
     expect(h.lastRun('turn-q')).toMatchObject({
       draft: '',
-      steps: [{ id: 'step-1', tool: 'shell', title: 'df -h', status: 'running' }],
+      steps: [
+        {
+          id: 'step-1',
+          tool: 'shell',
+          title: 'df -h',
+          status: 'running',
+          narration: 'Let me look.',
+        },
+      ],
     })
     h.server.updateRow('step-1', { status: 'done', summary: '42% used' })
     await until(() => h.lastRun('turn-q')?.steps[0]?.status === 'done')
@@ -296,6 +336,10 @@ describe('Maru Server chat: streaming', () => {
         .filter((row) => row.id === 'step-1')
         .map((row) => row.text),
     ).toEqual(['df -h', '42% used'])
+    h.server.reply('turn-q', 'Done')
+    await until(() => h.lastRun('turn-q')?.state === 'done')
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.find((row) => row.id === 'step-1')?.tool?.narration).toBe('Let me look.')
   })
 
   it('keeps the sequence and turn needed to associate progress in both live and reloaded chat', async () => {

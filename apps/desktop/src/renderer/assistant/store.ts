@@ -661,7 +661,14 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     case 'index': {
       const optimistic = reconcileOverlay(state.optimistic, event.index)
       const rosterOrder = nextRosterOrder(state.rosterOrder ?? [], event.index.agents)
-      const next = withRoutineDiffs({ ...state, optimistic, rosterOrder }, event.index)
+      const view = mapViewSession(state.view, (session) =>
+        session.kind === 'existing' &&
+        session.unread.kind !== 'none' &&
+        event.index.sessions.some((row) => row.key === session.key && !row.unread)
+          ? { ...session, unread: { kind: 'none' } }
+          : session,
+      )
+      const next = withRoutineDiffs({ ...state, optimistic, rosterOrder, view }, event.index)
       const projected = projectIndex(event.index, optimistic)
       const agentId = viewAgentId(next.view)
       const stale =
@@ -934,7 +941,8 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       const view =
         event.delivery.state === 'delivered'
           ? mapViewSession(state.view, (session) =>
-              session.kind === 'draft' && session.key === event.sessionKey
+              session.key === event.sessionKey &&
+              (session.kind === 'draft' || session.unread.kind !== 'none')
                 ? { kind: 'existing', key: session.key, unread: { kind: 'none' } }
                 : session,
             )
