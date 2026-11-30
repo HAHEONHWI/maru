@@ -14,8 +14,9 @@ describe('cancelProgrammaticScroll', () => {
     const programmatic = createProgrammaticScroll()
     programmatic.ignore = true
     programmatic.generation = 4
+    programmatic.movingToBottom = true
     cancelProgrammaticScroll(programmatic)
-    expect(programmatic).toEqual({ ignore: false, generation: 5 })
+    expect(programmatic).toEqual({ ignore: false, generation: 5, movingToBottom: false })
   })
 })
 
