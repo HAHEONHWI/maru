@@ -192,6 +192,9 @@ export function toMessage(
         role: 'system',
         text: row.text,
         attachments: [],
+        ...(row.type === 'turn-stopped'
+          ? { display: false, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
+          : {}),
         ...(row.handoff
           ? {
               handoff: {
@@ -418,6 +421,11 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       draft: turn.partial?.text ?? '',
       error: null,
       ...(turn.trigger === 'routine' ? { routine: true as const } : {}),
+      ...(turn.state === 'stopped' &&
+      (previous?.turn.state === 'running' || previous?.run.stoppedWhileRunning) &&
+      (turn.trigger === 'user' || turn.trigger === 'retry')
+        ? { stoppedWhileRunning: true as const }
+        : {}),
       statusLine: true,
       steps:
         turn.trigger === 'routine' && state !== null && state !== 'running'
@@ -531,6 +539,23 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
             state,
             startedAt: time(turn.startedAt),
             endedAt: turn.endedAt ? time(turn.endedAt) : null,
+          }
+        }
+      }
+      if (row.kind === 'assistant' && row.post === 'reply' && row.turn !== null) {
+        message.serverTurnId ??= row.turn
+        const turn = turnsById.get(row.turn)
+        if (
+          turn?.state === 'stopped' &&
+          turn.endedAt &&
+          (turn.trigger === 'user' || turn.trigger === 'retry') &&
+          (row.text.trim() !== '' || row.attachments.length > 0)
+        ) {
+          message.workTurn = {
+            id: turn.id,
+            state: 'aborted',
+            startedAt: time(turn.startedAt),
+            endedAt: time(turn.endedAt),
           }
         }
       }

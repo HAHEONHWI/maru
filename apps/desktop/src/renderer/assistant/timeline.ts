@@ -480,6 +480,65 @@ function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): 
   return false
 }
 
+function retainStoppedWork(entries: TimelineEntry[], runs: Run[], units: Unit[]): Set<string> {
+  const byTurn = new Map(units.flatMap((unit) => (unit.turnId ? [[unit.turnId, unit]] : [])))
+  const replies = new Map<string, number>()
+  const stops = new Map<string, number>()
+  const retained = new Set<string>()
+  entries.forEach((entry, index) => {
+    const { message } = entry
+    const turnId = message.serverTurnId
+    if (!turnId) return
+    if (message.role === 'system' && message.display === false) stops.set(turnId, index)
+    if (
+      !isVisibleAssistant(entry) ||
+      message.progressNote ||
+      message.failure ||
+      (message.text.trim() === '' && message.attachments.length === 0)
+    ) {
+      return
+    }
+    if (!replies.has(turnId)) replies.set(turnId, index)
+    const turn = message.workTurn
+    if (turn?.state !== 'aborted' || turn.endedAt === null) return
+    const existing = byTurn.get(turnId)
+    if (existing) {
+      if (existing.work.state !== 'aborted') return
+      if (isEmpty(existing)) existing.at = index
+      retained.add(existing.key)
+      return
+    }
+    const unit: Unit = {
+      key: `work-${turnId}`,
+      turnId,
+      at: index,
+      claims: new Set(),
+      work: {
+        state: 'aborted',
+        startedAt: turn.startedAt,
+        endedAt: turn.endedAt,
+        steps: [],
+        subagents: [],
+      },
+      fromRun: true,
+    }
+    units.push(unit)
+    byTurn.set(turnId, unit)
+    retained.add(unit.key)
+  })
+  for (const run of runs) {
+    if (run.state !== 'aborted' || run.endedAt === null || run.routine) continue
+    const reply = replies.get(run.runId)
+    const stop = stops.get(run.runId)
+    if (!run.stoppedWhileRunning && (reply === undefined || stop === undefined)) continue
+    const unit = byTurn.get(run.runId)
+    if (!unit) continue
+    if (isEmpty(unit)) unit.at = reply ?? stop ?? unit.at
+    retained.add(unit.key)
+  }
+  return retained
+}
+
 export function buildTimeline(input: {
   entries: TimelineEntry[]
   firstUnreadId: string | null
@@ -503,9 +562,10 @@ export function buildTimeline(input: {
     turns,
   )
   const foldedProgress = foldProgressNotes(entries, workUnits)
+  const stoppedWork = retainStoppedWork(entries, input.runs, workUnits)
   const units = workUnits
     .map(settle)
-    .filter((unit) => !isEmpty(unit))
+    .filter((unit) => !isEmpty(unit) || stoppedWork.has(unit.key))
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
 
   const newestOpener = entries.findLast((entry) => entry.message.role === 'user')
