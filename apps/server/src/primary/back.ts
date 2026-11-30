@@ -5,6 +5,7 @@ import { DaemonError } from "../daemon/errors.js";
 import { openDatabase } from "../db/database.js";
 import { fileExists, readDeviceKey, readJoin } from "../join/files.js";
 import type { CommandRunner } from "../secrets/command.js";
+import { refuseRealKeychainInTests } from "../secrets/keychain.js";
 import { CREDENTIAL_NAME, KEYCHAIN_ACCOUNT } from "../secrets/names.js";
 import { sealingCredentialFile } from "../service/install.js";
 import { connectAs, dialReach, type DialReach } from "./dial.js";
@@ -127,8 +128,9 @@ export function copyExpired(record: MoveRecord, now: Date): boolean {
   );
 }
 
-async function deleteSealingKey(key: SealingKey): Promise<void> {
+export async function deleteSealingKey(key: SealingKey): Promise<void> {
   if (key.platform === "darwin") {
+    refuseRealKeychainInTests(key.run);
     const result = await key.run("security", [
       "delete-generic-password",
       "-s",
