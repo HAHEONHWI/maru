@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { parseArgs, referencedFolders, selectPrunable } from './prune-desktop-r2.mjs'
+import { legacyReason, parseArgs, planLegacy, referencedFolders, selectPrunable } from './prune-desktop-r2.mjs'
 
 const script = fileURLToPath(new URL('./prune-desktop-r2.mjs', import.meta.url))
 const skip = process.platform === 'win32' ? 'fake aws is a shell script' : false
@@ -53,8 +53,14 @@ test('a feed yml without a version stops the prune', () => {
 })
 
 test('arguments default to a dry run that keeps 3', () => {
-  assert.deepEqual(parseArgs([]), { apply: false, keep: 3, channel: undefined })
-  assert.deepEqual(parseArgs(['--channel', 'beta', '--keep', '5', '--apply']), { apply: true, keep: 5, channel: 'beta' })
+  assert.deepEqual(parseArgs([]), { apply: false, keep: 3, channel: undefined, legacy: false })
+  assert.deepEqual(parseArgs(['--channel', 'beta', '--keep', '5', '--apply']), {
+    apply: true,
+    keep: 5,
+    channel: 'beta',
+    legacy: false,
+  })
+  assert.equal(parseArgs(['--legacy']).legacy, true)
   assert.throws(() => parseArgs(['--force']), /unknown argument/)
   assert.throws(() => parseArgs(['--channel', '../x']), /invalid channel/)
 })
@@ -85,7 +91,7 @@ if (args[0] === 's3api') {
     const prefixes = [...new Set(nested.map((rest) => prefix + rest.split('/')[0] + '/'))]
     process.stdout.write(JSON.stringify({ CommonPrefixes: prefixes.map((Prefix) => ({ Prefix })) }))
   } else {
-    process.stdout.write(JSON.stringify({ Contents: keys.map((Key) => ({ Key })) }))
+    process.stdout.write(JSON.stringify({ Contents: keys.map((Key) => ({ Key, Size: objects[Key].length })) }))
   }
 } else if (args[0] === 's3' && args[1] === 'cp') {
   const key = args[2].replace(/^s3:\\/\\/[^/]+\\//, '')
@@ -177,4 +183,151 @@ test('the CLI needs the R2 credentials', { skip }, () => {
   const r = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { PATH: process.env.PATH } })
   assert.notEqual(r.status, 0)
   assert.match(r.stderr, /R2_ACCOUNT_ID is required/)
+})
+
+const OLD_FEED = 'version: 0.2.1\nfiles:\n  - url: Maru-0.2.1-arm64-mac.zip\n  - url: Maru-0.2.1-arm64.dmg\npath: Maru-0.2.1-arm64-mac.zip\n'
+const NEW_FEED = 'version: 0.3.0\nfiles:\n  - url: ../../v0.3.0/Maru-0.3.0-arm64-mac.zip\npath: ../../v0.3.0/Maru-0.3.0-arm64-mac.zip\n'
+const SUPPORT = (version) => JSON.stringify({ latest: version, serverArchive: `maru-server-${version}.tar.gz` })
+const OLD_INSTALLER = '#!/bin/sh\n    ASSET_NAME="Maru-mac-arm64.dmg"\n'
+
+const LEGACY_BUCKET = {
+  'install.sh': OLD_INSTALLER,
+  'desktop/0/latest/latest-mac.yml': OLD_FEED,
+  'desktop/0/latest/support.json': SUPPORT('0.2.1'),
+  'desktop/0/latest/Maru-0.2.1-arm64-mac.zip': 'zip',
+  'desktop/0/latest/Maru-0.2.1-arm64-mac.zip.blockmap': 'map',
+  'desktop/0/latest/Maru-0.2.1-arm64.dmg': 'dmg',
+  'desktop/0/latest/Maru-mac-arm64.dmg': 'dmg',
+  'desktop/0/latest/Maru-mac-arm64.dmg.sha256': 'sha',
+  'desktop/0/latest/Maru-0.2.0-arm64-mac.zip': 'old-zip',
+  'desktop/0/latest/Maru-0.2.0-arm64.dmg': 'old-dmg',
+  'desktop/0/latest/maru-server-0.2.1.tar.gz': 'server',
+  'desktop/0/latest/maru-server-0.2.0.tar.gz': 'old-server',
+  'desktop/0/nightly/latest-mac.yml': 'version: 0.2.0-nightly.3\npath: Maru-0.2.0-nightly.3-arm64-mac.zip\n',
+  'desktop/0/nightly/Maru-0.2.0-nightly.3-arm64-mac.zip': 'zip',
+  'desktop/0/dev/Maru-mac-arm64.dmg': 'dmg',
+  'desktop/v0.2.1/Maru-0.2.1-arm64-mac.zip': 'zip',
+  'desktop/v0.2.1/Maru-0.2.1-arm64-mac.zip.blockmap': 'map',
+  'desktop/v0.2.1/Maru-0.2.1-arm64.dmg': 'dmg',
+  'desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap': 'dmgmap',
+  'desktop/v0.2.1/Maru-mac-arm64.dmg': 'dmg',
+  'desktop/v0.2.1/latest-mac.yml': OLD_FEED,
+  'desktop/v0.2.1/support.json': SUPPORT('0.2.1'),
+  'desktop/v0.2.1/maru-server-0.2.1.tar.gz': 'server',
+  'desktop/v0.2.0-nightly.3/Maru-0.2.0-nightly.3-arm64-mac.zip': 'zip',
+}
+
+test('legacy objects are the files the one-zip layout no longer produces', () => {
+  const archives = new Set(['desktop/0/latest/maru-server-0.2.1.tar.gz'])
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64-mac.zip', archives), null)
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64-mac.zip.blockmap', archives), null)
+  assert.equal(legacyReason('desktop/v0.3.0-beta.2/beta-mac.yml', archives), null)
+  assert.equal(legacyReason('desktop/0/beta/support.json', archives), null)
+  assert.equal(legacyReason('desktop/0/latest/maru-server-0.2.1.tar.gz', archives), null)
+  assert.equal(legacyReason('desktop/0/latest/maru-server-0.2.0.tar.gz', archives), 'server archive no feed names')
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap', archives), 'DMG')
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-mac-arm64.dmg.sha256', archives), 'DMG')
+  assert.equal(legacyReason('desktop/0/latest/Maru-0.2.1-arm64-mac.zip', archives), 'binary copy in a feed folder')
+  assert.equal(legacyReason('desktop/0/dev/support.json', archives), 'retired feed')
+  assert.equal(legacyReason('desktop/v0.2.0-nightly.3/support.json', archives), 'build of a retired channel')
+  assert.equal(legacyReason('desktop/beta/Maru-mac-arm64.dmg', archives), 'outside the release layout')
+})
+
+test('a file a live feed, its support.json, or the published install.sh needs is held', () => {
+  const objects = Object.entries(LEGACY_BUCKET)
+    .filter(([key]) => key.startsWith('desktop/'))
+    .map(([key, text]) => ({ key, size: text.length }))
+  const plan = planLegacy({
+    objects,
+    feeds: [{ key: 'desktop/0/latest/latest-mac.yml', text: OLD_FEED }],
+    supports: [{ key: 'desktop/0/latest/support.json', text: SUPPORT('0.2.1') }],
+    installer: OLD_INSTALLER,
+  })
+  assert.deepEqual(
+    plan.held.map(({ key }) => key),
+    [
+      'desktop/0/latest/Maru-0.2.1-arm64-mac.zip',
+      'desktop/0/latest/Maru-0.2.1-arm64-mac.zip.blockmap',
+      'desktop/0/latest/Maru-0.2.1-arm64.dmg',
+      'desktop/0/latest/Maru-mac-arm64.dmg',
+      'desktop/0/latest/Maru-mac-arm64.dmg.sha256',
+      'desktop/v0.2.1/Maru-mac-arm64.dmg',
+    ].sort((a, b) => a.localeCompare(b)),
+  )
+  assert.deepEqual(
+    plan.remove.map(({ key, reason }) => `${key} ${reason}`),
+    [
+      'desktop/0/dev/Maru-mac-arm64.dmg retired feed',
+      'desktop/0/latest/Maru-0.2.0-arm64-mac.zip binary copy in a feed folder',
+      'desktop/0/latest/Maru-0.2.0-arm64.dmg DMG',
+      'desktop/0/latest/maru-server-0.2.0.tar.gz server archive no feed names',
+      'desktop/0/nightly/latest-mac.yml retired feed',
+      'desktop/0/nightly/Maru-0.2.0-nightly.3-arm64-mac.zip retired feed',
+      'desktop/v0.2.0-nightly.3/Maru-0.2.0-nightly.3-arm64-mac.zip build of a retired channel',
+      'desktop/v0.2.1/Maru-0.2.1-arm64.dmg DMG',
+      'desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap DMG',
+    ],
+  )
+})
+
+test('after a one-zip release the feed copies and every DMG are no longer held', () => {
+  const objects = [
+    'desktop/0/latest/latest-mac.yml',
+    'desktop/0/latest/Maru-0.2.1-arm64-mac.zip',
+    'desktop/0/latest/Maru-mac-arm64.dmg',
+    'desktop/v0.3.0/Maru-0.3.0-arm64-mac.zip',
+    'desktop/v0.3.0/Maru-0.3.0-arm64-mac.zip.blockmap',
+    'desktop/v0.2.1/Maru-mac-arm64.dmg',
+  ].map((key) => ({ key, size: 1 }))
+  const plan = planLegacy({
+    objects,
+    feeds: [{ key: 'desktop/0/latest/latest-mac.yml', text: NEW_FEED }],
+    supports: [],
+    installer: '#!/bin/sh\nFEED_URL="${BASE}/latest-mac.yml"\n',
+  })
+  assert.deepEqual(plan.held, [])
+  assert.deepEqual(
+    plan.remove.map(({ key }) => key),
+    ['desktop/0/latest/Maru-0.2.1-arm64-mac.zip', 'desktop/0/latest/Maru-mac-arm64.dmg', 'desktop/v0.2.1/Maru-mac-arm64.dmg'],
+  )
+})
+
+test('--legacy is a dry run that lists objects with sizes and deletes nothing', { skip }, () => {
+  const box = makeBox(LEGACY_BUCKET)
+  try {
+    const r = run(box, ['--legacy'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(r.removes, [])
+    assert.match(r.stdout, /^would delete s3:\/\/maru-releases\/desktop\/v0\.2\.1\/Maru-0\.2\.1-arm64\.dmg 3 \(DMG\)$/m)
+    assert.match(r.stdout, /^held s3:\/\/maru-releases\/desktop\/0\/latest\/Maru-mac-arm64\.dmg 3 /m)
+    assert.match(r.stdout, /^9 objects, \d+ bytes no longer produced; 6 held, \d+ bytes$/m)
+    assert.match(r.stdout, /dry run; pass --apply to delete/)
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('--legacy --apply deletes only the listed objects, one key at a time', { skip }, () => {
+  const box = makeBox(LEGACY_BUCKET)
+  try {
+    const r = run(box, ['--legacy', '--apply'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.removes.length, 9)
+    assert.ok(r.removes.every((line) => !line.includes('--recursive')), r.removes.join('\n'))
+    assert.ok(!r.removes.some((line) => /0\/latest\/(Maru-mac-arm64\.dmg|Maru-0\.2\.1-arm64)/.test(line)), r.removes.join('\n'))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('--legacy refuses to run without a live feed yml', { skip }, () => {
+  const box = makeBox({ 'desktop/0/nightly/latest-mac.yml': OLD_FEED, 'desktop/v0.2.1/Maru-mac-arm64.dmg': 'dmg' })
+  try {
+    const r = run(box, ['--legacy', '--apply'])
+    assert.notEqual(r.status, 0)
+    assert.match(r.stderr, /no live feed yml/)
+    assert.deepEqual(r.removes, [])
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
 })

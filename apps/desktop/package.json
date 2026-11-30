@@ -17,7 +17,7 @@
     "compile:package": "rm -rf out && npm run build --workspace=@chaeyn/maru-jobs && electron-vite build",
     "dist": "npm run compile:package && electron-builder --config electron-builder.yml --publish never",
     "dist:mac": "npm run compile:package && electron-builder --config electron-builder.yml --mac --arm64 --publish never",
-    "dist:mac:dev": "npm run compile:package && electron-builder --config electron-builder.yml --mac --arm64 --publish never -c.mac.notarize=false && node ./scripts/write-stable-mac-dmg.mjs",
+    "dist:mac:dev": "npm run compile:package && electron-builder --config electron-builder.yml --mac --arm64 --publish never -c.mac.notarize=false",
     "typecheck": "bun check -p tsconfig.node.json && bun check -p tsconfig.web.json && bun check -p tsconfig.server-ui.json",
     "lint": "oxlint --config .oxlintrc.json . && prettier --check .",
     "format": "prettier --write .",

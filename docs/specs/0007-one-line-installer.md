@@ -55,7 +55,7 @@ hosts without Node.
 |---|---|
 | `scripts/install.sh` (POSIX `sh`) | Landing-page hosting of `install.sh` (coordinator) |
 | Public R2 objects from `desktop-build` | Windows |
-| Required `.sha256` verify for stable assets | `.deb` / `.tar` (not produced today) |
+| Required SHA-512 verify of the app zip against the updater yml | `.deb` / `.tar` (not produced today) |
 | shellcheck in CI | A prebuilt Maru Server asset (follow-up; no workflow produces one) |
 | README Install section + PRODUCT.md notes | In-app auto-update (spec [0014](0014-desktop-auto-update.md), ADR [0011](../adr/0011-desktop-auto-update.md)) |
 | `--server`: Maru Server built from the source a release publishes on the releases host | An npm package of Maru Server (spec 0027 plan, decision 10) |
@@ -80,32 +80,35 @@ hosts without Node.
 ### Assets the release workflow produces
 
 `desktop-build` (on `release: published`) attaches to the GitHub Release and
-publishes to R2 (`desktop/<tag>/` and `desktop/0/latest/`):
-
-| Platform | electron-builder name (example) | Stable name + checksum |
-|---|---|---|
-| macOS arm64 | `Maru-<ver>-arm64.dmg`, `Maru-<ver>-arm64-mac.zip` | `Maru-mac-arm64.dmg` + `.sha256` |
-
-Also on R2 for auto-update: `latest-mac.yml`, blockmaps, and `support.json`
-(spec [0045](0045-shared-release.md)).
+publishes to R2 one app binary, `Maru-<ver>-arm64-mac.zip`, in `desktop/<tag>/`,
+with its blockmap, `latest-mac.yml`, and `support.json` (spec
+[0045](0045-shared-release.md)). No DMG is built. `desktop/0/latest/latest-mac.yml`
+names the zip as `../../<tag>/Maru-<ver>-arm64-mac.zip` (spec
+[0014](0014-desktop-auto-update.md)).
 
 Not produced (installer must refuse with a clear error): macOS x64, Linux
 desktop, `.deb`, `.tar`. Linux installs Maru Server with `--server`.
 
-The installer downloads the stable name and its `.sha256` companion.
+The installer reads `latest-mac.yml` in the selected folder. Its `path` names the
+zip, either a plain file name in that folder (a version folder, or a feed written
+before the one-zip layout) or `../../<tag>/<name>`, which it resolves to
+`desktop/<tag>/<name>`. Any other form is refused. The top-level `sha512` of that
+yml is the checksum.
 
 ### Install targets
 
-- macOS: attach DMG with `hdiutil attach -nobrowse`, copy `Maru.app` to
+- macOS: download the zip, check its SHA-512 against the yml (`openssl`),
+  extract it with `ditto -x -k` into the temp folder, copy `Maru.app` to
   `/Applications` (or `MARU_INSTALL_DIR`, else `~/Applications` if
-  `/Applications` is not writable), detach, print open hint.
+  `/Applications` is not writable), print open hint. `curl` and `ditto` set no
+  quarantine attribute.
 - Linux: refuse the desktop install and tell the user to run
   `sh install.sh --server`. The desktop app is macOS arm64 only.
 
 No silent sudo. If the destination is not writable and stdin is a TTY, ask
 before using `sudo`; otherwise fail and suggest `MARU_INSTALL_DIR`.
 Temp files via `mktemp` + `trap` cleanup. `set -eu`. `--dry-run` prints the
-plan (and probes the asset URL) and exits before download. After a successful
+plan (and reads the feed to name the zip URL) and exits before download. After a successful
 install (and in dry-run as a plan), the script installs missing required host
 tools such as `tmux` unless `--no-deps` is set ([0022](0022-required-tools-setup.md)).
 
@@ -228,9 +231,8 @@ link to the same launcher.
 
 ### CI
 
-After desktop packaging, copy versioned electron-builder outputs to the stable
-names above, write matching `.sha256` files, upload them as workflow artifacts,
-attach them to the GitHub Release, and sync them to R2 with
+After desktop packaging, check that there is one zip and no DMG, attach the zip,
+its blockmap, and `latest-mac.yml` to the GitHub Release, and sync them to R2 with
 `scripts/publish-desktop-r2.sh` (S3 API + R2 secrets). The sync uploads every
 file named by the updater yml (`url` and `path`) and fails if one of those
 files was not built. `desktop-build` signs and notarizes, and fails if the
@@ -239,8 +241,8 @@ Apple secrets are missing.
 ## Security
 
 - Fail closed on checksum mismatch.
-- Do not execute downloaded content before checksum verification (the DMG is
-  only attached after verify).
+- Do not execute downloaded content before checksum verification (the zip is
+  only extracted after verify).
 - Script contains no secrets; landing page and R2 are HTTPS.
 
 Maru Server (`--server`):

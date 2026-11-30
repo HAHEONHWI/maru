@@ -58,13 +58,13 @@ During pre-alpha only the Beta line is published, and the repository is private,
 MARU_CHANNEL=beta sh scripts/install.sh
 ```
 
-The public `curl -fsSL https://maru.chaeyn.com/install.sh | sh` path and the stable feed [`desktop/0/latest/`](https://releases.maru.chaeyn.com/desktop/0/latest/) open with the first stable release. The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/0/latest/` by default; `MARU_CHANNEL=beta` selects `desktop/0/beta/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. No GitHub token is required for install.
+The public `curl -fsSL https://maru.chaeyn.com/install.sh | sh` path and the stable feed [`desktop/0/latest/`](https://releases.maru.chaeyn.com/desktop/0/latest/) open with the first stable release. The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/0/latest/` by default; `MARU_CHANNEL=beta` selects `desktop/0/beta/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-512 checksum that `latest-mac.yml` lists for the app zip, and installs without sudo when the destination is writable. No GitHub token is required for install.
 
 ### Replacing an older build
 
-Quit Maru. Download the macOS arm64 disk image from [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/) and replace `Maru.app` in Applications. Do this for any install on 0.6.0 or older, and for a desktop already on 0.7.0-beta.x. Those builds do not move onto this line by themselves. The app id stays `com.chaeyn.maru`, so data, pairing, and saved secrets stay on this Mac. Beta uses `desktop/0/beta/`.
+Quit Maru and run `MARU_CHANNEL=beta sh install.sh`, which replaces `Maru.app` in Applications with the build from [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/). Do this for any install on 0.6.0 or older, and for a desktop already on 0.7.0-beta.x. Those builds do not move onto this line by themselves. The app id stays `com.chaeyn.maru`, so data, pairing, and saved secrets stay on this Mac. Beta uses `desktop/0/beta/`.
 
-Supported desktop release assets today: **macOS arm64** (DMG). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
+Supported desktop release assets today: **macOS arm64** (ZIP). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
 
 In the app, **Settings → Setup check** lists required and optional tools for this computer and each runs location, with Install or Copy command for anything missing.
 
@@ -86,28 +86,28 @@ On Linux, if Electron aborts with a `chrome-sandbox` error, make `node_modules/e
 Packaged builds (each run deletes `apps/desktop/out/` first so a stale compile cannot be packaged; the build commit stamp used by `--diag` and `main.log` is embedded at compile time):
 
 ```sh
-npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-mac-arm64.dmg (+ .sha256)
+npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-<version>-arm64-mac.zip
 npm run dist:mac -w @chaeyn/maru-desktop     # Mac arm64: sign + notarize (release / tagged builds)
 npm run dist -w @chaeyn/maru-desktop         # current platform (macOS arm64)
 ```
 
 Artifacts write to `apps/desktop/release/`.
 
-- **Local / install-script Mac builds** (`dist:mac:dev`): Developer ID **sign only**. Builds installed via `curl | sh` do not carry the quarantine flag, so Gatekeeper does not require notarization; signing still gives a stable Keychain identity for `safeStorage` and device pairing. A browser-downloaded unsigned or signed-but-not-notarized DMG is blocked by Gatekeeper until you clear quarantine or right-click → Open.
+- **Local / install-script Mac builds** (`dist:mac:dev`): Developer ID **sign only**. Builds installed via `curl | sh` do not carry the quarantine flag, so Gatekeeper does not require notarization; signing still gives a stable Keychain identity for `safeStorage` and device pairing. A browser-downloaded unsigned or signed-but-not-notarized app is blocked by Gatekeeper until you clear quarantine or right-click → Open.
 - **Release / tagged builds** (`dist:mac` and the `desktop-build` workflow): **sign + notarize**. The workflow fails if the Apple signing secrets are missing, so a public build is never unsigned.
 
 ## Run Maru on your Mac
 
 Apple Silicon only for the packaged app today.
 
-1. **Install a build.** Prefer the [Install](#install) steps. Or download the signed macOS arm64 Beta DMG from [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/) or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
+1. **Install a build.** Prefer the [Install](#install) steps. Or download the signed macOS arm64 Beta zip that `latest-mac.yml` in [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/) names, or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the zip and move Maru into Applications. Or run from source:
 
    ```sh
    npm ci
    npm run dev -w @chaeyn/maru-desktop
    ```
 
-2. **Local packaging.** Prefer `npm run dist:mac:dev` on a Mac with a Developer ID certificate in the Keychain (sign only, no notarization). That matches the install-script path: no quarantine flag, so Gatekeeper does not demand notarization, while signing keeps a stable Keychain identity. If you download a non-notarized DMG in a browser, Gatekeeper blocks it; use right-click → Open → Open, or clear the quarantine flag:
+2. **Local packaging.** Prefer `npm run dist:mac:dev` on a Mac with a Developer ID certificate in the Keychain (sign only, no notarization). That matches the install-script path: no quarantine flag, so Gatekeeper does not demand notarization, while signing keeps a stable Keychain identity. If you download a non-notarized zip in a browser, Gatekeeper blocks it; use right-click → Open → Open, or clear the quarantine flag:
 
    ```sh
    xattr -dr com.apple.quarantine /Applications/Maru.app

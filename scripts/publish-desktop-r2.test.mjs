@@ -17,7 +17,7 @@ function makeBox({ install = true, llms = true } = {}) {
   const bin = join(root, 'bin')
   const log = join(root, 'aws.log')
   const release = join(repo, 'apps/desktop/release')
-  mkdirSync(join(release, 'stable'), { recursive: true })
+  mkdirSync(release, { recursive: true })
   mkdirSync(join(repo, 'scripts'), { recursive: true })
   mkdirSync(bin)
   writeFileSync(
@@ -25,8 +25,12 @@ function makeBox({ install = true, llms = true } = {}) {
     'version: 1.2.3\nfiles:\n  - url: Maru-1.2.3-arm64-mac.zip\npath: Maru-1.2.3-arm64-mac.zip\n',
   )
   writeFileSync(join(release, 'Maru-1.2.3-arm64-mac.zip'), 'zip')
-  writeFileSync(join(release, 'stable/Maru-mac-arm64.dmg'), 'dmg')
-  writeFileSync(join(release, 'stable/Maru-mac-arm64.dmg.sha256'), 'sha')
+  writeFileSync(join(release, 'Maru-1.2.3-arm64-mac.zip.blockmap'), 'zipmap')
+  writeFileSync(
+    join(release, 'support.json'),
+    JSON.stringify({ latest: '1.2.3', minSupported: '1.0.0', serverArchive: 'maru-server-1.2.3.tar.gz' }),
+  )
+  writeFileSync(join(release, 'maru-server-1.2.3.tar.gz'), 'server')
   if (install) writeFileSync(join(repo, 'scripts/install.sh'), '#!/bin/sh\necho test\n')
   if (llms) writeFileSync(join(repo, 'llms.txt'), '# Test\n')
   writeFileSync(
@@ -141,18 +145,93 @@ for (const missing of ['install', 'llms']) {
   })
 }
 
-test('the zip blockmap is uploaded and the DMG blockmap is not', { skip }, () => {
+const RELEASE = 's3://maru-releases/desktop/'
+const under = (uploads, folder) =>
+  uploads.map(dest).filter((t) => t.startsWith(`${RELEASE}${folder}/`)).map((t) => t.slice(`${RELEASE}${folder}/`.length))
+
+test('a stable release stores each binary once, in its version folder', { skip }, () => {
+  const box = makeBox()
+  try {
+    const r = run(box, ['v1.2.3', 'mac'], { FAKE_BEHIND: 'beta\n' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(under(r.uploads, 'v1.2.3').sort(), [
+      'Maru-1.2.3-arm64-mac.zip',
+      'Maru-1.2.3-arm64-mac.zip.blockmap',
+      'latest-mac.yml',
+      'maru-server-1.2.3.tar.gz',
+      'support.json',
+    ])
+    assert.deepEqual(under(r.uploads, '0/latest'), ['maru-server-1.2.3.tar.gz', 'support.json', 'latest-mac.yml'])
+    assert.deepEqual(under(r.uploads, '0/beta'), [
+      'maru-server-1.2.3.tar.gz',
+      'support.json',
+      'beta-mac.yml',
+      'latest-mac.yml',
+    ])
+    const zips = r.uploads.map(dest).filter((t) => t.endsWith('.zip'))
+    assert.deepEqual(zips, [`${RELEASE}v1.2.3/Maru-1.2.3-arm64-mac.zip`])
+    assert.ok(!r.uploads.some((line) => /\.dmg/.test(line)), r.uploads.join('\n'))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('feed ymls in channel folders point at the version folder and go up last', { skip }, () => {
+  const box = makeBox()
+  try {
+    const r = run(box, ['v1.2.3', 'mac'], { FAKE_BEHIND: 'beta\n' })
+    assert.equal(r.status, 0, r.stderr)
+    const feedYmls = r.uploads.filter((line) => /desktop\/0\/\S+\.yml /.test(line))
+    assert.equal(feedYmls.length, 3)
+    for (const line of feedYmls) {
+      assert.match(line, /^s3 cp apps\/desktop\/release\/feed\/latest-mac\.yml /)
+      assert.ok(line.includes('--cache-control no-cache'), line)
+    }
+    const fed = readFileSync(join(box.repo, 'apps/desktop/release/feed/latest-mac.yml'), 'utf8')
+    assert.match(fed, /^ {2}- url: \.\.\/\.\.\/v1\.2\.3\/Maru-1\.2\.3-arm64-mac\.zip$/m)
+    assert.match(fed, /^path: \.\.\/\.\.\/v1\.2\.3\/Maru-1\.2\.3-arm64-mac\.zip$/m)
+    const versionYml = r.uploads.find((line) => dest(line) === `${RELEASE}v1.2.3/latest-mac.yml`)
+    assert.match(versionYml, /^s3 cp apps\/desktop\/release\/latest-mac\.yml /)
+    const lastVersionUpload = r.uploads.findLastIndex((line) => dest(line).startsWith(`${RELEASE}v1.2.3/`))
+    const firstFeedYml = r.uploads.indexOf(feedYmls[0])
+    assert.ok(lastVersionUpload < firstFeedYml, r.uploads.join('\n'))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('a beta build publishes both feed ymls to the beta folder and binaries to its version folder', { skip }, () => {
   const box = makeBox()
   const release = join(box.repo, 'apps/desktop/release')
-  writeFileSync(join(release, 'Maru-1.2.3-arm64-mac.zip.blockmap'), 'zipmap')
+  writeFileSync(join(release, 'beta-mac.yml'), readFileSync(join(release, 'latest-mac.yml')))
   writeFileSync(join(release, 'Maru-1.2.3-arm64.dmg.blockmap'), 'dmgmap')
   try {
     const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
     assert.equal(r.status, 0, r.stderr)
-    const targets = r.uploads.map(dest)
-    assert.ok(targets.includes('s3://maru-releases/desktop/v1.3.0-beta.1/Maru-1.2.3-arm64-mac.zip.blockmap'), targets.join('\n'))
-    assert.ok(targets.includes('s3://maru-releases/desktop/0/beta/Maru-1.2.3-arm64-mac.zip.blockmap'), targets.join('\n'))
-    assert.ok(!targets.some((t) => t.endsWith('.dmg.blockmap')), targets.join('\n'))
+    assert.deepEqual(under(r.uploads, '0/beta'), [
+      'maru-server-1.2.3.tar.gz',
+      'support.json',
+      'latest-mac.yml',
+      'beta-mac.yml',
+    ])
+    assert.deepEqual(under(r.uploads, '0/latest'), [])
+    assert.ok(under(r.uploads, 'v1.3.0-beta.1').includes('Maru-1.2.3-arm64-mac.zip.blockmap'))
+    assert.ok(!r.uploads.some((line) => /\.dmg/.test(line)), r.uploads.join('\n'))
+    const fed = readFileSync(join(release, 'feed/beta-mac.yml'), 'utf8')
+    assert.match(fed, /^path: \.\.\/\.\.\/v1\.3\.0-beta\.1\/Maru-1\.2\.3-arm64-mac\.zip$/m)
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('a feed that names a file that was not built stops before any upload', { skip }, () => {
+  const box = makeBox()
+  rmSync(join(box.repo, 'apps/desktop/release/Maru-1.2.3-arm64-mac.zip'))
+  try {
+    const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
+    assert.notEqual(r.status, 0)
+    assert.match(r.stderr, /names Maru-1\.2\.3-arm64-mac\.zip, which was not built/)
+    assert.deepEqual(r.uploads, [])
   } finally {
     rmSync(box.root, { recursive: true, force: true })
   }

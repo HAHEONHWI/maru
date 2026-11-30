@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -189,25 +190,86 @@ test('desktop install on Linux points at Maru Server', { skip: skip || !linuxDes
   assert.equal(readlinkSync(box.link), join(box.serverDir, 'bin', 'maru'))
 })
 
-test('desktop dry-run accepts 0.1.0, v0.1.0, and latest on the new feed', { skip }, (t) => {
+const ZIP = 'Maru-0.1.0-arm64-mac.zip'
+const ZIP_BYTES = 'signed app zip'
+
+function macBox(t, { sha512 = createHash('sha512').update(ZIP_BYTES).digest('base64'), feedPath } = {}) {
   const box = sandbox(t)
   writeExecutable(
     join(box.stubs, 'uname'),
     '#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; *) echo Darwin;; esac\n',
   )
-  const base = 'http://127.0.0.1:1'
+  writeExecutable(
+    join(box.stubs, 'ditto'),
+    '#!/bin/sh\n[ "$1" = -x ] && [ "$2" = -k ] || exit 2\nmkdir -p "$4/Maru.app/Contents" && cp "$3" "$4/Maru.app/Contents/payload"\n',
+  )
+  const releases = join(box.root, 'releases')
+  const feed = (path) =>
+    `version: 0.1.0\nfiles:\n  - url: ${path}\n    sha512: ${sha512}\n    size: ${ZIP_BYTES.length}\npath: ${path}\nsha512: ${sha512}\nreleaseDate: '2026-11-30T00:00:00.000Z'\n`
+  mkdirSync(join(releases, 'v0.1.0'), { recursive: true })
+  mkdirSync(join(releases, '0', 'latest'), { recursive: true })
+  writeFileSync(join(releases, 'v0.1.0', ZIP), ZIP_BYTES)
+  writeFileSync(join(releases, 'v0.1.0', 'latest-mac.yml'), feed(ZIP))
+  writeFileSync(join(releases, '0', 'latest', 'latest-mac.yml'), feed(feedPath ?? `../../v0.1.0/${ZIP}`))
+  return {
+    ...box,
+    base: `file://${releases}`,
+    apps: join(box.root, 'Applications'),
+  }
+}
+
+test('desktop dry-run reads the zip from the version folder for 0.1.0, v0.1.0, and latest', { skip }, (t) => {
+  const box = macBox(t)
+  const zipUrl = `${box.base}/v0.1.0/${ZIP}`
   for (const version of ['0.1.0', 'v0.1.0']) {
-    const res = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: version, MARU_RELEASES_BASE: base })
+    const res = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: version, MARU_RELEASES_BASE: box.base })
     assert.equal(res.status, 0, res.stderr)
     assert.match(res.stdout, /path=v0\.1\.0/)
-    assert.match(res.stdout, /\/v0\.1\.0\/Maru-mac-arm64\.dmg/)
-    assert.match(res.stdout, new RegExp(`version=${version.replaceAll('.', '\\.')}`))
+    assert.ok(res.stdout.includes(`feed=${box.base}/v0.1.0/latest-mac.yml`), res.stdout)
+    assert.ok(res.stdout.includes(`would download ${zipUrl}\n`), res.stdout)
   }
-  const latest = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: 'latest', MARU_RELEASES_BASE: base })
+  const latest = install(box, ['--dry-run', '--no-deps'], { MARU_VERSION: 'latest', MARU_RELEASES_BASE: box.base })
   assert.equal(latest.status, 0, latest.stderr)
   assert.match(latest.stdout, /path=0\/latest/)
-  assert.match(latest.stdout, /\/0\/latest\/Maru-mac-arm64\.dmg/)
+  assert.ok(latest.stdout.includes(`feed=${box.base}/0/latest/latest-mac.yml`), latest.stdout)
+  assert.ok(latest.stdout.includes(`would download ${zipUrl}\n`), latest.stdout)
+  assert.doesNotMatch(latest.stdout, /dmg/i)
+
+  const offline = install(box, ['--dry-run', '--no-deps'], { MARU_RELEASES_BASE: 'http://127.0.0.1:1' })
+  assert.equal(offline.status, 0, offline.stderr)
+  assert.match(offline.stdout, /could not read http:\/\/127\.0\.0\.1:1\/0\/latest\/latest-mac\.yml/)
 })
+
+test('desktop install unpacks the zip the stable feed points at', { skip }, (t) => {
+  const box = macBox(t)
+  const res = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+  assert.equal(res.status, 0, res.stderr)
+  assert.ok(res.stdout.includes(`downloading ${box.base}/v0.1.0/${ZIP}\n`), res.stdout)
+  assert.match(res.stdout, /checksum ok/)
+  assert.equal(readFileSync(join(box.apps, 'Maru.app', 'Contents', 'payload'), 'utf8'), ZIP_BYTES)
+
+  const again = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+  assert.equal(again.status, 0, again.stderr)
+  assert.deepEqual(readdirSync(box.apps), ['Maru.app'])
+})
+
+test('desktop install refuses a zip that does not match the feed sha512', { skip }, (t) => {
+  const box = macBox(t, { sha512: createHash('sha512').update('other').digest('base64') })
+  const res = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+  assert.notEqual(res.status, 0)
+  assert.match(res.stderr, /checksum mismatch for Maru-0\.1\.0-arm64-mac\.zip/)
+  assert.equal(existsSync(box.apps), false)
+})
+
+for (const feedPath of ['../../0/beta/Maru.zip', `../../v0.1.0/../${ZIP}`, `../${ZIP}`, 'Maru-0.1.0-arm64.dmg']) {
+  test(`desktop install refuses a feed path of ${feedPath}`, { skip }, (t) => {
+    const box = macBox(t, { feedPath })
+    const res = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+    assert.notEqual(res.status, 0)
+    assert.match(res.stderr, /names (an invalid|no zip)/)
+    assert.equal(existsSync(box.apps), false)
+  })
+}
 
 const packScript = fileURLToPath(new URL('./pack-server-source.sh', import.meta.url))
 const manifestScript = fileURLToPath(new URL('./write-update-manifest.mjs', import.meta.url))

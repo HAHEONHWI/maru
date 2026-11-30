@@ -41,9 +41,6 @@ publish:
 mac:
   category: public.app-category.productivity
   target:
-    - target: dmg
-      arch:
-        - arm64
     - target: zip
       arch:
         - arm64

@@ -25,7 +25,7 @@ A build below the feed floor is forced to update (spec [0045](0045-shared-releas
 - In Settings → General → Updates I can pick Stable or Beta, check now, and
   turn automatic checks off.
 - A Beta build shows a clear channel label in Settings / About.
-- `install.sh` and the stable DMG name keep working from the same
+- `install.sh` installs the zip that the stable feed names, from the same
   host; `MARU_CHANNEL=beta` installs from the Beta feed.
 
 ## Scope
@@ -33,7 +33,7 @@ A build below the feed floor is forced to update (spec [0045](0045-shared-releas
 | In | Out |
 |---|---|
 | `electron-updater` + generic provider on R2 (ADR 0011) | Windows |
-| mac arm64 zip (+ keep DMG) | Linux desktop packages; unsigned / unpackaged update checks |
+| mac arm64 zip (no DMG) | Linux desktop packages; unsigned / unpackaged update checks |
 | `latest-mac.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/0/latest/`, `desktop/0/beta/`) plus `support.json` | Shipping a GitHub or R2 token in the repo or binary |
 | Settings → Updates channel + automatic-check + sidebar update button | Forcing install while a run is active without warning |
 | `desktop-beta-build` CI (manual dispatch) | End-to-end update against a live R2 object in CI |
@@ -126,19 +126,32 @@ when the installed version matches `-beta.<digits>`.
 
 ### Release-host layout
 
-Tagged release (`desktop-build`):
+A release builds one zip and no DMG. Each binary is stored once, in its version
+folder; a channel folder holds only small files that point there.
 
-- mac: zip, the versioned DMG named by the updater yml, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, the zip blockmap, `support.json`. The DMG blockmap is not uploaded: the mac updater downloads the zip and uses only its blockmap
-- Objects under `desktop/<tag>/` and overwrite `desktop/0/latest/`
+| Folder | Objects |
+|---|---|
+| `desktop/<tag>/` | `Maru-<version>-arm64-mac.zip`, its blockmap, the server source archive, `support.json`, and the updater ymls as built (`url` and `path` are plain file names) |
+| `desktop/0/latest/`, `desktop/0/beta/` | `latest-mac.yml` (and `<channel>-mac.yml`) whose `url` and `path` are `../../<tag>/Maru-<version>-arm64-mac.zip`, `support.json`, and the server source archive |
+
 - `<tag>` always starts with `v` (`desktop/v0.2.0-beta.2/`), also for a channel build whose
   version has none, because the installer asks for `desktop/v<version>/`
-- Objects in a channel folder (`desktop/0/latest/`, `desktop/0/beta/`)
-  are uploaded with `Cache-Control: no-cache`, including `support.json`. Each build overwrites them, and a
-  cached installer next to a fresh `.sha256` fails the installer's checksum
+- electron-updater resolves `../../<tag>/…` against the feed folder, so the zip and
+  its blockmap come from `desktop/<tag>/`. For a differential download it reads the
+  blockmap of the installed version at the same path with the version swapped, so
+  it finds it in `desktop/<installed tag>/`. A missing old blockmap means a full
+  download, not a failed update
+- The server source archive stays in the channel folders too: a server installed
+  with `install.sh --server` updates itself with the `install.sh` it kept, and older
+  copies read the archive next to `support.json`. It is a few megabytes
+- The publish uploads every object of `desktop/<tag>/` first, then the channel
+  files, and the feed ymls last, so a feed never names a file that is not there yet
+- Objects in a channel folder are uploaded with `Cache-Control: no-cache`, including
+  `support.json`, because each build overwrites them
 
 Beta (`desktop-beta-build`):
 
-- Same mac artifact shapes, version `<base>-beta.<n>`
+- Same layout, version `<base>-beta.<n>`
 - Objects under `desktop/<version>/` and overwrite `desktop/0/beta/` only
 - Never writes `desktop/0/latest/`
 - Manual `workflow_dispatch` only (main or a release branch ref)
@@ -149,8 +162,8 @@ counts the objects and bytes it uploaded.
 
 The GitHub Actions artifact of a build is a fallback only. It is uploaded when the
 R2 publish step failed (R2 secrets absent included) or was skipped after a good
-package, as in a `desktop-build` dispatch on a branch. It holds one DMG (the stable
-name) with its `.sha256`, the zip, the zip blockmap, and the updater ymls.
+package, as in a `desktop-build` dispatch on a branch. It holds the zip, the zip
+blockmap, and the updater ymls.
 
 After a successful Beta publish, `scripts/prune-desktop-r2.mjs --channel beta
 --keep 3` keeps the newest three `desktop/v<version>/` folders of that
@@ -161,12 +174,21 @@ its text). Without a feed yml it refuses to run. It is a dry run unless `--apply
 passed; the Beta workflow passes `--apply` only when the repository variable
 `R2_PRUNE_APPLY` is `true`. A prune failure does not fail the build.
 
+`scripts/prune-desktop-r2.mjs --legacy` lists the objects under `desktop/` that this
+layout no longer produces: every DMG and its `.sha256` or blockmap, binary copies in
+`desktop/0/latest/` and `desktop/0/beta/`, server archives there that no
+`support.json` names, the retired `desktop/0/nightly/` and `desktop/0/dev/` feeds,
+version folders of retired channels, and anything outside `desktop/0/<channel>/` and
+`desktop/v<version>/`. It holds every file a live feed yml names (and that file's
+blockmap), the archive each live `support.json` names, and the file the published
+root `install.sh` downloads while it still installs a DMG. It is a dry run unless
+`--apply` is passed, and it is never run by a workflow.
+
 The script reads `url` and `path` from each updater yml it uploads (`latest-mac.yml`,
-and `beta-mac.yml` when that file was built).
-It uploads every named file from `apps/desktop/release/`. A name that is not a
-single file in that directory fails the job. electron-builder lists
-`Maru-<version>-arm64.dmg` next to the zip, so that DMG is uploaded too. The
-stable installer name `Maru-mac-arm64.dmg` is a separate object.
+and `beta-mac.yml` when that file was built) with `scripts/release-feed-files.mjs`.
+Every named file must be a single file in `apps/desktop/release/`, or the job fails
+before any upload. The same script writes the channel copy of each yml
+(`apps/desktop/release/feed/`), with every name turned into `../../<tag>/<name>`.
 
 Public `desktop-build` requires `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`,
 `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`. If any are missing, the job fails.

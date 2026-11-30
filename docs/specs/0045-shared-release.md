@@ -57,7 +57,7 @@ When both sides are too old, the desktop sentence comes first. The status is the
 { "latest": "0.1.2", "minSupported": "0.1.1", "notes": "…" }
 ```
 
-`notes` is the release text with the `minSupported:` line removed. The app stores that string as `text`. Both the stable and the Beta build add `commit`, the source commit of that build, and `serverArchive` and `serverSha256`, the name and SHA-256 of that commit's source archive (`scripts/pack-server-source.sh`) published in the same folder. `install.sh --server` downloads and builds that archive from `0/latest` or `0/beta` (spec 0007).
+`notes` is the release text with the `minSupported:` line removed. The app stores that string as `text`. Both the stable and the Beta build add `commit`, the source commit of that build, and `serverArchive` and `serverSha256`, the name and SHA-256 of that commit's source archive (`scripts/pack-server-source.sh`) published in the same folder and in the version folder. `install.sh --server` downloads and builds that archive from `0/latest` or `0/beta` (spec 0007).
 
 `release-floor.json` is `0.1.0-beta.1`, so a `0.1.0-beta.N` app is at or above the floor of `0.1.0` and sees it as an optional update, not a forced one.
 
@@ -74,7 +74,7 @@ The Update button checks and downloads, then restarts. If an agent run is still 
 
 ## Replacing an older build
 
-Quit Maru. Download the macOS arm64 disk image from `https://releases.maru.chaeyn.com/desktop/0/latest/` (or `0/beta`). Replace `Maru.app` in Applications. Automatic update will not move a 0.6.x install onto this line.
+Quit Maru. Run `install.sh` (add `MARU_CHANNEL=beta` for `0/beta`). It replaces `Maru.app` in Applications. Automatic update will not move a 0.6.x install onto this line.
 
 A desktop already on `0.7.0-beta.x` reinstalls by hand too. That build is newer than the beta versions this line publishes (`0.2.0-beta.N` from the `0.1.0` manifest), and the updater does not install an older version. Replacing `Maru.app` keeps user data, device pairing, and saved secrets. [docs/releasing.md](../releasing.md) records that this is accepted.
 
