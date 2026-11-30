@@ -113,7 +113,8 @@ describe('chat controls', () => {
     expect(button.querySelector('svg')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reset model and effort' })).toBeNull()
     await open(/^Model and effort:/)
-    expect(screen.getByRole('menuitem', { name: 'Use default (Model A Medium)' })).toBeTruthy()
+    expect(screen.getByRole('menuitemradio', { name: 'Default Recommended model' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /^Use default/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Reasoning effort:/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
   })
@@ -123,7 +124,9 @@ describe('chat controls', () => {
     await act(async () => undefined)
 
     await open(/^Model and effort:/)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Use default (Model A Medium)' }))
+    const defaults = screen.getByRole('menuitemradio', { name: 'Default Recommended model' })
+    expect(defaults.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(defaults)
     await act(async () => undefined)
 
     expect(api.patchSession).toHaveBeenCalledWith('agent:chief:desk', {

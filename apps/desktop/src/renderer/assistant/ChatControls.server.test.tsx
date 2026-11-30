@@ -178,7 +178,6 @@ describe('composer controls for a Maru Server bot', () => {
       (node) => node.textContent,
     )
     expect(order).toEqual([
-      'Use default (Default model Medium)',
       'Default',
       'ChatGPT plan · Personal',
       'GPT-5',
@@ -194,6 +193,7 @@ describe('composer controls for a Maru Server bot', () => {
       'High',
       'UltraMaru',
     ])
+    expect(within(menu).getByText('Recommended model')).toBeTruthy()
     const opus = within(menu).getByRole('menuitemradio', {
       name: 'Claude Opus, Claude subscription · Claude Pro',
     })
