@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createNotionClient, notionId, transientNetworkError, type Clock } from "./client.js";
 
 const SECRET = "secret-canary-notion-7f3a";
@@ -47,7 +47,28 @@ function bodyText(body: unknown): string {
   return typeof body === "string" ? body : "";
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("Notion client", () => {
+  it("waits out the rate limit on the default clock while the wall clock stands still", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    let calls = 0;
+    const client = createNotionClient({
+      secret: SECRET,
+      origin: "https://notion.example",
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve(json(200, { object: "block", id: "0".repeat(32), type: "paragraph", has_children: false, paragraph: { rich_text: [] } }));
+      },
+    });
+    const started = performance.now();
+    for (let index = 0; index < 4; index += 1) await client.block("0".repeat(32));
+    expect(calls).toBe(4);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(1000);
+  });
+
   it("normalizes ids", () => {
     expect(notionId("AAAAAAAAAAAA4AAA8AAAAAAAAAAAAAAA")).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     expect(notionId(PAGE_ID)).toBe(PAGE_ID);
