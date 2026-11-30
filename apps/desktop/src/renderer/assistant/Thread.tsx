@@ -1169,9 +1169,6 @@ export function Thread({
                 {t('chat.thread.loadingOlder')}
               </p>
             )}
-            {fromKey === null && older === 'start' && (
-              <p className="history-start">{t('chat.thread.historyStart')}</p>
-            )}
             {rows.map((item) => (
               <Item
                 key={item.key}

@@ -1410,15 +1410,11 @@ button.context-chip:active {
   font-weight: var(--weight-medium);
 }
 
-.history-older,
-.history-start {
+.history-older {
   align-self: center;
   margin: var(--space-3) 0 var(--space-2);
   color: var(--text-quaternary);
   font-size: var(--text-xs);
-}
-
-.history-older {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
