@@ -419,7 +419,7 @@ describe('applyPush', () => {
     expect(kinds(later).filter((kind) => kind === 'new-divider')).toHaveLength(1)
   })
 
-  it('places the NEW divider after the read mark the main process kept, frozen while open', () => {
+  it('clears the NEW divider when the open conversation is read', () => {
     const key = 'agent:chief:old'
     const marked: AssistantIndex = {
       ...index,
@@ -444,7 +444,7 @@ describe('applyPush', () => {
         row.key === key ? { ...row, unread: false, unreadCount: 0, readThrough: 300 } : row,
       ),
     }
-    expect(kinds(applyPush(state, { type: 'index', index: read }))).toContain('new-divider')
+    expect(kinds(applyPush(state, { type: 'index', index: read }))).not.toContain('new-divider')
   })
 
   it('opens a Maru Server chat from a notice at the reply after its read-through seq', () => {
@@ -479,6 +479,13 @@ describe('applyPush', () => {
       'bubble',
       'bubble',
     ])
+    const read: AssistantIndex = {
+      ...server,
+      sessions: server.sessions.map((row) =>
+        row.key === key ? { ...row, unread: false, unreadCount: 0, readSeq: 5 } : row,
+      ),
+    }
+    expect(kinds(applyPush(opened, { type: 'index', index: read }))).not.toContain('new-divider')
   })
 
   it('keeps a new chat open when a queued message goes to another bot', () => {
@@ -790,6 +797,38 @@ describe('createAssistantStore', () => {
     expect(api.readSession.mock.calls.map(([key]) => key)).toEqual([childKey])
     expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey])
     expect(store.getState().view?.session?.key).toBe(mainKey)
+  })
+
+  it('keeps the NEW divider when reading fails and clears it after a send in that chat', async () => {
+    const key = 'agent:chief:old'
+    const api = { ...stubApi(), reading: vi.fn().mockRejectedValue(new Error('offline')) }
+    api.openSession.mockImplementation(async (sessionKey) =>
+      sessionKey === key
+        ? [
+            message('prompt', 'user', 'Say hello', 100),
+            message('unread', 'assistant', 'Hello', 200),
+          ]
+        : [],
+    )
+    const store = createAssistantStore(api)
+    store.dispatch({ type: 'index', index })
+    store.dispatch({ type: 'select-session', sessionKey: key })
+    await vi.waitFor(() => expect(kinds(store.getState())).toContain('new-divider'))
+
+    store.reading(key, true)
+    await Promise.resolve()
+    expect(api.reading).toHaveBeenCalledWith(key, true)
+    expect(kinds(store.getState())).toContain('new-divider')
+
+    api.send.mockRejectedValueOnce(new Error('offline'))
+    await store.send('Try sending', [])
+    expect(kinds(store.getState())).toContain('new-divider')
+
+    await store.send('Send elsewhere', [], mainKey)
+    expect(kinds(store.getState())).toContain('new-divider')
+
+    await store.send('Continue here', [])
+    expect(kinds(store.getState())).not.toContain('new-divider')
   })
 
   it('sends to another session and keeps the open chat and its compose intent', async () => {
