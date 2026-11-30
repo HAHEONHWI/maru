@@ -1,7 +1,7 @@
 import type { RunState, RunStep, Subagent } from '../../shared/assistant'
 import { colorSlot, formatDuration } from './format'
 import type { IconName } from './icons'
-import { presentStep } from './stepLabel'
+import { presentStep, presentStepSummary } from './stepLabel'
 import type { Work } from './timeline'
 import { t, type MessageKey } from '../i18n'
 
@@ -19,11 +19,21 @@ export type LiveStepSummary = {
   label: string
   detail: string | null
   subagentSessionKey: string | null
+  startedAt: number
 }
 
-function stepSummary(step: RunStep): LiveStepSummary {
-  const face = presentStep(step)
-  return { icon: face.icon, label: face.label, detail: null, subagentSessionKey: null }
+function stepSummary(
+  step: RunStep,
+  presentation: 'detail' | 'summary' = 'detail',
+): LiveStepSummary {
+  const face = presentation === 'summary' ? presentStepSummary(step) : presentStep(step)
+  return {
+    icon: face.icon,
+    label: face.label,
+    detail: null,
+    subagentSessionKey: null,
+    startedAt: step.startedAt,
+  }
 }
 
 function runningSubagentSummary(work: Work): LiveStepSummary | null {
@@ -34,20 +44,27 @@ function runningSubagentSummary(work: Work): LiveStepSummary | null {
     label: subagent.label,
     detail: subagent.activity,
     subagentSessionKey: subagent.sessionKey,
+    startedAt: subagent.startedAt,
   }
 }
 
-export function traceLiveStep(work: Work): LiveStepSummary | null {
+export function traceLiveStep(
+  work: Work,
+  presentation: 'detail' | 'summary' = 'detail',
+): LiveStepSummary | null {
   const runningStep = [...visibleSteps(work)].reverse().find((step) => step.status === 'running')
-  if (runningStep) return stepSummary(runningStep)
+  if (runningStep) return stepSummary(runningStep, presentation)
   return runningSubagentSummary(work)
 }
 
-export function currentLiveStep(work: Work): LiveStepSummary | null {
-  const live = traceLiveStep(work)
+export function currentLiveStep(
+  work: Work,
+  presentation: 'detail' | 'summary' = 'detail',
+): LiveStepSummary | null {
+  const live = traceLiveStep(work, presentation)
   if (live) return live
   const latestStep = visibleSteps(work).at(-1)
-  if (work.state === 'running' && latestStep) return stepSummary(latestStep)
+  if (work.state === 'running' && latestStep) return stepSummary(latestStep, presentation)
   return null
 }
 

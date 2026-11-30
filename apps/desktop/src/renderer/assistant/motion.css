@@ -72,36 +72,108 @@
   animation: motion-message-in var(--duration) var(--easing-emphasized);
 }
 
-.work[data-run='running'] .work-toggle > span:first-child {
-  background-image: linear-gradient(
-    90deg,
-    var(--text-secondary) 0%,
-    var(--text-primary) 45%,
-    var(--text-secondary) 90%
-  );
-  background-size: 200% 100%;
-  background-clip: text;
-  color: transparent;
-  animation: motion-shimmer 1.2s linear infinite;
+.work-toggle[data-state='open'] > .icon,
+.work-step-group-toggle[data-state='open'] > .icon:last-child {
+  rotate: 90deg;
+}
+
+.work-live-status {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.work-live-status > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.work-live-status[data-dismissed] {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .step-row > .icon:nth-child(3),
+  .work-step-group-toggle > .icon:last-child,
+  .work-toggle > .icon {
+    transition: rotate var(--duration-slow) var(--easing-standard);
+  }
+
+  .work-live-status {
+    transition:
+      grid-template-rows var(--duration-fast) var(--easing-standard),
+      opacity var(--duration-fast) var(--easing-standard),
+      visibility var(--duration-fast) var(--easing-standard);
+  }
+
+  .step-detail[data-state='open'],
+  .work-step-group-detail[data-state='open'],
+  .work-body[data-state='open'] {
+    animation: motion-work-expand var(--duration-slow) var(--easing-standard);
+  }
+
+  .step-detail[data-state='closed']:not([hidden]),
+  .work-step-group-detail[data-state='closed']:not([hidden]),
+  .work-body[data-state='closed']:not([hidden]) {
+    animation: motion-work-collapse var(--duration-slow) var(--easing-standard);
+  }
+}
+
+@keyframes motion-work-expand {
+  from {
+    height: 0;
+    overflow: clip;
+  }
+
+  to {
+    height: var(--radix-collapsible-content-height);
+    overflow: clip;
+  }
+}
+
+@keyframes motion-work-collapse {
+  from {
+    height: var(--radix-collapsible-content-height);
+    overflow: clip;
+  }
+
+  to {
+    height: 0;
+    overflow: clip;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-theme='dark'] {
+    --work-shimmer-peak: var(--ink-light);
+  }
+
+  .conversation-main .work-live-thinking,
+  .conversation-main .work-toggle[data-thinking] {
+    --work-shimmer-peak: color-mix(in srgb, var(--ink-light) 72%, var(--text-primary));
+  }
+
+  .work[data-run='running'] .work-toggle-label,
+  .work-step-group-toggle[data-running] > .work-step-group-label,
   .step[data-status='running'] > .step-row > .step-title,
-  .work-live-step[data-status='running'] > .step-title {
+  .work-live-step[data-status='running'] > .step-title,
+  .conversation-main .work-live-status:not([data-dismissed]) .work-live-thinking > .step-title {
     background-image: linear-gradient(
-      105deg,
-      var(--text-secondary) 34%,
-      color-mix(in srgb, var(--text-secondary) 30%, var(--text-on-primary)) 50%,
-      var(--text-secondary) 66%
+      90deg,
+      var(--work-shimmer-base, var(--text-secondary)) 34%,
+      var(--work-shimmer-peak, var(--text-primary)) 46% 54%,
+      var(--work-shimmer-base, var(--text-secondary)) 66%
     );
     background-size: 200% 100%;
     background-clip: text;
     color: transparent;
-    animation: motion-shimmer 2.4s linear infinite;
+    animation: motion-shimmer 1.8s linear infinite;
   }
 }
 
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .work-step-group-toggle[data-running] > .work-step-group-label,
   .step[data-status='running'] > .step-row > .step-title,
   .work-live-step[data-status='running'] > .step-title {
     color: var(--text-primary);
@@ -240,7 +312,7 @@
     transition: none !important;
   }
 
-  .work[data-run='running'] .work-toggle > span:first-child {
+  .work[data-run='running'] .work-toggle-label {
     background-image: none;
     background-clip: border-box;
     color: var(--text-secondary);

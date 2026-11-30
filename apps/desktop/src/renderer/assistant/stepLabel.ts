@@ -1,6 +1,6 @@
 import type { IconName } from './icons'
 import type { RunStep } from '../../shared/assistant'
-import { t, type MessageKey } from '../i18n'
+import { t, type MessageKey, type T } from '../i18n'
 
 export type StepFace = {
   icon: IconName
@@ -11,6 +11,8 @@ const QUERY_MAX = 48
 const COMMAND_MAX = 80
 const LABEL_MAX = 160
 const RAW_MAX = 140
+
+type StepLabelSource = Pick<RunStep, 'tool' | 'title' | 'input' | 'status'>
 
 const SEARCH_TOOLS = new Set(['search', 'grep', 'rg', 'glob', 'web_search'])
 const SHELL_TOOLS = new Set(['shell', 'bash', 'exec', 'command', 'process', 'exec_command'])
@@ -32,7 +34,33 @@ const KNOWN_TOOLS = new Set([
   'sessions_spawn',
 ])
 
-export function presentStep(step: Pick<RunStep, 'tool' | 'title' | 'input' | 'status'>): StepFace {
+const SETTLED_SUMMARY_KEYS: Partial<Record<MessageKey, MessageKey>> = {
+  'chat.thread.working': 'chat.step.summary.activity',
+  'chat.step.runningCommand': 'chat.step.summary.command',
+  'chat.step.checkingCommand': 'chat.step.summary.commandStatus',
+  'chat.step.searching': 'chat.step.summary.search',
+  'chat.step.searchingIn': 'chat.step.summary.searchIn',
+  'chat.step.searchingFor': 'chat.step.summary.searchFor',
+  'chat.step.searchingConnectors': 'chat.step.summary.connectorSearch',
+  'chat.step.searchingConnectedItems': 'chat.step.summary.searchConnected',
+  'chat.step.checkingConnectedItems': 'chat.step.summary.checkConnected',
+  'chat.step.callingConnector': 'chat.step.summary.connector',
+  'chat.step.searchingHistory': 'chat.step.summary.history',
+  'chat.step.searchingHistoryFor': 'chat.step.summary.historyFor',
+  'chat.step.searchingMemory': 'chat.step.summary.memory',
+  'chat.step.searchingMemoryFor': 'chat.step.summary.memoryFor',
+  'chat.step.readingFile': 'chat.step.summary.readFile',
+  'chat.step.readingName': 'chat.step.summary.readName',
+  'chat.step.writingFile': 'chat.step.summary.writeFile',
+  'chat.step.writingName': 'chat.step.summary.writeName',
+  'chat.step.editingFile': 'chat.step.summary.editFile',
+  'chat.step.editingName': 'chat.step.summary.editName',
+  'chat.step.readingPage': 'chat.step.summary.readPage',
+  'chat.step.checkingTabs': 'chat.step.summary.tabs',
+  'chat.step.usingBrowser': 'chat.step.summary.browser',
+}
+
+export function presentStep(step: StepLabelSource): StepFace {
   const tool = normalizeTool(step.tool)
   const mcp = mcpFace(tool)
   if (mcp) return bound(mcp)
@@ -46,6 +74,46 @@ export function presentStep(step: Pick<RunStep, 'tool' | 'title' | 'input' | 'st
     return bound({ icon: iconFor(tool), label: title })
   }
   return bound({ icon: iconFor(tool), label: t(genericKey(tool)) })
+}
+
+export function presentStepSummary(step: StepLabelSource): StepFace {
+  const tool = normalizeTool(step.tool)
+  const args = readArgs(step) ?? {}
+  const translate = step.status === 'running' ? t : settledSummary
+  return bound({ icon: iconFor(tool), label: summaryLabel(tool, args, translate) })
+}
+
+const settledSummary: T = (key, params) => t(SETTLED_SUMMARY_KEYS[key] ?? key, params)
+
+function summaryLabel(tool: string, args: Record<string, unknown>, translate: T): string {
+  if (tool === 'process' && textArg(args, 'action') === 'poll') {
+    return translate('chat.step.checkingCommand')
+  }
+  if (SHELL_TOOLS.has(tool)) return translate('chat.step.runningCommand')
+  if (tool === 'connector_search') return translate('chat.step.searchingConnectors')
+  if (tool === 'connector_call' || tool.startsWith('mcp__')) {
+    const action = tool === 'connector_call' ? textArg(args, 'tool') : tool.split('__').at(-1)
+    return translate(connectorSummaryKey(action ?? ''))
+  }
+  if (tool === 'browser') return translate(browserActionKey(args))
+  if (SEARCH_TOOLS.has(tool)) {
+    const location = fileLabel('chat.step.searchingIn', args, translate)
+    if (location) return location
+  }
+  return specificLabel(tool, args, translate) ?? translate(genericKey(tool))
+}
+
+function connectorSummaryKey(action: string): MessageKey {
+  const words = action.toLowerCase().split(/[^a-z]+/)
+  if (words.some((word) => word === 'search' || word === 'find' || word === 'lookup')) {
+    return 'chat.step.searchingConnectedItems'
+  }
+  if (
+    words.some((word) => word === 'read' || word === 'get' || word === 'list' || word === 'fetch')
+  ) {
+    return 'chat.step.checkingConnectedItems'
+  }
+  return 'chat.step.callingConnector'
 }
 
 function bound(face: StepFace): StepFace {
@@ -102,34 +170,42 @@ function labelFromArgs(tool: string, args: Record<string, unknown>): StepFace | 
   return null
 }
 
-function specificLabel(tool: string, args: Record<string, unknown>): string | null {
-  if (tool === 'connector_search') return searchLabel('chat.step.searchingConnectorsFor', args)
-  if (SEARCH_TOOLS.has(tool)) return searchLabel('chat.step.searchingFor', args)
-  if (tool === 'history') return searchLabel('chat.step.searchingHistoryFor', args)
+function specificLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  translate: T = t,
+): string | null {
+  if (tool === 'connector_search')
+    return searchLabel('chat.step.searchingConnectorsFor', args, translate)
+  if (SEARCH_TOOLS.has(tool)) return searchLabel('chat.step.searchingFor', args, translate)
+  if (tool === 'history') return searchLabel('chat.step.searchingHistoryFor', args, translate)
   if (tool === 'memory_search' || tool === 'memory_get') {
-    return searchLabel('chat.step.searchingMemoryFor', args) ?? memoryPathLabel(args)
+    return (
+      searchLabel('chat.step.searchingMemoryFor', args, translate) ??
+      memoryPathLabel(args, translate)
+    )
   }
   if (SHELL_TOOLS.has(tool)) return shellLabel(tool, args)
-  if (tool === 'read') return fileLabel('chat.step.readingName', args)
-  if (tool === 'write') return fileLabel('chat.step.writingName', args)
-  if (EDIT_TOOLS.has(tool)) return fileLabel('chat.step.editingName', args)
-  if (tool === 'web_fetch') return fetchLabel(args)
+  if (tool === 'read') return fileLabel('chat.step.readingName', args, translate)
+  if (tool === 'write') return fileLabel('chat.step.writingName', args, translate)
+  if (EDIT_TOOLS.has(tool)) return fileLabel('chat.step.editingName', args, translate)
+  if (tool === 'web_fetch') return fetchLabel(args, translate)
   if (tool === 'browser') return browserLabel(args)
   if (tool === 'connector_call') return connectorLabel(args)
   if (tool === 'worker' || tool === 'sessions_spawn') return workerLabel(args)
   return null
 }
 
-function searchLabel(key: MessageKey, args: Record<string, unknown>): string | null {
+function searchLabel(key: MessageKey, args: Record<string, unknown>, translate: T): string | null {
   const query = textArg(args, 'query') ?? textArg(args, 'q') ?? textArg(args, 'pattern')
   if (!query) return null
-  return t(key, { query: quoted(query) })
+  return translate(key, { query: quoted(query) })
 }
 
-function memoryPathLabel(args: Record<string, unknown>): string | null {
+function memoryPathLabel(args: Record<string, unknown>, translate: T): string | null {
   const path = textArg(args, 'path') ?? textArg(args, 'file')
   if (!path) return null
-  return t('chat.step.searchingMemoryFor', { query: quoted(baseName(path)) })
+  return translate('chat.step.searchingMemoryFor', { query: quoted(baseName(path)) })
 }
 
 function shellLabel(tool: string, args: Record<string, unknown>): string | null {
@@ -147,24 +223,28 @@ function shellLabel(tool: string, args: Record<string, unknown>): string | null 
   return clip(line, COMMAND_MAX)
 }
 
-function fileLabel(key: MessageKey, args: Record<string, unknown>): string | null {
+function fileLabel(key: MessageKey, args: Record<string, unknown>, translate: T): string | null {
   const path = textArg(args, 'path') ?? textArg(args, 'file_path') ?? textArg(args, 'file')
   if (!path) return null
-  return t(key, { name: baseName(path) })
+  return translate(key, { name: baseName(path) })
 }
 
-function fetchLabel(args: Record<string, unknown>): string | null {
+function fetchLabel(args: Record<string, unknown>, translate: T): string | null {
   const url = textArg(args, 'url') ?? textArg(args, 'uri')
   if (!url) return null
-  return t('chat.step.readingName', { name: shortUrl(url) })
+  return translate('chat.step.readingName', { name: shortUrl(url) })
 }
 
 function browserLabel(args: Record<string, unknown>): string {
   const description = textArg(args, 'description')
   if (description && !isRawOutput(description)) return description
-  const action = textArg(args, 'action') ?? ''
-  if (/tab/i.test(action)) return t('chat.step.checkingTabs')
-  return t('chat.step.usingBrowser')
+  return t(browserActionKey(args))
+}
+
+function browserActionKey(args: Record<string, unknown>): MessageKey {
+  return /tab/i.test(textArg(args, 'action') ?? '')
+    ? 'chat.step.checkingTabs'
+    : 'chat.step.usingBrowser'
 }
 
 function connectorLabel(args: Record<string, unknown>): string | null {

@@ -1,13 +1,13 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
-import { lazy, memo, Suspense, useState } from 'react'
+import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import type { RunStep } from '../../shared/assistant'
-import { useLayoutEffect, useRef } from 'react'
 import { useAssistant, useNow } from './context'
 import { Icon } from './icons'
-import { presentStep } from './stepLabel'
+import { presentStep, presentStepSummary } from './stepLabel'
 import { StatusMark, SubagentList } from './Subagents'
 import type { Work } from './timeline'
 import {
+  currentLiveStep,
   subagentGroupLabel,
   traceLiveStep,
   visibleSteps,
@@ -139,14 +139,62 @@ const StepRow = memo(
     a.output === b.output,
 )
 
+type StepGroup = { kind: 'step-group'; id: string; steps: [RunStep, ...RunStep[]] }
+
+function WorkStepGroup({
+  steps,
+  running,
+  onExpand,
+}: {
+  steps: StepGroup['steps']
+  running: boolean
+  onExpand?: (header: HTMLButtonElement) => void
+}) {
+  const header = useRef<HTMLButtonElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const active = running ? steps.findLast((step) => step.status === 'running') : undefined
+  const face = presentStepSummary(active ?? steps.at(-1) ?? steps[0])
+  return (
+    <Collapsible.Root
+      asChild
+      open={expanded}
+      onOpenChange={(next) => {
+        if (next && header.current) onExpand?.(header.current)
+        setExpanded(next)
+      }}
+    >
+      <li className="work-step-group">
+        <Collapsible.Trigger
+          ref={header}
+          className="work-step-group-toggle"
+          data-running={!!active || undefined}
+        >
+          <Icon name={face.icon} size={14} />
+          <span className="work-step-group-label">{face.label}</span>
+          <Icon name="chevronRight" size={12} />
+        </Collapsible.Trigger>
+        <Collapsible.Content className="work-step-group-detail" inert={!expanded}>
+          <ul>
+            {steps.map((step) => (
+              <StepRow key={step.id} step={step} onExpand={onExpand} />
+            ))}
+          </ul>
+        </Collapsible.Content>
+      </li>
+    </Collapsible.Root>
+  )
+}
+
 export function WorkBody({
   work,
   now,
   onExpand,
+  groupSteps = false,
 }: {
   work: Work
   now: number
   onExpand?: (header: HTMLButtonElement) => void
+  groupSteps?: boolean
 }) {
   const t = useT()
   const rows = [
@@ -165,21 +213,41 @@ export function WorkBody({
         a.at - b.at || (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER),
     )
   }
+  const entries: ((typeof rows)[number] | StepGroup)[] = []
+  for (const row of rows) {
+    if (groupSteps && row.kind === 'step') {
+      const previous = entries.at(-1)
+      if (previous?.kind === 'step-group') previous.steps.push(row.step)
+      else entries.push({ kind: 'step-group', id: row.id, steps: [row.step] })
+    } else {
+      entries.push(row)
+    }
+  }
   return (
     <>
-      {rows.length > 0 && (
+      {entries.length > 0 && (
         <ul className="step-list" aria-label={t('chat.work.steps')}>
-          {rows.map((row) =>
-            row.kind === 'step' ? (
-              <StepRow key={row.id} step={row.step} onExpand={onExpand} />
-            ) : (
+          {entries.map((row) => {
+            if (row.kind === 'step-group') {
+              return (
+                <WorkStepGroup
+                  key={row.id}
+                  steps={row.steps}
+                  running={work.state === 'running'}
+                  onExpand={onExpand}
+                />
+              )
+            }
+            if (row.kind === 'step')
+              return <StepRow key={row.id} step={row.step} onExpand={onExpand} />
+            return (
               <li key={row.id} className="work-report">
                 <Suspense fallback={<p className="plain-text">{row.text}</p>}>
                   <Markdown text={row.text} breaks />
                 </Suspense>
               </li>
-            ),
-          )}
+            )
+          })}
         </ul>
       )}
       {work.subagents.length > 0 && (
@@ -203,66 +271,103 @@ export function WorkTrace({
   work,
   workKey,
   onExpand,
+  compactLive = false,
 }: {
   work: Work
   workKey?: string
   onExpand?: (header: HTMLButtonElement) => void
+  compactLive?: boolean
 }) {
-  const header = useRef<HTMLButtonElement>(null)
-  const wasExpanded = useRef<boolean | undefined>(undefined)
-  const openedFromClick = useRef(false)
   const t = useT()
   const running = work.state === 'running'
+  const awaitingReply = compactLive && running && !work.replyStarted
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
+  const phase = compactLive ? running : live
   const now = useNow(live, 1000)
-  const [override, setOverride] = useState<{ live: boolean; expanded: boolean } | null>(null)
-  if (override && override.live !== live) setOverride(null)
+  const [override, setOverride] = useState<{ phase: boolean; expanded: boolean } | null>(null)
+  if (override && override.phase !== phase) setOverride(null)
   const steps = visibleSteps(work)
-  const hasBody = steps.length > 0 || work.subagents.length > 0 || !!work.progressNotes?.length
-  const expanded = hasBody && (override?.live === live ? override.expanded : live)
-  const label = workLabel(work, now)
-  const liveStep =
-    live && !expanded && (!work.status || work.progressNotes?.length) ? traceLiveStep(work) : null
-  const showLive = live && !expanded
-  const subagentKey = liveStep?.subagentSessionKey ?? null
+  const hasReports = !!work.progressNotes?.length
+  const hasBody = steps.length > 0 || work.subagents.length > 0 || hasReports
+  const defaultExpanded = compactLive ? running && hasReports : live
+  const expanded = hasBody && (override?.phase === phase ? override.expanded : defaultExpanded)
+  const header = useRef<HTMLButtonElement>(null)
+  const wasExpanded = useRef(expanded)
+  const automatic = override?.phase !== phase
   useLayoutEffect(() => {
-    if (expanded && wasExpanded.current === false && !openedFromClick.current && header.current) {
-      onExpand?.(header.current)
-    }
+    if (automatic && expanded && !wasExpanded.current && header.current) onExpand?.(header.current)
     wasExpanded.current = expanded
-    openedFromClick.current = false
-  }, [expanded, onExpand])
+  }, [automatic, expanded, onExpand])
+  const compactSummary = awaitingReply && hasBody && !expanded
+  const currentStep = compactSummary ? currentLiveStep(work, 'summary') : null
+  const latestReport = work.progressNotes?.at(-1)
+  const reportText = latestReport?.text.trim()
+  const summaryStep =
+    latestReport && reportText && currentStep && latestReport.at >= currentStep.startedAt
+      ? null
+      : currentStep
+  const summaryText = reportText || work.status?.trim()
+  const thinking = compactSummary && !summaryStep && !summaryText
+  const label = awaitingReply
+    ? compactSummary
+      ? summaryStep?.label || summaryText || t('chat.thread.thinking')
+      : t('chat.thread.working')
+    : workLabel(work, now)
+  const showLive = live && !expanded && (!compactLive || !hasBody)
+  const liveStep =
+    showLive && (!work.status || work.replyStarted || work.progressNotes?.length)
+      ? traceLiveStep(work)
+      : null
+  const dismissStatus = work.replyStarted === true && liveStep === null
+  const subagentKey = liveStep?.subagentSessionKey ?? null
   return (
     <Collapsible.Root
       asChild
       open={expanded}
-      onOpenChange={(expanded) => setOverride({ live, expanded })}
+      onOpenChange={(expanded) => {
+        if (expanded && header.current) onExpand?.(header.current)
+        setOverride({ phase, expanded })
+      }}
     >
-      <section className="work" data-run={work.state}>
-        <Collapsible.Trigger
-          ref={header}
-          className="work-toggle"
-          data-work-key={workKey}
-          onClick={(event) => {
-            if (expanded) return
-            openedFromClick.current = true
-            onExpand?.(event.currentTarget)
-          }}
-          disabled={!hasBody}
-          aria-label={running ? t('chat.thread.working') : label}
-        >
-          <span aria-hidden="true">{label}</span>
-          {hasBody && <Icon name="chevronRight" size={14} />}
-        </Collapsible.Trigger>
+      <section className="work" data-run={work.state} data-work-key={workKey}>
+        {(!awaitingReply || hasBody) && (
+          <Collapsible.Trigger
+            ref={header}
+            className="work-toggle"
+            data-summary={compactSummary || undefined}
+            data-thinking={thinking || undefined}
+            disabled={!hasBody}
+            aria-label={running && !compactLive ? t('chat.thread.working') : label}
+          >
+            {summaryStep && (
+              <span className="work-toggle-icon" aria-hidden="true">
+                <Icon name={summaryStep.icon} size={14} />
+              </span>
+            )}
+            {thinking && <StatusMark status="running" />}
+            <span className="work-toggle-label" aria-hidden="true">
+              {label}
+            </span>
+            {hasBody && <Icon name="chevronRight" size={14} />}
+          </Collapsible.Trigger>
+        )}
         {showLive && subagentKey && liveStep ? (
           <LiveSubagentButton liveStep={liveStep} sessionKey={subagentKey} />
         ) : null}
         {showLive && !subagentKey ? (
-          <LiveStepLine liveStep={liveStep} status={work.status} />
+          <div
+            className="work-live-status"
+            data-dismissed={dismissStatus || undefined}
+            aria-hidden={dismissStatus || undefined}
+          >
+            <div>
+              <LiveStepLine liveStep={liveStep} status={work.status} />
+            </div>
+          </div>
         ) : null}
         <Collapsible.Content className="work-body" inert={!expanded}>
           <div className="work-body-content">
-            <WorkBody work={work} now={now} onExpand={onExpand} />
+            <WorkBody work={work} now={now} onExpand={onExpand} groupSteps={compactLive} />
           </div>
         </Collapsible.Content>
       </section>
