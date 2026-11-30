@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { DeviceParams, DeviceResult } from "@chaeyn/maru-protocol";
 import type { RowChange } from "../engines/rows.js";
-import { parseWorkerTarget, readSourceRunFact } from "../workers/launch.js";
+import type { RunsSource, TmuxTarget } from "@chaeyn/maru-runner";
+import { workerEngineName } from "../engines/followers.js";
+import { ENGINES } from "../engines/worker.js";
+import { parseWorkerTarget, readScreen, readSourceRunFact } from "../workers/launch.js";
 import { openLocalSource } from "../runs/runs.js";
 import { liveWorkerDeltas } from "../workers/stream-relay.js";
 import type { DeviceRequestHandlers } from "./requests.js";
@@ -27,6 +30,7 @@ export interface WorkerEventRow {
   readonly turnEnded: boolean;
   readonly rows: readonly RowChange[];
   readonly progress: string | null;
+  readonly screen?: string | null;
 }
 
 export interface RecordedWorkerEvent {
@@ -37,6 +41,7 @@ export interface RecordedWorkerEvent {
   readonly turnEnded: boolean;
   readonly rows: readonly RowChange[];
   readonly progress: string | null;
+  readonly screen?: string | null;
 }
 
 interface DeviceWorkerRow {
@@ -44,7 +49,12 @@ interface DeviceWorkerRow {
   readonly tmux: string;
   readonly run: string;
   readonly turnEnded: boolean;
+  readonly engine: string | null;
+  readonly screen: string | null;
+  readonly answered: boolean;
 }
+
+const SCREEN_CLEARED = "";
 
 export interface WorkerWatchOptions extends WorkerEventDeps {
   readonly fail?: (message: string) => void;
@@ -56,10 +66,10 @@ export interface WorkerWatch {
   readonly stop: () => void;
 }
 
-export function watchWorker(db: DatabaseSync, worker: string, tmux: string): void {
+export function watchWorker(db: DatabaseSync, worker: string, tmux: string, engine: string | null): void {
   db.prepare(
-    "INSERT INTO device_workers (worker, tmux, run, turn_ended) VALUES (?, ?, 'running', 0) ON CONFLICT (worker) DO UPDATE SET tmux = excluded.tmux, run = excluded.run, turn_ended = excluded.turn_ended",
-  ).run(worker, tmux);
+    "INSERT INTO device_workers (worker, tmux, run, turn_ended, engine, screen, answered) VALUES (?, ?, 'running', 0, ?, NULL, 0) ON CONFLICT (worker) DO UPDATE SET tmux = excluded.tmux, run = excluded.run, turn_ended = excluded.turn_ended, engine = excluded.engine, screen = NULL, answered = 0",
+  ).run(worker, tmux, engine);
 }
 
 export function countDeviceWorkers(db: DatabaseSync): number {
@@ -76,16 +86,41 @@ export async function checkDeviceWorkers(deps: WorkerEventDeps, now: Date): Prom
     if (parsed === null) continue;
     const next = await readSourceRunFact(source, parsed.id).catch(() => null);
     if (next === null) continue;
-    if (next.run === row.run && next.turnEnded === row.turnEnded) continue;
-    appendWorkerEvent(deps.db, row, next.run, next.turnEnded, now);
-    if (next.run === "running") updateDeviceWorker(deps.db, row.worker, next.run, next.turnEnded);
-    else forgetDeviceWorker(deps.db, row.worker);
+    if (next.run !== row.run || next.turnEnded !== row.turnEnded) {
+      appendWorkerEvent(deps.db, row, next.run, next.turnEnded, now);
+      if (next.run === "running") updateDeviceWorker(deps.db, row.worker, next.run, next.turnEnded);
+      else forgetDeviceWorker(deps.db, row.worker);
+    }
+    if (next.run === "running") await checkScreen(deps.db, source, parsed.target, { ...row, turnEnded: next.turnEnded }, now);
   }
+}
+
+async function checkScreen(db: DatabaseSync, source: RunsSource, target: TmuxTarget, row: DeviceWorkerRow, now: Date): Promise<void> {
+  const name = workerEngineName(row.engine);
+  const engine = name === null ? undefined : ENGINES[name];
+  if (engine?.prompts === undefined) return;
+  const asked = row.screen !== null;
+  const read = await readScreen(source, target, engine, row.answered, !asked).catch(() => null);
+  if (read === null) return;
+  const screen = read.reason !== null && asked && row.turnEnded ? null : read.reason;
+  if (screen === row.screen && read.answered === row.answered) return;
+  db.prepare("UPDATE device_workers SET screen = ?, answered = ? WHERE worker = ?").run(screen, read.answered ? 1 : 0, row.worker);
+  if (screen === row.screen) return;
+  recordWorkerEvent(db, {
+    worker: row.worker,
+    tmux: row.tmux,
+    time: now.toISOString(),
+    run: "running",
+    turnEnded: row.turnEnded,
+    rows: [],
+    progress: null,
+    screen,
+  });
 }
 
 export function readWorkerEvents(db: DatabaseSync, after: number | null, limit: number): WorkerEventRow[] {
   const rows = db
-    .prepare("SELECT id, worker, tmux, time, run, turn_ended, rows, progress FROM worker_outbox WHERE id > ? ORDER BY id LIMIT ?")
+    .prepare("SELECT id, worker, tmux, time, run, turn_ended, rows, progress, screen FROM worker_outbox WHERE id > ? ORDER BY id LIMIT ?")
     .all(after ?? 0, limit);
   return rows.map((row) => ({
     id: Number(row["id"]),
@@ -96,11 +131,17 @@ export function readWorkerEvents(db: DatabaseSync, after: number | null, limit: 
     turnEnded: Number(row["turn_ended"]) !== 0,
     rows: rowsOf(row["rows"]),
     progress: typeof row["progress"] === "string" ? row["progress"] : null,
+    ...screenOf(row["screen"]),
   }));
 }
 
+function screenOf(value: unknown): { readonly screen?: string | null } {
+  if (typeof value !== "string") return {};
+  return { screen: value === SCREEN_CLEARED ? null : value };
+}
+
 export function recordWorkerEvent(db: DatabaseSync, event: RecordedWorkerEvent): void {
-  db.prepare("INSERT INTO worker_outbox (worker, tmux, time, run, turn_ended, rows, progress) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO worker_outbox (worker, tmux, time, run, turn_ended, rows, progress, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
     event.worker,
     event.tmux,
     event.time,
@@ -108,6 +149,7 @@ export function recordWorkerEvent(db: DatabaseSync, event: RecordedWorkerEvent):
     event.turnEnded ? 1 : 0,
     event.rows.length === 0 ? null : JSON.stringify(event.rows),
     event.progress,
+    event.screen === undefined ? null : (event.screen ?? SCREEN_CLEARED),
   );
 }
 
@@ -156,12 +198,15 @@ export function startWorkerWatch(options: WorkerWatchOptions): WorkerWatch {
 }
 
 function deviceWorkerRows(db: DatabaseSync): DeviceWorkerRow[] {
-  const rows = db.prepare("SELECT worker, tmux, run, turn_ended FROM device_workers ORDER BY worker").all();
+  const rows = db.prepare("SELECT worker, tmux, run, turn_ended, engine, screen, answered FROM device_workers ORDER BY worker").all();
   return rows.map((row) => ({
     worker: String(row["worker"]),
     tmux: String(row["tmux"]),
     run: String(row["run"]),
     turnEnded: Number(row["turn_ended"]) !== 0,
+    engine: typeof row["engine"] === "string" ? row["engine"] : null,
+    screen: typeof row["screen"] === "string" ? row["screen"] : null,
+    answered: Number(row["answered"]) !== 0,
   }));
 }
 

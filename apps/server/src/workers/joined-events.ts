@@ -25,11 +25,23 @@ export function applyWorkerEvent(host: LoopHost, event: WorkerEvent): void {
   if (run === null) return;
   if (event.rows !== undefined && event.rows.length > 0) relayTranscriptRows(host, event.worker, event.tmux, event.rows);
   applyRunFact(host, event.worker, { run, turnEnded: event.turnEnded });
+  if (event.screen !== undefined) applyScreen(host, event.worker, event.screen);
   if (event.progress === undefined || event.progress === null || event.progress.length === 0) return;
   const progress = redactStoredText(event.progress).slice(0, PROGRESS_MAX);
   const current = readWorker(host.db, event.worker);
   if (current === null || current.progress === progress) return;
   settleWorker(host, event.worker, { progress });
+  host.hub.flush();
+}
+
+function applyScreen(host: LoopHost, id: string, screen: string | null): void {
+  const worker = readWorker(host.db, id);
+  if (worker === null) return;
+  if (screen !== null && worker.status === "running") {
+    settleWorker(host, id, { status: "needs-input", progress: redactStoredText(screen).slice(0, PROGRESS_MAX) });
+  } else if (screen === null && worker.status === "needs-input") {
+    settleWorker(host, id, { status: "running", progress: null });
+  } else return;
   host.hub.flush();
 }
 
@@ -67,7 +79,7 @@ export function devicesWithRunningWorker(db: DatabaseSync): string[] {
        WHERE devices.kind = 'joined' AND devices.revoked_at IS NULL
          AND workers.tmux_target IS NOT NULL
          AND (
-           workers.status = 'running'
+           workers.status IN ('running', 'needs-input')
            OR (
              workers.tmux_target LIKE 'acp-%'
              AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')

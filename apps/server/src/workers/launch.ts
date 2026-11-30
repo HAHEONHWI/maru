@@ -147,6 +147,11 @@ export interface WorkerWatcher {
   stop(): Promise<void>;
 }
 
+export interface ScreenReading {
+  readonly reason: string | null;
+  readonly answered: boolean;
+}
+
 interface OpenRun {
   readonly source: RunsSource;
   readonly target: TmuxTarget;
@@ -882,25 +887,31 @@ async function watchScreen(host: WorkerHost, worker: Worker): Promise<void> {
   if (last !== undefined && now - last.at < SCREEN_INTERVAL_MS) return;
   const run = openRun(host, worker);
   if (run === null) return;
-  const shown = await run.source.tmux(["capture-pane", "-p", "-J", "-t", windowArg(run.target)]);
-  if (!shown.ok) return;
-  const screen = shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n");
-  const match = screenMatch(engine, screen);
-  const answered = match !== null && last?.answered === true;
-  if (match !== null && !answered && worker.status === "running" && (await answerScreen(run, acceptKeys(match, screen)))) {
-    seen.set(worker.id, { at: now, reason: null, answered: true });
-    return;
-  }
-  const prompt = match?.reason ?? null;
-  const reason = prompt !== null && asked && (await readRunFact(host, worker))?.turnEnded === true ? null : prompt;
-  seen.set(worker.id, { at: now, reason, answered });
+  const read = await readScreen(run.source, run.target, engine, last?.answered === true, worker.status === "running");
+  if (read === null) return;
+  const reason = read.reason !== null && asked && (await readRunFact(host, worker))?.turnEnded === true ? null : read.reason;
+  seen.set(worker.id, { at: now, reason, answered: read.answered });
   if (reason !== null && worker.status === "running") settleWorker(host, worker.id, { status: "needs-input", progress: reason });
   if (reason === null && asked) settleWorker(host, worker.id, { status: "running", progress: null });
 }
 
-async function answerScreen(run: OpenRun, keys: readonly string[] | null): Promise<boolean> {
-  if (keys === null) return false;
-  return (await run.source.tmux(["send-keys", "-t", windowArg(run.target), ...keys])).ok;
+export async function readScreen(
+  source: RunsSource,
+  target: TmuxTarget,
+  engine: WorkerEngine,
+  answered: boolean,
+  mayAnswer: boolean,
+): Promise<ScreenReading | null> {
+  const window = windowArg(target);
+  const shown = await source.tmux(["capture-pane", "-p", "-J", "-t", window]);
+  if (!shown.ok) return null;
+  const screen = shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n");
+  const match = screenMatch(engine, screen);
+  if (match === null) return { reason: null, answered: false };
+  if (answered || !mayAnswer) return { reason: match.reason, answered };
+  const keys = acceptKeys(match, screen);
+  if (keys !== null && (await source.tmux(["send-keys", "-t", window, ...keys])).ok) return { reason: null, answered: true };
+  return { reason: match.reason, answered: false };
 }
 
 function screensOf(db: DatabaseSync): Map<string, SeenScreen> {

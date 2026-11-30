@@ -61,7 +61,7 @@ async function startWorker(
   );
   if (!outcome.ok) return { tmux: null, problem: outcome.reason.slice(0, PROBLEM_MAX) };
   const tmux = `${opened.place.session}:${outcome.id}`;
-  watchWorker(deps.db, params.worker, tmux);
+  watchWorker(deps.db, params.worker, tmux, params.engine);
   return { tmux, problem: null };
 }
 
