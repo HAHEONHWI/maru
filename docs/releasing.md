@@ -81,8 +81,9 @@ in the repository is edited by hand. Do these in order, in one sitting.
      (`maru-server-0.1.0.tar.gz`),
    - writes `support.json` with `latest`, `minSupported`, `notes`, `commit`,
      `serverArchive`, and `serverSha256`,
-   - uploads the app zip, its blockmap, the archive, `support.json`, and
-     `latest-mac.yml` to `desktop/v0.1.0/`; that is the only copy of the zip,
+   - uploads the app zip, its blockmap, the DMG, the archive, `support.json`, and
+     `latest-mac.yml` to `desktop/v0.1.0/`; that is the only copy of the zip and
+     of the DMG,
    - then writes `desktop/0/latest/`: the archive, `support.json`, and last a
      `latest-mac.yml` whose `url` and `path` are `../../v0.1.0/<zip>`,
    - writes the same small files into the Beta feed (`desktop/0/beta/`) when it is
@@ -90,7 +91,7 @@ in the repository is edited by hand. Do these in order, in one sitting.
      Beta feed already on the next minor keeps its build.
 
    The job log ends with `uploaded N objects, B bytes`. B is about one zip plus
-   the server archive.
+   one DMG plus the server archive.
 
 4. Confirm the publish. Each of these answers HTTP 200, and `support.json` names
    `0.1.0` and the tagged commit.
@@ -101,6 +102,7 @@ in the repository is edited by hand. Do these in order, in one sitting.
    curl -fsSI "$base/latest/maru-server-0.1.0.tar.gz"
    curl -fsSL "$base/latest/latest-mac.yml"
    curl -fsSI "$(dirname "$base")/v0.1.0/Maru-0.1.0-arm64-mac.zip"
+   curl -fsSI "$(dirname "$base")/v0.1.0/Maru-0.1.0-arm64.dmg"
    curl -fsSL "$base/beta/support.json"
    ```
 
@@ -202,10 +204,11 @@ git show vX.Y.Z:llms.txt | shasum -a 256
 
 Each pair of sums must match. On Linux, `sha256sum` does the same as `shasum -a 256`.
 
-## Objects the one-zip layout no longer produces
+## Objects the zip-and-DMG layout no longer produces
 
-Releases before issue #1188 left DMGs, stable-named DMG copies, and binary copies in
-the feed folders. List them with R2 credentials in the environment:
+Releases before issue #1188 left DMG blockmaps, stable-named DMG checksums, and
+binary copies (DMGs included) in the feed folders. A DMG in a version folder is
+never listed. List them with R2 credentials in the environment:
 
 ```sh
 node scripts/prune-desktop-r2.mjs --legacy

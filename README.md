@@ -64,7 +64,7 @@ The public `curl -fsSL https://maru.chaeyn.com/install.sh | sh` path and the sta
 
 Quit Maru and run `MARU_CHANNEL=beta sh install.sh`, which replaces `Maru.app` in Applications with the build from [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/). Do this for any install on 0.6.0 or older, and for a desktop already on 0.7.0-beta.x. Those builds do not move onto this line by themselves. The app id stays `com.chaeyn.maru`, so data, pairing, and saved secrets stay on this Mac. Beta uses `desktop/0/beta/`.
 
-Supported desktop release assets today: **macOS arm64** (ZIP). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
+Supported desktop release assets today: **macOS arm64** (the installer uses the ZIP; each version folder also has one DMG for manual downloads). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
 
 In the app, **Settings → Setup check** lists required and optional tools for this computer and each runs location, with Install or Copy command for anything missing.
 
@@ -86,7 +86,7 @@ On Linux, if Electron aborts with a `chrome-sandbox` error, make `node_modules/e
 Packaged builds (each run deletes `apps/desktop/out/` first so a stale compile cannot be packaged; the build commit stamp used by `--diag` and `main.log` is embedded at compile time):
 
 ```sh
-npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-<version>-arm64-mac.zip
+npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-<version>-arm64-mac.zip and .dmg
 npm run dist:mac -w @chaeyn/maru-desktop     # Mac arm64: sign + notarize (release / tagged builds)
 npm run dist -w @chaeyn/maru-desktop         # current platform (macOS arm64)
 ```
@@ -100,7 +100,7 @@ Artifacts write to `apps/desktop/release/`.
 
 Apple Silicon only for the packaged app today.
 
-1. **Install a build.** Prefer the [Install](#install) steps. Or download the signed macOS arm64 Beta zip that `latest-mac.yml` in [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/) names, or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the zip and move Maru into Applications. Or run from source:
+1. **Install a build.** Prefer the [Install](#install) steps. Or download the signed macOS arm64 Beta zip that `latest-mac.yml` in [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/) names (or the DMG next to it), or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the zip or DMG and move Maru into Applications. Or run from source:
 
    ```sh
    npm ci

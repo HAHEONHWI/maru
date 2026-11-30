@@ -146,6 +146,11 @@ for yml in "${FEED_YMLS[@]}"; do
   require_feed_files "${yml}"
   point_feed "${yml}"
 done
+DMGS=("${RELEASE_DIR}"/*.dmg)
+if [ "${#DMGS[@]}" -ne 1 ]; then
+  printf 'expected exactly one DMG in %s, found %s\n' "${RELEASE_DIR}" "${#DMGS[@]}" >&2
+  exit 1
+fi
 SERVER_ARCHIVE=""
 if [ -f "${RELEASE_DIR}/support.json" ]; then
   SERVER_ARCHIVE="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).serverArchive ?? "")' "${RELEASE_DIR}/support.json")"
@@ -160,6 +165,7 @@ done
 for f in "${RELEASE_DIR}"/*.zip.blockmap; do
   to_version "${f}"
 done
+to_version "${DMGS[0]}"
 if [ -n "${SERVER_ARCHIVE}" ]; then
   to_version "${RELEASE_DIR}/${SERVER_ARCHIVE}"
 fi

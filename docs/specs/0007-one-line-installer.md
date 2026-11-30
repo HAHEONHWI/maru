@@ -80,9 +80,10 @@ hosts without Node.
 ### Assets the release workflow produces
 
 `desktop-build` (on `release: published`) attaches to the GitHub Release and
-publishes to R2 one app binary, `Maru-<ver>-arm64-mac.zip`, in `desktop/<tag>/`,
-with its blockmap, `latest-mac.yml`, and `support.json` (spec
-[0045](0045-shared-release.md)). No DMG is built. `desktop/0/latest/latest-mac.yml`
+publishes to R2, in `desktop/<tag>/` only, the app zip `Maru-<ver>-arm64-mac.zip`
+with its blockmap, one DMG `Maru-<ver>-arm64.dmg` (no blockmap), `latest-mac.yml`,
+and `support.json` (spec [0045](0045-shared-release.md)). The installer uses the
+zip; the DMG is for manual downloads. `desktop/0/latest/latest-mac.yml`
 names the zip as `../../<tag>/Maru-<ver>-arm64-mac.zip` (spec
 [0014](0014-desktop-auto-update.md)).
 
@@ -91,7 +92,7 @@ desktop, `.deb`, `.tar`. Linux installs Maru Server with `--server`.
 
 The installer reads `latest-mac.yml` in the selected folder. Its `path` names the
 zip, either a plain file name in that folder (a version folder, or a feed written
-before the one-zip layout) or `../../<tag>/<name>`, which it resolves to
+before issue #1188) or `../../<tag>/<name>`, which it resolves to
 `desktop/<tag>/<name>`. Any other form is refused. The top-level `sha512` of that
 yml is the checksum.
 
@@ -231,8 +232,9 @@ link to the same launcher.
 
 ### CI
 
-After desktop packaging, check that there is one zip and no DMG, attach the zip,
-its blockmap, and `latest-mac.yml` to the GitHub Release, and sync them to R2 with
+After desktop packaging, check that there is exactly one zip, exactly one DMG, and
+no DMG blockmap, attach the zip, its blockmap, the DMG, and `latest-mac.yml` to the
+GitHub Release, and sync them to R2 with
 `scripts/publish-desktop-r2.sh` (S3 API + R2 secrets). The sync uploads every
 file named by the updater yml (`url` and `path`) and fails if one of those
 files was not built. `desktop-build` signs and notarizes, and fails if the

@@ -215,9 +215,10 @@ const LEGACY_BUCKET = {
   'desktop/v0.2.1/support.json': SUPPORT('0.2.1'),
   'desktop/v0.2.1/maru-server-0.2.1.tar.gz': 'server',
   'desktop/v0.2.0-nightly.3/Maru-0.2.0-nightly.3-arm64-mac.zip': 'zip',
+  'desktop/v0.2.0-nightly.3/Maru-0.2.0-nightly.3-arm64.dmg': 'dmg',
 }
 
-test('legacy objects are the files the one-zip layout no longer produces', () => {
+test('legacy objects are the files the zip-and-DMG layout no longer produces', () => {
   const archives = new Set(['desktop/0/latest/maru-server-0.2.1.tar.gz'])
   assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64-mac.zip', archives), null)
   assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64-mac.zip.blockmap', archives), null)
@@ -225,8 +226,12 @@ test('legacy objects are the files the one-zip layout no longer produces', () =>
   assert.equal(legacyReason('desktop/0/beta/support.json', archives), null)
   assert.equal(legacyReason('desktop/0/latest/maru-server-0.2.1.tar.gz', archives), null)
   assert.equal(legacyReason('desktop/0/latest/maru-server-0.2.0.tar.gz', archives), 'server archive no feed names')
-  assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap', archives), 'DMG')
-  assert.equal(legacyReason('desktop/v0.2.1/Maru-mac-arm64.dmg.sha256', archives), 'DMG')
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64.dmg', archives), null)
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-mac-arm64.dmg', archives), null)
+  assert.equal(legacyReason('desktop/v0.2.0-nightly.3/Maru-0.2.0-nightly.3-arm64.dmg', archives), null)
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap', archives), 'DMG blockmap or checksum')
+  assert.equal(legacyReason('desktop/v0.2.1/Maru-mac-arm64.dmg.sha256', archives), 'DMG blockmap or checksum')
+  assert.equal(legacyReason('desktop/0/latest/Maru-0.2.1-arm64.dmg', archives), 'DMG')
   assert.equal(legacyReason('desktop/0/latest/Maru-0.2.1-arm64-mac.zip', archives), 'binary copy in a feed folder')
   assert.equal(legacyReason('desktop/0/dev/support.json', archives), 'retired feed')
   assert.equal(legacyReason('desktop/v0.2.0-nightly.3/support.json', archives), 'build of a retired channel')
@@ -251,7 +256,6 @@ test('a file a live feed, its support.json, or the published install.sh needs is
       'desktop/0/latest/Maru-0.2.1-arm64.dmg',
       'desktop/0/latest/Maru-mac-arm64.dmg',
       'desktop/0/latest/Maru-mac-arm64.dmg.sha256',
-      'desktop/v0.2.1/Maru-mac-arm64.dmg',
     ].sort((a, b) => a.localeCompare(b)),
   )
   assert.deepEqual(
@@ -264,19 +268,20 @@ test('a file a live feed, its support.json, or the published install.sh needs is
       'desktop/0/nightly/latest-mac.yml retired feed',
       'desktop/0/nightly/Maru-0.2.0-nightly.3-arm64-mac.zip retired feed',
       'desktop/v0.2.0-nightly.3/Maru-0.2.0-nightly.3-arm64-mac.zip build of a retired channel',
-      'desktop/v0.2.1/Maru-0.2.1-arm64.dmg DMG',
-      'desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap DMG',
+      'desktop/v0.2.1/Maru-0.2.1-arm64.dmg.blockmap DMG blockmap or checksum',
     ],
   )
 })
 
-test('after a one-zip release the feed copies and every DMG are no longer held', () => {
+test('after a zip-and-DMG release the feed copies are no longer held and version-folder DMGs stay', () => {
   const objects = [
     'desktop/0/latest/latest-mac.yml',
     'desktop/0/latest/Maru-0.2.1-arm64-mac.zip',
     'desktop/0/latest/Maru-mac-arm64.dmg',
     'desktop/v0.3.0/Maru-0.3.0-arm64-mac.zip',
     'desktop/v0.3.0/Maru-0.3.0-arm64-mac.zip.blockmap',
+    'desktop/v0.3.0/Maru-0.3.0-arm64.dmg',
+    'desktop/v0.2.1/Maru-0.2.1-arm64.dmg',
     'desktop/v0.2.1/Maru-mac-arm64.dmg',
   ].map((key) => ({ key, size: 1 }))
   const plan = planLegacy({
@@ -288,7 +293,7 @@ test('after a one-zip release the feed copies and every DMG are no longer held',
   assert.deepEqual(plan.held, [])
   assert.deepEqual(
     plan.remove.map(({ key }) => key),
-    ['desktop/0/latest/Maru-0.2.1-arm64-mac.zip', 'desktop/0/latest/Maru-mac-arm64.dmg', 'desktop/v0.2.1/Maru-mac-arm64.dmg'],
+    ['desktop/0/latest/Maru-0.2.1-arm64-mac.zip', 'desktop/0/latest/Maru-mac-arm64.dmg'],
   )
 })
 
@@ -298,9 +303,10 @@ test('--legacy is a dry run that lists objects with sizes and deletes nothing', 
     const r = run(box, ['--legacy'])
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(r.removes, [])
-    assert.match(r.stdout, /^would delete s3:\/\/maru-releases\/desktop\/v0\.2\.1\/Maru-0\.2\.1-arm64\.dmg 3 \(DMG\)$/m)
+    assert.match(r.stdout, /^would delete s3:\/\/maru-releases\/desktop\/v0\.2\.1\/Maru-0\.2\.1-arm64\.dmg\.blockmap 6 \(DMG blockmap or checksum\)$/m)
+    assert.doesNotMatch(r.stdout, /desktop\/v[^/ ]+\/[^/ ]+\.dmg /)
     assert.match(r.stdout, /^held s3:\/\/maru-releases\/desktop\/0\/latest\/Maru-mac-arm64\.dmg 3 /m)
-    assert.match(r.stdout, /^9 objects, \d+ bytes no longer produced; 6 held, \d+ bytes$/m)
+    assert.match(r.stdout, /^8 objects, \d+ bytes no longer produced; 5 held, \d+ bytes$/m)
     assert.match(r.stdout, /dry run; pass --apply to delete/)
   } finally {
     rmSync(box.root, { recursive: true, force: true })
@@ -312,7 +318,8 @@ test('--legacy --apply deletes only the listed objects, one key at a time', { sk
   try {
     const r = run(box, ['--legacy', '--apply'])
     assert.equal(r.status, 0, r.stderr)
-    assert.equal(r.removes.length, 9)
+    assert.equal(r.removes.length, 8)
+    assert.ok(!r.removes.some((line) => /desktop\/v[^/ ]+\/[^/ ]+\.dmg(\s|$)/.test(line)), r.removes.join('\n'))
     assert.ok(r.removes.every((line) => !line.includes('--recursive')), r.removes.join('\n'))
     assert.ok(!r.removes.some((line) => /0\/latest\/(Maru-mac-arm64\.dmg|Maru-0\.2\.1-arm64)/.test(line)), r.removes.join('\n'))
   } finally {

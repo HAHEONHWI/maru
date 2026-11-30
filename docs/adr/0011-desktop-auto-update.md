@@ -16,7 +16,8 @@ the repo public). The project already has a public Cloudflare R2 bucket
 `maru-releases` at `https://releases.maru.chaeyn.com`.
 
 Targets that must update: macOS arm64 (zip required for Squirrel.Mac; since
-issue #1188 `install.sh` also installs from that zip and no DMG is built) and
+issue #1188 `install.sh` also installs from that zip; the DMG is a manual download
+and no feed names it) and
 Linux x64 AppImage. The updater needs `latest-mac.yml` /
 `latest-linux.yml` and blockmaps next to those binaries.
 

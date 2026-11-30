@@ -142,7 +142,7 @@ jobs:
         env:
           KEYCHAIN_SNAPSHOT: ${{ steps.signing_prep.outputs.keychain_snapshot }}
         run: bash scripts/ci-mac-signing-cleanup.sh
-      - name: Check the mac zip and updater metadata
+      - name: Check the mac zip, DMG, and updater metadata
         id: stable
         run: |
           set -euo pipefail
@@ -152,10 +152,12 @@ jobs:
             cp apps/desktop/release/beta-mac.yml apps/desktop/release/latest-mac.yml
           fi
           test -f apps/desktop/release/latest-mac.yml
+          dmgs=(apps/desktop/release/*.dmg)
           test "${#zips[@]}" -eq 1
-          test -z "$(find apps/desktop/release -maxdepth 1 -name '*.dmg' -print -quit)"
+          test "${#dmgs[@]}" -eq 1
+          test -z "$(find apps/desktop/release -maxdepth 1 -name '*.dmg.blockmap' -print -quit)"
           node scripts/release-feed-files.mjs apps/desktop/release/latest-mac.yml
-          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
+          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.zip.blockmap apps/desktop/release/*.dmg
       - name: Pack the server source and write the update manifest
         env:
           TAG_NAME: ${{ needs.version.outputs.version }}
@@ -189,6 +191,7 @@ jobs:
           path: |
             apps/desktop/release/*.zip
             apps/desktop/release/*.zip.blockmap
+            apps/desktop/release/*.dmg
             apps/desktop/release/latest-mac.yml
             apps/desktop/release/beta-mac.yml
           if-no-files-found: error

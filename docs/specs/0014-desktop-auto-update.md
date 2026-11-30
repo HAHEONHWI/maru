@@ -33,7 +33,7 @@ A build below the feed floor is forced to update (spec [0045](0045-shared-releas
 | In | Out |
 |---|---|
 | `electron-updater` + generic provider on R2 (ADR 0011) | Windows |
-| mac arm64 zip (no DMG) | Linux desktop packages; unsigned / unpackaged update checks |
+| mac arm64 zip (the DMG is a manual download only) | Linux desktop packages; unsigned / unpackaged update checks |
 | `latest-mac.yml` + blockmaps on R2 (`desktop/<tag>/`, `desktop/0/latest/`, `desktop/0/beta/`) plus `support.json` | Shipping a GitHub or R2 token in the repo or binary |
 | Settings → Updates channel + automatic-check + sidebar update button | Forcing install while a run is active without warning |
 | `desktop-beta-build` CI (manual dispatch) | End-to-end update against a live R2 object in CI |
@@ -126,12 +126,13 @@ when the installed version matches `-beta.<digits>`.
 
 ### Release-host layout
 
-A release builds one zip and no DMG. Each binary is stored once, in its version
-folder; a channel folder holds only small files that point there.
+A release builds one zip and one DMG. Each binary is stored once, in its version
+folder; a channel folder holds only small files that point there. The updater ymls
+name only the zip; the DMG has no blockmap and no stable-named copy.
 
 | Folder | Objects |
 |---|---|
-| `desktop/<tag>/` | `Maru-<version>-arm64-mac.zip`, its blockmap, the server source archive, `support.json`, and the updater ymls as built (`url` and `path` are plain file names) |
+| `desktop/<tag>/` | `Maru-<version>-arm64-mac.zip`, its blockmap, `Maru-<version>-arm64.dmg`, the server source archive, `support.json`, and the updater ymls as built (`url` and `path` are plain file names) |
 | `desktop/0/latest/`, `desktop/0/beta/` | `latest-mac.yml` (and `<channel>-mac.yml`) whose `url` and `path` are `../../<tag>/Maru-<version>-arm64-mac.zip`, `support.json`, and the server source archive |
 
 - `<tag>` always starts with `v` (`desktop/v0.2.0-beta.2/`), also for a channel build whose
@@ -163,7 +164,7 @@ counts the objects and bytes it uploaded.
 The GitHub Actions artifact of a build is a fallback only. It is uploaded when the
 R2 publish step failed (R2 secrets absent included) or was skipped after a good
 package, as in a `desktop-build` dispatch on a branch. It holds the zip, the zip
-blockmap, and the updater ymls.
+blockmap, the DMG, and the updater ymls.
 
 After a successful Beta publish, `scripts/prune-desktop-r2.mjs --channel beta
 --keep 3` keeps the newest three `desktop/v<version>/` folders of that
@@ -175,14 +176,15 @@ passed; the Beta workflow passes `--apply` only when the repository variable
 `R2_PRUNE_APPLY` is `true`. A prune failure does not fail the build.
 
 `scripts/prune-desktop-r2.mjs --legacy` lists the objects under `desktop/` that this
-layout no longer produces: every DMG and its `.sha256` or blockmap, binary copies in
-`desktop/0/latest/` and `desktop/0/beta/`, server archives there that no
+layout no longer produces: DMG blockmaps and `.sha256` files, binary copies (DMGs
+included) in `desktop/0/latest/` and `desktop/0/beta/`, server archives there that no
 `support.json` names, the retired `desktop/0/nightly/` and `desktop/0/dev/` feeds,
 version folders of retired channels, and anything outside `desktop/0/<channel>/` and
 `desktop/v<version>/`. It holds every file a live feed yml names (and that file's
 blockmap), the archive each live `support.json` names, and the file the published
-root `install.sh` downloads while it still installs a DMG. It is a dry run unless
-`--apply` is passed, and it is never run by a workflow.
+root `install.sh` downloads while it still installs a DMG. It never lists a DMG in a
+version folder, of any channel. It is a dry run unless `--apply` is passed, and it is
+never run by a workflow.
 
 The script reads `url` and `path` from each updater yml it uploads (`latest-mac.yml`,
 and `beta-mac.yml` when that file was built) with `scripts/release-feed-files.mjs`.

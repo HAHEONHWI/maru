@@ -80,9 +80,10 @@ export function legacyReason(key, namedArchives) {
   const version = VERSION_OBJECT.exec(key)
   if (version) {
     const [, , channel, name] = version
+    if (name.endsWith('.dmg')) return null
     if (channel && !LIVE_PRERELEASES.includes(channel)) return 'build of a retired channel'
     if (VERSION_FILE.test(name)) return null
-    if (DMG.test(name)) return 'DMG'
+    if (DMG.test(name)) return 'DMG blockmap or checksum'
     return 'file no release produces'
   }
   return 'outside the release layout'
