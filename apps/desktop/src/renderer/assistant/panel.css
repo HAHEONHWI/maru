@@ -1799,11 +1799,21 @@ html:lang(ko) .system-line-model-name {
 }
 
 .message[data-role='user'] .bubble {
+  --user-bubble-ink: var(--text-on-primary);
+
   max-width: var(--user-bubble-max);
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-4xl);
   background: var(--fill-bubble-user);
-  color: var(--text-on-primary);
+  color: var(--user-bubble-ink);
+}
+
+:where(:root[data-theme='light']) .message[data-role='user'] .bubble {
+  --user-bubble-ink: var(--ink-dark);
+
+  border: var(--hairline) solid var(--border-tertiary-translucent);
+  background: var(--ink-light);
+  box-shadow: 0 0 var(--space-2) var(--shadow-ink-tertiary);
 }
 
 .message[data-role='user'] .bubble :where(a, code) {
@@ -1811,7 +1821,7 @@ html:lang(ko) .system-line-model-name {
 }
 
 .message[data-role='user'] .bubble .markdown code {
-  background: color-mix(in srgb, var(--text-on-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--user-bubble-ink) 14%, transparent);
 }
 
 .message[data-error] .bubble {
@@ -1829,6 +1839,10 @@ html:lang(ko) .system-line-model-name {
 
 .plain-text {
   white-space: pre-wrap;
+}
+
+.message[data-role='user'] > .bubble > .plain-text {
+  word-break: normal;
 }
 
 .mention-chip {
