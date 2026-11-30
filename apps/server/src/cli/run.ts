@@ -283,7 +283,8 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "doctor") return await doctorCommand(dataDir);
     if (parsed.command === "device") {
       if (parsed.device.action === "exec") return await runDeviceExec(parsed.device, dataPaths(dataDir).socketPath, env);
-      return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath, env), stderr: "" };
+      const io = { cwd: options.cwd ?? process.cwd(), ...(options.signal === undefined ? {} : { signal: options.signal }) };
+      return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath, env, io), stderr: "" };
     }
     if (parsed.command === "agent") {
       const { runAgent } = await import("./agent.js");

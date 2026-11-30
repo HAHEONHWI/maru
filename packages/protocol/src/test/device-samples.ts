@@ -172,6 +172,19 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{ text: "name = \"test\"\n", bytes: 14, truncated: false }],
   },
+  "device.pull": {
+    params: [{ path: "~/out/report.pdf", offset: 0 }],
+    part: [{}],
+    result: [{ data: "aGVsbG8K", size: 6 }, { data: "", size: 0 }],
+  },
+  "device.push": {
+    params: [
+      { transfer: "push-1", path: "~/in/report.pdf", offset: 0, data: "aGVsbG8K", end: "more" },
+      { transfer: "push-1", path: "~/in/report.pdf", offset: 6, data: "", end: "last" },
+    ],
+    part: [{}],
+    result: [{ bytes: 6 }],
+  },
   "desktop.call": {
     params: [{ bot: "bot-1", name: "snapshot" }, { bot: "bot-1", name: "task", arguments: { task: "open the settings page" } }],
     part: [{ data: "aGVsbG8K" }],

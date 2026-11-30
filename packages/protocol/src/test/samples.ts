@@ -1833,6 +1833,17 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ device: "dev-1", path: "~/.config/test/config.toml" }, { device: "dev-1", path: "/work/test-box/notes.txt", maxBytes: 1024 }],
     result: [{ text: "name = \"test\"\n", bytes: 14, truncated: false }],
   },
+  "device.pull": {
+    params: [{ device: "dev-1", path: "~/out/report.pdf", offset: 0 }, { device: "dev-1", path: "~/out/report.pdf", offset: 524288, waitSeconds: 30 }],
+    result: [{ data: "aGVsbG8K", size: 6 }, { data: "", size: 0 }],
+  },
+  "device.push": {
+    params: [
+      { device: "dev-1", transfer: "push-1", path: "~/in/report.pdf", offset: 0, data: "aGVsbG8K", end: "last" },
+      { device: "dev-1", transfer: "push-1", path: "~/in/report.pdf", offset: 6, data: "", end: "abort", waitSeconds: 30 },
+    ],
+    result: [{ bytes: 6 }],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };

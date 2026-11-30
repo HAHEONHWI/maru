@@ -1,14 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Device, DeviceRequestName, Params, Result } from "@chaeyn/maru-protocol";
 import { writeAudit } from "../approvals/audit.js";
+import { requestApproval } from "../approvals/store.js";
 import { deviceAsks, type DeviceAsks } from "../join/ask.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { decide } from "../permissions/decide.js";
 import { readDevice } from "./devices.js";
+import { pullChunk, pushChunk } from "./transfer.js";
 import { findOnDevice, readOnDevice, type WorkWorld } from "./work.js";
 
 type WorkServices = Pick<Services, "db" | "now" | "runEnv">;
-type WorkName = "device.find" | "device.read";
+type WorkName = "device.find" | "device.read" | "device.pull" | "device.push";
 
 const AUDIT_MAX = 500;
 
@@ -31,6 +34,57 @@ export async function readOnAnyDevice(services: WorkServices, caller: Caller, pa
   const device = workDevice(services.db, id);
   audit(services, caller, "device.read", device, params.path);
   return place(services, device, waitSeconds, "device.read", ask, undefined, (world) => readOnDevice(ask, world));
+}
+
+export async function pullFromAnyDevice(services: WorkServices, caller: Caller, params: Params<"device.pull">): Promise<Result<"device.pull">> {
+  const { device: id, waitSeconds, ...ask } = params;
+  const device = workDevice(services.db, id);
+  if (ask.offset === 0) audit(services, caller, "device.pull", device, params.path);
+  return place(services, device, waitSeconds, "device.pull", ask, undefined, (world) => pullChunk(ask, world));
+}
+
+export async function pushToAnyDevice(
+  services: Pick<Services, "db" | "hub" | "now" | "runEnv">,
+  caller: Caller,
+  params: Params<"device.push">,
+): Promise<Result<"device.push">> {
+  const { device: id, waitSeconds, ...ask } = params;
+  const device = workDevice(services.db, id);
+  if (ask.offset === 0 && ask.end !== "abort") {
+    if (caller.kind === "bot") await allowPush(services, caller, device, ask.path);
+    audit(services, caller, "device.push", device, params.path);
+  }
+  return place(services, device, waitSeconds, "device.push", ask, undefined, (world) => pushChunk(ask, world));
+}
+
+async function allowPush(
+  services: Pick<Services, "db" | "hub" | "now">,
+  caller: Extract<Caller, { kind: "bot" }>,
+  device: Device,
+  path: string,
+): Promise<void> {
+  const decision = decide(
+    "full",
+    { tool: "device.push", effect: "write", contained: false, command: null, alwaysAsk: false, settingsChange: false, review: null, connector: null },
+    { allowlist: [], orchestrator: caller.orchestrator },
+  );
+  if (decision === "allow") return;
+  if (decision === "deny") throw new MethodError("forbidden", "a bot cannot write files on a device");
+  const answer = await requestApproval({
+    db: services.db,
+    hub: services.hub,
+    now: services.now().toISOString(),
+    botId: caller.botId,
+    conversationId: caller.conversationId,
+    turnId: caller.turnId,
+    tool: "device.push",
+    summary: `Copy a file to ${device.name}: ${path}`.slice(0, 200),
+    detail: path,
+    actor: `bot:${caller.botId}`,
+  });
+  if (answer === "allow") return;
+  if (answer === "expire") throw new MethodError("forbidden", "the approval expired");
+  throw new MethodError("forbidden", "the approval was denied");
 }
 
 export async function untilOnline(asks: DeviceAsks, device: Pick<Device, "id" | "name">, waitSeconds: number | undefined): Promise<void> {

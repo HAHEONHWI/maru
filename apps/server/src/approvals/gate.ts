@@ -90,6 +90,8 @@ export async function gateBot(services: Services, caller: Caller, method: string
     method === "device.exec" ||
     method === "device.find" ||
     method === "device.read" ||
+    method === "device.pull" ||
+    method === "device.push" ||
     BOT_READS.has(method) ||
     ROUTINE_METHODS.has(method) ||
     HOOK_METHODS.has(method) ||

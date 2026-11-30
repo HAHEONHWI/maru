@@ -5,7 +5,7 @@ import { describeCapacity, readLocalCapacity } from "../devices/capacity-reading
 import { callMethod } from "./client.js";
 import { deviceIdFor } from "./device-ref.js";
 import { DEVICE_EXEC_USAGE, parseDeviceExecArgs, type DeviceExecArgs } from "./device-exec.js";
-import { DEVICE_WORK_USAGE, isDeviceWorkAction, parseDeviceWorkArgs, runDeviceWork, type DeviceWorkArgs } from "./device-work.js";
+import { DEVICE_WORK_USAGE, isDeviceWorkAction, parseDeviceWorkArgs, runDeviceWork, type DeviceWorkArgs, type DeviceWorkIo } from "./device-work.js";
 
 export type DeviceArgs =
   | { readonly action: "pair"; readonly name: string; readonly kind: "client" | "joined" }
@@ -109,7 +109,7 @@ function pinScope(flag: string | undefined): Pin["scope"] | null {
   return null;
 }
 
-export async function runDevice(args: DeviceArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
+export async function runDevice(args: DeviceArgs, socketPath: string, env?: NodeJS.ProcessEnv, io?: DeviceWorkIo): Promise<string> {
   switch (args.action) {
     case "pair": {
       const issued = await callMethod(
@@ -180,7 +180,9 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
       throw new UsageError("maru device exec answers an exit code; run it through the maru command");
     case "find":
     case "read":
-      return runDeviceWork(args, socketPath, env);
+    case "pull":
+    case "push":
+      return runDeviceWork(args, socketPath, env, io);
   }
 }
 
