@@ -48,6 +48,7 @@ Maru only works with the accounts the server holds. Users want several subscript
 | Save a subscription credential | `account.add { kind: "chatgpt", id, label, clientId, accessToken, refreshToken, expiresAt, scopes, idToken }`, or `{ kind: "subscription", id, label, engine }` for Claude Code |
 | Test | `account.test { id }` → `ok` or `failed` with an error |
 | Remove | `account.remove { id, key }` |
+| Rename | `account.rename { id, key, label }`: changes the name the account shows, trimmed and not empty; returns the account and sends an `account` upsert. `maru account rename <id> <label>` calls it. |
 | Refresh a model list | `model.refresh { key, account? }` |
 
 An API key is sealed in `secrets.enc` (AES-256-GCM) under the account id, and the server decrypts it in memory for one request (spec 0027 §2.2). A ChatGPT credential is sealed the same way and the server refreshes the plan token itself; there is no refresh method to call. A Claude subscription uses Claude Code's own credential store on the primary, so the server never holds that token. The first Claude subscription uses Claude Code's shared login on the primary; each further Claude subscription signs in to its own Claude Code folder, `$MARU_HOME/claude-accounts/<id>/`, which the server passes as `CLAUDE_CONFIG_DIR`; removing the account signs that folder out and keeps its history ([ADR 0020](../adr/0020-claude-account-folders.md)). `maru account ls / add / rm / test / signin` calls the same methods.

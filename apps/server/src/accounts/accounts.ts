@@ -175,6 +175,23 @@ export async function removeAccount(
   return {};
 }
 
+export function renameAccount(db: DatabaseSync, id: string, name: string, now: string): Account {
+  const label = name.trim();
+  if (label.length === 0) throw new MethodError("invalid_params", "the account name is empty");
+  const updated = withTransaction(db, () => {
+    const row = db.prepare("SELECT label FROM accounts WHERE id = ?").get(id);
+    if (row === undefined) return false;
+    if (text(row, "label") !== label) {
+      db.prepare("UPDATE accounts SET label = ? WHERE id = ?").run(label, id);
+      appendEvent(db, { type: "account", ref: id, createdAt: now });
+    }
+    return true;
+  });
+  const account = updated ? readAccount(db, id) : null;
+  if (account === null) throw new MethodError("not_found", `no account ${id}`);
+  return account;
+}
+
 export async function testAccount(
   db: DatabaseSync,
   secrets: SecretStore,

@@ -1056,6 +1056,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: sampleAccounts,
   },
   "account.remove": { params: [{ id: "acct-key", key: "k-13" }], result: [{}] },
+  "account.rename": {
+    params: [{ id: "acct-sub", key: "k-rename-1", label: "Test subscription 2" }],
+    result: sampleAccounts,
+  },
   "account.test": {
     params: [{ id: "acct-key" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
