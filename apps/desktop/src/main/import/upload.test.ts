@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,9 +10,15 @@ import { runComputerImport, type ComputerImportDeps } from './upload.js'
 
 const TICKET = 'a'.repeat(43)
 const roots: string[] = []
+const servers: Server[] = []
 
-afterEach(() => {
+type Received = { method: string; url: string; length: string | undefined; bytes: Buffer }
+
+afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  await Promise.all(
+    servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))),
+  )
 })
 
 describe('this computer upload', () => {
@@ -44,8 +52,9 @@ describe('this computer upload', () => {
       }
       throw new Error(method)
     }
+    const server = await importServer(201)
     const result = await runComputerImport(
-      deps(call),
+      deps(call, server.url),
       request({ dataPath: root, dryRun: true }),
       (line) => lines.push(line),
     )
@@ -65,6 +74,36 @@ describe('this computer upload', () => {
     })
   })
 
+  it('streams the tar from disk with its length declared', async () => {
+    const root = scratch()
+    writeFileSync(join(root, 'AGENTS.md'), 'instructions\n'.repeat(50_000))
+    const server = await importServer(201)
+    const result = await runComputerImport(
+      deps(startingCall(), server.url),
+      request({ dataPath: root, dryRun: true }),
+      () => undefined,
+    )
+    expect(result).toMatchObject({ ok: true })
+    expect(server.received).toHaveLength(1)
+    const [put] = server.received
+    expect(put?.method).toBe('PUT')
+    expect(put?.url).toBe(`/import/${TICKET}`)
+    expect(put?.length).toBe(String(put?.bytes.byteLength))
+    expect(put?.bytes.subarray(257, 262).toString()).toBe('ustar')
+  })
+
+  it('shows the server refusal', async () => {
+    const root = scratch()
+    writeFileSync(join(root, 'AGENTS.md'), 'instructions\n')
+    const server = await importServer(413, { error: { message: 'The import is too large.' } })
+    const result = await runComputerImport(
+      deps(startingCall(), server.url),
+      request({ dataPath: root, dryRun: true }),
+      () => undefined,
+    )
+    expect(result).toEqual({ ok: false, error: 'The import is too large.' })
+  })
+
   it('turns a conflict into the form flag', async () => {
     const root = scratch()
     writeFileSync(join(root, 'AGENTS.md'), 'instructions\n')
@@ -78,8 +117,9 @@ describe('this computer upload', () => {
       }
       throw Object.assign(new Error('codex import is already running'), { code: 'conflict' })
     }
+    const server = await importServer(201)
     const result = await runComputerImport(
-      deps(call),
+      deps(call, server.url),
       request({ dataPath: root, dryRun: false }),
       () => undefined,
     )
@@ -106,8 +146,50 @@ function request(patch: Pick<ImportRunRequest, 'dataPath' | 'dryRun'>): ImportRu
   }
 }
 
+function startingCall(): ComputerImportDeps['call'] {
+  return async (method) => {
+    if (method === 'import.upload.start') {
+      return {
+        ticket: TICKET,
+        path: `/import/${TICKET}`,
+        expiresAt: '2026-01-02T03:14:05.000Z',
+      } as Result<typeof method>
+    }
+    if (method === 'import.run') {
+      return { report: 'report', folder: 'import/codex-2026-01-02' } as Result<typeof method>
+    }
+    throw new Error(method)
+  }
+}
+
+async function importServer(
+  status: number,
+  reply: unknown = { files: 1, bytes: 1 },
+): Promise<{ url: string; received: Received[] }> {
+  const received: Received[] = []
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      received.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        length: req.headers['content-length'],
+        bytes: Buffer.concat(chunks),
+      })
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(reply))
+    })
+  })
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return { url: `ws://127.0.0.1:${String(port)}`, received }
+}
+
 function deps(
   call: <M extends MethodName>(method: M, params: Params<M>) => Promise<Result<M>>,
+  url = 'ws://127.0.0.1:9',
 ): ComputerImportDeps {
   return {
     call,
@@ -120,24 +202,11 @@ function deps(
       listener(frame)
       return () => undefined
     },
-    target: () => ({ url: 'ws://127.0.0.1:9', device: 'dev-test' }),
+    target: () => ({ url, device: 'dev-test' }),
     sign: () => 'sig',
     headers: () => undefined,
-    fetch: async (_url, init) => {
-      await readBody(init.body)
-      return new Response(JSON.stringify({ files: 1, bytes: 1 }), { status: 201 })
-    },
     env: { HOME: scratch(), PATH: process.env.PATH ?? '' },
     platform: 'linux',
     now: () => Date.parse('2026-01-02T03:04:05.000Z'),
-  }
-}
-
-async function readBody(body: RequestInit['body']): Promise<void> {
-  if (!(body instanceof ReadableStream)) return
-  const reader = body.getReader()
-  for (;;) {
-    const step = await reader.read()
-    if (step.done) return
   }
 }

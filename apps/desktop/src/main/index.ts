@@ -658,7 +658,6 @@ async function runApp(): Promise<void> {
       target: () => maruServer.target(),
       sign: (text) => loaded.devices.sign(text),
       headers: (url) => cloudflareAccessHeaders(url, loaded.access),
-      fetch: (url, init) => net.fetch(url, init),
     }),
     getWindow: () => mainWindow,
     dialog: {

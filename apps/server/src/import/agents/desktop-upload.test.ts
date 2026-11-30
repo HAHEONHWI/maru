@@ -164,7 +164,6 @@ type ComputerImportDeps = {
   target(): { url: string; device: string } | null;
   sign(text: string): string;
   headers(url: string): Record<string, string> | undefined;
-  fetch(url: string, init: RequestInit & { duplex?: "half" }): Promise<Response>;
   env?: NodeJS.ProcessEnv;
   home?: string;
   platform?: NodeJS.Platform;
@@ -201,7 +200,6 @@ function computerDeps(env: NodeJS.ProcessEnv): ComputerImportDeps {
     target: () => ({ url: `ws://127.0.0.1:${String(daemon.port)}`, device: device.id }),
     sign: (text) => sign(null, Buffer.from(text, "utf8"), device.key.privateKey).toString("base64url"),
     headers: () => undefined,
-    fetch: (url, init) => fetch(url, init),
     env,
     home,
     platform: "linux",
