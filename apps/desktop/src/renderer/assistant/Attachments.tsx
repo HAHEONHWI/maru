@@ -331,8 +331,6 @@ function AttachmentChip({ attachment, removable = false, onRemove, upload }: Chi
   )
 }
 
-const COMPACT_ACTION_WIDTH = 210
-
 type ThumbProps = {
   attachment: AttachmentInfo
   attachmentIndex: number
@@ -342,7 +340,6 @@ type ThumbProps = {
   onOpen(): void
   setResolved: Dispatch<SetStateAction<Record<number, string>>>
   actions?: boolean
-  layout?: 'single' | 'grid'
   upload?: UploadState
 }
 
@@ -355,7 +352,6 @@ function ImageThumb({
   onOpen,
   setResolved,
   actions = false,
-  layout,
   upload,
 }: ThumbProps) {
   const t = useT()
@@ -374,7 +370,6 @@ function ImageThumb({
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
   const [displaySrc, setDisplaySrc] = useState<string | null>(() => sourceKey)
   const [localFailed, setLocalFailed] = useState(false)
-  const [compactActions, setCompactActions] = useState(false)
   const [activeKey, setActiveKey] = useState(resolveKey)
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
@@ -385,7 +380,6 @@ function ImageThumb({
     setBrokenSrc(null)
     setDisplaySrc(sourceKey)
     setLocalFailed(false)
-    setCompactActions(false)
   }
   const loadFailed = Boolean(displaySrc && brokenSrc === displaySrc)
   const unresolved = !displaySrc && !localPath
@@ -468,7 +462,6 @@ function ImageThumb({
       data-upload={uploading ? 'uploading' : undefined}
       data-actions={actions || undefined}
       data-menu-open={menuOpen || undefined}
-      data-compact-actions={compactActions || undefined}
     >
       <div className="attachment-thumb-frame">
         <button
@@ -495,11 +488,6 @@ function ImageThumb({
               alt={preview?.alt ?? attachment.name}
               loading="lazy"
               decoding="async"
-              onLoad={(event) => {
-                if (layout !== 'single') return
-                const { naturalWidth } = event.currentTarget
-                if (naturalWidth > 0) setCompactActions(naturalWidth <= COMPACT_ACTION_WIDTH)
-              }}
               onError={() => setBrokenSrc(displaySrc)}
             />
           ) : null}
@@ -664,26 +652,16 @@ export function AttachmentList({
     setLightbox({ open: true, index: imageIndex })
   }
 
-  const previewCount = attachments.filter(isPreviewable).length
-  const messageLayout =
-    size !== 'sm' && placement === 'above-bubble'
-      ? previewCount === 1
-        ? 'single'
-        : 'grid'
-      : undefined
-
   const listClass =
     size === 'sm'
       ? 'composer-files'
-      : messageLayout === 'single'
-        ? 'message-images message-images-single'
-        : messageLayout === 'grid'
-          ? 'message-images message-images-grid'
-          : 'attachment-list'
+      : placement === 'above-bubble'
+        ? 'message-images'
+        : 'attachment-list'
 
   return (
     <>
-      <ul className={listClass} data-layout={messageLayout} aria-label={label}>
+      <ul className={listClass} aria-label={label}>
         {attachments.map((attachment, index) => {
           const mediaId = artifactMediaOf(attachment)
           const upload = uploads?.[index]
@@ -699,7 +677,6 @@ export function AttachmentList({
               onOpen={() => openAt(index)}
               setResolved={setResolved}
               actions={placement === 'above-bubble'}
-              layout={messageLayout}
             />
           ) : !removable && mediaId ? (
             <ArtifactCard
