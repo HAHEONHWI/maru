@@ -48,6 +48,9 @@ export type Work = {
   subagents: Subagent[]
 }
 
+export type ModelChangeName = { name: string; provider?: string }
+export type ModelChange = { before?: ModelChangeName; after: ModelChangeName }
+
 export type TimelineItem =
   | { kind: 'day-stamp'; key: string; label: string }
   | { kind: 'new-divider'; key: string }
@@ -58,7 +61,7 @@ export type TimelineItem =
       delivery: Delivery
       speakerAgentId?: string
     }
-  | { kind: 'system-line'; key: string; message: Message }
+  | { kind: 'system-line'; key: string; message: Message; modelChange?: true | ModelChange }
   | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
   | { kind: 'draft-card'; key: string; message: Message; card: DraftCard }
   | { kind: 'choice-card'; key: string; message: Message; card: ChoiceCard; keys: boolean }

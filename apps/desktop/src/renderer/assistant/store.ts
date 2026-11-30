@@ -45,6 +45,7 @@ import {
   stripGroupPreamble,
 } from '../../shared/groupRouting'
 import { parseGroupSessionKey } from '../../shared/groups'
+import { shownModelRef } from '../../shared/chat-default'
 import { agentAppearanceStore } from './agentAppearance'
 import { showToast } from './toasts'
 import {
@@ -66,7 +67,7 @@ import type {
   PatchResult,
   SettingsPatch,
 } from '../../shared/session-settings'
-import { PERMISSION_COPY } from '../../shared/session-settings'
+import { modelName, PERMISSION_COPY } from '../../shared/session-settings'
 import { t } from '../i18n'
 import { isImageFile, mimeTypeOfFile } from './attachmentModel'
 import { lastPrompt, promptFor, quoteMarkdown, truncateAt } from './messages'
@@ -96,6 +97,7 @@ import {
   firstUnreadId,
   type Delivery,
   type GroupThread,
+  type ModelChangeName,
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
@@ -1236,7 +1238,11 @@ export type AssistantStore = {
   retryTurn(turnId: string): Promise<void>
   react(messageId: string, emoji: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
-  patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+  patchSession(
+    sessionKey: string,
+    patch: SettingsPatch,
+    previous?: ControlsView,
+  ): Promise<PatchResult>
   abort(sessionKey?: string): Promise<void>
   loadTranscript(sessionKey: string): void
   loadOlder(sessionKey: string): void
@@ -1700,12 +1706,12 @@ export function createAssistantStore(
     reading(sessionKey, atBottom) {
       api.reading?.(sessionKey, atBottom).catch(() => undefined)
     },
-    async patchSession(sessionKey, patch) {
+    async patchSession(sessionKey, patch, previous) {
       const result = await api.patchSession(sessionKey, patch)
       if (result.ok) {
         const agentId = agentIdFromKey(sessionKey)
         if (agentId) {
-          const notice = settingsPatchNotice(agentId, patch)
+          const notice = settingsPatchNotice(agentId, patch, result.view, previous)
           if (notice) {
             const id = `settings-${String(state.localEventSeq + 1)}`
             dispatch({
@@ -2022,14 +2028,48 @@ export function createAssistantStore(
   return store
 }
 
-function settingsPatchNotice(agentId: string, patch: SettingsPatch): SettingsChangeNotice | null {
+function modelChangeName(view: ControlsView, ref: string): ModelChangeName {
+  return {
+    name: modelName(view, ref),
+    provider: view.models.find((option) => option.ref === ref)?.provider,
+  }
+}
+
+function settingsPatchNotice(
+  agentId: string,
+  patch: SettingsPatch,
+  current: ControlsView,
+  previous?: ControlsView,
+): SettingsChangeNotice | null {
   const parts: string[] = []
-  if (patch.model !== undefined) {
-    const label = patch.model
-      ? t('chat.settings.modelSet', { model: patch.model })
-      : t('chat.settings.modelReset')
+  const before =
+    patch.model !== undefined && previous
+      ? shownModelRef(previous.settings.model, previous.defaults.model, previous.models)
+      : null
+  const after = shownModelRef(current.settings.model, current.defaults.model, current.models)
+  if (patch.model !== undefined && (before === null || before !== after)) {
+    const transition =
+      previous && before && after
+        ? { before: modelChangeName(previous, before), after: modelChangeName(current, after) }
+        : null
+    const chosen = patch.model ? modelChangeName(current, patch.model) : null
+    const label = transition
+      ? t('chat.settings.modelChanged', {
+          before: transition.before.name,
+          after: transition.after.name,
+        })
+      : chosen
+        ? t('chat.settings.modelSet', { model: chosen.name })
+        : t('chat.settings.modelReset')
     if (patch.permissionMode === undefined) {
-      if (patch.thinkingLevel === undefined) return { agentId, label, rawText: '' }
+      if (patch.thinkingLevel === undefined || (transition && patch.thinkingLevel === null)) {
+        return {
+          agentId,
+          label: `${label}.`,
+          rawText: '',
+          modelChange: transition ?? (chosen ? { after: chosen } : true),
+        }
+      }
       if (patch.model === null && patch.thinkingLevel === null) {
         return { agentId, label: t('chat.settings.modelAndReasoningReset'), rawText: '' }
       }

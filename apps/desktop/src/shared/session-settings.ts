@@ -49,6 +49,7 @@ export type ModelOption = {
   thinkingLevels: Choice[]
   thinkingDefault: string | null
   group?: string
+  provider?: string
   short?: string
   status?: 'current' | 'legacy'
   isNew?: boolean

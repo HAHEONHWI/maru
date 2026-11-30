@@ -14,6 +14,8 @@ import {
 import { t, useT } from '../i18n'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
+import { providerMarkId } from './provider-mark-paths'
+import { ProviderMark } from './provider-marks'
 import { Hint } from './ui'
 import { modelListStatus, type ChatControlsModel, type Loaded } from './useChatControls'
 import './composer-override.css'
@@ -27,6 +29,7 @@ type Item = {
   detail?: string
   disabledReason?: string | null
   group?: string
+  provider?: string
   tooltip?: string
   badge?: string
   older?: { group: string; open: boolean }
@@ -42,6 +45,9 @@ function foldedModelItems(
   selected: string | null,
   openGroups: ReadonlySet<string>,
 ): Item[] {
+  const groupProviders = new Map(
+    models.filter((model) => model.provider).map((model) => [model.group ?? '', model.provider]),
+  )
   const rows = foldModelMenu(
     models.map((option) => ({ ...option, id: option.ref })),
     new Set(selected ? [selected] : []),
@@ -53,6 +59,7 @@ function foldedModelItems(
         id: `older:${row.group}`,
         label: t('composer.olderModels'),
         ...(row.group ? { group: row.group } : {}),
+        provider: groupProviders.get(row.group),
         older: { group: row.group, open: row.open },
       }
     }
@@ -62,6 +69,7 @@ function foldedModelItems(
       label: option.group ? (option.short ?? option.name) : option.name,
       disabledReason: option.unavailable,
       tooltip: modelIdOf(option.ref),
+      provider: option.provider,
       ...(option.isNew ? { badge: t('composer.newBadge') } : {}),
       ...(option.group ? { group: option.group } : {}),
     }
@@ -109,6 +117,7 @@ function MenuItem({ item }: { item: Item }) {
     >
       <span className="choice-text">
         <span className="model-choice-line">
+          {item.provider && <ProviderMark id={providerMarkId(item.provider)} size={14} />}
           <span className="menu-item-title" {...(item.tooltip ? { title: item.tooltip } : {})}>
             {item.label}
           </span>
@@ -244,7 +253,10 @@ export function ComposerOverride({
               {models.map((item, index) => (
                 <Fragment key={item.id}>
                   {item.group && item.group !== models[index - 1]?.group && (
-                    <DropdownMenu.Label className="menu-group-label">
+                    <DropdownMenu.Label className="menu-group-label model-group-heading">
+                      {item.provider && (
+                        <ProviderMark id={providerMarkId(item.provider)} size={12} />
+                      )}
                       {item.group}
                     </DropdownMenu.Label>
                   )}

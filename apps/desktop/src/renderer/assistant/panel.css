@@ -1451,6 +1451,38 @@ button.context-chip:active {
   text-align: center;
 }
 
+.system-line-model-change {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: none;
+}
+
+.system-line-model-change::before,
+.system-line-model-change::after {
+  content: '';
+  flex: 1 0 var(--space-3);
+  height: var(--hairline);
+  background: var(--border-tertiary-translucent);
+}
+
+.system-line-model-change > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.system-line-model-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.system-line-model-name > .provider-mark {
+  flex: none;
+}
+
 .system-event {
   align-self: center;
   display: flex;

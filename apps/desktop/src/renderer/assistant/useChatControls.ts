@@ -123,7 +123,7 @@ export function useChatControls(
       view: { ...previous, settings: { ...previous.settings, ...patch } },
       saving: true,
     })
-    store.patchSession(sessionKey, patch).then(
+    store.patchSession(sessionKey, patch, previous).then(
       (result) => {
         setLoaded({ status: 'ready', view: result.ok ? result.view : previous, saving: false })
         if (!result.ok) setError(t('composer.chatChangeFailed', { error: result.error }))
