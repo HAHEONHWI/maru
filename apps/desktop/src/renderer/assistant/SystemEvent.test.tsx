@@ -15,7 +15,7 @@ afterEach(() => {
   resetBotGroupsCache()
 })
 
-function renderEvent(event: SystemEventModel, agents: Agent[] = []) {
+function environmentOf(agents: Agent[] = []): AssistantEnvironment {
   const state = {
     index: {
       agents,
@@ -28,15 +28,52 @@ function renderEvent(event: SystemEventModel, agents: Agent[] = []) {
     getState: () => state,
     subscribe: () => () => undefined,
   } as unknown as AssistantStore
-  const environment = { store } as AssistantEnvironment
+  return { store } as AssistantEnvironment
+}
+
+function renderEvent(event: SystemEventModel, agents: Agent[] = []) {
   return render(
-    <AssistantContext.Provider value={environment}>
+    <AssistantContext.Provider value={environmentOf(agents)}>
       <SystemEvent event={event} />
     </AssistantContext.Provider>,
   )
 }
 
 describe('SystemEvent', () => {
+  it('shows a waiting bot message with its place in line until its turn starts', () => {
+    const bot: Message = {
+      id: 'bm-1',
+      role: 'user',
+      text: 'Check the deploy.',
+      timestamp: 1,
+      attachments: [],
+      error: false,
+      tool: null,
+      senderName: 'Lead',
+      provenance: {
+        kind: 'inter_session',
+        sourceTool: 'bot.message',
+        sourceSessionKey: 'agent:lead:main',
+      },
+    }
+    const waiting = readSystemEvent({ ...bot, queuePosition: 2 })
+    if (!waiting) throw new Error('expected a system event')
+    const { rerender } = renderEvent(waiting)
+    expect(screen.getByText('Waiting · #2 in line')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /^Message from \S+, Waiting · #2 in line/ }),
+    ).toBeTruthy()
+    const started = readSystemEvent(bot)
+    if (!started) throw new Error('expected a system event')
+    rerender(
+      <AssistantContext.Provider value={environmentOf()}>
+        <SystemEvent event={started} />
+      </AssistantContext.Provider>,
+    )
+    expect(screen.getByRole('button', { name: /^Message from \S+\. Show details/ })).toBeTruthy()
+    expect(screen.queryByText(/Waiting/)).toBeNull()
+  })
+
   it('shows a compact label and expands to the raw text', () => {
     renderEvent({
       kind: 'background-task',

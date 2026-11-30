@@ -809,8 +809,10 @@ function writingExchange(): Message[] {
     text: string,
     timestamp: number,
     exchange: { id: string; bots: readonly string[] } = writingExchangeId,
+    extra: Partial<Message> = {},
   ): Message =>
     msg('user', text, timestamp, {
+      ...extra,
       exchange,
       provenance: {
         kind: 'inter_session',
@@ -829,6 +831,12 @@ function writingExchange(): Message[] {
       id: 'ex-writing-solo',
       bots: ['research', 'writing'],
     }),
+    fromResearch(
+      'Add alt text to each figure too.',
+      at(0, 15, 8),
+      { id: 'ex-writing-wait', bots: ['research', 'writing'] },
+      { queuePosition: 1 },
+    ),
   ]
 }
 
