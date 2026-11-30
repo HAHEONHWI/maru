@@ -242,6 +242,29 @@ only lists what it would delete until the repository variable `R2_PRUNE_APPLY` i
 hand with the R2 secrets in the environment:
 `node scripts/prune-desktop-r2.mjs --channel beta` (add `--apply` to delete).
 
+## Runner network
+
+`scripts/runner-route-probe.sh [interface ...]` measures, from the machine it runs
+on, one 64 MiB upload and four at once to the Cloudflare edge that also serves R2,
+and connect, TLS, and first-byte times to the Beta feed and to Apple's notary API.
+It runs the default route, then one route per interface it is given
+(`curl --interface`). The exit column is a short hash of the public address, so two
+routes with the same hash left through the same network. Run it on the build Mac as
+`bash scripts/runner-route-probe.sh en0`, with and without the exit node.
+
+Measured on 2026-11-30 (UTC) from the runners, two runs each:
+
+| Runner | One upload | Four at once | Apple first byte |
+|---|---|---|---|
+| Mac, default route and `en0` | 1.5 to 6.4 MB/s | 3.9 to 5.3 MB/s | 330 to 520 ms |
+| Linux runner | 24 to 51 MB/s | 87 to 101 MB/s | 215 to 250 ms |
+
+The Mac had no exit node on during the runs: the default route was `en0`, and both
+routes left through the same network. The Mac's uplink is the limit. Four uploads at
+once are no faster than one there, so the parallel upload of the version folder
+saves little on the Mac, while the same zip, DMG, and server archive would upload
+about ten times faster from the Linux runner.
+
 ## install.sh and llms.txt
 
 `https://maru.chaeyn.com/install.sh` and `https://maru.chaeyn.com/llms.txt` are
