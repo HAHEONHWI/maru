@@ -143,11 +143,9 @@ jobs:
           zips=(apps/desktop/release/*.zip)
           DMG="${dmgs[0]:-}"
           ZIP="${zips[0]:-}"
-          for src in beta-mac.yml nightly-mac.yml dev-mac.yml; do
-            if [ -f "apps/desktop/release/${src}" ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
-              cp "apps/desktop/release/${src}" apps/desktop/release/latest-mac.yml
-            fi
-          done
+          if [ -f apps/desktop/release/beta-mac.yml ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
+            cp apps/desktop/release/beta-mac.yml apps/desktop/release/latest-mac.yml
+          fi
           test -f apps/desktop/release/latest-mac.yml
           test -n "${DMG}"
           test -n "${ZIP}"

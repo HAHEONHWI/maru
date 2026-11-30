@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   describeUpdateStatus,
   isBetaBuild,
-  isNightlyBuild,
   isUpdateChannel,
   type UpdateChannel,
   type UpdaterSettings,
@@ -16,13 +15,10 @@ import { t, useT, type MessageKey } from '../i18n'
 const CHANNELS: { id: UpdateChannel; label: MessageKey }[] = [
   { id: 'stable', label: 'system.updates.channel.stable' },
   { id: 'beta', label: 'system.updates.channel.beta' },
-  { id: 'nightly', label: 'system.updates.channel.nightly' },
 ]
 
 function channelDescription(channel: UpdateChannel): string {
   switch (channel) {
-    case 'nightly':
-      return t('system.updates.channelDescription.nightly')
     case 'beta':
       return t('system.updates.channelDescription.beta')
     case 'stable':
@@ -96,19 +92,10 @@ export function UpdateSettings() {
 
   const disabled = snapshot.status.kind === 'disabled'
   const statusText = describeUpdateStatus(snapshot.status)
-  const nightlyBuild = isNightlyBuild(snapshot.currentVersion)
   const betaBuild = isBetaBuild(snapshot.currentVersion)
 
   return (
     <Group title={t('system.updates.title')}>
-      {nightlyBuild ? (
-        <Row
-          label={t('system.updates.build')}
-          description={t('system.updates.nightlyBuildDescription')}
-        >
-          <span className="settings-value">{t('system.updates.nightlyBuild')}</span>
-        </Row>
-      ) : null}
       {betaBuild ? (
         <Row
           label={t('system.updates.build')}

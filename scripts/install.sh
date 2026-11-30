@@ -29,7 +29,7 @@ Usage: install.sh [--dry-run] [--no-deps] [--server [--service]]
 
 Env:
   MARU_VERSION         release tag or "latest" (default: latest)
-  MARU_CHANNEL         stable (default), beta, nightly (desktop/0/…), or legacy dev (desktop/dev)
+  MARU_CHANNEL         stable (default) or beta (desktop/0/…)
   MARU_INSTALL_DIR     install directory override
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 
@@ -492,8 +492,6 @@ resolve_release_path() {
       case "${MARU_CHANNEL}" in
         stable | latest) printf '%s\n' "0/latest" ;;
         beta) printf '%s\n' "0/beta" ;;
-        nightly) printf '%s\n' "0/nightly" ;;
-        dev | development) printf '%s\n' "dev" ;;
         *) printf '%s\n' "" ;;
       esac
       ;;
@@ -506,14 +504,14 @@ resolve_release_path() {
 case "${MARU_VERSION}" in
   latest)
     case "${MARU_CHANNEL}" in
-      stable | latest | beta | nightly | dev | development) ;;
-      *) die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable, beta, nightly, or dev)" ;;
+      stable | latest | beta) ;;
+      *) die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or beta)" ;;
     esac
     ;;
 esac
 
 CHANNEL="$(resolve_release_path)"
-[ -n "${CHANNEL}" ] || die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable, beta, nightly, or dev)"
+[ -n "${CHANNEL}" ] || die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or beta)"
 BASE="${MARU_RELEASES_BASE%/}/${CHANNEL}"
 ASSET_URL="${BASE}/${ASSET_NAME}"
 CHECKSUM_URL="${ASSET_URL}.sha256"

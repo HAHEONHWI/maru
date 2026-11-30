@@ -53,9 +53,9 @@ in the repository is edited by hand. Do these in order, in one sitting.
      `serverArchive`, and `serverSha256`,
    - uploads the app, the archive, and `support.json` (in that order) to
      `desktop/v0.1.0/` and `desktop/0/latest/`,
-   - copies the same build into each Beta or Nightly feed (`desktop/0/beta/`,
-     `desktop/0/nightly/`) that is empty or holds an older version, so those apps
-     and servers update to `0.1.0`. A feed already on the next minor keeps its build.
+   - copies the same build into the Beta feed (`desktop/0/beta/`) when it is empty
+     or holds an older version, so Beta apps and servers update to `0.1.0`. A Beta
+     feed already on the next minor keeps its build.
 
 4. Confirm the publish. Each of these answers HTTP 200, and `support.json` names
    `0.1.0` and the tagged commit.
@@ -77,7 +77,7 @@ in the repository is edited by hand. Do these in order, in one sitting.
    - A Beta app paired with a Beta server: the update button offers `0.1.0`, updates
      the server first, then the app.
 
-## Beta and Nightly already on 0.7.0-beta
+## Beta already on 0.7.0-beta
 
 Accepted: desktops already on `0.7.0-beta.x` reinstall by hand. They were published
 on the old `desktop/beta` prefix. New beta builds publish under `desktop/0/beta`,
@@ -117,16 +117,15 @@ publishes next to the app (`desktop/0/latest/maru-server-<version>.tar.gz`, or
 `desktop/0/beta/` for a Beta) and keeps the replaced build until the new one answers on `/healthz`. A server installed another way must be
 updated by hand, and the app shows a banner until both sides match.
 
-Beta and Nightly stay manual: `desktop-beta-build` and `desktop-dev-build`. They
-do not write the stable feed. `desktop-beta-build` also packs the server source of
+Beta stays manual: `desktop-beta-build`. It does not write the stable feed. `desktop-beta-build` also packs the server source of
 the built commit (`scripts/pack-server-source.sh`) and publishes it before the Beta
 `support.json` that names it with its SHA-256. After a Beta publish, confirm that
 `desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an
-unsigned build for those two workflows. Unsigned builds do not update themselves.
+unsigned build for that workflow. Unsigned builds do not update themselves.
 
-After a successful Beta or Nightly publish, the build runs
-`scripts/prune-desktop-r2.mjs`, which keeps the newest three version folders of
-that channel and never touches a stable version or a version a feed yml names. It
+After a successful Beta publish, the build runs
+`scripts/prune-desktop-r2.mjs --channel beta`, which keeps the newest three Beta
+version folders and never touches a stable version or a version a feed yml names. It
 only lists what it would delete until the repository variable `R2_PRUNE_APPLY` is
 `true`. Read the dry-run list in the next build log before you set it. To check by
 hand with the R2 secrets in the environment:
@@ -145,7 +144,7 @@ bucket and holds no account id.
 
 The objects come from the release. After the feed files, `desktop-build` runs
 `scripts/publish-desktop-r2.sh`, which uploads `scripts/install.sh` and `llms.txt`
-of the tagged commit to the bucket root on a stable release only. Beta and Nightly
+of the tagged commit to the bucket root on a stable release only. Beta
 builds never touch them, so the one-line install always installs the last stable
 release. A stable publish without either file stops before any upload.
 

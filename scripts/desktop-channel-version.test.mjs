@@ -66,18 +66,18 @@ test("unrecognised promoted version fails", () => {
 });
 
 test("same base continues at published n + 1", () => {
-  const published = ["0.7.0-nightly.28", "0.7.0-nightly.27"];
+  const published = ["0.7.0-beta.28", "0.7.0-beta.27"];
   assert.equal(
-    nextChannelVersion({ base: "0.7.0", channel: "nightly", published }),
-    "0.7.0-nightly.29",
+    nextChannelVersion({ base: "0.7.0", channel: "beta", published }),
+    "0.7.0-beta.29",
   );
 });
 
 test("new base restarts at 1", () => {
-  const published = ["0.7.0-nightly.28"];
+  const published = ["0.7.0-beta.28"];
   assert.equal(
-    nextChannelVersion({ base: "0.8.0", channel: "nightly", published }),
-    "0.8.0-nightly.1",
+    nextChannelVersion({ base: "0.8.0", channel: "beta", published }),
+    "0.8.0-beta.1",
   );
 });
 
@@ -92,8 +92,8 @@ test("feed newer than base fails instead of going backwards", () => {
   assert.throws(() =>
     nextChannelVersion({
       base: "0.7.0",
-      channel: "nightly",
-      published: ["0.8.0-nightly.3"],
+      channel: "beta",
+      published: ["0.8.0-beta.3"],
     }),
   );
 });
@@ -102,7 +102,7 @@ test("unrecognised published version fails", () => {
   assert.throws(() =>
     nextChannelVersion({
       base: "0.7.0",
-      channel: "nightly",
+      channel: "beta",
       published: ["v0.7"],
     }),
   );
@@ -123,14 +123,14 @@ test("reads the mac feed of the channel", async () => {
   const { impl, seen } = fakeFetch({
     "latest-mac.yml": {
       status: 200,
-      body: "version: 0.7.0-nightly.28\nfiles: []\n",
+      body: "version: 0.7.0-beta.28\nfiles: []\n",
     },
   });
-  assert.deepEqual(await fetchPublishedVersions("nightly", impl), [
-    "0.7.0-nightly.28",
+  assert.deepEqual(await fetchPublishedVersions("beta", impl), [
+    "0.7.0-beta.28",
   ]);
   assert.deepEqual(seen, [
-    "https://releases.maru.chaeyn.com/desktop/0/nightly/latest-mac.yml",
+    "https://releases.maru.chaeyn.com/desktop/0/beta/latest-mac.yml",
   ]);
 });
 
@@ -145,14 +145,14 @@ test("network error fails", async () => {
   const { impl } = fakeFetch({
     "latest-mac.yml": new TypeError("fetch failed"),
   });
-  await assert.rejects(fetchPublishedVersions("nightly", impl), /fetch failed/);
+  await assert.rejects(fetchPublishedVersions("beta", impl), /fetch failed/);
 });
 
 test("non-404 error status fails", async () => {
   const { impl } = fakeFetch({
     "latest-mac.yml": { status: 503 },
   });
-  await assert.rejects(fetchPublishedVersions("nightly", impl), /HTTP 503/);
+  await assert.rejects(fetchPublishedVersions("beta", impl), /HTTP 503/);
 });
 
 test("feed without a version field fails", async () => {
@@ -160,7 +160,7 @@ test("feed without a version field fails", async () => {
     "latest-mac.yml": { status: 200, body: "files: []\n" },
   });
   await assert.rejects(
-    fetchPublishedVersions("nightly", impl),
+    fetchPublishedVersions("beta", impl),
     /no version field/,
   );
 });
@@ -183,34 +183,6 @@ test("stable feed is read from desktop/0/latest", async () => {
   assert.deepEqual(seen, [
     "https://releases.maru.chaeyn.com/desktop/0/latest/latest-mac.yml",
   ]);
-});
-
-test("after 0.7.0-beta.1 the next nightly is 0.7.1-nightly.1", async () => {
-  const { impl } = feedFetch({
-    latest: "0.6.0",
-    beta: "0.7.0-beta.1",
-    nightly: "0.7.0-nightly.30",
-  });
-  const r = await computeChannelVersion({
-    channel: "nightly",
-    packageVersion: "0.6.0",
-    fetchImpl: impl,
-  });
-  assert.equal(r.version, "0.7.1-nightly.1");
-});
-
-test("nightly keeps counting within the moved base", async () => {
-  const { impl } = feedFetch({
-    latest: "0.6.0",
-    beta: "0.7.0-beta.1",
-    nightly: "0.7.1-nightly.4",
-  });
-  const r = await computeChannelVersion({
-    channel: "nightly",
-    packageVersion: "0.6.0",
-    fetchImpl: impl,
-  });
-  assert.equal(r.version, "0.7.1-nightly.5");
 });
 
 test("beta continues its own base until stable ships it", async () => {
@@ -238,14 +210,14 @@ test("beta continues its own base until stable ships it", async () => {
   );
 });
 
-test("unreachable more-stable feed fails the nightly version", async () => {
+test("unreachable more-stable feed fails the beta version", async () => {
   const impl = async (url) => {
-    if (url.includes("/desktop/0/beta/")) throw new TypeError("fetch failed");
+    if (url.includes("/desktop/0/latest/")) throw new TypeError("fetch failed");
     return { status: 404, text: async () => "" };
   };
   await assert.rejects(
     computeChannelVersion({
-      channel: "nightly",
+      channel: "beta",
       packageVersion: "0.6.0",
       fetchImpl: impl,
     }),
@@ -292,18 +264,15 @@ test("after a stable release a channel moves to the next minor and refuses a new
   );
 });
 
-test("a stable release falls through to every channel feed that is older or empty", async () => {
-  const { impl } = feedFetch({ beta: "0.1.0-beta.6", nightly: "0.0.9" });
-  assert.deepEqual(await feedsBehindStable("0.1.0", impl), ["nightly", "beta"]);
+test("a stable release falls through to the Beta feed when it is older or empty", async () => {
+  const { impl } = feedFetch({ beta: "0.1.0-beta.6" });
+  assert.deepEqual(await feedsBehindStable("0.1.0", impl), ["beta"]);
   const empty = feedFetch({});
-  assert.deepEqual(await feedsBehindStable("0.1.0", empty.impl), [
-    "nightly",
-    "beta",
-  ]);
+  assert.deepEqual(await feedsBehindStable("0.1.0", empty.impl), ["beta"]);
 });
 
-test("a channel feed already at or past the stable release keeps its own build", async () => {
-  const { impl } = feedFetch({ beta: "0.2.0-beta.1", nightly: "0.1.0" });
+test("the Beta feed already at or past the stable release keeps its own build", async () => {
+  const { impl } = feedFetch({ beta: "0.2.0-beta.1" });
   assert.deepEqual(await feedsBehindStable("0.1.0", impl), []);
 });
 

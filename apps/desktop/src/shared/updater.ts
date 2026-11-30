@@ -24,7 +24,7 @@ export type UpdateStatus =
   | { readonly kind: 'updating-server'; readonly version: string }
   | { readonly kind: 'error'; readonly message: string }
 
-export type UpdateChannel = 'stable' | 'beta' | 'nightly'
+export type UpdateChannel = 'stable' | 'beta'
 
 export type UpdaterSettings = {
   readonly autoCheck: boolean
@@ -41,7 +41,6 @@ export const UPDATE_FEED_BASE = 'https://releases.maru.chaeyn.com/desktop'
 export const UPDATE_FEED_URLS: Record<UpdateChannel, string> = {
   stable: `${UPDATE_FEED_BASE}/0/latest`,
   beta: `${UPDATE_FEED_BASE}/0/beta`,
-  nightly: `${UPDATE_FEED_BASE}/0/nightly`,
 }
 
 export const UPDATER_CHECK_INTERVAL_MS = 30 * 60 * 1000
@@ -105,12 +104,12 @@ export function hasActiveAgentWork(probe: ActiveWorkProbe): boolean {
 }
 
 export function isUpdateChannel(value: unknown): value is UpdateChannel {
-  return value === 'stable' || value === 'beta' || value === 'nightly'
+  return value === 'stable' || value === 'beta'
 }
 
 export function normalizeUpdateChannel(value: unknown): UpdateChannel | null {
   if (isUpdateChannel(value)) return value
-  if (value === 'development' || value === 'dev') return 'nightly'
+  if (value === 'nightly' || value === 'dev' || value === 'development') return 'beta'
   return null
 }
 
@@ -123,13 +122,9 @@ export function updaterFlagsForChannel(channel: UpdateChannel): {
   readonly allowDowngrade: boolean
 } {
   return {
-    allowPrerelease: channel === 'beta' || channel === 'nightly',
+    allowPrerelease: channel === 'beta',
     allowDowngrade: false,
   }
-}
-
-export function isNightlyBuild(version: string): boolean {
-  return /-nightly\.\d+/.test(version) || /-dev\.\d+/.test(version)
 }
 
 export function isBetaBuild(version: string): boolean {
@@ -142,7 +137,7 @@ export function parseUpdaterSettings(raw: unknown): UpdaterSettings | string {
   if (typeof autoCheck !== 'boolean') return 'Automatic update checks must be on or off.'
   if (channel === undefined) return { autoCheck, channel: 'stable' }
   const normalized = normalizeUpdateChannel(channel)
-  if (!normalized) return 'Update channel must be Stable, Beta, or Nightly.'
+  if (!normalized) return 'Update channel must be Stable or Beta.'
   return { autoCheck, channel: normalized }
 }
 

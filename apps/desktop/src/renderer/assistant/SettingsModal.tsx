@@ -3,7 +3,7 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
-import { isBetaBuild, isNightlyBuild } from '../../shared/updater'
+import { isBetaBuild } from '../../shared/updater'
 import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
@@ -215,19 +215,14 @@ function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null
     }
   }, [])
 
-  const nightlyBuild = appVersion !== null && isNightlyBuild(appVersion)
   const betaBuild = appVersion !== null && isBetaBuild(appVersion)
-  const versionDescription = nightlyBuild
-    ? t('settings.version.nightly')
-    : betaBuild
-      ? t('settings.version.beta')
-      : t('settings.version.installed')
+  const versionDescription = betaBuild
+    ? t('settings.version.beta')
+    : t('settings.version.installed')
   const versionLabel = appVersion
-    ? nightlyBuild
-      ? t('settings.version.nightlyLabel', { version: appVersion })
-      : betaBuild
-        ? t('settings.version.betaLabel', { version: appVersion })
-        : appVersion
+    ? betaBuild
+      ? t('settings.version.betaLabel', { version: appVersion })
+      : appVersion
     : t('settings.browserPreview')
 
   return (

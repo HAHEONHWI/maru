@@ -5,7 +5,7 @@ TAG="${1:-}"
 PLATFORM="${2:-}"
 CHANNEL="${3:-latest}"
 if [ -z "${TAG}" ] || [ "${PLATFORM}" != "mac" ]; then
-  printf 'usage: %s <tag> mac [latest|nightly|beta]\n' "$0" >&2
+  printf 'usage: %s <tag> mac [latest|beta]\n' "$0" >&2
   exit 2
 fi
 case "${TAG}" in
@@ -13,9 +13,9 @@ case "${TAG}" in
   *) TAG="v${TAG}" ;;
 esac
 case "${CHANNEL}" in
-  latest | nightly | beta) ;;
+  latest | beta) ;;
   *)
-    printf 'channel must be latest, nightly, or beta (got %s)\n' "${CHANNEL}" >&2
+    printf 'channel must be latest or beta (got %s)\n' "${CHANNEL}" >&2
     exit 2
     ;;
 esac
@@ -150,11 +150,9 @@ case "${PLATFORM}" in
     test -f "${STABLE_DIR}/Maru-mac-arm64.dmg"
     test -f "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
     FEED_YMLS=("${RELEASE_DIR}/latest-mac.yml")
-    for extra in beta-mac.yml nightly-mac.yml dev-mac.yml; do
-      if [ -f "${RELEASE_DIR}/${extra}" ]; then
-        FEED_YMLS+=("${RELEASE_DIR}/${extra}")
-      fi
-    done
+    if [ -f "${RELEASE_DIR}/beta-mac.yml" ]; then
+      FEED_YMLS+=("${RELEASE_DIR}/beta-mac.yml")
+    fi
     for yml in "${FEED_YMLS[@]}"; do
       require_feed_files "${yml}"
     done

@@ -342,10 +342,6 @@ test('server install on the Beta line takes a stable release that fell through t
   assert.equal(res.status, 0, res.stderr)
   assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
   assert.equal(readFileSync(join(box.serverDir, 'app', 'apps', 'server', 'release-version'), 'utf8'), '0.1.0\n')
-  const nightly = publishBeta(box, { version: '0.1.0-nightly.3' })
-  const refused = install(box, ['--server'], nightly.env)
-  assert.notEqual(refused.status, 0)
-  assert.match(refused.stderr, /names 0\.1\.0-nightly\.3, which is not on the Beta line/)
 })
 
 test('server install on the Beta line builds the source on the releases host and stamps its version', { skip }, (t) => {

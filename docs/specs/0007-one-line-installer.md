@@ -73,9 +73,8 @@ hosts without Node.
 - Version: `MARU_VERSION` (`latest` or a tag such as `v0.2.1` / `0.2.1` →
   `desktop/v0.2.1/`).
 - Channel: when `MARU_VERSION=latest`, `MARU_CHANNEL=stable` (default) selects
-  `desktop/0/latest/`; `beta` / `nightly` select `desktop/0/beta/` and
-  `desktop/0/nightly/`; legacy `dev` still selects the frozen `desktop/dev/`
-  (spec [0014](0014-desktop-auto-update.md), spec [0045](0045-shared-release.md)).
+  `desktop/0/latest/`; `beta` selects `desktop/0/beta/`. Any other channel,
+  `nightly` and `dev` included, is refused (spec [0014](0014-desktop-auto-update.md), spec [0045](0045-shared-release.md)).
 - No `GH_TOKEN` / GitHub API.
 
 ### Assets the release workflow produces
@@ -143,7 +142,7 @@ build. Only the newest version of a line can be installed, because the feed
 names one archive; a pinned older `MARU_VERSION` stops with a message that
 names the newest one. A stable release is also copied into a Beta feed that
 is behind it (spec 0045), so the Beta line accepts a stable version.
-`nightly` and `dev` are refused: their builds publish no source.
+Any other channel is refused.
 
 Both builds pack the source with `scripts/pack-server-source.sh`: `git
 archive` of the built commit, so only committed files go in, never an untracked

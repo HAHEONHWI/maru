@@ -303,21 +303,15 @@ export const system = defineMessages(
     'system.setup.pairingCodeEmpty': 'Enter the pairing code from maru device pair.',
     'system.updates.channel.stable': 'Stable',
     'system.updates.channel.beta': 'Beta',
-    'system.updates.channel.nightly': 'Nightly',
-    'system.updates.channelDescription.nightly':
-      'Follows signed builds from main on the public Nightly feed.',
     'system.updates.channelDescription.beta':
       'Follows Beta builds. Switching to Stable waits for the next tagged release.',
     'system.updates.channelDescription.stable':
-      'Follows tagged releases. Switching back from Beta or Nightly waits for the next stable release.',
+      'Follows tagged releases. Switching back from Beta waits for the next stable release.',
     'system.updates.title': 'Updates',
     'system.updates.desktop': 'Desktop updates',
     'system.updates.needsPackaged': 'Needs the packaged desktop app.',
     'system.updates.unavailable': 'Unavailable in the browser preview',
     'system.updates.build': 'Build',
-    'system.updates.nightlyBuildDescription':
-      'This install came from the Nightly feed (main), not a tagged release.',
-    'system.updates.nightlyBuild': 'Nightly build',
     'system.updates.betaBuildDescription':
       'This install came from the Beta feed, not a tagged release.',
     'system.updates.betaBuild': 'Beta build',
@@ -711,21 +705,15 @@ export const system = defineMessages(
     'system.setup.pairingCodeEmpty': 'maru device pair에서 받은 페어링 코드를 입력하세요.',
     'system.updates.channel.stable': '안정',
     'system.updates.channel.beta': '베타',
-    'system.updates.channel.nightly': '나이틀리',
-    'system.updates.channelDescription.nightly':
-      '공개 나이틀리 피드에서 main의 서명된 빌드를 받아요.',
     'system.updates.channelDescription.beta':
       '베타 빌드를 받아요. 안정으로 바꾸면 다음 정식 릴리스를 기다려요.',
     'system.updates.channelDescription.stable':
-      '정식 릴리스를 받아요. 베타나 나이틀리에서 돌아오면 다음 안정 릴리스를 기다려요.',
+      '정식 릴리스를 받아요. 베타에서 돌아오면 다음 안정 릴리스를 기다려요.',
     'system.updates.title': '업데이트',
     'system.updates.desktop': '데스크톱 업데이트',
     'system.updates.needsPackaged': '설치된 데스크톱 앱이 필요해요.',
     'system.updates.unavailable': '브라우저 미리보기에서는 쓸 수 없어요',
     'system.updates.build': '빌드',
-    'system.updates.nightlyBuildDescription':
-      '이 설치본은 정식 릴리스가 아니라 나이틀리 피드(main)에서 받았어요.',
-    'system.updates.nightlyBuild': '나이틀리 빌드',
     'system.updates.betaBuildDescription':
       '이 설치본은 정식 릴리스가 아니라 베타 피드에서 받았어요.',
     'system.updates.betaBuild': '베타 빌드',
