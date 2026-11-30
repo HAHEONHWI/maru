@@ -160,6 +160,7 @@ export function ComposerOverride({
   const status = modelListStatus(loaded, () => reload(true))
   const availability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
+  const defaultLabel = t('composer.default')
   const defaultDetail = view ? t('composer.recommendedModel') : null
   const [olderOpen, setOlderOpen] = useState<ReadonlySet<string>>(() => new Set())
   const models = foldedModelItems(view?.models ?? [], shownRef, olderOpen)
@@ -232,9 +233,10 @@ export function ComposerOverride({
                 value={DEFAULT_CHOICE}
                 className="menu-item choice-item"
                 disabled={loaded.status !== 'ready' || loaded.saving}
+                aria-label={defaultDetail ? `${defaultLabel} ${defaultDetail}` : defaultLabel}
               >
                 <span className="choice-text">
-                  <span className="menu-item-title">{t('composer.default')}</span>
+                  <span className="menu-item-title">{defaultLabel}</span>
                   {defaultDetail && <span className="choice-detail">{defaultDetail}</span>}
                 </span>
                 <DropdownMenu.ItemIndicator className="choice-check">
