@@ -1,5 +1,6 @@
-import { availableParallelism, freemem, loadavg, totalmem } from "node:os";
+import { availableParallelism, loadavg, totalmem } from "node:os";
 import type { DeviceCapacity } from "@chaeyn/maru-protocol";
+import { availableMemory } from "./available-memory.js";
 
 const BYTES_PER_GIGABYTE = 1024 ** 3;
 
@@ -10,7 +11,7 @@ export function readLocalCapacity(workers: number): CapacityReading {
     cores: Math.max(1, availableParallelism()),
     load: Math.max(0, loadavg()[0] ?? 0),
     totalMemory: totalmem(),
-    freeMemory: freemem(),
+    freeMemory: availableMemory(),
     workers,
   };
 }

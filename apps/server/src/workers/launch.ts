@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { cpus, freemem, homedir, loadavg } from "node:os";
+import { cpus, homedir, loadavg } from "node:os";
 import { join, posix } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Device, Params, Worker } from "@chaeyn/maru-protocol";
@@ -25,6 +25,7 @@ import { resolveWorkerModel } from "../models/tasks.js";
 import { readBot } from "../bots/bots.js";
 import { text } from "../db/rows.js";
 import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../devices/capacity.js";
+import { availableMemory } from "../devices/available-memory.js";
 import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
 import { agentProblem, listAgents } from "../agents/agents.js";
@@ -289,7 +290,7 @@ function loadPerCoreOf(device: Device, local: LocalCapacity | null): number | nu
 
 function localCapacityOf(host: PlaceHost): LocalCapacity {
   if (host.localCapacity !== undefined) return host.localCapacity();
-  return { freeMemory: freemem(), load: loadavg()[0] ?? 0, cores: cpus().length };
+  return { freeMemory: availableMemory(), load: loadavg()[0] ?? 0, cores: cpus().length };
 }
 
 function folderExists(host: PlaceHost, folder: string): boolean {
