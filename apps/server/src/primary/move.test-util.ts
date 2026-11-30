@@ -178,7 +178,10 @@ export function localTarget(target: TargetSide, bend: Bend): CarryTarget {
     run: fakeHost(bend.sealing ?? "systemd"),
   };
   return {
-    probe: () => probeTarget(probe),
+    probe: async () => ({
+      ...(await probeTarget(probe)),
+      freeBytes: 10 * 1024 ** 3,
+    }),
     prepare: () => prepareArrival(probe),
     receive: async ({ move, port, path, token }) => {
       await receiveBundle({
