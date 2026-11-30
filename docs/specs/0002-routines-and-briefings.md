@@ -102,7 +102,7 @@ Upcoming routines in the Activity tab shows the routines from `routine.list` as 
 | Run now | `routine.run` `{ id, key }` | Run now → confirmation Dialog → run |
 | Last run | `lastRun { at, result }` on the `routine` (the result is `ok` · `failed` · `quiet`) | Click the row name → go to the main conversation of the bot that has that routine card |
 
-Schedules are edited from Activity → Upcoming routines. There is no Settings → Briefings section.
+Schedules are edited from Activity → Upcoming routines. There is no Settings → Briefings section. Keyboard focus uses a neutral fill on routine names and weekly schedule day buttons.
 
 Plain-words schedule ↔ `weekly` schedule: parsed and assembled as a set of days + a list of `HH:MM` times. What is stored is a structured schedule, not a cron expression. The server has no cron parser (spec 0027 §2.5).
 

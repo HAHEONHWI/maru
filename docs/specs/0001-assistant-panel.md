@@ -88,6 +88,7 @@ What the assistant is doing is shown right inside the conversation.
 - While at least one Worker is running, an "N Workers" chip is shown above the composer.
 - Clicking a Worker line opens that Worker in the "Workers" tab of the right panel. It shows a back button, the Worker label, the task instruction (as a user bubble), and the steps and answer, and it updates live from `worker` events. The composer at the bottom ("Send follow-up to Worker.") sends to that Worker (`worker.steer`).
 - Tool input and output are only rendered, never executed. Long output is truncated.
+- Tool detail chevrons point right when closed and down when open. Keyboard focus emphasizes disclosure labels and icons.
 
 ### Delivery of a sent message
 

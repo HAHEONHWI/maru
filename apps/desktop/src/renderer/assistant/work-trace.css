@@ -1,14 +1,14 @@
 .assistant .work > .work-toggle:focus-visible,
 .assistant .step > .step-row:focus-visible {
+  --work-shimmer-base: color-mix(in srgb, var(--text-secondary), var(--text-primary));
   outline: none;
   background: transparent;
   color: var(--text-primary);
 }
 
-.assistant .work > .work-toggle:focus-visible,
-.step-row:focus-visible > .step-title {
-  text-decoration: underline;
-  text-underline-offset: 0.17em;
+.work-toggle:focus-visible > :is(.icon, .work-toggle-icon),
+.step-row:focus-visible > .icon {
+  color: inherit;
 }
 
 .work > .work-body {
@@ -84,11 +84,19 @@
     color: var(--text-secondary);
     animation: none;
   }
+
+  .work > .work-toggle:focus-visible > .work-toggle-label,
+  .step > .step-row:focus-visible > .step-title {
+    color: inherit;
+  }
 }
 
 @media (forced-colors: active) {
   .assistant .work > .work-toggle:focus-visible,
+  .assistant .work-step-group-toggle:focus-visible,
   .assistant .step > .step-row:focus-visible {
+    outline: var(--hairline) solid CanvasText;
+    outline-offset: var(--focus-ring-offset);
     color: CanvasText;
     forced-color-adjust: auto;
   }
