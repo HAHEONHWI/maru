@@ -303,6 +303,7 @@ export const STATES = [
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
   { id: "sidebar-no-update", scenario: "default", enter: null },
   { id: "sidebar-update-ready", scenario: "update-ready", enter: null },
+  { id: "sidebar-update-downloading", scenario: "update-downloading", enter: null },
   {
     id: "sidebar-update-server-behind",
     scenario: "update-server-behind",
@@ -939,6 +940,7 @@ export const SCENARIOS = {
   wide: { messages: 0, query: { fakeWide: "1" } },
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
+  "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {
     messages: 0,
     query: { fakeUpdate: "server-behind" },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { UpdaterSnapshot } from '../../shared/updater'
 import { useAssistantState } from './context'
 import { Icon } from './icons'
@@ -16,31 +16,93 @@ import { Hint } from './ui'
 
 type HintSide = 'top' | 'right'
 
-function fakeUpdate(): SidebarUpdate | null {
+function fakeUpdate(): ReturnType<typeof fakeSidebarUpdate> {
   return typeof window === 'undefined' ? null : fakeSidebarUpdate(window.location.search)
 }
 
-function useOfferedUpdate(fake: SidebarUpdate | null): SidebarUpdate | null {
-  const [live, setLive] = useState<SidebarUpdate | null>(null)
+function useOfferedUpdate(fake: ReturnType<typeof fakeSidebarUpdate>) {
+  const [live, setLive] = useState<{ update: SidebarUpdate | null; percent: number | null }>({
+    update: null,
+    percent: null,
+  })
   useEffect(() => {
     if (fake) return
     const api = window.maru?.updater
     if (!api) return
     let active = true
+    let receivedChange = false
     let previous: SidebarUpdate | null = null
     const apply = (snapshot: UpdaterSnapshot) => {
       if (!active) return
       previous = nextSidebarUpdate(previous, snapshot)
-      setLive(previous)
+      setLive({
+        update: previous,
+        percent:
+          snapshot.gate.kind !== 'forced' && snapshot.status.kind === 'downloading'
+            ? Math.floor(snapshot.status.percent)
+            : null,
+      })
     }
-    void api.get().then(apply)
-    const stop = api.onChange(apply)
+    const stop = api.onChange((snapshot) => {
+      receivedChange = true
+      apply(snapshot)
+    })
+    void api.get().then((snapshot) => {
+      if (!receivedChange) apply(snapshot)
+    })
     return () => {
       active = false
       stop()
     }
   }, [fake])
-  return fake ?? live
+  return fake ? { update: fake, percent: fake.percent ?? null } : live
+}
+
+const DOWNLOAD_COUNT_MS = 220
+
+function DownloadPercentage({ percent }: { percent: number }) {
+  const [shown, setShown] = useState(percent)
+  const current = useRef(percent)
+
+  useEffect(() => {
+    const start = current.current
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    const show = (value: number) => {
+      current.current = value
+      setShown(Math.floor(value))
+    }
+    if (motion?.matches || percent <= start) {
+      show(percent)
+      return
+    }
+
+    let frame = 0
+    let startedAt: number | undefined
+    const tick = (now: number) => {
+      startedAt ??= now
+      const elapsed = Math.min(1, (now - startedAt) / DOWNLOAD_COUNT_MS)
+      const eased = 1 - (1 - elapsed) ** 3
+      show(Math.min(percent, start + (percent - start) * eased))
+      if (elapsed < 1) frame = requestAnimationFrame(tick)
+    }
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) return
+      cancelAnimationFrame(frame)
+      show(percent)
+    }
+    frame = requestAnimationFrame(tick)
+    motion?.addEventListener?.('change', onMotionChange)
+    return () => {
+      cancelAnimationFrame(frame)
+      motion?.removeEventListener?.('change', onMotionChange)
+    }
+  }, [percent])
+
+  return (
+    <span className="sidebar-update-percent" aria-hidden="true">
+      {shown}%
+    </span>
+  )
 }
 
 async function workspaceRunning(): Promise<boolean> {
@@ -56,8 +118,9 @@ async function workspaceRunning(): Promise<boolean> {
 
 export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide }) {
   const translate = useT()
+  const progressId = useId()
   const fake = fakeUpdate()
-  const update = useOfferedUpdate(fake)
+  const { update, percent } = useOfferedUpdate(fake)
   const state = useAssistantState()
   const [busy, setBusy] = useState(false)
   const [warning, setWarning] = useState(false)
@@ -114,26 +177,37 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
     [fake, state, update],
   )
 
-  if (!update) return null
+  if (!update && percent === null) return null
+  const actionLabel = translate('sidebar.update.update')
+  const progressLabel =
+    percent === null ? undefined : translate('system.updates.status.downloading', { percent })
 
   return (
     <>
-      <Hint label={sidebarUpdateLabel(update)} side={hintSide}>
+      <Hint label={update ? sidebarUpdateLabel(update) : actionLabel} side={hintSide}>
         <button
           type="button"
           className="sidebar-footer-update"
-          aria-label={translate('sidebar.update.update')}
-          aria-busy={busy}
-          disabled={busy}
+          aria-label={actionLabel}
+          aria-describedby={progressLabel ? progressId : undefined}
+          aria-busy={busy || percent !== null}
+          disabled={busy || !update}
           onClick={() => void go(false)}
         >
-          {busy ? (
+          {percent !== null ? (
+            <DownloadPercentage percent={percent} />
+          ) : busy ? (
             <span className="spinner" aria-hidden="true" />
           ) : (
             <Icon name="cloudDownload" size={18} />
           )}
         </button>
       </Hint>
+      {progressLabel && (
+        <span id={progressId} className="sr-only">
+          {progressLabel}
+        </span>
+      )}
       {dialog ? (
         <OptionalUpdateDialog
           text={problem ?? translate('sidebar.update.newerReady')}

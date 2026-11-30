@@ -45,12 +45,14 @@ export function sidebarUpdateLabel(update: SidebarUpdate): string {
   return update.target === 'server' ? `Maru Server ${update.version}` : update.version
 }
 
-export function fakeSidebarUpdate(search: string): SidebarUpdate | null {
+export function fakeSidebarUpdate(search: string): (SidebarUpdate & { percent?: number }) | null {
   const params = new URLSearchParams(search)
   if (params.get('fake') !== '1') return null
   switch (params.get('fakeUpdate')) {
     case 'ready':
       return { version: FAKE_SIDEBAR_UPDATE_VERSION, target: 'app' }
+    case 'downloading':
+      return { version: FAKE_SIDEBAR_UPDATE_VERSION, target: 'app', percent: 58 }
     case 'server-behind':
       return { version: FAKE_SIDEBAR_UPDATE_VERSION, target: 'server' }
     default:

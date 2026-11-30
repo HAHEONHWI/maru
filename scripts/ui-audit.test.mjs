@@ -117,6 +117,7 @@ test("every state has a unique id and a known scenario", () => {
         "wide",
         "line-breaks",
         "update-ready",
+        "update-downloading",
         "update-server-behind",
         "uuid-bots",
         "memory-empty",
@@ -160,6 +161,14 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(updateReady?.scenario, "update-ready");
   assert.equal(updateReady?.enter, null);
   assert.equal(SCENARIOS["update-ready"]?.query?.fakeUpdate, "ready");
+  const downloading = STATES.find(
+    (state) => state.id === "sidebar-update-downloading",
+  );
+  assert.equal(downloading?.scenario, "update-downloading");
+  assert.equal(
+    SCENARIOS["update-downloading"]?.query?.fakeUpdate,
+    "downloading",
+  );
   const serverBehind = STATES.find(
     (state) => state.id === "sidebar-update-server-behind",
   );

@@ -222,10 +222,12 @@ when those secrets are absent. That workflow is not the public stable release. T
   ready, an optional feed update, or app and server on different versions,
   spec [0048](0048-joint-update.md)), a primary cloud-download button takes
   the Connect apps slot. It is the only update control; there is no banner at
-  the top of the window in any state. The tooltip is the version. One click
-  turns the icon into a spinner and runs the check, download, and restart
-  flow (spec [0045](0045-shared-release.md)). The spinner stays until the app
-  quits. On failure the icon comes back and a dialog shows the error.
+  the top of the window in any state. The tooltip is the version when known.
+  While downloading, the button counts up to the reported whole percentage.
+  With reduced motion, the number updates immediately. One click runs the
+  check, download, and restart flow (spec [0045](0045-shared-release.md)).
+  Stages without progress use a spinner. On failure the icon comes back and
+  a dialog shows the error.
 - Restart with active assistant or workspace runs opens a confirm dialog.
 - Settings → General → Updates: channel segmented control (Stable / Beta),
   automatic-check Switch, "Check for updates" button, short status line, and a
