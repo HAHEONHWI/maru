@@ -20,9 +20,15 @@ Write a link as [[Name]], the note's file name without `.md`. Use [[Folder/Name]
 
 Use add_to_inbox to append a dated entry to Inbox.md. Do not create a second inbox.
 
+## Daily notes and templates
+
+Use `daily_note` for today's daily note, or pass `date` as `YYYY-MM-DD`. Pass `text` to append a line. The note is created from the vault's daily note template when it is missing, at the folder and name the vault's daily notes settings give.
+
+To start a new note from a template, pass `template` with its name to `write_document`. `{{title}}`, `{{date}}`, `{{time}}`, and `{{date:FORMAT}}` are filled in.
+
 ## Moving and deleting
 
-`move_document` and `delete_document` wait for the person's approval. A deleted note goes to the vault's `.trash` folder.
+`move_document` and `delete_document` wait for the person's approval. Moving a note updates every link to it in the same commit, so do not fix links by hand afterwards. Links in `ambiguousLinks` were left alone because two notes share that name; tell the person or link with [[Folder/Name]]. A deleted note goes to the vault's `.trash` folder.
 
 ## Memory
 
