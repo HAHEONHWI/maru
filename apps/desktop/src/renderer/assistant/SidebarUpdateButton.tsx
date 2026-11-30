@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { UpdaterSnapshot } from '../../shared/updater'
 import { useAssistantState } from './context'
 import { Icon } from './icons'
@@ -118,6 +118,7 @@ async function workspaceRunning(): Promise<boolean> {
 
 export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide }) {
   const translate = useT()
+  const progressId = useId()
   const fake = fakeUpdate()
   const { update, percent } = useOfferedUpdate(fake)
   const state = useAssistantState()
@@ -188,7 +189,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
           type="button"
           className="sidebar-footer-update"
           aria-label={actionLabel}
-          aria-description={progressLabel}
+          aria-describedby={progressLabel ? progressId : undefined}
           aria-busy={busy || percent !== null}
           disabled={busy || !update}
           onClick={() => void go(false)}
@@ -202,6 +203,11 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
           )}
         </button>
       </Hint>
+      {progressLabel && (
+        <span id={progressId} className="sr-only">
+          {progressLabel}
+        </span>
+      )}
       {dialog ? (
         <OptionalUpdateDialog
           text={problem ?? translate('sidebar.update.newerReady')}
