@@ -446,19 +446,10 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     await h.chat.send({ sessionKey: KEY, text: 'Long job', attachments: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
     await h.chat.send({ sessionKey: KEY, text: 'Later', attachments: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'Do this instead', attachments: [] })
 
-    const sent = await h.chat.send({
-      sessionKey: KEY,
-      text: 'Do this instead',
-      attachments: [],
-      queueMode: 'interrupt',
-    })
-    expect(sent).toEqual({ ok: true, runId: 'turn-id-3' })
+    expect(await h.chat.queue(KEY, { kind: 'send-now', turnId: 'turn-id-3' })).toEqual({ ok: true })
     expect(h.server.requests.some((request) => request.method === 'conversation.stop')).toBe(false)
-    expect(h.server.requests.at(-1)).toMatchObject({
-      method: 'conversation.send',
-      params: { id: 'id-3', text: 'Do this instead', interrupt: true },
-    })
     await until(() => h.lastRun('turn-id-3')?.state === 'running')
     expect(h.lastRun('turn-id-1')?.state).toBe('aborted')
     expect(h.server.turn('turn-id-1').state).toBe('interrupted')
@@ -472,6 +463,63 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
 
     h.server.reply('turn-id-3', 'Done instead')
     await until(() => h.lastRun('turn-id-2')?.state === 'running')
+  })
+
+  it('lists a message the server queued behind a bot-started turn and sends it now', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    const botTurn = h.server.startTurn(CONVERSATION, 'bot')
+    await until(() => h.lastRun(botTurn.id)?.state === 'running')
+
+    await h.chat.send({ sessionKey: KEY, text: 'Stop and do this', attachments: [] })
+    const queued = () =>
+      h.pushes.flatMap((push) => (push.type === 'queue' && push.sessionKey === KEY ? [push] : []))
+    await until(() => queued().at(-1)?.items.length === 1)
+    expect(queued().at(-1)?.items).toEqual([
+      { turnId: 'turn-id-1', messageId: 'id-1', text: 'Stop and do this' },
+    ])
+
+    expect(await h.chat.queue(KEY, { kind: 'send-now', turnId: 'turn-id-1' })).toEqual({ ok: true })
+    expect(h.server.requests.at(-1)).toMatchObject({
+      method: 'conversation.queue.sendNow',
+      params: { conversation: CONVERSATION, turn: 'turn-id-1' },
+    })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+    expect(h.lastRun(botTurn.id)?.state).toBe('aborted')
+    expect(queued().at(-1)?.items).toEqual([])
+  })
+
+  it('reads the server queue when a chat opens, so a reconnect shows what is waiting', async () => {
+    const server = await start()
+    server.startTurn(CONVERSATION, 'wake')
+    server.userMessage(CONVERSATION, 'waiting-1', 'Queued while away')
+    const h = await setup(server)
+    await h.chat.openSession(KEY)
+    await until(() =>
+      h.pushes.some(
+        (push) =>
+          push.type === 'queue' && push.items.map((item) => item.messageId).join() === 'waiting-1',
+      ),
+    )
+  })
+
+  it('edits, moves, and removes waiting turns through the server', async () => {
+    const h = await setup()
+    h.server.startTurn(CONVERSATION, 'worker')
+    h.server.userMessage(CONVERSATION, 'w-1', 'one')
+    h.server.userMessage(CONVERSATION, 'w-2', 'two')
+
+    expect(await h.chat.queue(KEY, { kind: 'edit', turnId: 'turn-w-1', text: 'uno' })).toEqual({
+      ok: true,
+    })
+    expect(await h.chat.queue(KEY, { kind: 'move', turnId: 'turn-w-2', index: 0 })).toEqual({
+      ok: true,
+    })
+    expect(h.server.queue(CONVERSATION).map((item) => item.text)).toEqual(['two', 'uno'])
+    expect(await h.chat.queue(KEY, { kind: 'remove', turnId: 'turn-w-2' })).toEqual({ ok: true })
+    expect(h.server.queue(CONVERSATION).map((item) => item.text)).toEqual(['uno'])
+    const refused = await h.chat.queue(KEY, { kind: 'send-now', turnId: 'turn-w-2' })
+    expect(refused.ok).toBe(false)
   })
 
   it('sends a reply link and draws the quote from the user row', async () => {

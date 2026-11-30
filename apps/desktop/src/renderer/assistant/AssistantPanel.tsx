@@ -34,7 +34,7 @@ import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import type { LastChatStore } from './lastChat'
 import { botConnection, useMaruServerView } from './connection'
-import { useQueueDispatch } from './queueDispatch'
+import { useLegacyQueueFlush } from './legacyQueue'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
@@ -85,7 +85,7 @@ function Panel() {
   }
 
   useEffect(() => store.start(), [store])
-  useQueueDispatch(store, botConnection(state.index, serverView).connected)
+  useLegacyQueueFlush(store, botConnection(state.index, serverView).connected)
   useEffect(() => appearanceStore.start(), [])
   useEffect(() => notificationSettingsStore.start(), [])
   useEffect(() => {

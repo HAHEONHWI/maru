@@ -102,6 +102,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       wideReply: query.get('fakeWide') === '1',
       lineBreaks: query.get('fakeLines') === '1',
       uuidBots: query.get('fakeUuidBots') === '1',
+      queued: query.get('fakeQueue') === '1',
       server: fakeServerStatus(query),
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),

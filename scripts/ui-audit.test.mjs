@@ -78,6 +78,7 @@ test("every state has a unique id and a known scenario", () => {
     assert.ok(
       [
         "default",
+        "queue",
         "long",
         "group",
         "server",
@@ -196,8 +197,12 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(gridImg?.scenario, "default");
   assert.deepEqual(gridImg?.enter, ["bot-image", 5]);
   const queueEdit = STATES.find((state) => state.id === "queue-edit");
-  assert.equal(queueEdit?.scenario, "default");
+  assert.equal(queueEdit?.scenario, "queue");
   assert.deepEqual(queueEdit?.enter, ["queue-edit", 2]);
+  const queueStrip = STATES.find((state) => state.id === "queue-strip");
+  assert.equal(queueStrip?.scenario, "queue");
+  assert.deepEqual(queueStrip?.enter, ["queue", 2]);
+  assert.equal(SCENARIOS.queue?.query?.fakeQueue, "1");
   const newTeam = STATES.find((state) => state.id === "new-team");
   assert.equal(newTeam?.scenario, "default");
   assert.deepEqual(newTeam?.enter, ["click", "button[aria-label='New team']"]);

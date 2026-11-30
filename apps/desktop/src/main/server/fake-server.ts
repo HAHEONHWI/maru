@@ -51,6 +51,7 @@ import {
   type Move,
   type MovedTo,
   type Params,
+  type QueuedItem,
   type RequestFrame,
   type Result,
   type Routine,
@@ -1189,7 +1190,62 @@ export class FakeMaruServer {
       ...(options.replyTo ? { replyTo: options.replyTo } : {}),
     })
     this.#store({ event: 'turn', seq: 0, data: turn })
+    if (busy) this.#emitQueue(conversation)
     return turn
+  }
+
+  startTurn(conversation: string, trigger: Turn['trigger']): Turn {
+    const turn: Turn = {
+      id: `turn-${randomUUID()}`,
+      conversation,
+      trigger,
+      state: 'running',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+    }
+    this.#setTurn(turn)
+    return turn
+  }
+
+  queue(conversation: string): QueuedItem[] {
+    return this.#waiting(conversation)
+      .flatMap((turn) => {
+        if (turn.trigger !== 'user') return []
+        const row = this.messages(conversation).find(
+          (candidate) =>
+            candidate.turn === turn.id && candidate.kind === 'user' && !candidate.replaced,
+        )
+        if (!row || row.kind !== 'user') return []
+        return [
+          {
+            turn: turn.id,
+            message: row.id,
+            text: row.text,
+            attachments: row.attachments,
+            createdAt: row.createdAt,
+            editedAt: null,
+          },
+        ]
+      })
+      .map((item, position) => ({ ...item, position }))
+  }
+
+  #emitQueue(conversation: string): void {
+    this.#store({
+      event: 'conversation.queue',
+      seq: 0,
+      data: { conversation, items: this.queue(conversation) },
+    })
+  }
+
+  #queued(conversation: string, turnId: string): Turn | null {
+    const turn = this.#turns.get(turnId)
+    return turn?.conversation === conversation && turn.state === 'queued' && turn.trigger === 'user'
+      ? turn
+      : null
   }
 
   delta(turnId: string, message: string, text: string): void {
@@ -1278,11 +1334,13 @@ export class FakeMaruServer {
       })
     }
     this.#setTurn({ ...turn, state, partial: null, endedAt: this.#at() })
+    if (turn.state === 'queued') this.#emitQueue(turn.conversation)
     if (!claim) return
     const [next, ...rest] = this.#waiting(turn.conversation)
     if (!next) return
     this.#setTurn({ ...next, state: 'running', startedAt: this.#at() })
     rest.forEach((waiting, index) => this.#setTurn({ ...waiting, position: index + 1 }))
+    this.#emitQueue(turn.conversation)
   }
 
   connectors(): Connector[] {
@@ -1930,6 +1988,60 @@ export class FakeMaruServer {
         if (current?.kind !== 'team') return fail('not_found', `no team ${request.params.id}`)
         this.deleteTeam(request.params.id)
         return { ok: true, result: {} }
+      }
+      case 'conversation.queue.list': {
+        const { conversation } = request.params
+        if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        return { ok: true, result: { items: this.queue(conversation) } }
+      }
+      case 'conversation.queue.edit': {
+        const { conversation, turn, text } = request.params
+        if (!this.#queued(conversation, turn)) return fail('conflict', `turn ${turn} is not queued`)
+        const row = this.messages(conversation).find(
+          (candidate) => candidate.turn === turn && candidate.kind === 'user',
+        )
+        if (row) this.updateRow(row.id, { text })
+        this.#emitQueue(conversation)
+        const item = this.queue(conversation).find((candidate) => candidate.turn === turn)
+        if (!item) return fail('conflict', `turn ${turn} left the queue`)
+        return { ok: true, result: item }
+      }
+      case 'conversation.queue.remove': {
+        const { conversation, turn } = request.params
+        if (!this.#queued(conversation, turn)) return fail('conflict', `turn ${turn} is not queued`)
+        this.#setTurn({ ...this.turn(turn), state: 'stopped', endedAt: this.#at() })
+        this.#emitQueue(conversation)
+        return { ok: true, result: {} }
+      }
+      case 'conversation.queue.move': {
+        const { conversation, turn, index } = request.params
+        const moved = this.#queued(conversation, turn)
+        if (!moved) return fail('conflict', `turn ${turn} is not queued`)
+        const waiting = this.#waiting(conversation).filter((candidate) => candidate.id !== turn)
+        waiting.splice(Math.min(index, waiting.length), 0, moved)
+        for (const candidate of waiting) {
+          this.#turns.delete(candidate.id)
+          this.#turns.set(candidate.id, candidate)
+        }
+        this.#emitQueue(conversation)
+        return { ok: true, result: { items: this.queue(conversation) } }
+      }
+      case 'conversation.queue.sendNow': {
+        const { conversation, turn } = request.params
+        const waiting = this.#queued(conversation, turn)
+        if (!waiting) return fail('conflict', `turn ${turn} is not queued`)
+        for (const running of [...this.#turns.values()]) {
+          if (
+            running.conversation === conversation &&
+            running.state === 'running' &&
+            running.trigger !== 'routine'
+          ) {
+            this.endTurn(running.id, 'interrupted', false)
+          }
+        }
+        this.#setTurn({ ...waiting, state: 'running', startedAt: this.#at() })
+        this.#emitQueue(conversation)
+        return { ok: true, result: { turn } }
       }
       case 'conversation.stop':
         for (const turn of [...this.#turns.values()]) {

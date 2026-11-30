@@ -51,20 +51,19 @@ import {
 } from './workerView'
 import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
-import { messageQueueStore } from './messageQueueModel'
-import { sendQueuedNow } from './queueDispatch'
 import { directMentionMembers } from './directMentions'
 import { EMPTY_MENTION_MEMBERS, type MentionTarget, type MessageActions } from './thread-context'
 import { messageTargets, replyQuote, replyRef } from './messages'
 import {
   openSessionKey,
-  selectActiveRun,
   selectAgents,
   selectCurrentAgent,
   selectOpenSubagent,
+  selectQueue,
   selectRunningSubagentCount,
   selectTimeline,
   selectTranscript,
+  selectWorking,
   type ComposeIntent,
   type SendOptions,
 } from './store'
@@ -417,7 +416,8 @@ export function Conversation({
     [store],
   )
   const openKey = openSessionKey(state)
-  const running = selectActiveRun(state, openKey) !== null
+  const running = selectWorking(state, openKey)
+  const queued = selectQueue(state, openKey)
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
   const link = botConnection(state.index, serverView)
@@ -677,8 +677,8 @@ export function Conversation({
             )}
             {openKey && (
               <MessageQueue
-                sessionKey={openKey}
-                onSendNow={(id) => sendQueuedNow(store, openKey, id)}
+                items={queued}
+                onAction={(action) => void store.queue(openKey, action)}
               />
             )}
             <ChatComposer
@@ -696,10 +696,6 @@ export function Conversation({
               uploads={store}
               onSend={(text, files) => {
                 markDockSeen()
-                if (running && openKey) {
-                  messageQueueStore.enqueue(openKey, text, files)
-                  return
-                }
                 void store.send(text, files, undefined, sendOptions(compose))
               }}
               onAbort={() => void store.abort()}

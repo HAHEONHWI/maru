@@ -2,7 +2,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -10,26 +9,12 @@ import {
 } from 'react'
 import { useT } from '../i18n'
 import { Icon } from './icons'
-import {
-  messageQueueStore,
-  type MessageQueueStore,
-  type QueuedMessage,
-  type SessionQueue,
-} from './messageQueueModel'
+import type { QueueAction, QueuedMessage } from '../../shared/assistant'
 import { IconButton } from './ui'
 
 type Props = {
-  sessionKey: string
-  store?: MessageQueueStore
-  onSendNow(id: string): void
-}
-
-function useSessionQueue(sessionKey: string, store: MessageQueueStore): SessionQueue {
-  return useSyncExternalStore(
-    store.subscribe,
-    () => store.get(sessionKey),
-    () => store.get(sessionKey),
-  )
+  items: readonly QueuedMessage[]
+  onAction(action: QueueAction): void
 }
 
 function QueueRow({
@@ -106,7 +91,7 @@ function QueueRow({
     dragFromRef.current = index
     event.currentTarget.closest('.message-queue-item')?.setAttribute('data-dragging', 'true')
     event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', item.id)
+    event.dataTransfer.setData('text/plain', item.turnId)
   }
 
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -213,15 +198,16 @@ function QueueRow({
   )
 }
 
-export function MessageQueue({
-  sessionKey,
-  store = messageQueueStore,
-  onSendNow,
-}: Props): ReactNode {
+export function MessageQueue({ items: queue, onAction }: Props): ReactNode {
   const t = useT()
-  const queue = useSessionQueue(sessionKey, store)
   const dragFromRef = useRef<number | null>(null)
   if (queue.length === 0) return null
+  const move = (from: number, to: number) => {
+    const moved = queue[from]
+    if (moved && to >= 0 && to < queue.length && to !== from) {
+      onAction({ kind: 'move', turnId: moved.turnId, index: to })
+    }
+  }
 
   return (
     <div className="message-queue" data-testid="message-queue">
@@ -234,16 +220,16 @@ export function MessageQueue({
       <div className="message-queue-list" role="listbox" aria-label={t('composer.queue.label')}>
         {queue.map((item, index) => (
           <QueueRow
-            key={item.id}
+            key={item.turnId}
             item={item}
             index={index}
             total={queue.length}
             dragFromRef={dragFromRef}
-            onEdit={(text) => store.updateText(sessionKey, item.id, text)}
-            onRemove={() => store.remove(sessionKey, item.id)}
-            onMove={(delta) => store.move(sessionKey, item.id, delta)}
-            onReorder={(from, to) => store.reorder(sessionKey, from, to)}
-            onSendNow={() => onSendNow(item.id)}
+            onEdit={(text) => onAction({ kind: 'edit', turnId: item.turnId, text })}
+            onRemove={() => onAction({ kind: 'remove', turnId: item.turnId })}
+            onMove={(delta) => move(index, index + delta)}
+            onReorder={move}
+            onSendNow={() => onAction({ kind: 'send-now', turnId: item.turnId })}
           />
         ))}
       </div>
