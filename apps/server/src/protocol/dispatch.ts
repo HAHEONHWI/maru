@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { MIN_DESKTOP_VERSION, type MethodName, type Params, type RequestFrame, type ResponseFrame, type Result } from "@chaeyn/maru-protocol";
 import { serverVersion } from "../release/version.js";
 import type { SelfUpdate } from "../release/update.js";
-import { addAccount, listAccounts, removeAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
+import { addAccount, listAccounts, removeAccount, renameAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
 import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
@@ -288,6 +288,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return account;
   },
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
+  "account.rename": ({ db, now }, _caller, params) => renameAccount(db, params.id, params.label, now().toISOString()),
   "account.test": ({ db, secrets, fetch, now, log }, _caller, params) =>
     testAccount(db, secrets, fetch, params.id, now().toISOString(), log),
   "account.signIn": (services, _caller, params) => signIn(services, params),

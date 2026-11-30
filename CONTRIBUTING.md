@@ -4,7 +4,7 @@ Thanks for your interest! Maru is pre-alpha and has one maintainer. Issues and p
 
 ## Feedback
 
-Questions, ideas, and first impressions go to the Maru Discord: DISCORD_INVITE_URL. Bugs and feature requests go to [GitHub issues](https://github.com/chaeyn/maru/issues/new/choose) (bug, feature, and task templates).
+Questions, ideas, and first impressions go to [GitHub Discussions](https://github.com/chaeyn/maru/discussions). Bugs and feature requests go to [GitHub issues](https://github.com/chaeyn/maru/issues/new/choose) (bug, feature, and task templates).
 
 ## Find something to work on
 

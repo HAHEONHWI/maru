@@ -12,8 +12,7 @@ import {
   insertExchangeLimit,
   logSkippedExchange,
 } from "../bots/exchange-cap.js";
-import { insertMessage } from "../conversations/messages.js";
-import { queuePlace } from "../conversations/queue.js";
+import { insertMessage, queuePlace } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
 import { onBotTurnEnded, startTurn, type LoopHost } from "../loop/engine.js";

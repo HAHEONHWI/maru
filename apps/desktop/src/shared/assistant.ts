@@ -296,6 +296,7 @@ export type Message = {
   handoff?: { bot: string; name: string; brief: string; conversation: string }
   handoffReply?: { bot: string; name: string; conversation: string }
   handoffInbound?: boolean
+  queuePosition?: number
 }
 
 export type BotExchange = {

@@ -3,9 +3,7 @@ import type { Params, QueuedItem, Result } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
-import { readProtocolMessage, readProtocolTurn } from "./messages.js";
-
-export const QUEUE_ORDER = "COALESCE(turns.queue_order, turns.rowid) ASC, turns.rowid ASC";
+import { QUEUE_ORDER, readProtocolMessage, readProtocolTurn } from "./messages.js";
 
 const QUEUE_SQL = `
 SELECT turns.id AS turn_id, messages.id AS message_id,
@@ -49,21 +47,11 @@ export function listQueue(db: DatabaseSync, conversationId: string): QueuedItem[
   return items;
 }
 
-export function queuePlace(db: DatabaseSync, turnId: string): { readonly position: number; readonly behind?: string } | null {
+export function noteQueueMoved(db: DatabaseSync, conversationId: string, now: string): void {
   const rows = db
-    .prepare(
-      `SELECT id, queued FROM turns
-       WHERE conversation_id = (SELECT conversation_id FROM turns WHERE id = ?)
-         AND status = 'running' AND trigger != 'routine'
-       ORDER BY queued ASC, ${QUEUE_ORDER}`,
-    )
-    .all(turnId);
-  const index = rows.findIndex((row) => text(row, "id") === turnId);
-  const target = rows[index];
-  if (target === undefined || int(target, "queued") === 0) return null;
-  const running = rows.filter((row) => int(row, "queued") === 0).length;
-  const ahead = rows[index - 1];
-  return { position: index - running + 1, ...(ahead === undefined ? {} : { behind: text(ahead, "id") }) };
+    .prepare("SELECT id FROM turns WHERE conversation_id = ? AND status = 'running' AND queued = 1")
+    .all(conversationId);
+  for (const row of rows) appendEvent(db, { type: "turn", ref: text(row, "id"), createdAt: now });
 }
 
 export function readQueue(db: DatabaseSync, params: Params<"conversation.queue.list">): Result<"conversation.queue.list"> {
@@ -103,6 +91,7 @@ export function removeQueued(db: DatabaseSync, params: Params<"conversation.queu
       appendEvent(db, { type: "turn", ref: params.turn, createdAt: now });
       appendEvent(db, { type: "conversation", ref: params.conversation, createdAt: now });
       appendEvent(db, { type: "queue", ref: params.conversation, createdAt: now });
+      noteQueueMoved(db, params.conversation, now);
       return {};
     }),
   );
@@ -120,6 +109,7 @@ export function moveQueued(db: DatabaseSync, params: Params<"conversation.queue.
       const update = db.prepare("UPDATE turns SET queue_order = ? WHERE id = ?");
       moved.forEach((row, slot) => update.run(rows[slot]?.sortKey ?? row.sortKey, row.turnId));
       appendEvent(db, { type: "queue", ref: params.conversation, createdAt: now });
+      noteQueueMoved(db, params.conversation, now);
       return { items: listQueue(db, params.conversation) };
     }),
   );

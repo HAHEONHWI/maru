@@ -8,7 +8,7 @@ import type { Agent, AssistantApi, AssistantIndex, Message } from '../../shared/
 import { avatarColor } from '../../shared/agent-appearance'
 import { parseGroupMentions, routeGroupPost, type GroupMemberName } from '../../shared/groupRouting'
 import { agentAppearanceStore } from './agentAppearance'
-import { Composer } from './Composer'
+import { Composer, type ComposerIntent } from './Composer'
 import { Conversation } from './Conversation'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import { createBotGroup, resetBotGroupsCache } from './groups'
@@ -267,6 +267,123 @@ function cssBlock(css: string, selector: string): string {
   if (end < 0) throw new Error(`unclosed block for ${selector}`)
   return squashed.slice(start, end)
 }
+
+describe('Composer mention deletion', () => {
+  const ROSTER: GroupMemberName[] = [
+    ...MEMBERS,
+    { id: 'pm', name: 'Maru PM', displayName: 'Maru PM' },
+    { id: 'planner', name: '기획 담당', displayName: '기획 담당' },
+  ]
+
+  function renderEditComposer(text: string) {
+    const composer = (intent: ComposerIntent | null) => (
+      <Composer
+        placeholder="Edit message"
+        running={false}
+        disabled={false}
+        mentionMembers={ROSTER}
+        intent={intent}
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+      />
+    )
+    const { rerender } = render(composer(null), {
+      wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider>,
+    })
+    rerender(composer({ kind: 'edit', id: 'm1', text }))
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit message' })
+    expect(input.value).toBe(text)
+    return input
+  }
+
+  function pickPm(input: HTMLTextAreaElement, before = '') {
+    typeInto(input, `${before}@Maru`)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe(`${before}@Maru PM `)
+  }
+
+  it('removes a picked mention and its space with one Backspace', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    pickPm(input)
+
+    const stays = fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(stays).toBe(false)
+    expect(input.value).toBe('')
+    expect(document.querySelector('.composer-highlight .mention-ink')).toBeNull()
+  })
+
+  it('removes the whole mention on Backspace inside it and on Delete before it', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    typeInto(input, 'hi @Maru PM there')
+    input.setSelectionRange(6, 6)
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(input.value).toBe('hi there')
+    expect(input.selectionStart).toBe(3)
+
+    typeInto(input, 'hi @Maru PM there', 3)
+    fireEvent.keyDown(input, { key: 'Delete' })
+    expect(input.value).toBe('hi there')
+  })
+
+  it('leaves Backspace before and Delete after a mention to the browser', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    typeInto(input, 'hi @Maru PM there', 3)
+    expect(fireEvent.keyDown(input, { key: 'Backspace' })).toBe(true)
+    typeInto(input, 'hi @Maru PM there', 11)
+    expect(fireEvent.keyDown(input, { key: 'Delete' })).toBe(true)
+    expect(input.value).toBe('hi @Maru PM there')
+  })
+
+  it('removes the whole mention when a selection covers part of it', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    typeInto(input, 'hi @Maru PM there')
+    input.setSelectionRange(1, 6)
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(input.value).toBe('h there')
+  })
+
+  it('ignores Backspace while an IME is composing', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    pickPm(input)
+    expect(fireEvent.keyDown(input, { key: 'Backspace', isComposing: true })).toBe(true)
+    expect(input.value).toBe('@Maru PM ')
+  })
+
+  it('removes a Hangul bot name as one unit', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    typeInto(input, '안녕 @기획 담당 반가워', 9)
+    expect(input.selectionStart).toBe(9)
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(input.value).toBe('안녕 반가워')
+  })
+
+  it('moves the caret over a mention with arrow keys and out of it on click', () => {
+    const { input } = renderGroupComposer(ROSTER)
+    input.focus()
+    typeInto(input, 'hi @Maru PM there', 11)
+    fireEvent.keyDown(input, { key: 'ArrowLeft' })
+    expect(input.selectionStart).toBe(3)
+    fireEvent.keyDown(input, { key: 'ArrowRight' })
+    expect(input.selectionStart).toBe(11)
+
+    input.setSelectionRange(5, 5)
+    fireEvent.click(input)
+    expect(input.selectionStart).toBe(3)
+  })
+
+  it('removes the whole mention in the edit-message composer', () => {
+    const input = renderEditComposer('@Maru PM fix this')
+    input.setSelectionRange(9, 9)
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(input.value).toBe('fix this')
+  })
+})
 
 describe('UUID mention insertion', () => {
   it('shows the name without the UUID and inserts @Field Notes', () => {

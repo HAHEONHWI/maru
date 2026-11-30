@@ -370,17 +370,20 @@ export const attempt = object({
 });
 export type Attempt = Infer<typeof attempt>;
 
-export const turn = object({
-  id,
-  conversation: id,
-  trigger: oneOf(TURN_TRIGGERS),
-  state: oneOf(TURN_STATES),
-  status: nullable(label),
-  attempts: array(attempt, { max: 100 }),
-  partial: nullable(object({ message: id, text })),
-  startedAt: timestamp,
-  endedAt: nullable(timestamp),
-});
+export const turn = object(
+  {
+    id,
+    conversation: id,
+    trigger: oneOf(TURN_TRIGGERS),
+    state: oneOf(TURN_STATES),
+    status: nullable(label),
+    attempts: array(attempt, { max: 100 }),
+    partial: nullable(object({ message: id, text })),
+    startedAt: timestamp,
+    endedAt: nullable(timestamp),
+  },
+  { position: integer({ min: 1 }) },
+);
 export type Turn = Infer<typeof turn>;
 
 export const queuedItem = object({

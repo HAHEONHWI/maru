@@ -185,4 +185,28 @@ describe('Maru Server bot-to-bot', () => {
       }),
     )
   })
+
+  it('marks a bot message waiting in line and clears it when its turn starts', async () => {
+    const h = await setup()
+    const busy = h.server.userMessage('scout-main', 'u-1', 'Keep going.')
+    h.server.botMessage('lead', 'scout', 'Check the deploy.', 'bm-1', { queued: true })
+    h.server.botMessage('lead', 'scout', 'And the logs.', 'bm-2', { queued: true })
+    const page = await h.chat.openSession('agent:scout:main')
+    expect(page.messages.find((message) => message.id === 'bm-1')).toMatchObject({
+      queuePosition: 1,
+    })
+    expect(page.messages.find((message) => message.id === 'bm-2')).toMatchObject({
+      queuePosition: 2,
+    })
+    h.pushes.length = 0
+    h.server.endTurn(busy.id, 'done')
+    const latest = (id: string) =>
+      h.pushes.findLast((push) => push.type === 'message' && push.message.id === id)
+    await vi.waitFor(() => {
+      const first = latest('bm-1')
+      if (first?.type !== 'message') throw new Error('bm-1 was not drawn again')
+      expect(first.message.queuePosition).toBeUndefined()
+      expect(latest('bm-2')).toMatchObject({ message: { queuePosition: 1 } })
+    })
+  })
 })

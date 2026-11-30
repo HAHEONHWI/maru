@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { ENGINES } from "../engines/worker.js";
+import { claudeAccountEnv } from "./claude-homes.js";
 import { MethodError } from "../protocol/errors.js";
 import {
   SIGN_IN_SESSION_MS,
@@ -31,6 +32,32 @@ let loginEnv: Readonly<Record<string, string>> = {};
 export function setClaudeLoginCommand(command: readonly string[] | null, env: Readonly<Record<string, string>> = {}): void {
   loginCommand = command;
   loginEnv = env;
+}
+
+let logoutCommand: readonly string[] | null = null;
+
+export const LOGOUT_TIMEOUT_MS = 20_000;
+
+export function setClaudeLogoutCommand(command: readonly string[] | null): void {
+  logoutCommand = command;
+}
+
+export async function logOutClaudeFolder(folder: string, runEnv: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const [bin, ...args] = logoutCommand ?? [ENGINES.claude.bin, "auth", "logout"];
+  if (bin === undefined) return;
+  const env = { ...childEnv(runEnv), CLAUDE_CONFIG_DIR: folder };
+  const found = await requireEngineCommand({ ...ENGINES.claude, bin }, env).catch(() => null);
+  if (found === null) return;
+  await new Promise<void>((resolve) => {
+    const child = spawn(found.path, args, { env: found.env, stdio: ["ignore", "ignore", "ignore"] });
+    const timer = setTimeout(() => child.kill("SIGTERM"), LOGOUT_TIMEOUT_MS);
+    const done = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.on("error", done);
+    child.on("exit", done);
+  });
 }
 
 function claudeKey(accountId: string): string {
@@ -98,7 +125,7 @@ async function openClaudeLogin(accountId: string, runEnv: NodeJS.ProcessEnv, pro
   const command = loginCommand ?? [ENGINES.claude.bin, "auth", "login"];
   const [bin, ...args] = command;
   if (bin === undefined) throw new MethodError("unavailable", "no Claude Code command");
-  const found = await requireEngineCommand({ ...ENGINES.claude, bin }, childEnv(runEnv));
+  const found = await requireEngineCommand({ ...ENGINES.claude, bin }, { ...childEnv(runEnv), ...claudeAccountEnv(accountId) });
   const session = openSignIn(claudeKey(accountId), claudeStarter(found.path, args, found.env), progress);
   await waitForSignIn(session, () => session.exited || loginUrlIn(session.output) !== null, LOGIN_URL_TIMEOUT_MS);
   const url = loginUrlIn(session.output);

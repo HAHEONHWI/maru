@@ -1539,6 +1539,15 @@ button.context-chip:active {
   white-space: nowrap;
 }
 
+.system-event-wait {
+  flex-shrink: 0;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 .system-event-detail {
   width: 100%;
   margin-top: var(--space-1);

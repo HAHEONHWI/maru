@@ -105,9 +105,31 @@ export function readProtocolMessage(db: DatabaseSync, id: string): Message | nul
   return row === undefined ? null : toMessage(row);
 }
 
+export const QUEUE_ORDER = "COALESCE(turns.queue_order, turns.rowid) ASC, turns.rowid ASC";
+
 export function readProtocolTurn(db: DatabaseSync, id: string): Turn | null {
   const row = db.prepare(`SELECT ${TURN_COLUMNS} FROM turns WHERE id = ?`).get(id);
-  return row === undefined ? null : toTurn(row);
+  if (row === undefined) return null;
+  const value = toTurn(row);
+  const place = value.state === "queued" ? queuePlace(db, id) : null;
+  return place === null ? value : { ...value, position: place.position };
+}
+
+export function queuePlace(db: DatabaseSync, turnId: string): { readonly position: number; readonly behind?: string } | null {
+  const rows = db
+    .prepare(
+      `SELECT id, queued FROM turns
+       WHERE conversation_id = (SELECT conversation_id FROM turns WHERE id = ?)
+         AND status = 'running' AND trigger != 'routine'
+       ORDER BY queued ASC, ${QUEUE_ORDER}`,
+    )
+    .all(turnId);
+  const index = rows.findIndex((row) => text(row, "id") === turnId);
+  const target = rows[index];
+  if (target === undefined || int(target, "queued") === 0) return null;
+  const running = rows.filter((row) => int(row, "queued") === 0).length;
+  const ahead = rows[index - 1];
+  return { position: index - running + 1, ...(ahead === undefined ? {} : { behind: text(ahead, "id") }) };
 }
 
 export function listStoredMessages(db: DatabaseSync, conversationId: string): StoredMessage[] {

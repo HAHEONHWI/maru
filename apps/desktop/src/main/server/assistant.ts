@@ -333,6 +333,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const routineSteps = new Map<string, RunStep[]>()
   const cards = new Map<string, CardRow>()
   const handoffCards = new Map<string, Message>()
+  const waitingRows = new Map<string, ServerMessage>()
   const failedCards = new Set<string>()
   const drafts = new Map<string, DraftApproval>()
   const cardKey = (conversation: string, seq: number) => `${conversation}:${String(seq)}`
@@ -426,6 +427,8 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     const entry: Live = { turn, run, partial: turn.partial?.message ?? null }
     live.set(turn.id, entry)
     emitRun(entry)
+    const waiting = waitingRows.get(turn.id)
+    if (waiting) pushRow(waiting)
   }
 
   const updateRun = (turnId: string, change: (entry: Live) => Partial<Live['run']>) => {
@@ -499,6 +502,15 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       },
     }
   }
+  const inLine = (row: ServerMessage, message: Message, turn: Turn | undefined): Message => {
+    if (row.kind !== 'event' || row.type !== 'bot-message' || row.turn === null) return message
+    if (turn?.state !== 'queued' || turn.position === undefined) {
+      waitingRows.delete(row.turn)
+      return message
+    }
+    waitingRows.set(row.turn, row)
+    return { ...message, queuePosition: turn.position }
+  }
   const draw = (rows: readonly ServerMessage[], turns: readonly Turn[] = []): Message[] => {
     const turnsById = new Map(turns.map((turn) => [turn.id, turn]))
     for (const row of rows) {
@@ -539,7 +551,9 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         const routineLabel = row.routineName ?? deps.routineName?.(row.routine) ?? 'Routine'
         return [{ ...message, routineLabel }]
       }
-      return [failureOf(row, fromBot(message, row, deps.roster().bots))]
+      const turn =
+        row.turn === null ? undefined : (live.get(row.turn)?.turn ?? turnsById.get(row.turn))
+      return [inLine(row, failureOf(row, fromBot(message, row, deps.roster().bots)), turn)]
     })
   }
 

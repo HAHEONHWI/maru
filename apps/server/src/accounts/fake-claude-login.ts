@@ -1,8 +1,14 @@
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const dir = process.env.MARU_FAKE_DIR ?? "";
+if (process.argv.includes("logout")) {
+  const authDir = process.env.CLAUDE_CONFIG_DIR ?? dir;
+  if (authDir.length > 0) rmSync(join(authDir, "auth"), { force: true });
+  process.stdout.write("Successfully logged out from your Anthropic account.\n");
+  process.exit(0);
+}
 if (dir.length > 0) writeFileSync(join(dir, "browser"), process.env.BROWSER ?? "");
 process.stdout.write("Opening browser to sign in…\n");
 process.stdout.write("If the browser didn't open, visit:\n");
@@ -12,7 +18,8 @@ process.stdout.write("Paste code here if prompted > ");
 const lines = createInterface({ input: process.stdin, terminal: false });
 for await (const line of lines) {
   if (line.trim() === "good-code#s1") {
-    if (dir.length > 0) writeFileSync(join(dir, "auth"), "authenticated\n");
+    const authDir = process.env.CLAUDE_CONFIG_DIR ?? dir;
+    if (authDir.length > 0) writeFileSync(join(authDir, "auth"), "authenticated\n");
     process.stdout.write("Login successful.\n");
     process.exit(0);
   }

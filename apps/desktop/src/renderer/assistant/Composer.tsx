@@ -29,7 +29,12 @@ import {
   filterMentionMembers,
   findMentionTrigger,
   formatMentionToken,
+  mentionCaretStep,
+  mentionDeletion,
   mentionOptionId,
+  mentionRanges,
+  snapCaretOutOfMention,
+  tokenizeGroupMentions,
 } from './groupMentions'
 import { Icon } from './icons'
 import { MentionText } from './MentionText'
@@ -160,10 +165,21 @@ export function Composer({
     syncHighlight()
   }, [text, showMentionColor])
 
+  const rangesIn = (value: string) =>
+    mentionMembers ? mentionRanges(tokenizeGroupMentions(value, mentionMembers)) : []
+
   const syncSelection = (element: HTMLTextAreaElement) => {
     if (!hasMentionPicker) return
-    const start = element.selectionStart ?? element.value.length
-    const end = element.selectionEnd ?? start
+    let start = element.selectionStart ?? element.value.length
+    let end = element.selectionEnd ?? start
+    if (start === end) {
+      const snapped = snapCaretOutOfMention(rangesIn(element.value), start)
+      if (snapped !== start) {
+        element.setSelectionRange(snapped, snapped)
+        start = snapped
+        end = snapped
+      }
+    }
     setSelection((current) =>
       current && current.start === start && current.end === end ? current : { start, end },
     )
@@ -346,8 +362,35 @@ export function Composer({
     input.current?.focus()
   }
 
+  const onMentionKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!hasMentionPicker || event.ctrlKey || event.metaKey || event.altKey) return false
+    const element = event.currentTarget
+    const { selectionStart, selectionEnd, value } = element
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      const edit = mentionDeletion(value, rangesIn(value), event.key, selectionStart, selectionEnd)
+      if (!edit) return false
+      event.preventDefault()
+      applyComposerTextEdit(element, edit)
+      setText(element.value)
+      syncSelection(element)
+      resize()
+      return true
+    }
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.shiftKey) {
+      if (selectionStart !== selectionEnd) return false
+      const caret = mentionCaretStep(rangesIn(value), event.key, selectionStart)
+      if (caret === null) return false
+      event.preventDefault()
+      element.setSelectionRange(caret, caret)
+      syncSelection(element)
+      return true
+    }
+    return false
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
+    if (onMentionKey(event)) return
     if (mentionOpen && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (event.key === 'ArrowDown') {
         event.preventDefault()
