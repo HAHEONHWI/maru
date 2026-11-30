@@ -129,6 +129,7 @@ describe('Maru Server chat controls', () => {
         thinkingDefault: null,
         group: 'Anthropic API key · Work key',
         provider: 'anthropic',
+        account: 'Work key',
         short: 'Claude Sonnet',
       },
     ])

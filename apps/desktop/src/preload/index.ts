@@ -28,7 +28,13 @@ import {
   type ArtifactListQuery,
   type ArtifactListResult,
 } from '../shared/artifactList'
-import { USAGE_CHANNEL, type UsageApi, type UsageListResult } from '../shared/usage'
+import {
+  USAGE_CHANNEL,
+  USAGE_EVENT_CHANNEL,
+  type UsageApi,
+  type UsageListResult,
+  type UsageListView,
+} from '../shared/usage'
 import {
   ARTIFACT_IPC_CHANNELS,
   type ArtifactApi,
@@ -544,6 +550,11 @@ const importApi: ImportApi = {
 
 const usage: UsageApi = {
   list: (refresh) => ipcRenderer.invoke(USAGE_CHANNEL, refresh) as Promise<UsageListResult>,
+  onList: (callback) => {
+    const listener = (_event: IpcRendererEvent, list: UsageListView) => callback(list)
+    ipcRenderer.on(USAGE_EVENT_CHANNEL, listener)
+    return () => ipcRenderer.removeListener(USAGE_EVENT_CHANNEL, listener)
+  },
 }
 
 const bridge: MaruBridge = {

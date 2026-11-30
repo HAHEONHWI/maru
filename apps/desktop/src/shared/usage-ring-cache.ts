@@ -14,6 +14,10 @@ export function usageRingFor(key: string, live: number | null, fresh: boolean): 
   return rings.get(key) ?? null
 }
 
+export function forgetUsageRing(key: string): void {
+  rings.delete(key)
+}
+
 export function clearUsageRings(): void {
   rings.clear()
 }

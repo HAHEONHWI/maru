@@ -1,13 +1,17 @@
 import type { IpcMain } from 'electron'
-import type { Result } from '@chaeyn/maru-protocol'
-import { USAGE_CHANNEL, type UsageListResult } from '../shared/usage'
+import type { EventFrame, Result } from '@chaeyn/maru-protocol'
+import { USAGE_CHANNEL, USAGE_EVENT_CHANNEL, type UsageListResult } from '../shared/usage'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 
 export type UsageIpcDeps = {
   ipc: IpcMainLike
-  getWindow: () => { isDestroyed(): boolean; webContents: unknown } | null
+  getWindow: () => {
+    isDestroyed(): boolean
+    webContents: { send?(channel: string, ...args: unknown[]): void }
+  } | null
   call: (refresh: boolean) => Promise<Result<'usage.list'>>
+  onEvent?: (listener: (frame: EventFrame) => void) => () => void
 }
 
 const REASON_MAX = 200
@@ -44,5 +48,13 @@ export function registerUsageIpc(deps: UsageIpcDeps): () => void {
       return { ok: false, reason: usageReason(error) }
     }
   })
-  return () => deps.ipc.removeHandler(USAGE_CHANNEL)
+  const stopEvents = deps.onEvent?.((frame) => {
+    if (frame.event !== 'usage') return
+    const window = deps.getWindow()
+    if (window && !window.isDestroyed()) window.webContents.send?.(USAGE_EVENT_CHANNEL, frame.data)
+  })
+  return () => {
+    stopEvents?.()
+    deps.ipc.removeHandler(USAGE_CHANNEL)
+  }
 }

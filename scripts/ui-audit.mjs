@@ -422,6 +422,18 @@ export const STATES = [
     reveal: ".composer-model",
   },
   {
+    id: "composer-usage-ring",
+    scenario: "usage-ring",
+    enter: ["usage-ring"],
+    reveal: ".composer-model",
+  },
+  {
+    id: "composer-usage-tooltip",
+    scenario: "usage-ring",
+    enter: ["usage-ring", "tooltip"],
+    reveal: ".composer-usage-tip",
+  },
+  {
     id: "composer-model-menu-server",
     scenario: "server",
     enter: ["server-model-menu"],
@@ -889,6 +901,7 @@ export const SCENARIOS = {
   "usage-unknown": { messages: 0, query: { fakeUsage: "unknown" } },
   "usage-error": { messages: 0, query: { fakeUsage: "error" } },
   "usage-seats": { messages: 0, query: { fakeUsage: "seats" } },
+  "usage-ring": { messages: 0, query: { fakeServer: "1", fakeUsage: "seats" } },
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
@@ -2128,6 +2141,27 @@ export async function enterState(action, arg, mac) {
           ),
         "overridden model chip",
       );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "usage-ring") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    const ring = await wait(
+      () => [...document.querySelectorAll(".composer-usage")].find((button) => button.offsetParent),
+      "usage ring",
+    );
+    if (arg === "tooltip") {
+      ring.focus();
+      await wait(() => document.querySelector(".composer-usage-tip"), "usage tooltip");
+      return true;
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

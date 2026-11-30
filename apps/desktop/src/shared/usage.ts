@@ -1,4 +1,5 @@
 export const USAGE_CHANNEL = 'usage:list'
+export const USAGE_EVENT_CHANNEL = 'usage:changed'
 
 export type UsageAgentName = 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity'
 
@@ -15,6 +16,7 @@ export type UsageAgentView = {
   readonly devices?: readonly string[]
   readonly account?: string
   readonly offline?: boolean
+  readonly refreshing?: boolean
   readonly plan: string | null
   readonly limits: readonly UsageLimitView[]
   readonly unknown: string | null
@@ -32,4 +34,5 @@ export type UsageListResult =
 
 export type UsageApi = {
   list(refresh: boolean): Promise<UsageListResult>
+  onList(listener: (list: UsageListView) => void): () => void
 }
