@@ -645,10 +645,10 @@ export const system = defineMessages(
     'system.defaults.offline':
       'Maru Server에 연결되어 있지 않아요. 기본값을 바꾸려면 다시 연결하세요.',
     'system.defaults.title': 'Maru Server 봇',
-    'system.defaults.effort': '추론 노력 수준',
+    'system.defaults.effort': '추론 수준',
     'system.defaults.effortDescription':
-      '서버 봇이 노력 수준을 정하지 않았을 때 얼마나 오래 생각할지예요.',
-    'system.defaults.effortName': '서버 기본 추론 노력 수준',
+      '서버 봇이 추론 수준을 정하지 않았을 때 얼마나 오래 생각할지예요.',
+    'system.defaults.effortName': '서버 기본 추론 수준',
     'system.defaults.default': '기본값',
     'system.defaults.defaultDetail': '모델마다 정해진 기본값',
     'system.defaults.location': '기본 위치',
