@@ -47,7 +47,7 @@ describe('composer CSS contracts', () => {
     const shared = blockBody(panelCss, '.composer-highlight, .composer-input')
     expect(hasDecl(shared, 'letter-spacing', 'var(--tracking-body)')).toBe(true)
     expect(hasDecl(shared, 'font-family', 'var(--font-sans)')).toBe(true)
-    expect(hasDecl(shared, 'font-size', 'var(--text-base)')).toBe(true)
+    expect(hasDecl(shared, 'font-size', 'var(--text-md)')).toBe(true)
     expect(hasDecl(shared, 'font-kerning', 'normal')).toBe(true)
     expect(hasDecl(shared, 'font-variant-ligatures', 'none')).toBe(true)
     expect(hasDecl(shared, 'line-height', 'var(--leading)')).toBe(true)
