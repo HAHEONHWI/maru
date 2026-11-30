@@ -469,6 +469,7 @@ export function Composer({
   return (
     <form
       className="composer"
+      data-compact={compact || undefined}
       onSubmit={(event) => {
         event.preventDefault()
         send()
