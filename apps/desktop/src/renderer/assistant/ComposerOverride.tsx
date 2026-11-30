@@ -8,7 +8,6 @@ import {
   thinkingLabel,
   thinkingLevelsFor,
   type Availability,
-  type ControlsView,
   type ModelOption,
 } from '../../shared/session-settings'
 import { t, useT } from '../i18n'
@@ -78,17 +77,6 @@ function foldedModelItems(
 
 function composerEffortLabel(effort: string): string {
   return effort === 'max' ? t('composer.ultraMaru') : thinkingLabel(effort)
-}
-
-function defaultMenuLabel(view: ControlsView): string {
-  const levels = (
-    view.defaults.thinkingLevels.length
-      ? view.defaults.thinkingLevels
-      : thinkingLevelsFor(view, view.defaults.model)
-  ).map((level) => level.id)
-  const name = compactModelName(modelName(view, view.defaults.model))
-  const effort = composerEffortLabel(shownEffort(null, view.defaults.thinkingLevel, levels))
-  return t('composer.useDefaultWith', { name, effort })
 }
 
 function gateFor(loaded: Loaded, saving = t('common.saving')) {
@@ -172,14 +160,14 @@ export function ComposerOverride({
   const status = modelListStatus(loaded, () => reload(true))
   const availability =
     status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
-  const defaultText = view ? defaultMenuLabel(view) : t('composer.useDefault')
+  const defaultDetail = view ? t('composer.recommendedModel') : null
   const [olderOpen, setOlderOpen] = useState<ReadonlySet<string>>(() => new Set())
   const models = foldedModelItems(view?.models ?? [], shownRef, olderOpen)
   const efforts: Item[] = levels.map((level) => ({
     id: level.id,
     label: composerEffortLabel(level.id),
   }))
-  const rows = models.length + efforts.length + 3
+  const rows = models.length + efforts.length + 2
   const chip = (
     <>
       <span className="control-chip-text">{name}</span>
@@ -225,33 +213,29 @@ export function ComposerOverride({
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content
-            className={rows > SCROLL_AFTER ? 'menu menu-scroll' : 'menu'}
+            className={`menu composer-model-menu${rows > SCROLL_AFTER ? ' menu-scroll' : ''}`}
             side="top"
             align="end"
             sideOffset={6}
             collisionPadding={8}
             aria-label={t('composer.modelAndEffort')}
           >
-            <DropdownMenu.Item
-              className="menu-item"
-              disabled={loaded.status !== 'ready' || loaded.saving}
-              onSelect={() => select({ model: null, thinkingLevel: null })}
-            >
-              <span className="menu-item-title">{defaultText}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.RadioGroup
-              value={settings.model ?? DEFAULT_CHOICE}
-              onValueChange={(id) => select({ model: id || null })}
+              value={
+                settings.model ?? (settings.thinkingLevel === null ? DEFAULT_CHOICE : undefined)
+              }
+              onValueChange={(id) =>
+                select(id === DEFAULT_CHOICE ? { model: null, thinkingLevel: null } : { model: id })
+              }
             >
-              <DropdownMenu.RadioItem value={DEFAULT_CHOICE} className="menu-item choice-item">
+              <DropdownMenu.RadioItem
+                value={DEFAULT_CHOICE}
+                className="menu-item choice-item"
+                disabled={loaded.status !== 'ready' || loaded.saving}
+              >
                 <span className="choice-text">
                   <span className="menu-item-title">{t('composer.default')}</span>
-                  {view && (
-                    <span className="choice-detail">
-                      {compactModelName(modelName(view, defaults?.model ?? null))}
-                    </span>
-                  )}
+                  {defaultDetail && <span className="choice-detail">{defaultDetail}</span>}
                 </span>
                 <DropdownMenu.ItemIndicator className="choice-check">
                   <Icon name="check" size={14} />

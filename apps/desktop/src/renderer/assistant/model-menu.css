@@ -1,3 +1,7 @@
+.composer-model-menu .choice-check {
+  align-self: center;
+}
+
 .model-choice-line {
   display: flex;
   align-items: center;

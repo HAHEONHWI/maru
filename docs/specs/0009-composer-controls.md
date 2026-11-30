@@ -48,7 +48,7 @@ A conversation is overridden when its `model` or its `effort` is set. The effort
 
 ### Composer override
 
-The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets a model or an effort for this conversation only (`conversation.settings`). **Use default (<model> · <effort>)** at the top of the menu clears both overrides and the chat returns to the bot's model and effort. A new chat does not ask: it uses Settings → Models. The account default is the Default task tier's model (the manifest's default chat model when that model is on an account) and the account effort. Each bot stores its own model chain and effort, and a turn uses those unless the conversation overrides them.
+The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets a model or an effort for this conversation only (`conversation.settings`). The single **Default** row at the top of the model menu shows **Recommended model** and clears both overrides so the chat returns to the bot's model and effort. A new chat does not ask: it uses Settings → Models. The account default is the Default task tier's model (the manifest's default chat model when that model is on an account) and the account effort. Each bot stores its own model chain and effort, and a turn uses those unless the conversation overrides them.
 
 Maru Server has one permission field, `permissionMode`; the retired Gateway session fields `execSecurity` and `execAsk` do not exist.
 
