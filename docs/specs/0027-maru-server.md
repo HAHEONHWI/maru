@@ -367,6 +367,8 @@ The server resolves those stored ids through `catalog/models.json` when it prese
 
 **Bot tools are the `maru` CLI.** A bot posts progress, sends a file, reacts, starts a Worker, adds a routine, or messages another bot by running `maru …` through `shell`. The server puts a per-turn token in the command's environment (`MARU_TURN_TOKEN`) so it knows which bot and conversation is calling. The token is valid for that bot and that conversation until the turn ends, and a call that presents it for another conversation is refused. The permission policy always allows the `maru` commands that only touch the bot's own conversation and Workers; §2.6 covers the ones that change settings. The command name must be the bare word `maru`, not a path such as `./maru`. A `maru` command may be joined or piped with commands that only read (§2.6), so `maru worker start --help 2>&1 | head -40` runs without approval, and `maru worker ls > out.txt` is judged like any other command.
 
+For user requests that need tools, including a single search or command, the bot is instructed to first post one short sentence saying what it will check or do. It sends a standalone `maru send --progress` and waits for it before the first work call. A reply that needs no tools can start with the answer.
+
 ### 2.3 Conversations, messages, Workers
 
 - **One conversation per bot.** Kinds: `main` (one per bot; routine cards land here too), `team` (owned by the coordinator bot), `worker` (one per Worker that has its own transcript).
