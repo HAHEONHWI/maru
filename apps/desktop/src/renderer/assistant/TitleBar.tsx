@@ -115,10 +115,11 @@ export function TitleBar({
         <IconButton
           label={collapsed ? t('sidebar.expandSidebar') : t('sidebar.collapseSidebar')}
           icon="sidebar"
+          iconSize={14}
           onClick={onToggleCollapsed}
         />
-        <IconButton label={searchLabel} icon="search" onClick={onSearch} />
-        <IconButton label={t('sidebar.newBot')} icon="plus" onClick={handleNewBot} />
+        <IconButton label={searchLabel} icon="search" iconSize={14} onClick={onSearch} />
+        <IconButton label={t('sidebar.newBot')} icon="plus" iconSize={14} onClick={handleNewBot} />
       </div>
       <div className="titlebar-workspace">
         <div className="titlebar-section titlebar-center">

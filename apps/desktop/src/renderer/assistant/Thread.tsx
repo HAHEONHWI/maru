@@ -80,7 +80,7 @@ export type ThreadItem = TimelineItem | BriefingFeedItem
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
-const THREAD_EDGE_FADE_SCROLL_DISTANCE = 24
+const THREAD_EDGE_FADE_SCROLL_DISTANCE = 36
 
 function StreamingRun({ run, statusInWork }: { run: Run; statusInWork?: true }) {
   const t = useT()

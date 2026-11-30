@@ -14,15 +14,13 @@
 }
 
 .assistant:not([data-popout])::before {
-  --workspace-frame-inset: var(--space-1-5);
-
   position: absolute;
   z-index: 3;
-  inset: 0 var(--workspace-frame-inset) 0 var(--sidebar-track-width);
+  inset: 0 0 0 var(--sidebar-track-width);
   border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-3xl);
-  box-shadow: 0 0 0 calc(var(--radius-3xl) + var(--workspace-frame-inset)) var(--chrome-sidebar);
-  clip-path: inset(0 calc(-1 * var(--workspace-frame-inset)) 0 0);
+  box-shadow: 0 0 0 var(--radius-3xl) var(--chrome-sidebar);
+  clip-path: inset(0);
   content: '';
   pointer-events: none;
 }
@@ -99,7 +97,9 @@ html:lang(ko)
 }
 
 .titlebar-start {
+  z-index: 1;
   justify-content: flex-start;
+  gap: var(--space-1-5);
   padding-inline: var(--space-3);
 }
 
@@ -1353,7 +1353,7 @@ button.context-chip:active {
 .assistant:not([data-popout]) .conversation-main > .thread-frame:has(+ .composer-dock)::after {
   position: absolute;
   z-index: 1;
-  height: var(--space-8);
+  height: calc(var(--space-8) + var(--space-4));
   background: linear-gradient(
     var(--thread-fade-direction, to bottom),
     var(--bg-pane),
