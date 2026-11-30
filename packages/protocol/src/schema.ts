@@ -7,8 +7,10 @@ export type Parsed<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly issues: readonly Issue[] };
 
+export type Fields = "closed" | "open";
+
 export type Schema<T> = {
-  readonly check: (value: unknown, path: string, issues: Issue[]) => boolean;
+  readonly check: (value: unknown, path: string, issues: Issue[], fields?: Fields) => boolean;
   readonly type?: T;
 };
 
@@ -34,9 +36,9 @@ type RequiredOnlySchema<R extends Shape> = Schema<Simplify<RequiredFields<R>>> &
   readonly optional: Shape;
 };
 
-export function parse<T>(schema: Schema<T>, value: unknown): Parsed<T> {
+export function parse<T>(schema: Schema<T>, value: unknown, fields: Fields = "closed"): Parsed<T> {
   const issues: Issue[] = [];
-  return schema.check(value, "", issues)
+  return schema.check(value, "", issues, fields)
     ? { ok: true, value: value as T }
     : { ok: false, issues };
 }
@@ -128,7 +130,7 @@ export function oneOf<const L extends string>(values: readonly L[]): Schema<L> {
 export function nullable<T>(schema: Schema<T>): Schema<T | null> & { readonly inner: Schema<T> } {
   return {
     inner: schema,
-    check: (value, path, issues) => value === null || schema.check(value, path, issues),
+    check: (value, path, issues, fields) => value === null || schema.check(value, path, issues, fields),
   };
 }
 
@@ -140,14 +142,14 @@ export function array<T>(
   const max = options.max ?? 10_000;
   return {
     item,
-    check: (value, path, issues) => {
+    check: (value, path, issues, fields) => {
       if (!Array.isArray(value)) return fail(issues, path, "must be an array");
       if (value.length < min || value.length > max) {
         return fail(issues, path, `must have ${String(min)} to ${String(max)} items`);
       }
       let ok = true;
       value.forEach((entry, index) => {
-        if (!item.check(entry, at(path, index), issues)) ok = false;
+        if (!item.check(entry, at(path, index), issues, fields)) ok = false;
       });
       return ok;
     },
@@ -160,18 +162,19 @@ export function object(required: Shape, optional: Shape = {}): ObjectSchema<Shap
   return {
     required,
     optional,
-    check: (value, path, issues) => {
+    check: (value, path, issues, fields) => {
       if (!isPlainObject(value)) return fail(issues, path, "must be an object");
       let ok = true;
       for (const [key, schema] of Object.entries(required)) {
         if (!Object.hasOwn(value, key)) ok = fail(issues, at(path, key), "is required");
-        else if (!schema.check(value[key], at(path, key), issues)) ok = false;
+        else if (!schema.check(value[key], at(path, key), issues, fields)) ok = false;
       }
       for (const [key, entry] of Object.entries(value)) {
         if (Object.hasOwn(required, key)) continue;
         const schema = Object.hasOwn(optional, key) ? optional[key] : undefined;
-        if (!schema) ok = fail(issues, at(path, key), "unknown field");
-        else if (!schema.check(entry, at(path, key), issues)) ok = false;
+        if (!schema) {
+          if (fields !== "open") ok = fail(issues, at(path, key), "unknown field");
+        } else if (!schema.check(entry, at(path, key), issues, fields)) ok = false;
       }
       return ok;
     },
@@ -192,13 +195,13 @@ export function tagged<const K extends string, V extends Variants>(
   return {
     tag: key,
     variants,
-    check: (value, path, issues) => {
+    check: (value, path, issues, fields) => {
       if (!isPlainObject(value)) return fail(issues, path, "must be an object");
       const tag = value[key];
       const variant = typeof tag === "string" && Object.hasOwn(variants, tag) ? variants[tag] : undefined;
       if (!variant) return fail(issues, at(path, key), `must be one of ${tags.join(", ")}`);
       const rest = Object.fromEntries(Object.entries(value).filter(([field]) => field !== key));
-      return variant.check(rest, path, issues);
+      return variant.check(rest, path, issues, fields);
     },
   };
 }

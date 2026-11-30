@@ -105,7 +105,8 @@ export class Session {
     }
     const eventSeq = newestSeq(db);
     const resume = planResume(db, params.lastSeq);
-    this.#send({ id, ok: true, result: { device: params.device, eventSeq, dataId: readDataId(db) } });
+    const result = check.joined ? { device: params.device, eventSeq } : { device: params.device, eventSeq, dataId: readDataId(db) };
+    this.#send({ id, ok: true, result });
     if (resume.kind === "reset") this.#sendEvent({ event: "reset", seq: eventSeq, data: {} });
     const transport = this.#transport;
     const subscriber: Subscriber = {

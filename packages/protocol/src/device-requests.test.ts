@@ -79,26 +79,35 @@ describe("frames from the primary", () => {
 describe("frames from a device", () => {
   it("checks a part and a result against the request of the open ask", () => {
     const part = { part: 7, data: { index: 0 } };
-    expect(parseDeviceFrame(part, nameOf)).toEqual({ ok: true, value: { kind: "part", name: "device.ping", frame: part } });
+    expect(parseDeviceFrame(part, nameOf, "closed")).toEqual({ ok: true, value: { kind: "part", name: "device.ping", frame: part } });
     const answer = { answer: 7, ok: true, result: pong };
-    expect(parseDeviceFrame(answer, nameOf)).toEqual({ ok: true, value: { kind: "answer", name: "device.ping", frame: answer } });
-    expect(parseDeviceFrame({ part: 7, data: { index: -1 } }, nameOf)).toMatchObject({ ok: false, id: 7 });
-    expect(parseDeviceFrame({ answer: 7, ok: true, result: { device: "dev-1" } }, nameOf)).toMatchObject({ ok: false, id: 7 });
+    expect(parseDeviceFrame(answer, nameOf, "closed")).toEqual({ ok: true, value: { kind: "answer", name: "device.ping", frame: answer } });
+    expect(parseDeviceFrame({ part: 7, data: { index: -1 } }, nameOf, "closed")).toMatchObject({ ok: false, id: 7 });
+    expect(parseDeviceFrame({ answer: 7, ok: true, result: { device: "dev-1" } }, nameOf, "closed")).toMatchObject({ ok: false, id: 7 });
+  });
+
+  it("reads a part and a result from a newer device when open", () => {
+    const answer = { answer: 7, ok: true, result: { ...pong, later: 1 }, took: 3 };
+    expect(parseDeviceFrame(answer, nameOf, "open")).toMatchObject({ ok: true, value: { kind: "answer", name: "device.ping" } });
+    expect(parseDeviceFrame(answer, nameOf, "closed")).toMatchObject({ ok: false, id: 7 });
+    const part = { part: 7, data: { index: 0, later: 1 } };
+    expect(parseDeviceFrame(part, nameOf, "open")).toMatchObject({ ok: true, value: { kind: "part" } });
+    expect(parseDeviceFrame(part, nameOf, "closed")).toMatchObject({ ok: false, id: 7 });
   });
 
   it("parses an error answer", () => {
     const frame = { answer: 7, ok: false, error: { code: "unavailable", message: "busy" } };
-    expect(parseDeviceFrame(frame, nameOf)).toEqual({ ok: true, value: { kind: "answer", name: "device.ping", frame } });
+    expect(parseDeviceFrame(frame, nameOf, "closed")).toEqual({ ok: true, value: { kind: "answer", name: "device.ping", frame } });
   });
 
   it("rejects a frame with no open ask, an unknown error code, or both result and error", () => {
-    expect(parseDeviceFrame({ answer: 99, ok: true, result: pong }, nameOf)).toMatchObject({ ok: false, id: null });
-    expect(parseDeviceFrame({ part: 99, data: { index: 0 } }, nameOf)).toMatchObject({ ok: false, id: null });
-    expect(parseDeviceFrame({ answer: 7, ok: false, error: { code: "teapot", message: "" } }, nameOf)).toMatchObject({ ok: false, id: 7 });
+    expect(parseDeviceFrame({ answer: 99, ok: true, result: pong }, nameOf, "closed")).toMatchObject({ ok: false, id: null });
+    expect(parseDeviceFrame({ part: 99, data: { index: 0 } }, nameOf, "closed")).toMatchObject({ ok: false, id: null });
+    expect(parseDeviceFrame({ answer: 7, ok: false, error: { code: "teapot", message: "" } }, nameOf, "closed")).toMatchObject({ ok: false, id: 7 });
     expect(
-      parseDeviceFrame({ answer: 7, ok: false, result: pong, error: { code: "internal", message: "" } }, nameOf),
+      parseDeviceFrame({ answer: 7, ok: false, result: pong, error: { code: "internal", message: "" } }, nameOf, "closed"),
     ).toMatchObject({ ok: false, id: 7 });
-    expect(parseDeviceFrame({ answer: 7, ok: true }, nameOf)).toMatchObject({ ok: false, id: 7 });
+    expect(parseDeviceFrame({ answer: 7, ok: true }, nameOf, "closed")).toMatchObject({ ok: false, id: 7 });
   });
 });
 

@@ -189,7 +189,7 @@ describe("oauth connections", () => {
     const params = parseParams("connection.add", withScopes(oauthParams("cloud-1", far()), scopes));
     if (!params.ok) throw new Error(JSON.stringify(params.issues));
     const added = await addConnection(db, secrets, params.value, NOW, { fetch: issuer.fetch, mcp: listing("ok") });
-    expect(parseResult("connection.add", added).ok).toBe(true);
+    expect(parseResult("connection.add", added, "closed").ok).toBe(true);
     expect(added.state).toBe("connected");
     expect(added.scopes).toEqual(scopes);
     expect(added.detail).toBeNull();

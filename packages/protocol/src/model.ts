@@ -882,8 +882,8 @@ function uniqueValues<T>(
   message: string,
 ): Schema<readonly T[]> {
   return {
-    check: (value, path, issues) => {
-      if (!items.check(value, path, issues)) return false;
+    check: (value, path, issues, fields) => {
+      if (!items.check(value, path, issues, fields)) return false;
       const seen = new Set<number>();
       for (const entry of value as readonly T[]) {
         const stamp = key(entry);

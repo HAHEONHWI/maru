@@ -1,0 +1,123 @@
+import { generateKeyPairSync } from "node:crypto";
+import { createServer } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import { PrimaryLink, UNREADABLE_REASON } from "./link.js";
+
+interface FakePrimary {
+  readonly url: string;
+  readonly hellos: number;
+  readonly closes: { readonly code: number; readonly reason: string }[];
+  send(frame: object): void;
+  close(): Promise<void>;
+}
+
+const primaries: FakePrimary[] = [];
+const links: PrimaryLink[] = [];
+
+afterEach(async () => {
+  for (const link of links.splice(0)) await link.stop();
+  for (const primary of primaries.splice(0)) await primary.close();
+});
+
+async function startPrimary(helloResult: object): Promise<FakePrimary> {
+  const http = createServer();
+  const server = new WebSocketServer({ server: http, maxPayload: 1_048_576, perMessageDeflate: false });
+  await new Promise<void>((resolve) => {
+    http.listen(0, "127.0.0.1", resolve);
+  });
+  const address = http.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  let current: WebSocket | null = null;
+  let hellos = 0;
+  const closes: { code: number; reason: string }[] = [];
+  server.on("connection", (socket) => {
+    current = socket;
+    socket.on("close", (code, reason) => {
+      closes.push({ code, reason: reason.toString("utf8") });
+    });
+    socket.on("message", (data: RawData) => {
+      if (!Buffer.isBuffer(data)) return;
+      const frame = JSON.parse(data.toString("utf8")) as { id: number; method: string };
+      if (frame.method !== "hello") return;
+      hellos += 1;
+      socket.send(JSON.stringify({ id: frame.id, ok: true, result: helloResult }));
+    });
+    socket.send(JSON.stringify({ event: "challenge", seq: 0, data: { nonce: "bm9uY2U", protocol: PROTOCOL_VERSION } }));
+  });
+  const primary: FakePrimary = {
+    url: `ws://127.0.0.1:${String(address.port)}/`,
+    get hellos() {
+      return hellos;
+    },
+    closes,
+    send: (frame) => {
+      current?.send(JSON.stringify(frame));
+    },
+    close: () =>
+      new Promise((resolve) => {
+        for (const client of server.clients) client.terminate();
+        server.close(() => {
+          http.close(() => {
+            resolve();
+          });
+        });
+      }),
+  };
+  primaries.push(primary);
+  return primary;
+}
+
+function startLink(primary: FakePrimary, logged: string[]): PrimaryLink {
+  const link = new PrimaryLink({
+    socketUrl: primary.url,
+    device: "dev-1",
+    privateKey: generateKeyPairSync("ed25519").privateKey,
+    lastSeq: null,
+    log: (_level, event) => logged.push(event),
+    onSeq: () => undefined,
+    retryMs: 10,
+  });
+  links.push(link);
+  link.start();
+  return link;
+}
+
+async function until(check: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+describe("a joined link reading a newer primary", () => {
+  it("stays connected when the hello result and events carry fields it does not know", async () => {
+    const primary = await startPrimary({ device: "dev-1", eventSeq: 4, dataId: "data-1", region: "later" });
+    const logged: string[] = [];
+    const link = startLink(primary, logged);
+    await until(() => link.state() === "connected", "the link to connect");
+    primary.send({ event: "later.thing", seq: 5, data: { any: 1 } });
+    primary.send({ event: "read", seq: 6, data: { conversation: "c", readSeq: 1, unread: 0, later: true } });
+    await until(() => link.lastSeq() === 6, "the read event");
+    expect(link.state()).toBe("connected");
+    expect(primary.hellos).toBe(1);
+    expect(logged).not.toContain("join-dropped");
+  });
+
+  it("stops dialing and tells the primary why when a frame still cannot be read", async () => {
+    const primary = await startPrimary({ device: "dev-1", eventSeq: 4 });
+    const logged: string[] = [];
+    const link = startLink(primary, logged);
+    await until(() => link.state() === "connected", "the link to connect");
+    primary.send({ event: "read", seq: 5, data: { conversation: "c", readSeq: -1, unread: 0 } });
+    await until(() => primary.closes.length === 1, "the link to close");
+    expect(primary.closes[0]).toEqual({ code: 1003, reason: UNREADABLE_REASON });
+    expect(link.state()).toBe("version-mismatch");
+    expect(logged).toEqual(expect.arrayContaining(["join-unreadable", "join-stopped"]));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(primary.hellos).toBe(1);
+    expect(logged).not.toContain("join-dropped");
+  });
+});

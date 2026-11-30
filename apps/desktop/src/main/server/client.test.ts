@@ -7,6 +7,7 @@ import {
   type MaruServerClient,
   type MaruServerClientOptions,
   type ServerRoster,
+  UNREADABLE_TEXT,
 } from './client'
 import { FakeMaruServer } from './fake-server'
 
@@ -209,18 +210,49 @@ describe('Maru Server client', () => {
     expect(h.server.liveCount()).toBe(1)
   })
 
-  it('drops the connection when the server sends a frame outside the protocol', async () => {
+  it('stays connected when a newer server adds fields and events this app does not know', async () => {
+    const h = await setup()
+    await until(() => h.client.status().kind === 'connected')
+    h.server.createBot('alpha')
+    await until(() => h.names().length === 1)
+    const bot = h.client.roster().bots[0]
+    const seq = h.server.newestSeq()
+    h.server.sendRaw(
+      JSON.stringify({
+        event: 'bot',
+        seq: seq + 1,
+        data: {
+          change: 'upsert',
+          bot: { ...bot, name: 'Renamed', account: { id: 'x' } },
+          origin: 'later',
+        },
+        trace: 'later',
+      }),
+    )
+    h.server.sendRaw(JSON.stringify({ event: 'later.thing', seq: seq + 2, data: { any: 1 } }))
+    await until(() => h.client.roster().bots[0]?.name === 'Renamed')
+    await expect(h.client.call('bot.list', {})).resolves.toMatchObject({ bots: [{ id: 'alpha' }] })
+    expect(h.server.hellos).toHaveLength(1)
+    expect(h.statuses.map((status) => status.kind)).toEqual(['connecting', 'connected'])
+  })
+
+  it('stops reconnecting and asks for an update when a frame still cannot be read', async () => {
     const h = await setup()
     await until(() => h.client.status().kind === 'connected')
     await until(() => h.server.liveCount() === 1)
-    h.server.sendRaw(JSON.stringify({ event: 'bot', seq: 9, data: { change: 'upsert', extra: 1 } }))
-    await until(() => h.server.hellos.length === 2)
-    expect(h.statuses).toContainEqual(
-      expect.objectContaining({
-        kind: 'reconnecting',
-        reason: expect.stringContaining('cannot read'),
-      }),
-    )
+    const pending = h.client.call('bot.list', {}).catch((error: unknown) => error)
+    h.server.sendRaw(JSON.stringify({ event: 'bot', seq: 9, data: { change: 'upsert' } }))
+    await until(() => h.client.status().kind === 'refused')
+    expect(h.client.status()).toEqual({
+      kind: 'refused',
+      code: 'version_mismatch',
+      reason: UNREADABLE_TEXT,
+    })
+    await expect(pending).resolves.toMatchObject({ code: 'unavailable', message: UNREADABLE_TEXT })
+    h.client.wake()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(h.server.hellos).toHaveLength(1)
+    expect(h.delays).toEqual([])
   })
 
   it('returns call results and turns error responses into coded errors', async () => {

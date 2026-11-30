@@ -2,7 +2,7 @@ import { anyObject, protocolError, stringRecord, type ProtocolError } from "./fr
 import { execAskParams, execAskPart, execResult } from "./exec.js";
 import { USAGE_AGENTS, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
 import { DEVICE_WORK_REQUESTS } from "./device-work.js";
-import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Infer, type Issue, type Schema } from "./schema.js";
+import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Fields, type Infer, type Issue, type Schema } from "./schema.js";
 
 const workerEventRow = tagged("kind", {
   user: object({ text: string({ max: 100_000 }) }),
@@ -247,19 +247,20 @@ export function parsePrimaryFrame(value: unknown): { readonly ok: true; readonly
 export function parseDeviceFrame(
   value: unknown,
   nameOf: (ask: number) => DeviceRequestName | undefined,
+  fields: Fields,
 ): { readonly ok: true; readonly value: DeviceFrame } | DeviceFrameFailure {
   if (isPlainObject(value) && Object.hasOwn(value, "part")) {
-    const envelope = parse(partEnvelope, value);
+    const envelope = parse(partEnvelope, value, fields);
     if (!envelope.ok) return { ok: false, id: readId(value, "part"), issues: envelope.issues };
     const { part, data } = envelope.value;
     const name = nameOf(part);
     if (name === undefined) return noOpenAsk(part);
     const schema: Schema<unknown> = DEVICE_REQUESTS[name].part;
-    const checked = parse(schema, data);
+    const checked = parse(schema, data, fields);
     if (!checked.ok) return { ok: false, id: part, issues: under("data", checked.issues) };
     return { ok: true, value: { kind: "part", name, frame: { part, data: checked.value } as PartFrame } };
   }
-  const envelope = parse(answerEnvelope, value);
+  const envelope = parse(answerEnvelope, value, fields);
   if (!envelope.ok) return { ok: false, id: readId(value, "answer"), issues: envelope.issues };
   const { answer, ok, result, error } = envelope.value;
   const name = nameOf(answer);
@@ -274,7 +275,7 @@ export function parseDeviceFrame(
     return { ok: false, id: answer, issues: [{ path: "result", message: "a successful answer has a result and no error" }] };
   }
   const schema: Schema<unknown> = DEVICE_REQUESTS[name].result;
-  const checked = parse(schema, result);
+  const checked = parse(schema, result, fields);
   if (!checked.ok) return { ok: false, id: answer, issues: under("result", checked.issues) };
   return { ok: true, value: { kind: "answer", name, frame: { answer, ok, result: checked.value } as AnswerFrame } };
 }

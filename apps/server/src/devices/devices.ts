@@ -139,10 +139,10 @@ export function revokeDevice(db: DatabaseSync, id: string, actor: string, now: s
   });
 }
 
-export type HelloCheck = { readonly ok: true } | { readonly ok: false; readonly code: "unauthorized" | "revoked" };
+export type HelloCheck = { readonly ok: true; readonly joined: boolean } | { readonly ok: false; readonly code: "unauthorized" | "revoked" };
 
 export function checkHello(db: DatabaseSync, deviceId: string, nonce: string, signature: string, now: string): HelloCheck {
-  const row = db.prepare("SELECT public_key, revoked_at FROM devices WHERE id = ?").get(deviceId);
+  const row = db.prepare("SELECT kind, public_key, revoked_at FROM devices WHERE id = ?").get(deviceId);
   if (row === undefined) return { ok: false, code: "unauthorized" };
   const publicKey = textOrNull(row, "public_key");
   if (publicKey === null) return { ok: false, code: "unauthorized" };
@@ -152,7 +152,7 @@ export function checkHello(db: DatabaseSync, deviceId: string, nonce: string, si
     return { ok: false, code: "unauthorized" };
   }
   db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, deviceId);
-  return { ok: true };
+  return { ok: true, joined: text(row, "kind") === "joined" };
 }
 
 export function parsePublicKey(publicKey: string): KeyObject {
