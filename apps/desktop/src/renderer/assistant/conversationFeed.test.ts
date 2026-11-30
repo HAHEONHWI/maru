@@ -77,6 +77,31 @@ describe('routineRunsFromSession', () => {
 })
 
 describe('mergeConversationFeed', () => {
+  it('keeps the one-hour message rule when rebuilding saved conversation stamps', () => {
+    const mainItems = buildTimeline({
+      entries: [
+        message('first', 'user', 'First question', at(20, 2)),
+        message('reply', 'assistant', 'First answer', at(20, 6)),
+        message('second', 'user', 'Second question', at(20, 53)),
+        message('third', 'user', 'Third question', at(21, 26)),
+        message('hour', 'user', 'Exactly one hour later', at(22, 26)),
+        message('step', 'tool', 'A tool run between messages', at(23, 10)),
+        message('later', 'user', 'More than one hour later', at(23, 27)),
+      ].map((message) => ({ message, delivery: { state: 'delivered' } })),
+      firstUnreadId: null,
+      runs: [],
+      draft: null,
+      subagents: [],
+      now,
+    })
+    const items = mergeConversationFeed({ mainItems, routineRuns: [], localEvents: [], now })
+
+    expect(items.flatMap((item) => (item.kind === 'day-stamp' ? [item.label] : []))).toEqual([
+      'Today 8:02 PM',
+      'Today 11:27 PM',
+    ])
+  })
+
   it('merges routine cards into the bot main timeline by time without changing chat bubbles', () => {
     const mainItems = buildTimeline({
       entries: [
