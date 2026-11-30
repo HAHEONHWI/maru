@@ -275,4 +275,4 @@ Tell the user:
 
 - where the server runs (this Mac, or `<host>`),
 - the app version from Step 5,
-- that feedback goes to the Maru Discord (the invite link is in the README).
+- that questions and feedback go to [GitHub Discussions](https://github.com/chaeyn/maru/discussions) and bugs to [GitHub issues](https://github.com/chaeyn/maru/issues/new/choose).

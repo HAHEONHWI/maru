@@ -95,4 +95,4 @@ The installer prints the command that restarts the service.
 - **A missing tool.** **Settings → Setup check** lists the tools each computer needs, with an Install or Copy command.
 - **Remove a paired device.** `maru device ls`, then `maru device revoke <id>`.
 
-Still stuck? Ask on the Maru Discord (link in the [README](../README.md)) or [open an issue](https://github.com/chaeyn/maru/issues/new/choose).
+Still stuck? Ask in [GitHub Discussions](https://github.com/chaeyn/maru/discussions) or [open an issue](https://github.com/chaeyn/maru/issues/new/choose).

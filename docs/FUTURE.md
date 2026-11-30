@@ -78,7 +78,7 @@ The agent operates **its own computer** (browser, files, terminal) to finish web
 
 ### Safety
 
-- **Approval gate:** actions such as submitting, paying, sending mail, changing account settings, and uploading files to outside services need a person's approval right before they run (panel + Discord). The list of actions that need approval follows the same standard as PRODUCT §4-3.
+- **Approval gate:** actions such as submitting, paying, sending mail, changing account settings, and uploading files to outside services need a person's approval in the panel right before they run. The list of actions that need approval follows the same standard as PRODUCT §4-3.
 - **Credential vault:** passwords, cookies, and OTP seeds are kept in a **vault the model cannot see**, and a tool fills them in by handle. Secret values are masked so they do not remain in screen captures or logs. (PRODUCT §4-4)
 - **Isolation:** the VM cannot reach the server host, the Maru DB, or the user's Mac. The network allows the internet only (the internal network is blocked, assumption). Files leave the VM only from a designated folder into Maru.
 - **Audit:** a session recording (or step-by-step screenshots) and an action log are kept. The retention period is undecided.
@@ -97,7 +97,7 @@ The agent operates **its own computer** (browser, files, terminal) to finish web
 
 ### Dependencies
 
-- M1 approval flow (panel + Discord), M2 remote terminal/session infrastructure, PRODUCT §5.1 external access (takeover from outside)
+- M1 approval flow (panel), M2 remote terminal/session infrastructure, PRODUCT §5.1 external access (takeover from outside)
 - A check that the host has spare resources
 - A check of what OpenClaw's `computer`/`browser`/node features currently support (documentation, pinned version)
 
