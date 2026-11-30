@@ -275,7 +275,7 @@ export async function launch({
     const cdp = await connect(target.webSocketDebuggerUrl);
     await cdp.send("Performance.enable");
     const targetsUrl = `http://${new URL(browserUrl).host}/json/list`;
-    return { cdp, startedAt, userData, close, targetsUrl };
+    return { cdp, startedAt, userData, close, targetsUrl, pid: child.pid };
   } catch (error) {
     await close();
     throw error;
