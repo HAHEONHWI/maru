@@ -123,6 +123,7 @@ async function startJoined(
     home,
     port,
     join: reachText(reach),
+    platform: "linux",
     retryMs: 20,
     stderr: () => undefined,
     runEnv: {},

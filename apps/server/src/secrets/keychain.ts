@@ -35,14 +35,17 @@ export function keychainGuardActive(env: NodeJS.ProcessEnv | undefined): boolean
   return env.VITEST === "true" || env.NODE_ENV === "test";
 }
 
+export function refuseRealKeychainInTests(run: CommandRunner): void {
+  if (run !== runCommand || !keychainGuardActive(process.env)) return;
+  noteRealResolution();
+  throw new DaemonError(
+    "keychain",
+    "tests must not resolve securityKeychain. Pass a fake keychain or platform linux.",
+  );
+}
+
 export function securityKeychain(run: CommandRunner = runCommand): Keychain {
-  if (run === runCommand && keychainGuardActive(process.env)) {
-    noteRealResolution();
-    throw new DaemonError(
-      "keychain",
-      "tests must not resolve securityKeychain. Pass a fake keychain or platform linux.",
-    );
-  }
+  refuseRealKeychainInTests(run);
   return {
     async get() {
       const result = await runSecurity(run, ["find-generic-password", "-s", CREDENTIAL_NAME, "-a", KEYCHAIN_ACCOUNT, "-w"]);

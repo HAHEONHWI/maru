@@ -3,10 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "../cli/run.js";
+import { deleteSealingKey } from "../primary/back.js";
 import { errorCode } from "../daemon/errors.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { freePort, removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
-import type { CommandRunner } from "./command.js";
+import { runCommand, type CommandRunner } from "./command.js";
 import {
   KEYCHAIN_EXPECT_ENV,
   KEYCHAIN_GUARD_ENV,
@@ -123,6 +124,15 @@ describe("keychain guard", () => {
           port: 0,
           env: {},
           stderr: quiet,
+        })).rejects.toThrow(/securityKeychain/);
+      });
+
+      await expectRealResolution(async () => {
+        await expect(deleteSealingKey({
+          platform: "darwin",
+          home,
+          env: {},
+          run: runCommand,
         })).rejects.toThrow(/securityKeychain/);
       });
 

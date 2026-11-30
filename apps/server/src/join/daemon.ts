@@ -257,7 +257,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       ? null
       : startCopyExpiry({
           dataDir: paths.root,
-          sealingKey: { platform: process.platform, home: options.home ?? homedir(), env: options.runEnv ?? process.env, run: runCommand },
+          sealingKey: { platform: options.platform ?? process.platform, home: options.home ?? homedir(), env: options.runEnv ?? process.env, run: runCommand },
           fail: (message) => {
             logger.write("error", "move.forget", { message });
           },
