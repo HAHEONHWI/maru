@@ -710,16 +710,39 @@ describe('createAssistantStore', () => {
 
   it('shows model changes as plain timeline sentences and keeps other settings details', async () => {
     const { api, store } = await started()
+    const sol = 'chatgpt/gpt-6.2-sol'
+    const luna = 'chatgpt/gpt-6-luna'
+    const models = [
+      { ref: sol, name: 'GPT-6.2 Sol · ChatGPT', short: 'GPT-6.2 Sol' },
+      { ref: luna, name: 'GPT-6 Luna · ChatGPT', short: 'GPT-6 Luna' },
+    ].map((model) => ({
+      ...model,
+      provider: 'chatgpt',
+      unavailable: null,
+      thinkingLevels: [],
+      thinkingDefault: null,
+    }))
+    const defaults = { ...NO_OVERRIDES, thinkingLevels: [] }
     api.patchSession.mockImplementation(async (_key, patch) => ({
       ok: true,
       view: {
-        models: [],
+        models,
         settings: { ...NO_OVERRIDES, ...patch },
-        defaults: { ...NO_OVERRIDES, thinkingLevels: [] },
+        defaults,
       },
     }))
 
-    await store.patchSession(mainKey, { model: 'chatgpt/gpt-6.2-sol' })
+    await store.patchSession(mainKey, { model: sol })
+    await store.patchSession(
+      mainKey,
+      { model: luna },
+      { models, settings: { ...NO_OVERRIDES, model: sol }, defaults },
+    )
+    await store.patchSession(
+      mainKey,
+      { model: luna },
+      { models, settings: { ...NO_OVERRIDES, model: luna }, defaults },
+    )
     await store.patchSession(mainKey, { model: null, thinkingLevel: null })
     await store.patchSession(mainKey, { thinkingLevel: 'high' })
 
@@ -727,7 +750,19 @@ describe('createAssistantStore', () => {
       item.key.startsWith('settings-'),
     )
     expect(notices).toMatchObject([
-      { kind: 'system-line', message: { text: 'Model set to chatgpt/gpt-6.2-sol' } },
+      {
+        kind: 'system-line',
+        modelChange: { after: { name: 'GPT-6.2 Sol', provider: 'chatgpt' } },
+        message: { text: 'Model changed to GPT-6.2 Sol.' },
+      },
+      {
+        kind: 'system-line',
+        modelChange: {
+          before: { name: 'GPT-6.2 Sol', provider: 'chatgpt' },
+          after: { name: 'GPT-6 Luna', provider: 'chatgpt' },
+        },
+        message: { text: 'Model changed from GPT-6.2 Sol to GPT-6 Luna.' },
+      },
       { kind: 'system-line', message: { text: 'Model and reasoning reset to agent defaults' } },
       {
         kind: 'system-event',

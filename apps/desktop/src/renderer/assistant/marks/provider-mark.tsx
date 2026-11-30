@@ -18,14 +18,14 @@ const MARKS: Record<ProviderMarkId, ParsedMark> = Object.fromEntries(
   PROVIDER_MARK_IDS.map((id) => [id, parseMark(source(id))]),
 ) as Record<ProviderMarkId, ParsedMark>
 
-export function ProviderMark({ id }: { id: ProviderMarkId }) {
+export function ProviderMark({ id, size = 20 }: { id: ProviderMarkId; size?: number }) {
   const mark = MARKS[id]
   return (
     <svg
       className="models-mark provider-mark"
       viewBox={mark.viewBox}
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       aria-hidden="true"
       fill={mark.fill}
       fillRule={mark.fillRule}

@@ -75,7 +75,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 - The composer reads the three values from the `conversation` row that `bot.list` and `conversation.read` return, the bot's own mode from `bot.list`, and the choices from `model.list`.
 - `conversation.settings { conversation, model?, effort?, permission?, key }` writes the change, stores the `conversation` event, and returns the conversation. On failure the menu shows the old value again and the composer shows the error.
-- A model choice sets the head of that conversation's fallback chain; the rest of the chain still stands behind it (spec 0027 §2.2, spec 0026).
+- A model choice sets the head of that conversation's fallback chain; the rest of the chain still stands behind it (spec 0027 §2.2, spec 0026). The conversation marks a manual model change with a centered notice and uses the known models' names and provider marks.
 - Settings → General reads `settings.get` and writes `settings.update { permission, effort, key }`. These are account defaults, so they hold on every device and for the `maru` CLI; a conversation that sets its own value ignores them.
 
 ### When the model list does not load
@@ -89,7 +89,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 ### Model names
 
-The composer model menu shows each model's manifest name. The model id is a tooltip on that name. Current models are listed first. Legacy models sit under a collapsed **Older models** row, and a selected legacy model stays visible while the row is collapsed. A model released within the last 7 days shows a New badge. Task-model menus and Settings → Models use the same names and the same fold (spec 0043, spec 0044).
+The composer model menu shows each model's manifest name. A provider mark appears beside each account heading and its models when the provider is known. The model id is a tooltip on that name. Current models are listed first. Legacy models sit under a collapsed **Older models** row, and a selected legacy model stays visible while the row is collapsed. A model released within the last 7 days shows a New badge. Task-model menus and Settings → Models use the same names and the same fold (spec 0043, spec 0044).
 
 ## Security and approvals
 

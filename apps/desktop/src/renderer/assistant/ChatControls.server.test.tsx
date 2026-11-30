@@ -197,12 +197,22 @@ describe('composer controls for a Maru Server bot', () => {
     const opus = within(menu).getByRole('menuitemradio', {
       name: 'Claude Opus, Claude subscription · Claude Pro',
     })
+    const gpt = within(menu).getByRole('menuitemradio', { name: 'GPT-5, ChatGPT plan · Personal' })
+    expect(
+      within(menu).getByText('ChatGPT plan · Personal').querySelector('.provider-mark'),
+    ).toBeTruthy()
+    expect(gpt.querySelector('.provider-mark[aria-hidden="true"]')).toBeTruthy()
+    expect(
+      within(menu).getByText('Claude subscription · Claude Pro').querySelector('.provider-mark'),
+    ).toBeTruthy()
+    expect(gpt.querySelector('.provider-mark path')?.getAttribute('d')).toContain('M22.2819 9.8211')
+    expect(opus.querySelector('.provider-mark path')?.getAttribute('d')).toContain(
+      'm4.7144 15.9555',
+    )
     expect(opus.getAttribute('aria-disabled')).toBe('true')
     expect(opus.textContent).toContain('Claude Pro: signed out')
     await act(async () => {
-      fireEvent.click(
-        within(menu).getByRole('menuitemradio', { name: 'GPT-5, ChatGPT plan · Personal' }),
-      )
+      fireEvent.click(gpt)
     })
     await vi.waitFor(() =>
       expect(settingsSent(server).at(-1)).toMatchObject({

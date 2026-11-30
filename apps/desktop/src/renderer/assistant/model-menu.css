@@ -5,6 +5,17 @@
   min-width: 0;
 }
 
+.model-group-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.model-choice-line > .provider-mark,
+.model-group-heading > .provider-mark {
+  flex: none;
+}
+
 .model-new-badge {
   flex-shrink: 0;
   padding: 0 var(--space-1);

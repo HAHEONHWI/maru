@@ -427,6 +427,12 @@ export const STATES = [
     enter: ["server-model-menu"],
   },
   {
+    id: "composer-model-changed",
+    scenario: "server",
+    enter: ["server-model-menu", "change"],
+    reveal: ".system-line-model-change",
+  },
+  {
     id: "composer-model-menu-older",
     scenario: "server",
     enter: ["server-model-menu", "older"],
@@ -2152,6 +2158,12 @@ export async function enterState(action, arg, mac) {
       }),
     );
     await wait(() => document.querySelector(".menu .menu-group-label"), "grouped model menu");
+    if (arg === "change") {
+      const choice = document.querySelector('.menu [title="claude-opus"]')?.closest('[role="menuitemradio"]');
+      if (!(choice instanceof HTMLElement)) throw new Error("no Claude Opus model");
+      choice.click();
+      await wait(() => document.querySelector(".system-line-model-change"), "model change notice");
+    }
     if (arg === "older") {
       const older = [...document.querySelectorAll("[role='menuitem']")].find((item) =>
         (item.textContent || "").includes("Older models"),

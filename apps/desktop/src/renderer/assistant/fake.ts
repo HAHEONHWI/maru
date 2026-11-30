@@ -1269,6 +1269,7 @@ function demoModel(
   return {
     ref,
     name,
+    provider: 'anthropic',
     unavailable: null,
     thinkingLevels: LEVELS,
     thinkingDefault: 'medium',
@@ -1286,13 +1287,22 @@ const MODELS: ModelOption[] = [
 
 const SERVER_MODELS: ModelOption[] = (
   [
-    ['plan/gpt-5', 'GPT-5', 'ChatGPT plan · alex@example.com', null, 'current', true],
-    ['plan/gpt-5-mini', 'GPT-5 mini', 'ChatGPT plan · alex@example.com', null, 'current', false],
-    ['plan/gpt-4o', 'GPT-4o', 'ChatGPT plan · alex@example.com', null, 'legacy', false],
+    ['plan/gpt-5', 'GPT-5', 'ChatGPT plan · alex@example.com', 'chatgpt', null, 'current', true],
+    [
+      'plan/gpt-5-mini',
+      'GPT-5 mini',
+      'ChatGPT plan · alex@example.com',
+      'chatgpt',
+      null,
+      'current',
+      false,
+    ],
+    ['plan/gpt-4o', 'GPT-4o', 'ChatGPT plan · alex@example.com', 'chatgpt', null, 'legacy', false],
     [
       'claude-pro/claude-opus',
       'Claude Opus',
       'Claude subscription · Claude Pro',
+      'claude',
       null,
       'current',
       false,
@@ -1301,6 +1311,7 @@ const SERVER_MODELS: ModelOption[] = (
       'claude-max/claude-sonnet',
       'Claude Sonnet',
       'Claude subscription · Claude Max',
+      'claude',
       'Claude Max: signed out',
       'current',
       false,
@@ -1309,16 +1320,18 @@ const SERVER_MODELS: ModelOption[] = (
       'backup/claude-sonnet',
       'Claude Sonnet',
       'Anthropic API key · Anthropic backup',
+      'anthropic',
       null,
       'current',
       false,
     ],
   ] as const
-).map(([ref, short, group, unavailable, status, isNew]) => ({
+).map(([ref, short, group, provider, unavailable, status, isNew]) => ({
   ref,
   name: short,
   short,
   group,
+  provider,
   unavailable,
   thinkingLevels: LEVELS,
   thinkingDefault: 'medium',

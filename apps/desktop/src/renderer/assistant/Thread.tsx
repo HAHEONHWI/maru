@@ -28,6 +28,8 @@ import { HandoffReplyCard } from './HandoffReplyCard'
 import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
+import { providerMarkId } from './provider-mark-paths'
+import { ProviderMark } from './provider-marks'
 import { Bubble } from './MessageBubble'
 import { SystemEvent } from './SystemEvent'
 import {
@@ -37,7 +39,7 @@ import {
   type MessageActions,
   type ThreadServices,
 } from './thread-context'
-import type { TimelineItem, Work } from './timeline'
+import type { ModelChange, TimelineItem, Work } from './timeline'
 import {
   isAtTrueBottom,
   isPastJumpDistance,
@@ -264,7 +266,19 @@ const Item = memo(function Item({
         </div>
       )
     case 'system-line':
-      return <p className="system-line">{item.message.text}</p>
+      return item.modelChange ? (
+        <p className="system-line system-line-model-change">
+          <span>
+            {item.modelChange === true ? (
+              item.message.text
+            ) : (
+              <ModelChangeText change={item.modelChange} />
+            )}
+          </span>
+        </p>
+      ) : (
+        <p className="system-line">{item.message.text}</p>
+      )
     case 'system-event':
       return <SystemEvent event={item.event} work={item.work} />
     case 'no-reply':
@@ -314,6 +328,31 @@ const Item = memo(function Item({
       return <ExchangeRow item={item} />
   }
 })
+
+function ModelChangeText({ change }: { change: ModelChange }) {
+  const t = useT()
+  const template = t(change.before ? 'chat.settings.modelChanged' : 'chat.settings.modelSet')
+  return (
+    <>
+      {template.split(/(\{(?:before|after|model)\})/g).map((part) => {
+        const model =
+          part === '{before}'
+            ? change.before
+            : part === '{after}' || part === '{model}'
+              ? change.after
+              : null
+        if (!model?.provider) return model?.name ?? part
+        return (
+          <span className="system-line-model-name" key={part}>
+            <ProviderMark id={providerMarkId(model.provider)} size={12} />
+            {model.name}
+          </span>
+        )
+      })}
+      .
+    </>
+  )
+}
 
 function tailSignature(items: ThreadItem[]): string {
   const last = items.at(-1)

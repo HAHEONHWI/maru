@@ -1,7 +1,7 @@
 import { isBriefingSession, type Message, type Routine, type Session } from '../../shared/assistant'
 import { routineRuns, type BriefingFeedItem, type BriefingRun } from './briefingFeed'
 import type { SystemEvent } from './sysEvents'
-import { formatStamp, type TimelineItem } from './timeline'
+import { formatStamp, type ModelChange, type TimelineItem } from './timeline'
 import { t } from '../i18n'
 
 export type LocalSystemEvent = {
@@ -9,6 +9,7 @@ export type LocalSystemEvent = {
   agentId: string
   at: number
   event: SystemEvent
+  modelChange?: true | ModelChange
 }
 
 export type ConversationItem = TimelineItem | BriefingFeedItem
@@ -78,7 +79,7 @@ function localEventItem(local: LocalSystemEvent): TimelineItem {
     tool: null,
   }
   return isSettingsLine
-    ? { kind: 'system-line', key: local.id, message }
+    ? { kind: 'system-line', key: local.id, message, modelChange: local.modelChange }
     : { kind: 'system-event', key: local.id, message, event }
 }
 
@@ -223,6 +224,7 @@ export type SettingsChangeNotice = {
   agentId: string
   label: string
   rawText: string
+  modelChange?: true | ModelChange
 }
 
 export function settingsChangeEvent(
@@ -235,5 +237,6 @@ export function settingsChangeEvent(
     agentId: notice.agentId,
     at,
     event: { kind: 'settings', label: notice.label, rawText: notice.rawText },
+    modelChange: notice.modelChange,
   }
 }
