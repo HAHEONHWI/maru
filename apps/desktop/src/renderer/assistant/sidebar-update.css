@@ -26,3 +26,10 @@
   border-color: currentColor;
   border-top-color: transparent;
 }
+
+.sidebar-update-percent {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
