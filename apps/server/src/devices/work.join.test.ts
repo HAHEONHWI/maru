@@ -1,9 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
+import { runDeviceWork } from "../cli/device-work.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
@@ -229,5 +231,101 @@ describe("work on a joined device", () => {
     });
     made.joined = await startJoined(made);
     expect((await waiting).stdout).toBe("back\n");
+  });
+});
+
+describe("copying files to and from a joined device", () => {
+  const BYTES = randomBytes(1_300_000);
+
+  it("pulls a binary file byte for byte, to a file and to a stream", async () => {
+    const made = await world();
+    mkdirSync(join(made.home, "out"));
+    writeFileSync(join(made.home, "out", "report.pdf"), BYTES);
+    const said = await runDeviceWork(
+      { action: "pull", device: made.device, path: "~/out/report.pdf", out: "report.pdf" },
+      made.primary.socketPath,
+      {},
+      { cwd: made.primaryHome },
+    );
+    expect(said).toBe("pulled 1300000 bytes to report.pdf\n");
+    expect(readFileSync(join(made.primaryHome, "report.pdf")).equals(BYTES)).toBe(true);
+    const output = new PassThrough();
+    const chunks: Buffer[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk));
+    await runDeviceWork({ action: "pull", device: made.device, path: "~/out/report.pdf" }, made.primary.socketPath, {}, { output });
+    expect(Buffer.concat(chunks).equals(BYTES)).toBe(true);
+    expect(readdirSync(made.primaryHome).filter((name) => name.endsWith(".part"))).toEqual([]);
+  });
+
+  it("pushes a local file into the device's home folder", async () => {
+    const made = await world();
+    writeFileSync(join(made.primaryHome, "upload.bin"), BYTES);
+    writeFileSync(join(made.primaryHome, "empty.bin"), "");
+    const said = await runDeviceWork(
+      { action: "push", device: made.device, local: "upload.bin", path: "~/upload.bin" },
+      made.primary.socketPath,
+      {},
+      { cwd: made.primaryHome },
+    );
+    expect(said).toBe(`pushed 1300000 bytes to ~/upload.bin on ${made.device}\n`);
+    expect(readFileSync(join(made.home, "upload.bin")).equals(BYTES)).toBe(true);
+    await runDeviceWork({ action: "push", device: made.device, local: "empty.bin", path: "empty.bin" }, made.primary.socketPath, {}, { cwd: made.primaryHome });
+    expect(readFileSync(join(made.home, "empty.bin")).length).toBe(0);
+    expect(readdirSync(made.home).filter((name) => name.endsWith(".part"))).toEqual([]);
+    const rows = auditRows(made.primary.dataDir).filter((row) => row.action === "device.push");
+    expect(rows.map((row) => row.target)).toEqual([`${made.device} ~/upload.bin`, `${made.device} empty.bin`]);
+  });
+
+  it("refuses a path outside the device's home folder", async () => {
+    const made = await world();
+    for (const path of ["/etc/hostname", "~/../escape.bin", "~"]) {
+      await expect(
+        callMethod(made.primary.socketPath, "device.pull", { device: made.device, path, offset: 0 }),
+      ).rejects.toMatchObject({ code: "forbidden", message: `${path} is outside the home folder on this device` });
+      await expect(
+        callMethod(made.primary.socketPath, "device.push", { device: made.device, transfer: "t-1", path, offset: 0, data: "", end: "last" }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+    }
+    await expect(
+      callMethod(made.primary.socketPath, "device.pull", { device: made.device, path: "~/absent.bin", offset: 0 }),
+    ).rejects.toMatchObject({ code: "not_found", message: "no file ~/absent.bin on this device" });
+  });
+
+  it("leaves no partial file when a push or a pull stops part way", async () => {
+    const made = await world();
+    const first = await callMethod(made.primary.socketPath, "device.push", {
+      device: made.device,
+      transfer: "t-stop",
+      path: "~/half.bin",
+      offset: 0,
+      data: BYTES.subarray(0, 1000).toString("base64"),
+      end: "more",
+    });
+    expect(first).toEqual({ bytes: 1000 });
+    expect(readdirSync(made.home).filter((name) => name.endsWith(".part"))).toHaveLength(1);
+    await callMethod(made.primary.socketPath, "device.push", { device: made.device, transfer: "t-stop", path: "~/half.bin", offset: 1000, data: "", end: "abort" });
+    expect(readdirSync(made.home).filter((name) => name.endsWith(".part"))).toEqual([]);
+    expect(existsSync(join(made.home, "half.bin"))).toBe(false);
+
+    writeFileSync(join(made.home, "big.bin"), BYTES);
+    const stopped = new AbortController();
+    stopped.abort();
+    await expect(
+      runDeviceWork({ action: "pull", device: made.device, path: "~/big.bin", out: "stopped.bin" }, made.primary.socketPath, {}, { cwd: made.primaryHome, signal: stopped.signal }),
+    ).rejects.toMatchObject({ message: "the copy was stopped" });
+    expect(readdirSync(made.primaryHome).filter((name) => name.startsWith(".stopped.bin") || name === "stopped.bin")).toEqual([]);
+  });
+
+  it("names an offline device", async () => {
+    const made = await world();
+    running.splice(running.indexOf(made.joined), 1);
+    await made.joined.close();
+    await until(async () => !(await online(made.primary, made.device)), "the joined device to go offline");
+    await expect(
+      callMethod(made.primary.socketPath, "device.pull", { device: made.device, path: "~/a.bin", offset: 0 }),
+    ).rejects.toMatchObject({
+      code: "unavailable",
+      message: "device test-mac is offline. Maru must be running on it. Ask whether to wait, then run this again with --wait <seconds>.",
+    });
   });
 });

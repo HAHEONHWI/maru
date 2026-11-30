@@ -108,7 +108,7 @@ import {
   stopDesktopSession,
 } from "../desktop/handlers.js";
 import type { CommandRunner } from "../desktop/runner.js";
-import { findOnAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
+import { findOnAnyDevice, pullFromAnyDevice, pushToAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -268,6 +268,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "device.exec": (services, caller, params) => deviceExec(services, caller, params),
   "device.find": (services, caller, params) => findOnAnyDevice(services, caller, params),
   "device.read": (services, caller, params) => readOnAnyDevice(services, caller, params),
+  "device.pull": (services, caller, params) => pullFromAnyDevice(services, caller, params),
+  "device.push": (services, caller, params) => pushToAnyDevice(services, caller, params),
   "pin.list": ({ db }) => atSeq(db, () => ({ pins: listPins(db) })),
   "pin.set": ({ db, now }, _caller, params) => setPin(db, params, now().toISOString()),
   "pin.clear": ({ db, now }, _caller, params) => clearPin(db, params, now().toISOString()),
