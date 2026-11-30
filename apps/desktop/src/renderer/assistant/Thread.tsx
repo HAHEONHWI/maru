@@ -526,7 +526,7 @@ function scrollToBottom(
   programmatic: ProgrammaticScroll,
   behavior: ScrollBehavior = 'auto',
 ) {
-  if (programmatic.movingToBottom) return
+  if (programmatic.cancelBottomAnimation) return
   const generation = ++programmatic.generation
   programmatic.ignore = true
 
@@ -553,9 +553,14 @@ function scrollToBottom(
     return
   }
 
-  programmatic.movingToBottom = true
+  const anchor = element.style.overflowAnchor
+  element.style.overflowAnchor = 'none'
+  programmatic.cancelBottomAnimation = () => {
+    element.style.overflowAnchor = anchor
+  }
   let position = element.scrollTop
   let previousTime: number | null = null
+  let startedAt: number | null = null
   const advance = (time: number) => {
     if (programmatic.generation !== generation) return
     if (!element.isConnected) {
@@ -568,9 +573,11 @@ function scrollToBottom(
       cancelProgrammaticScroll(programmatic)
       return
     }
-    const elapsed = Math.min(32, time - (previousTime ?? time - 16))
+    startedAt ??= time - 16
+    const elapsed = Math.min(32, time - (previousTime ?? startedAt))
+    const ramp = Math.min(1, (time - startedAt) / 64)
     previousTime = time
-    position += (target - position) * (1 - Math.exp(-elapsed / 78))
+    position += (target - position) * (1 - Math.exp((-elapsed * ramp) / 78))
     element.scrollTop = position
     requestAnimationFrame(advance)
   }
