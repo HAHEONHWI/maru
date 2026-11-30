@@ -16,6 +16,7 @@ import {
   type ComposerUploads,
 } from './Composer'
 import { composerDrafts } from './composerDrafts'
+import { ToastHost } from './ToastHost'
 import { UiProvider } from './ui'
 
 afterEach(() => {
@@ -96,6 +97,63 @@ function fileOfSize(name: string, size: number): File {
 }
 
 describe('Composer', () => {
+  it('keeps a single voice notice under the title and lets it expire', () => {
+    vi.useFakeTimers()
+    try {
+      const { onSend } = renderComposer()
+      const { container } = render(<ToastHost placement="titlebar" />)
+      const voice = screen.getByRole('button', { name: 'Voice input (coming soon)' })
+
+      fireEvent.click(voice)
+      act(() => vi.advanceTimersByTime(2500))
+      fireEvent.click(voice)
+      act(() => vi.advanceTimersByTime(500))
+
+      const notice = within(container).getByRole('status')
+      expect(within(notice).getByText('Voice input is coming soon.')).toBeTruthy()
+      expect(notice.querySelector('svg.lucide-triangle-alert')?.getAttribute('aria-hidden')).toBe(
+        'true',
+      )
+      expect(notice.closest('.toast-host')?.getAttribute('data-placement')).toBe('titlebar')
+      expect(onSend).not.toHaveBeenCalled()
+
+      act(() => vi.advanceTimersByTime(2500))
+      expect(within(container).queryByRole('status')).toBeNull()
+      expect(notice.hasAttribute('data-dismissing')).toBe(true)
+      act(() => vi.advanceTimersByTime(250))
+      expect(container.contains(notice)).toBe(false)
+
+      fireEvent.click(voice)
+      fireEvent.click(within(container).getByRole('button', { name: 'Dismiss' }))
+      expect(within(container).queryByRole('status')).toBeNull()
+      const closing = container.querySelector('.toast[data-dismissing]')
+      expect(closing).not.toBeNull()
+
+      fireEvent.click(voice)
+      act(() => vi.advanceTimersByTime(250))
+      expect(within(container).getByRole('status')).toBe(closing)
+
+      fireEvent.click(within(container).getByRole('button', { name: 'Dismiss' }))
+      act(() => vi.advanceTimersByTime(250))
+      expect(container.querySelector('.toast')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes the voice notice immediately when motion is reduced', () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    try {
+      renderComposer()
+      const { container } = render(<ToastHost placement="titlebar" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Voice input (coming soon)' }))
+      fireEvent.click(within(container).getByRole('button', { name: 'Dismiss' }))
+      expect(container.querySelector('.toast')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('sends on Enter, keeps Shift+Enter for a new line on plain text, and clears the draft', () => {
     const { onSend, input } = renderComposer()
     fireEvent.change(input, { target: { value: 'Summarize this' } })
