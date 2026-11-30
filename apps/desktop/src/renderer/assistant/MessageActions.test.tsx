@@ -414,6 +414,26 @@ describe('message actions', () => {
     expect(document.activeElement).toBe(reply)
   })
 
+  it('does not reveal an older toolbar when Shift changes the click focus heuristic', async () => {
+    const { log, composer } = await renderPanel()
+    const reply = messageEl(log, 'm2')
+    const matches = vi.spyOn(reply, 'matches').mockReturnValue(false)
+
+    fireEvent.pointerDown(reply)
+    act(() => reply.focus())
+    expect(reply.hasAttribute('data-toolbar-keyboard')).toBe(false)
+
+    matches.mockReturnValue(true)
+    fireEvent.keyDown(reply, { key: 'Shift' })
+    expect(reply.hasAttribute('data-toolbar-keyboard')).toBe(false)
+
+    act(() => composer.focus())
+    act(() => reply.focus())
+    expect(reply.hasAttribute('data-toolbar-keyboard')).toBe(true)
+    act(() => composer.focus())
+    expect(reply.hasAttribute('data-toolbar-keyboard')).toBe(false)
+  })
+
   it('labels each message with its sender and full time for screen readers', async () => {
     const { log } = await renderPanel()
     const label = messageEl(log, 'm2').getAttribute('aria-label') ?? ''
