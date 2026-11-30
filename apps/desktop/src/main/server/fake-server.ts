@@ -1144,8 +1144,10 @@ export class FakeMaruServer {
   }
 
   #setTurn(turn: Turn): void {
-    this.#turns.set(turn.id, turn)
-    this.#store({ event: 'turn', seq: 0, data: turn })
+    const { position, ...rest } = turn
+    const stored: Turn = turn.state === 'queued' && position !== undefined ? turn : rest
+    this.#turns.set(stored.id, stored)
+    this.#store({ event: 'turn', seq: 0, data: stored })
   }
 
   userMessage(
@@ -1277,10 +1279,10 @@ export class FakeMaruServer {
     }
     this.#setTurn({ ...turn, state, partial: null, endedAt: this.#at() })
     if (!claim) return
-    const next = [...this.#turns.values()].find(
-      (candidate) => candidate.conversation === turn.conversation && candidate.state === 'queued',
-    )
-    if (next) this.#setTurn({ ...next, state: 'running' })
+    const [next, ...rest] = this.#waiting(turn.conversation)
+    if (!next) return
+    this.#setTurn({ ...next, state: 'running', startedAt: this.#at() })
+    rest.forEach((waiting, index) => this.#setTurn({ ...waiting, position: index + 1 }))
   }
 
   connectors(): Connector[] {
@@ -2842,16 +2844,46 @@ export class FakeMaruServer {
     return named.sort((a, b) => a.at - b.at).map((entry) => `${entry.bot}-main`)
   }
 
-  botMessage(from: string, to: string, text: string, id = `bot-${randomUUID()}`): Message {
+  botMessage(
+    from: string,
+    to: string,
+    text: string,
+    id = `bot-${randomUUID()}`,
+    options: { queued?: true } = {},
+  ): Message {
     const sender = this.#bots.get(from)
+    const conversation = `${to}-main`
     return this.addRow({
       kind: 'event',
       id,
-      conversation: `${to}-main`,
-      turn: null,
+      conversation,
+      turn: options.queued ? this.#queueBotTurn(conversation, id) : null,
       type: 'bot-message',
       text: `Message from ${botDisplayName(sender?.name)}\n${text}`,
     })
+  }
+
+  #queueBotTurn(conversation: string, id: string): string {
+    const position = this.#waiting(conversation).length + 1
+    this.#setTurn({
+      id: `turn-${id}`,
+      conversation,
+      trigger: 'bot',
+      state: 'queued',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+      position,
+    })
+    return `turn-${id}`
+  }
+
+  #waiting(conversation: string): Turn[] {
+    return [...this.#turns.values()].filter(
+      (turn) => turn.conversation === conversation && turn.state === 'queued',
+    )
   }
 
   #unreadAfter(conversationId: string, readSeq: number): number {

@@ -168,6 +168,40 @@ describe("bot messages", () => {
     expect(world.captured.filter(isBotPrompt).map(blob)).toEqual([expect.stringContaining("second note")]);
   });
 
+  it("reports each waiting bot turn's place in line and starts its clock when it leaves the queue", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    ok<"conversation.send">(
+      await world.b.call("conversation.send", { conversation: world.conversationB, id: "msg-b", text: "from b" }),
+    );
+    await untilCaptured(world.captured, 2);
+    const first = await sendBot(world, env, "first note", "k-first");
+    const second = await sendBot(world, env, "second note", "k-second");
+    if (first.turn === null || second.turn === null) throw new Error("expected turns");
+    const waiting = await botTurns(world);
+    expect(waiting.map((turn) => [turn.state, turn.position])).toEqual([
+      ["queued", 1],
+      ["queued", 2],
+    ]);
+    const queuedAt = waiting[0]?.startedAt ?? "";
+    await pause(20);
+    const moved = world.b.waitFor(
+      (event) => event.event === "turn" && event.data.id === second.turn && event.data.position === 1,
+    );
+    const releaseB = releases[1];
+    if (releaseB === undefined) throw new Error("no hold for bot 2");
+    releaseB(reply("done"));
+    await untilQueued(world.db, first.turn, 0);
+    await moved;
+    const after = await botTurns(world);
+    const started = after.find((turn) => turn.id === first.turn);
+    const next = after.find((turn) => turn.id === second.turn);
+    expect(started).toMatchObject({ id: first.turn, state: "running" });
+    expect(started?.position).toBeUndefined();
+    expect(Date.parse(started?.startedAt ?? "")).toBeGreaterThan(Date.parse(queuedAt));
+    expect(next).toMatchObject({ id: second.turn, state: "queued", position: 1 });
+  });
+
   it("stops the running turn and starts now when the message is urgent", async () => {
     const world = await boot("hold");
     const env = await senderEnv(world);
@@ -622,6 +656,11 @@ function sendBot(
     undefined,
     env,
   );
+}
+
+async function botTurns(world: World): Promise<Result<"conversation.read">["turns"]> {
+  const page = ok<"conversation.read">(await world.b.call("conversation.read", { conversation: world.conversationB }));
+  return page.turns.filter((turn) => turn.trigger === "bot");
 }
 
 function turnStatus(db: DatabaseSync, turnId: string): { status: string; queued: number } {

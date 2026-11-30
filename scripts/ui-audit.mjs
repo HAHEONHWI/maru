@@ -845,6 +845,12 @@ export const STATES = [
     reveal: ".system-event",
   },
   {
+    id: "bot-message-queued",
+    scenario: "default",
+    enter: ["exchange", "queued"],
+    reveal: ".system-event-wait",
+  },
+  {
     id: "work-running-search",
     scenario: "work-steps",
     enter: ["work-steps", "search"],
@@ -3698,6 +3704,14 @@ export async function enterState(action, arg, mac) {
     );
     if (!button) throw new Error("no Writing bot");
     button.click();
+    if (arg === "queued") {
+      await wait(
+        () => (document.querySelector(".system-event-wait")?.textContent || "").includes("#1 in line"),
+        "the waiting bot message",
+      );
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
     if (arg === "single") {
       const row = await wait(
         () =>

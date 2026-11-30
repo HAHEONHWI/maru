@@ -67,6 +67,11 @@ export function SystemEvent({
     onAction?.(action, event)
   }
 
+  const waitText =
+    event.queuePosition === undefined
+      ? null
+      : t('chat.event.waiting', { position: event.queuePosition })
+  const waiting = waitText === null ? null : <span className="system-event-wait">{waitText}</span>
   const rawText = event.rawText.trim()
   const actions = event.actions ?? []
   const lead =
@@ -82,6 +87,7 @@ export function SystemEvent({
         <div className="system-event-toggle" data-static="">
           {lead}
           <span className="system-event-label">{label}</span>
+          {waiting}
         </div>
       </div>
     )
@@ -91,10 +97,13 @@ export function SystemEvent({
     <Collapsible.Root className="system-event">
       <Collapsible.Trigger
         className="system-event-toggle"
-        aria-label={t('chat.event.showDetails', { label })}
+        aria-label={t('chat.event.showDetails', {
+          label: waitText === null ? label : `${label}, ${waitText}`,
+        })}
       >
         {lead}
         <span className="system-event-label">{label}</span>
+        {waiting}
         <Icon name="chevronDown" size={12} />
       </Collapsible.Trigger>
       <Collapsible.Content className="system-event-detail">
