@@ -24,16 +24,12 @@ before the first step of "Promote a Beta to v0.1.0" or "Every later release".
    Check that the install command, the license text (Apache-2.0), and the
    download links still match the release, and that nothing names a removed
    channel or Discord.
-3. Merge the change to `main`, then deploy the site. No script or workflow does
-   this yet. The `maru-install` Worker serves `apps/web` from the `site/` prefix of
-   the `maru-releases` bucket (`workers/install`), so deploying is a copy of
-   `apps/web` to that prefix with the R2 credentials of `desktop-build` in the environment.
-   Never pass `--delete`; the bucket also holds the release feeds.
-
-   ```sh
-   export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto
-   aws s3 sync apps/web "s3://maru-releases/site/" --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-   ```
+3. Merge the change to `main`, then deploy the site: run the `Site publish`
+   workflow on `main` (`gh workflow run site-publish.yml --ref main`). It runs
+   `scripts/publish-site-r2.sh`, which syncs `apps/web` to the `site/` prefix of
+   the `maru-releases` bucket that the `maru-install` Worker serves
+   (`workers/install`), with the R2 credentials of the `release` environment. It
+   never deletes; the bucket also holds the release feeds.
 
    The Worker caches HTML for five minutes and other assets for an hour.
 4. Open `https://maru.chaeyn.com` and check that it shows `X.Y.Z`, the new notes,
