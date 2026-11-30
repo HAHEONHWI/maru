@@ -121,6 +121,28 @@ describe('provider row names', () => {
       'team@example.com',
     ])
   })
+
+  it('shows a renamed account by its name instead of its email', () => {
+    const chatgpt = (id: string, label: string) => ({
+      ...entry(id, {
+        kind: 'chatgpt',
+        id,
+        label,
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+        clientId: `oaiapp_${id}`,
+      }),
+      identity: `${id}@example.com`,
+    })
+    const names = providerRowNames(
+      groupsOf([chatgpt('alex', 'Personal'), chatgpt('team', 'ChatGPT')]),
+    )
+    expect(names.map((row) => row.kindLine).sort()).toEqual([
+      'Subscription · Personal',
+      'Subscription · team@example.com',
+    ])
+  })
 })
 
 describe('provider row meter', () => {

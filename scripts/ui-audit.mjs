@@ -406,6 +406,12 @@ export const STATES = [
     reveal: ".models-rename",
   },
   {
+    id: "models-fallback",
+    scenario: "default",
+    enter: ["models-page", "fallback"],
+    reveal: ".model-chain-editor",
+  },
+  {
     id: "models-needs-sign-in",
     scenario: "default",
     enter: ["models-page", "status"],
@@ -2152,6 +2158,15 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".models-notice"),
         "ChatGPT plan notice",
       );
+    } else if (arg === "fallback") {
+      await wait(
+        () => (document.body.textContent || "").includes("Claude Opus 5.5 only."),
+        "fallback summary with model names",
+      );
+      const edit = document.querySelector("button[aria-label^='Edit fallbacks for']");
+      if (!edit) throw new Error("no fallback Edit button");
+      edit.click();
+      await wait(() => document.querySelector(".model-chain-editor"), "fallback editor");
     } else if (arg === "chat") {
       await wait(
         () => document.querySelector(".chat-model-settings"),
