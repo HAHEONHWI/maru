@@ -1,0 +1,36 @@
+name: PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-npm
+        with:
+          ignore-scripts: "true"
+      - name: tmux, shellcheck and actionlint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux
+          bash scripts/cloud-agent-setup.sh --tools-only
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+      - name: npm run check
+        env:
+          MARU_TEST_BASE: origin/${{ github.base_ref }}
+        run: npm run check
