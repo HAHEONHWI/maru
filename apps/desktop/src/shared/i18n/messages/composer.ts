@@ -199,7 +199,7 @@ export const composer = defineMessages(
     'composer.filesToSend': '보낼 파일',
     'composer.attachFiles': '파일 첨부',
     'composer.voiceInput': '음성 입력 (준비 중)',
-    'composer.voiceComingSoon': '음성 입력은 준비 중인 기능입니다.',
+    'composer.voiceComingSoon': '음성 입력은 준비 중이에요.',
     'composer.stopping': '멈추는 중…',
     'composer.stop': '중지',
     'composer.sendEdited': '수정한 메시지 보내기',

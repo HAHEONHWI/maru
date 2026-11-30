@@ -273,6 +273,7 @@ export const STATES = [
     id: "composer-voice-notice",
     scenario: "default",
     enter: ["composer-voice-notice"],
+    localizedEntry: true,
     reveal: ".toast-host[data-placement='titlebar'] .toast",
   },
   {
@@ -4286,7 +4287,7 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
       }, theme);
       for (const state of states) {
         await setSize(cdp, sizes[sizes.length - 1]);
-        await cdp.evaluate(setLanguage, "en");
+        await cdp.evaluate(setLanguage, state.localizedEntry ? lang : "en");
         await reload(cdp, Boolean(scenario.empty));
         await cdp.evaluate(inspect);
         let enterError = null;
@@ -4345,7 +4346,7 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
               await cdp.evaluate(settle);
             }
           }
-          if (lang !== "en") {
+          if (lang !== "en" && !state.localizedEntry) {
             await cdp.evaluate(setLanguage, lang);
             await cdp.evaluate(settle);
           }
