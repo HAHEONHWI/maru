@@ -252,7 +252,7 @@ const Item = memo(function Item({
   persistentActions: boolean
   active: boolean
   onActivate(id: string): void
-  onExpandWork(header: HTMLButtonElement): void
+  onExpandWork(header: HTMLButtonElement, automatic?: boolean): void
   compactWorkTrace: boolean
 }) {
   const t = useT()
@@ -737,7 +737,8 @@ export function Thread({
     setStick(next)
   }, [])
   const holdWorkExpansion = useCallback(
-    (header: HTMLButtonElement) => {
+    (header: HTMLButtonElement, automatic = false) => {
+      if (automatic && stickRef.current.following) return
       const element = scroller.current
       const row = header.closest<HTMLElement>('.work')
       if (!element || !row || !visibleRef.current) return
