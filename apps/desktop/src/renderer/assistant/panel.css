@@ -1776,6 +1776,11 @@ html:lang(ko) .system-line-model-name {
   overflow-wrap: anywhere;
 }
 
+.conversation-main .thread > .message > .bubble,
+.conversation-main .thread > .work .work-report {
+  font-size: var(--text-sm);
+}
+
 .message[data-role='assistant'] .bubble {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-xl);
@@ -2416,6 +2421,10 @@ button.mention-chip:focus-visible {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
   text-underline-offset: 2px;
+}
+
+.conversation-main :is(.bubble, .work-report) .markdown .md-link {
+  padding-block: 1px;
 }
 
 .markdown code {
@@ -3392,6 +3401,10 @@ button.mention-chip:focus-visible {
   overflow-wrap: break-word;
   word-break: normal;
   tab-size: 4;
+}
+
+.composer:not([data-compact]) :is(.composer-input, .composer-highlight) {
+  font-size: var(--text-sm);
 }
 
 html:lang(ko) .composer-highlight,
