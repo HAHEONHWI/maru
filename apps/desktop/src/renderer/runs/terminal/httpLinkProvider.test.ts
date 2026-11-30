@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Ghostty, Terminal, type ILink, type ILinkProvider } from 'ghostty-web'
+import { Ghostty, LinkDetector, Terminal, type ILink, type ILinkProvider } from 'ghostty-web'
 import { HttpUrlLinkProvider, terminalUrlsAt } from './httpLinkProvider'
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('ghostty-web/ghostty-vt.wasm'))
@@ -37,6 +37,12 @@ const OAUTH_LAST_INDEX = 'Open: '.length + OAUTH.length - 1
 const OAUTH_ROWS_40 = {
   start: { x: 6, y: 0 },
   end: { x: OAUTH_LAST_INDEX % 40, y: Math.floor(OAUTH_LAST_INDEX / 40) },
+}
+
+function redrawnRowByRow(cols: number, text: string): string {
+  const rows: string[] = []
+  for (let at = 0; at < text.length; at += cols) rows.push(text.slice(at, at + cols))
+  return rows.map((row, y) => `\x1b[${String(y + 1)};1H${row}`).join('')
 }
 
 describe('terminal links', () => {
@@ -83,6 +89,27 @@ describe('terminal links', () => {
     const term = await engineTerminal(40, 4, `Open: ${OAUTH}\r\n${'\r\n'.repeat(8)}`)
     expect(term.buffer.active.getLine(2)?.isWrapped).toBe(false)
     expect(terminalUrlsAt(term, 2)).toEqual([{ url: OAUTH, range: OAUTH_ROWS_40 }])
+  })
+
+  it('finds the whole URL from every row when tmux redraws the wrapped rows one by one', async () => {
+    const term = await engineTerminal(40, 10, `${redrawnRowByRow(40, `Open: ${OAUTH}`)}\r\nwaiting`)
+    expect(term.buffer.active.getLine(1)?.isWrapped).toBe(false)
+    const detector = new LinkDetector(term)
+    detector.registerProvider(new HttpUrlLinkProvider(term, true, held))
+    for (const [x, y] of [
+      [6, 0],
+      [39, 0],
+      [0, 1],
+      [20, 1],
+      [0, 2],
+      [OAUTH_ROWS_40.end.x, 2],
+    ] as const) {
+      const link = await detector.getLinkAt(x, y)
+      expect(link?.text).toBe(OAUTH)
+      expect(link?.range).toEqual(OAUTH_ROWS_40)
+    }
+    expect(await detector.getLinkAt(OAUTH_ROWS_40.end.x + 1, 2)).toBeUndefined()
+    expect(await detector.getLinkAt(0, 3)).toBeUndefined()
   })
 
   it('opens the whole wrapped URL in the default browser on ⌘-click (macOS)', async () => {

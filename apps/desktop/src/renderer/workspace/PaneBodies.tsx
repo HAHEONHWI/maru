@@ -48,7 +48,7 @@ import {
   toggleMaximize,
   usePaneZoom,
 } from './workspaceStore'
-import { TerminalZoomContext } from '../runs/terminal/zoomContext'
+import { InheritedCssZoomContext, TerminalZoomContext } from '../runs/terminal/zoomContext'
 import { useT } from '../i18n'
 
 export { PaneWindowProvider } from './paneWindowContext'
@@ -221,8 +221,10 @@ function PaneShell({
         />
       ) : null}
       <div className="workspace-pane-body" style={scaled ? { zoom } : undefined}>
-        <TerminalZoomContext.Provider value={terminal ? zoom : 1}>
-          {children}
+        <TerminalZoomContext.Provider value={zoom}>
+          <InheritedCssZoomContext.Provider value={scaled ? zoom : 1}>
+            {children}
+          </InheritedCssZoomContext.Provider>
         </TerminalZoomContext.Provider>
       </div>
     </section>

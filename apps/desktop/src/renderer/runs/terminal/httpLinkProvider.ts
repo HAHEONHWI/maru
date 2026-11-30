@@ -41,8 +41,6 @@ function continuesPrevious(term: Terminal, y: number): boolean {
   const line = term.buffer.active.getLine(y)
   if (!line) return false
   if (line.isWrapped) return true
-  const onScreen = y >= term.buffer.active.length - asHost(term).rows
-  if (onScreen) return false
   const previous = rowText(term, y - 1)
   return previous !== undefined && previous !== '' && !previous.endsWith(' ')
 }

@@ -775,7 +775,7 @@ export const STATES = [
     enter: ["draft-card"],
     reveal: `.choice-card[data-message-id='choice:fake-${name}']`,
   })),
-  ...["open", "ran", "failed", "dismissed", "device"].map((name) => ({
+  ...["open", "ran", "failed", "dismissed", "device", "running"].map((name) => ({
     id: `run-card-${name}`,
     scenario: "server",
     enter: ["draft-card"],

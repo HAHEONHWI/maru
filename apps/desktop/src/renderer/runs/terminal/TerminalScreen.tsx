@@ -1,5 +1,6 @@
 import { LinkMenu } from '../../links/LinkMenu'
 import type { GhosttyTerminal } from './useGhosttyTerminal'
+import { useInheritedCssZoom } from './zoomContext'
 
 type TerminalScreenProps = Pick<
   GhosttyTerminal,
@@ -17,9 +18,16 @@ export function TerminalScreen({
   dropStatus,
   label,
 }: TerminalScreenProps) {
+  const inherited = useInheritedCssZoom()
   return (
     <div className="runs-terminal-frame" style={{ background }}>
-      <div ref={mount} className="runs-terminal-screen" role="group" aria-label={label} />
+      <div
+        ref={mount}
+        className="runs-terminal-screen"
+        style={inherited === 1 ? undefined : { zoom: 1 / inherited }}
+        role="group"
+        aria-label={label}
+      />
       {dropStatus && (
         <p className="runs-terminal-drop" role="status">
           {dropStatus}
