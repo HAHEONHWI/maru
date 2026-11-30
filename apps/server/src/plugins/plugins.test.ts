@@ -294,6 +294,7 @@ describe("plugins", () => {
         auth: "none",
         toolRules: [
           { name: "add_to_inbox", effect: "write" },
+          { name: "daily_note", effect: "write" },
           { name: "delete_document", effect: "irreversible" },
           { name: "edit_document", effect: "write" },
           { name: "list_documents", effect: "read" },

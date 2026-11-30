@@ -21,6 +21,8 @@ import { decide, type DecideRequest, type Decision } from "../permissions/decide
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
 import { desktopCallEffect } from "../desktop/effects.js";
 import { NOTES_CONNECTOR, notesCallEffect } from "../vault/effects.js";
+import { moveApprovalNote } from "../vault/tools.js";
+import type { Vault } from "../vault/vault.js";
 import { effectFor, isPublishShareInvite, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
@@ -46,6 +48,7 @@ export interface ToolEnvironment {
   readonly secrets?: SecretStore;
   readonly mcp?: McpClient;
   readonly fetch?: FetchLike;
+  readonly vault?: () => Promise<Vault>;
 }
 
 type Action =
@@ -269,7 +272,8 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     tool: inspected.tool.name,
     arguments: inspected.arguments,
   });
-  const line = `${inspected.address} ${inspected.tool.name}`;
+  const note = decision === "ask" && inspected.connector.id === NOTES_CONNECTOR ? await notesApprovalNote(env, inspected.tool.name, inspected.arguments) : null;
+  const line = note === null ? `${inspected.address} ${inspected.tool.name}` : `${inspected.address} ${inspected.tool.name}. ${note}`;
   const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
   const rule = inspected.connector.toolRules.find((item) => item.name === inspected.tool.name);
   const draft =
@@ -286,6 +290,15 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     binding,
     draft,
   };
+}
+
+async function notesApprovalNote(env: ToolEnvironment, tool: string, args: Record<string, unknown>): Promise<string | null> {
+  if (tool !== "move_document" || env.vault === undefined) return null;
+  try {
+    return await moveApprovalNote(await env.vault(), args);
+  } catch {
+    return null;
+  }
 }
 
 async function connectorReview(

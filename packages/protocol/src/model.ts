@@ -663,6 +663,7 @@ export const VAULT_TOOLS = [
   "write_document",
   "edit_document",
   "add_to_inbox",
+  "daily_note",
   "move_document",
   "delete_document",
 ] as const;
