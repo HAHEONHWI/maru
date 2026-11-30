@@ -1,33 +1,46 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { QueueAction, QueuedMessage } from '../../shared/assistant'
 import { setCurrentLanguage } from '../../shared/i18n'
 import { MessageQueue } from './MessageQueue'
-import { createMessageQueueStore } from './messageQueueModel'
+import { applyQueueAction } from './messageQueueModel'
 import { UiProvider } from './ui'
 
 afterEach(cleanup)
 
+const QUEUED: QueuedMessage[] = [
+  { turnId: 'turn-1', messageId: 'message-1', text: 'First follow-up' },
+  { turnId: 'turn-2', messageId: 'message-2', text: 'Second follow-up' },
+]
+
 describe('MessageQueue', () => {
-  const sessionKey = 'agent:research:main'
-  let store: ReturnType<typeof createMessageQueueStore>
+  let current: QueuedMessage[] = QUEUED
 
   beforeEach(() => {
-    window.localStorage.clear()
-    store = createMessageQueueStore()
-    store.enqueue(sessionKey, 'First follow-up')
-    store.enqueue(sessionKey, 'Second follow-up')
+    current = QUEUED
   })
 
-  afterEach(() => {
-    window.localStorage.clear()
-  })
+  function Harness({ onAction }: { onAction(action: QueueAction): void }) {
+    const [items, setItems] = useState(current)
+    return (
+      <MessageQueue
+        items={items}
+        onAction={(action) => {
+          onAction(action)
+          current = applyQueueAction(current, action)
+          setItems(current)
+        }}
+      />
+    )
+  }
 
-  function renderQueue(onSendNow = vi.fn()) {
-    render(<MessageQueue sessionKey={sessionKey} store={store} onSendNow={onSendNow} />, {
+  function renderQueue(onAction = vi.fn<(action: QueueAction) => void>()) {
+    render(<Harness onAction={onAction} />, {
       wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider>,
     })
-    return onSendNow
+    return onAction
   }
 
   function clickNamed(name: string, index = 0) {
@@ -47,7 +60,7 @@ describe('MessageQueue', () => {
   }
 
   function texts() {
-    return store.get(sessionKey).map((item) => item.text)
+    return current.map((item) => item.text)
   }
 
   it('lists queued messages as read-only text until edited', () => {
@@ -158,17 +171,17 @@ describe('MessageQueue', () => {
   it('reorders with Move down / Move up and removes items', () => {
     renderQueue()
     clickNamed('Move down', 0)
-    expect(store.get(sessionKey).map((item) => item.text)).toEqual([
-      'Second follow-up',
-      'First follow-up',
-    ])
+    expect(texts()).toEqual(['Second follow-up', 'First follow-up'])
     clickNamed('Move up', 1)
-    expect(store.get(sessionKey).map((item) => item.text)).toEqual([
-      'First follow-up',
-      'Second follow-up',
-    ])
+    expect(texts()).toEqual(['First follow-up', 'Second follow-up'])
     clickNamed('Remove from queue', 0)
-    expect(store.get(sessionKey).map((item) => item.text)).toEqual(['Second follow-up'])
+    expect(texts()).toEqual(['Second follow-up'])
+  })
+
+  it('asks the server to move a turn to its new index', () => {
+    const onAction = renderQueue()
+    clickNamed('Move down', 0)
+    expect(onAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', turnId: 'turn-1', index: 1 })
   })
 
   it('reorders by dragging the handle onto another row', () => {
@@ -183,38 +196,41 @@ describe('MessageQueue', () => {
   })
 
   it('keeps Send now and Remove working after an edit', () => {
-    const onSendNow = renderQueue()
+    const onAction = renderQueue()
     const first = startEditing()
     fireEvent.change(first, { target: { value: 'Edited then sent' } })
     fireEvent.keyDown(first, { key: 'Enter' })
-    const firstId = store.get(sessionKey)[0]?.id
-    clickNamed('Send now', 0)
-    expect(onSendNow).toHaveBeenCalledExactlyOnceWith(firstId)
-    clickNamed('Remove from queue', 1)
-    expect(texts()).toEqual(['Edited then sent'])
+    expect(onAction).toHaveBeenLastCalledWith({
+      kind: 'edit',
+      turnId: 'turn-1',
+      text: 'Edited then sent',
+    })
+    clickNamed('Send now', 1)
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'send-now', turnId: 'turn-2' })
+    clickNamed('Remove from queue', 0)
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'remove', turnId: 'turn-1' })
   })
 
-  it('reorders with arrow keys and calls Send now', () => {
-    const onSendNow = renderQueue()
-    const firstId = store.get(sessionKey)[0]?.id
-    expect(firstId).toBeTruthy()
+  it('reorders with arrow keys and sends the moved turn now', () => {
+    const onAction = renderQueue()
     const row = screen.getByRole('option', { name: 'Queued message 1 of 2' })
     fireEvent.keyDown(row, { key: 'ArrowDown' })
-    expect(store.get(sessionKey).map((item) => item.text)).toEqual([
-      'Second follow-up',
-      'First follow-up',
-    ])
+    expect(texts()).toEqual(['Second follow-up', 'First follow-up'])
     clickNamed('Send now', 1)
-    expect(onSendNow).toHaveBeenCalledExactlyOnceWith(firstId)
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'send-now', turnId: 'turn-1' })
+  })
+
+  it('does not move past either end', () => {
+    const onAction = renderQueue()
+    const first = screen.getByRole('option', { name: 'Queued message 1 of 2' })
+    fireEvent.keyDown(first, { key: 'ArrowUp' })
+    expect(onAction).not.toHaveBeenCalled()
   })
 
   it('hides when the queue is empty', () => {
-    store.takeNext(sessionKey)
-    store.takeNext(sessionKey)
-    const { container } = render(
-      <MessageQueue sessionKey={sessionKey} store={store} onSendNow={vi.fn()} />,
-      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
-    )
+    const { container } = render(<MessageQueue items={[]} onAction={vi.fn()} />, {
+      wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider>,
+    })
     expect(container.querySelector('[data-testid="message-queue"]')).toBeNull()
   })
 

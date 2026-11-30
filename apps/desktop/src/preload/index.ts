@@ -192,6 +192,7 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.reading, sessionKey, atBottom),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),
   abort: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.abort, sessionKey),
+  queue: (sessionKey, action) => ipcRenderer.invoke(ASSISTANT_CHANNELS.queue, sessionKey, action),
   retryTurn: (sessionKey, turnId) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.retryTurn, sessionKey, turnId),
   controls: (target) => ipcRenderer.invoke(ASSISTANT_CHANNELS.controls, target),

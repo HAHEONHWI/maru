@@ -8,9 +8,12 @@ import type {
   DraftCard,
   RunCard,
   Message,
+  QueuedMessage,
   Routine,
   Run,
   RunStep,
+  SendInput,
+  SendResult,
   Session,
   Subagent,
 } from '../../shared/assistant'
@@ -41,6 +44,7 @@ import {
   WIDE_REPLY,
 } from './fakeText'
 import { saveBotGroups } from './groups'
+import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
 
@@ -1433,6 +1437,7 @@ export type FakeAssistantOptions = {
   wideReply?: boolean
   lineBreaks?: boolean
   uuidBots?: boolean
+  queued?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1447,6 +1452,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = !empty && options.groupThread === true
   const serverBot = !empty && options.serverBot === true
+  const seedQueue = !empty && options.queued === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = empty
@@ -1867,6 +1873,136 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const heldUploads = new Map<string, (result: ServerMediaUpload) => void>()
   let fakeMedia = 0
 
+  const queues: Record<string, QueuedMessage[]> = seedQueue
+    ? {
+        'agent:research:main': [
+          {
+            turnId: 'fake-queued-1',
+            messageId: 'fake-queued-message-1',
+            text: 'Also compare the two battery papers from last week.',
+          },
+          {
+            turnId: 'fake-queued-2',
+            messageId: 'fake-queued-message-2',
+            text: 'Then draft a short summary I can send to the team,\nwith the open questions at the end.',
+          },
+          {
+            turnId: 'fake-queued-3',
+            messageId: 'fake-queued-message-3',
+            text: 'Skip the charts for now.',
+          },
+        ],
+      }
+    : {}
+  let queuedTurns = 0
+  const emitQueue = (sessionKey: string) =>
+    emit({ type: 'queue', sessionKey, items: [...(queues[sessionKey] ?? [])] })
+  const working = (sessionKey: string) =>
+    runs.some((run) => run.sessionKey === sessionKey && run.state === 'running' && !run.routine)
+  const enqueue = (input: SendInput): SendResult => {
+    const turnId = `fake-queued-turn-${String(++queuedTurns)}`
+    const messageId = input.clientKey ?? `fake-queued-message-${String(queuedTurns)}`
+    append(input.sessionKey, msg('user', input.text, Date.now(), { id: messageId }))
+    queues[input.sessionKey] = [
+      ...(queues[input.sessionKey] ?? []),
+      { turnId, messageId, text: input.text },
+    ]
+    emitQueue(input.sessionKey)
+    return { ok: true, runId: turnId }
+  }
+  const startNext = (sessionKey: string) => {
+    const [next, ...rest] = queues[sessionKey] ?? []
+    if (!next) return
+    queues[sessionKey] = rest
+    emitQueue(sessionKey)
+    void start({ sessionKey, text: next.text, attachments: [] }, true)
+  }
+  const start = async (
+    { sessionKey, text, attachments, replyToId, replaceId }: SendInput,
+    queued = false,
+  ): Promise<SendResult> => {
+    const runId = `fake-run-${Date.now()}`
+    const agentId = sessionKey.split(':')[1] ?? 'chief'
+    const history = transcripts[sessionKey] ?? []
+    const replaced = replaceId ? history.findIndex((message) => message.id === replaceId) : -1
+    if (replaceId && replaced < 0) return { ok: false, error: 'message entry not found' }
+    if (replaced >= 0) transcripts[sessionKey] = history.slice(0, replaced)
+    const quoted = replyToId ? history.find((message) => message.id === replyToId) : undefined
+    const agentName = botList.find((agent) => agent.id === agentId)?.name ?? null
+    if (!queued) {
+      append(
+        sessionKey,
+        msg('user', text, Date.now(), {
+          attachments: attachments.map((file) => ({
+            name: file.name,
+            mimeType: file.type,
+            size: file.size,
+          })),
+          ...(replyToId
+            ? {
+                replyTo: {
+                  id: replyToId,
+                  text: quoted?.text ?? '',
+                  sender: quoted?.role === 'assistant' ? agentName : 'You',
+                },
+              }
+            : {}),
+        }),
+      )
+    }
+    const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
+    const child = isChild(sessionKey)
+    if (!child) touch(sessionKey, title, text || attachments[0]?.name || 'Attachment')
+    if (options.usageLimit && agentId === 'limits') {
+      later(sessionKey, 300, () =>
+        append(
+          sessionKey,
+          msg('assistant', '', Date.now(), {
+            error: true,
+            failure: {
+              error: 'The provider request failed.',
+              model: 'Test model',
+              turnId: runId,
+            },
+          }),
+        ),
+      )
+      return { ok: true as const, runId }
+    }
+    const startedAt = Date.now()
+    const base: Run = {
+      runId,
+      sessionKey,
+      agentId,
+      state: 'running',
+      startedAt,
+      endedAt: null,
+      progress: 'Thinking…',
+      draft: '',
+      error: null,
+      steps: [],
+    }
+    later(sessionKey, 300, () => setRun(base))
+    later(sessionKey, 1200, () => setRun({ ...base, progress: 'Checking notes' }))
+    const words = reply.split(' ')
+    words.forEach((_, index) => {
+      later(sessionKey, 1600 + index * 45, () =>
+        setRun({
+          ...base,
+          progress: 'Writing reply',
+          draft: words.slice(0, index + 1).join(' '),
+        }),
+      )
+    })
+    later(sessionKey, 1800 + words.length * 45, () => {
+      append(sessionKey, msg('assistant', reply, Date.now()))
+      setRun({ ...base, state: 'done', endedAt: Date.now(), progress: null, draft: reply })
+      if (!child) touch(sessionKey, title, 'Got it. This is fake mode.')
+      startNext(sessionKey)
+    })
+    return { ok: true, runId }
+  }
+
   return {
     async upload({ upload, source }, onProgress) {
       const name =
@@ -1898,6 +2034,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     },
     async openSession(sessionKey) {
       if (!sessionKey) return []
+      if (queues[sessionKey]?.length) window.setTimeout(() => emitQueue(sessionKey), 0)
       const session = sessions.find((candidate) => candidate.key === sessionKey)
       if (session?.unread) {
         sessions.splice(sessions.indexOf(session), 1, { ...session, unread: false, unreadCount: 0 })
@@ -1917,88 +2054,28 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, attachments, replyToId, replaceId, queueMode }) {
-      if (queueMode === 'interrupt') await abortRun(sessionKey)
-      const runId = `fake-run-${Date.now()}`
-      const agentId = sessionKey.split(':')[1] ?? 'chief'
-      const history = transcripts[sessionKey] ?? []
-      const replaced = replaceId ? history.findIndex((message) => message.id === replaceId) : -1
-      if (replaceId && replaced < 0) return { ok: false, error: 'message entry not found' }
-      if (replaced >= 0) transcripts[sessionKey] = history.slice(0, replaced)
-      const quoted = replyToId ? history.find((message) => message.id === replyToId) : undefined
-      const agentName = botList.find((agent) => agent.id === agentId)?.name ?? null
-      append(
-        sessionKey,
-        msg('user', text, Date.now(), {
-          attachments: attachments.map((file) => ({
-            name: file.name,
-            mimeType: file.type,
-            size: file.size,
-          })),
-          ...(replyToId
-            ? {
-                replyTo: {
-                  id: replyToId,
-                  text: quoted?.text ?? '',
-                  sender: quoted?.role === 'assistant' ? agentName : 'You',
-                },
-              }
-            : {}),
-        }),
-      )
-      const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
-      const child = isChild(sessionKey)
-      if (!child) touch(sessionKey, title, text || attachments[0]?.name || 'Attachment')
-      if (options.usageLimit && agentId === 'limits') {
-        later(sessionKey, 300, () =>
-          append(
-            sessionKey,
-            msg('assistant', '', Date.now(), {
-              error: true,
-              failure: {
-                error: 'The provider request failed.',
-                model: 'Test model',
-                turnId: runId,
-              },
-            }),
-          ),
-        )
-        return { ok: true as const, runId }
-      }
-      const startedAt = Date.now()
-      const base: Run = {
-        runId,
-        sessionKey,
-        agentId,
-        state: 'running',
-        startedAt,
-        endedAt: null,
-        progress: 'Thinking…',
-        draft: '',
-        error: null,
-        steps: [],
-      }
-      later(sessionKey, 300, () => setRun(base))
-      later(sessionKey, 1200, () => setRun({ ...base, progress: 'Checking notes' }))
-      const words = reply.split(' ')
-      words.forEach((_, index) => {
-        later(sessionKey, 1600 + index * 45, () =>
-          setRun({
-            ...base,
-            progress: 'Writing reply',
-            draft: words.slice(0, index + 1).join(' '),
-          }),
-        )
-      })
-      later(sessionKey, 1800 + words.length * 45, () => {
-        append(sessionKey, msg('assistant', reply, Date.now()))
-        setRun({ ...base, state: 'done', endedAt: Date.now(), progress: null, draft: reply })
-        if (!child) touch(sessionKey, title, 'Got it. This is fake mode.')
-      })
-      return { ok: true, runId }
+    async send(input) {
+      if (!input.replaceId && working(input.sessionKey)) return enqueue(input)
+      return start(input)
     },
     async abort(sessionKey) {
       await abortRun(sessionKey)
+      if (queues[sessionKey]?.length) {
+        queues[sessionKey] = []
+        emitQueue(sessionKey)
+      }
+    },
+    async queue(sessionKey, action) {
+      const items = queues[sessionKey] ?? []
+      const item = items.find((candidate) => candidate.turnId === action.turnId)
+      if (!item) return { ok: false, error: `no queued turn ${action.turnId}` }
+      queues[sessionKey] = applyQueueAction(items, action)
+      emitQueue(sessionKey)
+      if (action.kind === 'send-now') {
+        await abortRun(sessionKey)
+        await start({ sessionKey, text: item.text, attachments: [] }, true)
+      }
+      return { ok: true }
     },
     async react({ sessionKey, messageId, emoji, remove }) {
       const session = (reactions[sessionKey] ??= {})

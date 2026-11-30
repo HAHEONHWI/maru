@@ -21,7 +21,7 @@ import { serverIndex } from '../server/roster'
 import { createServerUnread } from '../server/unread'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
-import { parseReactInput, parseSendInput } from './inputs'
+import { parseQueueAction, parseReactInput, parseSendInput } from './inputs'
 import type { ShownNotice } from './notices'
 import { registerMemoryIpc } from './memoryIpc'
 import { registerRoutinesIpc } from './routinesIpc'
@@ -184,6 +184,13 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.send, (_event, raw: unknown) => {
     const input = parseSendInput(raw)
     return input ? chat.send(input) : { ok: false, error: 'Invalid message' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.queue, (_event, raw: unknown, rawAction: unknown) => {
+    const sessionKey = sessionKeyOf(raw)
+    const action = parseQueueAction(rawAction)
+    return sessionKey && action
+      ? chat.queue(sessionKey, action)
+      : { ok: false, error: 'Invalid queue change' }
   })
   ipcMain.handle(ASSISTANT_CHANNELS.retryTurn, (_event, raw: unknown, turnId: unknown) => {
     const sessionKey = sessionKeyOf(raw)
