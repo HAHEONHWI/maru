@@ -13,7 +13,9 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
   runner, from a fork or from this repository. Pull requests run `pr.yml`
   (`PR checks`) on a GitHub-hosted runner instead: `npm run check`, which runs
   the tests changed since the base branch. Every push to `main` runs the full
-  check, because a pull request run covers only the changed tests.
+  check, because a pull request run covers only the changed tests. While the
+  repository is private, `PR checks` is skipped: GitHub-hosted minutes are
+  billed for private repositories and free for public ones.
 - `npm run check` runs with `MARU_CHECK_SKIP_TESTS=1` in CI, because the full
   suite runs right after it.
 - Vitest orders test files by the duration it saw last time (longest first).
