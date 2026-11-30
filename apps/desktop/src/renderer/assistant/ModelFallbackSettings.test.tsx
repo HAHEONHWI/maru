@@ -43,14 +43,18 @@ const CHAINS: ModelChainsView = {
   ],
 }
 
-function setup(chains: () => Promise<ModelChainsView> = async () => CHAINS) {
+function setup(
+  chains: () => Promise<ModelChainsView> = async () => CHAINS,
+  models: ControlsView = MODELS,
+) {
   const state = { index: { server: { kind: 'connected' } } } as unknown as AssistantState
   const store = {
     getState: () => state,
     subscribe: () => () => undefined,
     modelChains: vi.fn(chains),
     saveModelChain: vi.fn(async () => ({ ok: true as const })),
-    controls: vi.fn(async () => MODELS),
+    controls: vi.fn(async () => models),
+    newBotModels: vi.fn(async () => ({ options: models.models, suggested: null })),
   }
   render(
     <AssistantContext.Provider
@@ -74,10 +78,43 @@ describe('ModelFallbackSettings', () => {
     setup()
     await act(async () => undefined)
 
-    expect(
-      screen.getByText('anthropic/claude-test only. If it fails, this bot cannot answer.'),
-    ).toBeTruthy()
-    expect(screen.getByText('openai/gpt-test → anthropic/claude-test')).toBeTruthy()
+    expect(screen.getByText('Claude Test only. If it fails, this bot cannot answer.')).toBeTruthy()
+    expect(screen.getByText('GPT Test → Claude Test')).toBeTruthy()
+  })
+
+  it('names the account of each model when two accounts serve the same model', async () => {
+    const named = (ref: string, short: string, account: string) => ({
+      ...option(ref, `${short} · ${account}`),
+      short,
+      account,
+    })
+    setup(
+      async () => ({
+        ok: true,
+        readOnlyReason: null,
+        chains: [
+          {
+            agentId: 'chief',
+            name: 'Chief',
+            primary: 'claude/claude-sonnet',
+            fallbacks: ['claude-2/claude-sonnet'],
+          },
+        ],
+      }),
+      {
+        ...MODELS,
+        models: [
+          named('claude/claude-sonnet', 'Claude Sonnet', 'Home plan'),
+          named('claude-2/claude-sonnet', 'Claude Sonnet', 'Work plan'),
+        ],
+      },
+    )
+    await act(async () => undefined)
+
+    expect(screen.getByText('Claude Sonnet · Home plan → Claude Sonnet · Work plan')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit fallbacks for Chief' }))
+    await act(async () => undefined)
+    expect(screen.getByRole('button', { name: 'Remove Claude Sonnet · Work plan' })).toBeTruthy()
   })
 
   it('adds and orders fallbacks, then saves the chain only on Save', async () => {

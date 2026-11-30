@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { MAX_FALLBACKS, type ModelChain, type ModelChainsView } from '../../shared/model-chains'
-import { modelName, type ControlsView } from '../../shared/session-settings'
+import type { ControlsView } from '../../shared/session-settings'
 import { t } from '../../shared/i18n'
 import { useT } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
@@ -14,17 +14,25 @@ function errorText(error: unknown): string {
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 }
 
-function label(view: ControlsView | null, ref: string): string {
-  return view ? modelName(view, ref) : ref
+type ModelNames = ReadonlyMap<string, string>
+
+const NO_NAMES: ModelNames = new Map()
+
+function namesOf(options: readonly { ref: string; name: string }[]): ModelNames {
+  return new Map(options.map((option) => [option.ref, option.name]))
 }
 
-function chainSummary(chain: ModelChain, view: ControlsView | null = null): string {
+function label(names: ModelNames, ref: string): string {
+  return names.get(ref) ?? ref
+}
+
+function chainSummary(chain: ModelChain, names: ModelNames): string {
   if (!chain.primary) return t('models.fallback.noModel')
-  const primary = label(view, chain.primary)
+  const primary = label(names, chain.primary)
   if (chain.fallbacks.length === 0) {
     return t('models.fallback.only', { model: primary })
   }
-  return [primary, ...chain.fallbacks.map((ref) => label(view, ref))].join(' → ')
+  return [primary, ...chain.fallbacks.map((ref) => label(names, ref))].join(' → ')
 }
 
 function ChainEditor({
@@ -57,7 +65,8 @@ function ChainEditor({
     }
   }, [store, chain.agentId, attempt])
 
-  const view = loaded.status === 'ready' ? loaded.view : null
+  const view: ControlsView | null = loaded.status === 'ready' ? loaded.view : null
+  const names = view ? namesOf(view.models) : NO_NAMES
   const status = modelListStatus(loaded, () => {
     setLoaded({ status: 'loading' })
     setAttempt((previous) => ({ count: previous.count + 1, refresh: true }))
@@ -100,7 +109,7 @@ function ChainEditor({
       >
         <ChoiceMenu
           name={t('models.fallback.primaryFor', { name: chain.name })}
-          text={primary ? label(view, primary) : t('models.fallback.pickModel')}
+          text={primary ? label(names, primary) : t('models.fallback.pickModel')}
           availability={
             view || status ? { ok: true } : { ok: false, reason: t('models.loadingModels') }
           }
@@ -130,12 +139,12 @@ function ChainEditor({
             {fallbacks.map((ref, index) => (
               <li key={ref} className="model-chain-item">
                 <span className="model-chain-position">{index + 1}</span>
-                <span className="model-chain-name">{label(view, ref)}</span>
+                <span className="model-chain-name">{label(names, ref)}</span>
                 <button
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label={t('models.fallback.moveUp', { name: label(view, ref) })}
+                  aria-label={t('models.fallback.moveUp', { name: label(names, ref) })}
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
                 >
@@ -145,7 +154,7 @@ function ChainEditor({
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label={t('models.fallback.moveDown', { name: label(view, ref) })}
+                  aria-label={t('models.fallback.moveDown', { name: label(names, ref) })}
                   disabled={index === fallbacks.length - 1}
                   onClick={() => move(index, 1)}
                 >
@@ -155,7 +164,7 @@ function ChainEditor({
                   type="button"
                   className="icon-button"
                   data-size="sm"
-                  aria-label={t('models.fallback.remove', { name: label(view, ref) })}
+                  aria-label={t('models.fallback.remove', { name: label(names, ref) })}
                   onClick={() => setFallbacks(fallbacks.filter((candidate) => candidate !== ref))}
                 >
                   <Icon name="close" size={14} />
@@ -214,6 +223,7 @@ export function ModelFallbackSettings() {
   const { store } = useAssistant()
   const connection = useAssistantState().index.server?.kind ?? 'off'
   const [view, setView] = useState<ModelChainsView | null>(null)
+  const [names, setNames] = useState<ModelNames>(NO_NAMES)
   const [attempt, setAttempt] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
 
@@ -223,6 +233,7 @@ export function ModelFallbackSettings() {
       (next) => live && setView(next),
       (failure: unknown) => live && setView({ ok: false, error: errorText(failure) }),
     )
+    void store.newBotModels().then((models) => live && setNames(namesOf(models.options)))
     return () => {
       live = false
     }
@@ -271,7 +282,7 @@ export function ModelFallbackSettings() {
               }}
             />
           ) : (
-            <Row key={chain.agentId} label={chain.name} description={chainSummary(chain)}>
+            <Row key={chain.agentId} label={chain.name} description={chainSummary(chain, names)}>
               <div className="settings-row-actions">
                 <button
                   type="button"

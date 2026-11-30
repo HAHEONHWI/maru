@@ -265,12 +265,10 @@ function nameKeyOf(group: SubscriptionAccountGroup): string {
 }
 
 function qualifierOf(group: SubscriptionAccountGroup, title: string): string | null {
-  const email = emailOf(group)
-  if (email) return email
   const label = group.label.trim()
-  if (!label || label.toLowerCase() === title.toLowerCase()) return null
-  if (extractAccountEmail(label)) return null
-  return label
+  const named =
+    label !== '' && label.toLowerCase() !== title.toLowerCase() && !extractAccountEmail(label)
+  return named ? label : emailOf(group)
 }
 
 function emailOf(group: SubscriptionAccountGroup): string | null {
