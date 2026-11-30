@@ -89,7 +89,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 ### Highest effort label
 
-When a model offers `max`, the composer displays it as **UltraMaru** in the effort menu and selected pill. The label uses a subtle gradient based on the accent chosen in Settings, with theme-specific lightness and plain text in forced colors. Selecting it sends the existing `max` value.
+When a model offers `max`, the composer displays it as **UltraMaru** in the effort menu and selected pill. The label uses a subtle gradient based on the accent chosen in Settings, with lighter, more saturated stops in light theme and plain text in forced colors or higher contrast. It uses the same weight as other effort labels. Selecting it sends the existing `max` value.
 
 ### Model names
 

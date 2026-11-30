@@ -9,6 +9,12 @@
   color: var(--text-primary);
 }
 
+@media (forced-colors: none) {
+  .assistant .composer-model > .control-chip[data-state='closed']:focus-visible {
+    background-color: transparent;
+  }
+}
+
 .composer-model-effort {
   flex-shrink: 0;
 }
@@ -17,24 +23,16 @@
   color: var(--text-secondary);
 }
 
-.menu-item[data-effort='max'] .menu-item-title,
-.composer-model-effort[data-effort='max'] {
-  font-weight: var(--weight-semibold);
-}
-
-@media (forced-colors: none) {
+@media (forced-colors: none) and (not (prefers-contrast: more)) {
   .menu-item[data-effort='max'] .menu-item-title {
     flex: 0 1 auto;
   }
 
   .menu-item[data-effort='max'] .menu-item-title,
   .composer-model .composer-model-effort[data-effort='max'] {
-    --ultramaru-accent: oklch(from var(--accent) clamp(0.32, l, 0.4) min(c, 0.14) h);
-    background-image: linear-gradient(
-      90deg,
-      var(--ultramaru-accent),
-      oklch(from var(--ultramaru-accent) calc(l + 0.09) c h)
-    );
+    --ultramaru-accent: oklch(from var(--accent) clamp(0.53, l, 0.61) min(c, 0.17) h);
+    --ultramaru-highlight: oklch(from var(--ultramaru-accent) calc(l + 0.05) c h);
+    background-image: linear-gradient(90deg, var(--ultramaru-accent), var(--ultramaru-highlight));
     background-clip: text;
     color: transparent;
   }
@@ -45,5 +43,6 @@
       .composer-model .composer-model-effort[data-effort='max']
     ) {
     --ultramaru-accent: oklch(from var(--accent) clamp(0.73, l, 0.86) min(c, 0.16) h);
+    --ultramaru-highlight: oklch(from var(--ultramaru-accent) calc(l + 0.09) c h);
   }
 }
