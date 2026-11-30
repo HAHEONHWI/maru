@@ -28,6 +28,7 @@ import {
   type RoutineEditInput,
   type RoutineScheduleInput,
   type Run,
+  type RunFailure,
   type SendInput,
   type SendResult,
   type Session,
@@ -46,6 +47,8 @@ import { parseGroupSessionKey } from '../../shared/groups'
 import { shownModelRef } from '../../shared/chat-default'
 import { agentAppearanceStore } from './agentAppearance'
 import { showToast } from './toasts'
+import { runErrorTitle } from './runError'
+import { usageLimitText } from './usageLimit'
 import {
   followServerTeams,
   getBotGroup,
@@ -1317,7 +1320,25 @@ export function createAssistantStore(
   let restoring = lastChat ? lastChat.read() : null
   let restoreSettled = !lastChat
   let localIds = 0
+  const notifiedFailures = new Set<string>()
   const listeners = new Set<() => void>()
+
+  function notifyRunFailure(sessionKey: string, id: string, failure: RunFailure): void {
+    if (!state.synced || openSessionKey(state) !== sessionKey) return
+    const key = `${sessionKey}:${failure.turnId ?? id}`
+    if (notifiedFailures.has(key)) return
+    notifiedFailures.add(key)
+    const oldest = notifiedFailures.values().next().value
+    if (notifiedFailures.size > MAX_FINISHED_RUNS && oldest) notifiedFailures.delete(oldest)
+
+    const title = runErrorTitle(failure)
+    const detail = usageLimitText(failure.error) ?? failure.error.trim()
+    showToast(detail && detail !== title ? `${title}\n${detail}` : title, undefined, {
+      placement: 'titlebar',
+      icon: 'alert',
+      tone: 'error',
+    })
+  }
   const unsent = new Map<string, SendInput>()
 
   async function deliver(
@@ -1683,6 +1704,16 @@ export function createAssistantStore(
       let pushedIndex = false
       const unsubscribe = api.subscribe((event) => {
         if (event.type === 'index') pushedIndex = true
+        if (event.type === 'message' && event.message.failure) {
+          notifyRunFailure(event.sessionKey, event.message.id, event.message.failure)
+        } else if (event.type === 'run' && event.run.state === 'error' && event.run.error) {
+          const { sessionKey, runId, failedModel } = event.run
+          notifyRunFailure(sessionKey, runId, {
+            error: event.run.error,
+            model: failedModel ?? null,
+            turnId: runId,
+          })
+        }
         dispatch(event)
       })
       const unsubscribeGroups = subscribeBotGroups(() => {

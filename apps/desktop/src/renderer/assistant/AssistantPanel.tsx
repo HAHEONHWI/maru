@@ -240,6 +240,7 @@ function Panel() {
           onOpenBotInfo={openBotInfo}
         />
         <ToastHost />
+        <ToastHost placement="titlebar" />
         <ReleaseUpdate />
         <div className="assistant-body">
           <Sidebar
