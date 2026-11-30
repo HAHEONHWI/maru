@@ -4,6 +4,10 @@ import {
   filterMentionMembers,
   findMentionTrigger,
   formatMentionToken,
+  mentionCaretStep,
+  mentionDeletion,
+  mentionRanges,
+  snapCaretOutOfMention,
   tokenizeGroupMentions,
 } from './groupMentions'
 
@@ -284,5 +288,82 @@ describe('tokenizeGroupMentions', () => {
       },
     ])
     expect(tokenizeGroupMentions('@Launch Crew', [], teams)).toHaveLength(1)
+  })
+})
+
+describe('mention deletion and caret', () => {
+  const roster: GroupMemberName[] = [
+    ...members,
+    { id: 'pm', name: 'Maru PM', displayName: 'Maru PM' },
+    { id: 'planner', name: '기획자', displayName: '기획 담당' },
+  ]
+  const rangesOf = (text: string) => mentionRanges(tokenizeGroupMentions(text, roster))
+  const remove = (
+    text: string,
+    key: 'Backspace' | 'Delete',
+    start: number,
+    end: number = start,
+  ): string | null => {
+    const edit = mentionDeletion(text, rangesOf(text), key, start, end)
+    return edit ? text.slice(0, edit.start) + text.slice(edit.end) : null
+  }
+
+  it('finds the offsets of each mention', () => {
+    expect(rangesOf('hi @Maru PM and @Scout')).toEqual([
+      { start: 3, end: 11 },
+      { start: 16, end: 22 },
+    ])
+  })
+
+  it('removes the whole mention and its trailing space on Backspace after or inside it', () => {
+    expect(remove('@Maru PM ', 'Backspace', 9)).toBe('')
+    expect(remove('@Maru PM', 'Backspace', 8)).toBe('')
+    expect(remove('hi @Maru PM there', 'Backspace', 11)).toBe('hi there')
+    expect(remove('hi @Maru PM there', 'Backspace', 6)).toBe('hi there')
+  })
+
+  it('leaves Backspace before a mention or after other text to the browser', () => {
+    expect(remove('hi @Maru PM', 'Backspace', 3)).toBeNull()
+    expect(remove('@Maru PM there', 'Backspace', 14)).toBeNull()
+    expect(remove('@Maru PM  x', 'Backspace', 10)).toBeNull()
+    expect(remove('@nobody ', 'Backspace', 8)).toBeNull()
+  })
+
+  it('removes the whole mention on Delete before or inside it', () => {
+    expect(remove('@Maru PM ', 'Delete', 0)).toBe('')
+    expect(remove('hi @Maru PM there', 'Delete', 3)).toBe('hi there')
+    expect(remove('hi @Maru PM there', 'Delete', 7)).toBe('hi there')
+  })
+
+  it('leaves Delete after a mention to the browser', () => {
+    expect(remove('@Maru PM there', 'Delete', 8)).toBeNull()
+    expect(remove('hi @Maru PM', 'Delete', 1)).toBeNull()
+  })
+
+  it('widens a selection that covers part of a mention to the whole mention', () => {
+    expect(remove('hi @Maru PM there', 'Backspace', 1, 6)).toBe('h there')
+    expect(remove('hi @Maru PM there', 'Delete', 9, 14)).toBe('hi ere')
+    expect(remove('hi @Maru PM there', 'Backspace', 0, 17)).toBeNull()
+    expect(remove('hi @Maru PM there', 'Backspace', 12, 15)).toBeNull()
+  })
+
+  it('treats a Hangul name as one unit', () => {
+    expect(remove('@기획 담당 ', 'Backspace', 7)).toBe('')
+    expect(remove('안녕 @기획자 반가워', 'Backspace', 5)).toBe('안녕 반가워')
+    expect(remove('안녕 @기획자 반가워', 'Delete', 3)).toBe('안녕 반가워')
+  })
+
+  it('steps the caret over a mention and snaps a caret out of one', () => {
+    const ranges = rangesOf('hi @Maru PM there')
+    expect(mentionCaretStep(ranges, 'ArrowLeft', 11)).toBe(3)
+    expect(mentionCaretStep(ranges, 'ArrowLeft', 6)).toBe(3)
+    expect(mentionCaretStep(ranges, 'ArrowLeft', 3)).toBeNull()
+    expect(mentionCaretStep(ranges, 'ArrowRight', 3)).toBe(11)
+    expect(mentionCaretStep(ranges, 'ArrowRight', 9)).toBe(11)
+    expect(mentionCaretStep(ranges, 'ArrowRight', 11)).toBeNull()
+    expect(snapCaretOutOfMention(ranges, 5)).toBe(3)
+    expect(snapCaretOutOfMention(ranges, 9)).toBe(11)
+    expect(snapCaretOutOfMention(ranges, 3)).toBe(3)
+    expect(snapCaretOutOfMention(ranges, 11)).toBe(11)
   })
 })

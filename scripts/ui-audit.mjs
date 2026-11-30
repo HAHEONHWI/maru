@@ -328,6 +328,7 @@ export const STATES = [
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
   { id: "group-mention", scenario: "group", enter: ["group-mention"] },
+  { id: "group-mention-delete", scenario: "group", enter: ["group-mention-delete"] },
   {
     id: "sent-mention",
     scenario: "group",
@@ -1972,6 +1973,38 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector(".mention-picker[role='listbox']"),
       "mention picker",
     ).then(() => true);
+  }
+  if (action === "group-mention-delete") {
+    await enterState("group-mention", arg, mac);
+    const composer = document.querySelector("textarea.composer-input");
+    const frame = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    const key = (name) =>
+      composer.dispatchEvent(
+        new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+      );
+    key("Enter");
+    await frame();
+    const picked = composer.value;
+    if (!/^Hey @\S.* $/.test(picked)) throw new Error(`picked mention is ${picked}`);
+    key("Backspace");
+    await frame();
+    if (composer.value !== "Hey ") {
+      throw new Error(`Backspace left ${JSON.stringify(composer.value)}`);
+    }
+    document.execCommand("undo");
+    await frame();
+    if (composer.value !== picked) {
+      throw new Error(`undo restored ${JSON.stringify(composer.value)}`);
+    }
+    await wait(
+      () => document.querySelector(".composer-highlight .mention-ink"),
+      "restored mention ink",
+    );
+    composer.setSelectionRange(picked.length, picked.length);
+    return true;
   }
   if (action === "mention-uuid") {
     const setReactValue = (el, value) => {
