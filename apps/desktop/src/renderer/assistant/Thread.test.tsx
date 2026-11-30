@@ -684,9 +684,8 @@ describe('Thread live work line', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const line = screen.getByTestId('work-live-thinking')
     const title = line.querySelector('.step-title')
-    const mark = line.querySelector('.status-mark')
     expect(title?.textContent).toBe('Thinking…')
-    expect(mark?.getAttribute('data-status')).toBe('running')
+    expect(line.querySelector('.status-mark')).toBeNull()
 
     const searching = {
       id: 's2',
@@ -705,7 +704,7 @@ describe('Thread live work line', () => {
     expect(next).toBe(line)
     expect(next.querySelector('.step-title')).toBe(title)
     expect(next.querySelector('.step-title')?.textContent).toBe('Searching "venue notes"')
-    expect(next.querySelector('.status-mark')).toBe(mark)
+    expect(next.querySelector('.status-mark')?.getAttribute('data-status')).toBe('running')
     expect(screen.queryByTestId('work-live-thinking')).toBeNull()
   })
 })
