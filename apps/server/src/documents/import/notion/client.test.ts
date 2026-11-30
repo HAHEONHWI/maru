@@ -58,10 +58,10 @@ describe("Notion client", () => {
     const client = createNotionClient({
       secret: SECRET,
       origin: "https://notion.example",
-      fetch: (() => {
+      fetch: () => {
         calls += 1;
         return Promise.resolve(json(200, { object: "block", id: "0".repeat(32), type: "paragraph", has_children: false, paragraph: { rich_text: [] } }));
-      }) as typeof fetch,
+      },
     });
     const started = performance.now();
     for (let index = 0; index < 4; index += 1) await client.block("0".repeat(32));

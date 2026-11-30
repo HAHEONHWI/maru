@@ -49,7 +49,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   return (
     <div
       className="documents-editor documents-page"
-      onKeyDown={(event) => {
+      onKeyDownCapture={(event) => {
         if (!isSaveChord(event)) return
         event.preventDefault()
         void exportOpenPage(documentId, 'save')
