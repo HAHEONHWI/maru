@@ -11,6 +11,25 @@ commit this line starts after. release-please ignores history through that commi
 A `chore` commit does not bump the version. The next release-please PR is the first
 automated one, and it starts from the `v0.1.0` tag.
 
+## Update the site before every stable release
+
+The landing page is `apps/web`, served at `https://maru.chaeyn.com`. It must show
+the version being released before that stable is published, never after. Do this
+before the first step of "Promote a Beta to v0.1.0" or "Every later release".
+
+1. Set the version in `apps/web/index.html` to the release: the release notes link
+   and label in the hero, the roadmap heading, and the footer. Search the page for
+   the previous version to find every place.
+2. Write the "what's new" copy from the `## [X.Y.Z]` section of `CHANGELOG.md`.
+   Check that the install command, the license text (Apache-2.0), and the
+   download links still match the release, and that nothing names a removed
+   channel or Discord.
+3. Merge the change to `main` and deploy the site.
+4. Open `https://maru.chaeyn.com` and check that it shows `X.Y.Z`, the new notes,
+   and working links. Do not publish the stable until it does.
+
+Beta builds do not need a site update.
+
 ## Promote a Beta to v0.1.0
 
 The stable release is the newest Beta build, rebuilt from the same commit. Nothing
@@ -92,6 +111,9 @@ The beta updater file `beta-mac.yml` names both the zip and
 yml names. A named file that was not built fails the job.
 
 ## Every later release
+
+First update the site (previous section). The stable is not published until the live
+page shows this version.
 
 1. Merge the release-please pull request. That tags `vX.Y.Z`, updates `CHANGELOG.md`,
    and keeps the desktop, server, and memory-import versions on the same number.
