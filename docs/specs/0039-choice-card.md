@@ -63,6 +63,7 @@ The server stores the card, marks it unread, raises a reply notice, and ends the
 The answer is an ordinary `conversation.send`, so it starts the bot's next turn like any message.
 
 - **Pick a row.** The client sends the option's label with `replyTo` set to the card. The server sees a reply to the card whose text is one of its labels and stores `answer: { by: "option", key }`.
+- **Reply to a card.** A reply to a card touches only that card. Other text stores `answer: { by: "text" }` on it, and a reply to a card that already has an answer changes nothing. Every other open card stays open, so several open cards can be answered in any order (#1163).
 - **Type instead.** Any other message in the conversation stores `answer: { by: "text" }` on every open card there.
 
 The server writes the answer in the same transaction as the message and sends a `message` event for the card, so every client locks it. A card with an answer never changes again.
@@ -77,9 +78,9 @@ The card is drawn in place of the bubble (DESIGN.md, Choice card). Horizontal pa
 
 ## Test plan
 
-- `apps/server/src/conversations/choice.test.ts`: `maru ask` from a turn posts a card with keys A to C and the plain-text copy, ends the turn with no reply row, a picked row is recorded on a second client, a typed message marks the card answered by text, and two to six options are enforced.
-- `apps/desktop/src/renderer/assistant/ChoiceCard.test.tsx`: rows with key badges, one send for a double click with the label and `replyToId`, a key from an empty composer, and the answered-by-text state.
-- `npm run ui:audit` states `choice-card-open`, `choice-card-picked`, and `choice-card-text`.
+- `apps/server/src/conversations/choice.test.ts`: `maru ask` from a turn posts a card with keys A to C and the plain-text copy, ends the turn with no reply row, a picked row is recorded on a second client, a typed message marks the card answered by text, three open cards answered oldest first or newest first all record their own pick, a late reply to an answered card leaves the other cards open, and two to six options are enforced.
+- `apps/desktop/src/renderer/assistant/ChoiceCard.test.tsx`: rows with key badges, one send for a double click with the label and `replyToId`, a key from an empty composer, the answered-by-text state, and a second open card that still answers after the first one is picked.
+- `npm run ui:audit` states `choice-card-open`, `choice-card-picked`, `choice-card-text`, and `choice-card-several` (one picked card above two open ones).
 
 ## Open questions
 

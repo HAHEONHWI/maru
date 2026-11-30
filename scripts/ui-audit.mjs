@@ -786,6 +786,12 @@ export const STATES = [
     enter: ["draft-card"],
     reveal: `.choice-card[data-message-id='choice:fake-${name}']`,
   })),
+  {
+    id: "choice-card-several",
+    scenario: "server",
+    enter: ["draft-card"],
+    reveal: ".choice-card[data-message-id='choice:fake-several-first']",
+  },
   ...["open", "ran", "failed", "dismissed", "device", "running"].map((name) => ({
     id: `run-card-${name}`,
     scenario: "server",

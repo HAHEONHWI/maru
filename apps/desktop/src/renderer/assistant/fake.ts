@@ -1117,8 +1117,13 @@ const CHOICE_OPTIONS: ChoiceCard['options'] = [
   { key: 'C', label: 'Wait for CI on both' },
 ]
 
-function choiceCard(name: string, timestamp: number, answer: ChoiceCard['answer']): Message {
-  const choice: ChoiceCard = { question: '하나 골라 주세요', options: CHOICE_OPTIONS, answer }
+function choiceCard(
+  name: string,
+  timestamp: number,
+  answer: ChoiceCard['answer'],
+  question = '하나 골라 주세요',
+): Message {
+  const choice: ChoiceCard = { question, options: CHOICE_OPTIONS, answer }
   return msg('assistant', choice.question, timestamp, { id: `choice:fake-${name}`, choice })
 }
 
@@ -1188,6 +1193,15 @@ function seedChoiceCards(start: number): Message[] {
     msg('user', 'And the release branch after that?', start + 60 * SECOND),
     choiceCard('text', start + 61 * SECOND, { by: 'text' }),
     msg('user', 'Hold the release until Monday.', start + 90 * SECOND),
+    msg('user', 'Ask me about the three open pull requests.', start + 100 * SECOND),
+    choiceCard(
+      'several-first',
+      start + 101 * SECOND,
+      { by: 'option', key: 'A' },
+      'Which goes first?',
+    ),
+    choiceCard('several-second', start + 102 * SECOND, null, 'Which goes second?'),
+    choiceCard('several-third', start + 103 * SECOND, null, 'Which goes last?'),
     msg('user', 'One more: the hotfix order?', start + 120 * SECOND),
     choiceCard('open', start + 121 * SECOND, null),
   ]

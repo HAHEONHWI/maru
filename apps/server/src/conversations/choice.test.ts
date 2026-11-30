@@ -105,6 +105,64 @@ describe("maru ask", () => {
     expect(choiceCard?.kind === "assistant" ? choiceCard.choice?.answer : null).toEqual({ by: "text" });
   });
 
+  it.each([
+    ["oldest", [0, 1, 2]],
+    ["newest", [2, 1, 0]],
+  ])("keeps every open card answerable when the %s is answered first", async (_first, order) => {
+    const world = await boot(["First?", "Second?", "Third?"]);
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversation, id: "msg-1", text: "what next?" }),
+    );
+    await untilDone(world.db, sent.turn);
+    const cards = await untilCards(world, order.length);
+    expect(cards.map((message) => (message.kind === "assistant" ? message.choice?.question : null))).toEqual([
+      "First?",
+      "Second?",
+      "Third?",
+    ]);
+    const labels = ["Merge", "Wait", "Close"];
+    for (const [step, index] of order.entries()) {
+      const target = cards[index];
+      if (target === undefined) throw new Error("no card");
+      const answer = ok<"conversation.send">(
+        await world.a.call("conversation.send", {
+          conversation: world.conversation,
+          id: `answer-${String(step)}`,
+          text: labels[index] ?? "Merge",
+          replyTo: target.id,
+        }),
+      );
+      await untilDone(world.db, answer.turn);
+      const answers = await cardAnswers(world);
+      expect(answers[index]).toEqual({ by: "option", key: ["A", "B", "C"][index] });
+      const pending = order.slice(step + 1);
+      for (const other of pending) expect(answers[other]).toBeUndefined();
+    }
+  });
+
+  it("leaves the other open cards alone when an answered card gets a late reply", async () => {
+    const world = await boot(["First?", "Second?"]);
+    const sent = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversation, id: "msg-1", text: "what next?" }),
+    );
+    await untilDone(world.db, sent.turn);
+    const cards = await untilCards(world, 2);
+    const first = cards[0];
+    if (first === undefined) throw new Error("no card");
+    for (const [step, label] of ["Merge", "Close"].entries()) {
+      const answer = ok<"conversation.send">(
+        await world.a.call("conversation.send", {
+          conversation: world.conversation,
+          id: `late-${String(step)}`,
+          text: label,
+          replyTo: first.id,
+        }),
+      );
+      await untilDone(world.db, answer.turn);
+    }
+    expect(await cardAnswers(world)).toEqual([{ by: "option", key: "A" }, undefined]);
+  });
+
   it("refuses fewer than two or more than six options before posting", async () => {
     const one = await run(["ask", "--option", "A", "Pick"], { env: {} });
     expect(one.exitCode).not.toBe(0);
@@ -115,6 +173,22 @@ describe("maru ask", () => {
     expect(seven.stderr).toContain("2 to 6 options, got 7");
   });
 });
+
+async function untilCards(world: World, count: number): Promise<readonly Message[]> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const cards = (await readMessages(world)).filter((message) => message.kind === "assistant" && message.choice !== undefined);
+    if (cards.length >= count) return cards;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`fewer than ${String(count)} cards`);
+}
+
+async function cardAnswers(world: World): Promise<readonly unknown[]> {
+  return (await readMessages(world)).flatMap((message) =>
+    message.kind === "assistant" && message.choice !== undefined ? [message.choice.answer] : [],
+  );
+}
 
 function answered(message: Message): boolean {
   return message.kind === "assistant" && message.choice?.answer !== undefined;
@@ -127,7 +201,7 @@ interface World {
   readonly b: TestClient;
 }
 
-async function boot(): Promise<World> {
+async function boot(questions: readonly string[] = ["하나 골라 주세요"]): Promise<World> {
   const { home, dataDir } = tempHome();
   const model = provider();
   const daemon = await startDaemon({
@@ -142,11 +216,15 @@ async function boot(): Promise<World> {
   setToolRunner(async (call) => {
     const token = tokenForTurn(call.turnId);
     if (token === null) throw new Error("no turn token");
-    const result = await run(
-      ["ask", "--option", "Merge", "--option", "Wait=until CI is green", "--option", "Close", "하나 골라 주세요"],
-      { env: { MARU_HOME: dataDir, [TURN_TOKEN_ENV]: token }, home },
-    );
-    return { status: "done" as const, summary: "asked", text: result.stdout };
+    const outputs: string[] = [];
+    for (const question of questions) {
+      const result = await run(
+        ["ask", "--option", "Merge", "--option", "Wait=until CI is green", "--option", "Close", question],
+        { env: { MARU_HOME: dataDir, [TURN_TOKEN_ENV]: token }, home },
+      );
+      outputs.push(result.stdout);
+    }
+    return { status: "done" as const, summary: "asked", text: outputs.join("") };
   });
   const db = openDatabase(join(dataDir, DATABASE_FILENAME));
   extra.push(db);

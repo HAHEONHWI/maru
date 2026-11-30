@@ -162,6 +162,46 @@ describe('choice card', () => {
     )
   })
 
+  it.each([
+    ['older', 'c1', 'c2'],
+    ['newer', 'c2', 'c1'],
+  ])(
+    'keeps the other open card answerable after the %s one is picked',
+    async (_name, first, second) => {
+      history = [
+        message('m1', 'user', 'Plan my week', 30),
+        message('c1', 'assistant', 'Pick one', 29, { choice: card(null) }),
+        message('c2', 'assistant', 'Pick another', 28, {
+          choice: { ...card(null), question: 'Pick another' },
+        }),
+      ]
+      const { api } = await renderPanel()
+      const log = screen.getByRole('log', { name: 'Conversation' })
+      const cards = new Map([
+        ['c1', within(log).getByRole('article', { name: 'Pick one' })],
+        ['c2', within(log).getByRole('article', { name: 'Pick another' })],
+      ])
+      const rowOf = (id: string, label: RegExp) =>
+        within(cards.get(id) as HTMLElement).getByRole('button', { name: label })
+      await act(async () => {
+        fireEvent.click(rowOf(first, /Merge/))
+      })
+      expect((rowOf(second, /Close/) as HTMLButtonElement).disabled).toBe(false)
+      await act(async () => {
+        fireEvent.click(rowOf(second, /Close/))
+      })
+      expect(api.send).toHaveBeenCalledTimes(2)
+      expect(api.send).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ text: 'Merge', replyToId: first }),
+      )
+      expect(api.send).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ text: 'Close', replyToId: second }),
+      )
+    },
+  )
+
   it('shows a card answered in chat as locked with no row chosen', async () => {
     history = [
       message('m1', 'user', 'Plan my week', 30),
