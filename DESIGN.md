@@ -104,6 +104,7 @@ Motion follows spec 0010. `--duration` is `--duration-normal` (.15s). `--duratio
 | Working for… | The header and running tool labels sweep left to right in 1.8 seconds, including under the pointer. The highlight is white in dark mode and uses the primary text color in light mode. The trace grows below its anchored header as it opens and the chevron rotates. Reduced motion switches the trace immediately and keeps labels static. |
 | Team typing dots | Left-to-right dim wave (static under reduced motion) |
 | Tab indicator | Slides with `--tab-index` / `--tab-count` |
+| Scroll-to-bottom button | Fades and moves vertically by `--space-1` over `--duration-slow`. It stops accepting pointer and keyboard input as soon as it starts hiding. Reduced motion switches visibility instantly. |
 | Connection banner | Fade and a short drop on appear |
 
 A menu opened inside a modal (Settings, a dialog) sits one step above `--z-overlay`, so it is never stacked under that modal's scrim.
@@ -836,8 +837,6 @@ The pane has two columns: a 240px side column with **Search notes** over the fol
 A note shows its title, **Preview** and **Edit** chips, and **Backlinks** at the bottom (each row is the linking note's name and path; a click opens it; "No other note links here." when none). Preview renders the body with the chat Markdown renderer; `[[target]]`, `[[target|label]]`, and `![[embed]]` draw as accent links that open the resolved note in the same pane. Edit is a monospace text area with **Save** at the bottom right, enabled once the text changes. Save sends the version from the read. When the server refuses because the note changed since it was read, an alert above the text area says so, keeps the draft, and offers **Reload note**, which reloads the newer version and drops the draft. There is no Open in Obsidian button.
 
 ## Components
-
-The scroll-to-bottom button fades and moves vertically by `--space-1` as it appears or disappears. An exiting button immediately stops accepting pointer and keyboard input. Reduced motion switches visibility instantly.
 
 The composer model menu uses one **Default** radio row with **Recommended model** as its detail. It clears both the model and effort overrides. The selected check is vertically centered. A closed model pill keeps its usual text style when focus returns. UltraMaru uses the same weight as the other effort labels and a theme-specific gradient based on the accent chosen in Settings. It uses plain text in forced colors or when more contrast is requested.
 
