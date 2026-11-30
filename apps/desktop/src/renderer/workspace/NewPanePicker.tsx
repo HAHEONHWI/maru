@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
 import { openNewDocumentInPane } from '../artifacts/newDocumentPane'
 import { openNewTerminal } from '../runs/newTerminal'
-import { closeWorkspacePane, fillNewPaneAsBrowser } from './workspaceStore'
+import { closeWorkspacePane, fillNewPaneAsBrowser, fillNewPaneAsNotes } from './workspaceStore'
 import { useT, type MessageKey } from '../i18n'
 
 const OPTIONS: ReadonlyArray<{
-  id: 'terminal' | 'url' | 'document'
+  id: 'terminal' | 'url' | 'document' | 'notes'
   label: MessageKey
   hint: MessageKey
   icon: IconName
@@ -24,6 +24,7 @@ const OPTIONS: ReadonlyArray<{
     hint: 'workspace.picker.documentHint',
     icon: 'fileText',
   },
+  { id: 'notes', label: 'notes.title', hint: 'notes.pickerHint', icon: 'folder' },
 ]
 
 function focusSiblingOption(current: HTMLButtonElement, key: string): void {
@@ -74,6 +75,10 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
   function choose(id: (typeof OPTIONS)[number]['id']): void {
     if (id === 'url') {
       fillNewPaneAsBrowser(paneId)
+      return
+    }
+    if (id === 'notes') {
+      fillNewPaneAsNotes(paneId)
       return
     }
     if (id === 'document') {

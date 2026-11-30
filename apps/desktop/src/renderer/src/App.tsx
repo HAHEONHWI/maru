@@ -6,6 +6,7 @@ import { windowLastChatStore } from '../assistant/lastChat'
 import { createAssistantStore } from '../assistant/store'
 import { UiProvider } from '../assistant/ui'
 import { bootDocuments } from '../artifacts/boot'
+import { bootNotes } from '../notes/client'
 import { PopoutWindow } from '../workspace/PopoutWindow'
 import { readPaneWindowId } from '../workspace/paneWindowId'
 import '../assistant/fonts.css'
@@ -14,6 +15,7 @@ import '../assistant/panel.css'
 import '../assistant/motion.css'
 
 bootDocuments()
+bootNotes()
 
 function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
   const windowId = readPaneWindowId()

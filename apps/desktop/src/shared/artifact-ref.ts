@@ -8,6 +8,18 @@ export function documentArtifactRef(id: string): string {
   return `doc:${id}`
 }
 
+export const NOTES_REF = 'notes'
+
+export function notesRef(path: string | null): string {
+  return path ? `notes:${path}` : NOTES_REF
+}
+
+export function notePathFromRef(ref: string | null): string | null {
+  if (ref === null || !ref.startsWith('notes:')) return null
+  const path = ref.slice('notes:'.length)
+  return path.length > 0 ? path : null
+}
+
 export function fileUrlFromRef(ref: string | null): string | null {
   if (ref === null || !ref.startsWith('file:')) return null
   const url = ref.slice('file:'.length)
@@ -39,11 +51,12 @@ export function paneKeepsGuest(
   return pane.kind === 'browser' || fileUrlFromRef(pane.ref) !== null
 }
 
-export type ArtifactPaneBranch = 'file' | 'document' | 'list' | 'missing'
+export type ArtifactPaneBranch = 'file' | 'document' | 'list' | 'notes' | 'missing'
 
 export function artifactPaneBranch(pane: { kind: string; ref: string | null }): ArtifactPaneBranch {
   if (pane.kind !== 'artifact') return 'missing'
   if (pane.ref === 'list') return 'list'
+  if (pane.ref === NOTES_REF || notePathFromRef(pane.ref)) return 'notes'
   if (fileUrlFromRef(pane.ref)) return 'file'
   if (documentIdFromRef(pane.ref)) return 'document'
   return 'missing'

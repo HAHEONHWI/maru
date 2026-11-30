@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { DocumentRecord } from '@chaeyn/maru-protocol'
 import type { DocumentsApi, DocumentsSnapshot } from '../../shared/documents'
 import { artifactPaneBranch, documentIdFromRef } from '../../shared/artifact-ref'
+import { notesPaneTitle } from '../notes/title'
 import { firstLine } from '../../shared/document-tree'
 import { t, useT } from '../i18n'
 
@@ -94,6 +95,7 @@ export function useArtifactPaneTitle(pane: { kind: string; ref: string | null })
   if (branch === 'list') return t('artifacts.menu.title')
   if (branch === 'document') return documentTabTitle(documentIdFromRef(pane.ref))
   if (branch === 'file') return t('artifacts.page')
+  if (branch === 'notes') return notesPaneTitle(pane.ref)
   return t('artifacts.document')
 }
 

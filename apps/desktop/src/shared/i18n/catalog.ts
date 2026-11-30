@@ -9,6 +9,7 @@ import { connectors } from './messages/connectors'
 import { memory } from './messages/memory'
 import { menu } from './messages/menu'
 import { models } from './messages/models'
+import { notes } from './messages/notes'
 import { notifications } from './messages/notifications'
 import { runs } from './messages/runs'
 import { settings } from './messages/settings'
@@ -28,6 +29,7 @@ export const CATALOGS = {
   connectors,
   memory,
   notifications,
+  notes,
   models,
   system,
   artifacts,

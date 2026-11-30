@@ -4,6 +4,7 @@ import { useDocumentsSnapshot } from './catalog'
 import { CollectionView } from './collections/CollectionView'
 import { DocumentEditor } from './DocumentEditor'
 import { ArtifactsHome } from './ArtifactsHome'
+import { NotesPane } from '../notes/NotesPane'
 import { useT } from '../i18n'
 import './artifacts.css'
 
@@ -12,6 +13,7 @@ export function ArtifactPaneContent({ pane }: { pane: PaneNode }) {
   const snapshot = useDocumentsSnapshot()
   const branch = artifactPaneBranch(pane)
   if (branch === 'list') return <ArtifactsHome />
+  if (branch === 'notes') return <NotesPane pane={pane} />
   if (branch === 'document') {
     const documentId = documentIdFromRef(pane.ref)
     if (!documentId) return <p className="documents-empty">{t('artifacts.documentMissing')}</p>
