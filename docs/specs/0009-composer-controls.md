@@ -93,7 +93,7 @@ When a model offers `max`, the composer displays it as **UltraMaru** in the effo
 
 ### Model names
 
-The composer model menu shows each model's manifest name. A provider mark appears beside each account heading and its models when the provider is known. The model id is a tooltip on that name. Current models are listed first. Legacy models sit under a collapsed **Older models** row, and a selected legacy model stays visible while the row is collapsed. A model released within the last 7 days shows a New badge. Task-model menus and Settings → Models use the same names and the same fold (spec 0043, spec 0044).
+The composer model menu shows each model's manifest name. A provider mark appears beside each account heading and its models when the provider is known. The model id is a tooltip on that name. The default ChatGPT account uses the heading **ChatGPT**. Custom names still appear with their account kind. The composer and new-bot pickers list each ChatGPT account's models in reverse catalog order. Current models are listed first. Legacy models sit under a collapsed **Older models** row, and a selected legacy model stays visible while the row is collapsed. A model released within the last 7 days shows a New badge. Task-model menus and Settings → Models use the same names and the same fold (spec 0043, spec 0044).
 
 ## Security and approvals
 

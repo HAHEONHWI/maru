@@ -27,7 +27,12 @@ import type {
   SessionSettings,
   SettingsPatch,
 } from '../../shared/session-settings'
-import { accountKindLabel, accountKindOrder, providerOfAccount } from '../../shared/subscriptions'
+import {
+  accountKindLabel,
+  accountKindOrder,
+  providerLabelOf,
+  providerOfAccount,
+} from '../../shared/subscriptions'
 import { teamSessionKey } from '../../shared/teams'
 import type { ServerRoster } from './client'
 
@@ -111,9 +116,13 @@ export function serverControlsView(input: {
     .map((list, index) => ({ list, index, account: accounts.get(list.account) }))
     .sort((a, b) => accountKindOrder(a.account) - accountKindOrder(b.account) || a.index - b.index)
   const models: ModelOption[] = ordered.flatMap(({ list, account }) => {
-    const group = account ? `${accountKindLabel(account)} · ${account.label}` : list.account
+    const group =
+      account && !(account.kind === 'chatgpt' && account.label === providerLabelOf(account))
+        ? `${accountKindLabel(account)} · ${account.label}`
+        : (account?.label ?? list.account)
     const provider = account ? providerOfAccount(account) : undefined
-    return list.models.map((model) => {
+    const catalog = account?.kind === 'chatgpt' ? list.models.toReversed() : list.models
+    return catalog.map((model) => {
       const readable = displayModelName(model.name ?? model.label ?? model.id)
       return {
         ref: `${list.account}/${model.id}`,

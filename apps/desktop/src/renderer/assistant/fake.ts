@@ -1319,17 +1319,9 @@ const MODELS: ModelOption[] = [
 
 const SERVER_MODELS: ModelOption[] = (
   [
-    ['plan/gpt-5', 'GPT-5', 'ChatGPT plan · alex@example.com', 'chatgpt', null, 'current', true],
-    [
-      'plan/gpt-5-mini',
-      'GPT-5 mini',
-      'ChatGPT plan · alex@example.com',
-      'chatgpt',
-      null,
-      'current',
-      false,
-    ],
-    ['plan/gpt-4o', 'GPT-4o', 'ChatGPT plan · alex@example.com', 'chatgpt', null, 'legacy', false],
+    ['plan/gpt-5-mini', 'GPT-5 mini', 'ChatGPT', 'chatgpt', null, 'current', false],
+    ['plan/gpt-5', 'GPT-5', 'ChatGPT', 'chatgpt', null, 'current', true],
+    ['plan/gpt-4o', 'GPT-4o', 'ChatGPT', 'chatgpt', null, 'legacy', false],
     [
       'claude-pro/claude-opus',
       'Claude Opus',
@@ -1523,7 +1515,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           models: SERVER_MODELS,
           settings: overrides.get(sessionKey) ?? NO_OVERRIDES,
           defaults: {
-            model: SERVER_MODELS[0]?.ref ?? null,
+            model: 'plan/gpt-5',
             thinkingLevel: 'medium',
             thinkingLevels: LEVELS,
             permissionMode: 'guarded',
