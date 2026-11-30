@@ -184,6 +184,7 @@
   --on-accent: var(--ink-light);
   --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+  --text-selection-fill: color-mix(in srgb, var(--accent) 30%, transparent);
   --group-icon-mix: 70%;
   --focus-ring-width: 2px;
   --focus-ring-offset: 1px;

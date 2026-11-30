@@ -3403,9 +3403,11 @@ html:lang(ko) .composer-input {
   caret-color: var(--text-primary);
 }
 
-.composer-input.is-mention-colored::selection {
-  background: color-mix(in srgb, var(--text-primary) 28%, transparent);
-  color: transparent;
+@media (forced-colors: none) {
+  .composer-input.is-mention-colored::selection {
+    background-color: var(--text-selection-fill);
+    color: transparent;
+  }
 }
 
 @media (forced-colors: active) {
