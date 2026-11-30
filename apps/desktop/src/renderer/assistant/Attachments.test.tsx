@@ -323,7 +323,7 @@ describe('AttachmentList', () => {
   it('styles message images as compact square thumbnails with corner actions', () => {
     const rule = (selector: string) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(panelCss)
+      const match = new RegExp(`^${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(panelCss)
       expect(match, `missing CSS rule for ${selector}`).toBeTruthy()
       return match?.[1] ?? ''
     }
