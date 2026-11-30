@@ -10,6 +10,7 @@ import type {
   Message as ServerMessage,
   MethodName,
   Params,
+  QueuedItem,
   Result,
   Turn,
 } from '@chaeyn/maru-protocol'
@@ -19,6 +20,8 @@ import {
   type CreateAgentResult,
   type DeleteAgentResult,
   type Message,
+  type QueueAction,
+  type QueueResult,
   type ReactInput,
   type ReactionSummary,
   type ReactResult,
@@ -78,6 +81,7 @@ export type ServerAssistant = {
   loadOlder(sessionKey: string): Promise<SessionHistory>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  queue(sessionKey: string, action: QueueAction): Promise<QueueResult>
   retry(sessionKey: string, turnId: string): Promise<SendResult>
   react(input: ReactInput): Promise<ReactResult>
   reactions(sessionKey: string): Record<string, ReactionSummary[]>
@@ -650,6 +654,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       open.delete(read)
       if (open.size === 0) reads.delete(conversationId)
     }
+    void deps.call('conversation.queue.list', { conversation: conversationId }).then(
+      (result) => emitQueue(conversationId, result.items),
+      () => undefined,
+    )
     const listed = deps.call('approval.list', {}).then(
       (result) => {
         for (const approval of result.approvals) noteDraft(approval)
@@ -778,6 +786,40 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     }
   }
 
+  const emitQueue = (conversationId: string, items: readonly QueuedItem[]) => {
+    const sessionKey = sessionKeyOf(conversationId)
+    if (!sessionKey) return
+    deps.emit({
+      type: 'queue',
+      sessionKey,
+      items: items.map((item) => ({ turnId: item.turn, messageId: item.message, text: item.text })),
+    })
+  }
+
+  const queueCall = (conversation: string, action: QueueAction): Promise<unknown> => {
+    const key = newId()
+    switch (action.kind) {
+      case 'edit':
+        return deps.call('conversation.queue.edit', {
+          conversation,
+          turn: action.turnId,
+          text: action.text,
+          key,
+        })
+      case 'remove':
+        return deps.call('conversation.queue.remove', { conversation, turn: action.turnId, key })
+      case 'move':
+        return deps.call('conversation.queue.move', {
+          conversation,
+          turn: action.turnId,
+          index: action.index,
+          key,
+        })
+      case 'send-now':
+        return deps.call('conversation.queue.sendNow', { conversation, turn: action.turnId, key })
+    }
+  }
+
   const refresh = (conversationId: string) => {
     const sessionKey = sessionKeyOf(conversationId)
     if (!sessionKey) return
@@ -814,6 +856,9 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           return
         case 'approval':
           applyApproval(frame.data)
+          return
+        case 'conversation.queue':
+          emitQueue(frame.data.conversation, frame.data.items)
           return
         case 'reset':
           for (const conversationId of loaded.keys()) refresh(conversationId)
@@ -870,7 +915,6 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
             text: input.text,
             ...(attachments.length > 0 ? { attachments } : {}),
             ...(input.replyToId ? { replyTo: input.replyToId } : {}),
-            ...(input.queueMode === 'interrupt' ? { interrupt: true as const } : {}),
           })
           unconfirmed.delete(key)
           return { ok: true, runId: result.turn }
@@ -886,6 +930,14 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     },
     async abort(sessionKey) {
       await deps.call('conversation.stop', { conversation: require(sessionKey).id, key: newId() })
+    },
+    async queue(sessionKey, action) {
+      try {
+        await queueCall(require(sessionKey).id, action)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
     },
     async retry(sessionKey, turnId) {
       try {

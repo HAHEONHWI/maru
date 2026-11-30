@@ -358,15 +358,12 @@ export function isSilentAssistantText(text: string): boolean {
   return SILENT_PHRASES.has(trimmed.toLowerCase())
 }
 
-export type ChatQueueMode = 'steer' | 'followup' | 'collect' | 'interrupt'
-
 export type SendInput = {
   sessionKey: string
   text: string
   attachments: Attachment[]
   replyToId?: string
   replaceId?: string
-  queueMode?: ChatQueueMode
   clientKey?: string
 }
 
@@ -400,6 +397,17 @@ export type AssistantPush =
   | { type: 'open-session'; sessionKey: string }
   | { type: 'reactions'; sessionKey: string; messageId: string; reactions: ReactionSummary[] }
   | { type: 'send-checked'; sessionKey: string; clientKey: string; stored: boolean }
+  | { type: 'queue'; sessionKey: string; items: QueuedMessage[] }
+
+export type QueuedMessage = { turnId: string; messageId: string; text: string }
+
+export type QueueAction =
+  | { kind: 'edit'; turnId: string; text: string }
+  | { kind: 'remove'; turnId: string }
+  | { kind: 'move'; turnId: string; index: number }
+  | { kind: 'send-now'; turnId: string }
+
+export type QueueResult = { ok: true } | { ok: false; error: string }
 
 export type CreateAgentInput = {
   id?: string
@@ -424,6 +432,7 @@ export interface AssistantApi extends Partial<MediaUploadApi> {
   reading?(sessionKey: string, atBottom: boolean): Promise<void>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  queue?(sessionKey: string, action: QueueAction): Promise<QueueResult>
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   retryTurn?(sessionKey: string, turnId: string): Promise<SendResult>
@@ -456,6 +465,7 @@ export const ASSISTANT_CHANNELS = {
   reading: 'assistant:reading',
   send: 'assistant:send',
   abort: 'assistant:abort',
+  queue: 'assistant:queue',
   retryTurn: 'assistant:retry-turn',
   controls: 'assistant:controls',
   patchSession: 'assistant:patch-session',

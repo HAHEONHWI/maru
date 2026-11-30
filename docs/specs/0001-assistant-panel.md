@@ -98,22 +98,22 @@ What the assistant is doing is shown right inside the conversation.
 
 ### Message queue
 
-The composer stays open while a run is in progress. A message entered with Enter/Send is not sent at once; it is added to a queue above the composer (the same pattern as Codex and Claude Code).
+The composer stays open while a turn is in progress. The server owns the queue: a message entered with Enter/Send always goes to `conversation.send`, and when the conversation already has a running turn the server keeps the new turn waiting (spec 0027 §2.3). The strip above the composer lists those waiting turns (the same pattern as Codex and Claude Code).
 
 | Name | What it does |
 |---|---|
-| Default | When the run ends, fails, or is stopped, the first item in the queue is sent automatically |
-| Send now | Cuts the current run and sends that item at once (`conversation.queue.sendNow`) |
-| Edit | Edit the text of a queue item in place |
-| Order | Change by dragging or with the keyboard (↑/↓) |
-| Delete | Remove the item from the queue |
+| Default | When the running turn ends, fails, or is stopped, the server starts the first waiting turn |
+| Send now | Interrupts the running turn and starts that waiting turn at once (`conversation.queue.sendNow`) |
+| Edit | Edit the text of a waiting turn in place (`conversation.queue.edit`) |
+| Order | Change by dragging or with the keyboard (↑/↓) (`conversation.queue.move`) |
+| Delete | Remove the waiting turn (`conversation.queue.remove`) |
 
-- The queue is kept in `localStorage` per session key so it can be restored after a reload. Attachments are kept only in memory; what is saved and restored is the text.
-- Dispatch follows state, not the open chat. The main window runs one dispatcher: whenever a session has queued items, the server is connected, the first snapshot has landed, and that session has no turn of its own running, the first item is sent. This holds while another chat or screen is open and after a reload or restart. Running Workers and subagents do not hold the queue.
-- One item goes per turn. After an item is sent, the next waits until a new turn for that session starts and ends, or 30 s pass after delivery with no new turn. Send now goes through the same path, so the item it takes is sent once and the rest wait for the turn it starts.
-- Pop-out windows enqueue into the same `localStorage` queue and do not dispatch; the main window picks their items up through the `storage` event.
-- When no run is in progress, Send is an immediate `conversation.send` as before. Stop is shown only during a run.
-- The server holds waiting turns, and `conversation.queue.*` edits, reorders, deletes, and sends them now. The client `localStorage` queue is not used (spec 0027 §2.3).
+- The strip shows `conversation.queue.list` when a chat opens or reloads, and each `conversation.queue` event replaces it. So every waiting message shows, whatever started the running turn: this device, another device, a bot message, a wake, a Worker report, or a retry.
+- Edit, move, delete, and Send now change the strip at once and put it back if the server refuses, with a toast.
+- A waiting message is shown only in the strip. Its bubble joins the thread when its turn starts.
+- The composer counts as running while any non-routine turn of the conversation runs, not only a turn this device started. Stop is shown only then.
+- Send now interrupts every running turn of the conversation except a routine run.
+- Older versions kept a queue in `localStorage` (`maru.messageQueue`). On the first connected start after an upgrade, the app sends what is left there to the server once, in order, and deletes it.
 
 ### Message actions
 
