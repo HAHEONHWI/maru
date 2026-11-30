@@ -300,3 +300,75 @@ describe('Auggie pasted JSON in the accounts service', () => {
     }
   })
 })
+
+describe('Claude sign-in when the server is already signed in', () => {
+  it('keeps the signed-in notice when the server reports the closed sign-in as cancelled', async () => {
+    const listeners = new Set<
+      (frame: Parameters<Parameters<ServerAccountSource['onEvent']>[0]>[0]) => void
+    >()
+    const send = (data: Record<string, unknown>) => {
+      for (const listener of listeners) {
+        listener({ event: 'account.signIn', data } as Parameters<typeof listener>[0])
+      }
+    }
+    const account = {
+      kind: 'subscription',
+      id: 'claude-test',
+      label: 'Claude',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+      engine: 'claude',
+    }
+    const call = (method: string): Promise<unknown> => {
+      if (method === 'account.list') return Promise.resolve({ accounts: [account] })
+      if (method === 'agent.list') return Promise.resolve({ agents: [] })
+      if (method === 'device.list') return Promise.resolve({ devices: [] })
+      if (method === 'account.signIn') {
+        send({ signIn: 'sgn-test-2', account: 'claude-test', engine: 'claude', phase: 'preparing' })
+        return Promise.resolve({
+          url: 'https://claude.example.com/oauth/authorize?x=1',
+          signIn: 'sgn-test-2',
+        })
+      }
+      if (method === 'account.test') return Promise.resolve({ outcome: 'ok' })
+      if (method === 'account.signIn.cancel') {
+        send({
+          signIn: 'sgn-test-2',
+          account: 'claude-test',
+          engine: 'claude',
+          phase: 'failed',
+          reason: 'the sign-in was cancelled',
+        })
+        return Promise.resolve({})
+      }
+      return Promise.resolve({})
+    }
+    const source: ServerAccountSource = {
+      serverId: 'mac',
+      url: () => 'ws://127.0.0.1:4777',
+      isConnected: () => true,
+      call: call as ServerAccountSource['call'],
+      onEvent: (listener) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      onStatusChange: () => () => undefined,
+    }
+    const service = createServerAccountsService({ sources: [source], platform: 'darwin' })
+    try {
+      await vi.waitFor(async () =>
+        expect((await service.signIn({ serverId: 'mac', accountId: 'claude-test' })).ok).toBe(true),
+      )
+      await vi.waitFor(() =>
+        expect(service.snapshot().notices).toEqual([
+          expect.objectContaining({ accountId: 'claude-test', tone: 'ok' }),
+        ]),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(JSON.stringify(service.snapshot())).not.toContain('cancelled')
+    } finally {
+      service.stop()
+    }
+  })
+})
