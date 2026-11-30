@@ -228,6 +228,7 @@ function toolStep(message: Message): RunStep {
     endedAt: status === 'running' ? null : message.timestamp,
     input: message.tool?.input ?? null,
     output: message.tool?.output ?? null,
+    ...(message.tool?.narration ? { narration: message.tool.narration } : {}),
   }
 }
 
@@ -388,6 +389,18 @@ function sendsProgressNote(step: RunStep, text: string): boolean {
 function foldProgressNotes(entries: TimelineEntry[], units: Unit[]): Set<string> {
   const byTurn = new Map<string, Unit>()
   for (const unit of units) if (unit.turnId) byTurn.set(unit.turnId, unit)
+  for (const { work } of units) {
+    for (const step of work.steps) {
+      if (!step.narration || isSilentAssistantText(step.narration)) continue
+      work.progressNotes ??= []
+      work.progressNotes.push({
+        id: `narration-${step.id}`,
+        text: step.narration,
+        at: step.startedAt,
+        ...(step.seq === undefined ? {} : { seq: step.seq }),
+      })
+    }
+  }
   const folded = new Set<string>()
   for (const { message } of entries) {
     const { id, progressNote, serverTurnId, seq, text, timestamp } = message
@@ -397,13 +410,15 @@ function foldProgressNotes(entries: TimelineEntry[], units: Unit[]): Set<string>
     const step = unit.work.steps.find((candidate) => candidate.seq === seq - 1)
     if (!step || !sendsProgressNote(step, text)) continue
     unit.work.steps = unit.work.steps.filter((candidate) => candidate !== step)
-    unit.work.progressNotes ??= []
-    unit.work.progressNotes.push({ id, text, at: timestamp, seq })
+    if (step.narration !== text) {
+      unit.work.progressNotes ??= []
+      unit.work.progressNotes.push({ id, text, at: timestamp, seq })
+    }
     unit.claims.add(id)
     folded.add(id)
   }
-  for (const unit of units) {
-    unit.work.progressNotes?.sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0))
+  for (const { work } of units) {
+    work.progressNotes?.sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0))
   }
   return folded
 }

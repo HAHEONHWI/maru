@@ -184,6 +184,7 @@ export type RunStep = {
   endedAt: number | null
   input: string | null
   output: string | null
+  narration?: string
 }
 
 export type Run = {
@@ -245,6 +246,7 @@ export type ToolCall = {
   title: string
   input: string | null
   output: string | null
+  narration?: string
   status?: StepStatus
 }
 

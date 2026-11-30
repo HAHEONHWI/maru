@@ -183,6 +183,7 @@ export function toMessage(
           title: row.summary || row.tool,
           input: bodies.input,
           output: bodies.output,
+          ...(row.narration ? { narration: row.narration } : {}),
           status: stepStatus(row.status),
         },
       }
@@ -298,6 +299,7 @@ function toStep(row: StepRow): RunStep {
     endedAt: row.status === 'running' ? null : at,
     input: bodies.input,
     output: bodies.output,
+    ...(row.narration ? { narration: row.narration } : {}),
   }
 }
 

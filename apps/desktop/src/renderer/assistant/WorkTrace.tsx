@@ -200,6 +200,7 @@ export function WorkBody({
 }) {
   const t = useT()
   const rows = [
+    ...(work.progressNotes ?? []).map((note) => ({ kind: 'report' as const, ...note })),
     ...visibleSteps(work).map((step) => ({
       kind: 'step' as const,
       id: step.id,
@@ -207,7 +208,6 @@ export function WorkBody({
       seq: step.seq,
       step,
     })),
-    ...(work.progressNotes ?? []).map((note) => ({ kind: 'report' as const, ...note })),
   ]
   if (work.progressNotes?.length) {
     rows.sort(
@@ -284,14 +284,15 @@ export function WorkTrace({
   const running = work.state === 'running'
   const awaitingReply = compactLive && running && !work.replyStarted
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
-  const phase = compactLive ? running : live
+  const working = compactLive ? awaitingReply : live
+  const phase = working ? 'working' : compactLive && running ? 'writing' : 'finished'
   const now = useNow(live, 1000)
-  const [override, setOverride] = useState<{ phase: boolean; expanded: boolean } | null>(null)
+  const [override, setOverride] = useState<{ phase: typeof phase; expanded: boolean } | null>(null)
   if (override && override.phase !== phase) setOverride(null)
   const steps = visibleSteps(work)
   const hasReports = !!work.progressNotes?.length
   const hasBody = steps.length > 0 || work.subagents.length > 0 || hasReports
-  const defaultExpanded = compactLive ? running && (steps.length > 0 || hasReports) : live
+  const defaultExpanded = working && (!compactLive || steps.length > 0 || hasReports)
   const expanded = hasBody && (override?.phase === phase ? override.expanded : defaultExpanded)
   const header = useRef<HTMLButtonElement>(null)
   const wasExpanded = useRef(expanded)
