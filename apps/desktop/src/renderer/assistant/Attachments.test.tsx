@@ -320,7 +320,7 @@ describe('AttachmentList', () => {
     expect(within(menu).getByText('Reveal file')).toBeTruthy()
   })
 
-  it('styles message images as compact square thumbnails with corner actions', () => {
+  it('styles message images as square previews larger than composer chips, with corner actions', () => {
     const rule = (selector: string) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const match = new RegExp(`^${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(panelCss)
@@ -334,7 +334,10 @@ describe('AttachmentList', () => {
     expect(rule(".message[data-role='user'] .message-images")).toMatch(
       /justify-content:\s*flex-end/,
     )
-    expect(rule('.message-images .attachment-thumb')).toMatch(/container-type:\s*inline-size/)
+    const messageThumb = rule('.message-images .attachment-thumb')
+    expect(messageThumb).toMatch(/container-type:\s*inline-size/)
+    expect(messageThumb).toMatch(/width:\s*var\(--size-image-chat\)/)
+    expect(messageThumb).toMatch(/max-width:\s*100%/)
     expect(rule('.attachment-thumb')).toMatch(/width:\s*var\(--size-thumb\)/)
     expect(rule('.attachment-thumb-button')).toMatch(/aspect-ratio:\s*1;/)
     expect(rule('.message-images .attachment-thumb-button')).toMatch(
@@ -354,6 +357,7 @@ describe('AttachmentList', () => {
     expect(actionButton).toMatch(/height:\s*var\(--size-step-icon\)/)
 
     expect(tokensCss).toMatch(/--size-thumb:\s*72px/)
+    expect(tokensCss).toMatch(/--size-image-chat:\s*200px/)
     expect(panelCss).toMatch(/@container\s*\(max-width:\s*210px\)/)
   })
 
