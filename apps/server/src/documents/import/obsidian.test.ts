@@ -300,7 +300,7 @@ describe("obsidian vault reader", () => {
     expect(loose.body).not.toContain("shot.png");
     expect(loose.attachments).toEqual([{ name: "loose.canvas" }, { name: "spare.bin" }]);
     expect(loaded.media.map((item) => item.name).sort()).toEqual(["loose.canvas", "shot.png", "spare.bin"]);
-    expect(loaded.media.some((item) => item.name === "shot.png" && item.bytes.equals(PNG))).toBe(true);
+    expect(loaded.media.some((item) => item.name === "shot.png" && readFileSync(item.source).equals(PNG))).toBe(true);
 
     const skipped = reader.skipped();
     expect(skipped.find((item) => item.rule === ".obsidian")?.count).toBe(1);

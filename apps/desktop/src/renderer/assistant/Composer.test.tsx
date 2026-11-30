@@ -2,33 +2,86 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
-import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
+import { ATTACHMENT_MAX_BYTES, type Attachment } from '@chaeyn/maru-protocol'
+import {
+  PASTE_MAX_BYTES,
+  type ServerMediaUpload,
+  type UploadProgress,
+  type UploadRequest,
+} from '../../shared/media-upload'
+import {
+  Composer,
+  type ComposerHandle,
+  type ComposerIntent,
+  type ComposerUploads,
+} from './Composer'
 import { composerDrafts } from './composerDrafts'
 import { UiProvider } from './ui'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  delete (window as { maru?: unknown }).maru
 })
 
-function renderComposer({ running = false } = {}) {
+type Started = {
+  request: UploadRequest
+  progress(sent: number, total: number): void
+  finish(result: ServerMediaUpload): void
+}
+
+function storedAs(name: string, size = 1): Attachment {
+  return { media: 'c'.repeat(64), name, type: 'application/octet-stream', size }
+}
+
+function fakeUploads({ instant = true } = {}) {
+  const started: Started[] = []
+  const cancelUpload = vi.fn<ComposerUploads['cancelUpload']>()
+  const uploads = {
+    upload: (request: UploadRequest, onProgress: (progress: UploadProgress) => void) =>
+      new Promise<ServerMediaUpload>((resolve) => {
+        const name = request.source.kind === 'bytes' ? request.source.name : request.source.path
+        started.push({
+          request,
+          progress: (sent, total) => onProgress({ upload: request.upload, sent, total }),
+          finish: resolve,
+        })
+        if (instant) resolve({ ok: true, attachment: storedAs(name) })
+      }),
+    cancelUpload,
+  } satisfies ComposerUploads
+  return { uploads, started }
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+function renderComposer({ running = false, instant = true } = {}) {
   const onSend = vi.fn()
   const onAbort = vi.fn()
   const handle = createRef<ComposerHandle>()
-  render(
+  const fake = fakeUploads({ instant })
+  const view = render(
     <Composer
       ref={handle}
       placeholder="Message Research"
       running={running}
       disabled={false}
+      uploads={fake.uploads}
       onSend={onSend}
       onAbort={onAbort}
     />,
     { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
   )
   const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
-  return { onSend, onAbort, input, handle }
+  return { onSend, onAbort, input, handle, ...fake, unmount: view.unmount }
+}
+
+function pick(...files: File[]) {
+  fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files } })
 }
 
 function setComposerValue(input: HTMLTextAreaElement, value: string, cursor = value.length) {
@@ -150,25 +203,47 @@ describe('Composer', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
-  it('rejects files over 20 MB with an inline error and keeps the rest', () => {
-    const { onSend } = renderComposer()
-    const tooLarge = fileOfSize('scan.pdf', MAX_ATTACHMENT_BYTES + 1)
-    const atLimit = fileOfSize('notes.pdf', MAX_ATTACHMENT_BYTES)
+  it('refuses pasted files over the 20 MB paste limit before uploading and keeps the rest', async () => {
+    const { onSend, started } = renderComposer()
+    const tooLarge = fileOfSize('scan.pdf', PASTE_MAX_BYTES + 1)
+    const atLimit = fileOfSize('notes.pdf', PASTE_MAX_BYTES)
 
-    fireEvent.change(screen.getByTestId('composer-file-input'), {
-      target: { files: [tooLarge, atLimit] },
-    })
+    pick(tooLarge, atLimit)
+    await settle()
 
-    expect(screen.getByRole('alert').textContent).toContain('scan.pdf')
+    expect(screen.getByRole('alert').textContent).toBe('scan.pdf is over the 20 MB limit.')
     const chips = within(screen.getByRole('list', { name: 'Files to send' }))
     expect(chips.queryByText('scan.pdf')).toBeNull()
     expect(chips.getByText('notes.pdf')).toBeTruthy()
+    expect(started.map((entry) => entry.request.source.kind)).toEqual(['bytes'])
 
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [atLimit])
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [
+      { file: atLimit, attachment: storedAs('notes.pdf') },
+    ])
   })
 
-  it('moves focus to the end of the draft after a file is attached by picker, paste, or drop', () => {
+  it('uploads a file on disk by its path up to 1 GB and refuses one over it', async () => {
+    const paths = new Map<File, string>()
+    ;(window as { maru?: unknown }).maru = {
+      localFiles: { pathForFile: (file: File) => paths.get(file) ?? null },
+    }
+    const { started } = renderComposer()
+    const video = fileOfSize('walkthrough.mov', ATTACHMENT_MAX_BYTES)
+    const backup = fileOfSize('backup.tar', ATTACHMENT_MAX_BYTES + 1)
+    paths.set(video, '/srv/walkthrough.mov')
+    paths.set(backup, '/srv/backup.tar')
+
+    pick(video, backup)
+    await settle()
+
+    expect(screen.getByRole('alert').textContent).toBe('backup.tar is over the 1 GB limit.')
+    expect(started.map((entry) => entry.request.source)).toEqual([
+      { kind: 'path', path: '/srv/walkthrough.mov', mimeType: 'application/pdf' },
+    ])
+  })
+
+  it('moves focus to the end of the draft after a file is attached by picker, paste, or drop', async () => {
     const { input, handle } = renderComposer()
     const focus = vi.spyOn(input, 'focus')
     const attachAndExpectFocus = (attach: () => void) => {
@@ -191,18 +266,20 @@ describe('Composer', () => {
     )
     attachAndExpectFocus(() => act(() => handle.current?.addFiles([fileOfSize('dropped.pdf', 10)])))
 
+    await settle()
     const chips = within(screen.getByRole('list', { name: 'Files to send' }))
     expect(chips.getByText('picked.pdf')).toBeTruthy()
     expect(chips.getByText('pasted.pdf')).toBeTruthy()
     expect(chips.getByText('dropped.pdf')).toBeTruthy()
   })
 
-  it('shows a removable thumbnail for pending image files under 20 MB', () => {
+  it('shows a removable thumbnail for pending image files under 20 MB', async () => {
     renderComposer()
     const photo = new File([new Uint8Array([1, 2, 3, 4])], 'photo.png', { type: 'image/png' })
     fireEvent.change(screen.getByTestId('composer-file-input'), {
       target: { files: [photo] },
     })
+    await settle()
     const list = screen.getByRole('list', { name: 'Files to send' })
     expect(within(list).getByRole('button', { name: 'Open photo.png' })).toBeTruthy()
     expect(within(list).getByRole('img', { name: 'photo.png' })).toBeTruthy()
@@ -225,7 +302,7 @@ describe('Composer', () => {
     create.mockRestore()
   })
 
-  it('revokes the object URL when a pending image is removed', () => {
+  it('revokes the object URL when a pending image is removed', async () => {
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pending-photo')
     const revoke = vi.spyOn(URL, 'revokeObjectURL')
     renderComposer()
@@ -233,13 +310,14 @@ describe('Composer', () => {
     fireEvent.change(screen.getByTestId('composer-file-input'), {
       target: { files: [photo] },
     })
+    await settle()
     fireEvent.click(screen.getByRole('button', { name: 'Remove photo.png' }))
     expect(revoke).toHaveBeenCalledWith('blob:pending-photo')
     create.mockRestore()
     revoke.mockRestore()
   })
 
-  it('revokes the object URL when a pending image is sent', () => {
+  it('revokes the object URL when a pending image is sent', async () => {
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:sent-photo')
     const revoke = vi.spyOn(URL, 'revokeObjectURL')
     const { onSend } = renderComposer()
@@ -247,8 +325,11 @@ describe('Composer', () => {
     fireEvent.change(screen.getByTestId('composer-file-input'), {
       target: { files: [photo] },
     })
+    await settle()
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [photo])
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [
+      { file: photo, attachment: storedAs('photo.png') },
+    ])
     expect(revoke).toHaveBeenCalledWith('blob:sent-photo')
     expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
     create.mockRestore()
@@ -273,13 +354,16 @@ describe('Composer', () => {
     expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull()
   })
 
-  it('shows Queue for attachments without text during a running chat', () => {
+  it('shows Queue for attachments without text during a running chat', async () => {
     const { onSend } = renderComposer({ running: true })
     const file = new File(['Follow up'], 'notes.txt', { type: 'text/plain' })
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } })
+    await settle()
 
     fireEvent.click(screen.getByRole('button', { name: 'Queue message' }))
-    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [file])
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [
+      { file, attachment: storedAs('notes.txt') },
+    ])
     expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull()
   })
 
@@ -346,6 +430,7 @@ describe('Composer', () => {
         placeholder="Message Research"
         running={false}
         disabled={false}
+        uploads={fakeUploads().uploads}
         onSend={vi.fn()}
         onAbort={vi.fn()}
       />,
@@ -359,6 +444,101 @@ describe('Composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Attach files' }))
     expect(click).toHaveBeenCalledOnce()
     expect(screen.queryByRole('menuitem')).toBeNull()
+  })
+})
+
+describe('Composer uploads', () => {
+  it('shows progress while a file uploads and keeps Send off until it is done', async () => {
+    const { onSend, input, started } = renderComposer({ instant: false })
+    fireEvent.change(input, { target: { value: 'Here is the clip' } })
+    pick(new File(['x'], 'clip.mov', { type: 'video/quicktime' }))
+    await settle()
+
+    act(() => started[0]?.progress(42, 100))
+    const bar = screen.getByRole('progressbar', { name: 'Uploading clip.mov' })
+    expect(bar.getAttribute('aria-valuenow')).toBe('42')
+    expect(screen.getByText('42%')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(
+      'Send is available when the uploads finish.',
+    )
+    const waiting = screen.getByRole('button', { name: 'Waiting for uploads' })
+    expect(waiting).toHaveProperty('disabled', true)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSend).not.toHaveBeenCalled()
+
+    await act(async () => started[0]?.finish({ ok: true, attachment: storedAs('clip.mov', 100) }))
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('Here is the clip', [
+      { file: expect.any(File), attachment: storedAs('clip.mov', 100) },
+    ])
+  })
+
+  it('cancels a running upload from its chip and drops the file', async () => {
+    const { started, uploads, input } = renderComposer({ instant: false })
+    fireEvent.change(input, { target: { value: 'hi' } })
+    pick(new File(['x'], 'wrong.zip'))
+    await settle()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel upload of wrong.zip' }))
+
+    expect(uploads.cancelUpload).toHaveBeenCalledExactlyOnceWith(started[0]?.request.upload)
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', false)
+  })
+
+  it('shows a failed upload with its error and sends only after the file is removed', async () => {
+    const { started, input, onSend } = renderComposer({ instant: false })
+    fireEvent.change(input, { target: { value: 'hi' } })
+    pick(new File(['x'], 'big.iso'))
+    await settle()
+
+    await act(async () =>
+      started[0]?.finish({ ok: false, error: 'big.iso was not uploaded: the disk is full' }),
+    )
+
+    expect(
+      [...screen.getByRole('alert').querySelectorAll('.composer-error-line')].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual([
+      'big.iso was not uploaded: the disk is full',
+      'Remove the files that failed to upload to send.',
+    ])
+    const chips = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(chips.getByText('Failed')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', true)
+
+    fireEvent.click(chips.getByRole('button', { name: 'Remove big.iso' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('hi', [])
+  })
+
+  it('cancels uploads that are still running when the composer goes away', async () => {
+    const { started, uploads, unmount } = renderComposer({ instant: false })
+    pick(new File(['x'], 'a.mov'), new File(['y'], 'b.mov'))
+    await settle()
+    await act(async () => started[1]?.finish({ ok: true, attachment: storedAs('b.mov') }))
+
+    unmount()
+
+    expect(uploads.cancelUpload.mock.calls).toEqual([[started[0]?.request.upload]])
+  })
+
+  it('has no attach button where files cannot be sent', () => {
+    render(
+      <Composer
+        placeholder="Steer"
+        running={false}
+        disabled={false}
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+      />,
+      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
+    )
+    expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull()
   })
 })
 

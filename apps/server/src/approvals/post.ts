@@ -1,7 +1,7 @@
 import { createReadStream, type Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
-import { CHOICE_KEYS, type Attachment, type Choice, type ChoiceRequest, type Params, type Result } from "@chaeyn/maru-protocol";
+import { ATTACHMENT_MAX_BYTES, CHOICE_KEYS, type Attachment, type Choice, type ChoiceRequest, type Params, type Result } from "@chaeyn/maru-protocol";
 import { choiceText } from "../conversations/choice.js";
 import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
@@ -15,7 +15,7 @@ import { writeTurnNotice } from "../loop/notice.js";
 import { linkBotMarkdown } from "../documents/markdown-send.js";
 import { collectArtifactFolder } from "../media/artifactFolder.js";
 import { typeForName } from "../media/send.js";
-import { MEDIA_LIMIT_BYTES, MediaLimitError, mediaLabel, storeStream } from "../media/store.js";
+import { MediaLimitError, mediaLabel, overLimitText, storeStream } from "../media/store.js";
 import { secretsFile } from "../secrets/store.js";
 import { assertTurnConversation } from "./token.js";
 
@@ -220,7 +220,8 @@ async function storeFile(services: Services, botId: string, file: string | undef
     throw new MethodError("forbidden", "refusing to copy the secrets file");
   }
   const name = mediaLabel(basename(source.path), "name");
-  const limit = services.mediaLimitBytes ?? MEDIA_LIMIT_BYTES;
+  const limit = services.mediaLimitBytes ?? ATTACHMENT_MAX_BYTES;
+  if (source.info.size > limit) throw new MethodError("invalid_params", overLimitText(limit));
   try {
     const stored = await storeStream({
       db: services.db,
@@ -233,13 +234,13 @@ async function storeFile(services: Services, botId: string, file: string | undef
     });
     return { media: stored.id, name: stored.name, type: stored.type, size: stored.size };
   } catch (error) {
-    if (error instanceof MediaLimitError) throw new MethodError("invalid_params", "the file is over the size limit");
+    if (error instanceof MediaLimitError) throw new MethodError("invalid_params", error.message);
     throw error;
   }
 }
 
 async function storeArtifactFolder(services: Services, folderPath: string): Promise<Attachment> {
-  const limit = services.mediaLimitBytes ?? MEDIA_LIMIT_BYTES;
+  const limit = services.mediaLimitBytes ?? ATTACHMENT_MAX_BYTES;
   const collected = await collectArtifactFolder({
     root: folderPath,
     limitBytes: limit,

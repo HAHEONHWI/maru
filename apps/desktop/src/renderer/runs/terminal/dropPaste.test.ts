@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ATTACHMENT_BYTES } from '../../../shared/assistant'
+import { PASTE_MAX_BYTES } from '../../../shared/media-upload'
 import { classifyPaste, filesToDropInput, type PasteData } from './dropPaste'
 
 function data(partial: Partial<PasteData> & Pick<PasteData, 'getData'>): PasteData {
@@ -63,9 +63,9 @@ describe('filesToDropInput', () => {
   it('sends image bytes when the paste has no path and refuses an oversized blob', async () => {
     const image = new File([new Uint8Array([9, 9])], 'shot.png', { type: 'image/png' })
     const huge = new File([new Uint8Array([1])], 'big.png', { type: 'image/png' })
-    Object.defineProperty(huge, 'size', { value: MAX_ATTACHMENT_BYTES + 1 })
+    Object.defineProperty(huge, 'size', { value: PASTE_MAX_BYTES + 1 })
     const built = await filesToDropInput([image, huge], () => null)
-    expect(built.reason).toBe('big.png is over the 20.0 MB limit.')
+    expect(built.reason).toBe('big.png is over the 20 MB limit.')
     expect(built.input.paths).toEqual([])
     expect(built.input.files).toEqual([
       { name: 'shot.png', bytes: new Uint8Array([9, 9]), png: true },

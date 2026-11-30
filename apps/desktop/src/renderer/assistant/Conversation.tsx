@@ -17,6 +17,7 @@ import type { MaruServerApi, MaruServerStatus } from '../../shared/connection'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls } from './ChatControls'
+import type { UploadedFile } from './attachmentModel'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { ArtifactOriginContext } from './artifactOrigins'
 import { composerFill } from './composerFill'
@@ -238,7 +239,7 @@ type ChatComposerProps = Omit<
   link: BotConnection
   modelMenuOpen: boolean
   onModelMenuOpenChange(open: boolean): void
-  onSend(text: string, files: File[]): void
+  onSend(text: string, files: UploadedFile[]): void
 }
 
 function ChatComposer({
@@ -690,6 +691,7 @@ export function Conversation({
               mentionMembers={mentionMembers}
               running={running}
               disabled={!connected}
+              uploads={store}
               onSend={(text, files) => {
                 markDockSeen()
                 if (running && openKey) {

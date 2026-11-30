@@ -1,3 +1,4 @@
+import type { Attachment } from '@chaeyn/maru-protocol'
 import type { BotTemplateView } from './bot-templates'
 import { t } from './i18n'
 import type {
@@ -7,11 +8,10 @@ import type {
   SaveModelChainResult,
 } from './model-chains'
 import type { MaruServerStatus } from './connection'
+import type { MediaUploadApi } from './media-upload'
 import type { RoutineScheduleKind } from './routine-schedule'
 import type { SaveTeamInput, ServerTeam, TeamResult } from './teams'
 import type { ControlsTarget, ControlsView, PatchResult, SettingsPatch } from './session-settings'
-
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 const BRIEFING_KEY_MARKERS = [':briefing', ':cron:'] as const
 
@@ -353,14 +353,12 @@ export function isSilentAssistantText(text: string): boolean {
   return SILENT_PHRASES.has(trimmed.toLowerCase())
 }
 
-export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
-
 export type ChatQueueMode = 'steer' | 'followup' | 'collect' | 'interrupt'
 
 export type SendInput = {
   sessionKey: string
   text: string
-  files: OutgoingFile[]
+  attachments: Attachment[]
   replyToId?: string
   replaceId?: string
   queueMode?: ChatQueueMode
@@ -413,7 +411,7 @@ export type CreateAgentResult = { ok: true; agentId: string } | { ok: false; err
 
 export type DeleteAgentResult = { ok: true } | { ok: false; error: string }
 
-export interface AssistantApi {
+export interface AssistantApi extends Partial<MediaUploadApi> {
   snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents?: Subagent[] }>
   openSession(sessionKey: string | null): Promise<Message[] | SessionHistory>
   readSession(sessionKey: string): Promise<Message[] | SessionHistory>

@@ -1,5 +1,5 @@
-import { MAX_ATTACHMENT_BYTES } from './assistant'
 import { t } from './i18n'
+import { limitLabel } from './media-upload'
 
 export const TERMINAL_DROP_MAX_FILES = 20
 
@@ -25,16 +25,12 @@ export type TerminalDropResult =
   | { readonly ok: true; readonly text: string; readonly warning?: string }
   | { readonly ok: false; readonly reason: string }
 
-export function attachmentLimitLabel(): string {
-  return `${(MAX_ATTACHMENT_BYTES / (1024 * 1024)).toFixed(1)} MB`
-}
-
-export function overLimitReason(names: readonly string[]): string {
+export function overLimitReason(names: readonly string[], limit: number): string {
   const listed = names.filter((name) => name !== '')
   const files = listed.length > 0 ? listed.join(', ') : t('runs.drop.thatFile')
   return t('runs.drop.overLimit', {
     files,
-    limit: attachmentLimitLabel(),
+    limit: limitLabel(limit),
     count: Math.max(1, listed.length),
   })
 }

@@ -104,7 +104,7 @@ describe('Maru Server teams: posts', () => {
   it('sends a post that names no bot to the team, where the leader answers', async () => {
     const h = await setup()
     expect(h.chat.isChat(TEAM_KEY)).toBe(true)
-    const sent = await h.chat.send({ sessionKey: TEAM_KEY, text: 'What is new?', files: [] })
+    const sent = await h.chat.send({ sessionKey: TEAM_KEY, text: 'What is new?', attachments: [] })
     expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
     expect(h.sends()).toEqual([{ conversation: TEAM, id: 'id-1', text: 'What is new?' }])
     h.server.reply('turn-id-1', 'Leader here.')
@@ -129,7 +129,7 @@ describe('Maru Server teams: posts', () => {
 
   it('runs a named member in its own main with the user text and no preamble', async () => {
     const h = await setup()
-    await h.chat.send({ sessionKey: TEAM_KEY, text: '@scout find the logs', files: [] })
+    await h.chat.send({ sessionKey: TEAM_KEY, text: '@scout find the logs', attachments: [] })
     expect(h.sends()).toEqual([{ conversation: TEAM, id: 'id-1', text: '@scout find the logs' }])
     expect(h.server.messages(TEAM)).toEqual([])
     const stored = h.server.messages('scout-main')

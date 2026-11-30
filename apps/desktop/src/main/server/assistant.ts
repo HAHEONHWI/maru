@@ -40,7 +40,6 @@ import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../share
 import { workerTranscriptKey } from '../../shared/worker-transcript'
 import { MaruServerCallError, type ServerRoster } from './client'
 import { toDraftMessage, type DraftApproval } from './drafts'
-import type { ServerMedia } from './media'
 
 export const PAGE_SIZE = 50
 const CHECK_LIMIT = 500
@@ -57,7 +56,6 @@ export type ServerAssistantDeps = {
   ): Promise<Result<M>>
   roster(): ServerRoster
   emit(push: AssistantPush): void
-  upload?: ServerMedia['upload']
   newId?: () => string
   routineName?: (id: string | null) => string
 }
@@ -799,19 +797,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     async send(input) {
       try {
         const { id } = require(input.sessionKey)
-        if (input.replaceId && input.files.length > 0) {
+        const { attachments } = input
+        if (input.replaceId && attachments.length > 0) {
           return {
             ok: false,
             error: 'Editing a message to a Maru Server bot cannot change its files.',
           }
-        }
-        const attachments: Attachment[] = []
-        for (const file of input.files) {
-          const uploaded = deps.upload
-            ? await deps.upload(file)
-            : { ok: false as const, error: 'Media upload is not available.' }
-          if (!uploaded.ok) return uploaded
-          attachments.push(uploaded.attachment)
         }
         if (input.replaceId) {
           const edited = await deps.call('conversation.edit', {

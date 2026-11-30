@@ -1,6 +1,6 @@
 import { verify } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { MEDIA_URL_TTL_SECONDS, mediaSignedText } from "@chaeyn/maru-protocol";
+import { MEDIA_URL_TTL_SECONDS, mediaSignedText, type MediaSignedMethod } from "@chaeyn/maru-protocol";
 import { textOrNull } from "../db/rows.js";
 import { parsePublicKey } from "../devices/devices.js";
 import { MethodError } from "../protocol/errors.js";
@@ -15,7 +15,7 @@ const REVOKED: MediaAuth = { ok: false, code: "revoked", message: "this device w
 export function authorizeMedia(
   db: DatabaseSync,
   input: {
-    readonly method: "GET" | "PUT";
+    readonly method: MediaSignedMethod;
     readonly pathname: string;
     readonly device: string | undefined;
     readonly expires: string | undefined;

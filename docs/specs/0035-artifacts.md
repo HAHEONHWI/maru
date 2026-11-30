@@ -50,7 +50,7 @@ File names and document titles are Unicode NFC before they are stored, compared,
 
 `maru send --file <path>` (method `conversation.post`, `post: "file"`) copied only the file's name and size into the message, so a client showed the name as text and had no file.
 
-The server now stores the file as media (spec 0027 §2.8) and lists it in the message's `attachments`, as a user's upload is. The path rules do not change: the file is inside the bot folder, is a regular file, is not the sealed store, and is at most 100 MB. `maru send` resolves a relative path against the caller's working directory before it calls the server, so `cd artifacts/x` then `maru send --file page.html` works. The server checks the resolved path against the bot folder after following links, and an error names the resolved path. The media type comes from the file name's extension; an unknown extension is `application/octet-stream`.
+The server now stores the file as media (spec 0027 §2.8) and lists it in the message's `attachments`, as a user's upload is. The path rules do not change: the file is inside the bot folder, is a regular file, is not the sealed store, and is at most 1 GiB (`ATTACHMENT_MAX_BYTES`, spec [0051](0051-large-attachments.md)). `maru send` resolves a relative path against the caller's working directory before it calls the server, so `cd artifacts/x` then `maru send --file page.html` works. The server checks the resolved path against the bot folder after following links, and an error names the resolved path. The media type comes from the file name's extension; an unknown extension is `application/octet-stream`.
 
 A client draws the attachment as it draws a user's: an image as a preview, anything else as a file chip with Open and Save.
 
@@ -64,7 +64,7 @@ A client draws the attachment as it draws a user's: an image as a preview, anyth
 
 `files` has at most 200 entries, always includes `index.html`, and is omitted for a single file. Paths are relative, use `/`, and have no `..` or `.` segment. The same bytes share one media id, so two list entries may name one id. `PROTOCOL_VERSION` stays 1. An older app still accepts a single-file attachment, because that message has no new field. An older app rejects a folder message (`unknown field`) until it is updated, so the app ships before a server that sends `files`.
 
-Limits, all refused with a clear message: more than 200 files, more than 100 MB in total, no `index.html` at the top of the folder, a path that is not a regular file, a symlink (one that leaves the folder says so; one that stays inside is still refused), and the sealed store (`secrets.enc`), including a hard link to it. Directories are walked and not counted. Hidden files count. A file whose real path leaves the folder is refused.
+Limits, all refused with a clear message: more than 200 files, more than 1 GiB in total, no `index.html` at the top of the folder, a path that is not a regular file, a symlink (one that leaves the folder says so; one that stays inside is still refused), and the sealed store (`secrets.enc`), including a hard link to it. Directories are walked and not counted. Hidden files count. A file whose real path leaves the folder is refused.
 
 ### A document a bot sends
 

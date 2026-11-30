@@ -1,4 +1,4 @@
-import type { OutgoingFile } from '../../shared/assistant'
+import type { UploadSource } from '../../shared/media-upload'
 import type { MaruServerService } from '../server/service'
 import type { ServerMediaUpload } from '../server/media'
 import { createDocumentsSync, type DocumentsSync } from './sync'
@@ -6,7 +6,7 @@ import { createDocumentsSync, type DocumentsSync } from './sync'
 export type AttachDocumentsDeps = {
   root: string
   server: MaruServerService
-  upload: (file: OutgoingFile) => Promise<ServerMediaUpload>
+  upload: (source: UploadSource) => Promise<ServerMediaUpload>
 }
 
 export function attachDocuments(deps: AttachDocumentsDeps): DocumentsSync {
@@ -14,7 +14,7 @@ export function attachDocuments(deps: AttachDocumentsDeps): DocumentsSync {
     root: deps.root,
     call: (method, params) => deps.server.call(method, params),
     upload: async (file) => {
-      const result = await deps.upload(file)
+      const result = await deps.upload({ kind: 'bytes', ...file })
       if (!result.ok) throw new Error(result.error)
     },
   })

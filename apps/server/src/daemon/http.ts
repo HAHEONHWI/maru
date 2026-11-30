@@ -1,11 +1,11 @@
 import { createReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
+import { MEDIA_UPLOADS_PATH, object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
 import { callerFromToken, TURN_TOKEN_HEADER } from "../approvals/token.js";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
 import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
 import { isImportUploadPath, putImport, type ImportRouteContext } from "../import/agents/upload.js";
-import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
+import { deleteMediaUpload, getMedia, putMedia, putMediaPart, type MediaRouteContext } from "../media/routes.js";
 import { proxyDesktopHttp } from "../desktop/proxy.js";
 import { handleDocumentsMcp } from "../documents/mcp/http.js";
 import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
@@ -74,6 +74,16 @@ async function respond(
     await putMedia(req, res, mediaContext(services));
     return;
   }
+  if (listener === "tcp" && (pathnameOf(req.url) ?? "").startsWith(`${MEDIA_UPLOADS_PATH}/`)) {
+    if (req.method === "PUT") {
+      await putMediaPart(req, res, mediaContext(services));
+      return;
+    }
+    if (req.method === "DELETE") {
+      await deleteMediaUpload(req, res, mediaContext(services));
+      return;
+    }
+  }
   if (
     listener === "tcp" &&
     (req.method === "GET" || req.method === "HEAD") &&
@@ -118,7 +128,7 @@ async function respond(
   }
   const routes = listener === "unix"
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
-    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>, PUT /import/<ticket>, POST /hooks/<id>, GET /move/<id>/bundle, GET/POST/DELETE /mcp";
+    : "GET /healthz, POST /pair, PUT /media, PUT /media/uploads/<upload>/<n>, DELETE /media/uploads/<upload>, GET /media/<id>, PUT /import/<ticket>, POST /hooks/<id>, GET /move/<id>/bundle, GET/POST/DELETE /mcp";
   sendError(res, 404, "not_found", `only ${routes}`);
 }
 
@@ -338,6 +348,9 @@ function mediaContext(services: Services): MediaRouteContext {
     dataDir: services.dataDir,
     now: services.now,
     ...(services.mediaLimitBytes === undefined ? {} : { limit: services.mediaLimitBytes }),
+    ...(services.mediaPartBytes === undefined ? {} : { partBytes: services.mediaPartBytes }),
+    ...(services.mediaFreeBytes === undefined ? {} : { freeBytes: services.mediaFreeBytes }),
+    ...(services.mediaUploads === undefined ? {} : { uploads: services.mediaUploads }),
   };
 }
 

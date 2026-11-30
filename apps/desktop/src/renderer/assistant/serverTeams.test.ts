@@ -148,7 +148,7 @@ describe('server team chat', () => {
       sessionKey: TEAM_KEY,
       clientKey: expect.any(String),
       text: '@scout check the deploy',
-      files: [],
+      attachments: [],
     })
   })
 

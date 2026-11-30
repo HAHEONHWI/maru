@@ -845,6 +845,80 @@ describe('createAssistantStore', () => {
     })
   })
 
+  describe('sending uploaded files', () => {
+    const chart = {
+      media: 'a'.repeat(64),
+      name: 'chart.png',
+      type: 'image/png',
+      size: 2048,
+    }
+    const clip = { media: 'b'.repeat(64), name: 'clip.mov', type: 'video/quicktime', size: 900 }
+    const files = () => [
+      { file: new File(['png'], 'chart.png', { type: 'image/png' }), attachment: chart },
+      { file: new File(['mov'], 'clip.mov', { type: 'video/quicktime' }), attachment: clip },
+    ]
+
+    it('sends the stored attachments, not bytes, and previews images from the local file', async () => {
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:chart')
+      const api = stubApi()
+      const store = createAssistantStore(api)
+
+      await store.send('look', files(), mainKey)
+
+      const [input] = (api.send.mock.calls as unknown as [SendInput][])[0] ?? []
+      expect(input).toMatchObject({ sessionKey: mainKey, text: 'look', attachments: [chart, clip] })
+      expect(input).not.toHaveProperty('files')
+      expect(store.getState().outbox[mainKey]?.[0]?.message.attachments).toEqual([
+        { name: 'chart.png', mimeType: 'image/png', size: 2048, url: 'blob:chart' },
+        { name: 'clip.mov', mimeType: 'video/quicktime', size: 900 },
+      ])
+    })
+
+    it('retries an unsent message with the same attachments and key', async () => {
+      const api = stubApi()
+      api.send.mockResolvedValueOnce({ ok: false, error: 'offline' } as never)
+      const store = createAssistantStore(api)
+      await store.send('look', files(), mainKey)
+      const id = store.getState().outbox[mainKey]?.[0]?.message.id ?? ''
+
+      await store.resend(mainKey, id)
+
+      const inputs = (api.send.mock.calls as unknown as [SendInput][]).map(([input]) => input)
+      expect(inputs.map((input) => input.attachments)).toEqual([
+        [chart, clip],
+        [chart, clip],
+      ])
+      expect(inputs[1]?.clientKey).toBe(inputs[0]?.clientKey)
+    })
+
+    it('uploads through the bridge with progress, and says so without one', async () => {
+      const without = createAssistantStore(stubApi())
+      const request = {
+        upload: '0b6f2c1e-8a4d-4f3b-9c2e-7d1a5e8b3f60',
+        source: { kind: 'path' as const, path: '/srv/clip.mov', mimeType: 'video/quicktime' },
+      }
+      await expect(without.upload(request, () => undefined)).resolves.toEqual({
+        ok: false,
+        error: 'Uploads need the desktop app.',
+      })
+
+      const upload = vi.fn<NonNullable<AssistantApi['upload']>>(async (sent, onProgress) => {
+        onProgress({ upload: sent.upload, sent: 450, total: 900 })
+        return { ok: true, attachment: clip }
+      })
+      const cancelUpload = vi.fn(async () => undefined)
+      const store = createAssistantStore({ ...stubApi(), upload, cancelUpload })
+      const progress = vi.fn()
+      await expect(store.upload(request, progress)).resolves.toEqual({
+        ok: true,
+        attachment: clip,
+      })
+      expect(progress).toHaveBeenCalledWith({ upload: request.upload, sent: 450, total: 900 })
+      store.cancelUpload(request.upload)
+      expect(cancelUpload).toHaveBeenCalledWith(request.upload)
+    })
+  })
+
   it('sends to a named session before any chat is open', async () => {
     const api = stubApi()
     const store = createAssistantStore(api)
@@ -1190,7 +1264,7 @@ describe('createAssistantStore', () => {
       sessionKey: childKey,
       clientKey: expect.any(String),
       text: 'Also check shipping',
-      files: [],
+      attachments: [],
     })
     expect(api.abort).toHaveBeenCalledWith(childKey)
     expect(store.getState().view?.session?.key).toBe(mainKey)

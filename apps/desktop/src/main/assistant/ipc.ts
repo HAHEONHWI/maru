@@ -12,7 +12,6 @@ import {
 import { isBotTemplateId } from '../../shared/bot-templates'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
-import type { ServerMedia } from '../server/media'
 import { createServerControls, parseModelRef } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerRoutines } from '../server/routines'
@@ -34,7 +33,6 @@ export function startAssistant(
     notificationSettings,
     dockBadge,
     server,
-    serverMedia,
     headers,
     warn,
     onRun,
@@ -45,7 +43,6 @@ export function startAssistant(
       MaruServerService,
       'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView' | 'target' | 'hello'
     >
-    serverMedia: Pick<ServerMedia, 'upload'>
     headers?: (url: string) => Record<string, string> | undefined
     warn: (message: string) => void
     onRun?: (run: Run) => void
@@ -116,7 +113,6 @@ export function startAssistant(
     call: (method, params, answered) => server.call(method, params, answered),
     roster: () => server.roster(),
     emit: broadcast,
-    upload: (file) => serverMedia.upload(file),
     routineName: (id) => routines.name(id),
   })
   const controls = createServerControls({

@@ -152,7 +152,7 @@ describe('message actions', () => {
         sessionKey: MAIN,
         clientKey: expect.any(String),
         text: 'Move Friday too',
-        files: [],
+        attachments: [],
         replyToId: 'm2',
       }),
     )
@@ -272,7 +272,7 @@ describe('message actions', () => {
       expect(api.send).toHaveBeenCalledWith({
         sessionKey: MAIN,
         text: 'Thanks, block Tuesday',
-        files: [],
+        attachments: [],
         replyToId: 'm2',
         replaceId: 'm3',
       }),
@@ -295,7 +295,7 @@ describe('message actions', () => {
       expect(api.send).toHaveBeenCalledWith({
         sessionKey: MAIN,
         text: 'Thanks, block it',
-        files: [],
+        attachments: [],
         replyToId: 'm2',
         replaceId: 'm3',
       }),

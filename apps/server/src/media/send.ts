@@ -3,6 +3,7 @@ import { createReadStream, type Stats } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { ATTACHMENT_MAX_BYTES } from "@chaeyn/maru-protocol";
 import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
@@ -10,7 +11,7 @@ import { isMarkdownSend, linkBotMarkdown } from "../documents/markdown-send.js";
 import { MethodError } from "../protocol/errors.js";
 import { Hub } from "../protocol/hub.js";
 import { secretsFile } from "../secrets/store.js";
-import { MEDIA_LIMIT_BYTES, mediaLabel, storeStream } from "./store.js";
+import { mediaLabel, overLimitText, storeStream } from "./store.js";
 
 const EXTENSION_TYPES: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -59,7 +60,7 @@ export async function sendBotFile(input: {
   const conversation = input.db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(input.conversationId);
   if (conversation === undefined) throw new MethodError("not_found", `no conversation ${input.conversationId}`);
   const botId = text(conversation, "bot_id");
-  const source = await sourceFile(input.sourcePath, input.dataDir, input.limit ?? MEDIA_LIMIT_BYTES);
+  const source = await sourceFile(input.sourcePath, input.dataDir, input.limit ?? ATTACHMENT_MAX_BYTES);
   const name = mediaLabel(input.name ?? basename(source.path), "name");
   const type = mediaLabel(input.type ?? typeForName(name), "type");
   const stored = await storeStream({
@@ -139,7 +140,7 @@ async function sourceFile(
     throw new MethodError("not_found", "the file is missing", { cause: error });
   }
   if (!info.isFile()) throw new MethodError("invalid_params", "the path is not a file");
-  if (info.size > limit) throw new MethodError("invalid_params", "upload is over the limit");
+  if (info.size > limit) throw new MethodError("invalid_params", overLimitText(limit));
   return { path, limit };
 }
 

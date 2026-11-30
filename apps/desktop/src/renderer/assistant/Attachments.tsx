@@ -32,7 +32,9 @@ import {
   localPathOf,
   previewImagesOf,
   toPreviewImage,
+  uploadPercent,
   type PreviewImage,
+  type UploadState,
 } from './attachmentModel'
 import { formatBytes } from './format'
 import { Icon, type IconName } from './icons'
@@ -65,6 +67,96 @@ type ChipProps = {
   attachment: AttachmentInfo
   removable?: boolean
   onRemove?: () => void
+  upload?: UploadState
+}
+
+type Uploading = Extract<UploadState, { kind: 'uploading' }>
+
+function UploadProgress({ name, upload }: { name: string; upload: Uploading }) {
+  const t = useT()
+  const percent = uploadPercent(upload)
+  return (
+    <span
+      className="attachment-progress"
+      role="progressbar"
+      aria-label={t('composer.upload.uploading', { name })}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+    >
+      <span className="attachment-progress-fill" style={{ width: `${String(percent)}%` }} />
+    </span>
+  )
+}
+
+function CancelUpload({
+  name,
+  onCancel,
+  className = 'chip-remove',
+}: {
+  name: string
+  onCancel: () => void
+  className?: string
+}) {
+  const t = useT()
+  return (
+    <IconButton
+      className={className}
+      label={t('composer.upload.cancelFile', { name })}
+      icon="close"
+      iconSize={12}
+      onClick={onCancel}
+    />
+  )
+}
+
+function UploadChip({
+  attachment,
+  upload,
+  onRemove,
+}: {
+  attachment: AttachmentInfo
+  upload: Exclude<UploadState, { kind: 'ready' }>
+  onRemove?: () => void
+}) {
+  const t = useT()
+  const kind = fileKindOf(attachment)
+  const name = attachment.name
+  if (upload.kind === 'uploading') {
+    return (
+      <li className="attachment-chip" data-kind={kind} data-upload="uploading" data-removable>
+        <span className="attachment-chip-static">
+          <Icon name={fileKindIcon(kind)} size={14} />
+          <span className="attachment-name">{name}</span>
+          <span className="attachment-size attachment-percent">{`${String(uploadPercent(upload))}%`}</span>
+        </span>
+        <UploadProgress name={name} upload={upload} />
+        {onRemove && <CancelUpload name={name} onCancel={onRemove} />}
+      </li>
+    )
+  }
+  return (
+    <li className="attachment-chip" data-kind={kind} data-upload="failed" data-removable>
+      <Hint label={upload.error}>
+        <span className="attachment-chip-static">
+          <Icon name="alert" size={14} />
+          <span className="attachment-name">{name}</span>
+          <span className="attachment-size attachment-failed">
+            {t('composer.upload.failedShort')}
+          </span>
+        </span>
+      </Hint>
+      {onRemove && (
+        <IconButton
+          className="chip-remove"
+          label={t('composer.removeFile', { name })}
+          icon="close"
+          iconSize={12}
+          onClick={onRemove}
+        />
+      )}
+    </li>
+  )
 }
 
 const CARD_KINDS = {
@@ -157,8 +249,11 @@ function drawingUrlOf(attachment: AttachmentInfo): string | null {
   return artifactUrl(mediaId, ARTIFACT_SVG_PATH)
 }
 
-function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) {
+function AttachmentChip({ attachment, removable = false, onRemove, upload }: ChipProps) {
   const t = useT()
+  if (upload && upload.kind !== 'ready') {
+    return <UploadChip attachment={attachment} upload={upload} onRemove={onRemove} />
+  }
   const kind = fileKindOf(attachment)
   const localPath = localPathOf(attachment)
   const http = attachment.url && isHttpUrl(attachment.url) ? attachment.url : null
@@ -248,6 +343,7 @@ type ThumbProps = {
   setResolved: Dispatch<SetStateAction<Record<number, string>>>
   actions?: boolean
   layout?: 'single' | 'grid'
+  upload?: UploadState
 }
 
 function ImageThumb({
@@ -260,6 +356,7 @@ function ImageThumb({
   setResolved,
   actions = false,
   layout,
+  upload,
 }: ThumbProps) {
   const t = useT()
   const preview = toPreviewImage(attachment)
@@ -336,8 +433,16 @@ function ImageThumb({
   }, [sourceKey, localPath, attachmentIndex, edge, fit, requestEdge, setResolved])
 
   if (loadFailed || unresolved || localFailed) {
-    return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
+    return (
+      <AttachmentChip
+        attachment={attachment}
+        removable={removable}
+        onRemove={onRemove}
+        upload={upload}
+      />
+    )
   }
+  const uploading = upload?.kind === 'uploading' ? upload : null
 
   const image: PreviewImage = {
     src: preview?.src || displaySrc || '',
@@ -360,6 +465,7 @@ function ImageThumb({
     <li
       className="attachment-thumb"
       data-size={size}
+      data-upload={uploading ? 'uploading' : undefined}
       data-actions={actions || undefined}
       data-menu-open={menuOpen || undefined}
       data-compact-actions={compactActions || undefined}
@@ -461,8 +567,21 @@ function ImageThumb({
             />
           </div>
         )}
+        {uploading && (
+          <div className="attachment-thumb-upload">
+            <span className="attachment-percent">{`${String(uploadPercent(uploading))}%`}</span>
+            <UploadProgress name={attachment.name} upload={uploading} />
+          </div>
+        )}
       </div>
-      {removable && onRemove && (
+      {uploading && onRemove ? (
+        <CancelUpload
+          name={attachment.name}
+          onCancel={onRemove}
+          className="chip-remove attachment-thumb-remove"
+        />
+      ) : null}
+      {!uploading && removable && onRemove && (
         <button
           type="button"
           className="chip-remove attachment-thumb-remove"
@@ -495,6 +614,7 @@ type ListProps = {
   removable?: boolean
   onRemove?(index: number): void
   placement?: 'inline' | 'above-bubble'
+  uploads?: readonly UploadState[]
 }
 
 export function AttachmentList({
@@ -504,6 +624,7 @@ export function AttachmentList({
   removable = false,
   onRemove,
   placement = 'inline',
+  uploads,
 }: ListProps) {
   const { artifactVersions } = useContext(ThreadContext)
   const [lightbox, setLightbox] = useState<{ open: boolean; index: number }>({
@@ -565,8 +686,10 @@ export function AttachmentList({
       <ul className={listClass} data-layout={messageLayout} aria-label={label}>
         {attachments.map((attachment, index) => {
           const mediaId = artifactMediaOf(attachment)
-          return isPreviewable(attachment) ? (
+          const upload = uploads?.[index]
+          return isPreviewable(attachment) && upload?.kind !== 'failed' ? (
             <ImageThumb
+              upload={upload}
               key={`${attachment.name}-${index}`}
               attachment={attachment}
               attachmentIndex={index}
@@ -591,6 +714,7 @@ export function AttachmentList({
               attachment={attachment}
               removable={removable}
               onRemove={onRemove ? () => onRemove(index) : undefined}
+              upload={upload}
             />
           )
         })}

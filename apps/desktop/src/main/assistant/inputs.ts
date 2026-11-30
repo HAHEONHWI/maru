@@ -1,4 +1,5 @@
-import type { OutgoingFile, ReactInput, SendInput } from '../../shared/assistant'
+import { attachment, parse, type Attachment } from '@chaeyn/maru-protocol'
+import type { ReactInput, SendInput } from '../../shared/assistant'
 
 type Raw = Record<string, unknown>
 
@@ -13,21 +14,16 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null
 }
 
-function isOutgoingFile(value: unknown): value is OutgoingFile {
-  return (
-    isRecord(value) &&
-    typeof value.name === 'string' &&
-    typeof value.mimeType === 'string' &&
-    value.data instanceof Uint8Array
-  )
+function isAttachment(value: unknown): value is Attachment {
+  return parse(attachment, value).ok
 }
 
 export function parseSendInput(raw: unknown): SendInput | null {
   if (!isRecord(raw)) return null
   const sessionKey = str(raw.sessionKey)
-  const { text, files } = raw
-  if (!sessionKey || typeof text !== 'string' || !Array.isArray(files)) return null
-  if (!files.every(isOutgoingFile)) return null
+  const { text, attachments } = raw
+  if (!sessionKey || typeof text !== 'string' || !Array.isArray(attachments)) return null
+  if (!attachments.every(isAttachment)) return null
   const replyToId = str(raw.replyToId)
   const replaceId = str(raw.replaceId)
   const clientKey =
@@ -35,7 +31,7 @@ export function parseSendInput(raw: unknown): SendInput | null {
   return {
     sessionKey,
     text,
-    files,
+    attachments,
     ...(replyToId ? { replyToId } : {}),
     ...(replaceId ? { replaceId } : {}),
     ...(clientKey ? { clientKey } : {}),

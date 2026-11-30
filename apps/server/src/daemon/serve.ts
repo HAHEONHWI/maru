@@ -84,6 +84,8 @@ import {
 import { createLogger, type Logger } from "./log.js";
 import { runEnvOf } from "./run-env.js";
 import { createUploadStore, removeUploadRoot } from "../import/agents/upload.js";
+import { clearMediaTemp, type FreeBytes } from "../media/store.js";
+import { createMediaUploads } from "../media/uploads.js";
 import { createTicketStore } from "../terminal/tickets.js";
 import { attachTerminals, loadNodePty, type SpawnPty } from "../terminal/attach.js";
 import {
@@ -123,6 +125,8 @@ export interface ServeOptions {
   readonly keychain?: Keychain;
   readonly fetch?: FetchLike;
   readonly mediaLimitBytes?: number;
+  readonly mediaPartBytes?: number;
+  readonly mediaFreeBytes?: FreeBytes;
   readonly now?: () => Date;
   readonly importUploadLimitBytes?: number;
   readonly mcp?: McpClient;
@@ -172,6 +176,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   const paths = dataPaths(options.dataDir);
   assertSocketPathLength(paths.socketPath);
   await ensureLayout(paths);
+  await clearMediaTemp(paths.root);
   await readOrCreateHostId(join(paths.root, HOST_ID_FILENAME));
   ensureShippedSkills(paths.root);
 
@@ -324,7 +329,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       ...(options.dialReach === undefined ? {} : { dial: options.dialReach }),
     },
     uploads: createUploadStore(paths.root, now),
+    mediaUploads: createMediaUploads({ db, dataDir: paths.root, now }),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
+    ...(options.mediaPartBytes === undefined ? {} : { mediaPartBytes: options.mediaPartBytes }),
+    ...(options.mediaFreeBytes === undefined ? {} : { mediaFreeBytes: options.mediaFreeBytes }),
     ...(options.deviceOf === undefined ? {} : { deviceOf: options.deviceOf }),
     ...(options.probeCapacity === undefined ? {} : { probeCapacity: options.probeCapacity }),
     ...(options.importUploadLimitBytes === undefined ? {} : { importUploadLimitBytes: options.importUploadLimitBytes }),
@@ -479,6 +487,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         closeDocumentStore(db);
         move.close();
         services.uploads?.close();
+        services.mediaUploads?.close();
       },
       stopWorkers: () => {
         stopWorkerEvents();
@@ -494,6 +503,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     stopDesktopIdle?.();
     if (previousRunner !== undefined) setToolRunner(previousRunner);
     services.uploads?.close();
+    services.mediaUploads?.close();
     await closeQuietly(() => mcp.close?.() ?? Promise.resolve());
     db.close();
     await closeQuietly(() => secrets.close());

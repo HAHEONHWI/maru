@@ -78,6 +78,7 @@ import { registerServerDevicesIpc } from './server/devices-ipc'
 import { registerImportIpc } from './import/ipc'
 import { createImportService } from './import/upload'
 import { createServerMedia } from './server/media'
+import { registerMediaUploadIpc } from './server/media-ipc'
 import { configureArtifacts, registerArtifactScheme } from './artifacts'
 import { registerArtifactIpc } from './artifactIpc'
 import { registerArtifactListIpc } from './artifactListIpc'
@@ -645,8 +646,10 @@ async function runApp(): Promise<void> {
     target: () => maruServer.target(),
     sign: (text) => loaded.devices.sign(text),
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
-    fetch: (url, init) => net.fetch(url, init),
+    fetch: (url, init) => fetch(url, init),
   })
+  const stopMediaUploadIpc = registerMediaUploadIpc({ ipc: ipcMain, media: serverMedia })
+  app.on('will-quit', stopMediaUploadIpc)
   const stopImportIpc = registerImportIpc({
     ipc: ipcMain,
     service: createImportService({
@@ -681,7 +684,7 @@ async function runApp(): Promise<void> {
   const documentsSync = attachDocuments({
     root: documentsCacheRoot(userData),
     server: maruServer,
-    upload: (file) => serverMedia.upload(file),
+    upload: (source) => serverMedia.upload(source),
   })
   const stopDocumentsIpc = registerDocumentsIpc({
     ipc: ipcMain,
@@ -852,7 +855,6 @@ async function runApp(): Promise<void> {
     notificationSettings,
     dockBadge,
     server: maruServer,
-    serverMedia,
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     warn: (message) => log.warn('maru-server', message),
     onRun: (run) => discordPresence.noteRun(run),

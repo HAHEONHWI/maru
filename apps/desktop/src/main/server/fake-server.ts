@@ -14,9 +14,13 @@ import {
   MEDIA_DEVICE_HEADER,
   MEDIA_EXPIRES_HEADER,
   MEDIA_NAME_HEADER,
+  MEDIA_PART_BYTES,
   MEDIA_SIGNATURE_HEADER,
+  MEDIA_SIZE_HEADER,
+  MEDIA_UPLOADS_PATH,
   MEDIA_URL_TTL_SECONDS,
   mediaSignedText,
+  type MediaSignedMethod,
   nfc,
   pairRequest,
   parse,
@@ -426,7 +430,12 @@ export class FakeMaruServer {
   auggieSignInCode = 'test-auggie-auth-code-12345'
   #signInSeq = 0
   readonly mediaRequests: { method: string; pathname: string }[] = []
+  readonly #uploads = new Map<
+    string,
+    { name: string; type: string; size: number; next: number; chunks: Buffer[]; received: number }
+  >()
   mediaLimit = 100 * 1024 * 1024
+  partLimit = MEDIA_PART_BYTES
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
 
   private constructor(http: Server, port: number) {
@@ -439,7 +448,7 @@ export class FakeMaruServer {
   static async start(): Promise<FakeMaruServer> {
     let server: FakeMaruServer | null = null
     const http = createServer((request, response) => {
-      if (server) void server.#serve(request, response)
+      if (server) server.#serve(request, response).catch(() => response.destroy())
     })
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
     const address = http.address()
@@ -480,7 +489,8 @@ export class FakeMaruServer {
     this.mediaRequests.push({ method: request.method ?? '', pathname })
     const refuse = (status: number, code: ErrorCode, message: string) =>
       answer(status, { ok: false, error: { code, message } })
-    const method = request.method === 'PUT' ? 'PUT' : 'GET'
+    const method: MediaSignedMethod =
+      request.method === 'PUT' ? 'PUT' : request.method === 'DELETE' ? 'DELETE' : 'GET'
     if (!this.#mediaSigned(request, method, pathname)) {
       request.resume()
       refuse(401, 'unauthorized', 'unknown device or bad signature')
@@ -489,6 +499,10 @@ export class FakeMaruServer {
     if (this.failMedia) {
       request.resume()
       refuse(this.failMedia.status, this.failMedia.code, this.failMedia.message)
+      return
+    }
+    if (pathname.startsWith(`${MEDIA_UPLOADS_PATH}/`)) {
+      await this.#serveUpload(request, method, pathname, answer, refuse)
       return
     }
     if (method === 'PUT' && pathname === '/media') {
@@ -511,17 +525,8 @@ export class FakeMaruServer {
         refuse(400, 'invalid_params', 'name must be 1 to 200 characters')
         return
       }
-      const bytes = Buffer.concat(chunks)
-      const id = createHash('sha256').update(bytes).digest('hex')
-      const known = this.#media.get(id)
-      const attachment = known?.attachment ?? { media: id, name, type, size: bytes.byteLength }
-      if (!known) this.#media.set(id, { attachment, bytes })
-      answer(known ? 200 : 201, {
-        id,
-        name: attachment.name,
-        type: attachment.type,
-        size: attachment.size,
-      })
+      const stored = this.#keepMedia(Buffer.concat(chunks), name, type)
+      answer(stored.status, stored.body)
       return
     }
     const stored = this.#media.get(pathname.slice('/media/'.length))
@@ -537,7 +542,91 @@ export class FakeMaruServer {
     response.end(stored.bytes)
   }
 
-  #mediaSigned(request: IncomingMessage, method: 'GET' | 'PUT', pathname: string): boolean {
+  #keepMedia(
+    bytes: Buffer,
+    name: string,
+    type: string,
+  ): { status: number; body: { id: string; name: string; type: string; size: number } } {
+    const id = createHash('sha256').update(bytes).digest('hex')
+    const known = this.#media.get(id)
+    const attachment = known?.attachment ?? { media: id, name, type, size: bytes.byteLength }
+    if (!known) this.#media.set(id, { attachment, bytes })
+    return {
+      status: known ? 200 : 201,
+      body: { id, name: attachment.name, type: attachment.type, size: attachment.size },
+    }
+  }
+
+  async #serveUpload(
+    request: IncomingMessage,
+    method: MediaSignedMethod,
+    pathname: string,
+    answer: (status: number, body: unknown) => void,
+    refuse: (status: number, code: ErrorCode, message: string) => void,
+  ): Promise<void> {
+    const [upload = '', partText] = pathname.slice(MEDIA_UPLOADS_PATH.length + 1).split('/')
+    if (method === 'DELETE' && partText === undefined) {
+      request.resume()
+      this.#uploads.delete(upload)
+      answer(200, { ok: true })
+      return
+    }
+    const part = Number(partText)
+    const length = Number(request.headers['content-length'])
+    if (method !== 'PUT' || !Number.isSafeInteger(part) || !Number.isSafeInteger(length)) {
+      request.resume()
+      refuse(400, 'invalid_params', 'bad upload part')
+      return
+    }
+    if (length > this.partLimit) {
+      request.resume()
+      refuse(413, 'bad_frame', 'part is over the limit')
+      return
+    }
+    if (part === 0) {
+      const size = Number(request.headers[MEDIA_SIZE_HEADER])
+      if (size > this.mediaLimit) {
+        request.resume()
+        refuse(413, 'bad_frame', 'upload is over the limit')
+        return
+      }
+      this.#uploads.set(upload, {
+        name: nfc(decodeMediaName(String(request.headers[MEDIA_NAME_HEADER] ?? '')).trim()),
+        type:
+          String(request.headers['content-type'] ?? '')
+            .split(';')[0]
+            ?.trim() ?? '',
+        size,
+        next: 0,
+        chunks: [],
+        received: 0,
+      })
+    }
+    const entry = this.#uploads.get(upload)
+    if (!entry || entry.next !== part) {
+      request.resume()
+      refuse(409, 'invalid_params', 'upload part out of order')
+      return
+    }
+    for await (const chunk of request) {
+      entry.chunks.push(chunk as Buffer)
+      entry.received += (chunk as Buffer).byteLength
+    }
+    entry.next += 1
+    if (entry.received < entry.size) {
+      answer(202, { received: entry.received })
+      return
+    }
+    this.#uploads.delete(upload)
+    const stored = this.#keepMedia(Buffer.concat(entry.chunks), entry.name, entry.type)
+    answer(stored.status, stored.body)
+  }
+
+  openUploads(): string[] {
+    return [...this.#uploads.keys()]
+  }
+
+  #mediaSigned(request: IncomingMessage, method: MediaSignedMethod, pathname: string): boolean {
     const device = request.headers[MEDIA_DEVICE_HEADER]
     const expires = Number(request.headers[MEDIA_EXPIRES_HEADER])
     const signature = request.headers[MEDIA_SIGNATURE_HEADER]

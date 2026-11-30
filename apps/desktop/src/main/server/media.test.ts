@@ -1,17 +1,22 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  ATTACHMENT_MAX_BYTES,
   encodeMediaName,
   fileNameFromContentDisposition,
   MEDIA_NAME_HEADER,
+  MEDIA_SIZE_HEADER,
+  mediaUploadPartPath,
+  mediaUploadPath,
   nfc,
+  type Attachment,
 } from '@chaeyn/maru-protocol'
 import type { IpcMain } from 'electron'
 import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { OutgoingFile } from '../../shared/assistant'
+import type { UploadSource } from '../../shared/media-upload'
 import { LOCAL_FILE_CHANNELS, serverMediaRef } from '../../shared/local-files'
 import { zipStore } from '../artifactZip'
 import { readLocalImageBytes } from '../local-files/image-bytes'
@@ -19,7 +24,7 @@ import { registerLocalFilesIpc } from '../local-files/ipc'
 import { createServerAssistant } from './assistant'
 import { connectMaruServer } from './client'
 import { FakeMaruServer } from './fake-server'
-import { createServerMedia, serverMediaUrl } from './media'
+import { createServerMedia, serverMediaUrl, type MediaFetch, type ServerMedia } from './media'
 
 const KEY = 'agent:scout:main'
 const CONVERSATION = 'scout-main'
@@ -32,8 +37,16 @@ afterEach(async () => {
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
-function png(name = 'shot.png', data = PNG): OutgoingFile {
-  return { name, mimeType: 'image/png', data }
+type BytesSource = Extract<UploadSource, { kind: 'bytes' }>
+
+function png(name = 'shot.png', data = PNG): BytesSource {
+  return { kind: 'bytes', name, mimeType: 'image/png', data }
+}
+
+async function uploaded(media: ServerMedia, source: UploadSource): Promise<Attachment> {
+  const result = await media.upload(source)
+  if (!result.ok) throw new Error(result.error)
+  return result.attachment
 }
 
 async function tempDir() {
@@ -43,8 +56,8 @@ async function tempDir() {
 }
 
 async function setup(
-  fetchImpl: (url: string, init: RequestInit) => Promise<Response> = (url, init) =>
-    fetch(url, init),
+  fetchImpl: MediaFetch = (url, init) => fetch(url, init),
+  options: { partBytes?: number } = {},
 ) {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
@@ -71,6 +84,7 @@ async function setup(
       sign,
       headers: () => undefined,
       fetch: (url, init) => fetchImpl(url, init),
+      ...options,
     })
   const media = makeMedia()
   let ids = 0
@@ -78,7 +92,6 @@ async function setup(
     call: (method, params, answered) => client.call(method, params, answered),
     roster: () => client.roster(),
     emit: () => undefined,
-    upload: (file) => media.upload(file),
     newId: () => `id-${String(++ids)}`,
   })
   await vi.waitFor(() => expect(client.roster().bots.map((bot) => bot.id)).toEqual(['scout']))
@@ -161,17 +174,34 @@ describe('Maru Server media: a non-ASCII file name round-trips', () => {
     })
     const pptx = notesPptx()
     const decomposed = '계획.png'.normalize('NFD')
-    const files: OutgoingFile[] = [
-      { name: '사진.png', mimeType: 'image/png', data: new Uint8Array([1, 2, 3]) },
-      { name: '写真.jpg', mimeType: 'image/jpeg', data: new Uint8Array([4, 5, 6]) },
-      { name: 'note 📄.md', mimeType: 'text/markdown', data: new Uint8Array([7, 8, 9]) },
-      { name: 'my file.md', mimeType: 'text/markdown', data: new Uint8Array([10, 11, 12]) },
-      { name: '발표 ノート 📄.pptx', mimeType: PPTX_TYPE, data: pptx },
-      { name: decomposed, mimeType: 'image/png', data: new Uint8Array([13, 14, 15]) },
+    const files: BytesSource[] = [
+      { kind: 'bytes', name: '사진.png', mimeType: 'image/png', data: new Uint8Array([1, 2, 3]) },
+      { kind: 'bytes', name: '写真.jpg', mimeType: 'image/jpeg', data: new Uint8Array([4, 5, 6]) },
+      {
+        kind: 'bytes',
+        name: 'note 📄.md',
+        mimeType: 'text/markdown',
+        data: new Uint8Array([7, 8, 9]),
+      },
+      {
+        kind: 'bytes',
+        name: 'my file.md',
+        mimeType: 'text/markdown',
+        data: new Uint8Array([10, 11, 12]),
+      },
+      { kind: 'bytes', name: '발표 ノート 📄.pptx', mimeType: PPTX_TYPE, data: pptx },
+      {
+        kind: 'bytes',
+        name: decomposed,
+        mimeType: 'image/png',
+        data: new Uint8Array([13, 14, 15]),
+      },
     ]
     const stored = files.map((file) => nfc(file.name))
 
-    const result = await h.chat.send({ sessionKey: KEY, text: 'files', files })
+    const attachments: Attachment[] = []
+    for (const file of files) attachments.push(await uploaded(h.media, file))
+    const result = await h.chat.send({ sessionKey: KEY, text: 'files', attachments })
 
     expect(result).toMatchObject({ ok: true })
     expect(h.sends().at(-1)?.params).toMatchObject({
@@ -217,7 +247,11 @@ describe('Maru Server media: upload then send', () => {
     const h = await setup()
     const id = sha(PNG)
 
-    const result = await h.chat.send({ sessionKey: KEY, text: 'look', files: [png()] })
+    const result = await h.chat.send({
+      sessionKey: KEY,
+      text: 'look',
+      attachments: [await uploaded(h.media, png())],
+    })
 
     expect(result).toMatchObject({ ok: true })
     expect(h.server.mediaRequests).toEqual([{ method: 'PUT', pathname: '/media' }])
@@ -236,7 +270,15 @@ describe('Maru Server media: upload then send', () => {
     const result = await h.chat.send({
       sessionKey: KEY,
       text: '',
-      files: [png(), { name: 'a.txt', mimeType: 'text/plain', data: other }],
+      attachments: [
+        await uploaded(h.media, png()),
+        await uploaded(h.media, {
+          kind: 'bytes',
+          name: 'a.txt',
+          mimeType: 'text/plain',
+          data: other,
+        }),
+      ],
     })
 
     expect(result).toMatchObject({ ok: true })
@@ -250,7 +292,7 @@ describe('Maru Server media: the cache is keyed by media id', () => {
   it('keeps the uploaded bytes under the media id, so the sent image needs no download', async () => {
     const h = await setup()
     const id = sha(PNG)
-    await h.chat.send({ sessionKey: KEY, text: '', files: [png()] })
+    await uploaded(h.media, png())
 
     expect(await readdir(h.cacheDir)).toEqual([`${id}.png`])
     const resolved = await h.media.resolve(serverMediaRef(id))
@@ -260,11 +302,11 @@ describe('Maru Server media: the cache is keyed by media id', () => {
 
   it('stores the same bytes once, whatever the local file was called', async () => {
     const h = await setup()
-    await h.chat.send({ sessionKey: KEY, text: '', files: [png('a.png')] })
-    await h.chat.send({ sessionKey: KEY, text: '', files: [png('b.png')] })
+    await uploaded(h.media, png('a.png'))
+    const second = await uploaded(h.media, png('b.png'))
 
     expect(await readdir(h.cacheDir)).toEqual([`${sha(PNG)}.png`])
-    expect(h.sends().at(-1)?.params).toMatchObject({ attachments: [{ name: 'a.png' }] })
+    expect(second).toMatchObject({ name: 'a.png' })
   })
 
   it('downloads a media id once with a signed request and reads it from the cache after', async () => {
@@ -375,28 +417,26 @@ describe('Maru Server media: an upload error surfaces', () => {
     const h = await setup()
     h.server.mediaLimit = 4
 
-    const result = await h.chat.send({ sessionKey: KEY, text: 'big', files: [png()] })
+    const result = await h.media.upload(png())
 
     expect(result).toEqual({
       ok: false,
       error: 'shot.png was not uploaded: upload is over the limit',
     })
-    expect(h.sends()).toEqual([])
     await expect(readdir(h.cacheDir)).rejects.toThrow()
   })
 
-  it('stops at the first refused file of several', async () => {
+  it('returns the reason a revoked device is refused', async () => {
     const h = await setup()
     h.server.failMedia = { status: 401, code: 'revoked', message: 'this device was revoked' }
 
-    const result = await h.chat.send({ sessionKey: KEY, text: '', files: [png(), png('b.png')] })
+    const result = await h.media.upload(png())
 
     expect(result).toEqual({
       ok: false,
       error: 'shot.png was not uploaded: this device was revoked',
     })
     expect(h.server.mediaRequests).toHaveLength(1)
-    expect(h.sends()).toEqual([])
   })
 
   it('says so when the server cannot be reached, without a local copy', async () => {
@@ -426,14 +466,14 @@ describe('Maru Server media: an upload error surfaces', () => {
     const result = await h.chat.send({
       sessionKey: KEY,
       text: 'again',
-      files: [png()],
+      attachments: [await uploaded(h.media, png())],
       replaceId: 'm-1',
     })
     expect(result).toEqual({
       ok: false,
       error: 'Editing a message to a Maru Server bot cannot change its files.',
     })
-    expect(h.server.mediaRequests).toEqual([])
+    expect(h.sends()).toEqual([])
   })
 })
 
@@ -469,5 +509,277 @@ describe('Maru Server media: opening a reference', () => {
     await expect(
       handlers.get(LOCAL_FILE_CHANNELS.open)?.(event, serverMediaRef(sha(PNG))),
     ).resolves.toEqual({ ok: false, error: 'Not connected to a Maru Server.' })
+  })
+})
+
+type Sent = {
+  method: string
+  pathname: string
+  headers: Record<string, string>
+  body: unknown
+  chunks: number[]
+}
+
+function recording(sent: Sent[]): MediaFetch {
+  return async (url, init) => {
+    const headers = { ...(init.headers as Record<string, string>) }
+    const row: Sent = {
+      method: init.method ?? 'GET',
+      pathname: new URL(url).pathname,
+      headers,
+      body: init.body,
+      chunks: [],
+    }
+    sent.push(row)
+    if (!(init.body instanceof ReadableStream)) return fetch(url, init)
+    const reader = (init.body as ReadableStream<Uint8Array>).getReader()
+    const parts: Uint8Array[] = []
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      row.chunks.push(value.byteLength)
+      parts.push(value)
+    }
+    return fetch(url, { ...init, body: Buffer.concat(parts), duplex: undefined })
+  }
+}
+
+async function diskFile(name: string, bytes: Uint8Array): Promise<string> {
+  const dir = join(await tempDir(), '..', 'files')
+  await mkdir(dir, { recursive: true })
+  const path = join(dir, name)
+  await writeFile(path, bytes)
+  return path
+}
+
+function filled(size: number): Uint8Array {
+  const bytes = new Uint8Array(size)
+  for (let index = 0; index < size; index += 1) bytes[index] = (index * 7 + 3) % 251
+  return bytes
+}
+
+const UPLOAD_ID = '3f2c8a9e-1b7d-4c6a-9e2f-5d8b7a6c4e1f'
+
+describe('Maru Server media: a file on disk streams to the server', () => {
+  it('sends a file up to one part as a single streamed PUT with its length', async () => {
+    const sent: Sent[] = []
+    const h = await setup(recording(sent))
+    const bytes = filled(300 * 1024)
+    const path = await diskFile('report.pdf', bytes)
+    const progress: [number, number][] = []
+
+    const result = await h.media.upload(
+      { kind: 'path', path, mimeType: 'application/pdf' },
+      { onProgress: (done, total) => progress.push([done, total]) },
+    )
+
+    expect(result).toEqual({
+      ok: true,
+      attachment: {
+        media: sha(bytes),
+        name: 'report.pdf',
+        type: 'application/pdf',
+        size: bytes.byteLength,
+      },
+    })
+    expect(sent.map((row) => [row.method, row.pathname])).toEqual([['PUT', '/media']])
+    const [put] = sent
+    expect(put?.body).toBeInstanceOf(ReadableStream)
+    expect(put?.headers['content-length']).toBe(String(bytes.byteLength))
+    expect(put?.chunks.length).toBeGreaterThan(1)
+    expect(Math.max(...(put?.chunks ?? []))).toBeLessThan(bytes.byteLength)
+    expect(progress.at(-1)).toEqual([bytes.byteLength, bytes.byteLength])
+    expect(progress.map(([done]) => done)).toEqual(
+      [...progress.map(([done]) => done)].sort((a, b) => a - b),
+    )
+    expect(await readdir(h.cacheDir)).toEqual([`${sha(bytes)}.pdf`])
+  })
+
+  it('sends a larger file in ordered parts and leaves no copy in the cache', async () => {
+    const sent: Sent[] = []
+    const partBytes = 64 * 1024
+    const h = await setup(recording(sent), { partBytes })
+    h.server.partLimit = partBytes
+    const bytes = filled(partBytes * 3 + 1000)
+    const path = await diskFile('클립 영상.mov', bytes)
+    const progress: number[] = []
+
+    const result = await h.media.upload(
+      { kind: 'path', path, mimeType: 'video/quicktime' },
+      { id: UPLOAD_ID, onProgress: (done) => progress.push(done) },
+    )
+
+    expect(result).toEqual({
+      ok: true,
+      attachment: {
+        media: sha(bytes),
+        name: '클립 영상.mov',
+        type: 'video/quicktime',
+        size: bytes.byteLength,
+      },
+    })
+    expect(sent.map((row) => row.pathname)).toEqual(
+      [0, 1, 2, 3].map((n) => mediaUploadPartPath(UPLOAD_ID, n)),
+    )
+    expect(sent.map((row) => Number(row.headers['content-length']))).toEqual([
+      partBytes,
+      partBytes,
+      partBytes,
+      1000,
+    ])
+    expect(sent.every((row) => row.body instanceof ReadableStream)).toBe(true)
+    expect(sent[0]?.headers[MEDIA_SIZE_HEADER]).toBe(String(bytes.byteLength))
+    expect(sent[0]?.headers[MEDIA_NAME_HEADER]).toBe(encodeMediaName('클립 영상.mov'))
+    expect(sent[1]?.headers[MEDIA_SIZE_HEADER]).toBeUndefined()
+    expect(progress.at(-1)).toBe(bytes.byteLength)
+    expect(h.server.openUploads()).toEqual([])
+    await expect(readdir(h.cacheDir)).rejects.toThrow()
+  })
+
+  it('streams parts through the real fetch with their lengths', async () => {
+    const partBytes = 64 * 1024
+    const h = await setup(undefined, { partBytes })
+    h.server.partLimit = partBytes
+    const bytes = filled(partBytes * 2 + 17)
+    const path = await diskFile('dump.bin', bytes)
+
+    const result = await h.media.upload({ kind: 'path', path, mimeType: '' })
+
+    expect(result).toMatchObject({
+      ok: true,
+      attachment: { media: sha(bytes), size: bytes.byteLength },
+    })
+    expect(h.server.mediaRequests.map((request) => request.pathname)).toHaveLength(3)
+  })
+
+  it('says the file changed when it shrinks while it uploads', async () => {
+    const bytes = filled(300 * 1024)
+    const path = await diskFile('notes.log', bytes)
+    const h = await setup(async (url, init) => {
+      await truncate(path, 1000)
+      return fetch(url, init)
+    })
+
+    await expect(h.media.upload({ kind: 'path', path, mimeType: 'text/plain' })).resolves.toEqual({
+      ok: false,
+      error: 'notes.log changed while it was uploading.',
+    })
+  })
+
+  it('refuses a file over 1 GB and a folder before sending anything', async () => {
+    const sent: Sent[] = []
+    const h = await setup(recording(sent))
+    const big = await diskFile('backup.tar', new Uint8Array())
+    await truncate(big, ATTACHMENT_MAX_BYTES + 1)
+    const folder = join(big, '..')
+
+    await expect(
+      h.media.upload({ kind: 'path', path: big, mimeType: 'application/x-tar' }),
+    ).resolves.toEqual({ ok: false, error: 'backup.tar is over the 1 GB limit.' })
+    await expect(h.media.upload({ kind: 'path', path: folder, mimeType: '' })).resolves.toEqual({
+      ok: false,
+      error: 'Could not read files.',
+    })
+    expect(sent).toEqual([])
+  })
+
+  it('cancels a chunked upload: reading stops and the partial upload is deleted', async () => {
+    const partBytes = 256 * 1024
+    const bytes = filled(partBytes * 4)
+    const path = await diskFile('long.mov', bytes)
+    const requests: [string, string][] = []
+    let read = 0
+    let after: Promise<unknown> | null = null
+    let media: ServerMedia | null = null
+    const fakeFetch: MediaFetch = async (url, init) => {
+      const pathname = new URL(url).pathname
+      requests.push([init.method ?? 'GET', pathname])
+      if (init.method === 'DELETE') return new Response('{}', { status: 200 })
+      const reader = (init.body as ReadableStream<Uint8Array>).getReader()
+      if (pathname === mediaUploadPartPath(UPLOAD_ID, 0)) {
+        for (let next = await reader.read(); !next.done; next = await reader.read()) {
+          read += next.value.byteLength
+        }
+        return Response.json({ received: partBytes }, { status: 202 })
+      }
+      const first = await reader.read()
+      read += first.value?.byteLength ?? 0
+      media?.cancel(UPLOAD_ID)
+      after = reader.read()
+      after.catch(() => undefined)
+      throw init.signal?.reason ?? new Error('aborted')
+    }
+    media = createServerMedia({
+      cacheDir: await tempDir(),
+      target: () => ({ url: 'ws://127.0.0.1:9', device: 'd' }),
+      sign: () => 'x',
+      headers: () => undefined,
+      fetch: fakeFetch,
+      partBytes,
+    })
+
+    const result = await media.upload(
+      { kind: 'path', path, mimeType: 'video/quicktime' },
+      { id: UPLOAD_ID },
+    )
+
+    expect(result).toEqual({ ok: false, error: 'The upload of long.mov was cancelled.' })
+    expect(requests).toEqual([
+      ['PUT', mediaUploadPartPath(UPLOAD_ID, 0)],
+      ['PUT', mediaUploadPartPath(UPLOAD_ID, 1)],
+      ['DELETE', mediaUploadPath(UPLOAD_ID)],
+    ])
+    await expect(after).rejects.toBeDefined()
+    expect(read).toBeLessThan(partBytes * 2)
+  })
+
+  it('gives up when an upload stops moving, and deletes the partial upload', async () => {
+    const requests: string[] = []
+    const media = createServerMedia({
+      cacheDir: await tempDir(),
+      target: () => ({ url: 'ws://127.0.0.1:9', device: 'd' }),
+      sign: () => 'x',
+      headers: () => undefined,
+      partBytes: 4,
+      idleMs: 50,
+      fetch: (url, init) => {
+        requests.push(`${init.method ?? 'GET'} ${new URL(url).pathname}`)
+        if (init.method === 'DELETE') return Promise.resolve(new Response('{}'))
+        return new Promise((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+      },
+    })
+
+    const result = await media.upload(
+      { kind: 'bytes', name: 'slow.bin', mimeType: '', data: filled(10) },
+      { id: UPLOAD_ID },
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Could not upload slow.bin: the upload stopped moving for 1 seconds',
+    })
+    expect(requests).toEqual([
+      `PUT ${mediaUploadPartPath(UPLOAD_ID, 0)}`,
+      `DELETE ${mediaUploadPath(UPLOAD_ID)}`,
+    ])
+  })
+
+  it('downloads a large file into the cache without a total time limit', async () => {
+    const h = await setup()
+    const bytes = filled(2 * 1024 * 1024)
+    const sent = h.server.addMedia(bytes, 'scan.pdf', 'application/pdf')
+    const fresh = h.makeMedia(await tempDir())
+
+    const resolved = await fresh.resolve(serverMediaRef(sent.media))
+
+    expect(resolved.ok).toBe(true)
+    if (resolved.ok) expect(sha(new Uint8Array(await readFile(resolved.path)))).toBe(sha(bytes))
+    expect(
+      (await readdir(join(resolved.ok ? resolved.path : '', '..'))).some((name) =>
+        name.endsWith('.part'),
+      ),
+    ).toBe(false)
   })
 })

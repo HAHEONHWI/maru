@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { ATTACHMENT_MAX_BYTES } from '@chaeyn/maru-protocol'
+import { PASTE_MAX_BYTES } from '../../shared/media-upload'
 import { quotePaths, shellQuote } from '../../shared/shell-quote'
 import {
   DROP_TTL_MS,
@@ -287,10 +288,12 @@ export async function placeTerminalDrop(
   where: DropWhere,
   input: TerminalDropInput,
   clock: DropClock,
-  maxBytes = MAX_ATTACHMENT_BYTES,
 ): Promise<TerminalDropResult> {
+  const pathLimit = where.kind === 'local' ? ATTACHMENT_MAX_BYTES : PASTE_MAX_BYTES
   const placed: string[] = []
-  const tooBig: string[] = []
+  const tooBig = new Map<number, string[]>()
+  const skip = (name: string, limit: number) =>
+    tooBig.set(limit, [...(tooBig.get(limit) ?? []), name])
   const payloads: Payload[] = []
 
   const take = (
@@ -301,7 +304,7 @@ export async function placeTerminalDrop(
       return null
     }
     if (collected.kind === 'skip-size') {
-      tooBig.push(collected.name)
+      skip(collected.name, pathLimit)
       return null
     }
     if (collected.kind === 'fail') return { ok: false, reason: collected.reason }
@@ -312,21 +315,21 @@ export async function placeTerminalDrop(
   if (where.kind === 'local') await pruneDrops(dropsRoot(where.home), clock.now)
 
   for (const path of input.paths) {
-    const collected = await collectPath(path, clock.newId(), maxBytes, where.kind === 'ssh')
+    const collected = await collectPath(path, clock.newId(), pathLimit, where.kind === 'ssh')
     const failed = take(collected)
     if (failed) return failed
   }
 
   for (const file of input.files) {
-    if (file.bytes.byteLength > maxBytes) {
-      tooBig.push(safeDropName(file.name, 'file'))
+    if (file.bytes.byteLength > PASTE_MAX_BYTES) {
+      skip(safeDropName(file.name, 'file'), PASTE_MAX_BYTES)
       continue
     }
     const name = file.png ? pngName(file.name) : safeDropName(file.name, 'pasted-file')
     const bytes = file.png ? clock.toPng(file.bytes) : file.bytes
     if (!bytes) return { ok: false, reason: 'Could not read the image.' }
-    if (bytes.byteLength > maxBytes) {
-      tooBig.push(name)
+    if (bytes.byteLength > PASTE_MAX_BYTES) {
+      skip(name, PASTE_MAX_BYTES)
       continue
     }
     const payload: Payload = {
@@ -349,7 +352,10 @@ export async function placeTerminalDrop(
     placed.push(...uploaded.paths)
   }
 
-  const warning = tooBig.length > 0 ? overLimitReason(tooBig) : undefined
+  const warning =
+    tooBig.size > 0
+      ? [...tooBig].map(([limit, names]) => overLimitReason(names, limit)).join(' ')
+      : undefined
   if (placed.length === 0) {
     return { ok: false, reason: warning ?? 'Drop a file or folder.' }
   }
